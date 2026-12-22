@@ -187,7 +187,8 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::ToggleFreezePanes { .. }
         | Operation::FreezeLeadingBand { .. }
         | Operation::CopyCells { .. }
-        | Operation::CopyAreas { .. } => true,
+        | Operation::CopyAreas { .. }
+        | Operation::TakeMarkedCopy { .. } => true,
         // These change the workbook in ways a second run would not repeat exactly.
         Operation::EnableFileMacros { .. } | Operation::RunMacro { .. } | Operation::RestoreCheckpoint { .. } | Operation::Decide { .. } => false,
         // These leave the workbook as it is.
@@ -195,6 +196,8 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::Propose(_)
         | Operation::TryOn { .. }
         | Operation::CancelCalculation
+        | Operation::CutCells { .. }
+        | Operation::ClearCopyMark { .. }
         | Operation::PinBaseline { .. } => return None,
     })
 }
@@ -415,7 +418,9 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::SetSheetView { .. } => "Sheet view",
         Operation::StepWorksheetZoom { .. } | Operation::SetWorksheetZoom { .. } => "Worksheet zoom",
         Operation::ToggleFreezePanes { .. } | Operation::FreezeLeadingBand { .. } => "Freeze Panes",
-        Operation::CopyCells { .. } | Operation::CopyAreas { .. } => "Copy",
+        Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::TakeMarkedCopy { .. } => "Copy",
+        Operation::CutCells { .. } => "Cut",
+        Operation::ClearCopyMark { .. } => "Clear copy mark",
         Operation::PinBaseline { .. } => "Baseline",
     }
 }
@@ -464,7 +469,7 @@ impl Recovered {
     pub fn committed(&self) -> usize {
         self.entries
             .iter()
-            .filter(|entry| !matches!(entry.step, Step::Run(Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::Calculate { .. }
+            .filter(|entry| !matches!(entry.step, Step::Run(Operation::CopyCells { .. } | Operation::CopyAreas { .. } | Operation::TakeMarkedCopy { .. } | Operation::Calculate { .. }
                 | Operation::CalculateFull | Operation::CalculateRebuild | Operation::CalculateObserved)))
             .count()
     }
@@ -519,6 +524,10 @@ impl Recovered {
                     Step::Commit(batch)
                 }
                 Step::Run(mut operation) => {
+                    // Whoever marked the cells is not there in a recovered workbook: the page copies them itself.
+                    if let Operation::TakeMarkedCopy { workbook, copy, from } = operation {
+                        operation = Operation::CopyCells { workbook, copy, from };
+                    }
                     match &mut operation {
                         Operation::ToggleGridlines { workbook, .. }
                         | Operation::ToggleFormulas { workbook, .. }

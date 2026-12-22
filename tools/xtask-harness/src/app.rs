@@ -1,5 +1,5 @@
 //! `cargo xtask app bundle <app> [--out <dir>]` and `cargo xtask app smoke <app> [--bundle <dir>]
-//! [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--edit <sheet>!<cell>=<text>]]`: the browser
+//! [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]`: the browser
 //! bundle of an application and its smoke test, for DNA OneCalc (`onecalc`) and DNA Calc
 //! (`classic-preview`). `cargo xtask onecalc bundle|smoke ...` is the same command for `onecalc`.
 //!
@@ -48,10 +48,10 @@ use crate::site::SiteHeaders;
 pub(crate) mod clean;
 #[path = "app_cast.rs"]
 mod cast;
+#[path = "app_commands.rs"]
+mod commands;
 #[path = "app_paint.rs"]
 mod paint;
-#[path = "app_renderer.rs"]
-mod renderer;
 #[path = "app_xll.rs"]
 mod xll;
 #[path = "app_fixtures/fixtures.rs"]
@@ -66,7 +66,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--edit <sheet>!<cell>=<text>] [--skin <manifest.json>]]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
+pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]\n       cargo xtask app commands classic-preview [--out <file>] [--bundle <dir> | --url <page>] [--attach <host:port>]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
        cargo xtask onecalc bundle|smoke ... (the same, for onecalc)";
 
 /// Independent page scenario. `core` is a prefix, so it has no omitted prerequisites.
@@ -93,7 +93,6 @@ pub(crate) struct SmokeSelection {
     groups: Vec<String>,
     cases: Vec<String>,
     list: bool,
-    renderer: Option<String>,
 }
 impl SmokeSelection {
     fn selected(&self, group: &CaseGroup, index: usize, case: &Case) -> bool {
@@ -299,15 +298,7 @@ pub fn run_onecalc(raw: &[String]) -> ExitCode {
 /// What `--workbook` asks of a smoke run.
 pub(crate) struct WorkbookRun {
     paths: Vec<PathBuf>,
-    /// The sheet, the cell and the text to enter.
-    edit: Option<(String, String, String)>,
-    /// Where to write Chrome's CPU profile of the open (`--profile`), through the DevTools
-    /// protocol chromedriver relays; Firefox's run takes none.
-    profile: Option<PathBuf>,
-    /// Time each skin's showing and the edit with it shown (`--skins`).
-    skins: bool,
     skin: Option<PathBuf>,
-    renderer_report: Option<PathBuf>,
 }
 
 pub fn run(raw: &[String]) -> ExitCode {
@@ -336,6 +327,7 @@ pub fn run(raw: &[String]) -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        "commands" if app.key == "classic-preview" => commands::run(&ws, app, rest),
         "paint-compare" if app.key == "classic-preview" => paint::run(&ws, app, rest),
         "xll-accept" if app.key == "onecalc" => xll::run(&ws, rest),
         "bundle" => {
@@ -372,11 +364,7 @@ pub fn run(raw: &[String]) -> ExitCode {
             let mut url: Option<String> = None;
             let mut only: Option<String> = None;
             let mut workbooks = Vec::new();
-            let mut edit = None;
-            let profile = None;
-            let skins = false;
             let mut skin = None;
-            let renderer_report = None;
             let mut selection = SmokeSelection::default();
             let mut args = rest.iter();
             while let Some(arg) = args.next() {
@@ -402,45 +390,15 @@ pub fn run(raw: &[String]) -> ExitCode {
                     ("--workbook", Some(path)) if app.key == "classic-preview" => {
                         workbooks.push(PathBuf::from(path))
                     }
-                    ("--edit", Some(spec)) => match parse_edit(spec) {
-                        Some(parsed) => edit = Some(parsed),
-                        None => return usage(raw),
-                    },
                     _ => return usage(raw),
                 }
             }
-            if app.key == "classic-preview" && edit.is_some() {
-                return usage(raw);
-            }
             if skin.is_some()
-                && (workbooks.is_empty() || edit.is_some() || skins || renderer_report.is_some()
-                    || profile.is_some() || selection.desktop.is_some() || selection.renderer.is_some()
+                && (workbooks.is_empty() || selection.desktop.is_some()
                     || selection.list || selection.suite.is_some() || !selection.groups.is_empty()
                     || !selection.cases.is_empty())
             {
                 return usage(raw);
-            }
-            if (edit.is_some() && workbooks.is_empty())
-                || (skins && edit.is_none())
-                || (renderer_report.is_some() && (workbooks.is_empty() || skins))
-            {
-                return usage(raw);
-            }
-            if workbooks.last().map(PathBuf::as_path) == Some(Path::new("@renderer-grid")) {
-                let source = ws
-                    .root
-                    .join("crates/calc-doc/tests/fixtures/dc_5sr/features.xlsx");
-                let generated = fs::read(source)
-                    .map_err(|e| e.to_string())
-                    .and_then(|b| fixtures::renderer_grid(&b));
-                let path = ws.root.join("target/renderer-grid.xlsx");
-                match generated.and_then(|b| fs::write(&path, b).map_err(|e| e.to_string())) {
-                    Ok(()) => *workbooks.last_mut().expect("renderer path was supplied") = path,
-                    Err(e) => {
-                        eprintln!("renderer fixture: {e}");
-                        return ExitCode::from(1);
-                    }
-                }
             }
             let app = if skin.is_some() {
                 APPS.iter().find(|app| app.key == "classic-preview").expect("registered Classic preview")
@@ -452,11 +410,7 @@ pub fn run(raw: &[String]) -> ExitCode {
             }
             let workbook = (!workbooks.is_empty()).then_some(WorkbookRun {
                 paths: workbooks,
-                edit,
-                profile,
-                skins,
                 skin,
-                renderer_report,
             });
             let target = match (url, bundle_dir) {
                 (Some(_), Some(_)) => return usage(raw),
@@ -474,15 +428,6 @@ pub fn run(raw: &[String]) -> ExitCode {
         }
         _ => usage(raw),
     }
-}
-
-/// `<sheet>!<cell>=<text>` as its three parts; the sheet may be quoted.
-fn parse_edit(spec: &str) -> Option<(String, String, String)> {
-    let (target, text) = spec.split_once('=')?;
-    let (sheet, cell) = target.rsplit_once('!')?;
-    let sheet = sheet.trim_matches('\'');
-    (!sheet.is_empty() && !cell.is_empty())
-        .then(|| (sheet.to_owned(), cell.to_owned(), text.to_owned()))
 }
 
 fn usage(raw: &[String]) -> ExitCode {
@@ -1242,19 +1187,6 @@ fn binary_value(path: Option<String>) -> serde_json::Value {
     }
 }
 
-/// Starts `browser`'s driver and a headless session in it.
-fn open(browser: &Browser, download_root: &Path) -> Result<(DriverProcess, Session), String> {
-    open_locale(browser, download_root, None)
-}
-
-fn open_locale(
-    browser: &Browser,
-    download_root: &Path,
-    locale: Option<&str>,
-) -> Result<(DriverProcess, Session), String> {
-    open_attached(browser, download_root, locale, None, None)
-}
-
 /// Like [`open_locale`]; with `attach` (a `host:port` DevTools address) the driver attaches to the
 /// browser already running there, as the WebView2 of `dna-calc-desktop --app --debug-port` is,
 /// instead of starting a headless one.
@@ -1409,9 +1341,6 @@ const TAB: &str = "\u{E004}";
 const ENTER: &str = "\u{E007}";
 const CTRL_SHIFT_ENTER: &str = "\u{E009}\u{E008}\u{E007}\u{E000}";
 const ESCAPE: &str = "\u{E00C}";
-const DELETE: &str = "\u{E017}";
-const F6: &str = "\u{E036}";
-const F2: &str = "\u{E032}";
 
 /// The selector of an element: a selector as written when `name` starts with `[` (or is `body`), otherwise the
 /// element whose role attribute is `name`.
@@ -1427,20 +1356,12 @@ fn select(app: &App, name: &str) -> String {
 pub enum Action {
     /// Tool-only delivery control: retain real Worker replies until native attention is established.
     HoldWorkerReplies(bool),
-    RememberPrintPreview,
     /// Browser PDF of the application-generated print document, saved as base64 evidence.
     CapturePrintPdf(&'static str),
-    /// Cell-boundary continuation in the bundled calculation worker, with an intervening Ping.
-    WorkerCalculation,
-    /// Web-wasm path persona in the bundled calculation worker (OPFS private C:, File System Access
-    /// API session mounts in Chromium, OPFS-only + Excel-style refusal in Firefox, dc-8mc10).
-    WorkerPathPersona,
     /// A native wheel gesture, with observation of its completed scroll.
     ScrollGrid(i32, i32),
     /// A native wheel gesture over the grid while Control is held.
     ZoomGrid(i32),
-    /// Remember actual view/geometry for a later scroll or skin/sheet round trip.
-    RememberView(&'static str),
     /// Put a table on the real system clipboard by copying from a temporary external editor.
     ExternalClipboard(&'static str, bool),
     /// DNA OneCalc: types into a grid cell, after clearing it.
@@ -1488,8 +1409,6 @@ pub enum Action {
     CtrlClick(&'static str),
     /// Click the element with Shift held.
     ShiftClick(&'static str),
-    /// Drag beyond the grid and hold, using real pointer actions.
-    DragOutside(&'static str),
     /// An explicit discard decision when replacing a smoke fixture; clean work needs none.
     DiscardReplacement,
     /// Only files in this browser session's own temporary download folder.
@@ -1508,31 +1427,16 @@ pub enum Action {
     UploadDownloadTo(&'static str, &'static str),
     /// Prepare an explicitly manual cache fixture with the existing package-part editor.
     ManualDownloadFixture,
-    ProtectedDownloadFixture,
-    /// Import a documented OOXML view using the existing package-part fixture editor.
-    ViewDownloadFixture(&'static str),
     /// The same view-part editor applied to a named downloaded workbook.
     ViewDownloadFixtureFor(&'static str, &'static str),
-    StyledFixture,
-    AlignmentFixture,
-    ValidationFixture(&'static str),
     /// Observe delayed external events in fault cases.
     PauseMillis(u64),
-    /// Read-only snapshot of the actual plan before a presentation event.
-    RememberPresentation,
-    /// Synthetic FontFaceSet completion exercises the browser adapter, without fetching a font.
-    FontLoaded,
-    /// Load an installed font through FontFaceSet and require its real browser completion event.
-    LoadLocalFont,
-    /// Load a real face under the family authored on the retained font-reflow fixture cell.
-    LoadAppliedFont,
     /// A real pointer drag between two rendered elements.
     Drag(&'static str, &'static str),
     /// A real pointer drag between two rendered elements while Control is held.
     CtrlDrag(&'static str, &'static str),
     ShiftDrag(&'static str, &'static str),
     RightDrag(&'static str, &'static str),
-    DragToCell(&'static str, u32, &'static str),
     /// Drag the existing selection border, with optional Ctrl-copy or Escape cancellation.
     DragSelectionToCell(u32, &'static str, bool, bool),
     /// Shift-drag the selection border. A preview selector cancels with Escape once it appears.
@@ -1545,7 +1449,6 @@ pub enum Action {
     DragThumb(&'static str, bool, Check),
     /// Drag a visible trailing header edge, optionally cancelling before release.
     ResizeHeader(&'static str, bool, i32, bool),
-    SetPainter(&'static str),
     /// Synthetic IME events exercise the composition boundary; this is not a device IME test.
     Composing(&'static str, &'static str),
     CompositionEnd(&'static str),
@@ -1555,8 +1458,6 @@ pub enum Action {
     WaitWorkbook(Check),
     /// Chooses this file (relative to the workspace root) in the file input.
     Upload(&'static str, &'static str),
-    /// Reuse a retained fixture with a different test-owned file identity.
-    UploadAs(&'static str, &'static str, &'static str),
     /// Sets the browser window's size (WebDriver's Set Window Rect): a narrow screen (dc-xib).
     Window(u32, u32),
     /// Scrolls the element to this top and left offset, as a person's wheel or finger would move it,
@@ -1566,43 +1467,13 @@ pub enum Action {
 
 /// What a case expects the page to show. A name is a role or a selector ([`select`]).
 pub enum Check {
-    PrintRefreshed,
-    /// Completed browser print frame, physical page rule and decoded drawings.
-    PrintDocument(usize),
     /// Browser visibility, including closed native disclosure contents (not viewport clipping).
     Rendered(&'static str, bool),
     /// Read an actual session-owned OneCalc session workbook download through the codec: a field
     /// of the session it holds (`/formula`, `/array`, `/sheet`, `/cell/A1`, `/locale`,
     /// `/number-format`, `/cached`).
     DownloadedSession(&'static str, &'static str, &'static str),
-    /// Retained XML in an actual browser XLSX download, using the shared package reader.
-    DownloadedPartContains(&'static str, &'static str, &'static str),
-    /// Exact semantic field from the renderer's live RenderPlan.
-    PlanCell(&'static str, &'static str, &'static str),
-    PlanAbsent(&'static str),
-    PlanReady,
-    PainterStable,
-    HeaderHeightRetained,
-    MinHeight(&'static str, u32),
-    MaxWidth(&'static str, u32),
-    CanvasInk(&'static str),
-    MergedCell(&'static str, u32, u32),
-    Editability(&'static str, bool),
-    FontReflow(&'static str),
-    ActiveSemantic(&'static str),
-    /// Actual painted hash mask fits; adding one more glyph would overflow its content box.
-    HashMask(&'static str),
-    /// A named layout input changed, values and command count stayed fixed, and the plan rebuilt.
-    PresentationChanged(&'static str),
-    PinnedCell,
-    /// Actual text bounds relative to its physical column, row and stored padding.
-    Aligned(&'static str, &'static str, &'static str),
-    /// Overflow stops at these physical column boundaries, irrespective of pixel widths.
-    Spill(&'static str, &'static str, &'static str),
     Before(&'static str, &'static str),
-    ViewRetained,
-    FitsText(&'static str),
-    TextBounds(&'static str),
     TextContains(&'static str, &'static str),
     /// The element's text.
     Text(&'static str, &'static str),
@@ -1625,18 +1496,8 @@ pub enum Check {
     Name(&'static str, &'static str),
     /// The whole element fits within the viewport, with rendered, reachable content.
     Reachable(&'static str),
-    /// The browser hit test reaches the element's centre, including ancestor clipping.
-    HitTarget(&'static str),
-    /// The child fits wholly inside a clipping region.
-    Contained(&'static str, &'static str),
-    /// The selected element's solid text/background colours meet WCAG's normal-text ratio.
-    Contrast(&'static str),
     Bounded(&'static str, usize),
     Count(&'static str, usize),
-    ActiveDescendant(&'static str),
-    DragExtended,
-    PageAligned { horizontal: bool },
-    ScrollAtEnd,
     /// The element's attribute.
     Attr(&'static str, &'static str, &'static str),
     /// The element's inline style sets each of these declarations (`"left:4px;color:#ff0000"`),
@@ -1684,14 +1545,8 @@ use onecalc_cases::{ONECALC_CASES, ONECALC_GROUPS};
 #[path = "../../../apps/dna-calc-preview/tests/smoke/cases.rs"]
 mod preview_cases;
 use preview_cases::{PREVIEW_CASES, PREVIEW_GROUPS, PREVIEW_LATENCY_CASES, PREVIEW_LATENCY_GROUPS};
-const BAR: &str = "[data-onecalc=\"formula\"]";
-
-const READ_PLANS: &str = r#"var plans=Object.values(window.__dnacalcRenderPlans||{}).map(f=>{try{return JSON.parse(f());}catch(e){return null;}}).filter(s=>s&&s.active&&s.plan&&s.plan.publication&&!s.plan.interrupted);"#;
 
 fn observe(app: &App, session: &Session, check: &Check) -> Result<Value, String> {
-    if let Some(value) = renderer::core_observation(app, session, check)? {
-        return Ok(value);
-    }
     let q = |name: &str| {
         format!(
             "document.querySelector('{}')",
@@ -1716,13 +1571,6 @@ fn observe(app: &App, session: &Session, check: &Check) -> Result<Value, String>
         let bytes = fs::read(session.downloads.join(name)).map_err(|e| e.to_string())?;
         return session_field(&bytes, field).map(Value::String);
     }
-    if let Check::DownloadedPartContains(name, part, _) = check {
-        let bytes = fs::read(session.downloads.join(name)).map_err(|e| e.to_string())?;
-        let parts = crate::oracle_cases::package_parts(&bytes)?;
-        let text = std::str::from_utf8(parts.get(*part).ok_or("download has no requested part")?)
-            .map_err(|e| e.to_string())?;
-        return Ok(Value::String(text.into()));
-    }
     if let Check::DownloadedText(name, _) = check {
         let bytes = fs::read(session.downloads.join(name)).map_err(|e| e.to_string())?;
         return Ok(Value::String(String::from_utf8_lossy(&bytes).into_owned()));
@@ -1731,90 +1579,9 @@ fn observe(app: &App, session: &Session, check: &Check) -> Result<Value, String>
         return clipboard_text(session);
     }
     let script = match check {
-        Check::PrintRefreshed=>"const h=window.__dcPrintHold,p=document.querySelector('[data-dnacalc=print-workspace]'),c=p?.querySelector('canvas');return !!h&&!!p?.dataset.printEpoch&&p.dataset.printEpoch!==h.epoch&&!!c&&c.getAttribute('aria-label')!==h.values;".into(),
-        Check::PrintDocument(pages)=>format!("const d=document.querySelector('#dc-print-frame')?.contentDocument;return !!d&&d.body.dataset.dnacalcPrintReady==='true'&&d.querySelectorAll('[data-dnacalc=print-page]').length==={pages}&&Array.from(d.images).length>0&&Array.from(d.images).every(i=>i.complete&&i.naturalWidth>0)&&Array.from(d.styleSheets).some(s=>Array.from(s.cssRules).some(r=>r.type===6&&r.cssText.includes('size:')));"),
 
-        Check::MinHeight(name, pixels) => format!("var e={};return !!e&&e.getBoundingClientRect().height>={};",q(name),pixels),
         Check::Rendered(name, _) => format!("var e={};return e?e.checkVisibility():false;",q(name)),
-        Check::DownloadedSession(..)
-        | Check::DownloadedPartContains(..)
-        | Check::DownloadedText(..)
-        | Check::Clipboard(_) => unreachable!(),
-        Check::HeaderHeightRetained => "var h=document.querySelector('.dc-mast')?.getBoundingClientRect().height,b=window.__dcHeaderHeight;return typeof h==='number'&&typeof b==='number'&&Math.abs(h-b)<1;".to_owned(),
-        Check::PainterStable => format!("{READ_PLANS}return JSON.stringify(window.__dcPresentation)===JSON.stringify(plans[0]);"),
-        Check::HashMask(address) => {
-            let address = serde_json::to_string(address).unwrap();
-            format!(r#"var e=document.querySelector('[data-dnacalc=cell][data-cell='+{address}+']'),t=e?.querySelector('.dc-cell-text');if(!e||!t||!/^#+$/.test(t.textContent))return false;var s=getComputedStyle(e),capacity=e.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight),have=t.getBoundingClientRect().width,probe=document.createElement('span');probe.className='dc-fit-measure';probe.style.setProperty('font',s.font);probe.style.setProperty('white-space','pre');probe.textContent=t.textContent+'#';document.body.appendChild(probe);var unit=t.querySelector("span span"),extra=unit?(t.textContent.length+1)*unit.getBoundingClientRect().width:probe.getBoundingClientRect().width;probe.remove();return have<=capacity+0.1&&extra>capacity+0.1;"#)
-        }
-        Check::ActiveSemantic(address) => {
-            let address = serde_json::to_string(address).unwrap();
-            format!("{READ_PLANS}var p=plans[0],a=p?.plan.semantic_rows.flatMap(r=>r.cells).filter(c=>c.active),g=document.querySelector('[data-dnacalc=grid][data-grid-active=true]');return a?.length===1&&a[0].address==={address}&&g?.getAttribute('aria-activedescendant')==='dc-grid-cell-'+p.pane+'-'+a[0].row+'-'+a[0].col;")
-        }
-        Check::MergedCell(address, rows, cols) => {
-            let address = serde_json::to_string(address).unwrap();
-            format!(r#"{READ_PLANS}var p=plans[0],cells=p?.plan.cells.filter(c=>c.address==={address}),semantic=p?.plan.semantic_rows.flatMap(r=>r.cells),s=semantic?.find(c=>c.address==={address});if(!s||!cells.length)return {{ok:false}};
-            var covered=semantic.filter(c=>c.row>=s.row&&c.row<s.row+{rows}&&c.col>=s.col&&c.col<s.col+{cols}),e=document.getElementById('dc-grid-cell-'+p.pane+'-'+s.row+'-'+s.col);
-            return {{ok:cells.every(c=>c.row_span==={rows}&&c.col_span==={cols}&&c.anchor.w>0&&c.anchor.h>0)&&s.row_span==={rows}&&s.col_span==={cols}&&covered.length===1&&e?.getAttribute('aria-rowspan')==='{rows}'&&e?.getAttribute('aria-colspan')==='{cols}',paint:cells,semantic:s,covered:covered.map(c=>c.address)}};"#)
-        }
-        Check::Editability(address, allowed) => {
-            let address = serde_json::to_string(address).unwrap();
-            format!(r#"{READ_PLANS}var p=plans[0],s=p?.plan.semantic_rows.flatMap(r=>r.cells).find(c=>c.address==={address}),cells=p?.plan.cells.filter(c=>c.address==={address});if(!s)return {{ok:false}};var e=document.getElementById('dc-grid-cell-'+p.pane+'-'+s.row+'-'+s.col),a=s.editability;return {{ok:a.checked&&a.can_begin==={allowed}&&({allowed}||!!a.refusal)&&cells.every(c=>JSON.stringify(c.editability)===JSON.stringify(a))&&e?.getAttribute('aria-readonly')===String(!{allowed}),semantic:s}};"#)
-        }
-        Check::FontReflow(address) => {
-            let address = serde_json::to_string(address).unwrap();
-            format!(r#"{READ_PLANS}var a=window.__dcPresentation?.plan.cells.find(c=>c.address==={address}),b=plans[0]?.plan.cells.find(c=>c.address==={address}),e=document.querySelector('[data-dnacalc=cell][data-cell='+{address}+'] .dc-cell-text'),before=window.__dcTextBounds?.[{address}],after=e?.getBoundingClientRect().width;
-            return {{ok:!!a&&!!b&&a.text_measured&&b.text_measured&&a.shown.text===b.shown.text&&Math.abs(b.text_advance-a.text_advance)>1&&b.rect.w>a.rect.w&&Number.isFinite(before)&&Math.abs(after-before)>1&&Math.abs(after-b.text_advance)<1&&getComputedStyle(e).fontFamily.includes('DnacalcReflow')&&window.__dcAppliedFont?.trusted===true,before:a,after:b,dom_before:before,dom_after:after}};"#)
-        }
-        Check::CanvasInk(address) => {
-            if address.starts_with('[') {
-                let selector=serde_json::to_string(address).unwrap();
-                return session.script(&format!("const c=document.querySelector({selector});if(!c||!c.width||!c.height)return false;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;for(let i=0;i<d.length;i+=4)if(d[i+3]>0&&Math.min(d[i],d[i+1],d[i+2])<160)return true;return false;"));
-            }
-
-            let address=serde_json::to_string(address).unwrap();
-            format!(r#"{READ_PLANS}var p=plans[0]?.plan,c=p?.cells.find(c=>c.address==={address}),g=document.querySelector('[data-dnacalc=grid][data-grid-active=true]'),canvas=g?.querySelector('canvas');if(!c||!canvas||g.dataset.painter!=='canvas')return false;
-            var r=c.anchor,d=devicePixelRatio,ctx=canvas.getContext('2d'),data=ctx.getImageData(Math.ceil((r.x+4)*d),Math.ceil((r.y+2)*d),Math.max(1,Math.floor((r.w-8)*d)),Math.max(1,Math.floor((r.h-4)*d))).data;
-            var colors=new Set();for(var i=0;i<data.length;i+=4)colors.add([data[i],data[i+1],data[i+2],data[i+3]].join(','));return colors.size>4;"#)
-        }
-
-        Check::PlanCell(address, field, _) => {
-            let address=serde_json::to_string(address).unwrap(); let field=serde_json::to_string(field).unwrap();
-            format!("{READ_PLANS}var c=plans.flatMap(s=>s.plan.cells).find(c=>c.address==={address});if(!c)return null;var v={field}.split('.').reduce((v,k)=>v?.[k],c.shown);return typeof v==='boolean'||typeof v==='number'?String(v):v;")
-        }
-        Check::PlanAbsent(address) => {
-            let address=serde_json::to_string(address).unwrap();
-            format!("{READ_PLANS}return plans.length>0&&plans.every(s=>!s.plan.cells.some(c=>c.address==={address}));")
-        }
-        Check::PlanReady => format!("{READ_PLANS}return plans.length===1&&plans[0].pending===0&&!plans[0].plan.interrupted;"),
-        Check::PresentationChanged(cause) => {
-            let cause=serde_json::to_string(cause).unwrap();
-            format!(r#"{READ_PLANS}var a=window.__dcPresentation,b=plans[0];if(!a||!b||b.pending)return {{ok:false,held:a,seen:b}};
-            var x=a.plan,y=b.plan,cause={cause};var values=p=>p.cells.map(c=>[c.address,c.shown.text,c.shown.kind,c.shown.provenance,c.shown.formula,c.shown.format]);
-            var input=cause==='resize'?(x.viewport.width!==y.viewport.width||x.viewport.height!==y.viewport.height):cause==='zoom'?x.scale!==y.scale:y.presentation.fonts>x.presentation.fonts;
-            var same=a.commands===b.commands&&x.publication.workbook===y.publication.workbook&&x.publication.revision===y.publication.revision&&JSON.stringify(x.publication.calculation_through)===JSON.stringify(y.publication.calculation_through)&&JSON.stringify(values(x))===JSON.stringify(values(y));
-            return {{ok:input&&same&&y.presentation.epoch>x.presentation.epoch,cause,input,same,held:a,seen:b}};"#)
-        }
-        Check::Spill(name, first, last) => {
-            let first = serde_json::to_string(first).unwrap();
-            let last = serde_json::to_string(last).unwrap();
-            format!("var e={},a=document.querySelector('[data-dnacalc=column-header][data-column='+{first}+']'),b=document.querySelector('[data-dnacalc=column-header][data-column='+{last}+']');if(!e||!a||!b)return false;var r=e.getBoundingClientRect();return Math.abs(r.left-a.getBoundingClientRect().left)<1&&Math.abs(r.right-b.getBoundingClientRect().right)<1;",q(name))
-        }
-        Check::Aligned(name, horizontal, vertical) => {
-            let h = serde_json::to_string(horizontal).unwrap();
-            let v = serde_json::to_string(vertical).unwrap();
-            format!(r#"var e={};if(!e)return false;var t=e.querySelector('.dc-cell-text'),r=e.getBoundingClientRect(),s=getComputedStyle(e),c=e.dataset.cell.match(/[A-Z]+/)[0],a=document.querySelector('[data-dnacalc=column-header][data-column='+c+']')?.getBoundingClientRect();if(!t||!a)return false;var b=t.getBoundingClientRect(),h={h},v={v},ok=true;
-            if(h==='left')ok=Math.abs(b.left-(r.left+parseFloat(s.paddingLeft)))<1;
-            if(h==='right')ok=Math.abs(b.right-(r.right-parseFloat(s.paddingRight)))<1;
-            if(h==='center')ok=Math.abs((b.left+b.right-a.left-a.right)/2)<1;
-            if(h.startsWith('across:')){{var z=document.querySelector('[data-dnacalc=column-header][data-column='+h.slice(7)+']')?.getBoundingClientRect();ok=!!z&&Math.abs((b.left+b.right-a.left-z.right)/2)<1;}}
-            if(h==='spread'){{var w=document.createTreeWalker(t,NodeFilter.SHOW_TEXT),nodes=[];while(w.nextNode())if(w.currentNode.textContent.length)nodes.push(w.currentNode);if(!nodes.length)return false;var f=document.createRange(),l=document.createRange(),n=nodes[0],m=nodes[nodes.length-1];f.setStart(n,0);f.setEnd(n,1);l.setStart(m,m.length-1);l.setEnd(m,m.length);ok=Math.abs(f.getBoundingClientRect().left-r.left-parseFloat(s.paddingLeft))<1&&Math.abs(l.getBoundingClientRect().right-r.right+parseFloat(s.paddingRight))<1;}}
-            var ts=getComputedStyle(t),fontProbe=document.createElement('canvas').getContext('2d');fontProbe.font=[s.fontStyle,s.fontWeight,s.fontSize,s.fontFamily].join(' ');var fm=fontProbe.measureText('Mg'),shift=ts.whiteSpace==='pre'&&ts.transform==='none'&&!t.textContent.includes('\n')?(fm.fontBoundingBoxAscent+fm.fontBoundingBoxDescent-parseFloat(s.fontSize))/2:0;
-            if(v==='top')ok=ok&&Math.abs(b.top-r.top-parseFloat(s.paddingTop)-shift)<1;
-            if(v==='bottom')ok=ok&&Math.abs(b.bottom-r.bottom+parseFloat(s.paddingBottom)+shift)<1;
-            if(v==='center')ok=ok&&Math.abs((b.top+b.bottom-r.top-r.bottom)/2)<1;
-            if(v==='justify'||v==='distributed'){{var lines=[...t.children].map(x=>x.getBoundingClientRect());ok=ok&&lines.length>1;var gap=lines.length>1?lines[1].top-lines[0].bottom:0;ok=ok&&gap>1&&lines.slice(1).every((l,i)=>Math.abs(l.top-lines[i].bottom-gap)<1);if(v==='justify')ok=ok&&Math.abs(lines[0].top-r.top)<1&&Math.abs(lines.at(-1).bottom-r.bottom)<1;else ok=ok&&lines[0].top>r.top+1&&lines.at(-1).bottom<r.bottom-1&&Math.abs(lines[0].top-r.top-(r.bottom-lines.at(-1).bottom))<1;}}
-            return ok;"#,q(name))
-        }
+        Check::DownloadedSession(..) | Check::DownloadedText(..) | Check::Clipboard(_) => unreachable!(),
         Check::Before(first, last) => {
             let a = serde_json::to_string(&select(app, first)).unwrap();
             let b = serde_json::to_string(&select(app, last)).unwrap();
@@ -1822,50 +1589,14 @@ fn observe(app: &App, session: &Session, check: &Check) -> Result<Value, String>
                 "var a=document.querySelector({a}),b=document.querySelector({b});return !!a&&!!b&&a.getBoundingClientRect().top<b.getBoundingClientRect().top;"
             )
         }
-
-        Check::PinnedCell | Check::ViewRetained => {
-            let pinned=matches!(check,Check::PinnedCell);
-            format!(r#"var g=document.querySelector('[data-dnacalc=grid]'),key=document.querySelector('[data-dnacalc=sheet-tab][aria-selected=true]')?.dataset.sheet,h=(window.__dcViews||{{}})[key];if(!g||!h)return {{ok:false}};var e=document.querySelector(h.selector),r=e?.getBoundingClientRect()||window.__rendererCoreCheck?.({{op:'rect',selector:h.selector}}).seen;if(!r)return {{ok:false,held:h}};var b=g.getBoundingClientRect(),s={{x:r.left-b.left,y:r.top-b.top,w:r.width,h:r.height,left:g.scrollLeft,top:g.scrollTop,zoom:document.querySelector('[data-dnacalc=zoom]')?.textContent,address:document.querySelector('[data-dnacalc=name-box]')?.value}};var same=['x','y','w','h'].every(k=>Math.abs(s[k]-h[k])<2);return {{ok:same&&({}),held:h,seen:s}};"#,
-                if pinned {"s.left>h.left+1&&s.top>h.top+1"} else {"Math.abs(s.left-h.left)<2&&Math.abs(s.top-h.top)<2&&s.zoom===h.zoom&&s.address===h.address"})
-        }
-        Check::TextBounds(name)=>format!("var e={};if(!e)return false;var t=e.querySelector('.dc-cell-text');if(!t)return false;var a=e.getBoundingClientRect(),b=t.getBoundingClientRect();return b.left>=a.left-1&&b.right<=a.right+1&&b.top>=a.top-1&&b.bottom<=a.bottom+1;",q(name)),
-        Check::MaxWidth(name,_) => format!("var e={};return e?e.getBoundingClientRect().width:null;",q(name)),
-        Check::FitsText(name) => format!("var e={};if(!e)return null;var s=getComputedStyle(e),c=document.createElement('canvas').getContext('2d');c.font=s.font;var t=e.querySelector('.dc-cell-text');return [t?t.getBoundingClientRect().width:c.measureText(e.value||e.textContent).width,e.clientWidth-parseFloat(s.paddingLeft)-parseFloat(s.paddingRight)];",q(name)),
         Check::Role(..) | Check::Name(..) => unreachable!(),
-        Check::DragExtended => "var g=document.querySelector('[data-dnacalc=grid]'),s=document.querySelector('[data-dnacalc=selection]');if(!g||!s)return false;var a=s.dataset.area, n=Number(a.split(':')[1]?.match(/[0-9]+$/)?.[0]);return a.startsWith('A1:')&&n>g.querySelectorAll('[role=row]').length&&g.scrollTop>0;".to_owned(),
-        Check::PageAligned { horizontal } => {
-            let aligned = if *horizontal {
-                "r.left>b.left+80&&r.right<b.right-20&&\
-                 g.scrollLeft>g.clientWidth-2*r.width-16&&g.scrollLeft<g.clientWidth"
-            } else {
-                "r.top>b.top+22&&r.bottom<b.bottom-20&&g.scrollTop>0"
-            };
-            format!(
-                "var g=document.querySelector('[data-dnacalc=grid]');\
-                 var a=document.querySelector('[data-dnacalc=active-cell]');\
-                 if(!g||!a)return false;\
-                 var r=a.getBoundingClientRect(),b=g.getBoundingClientRect();return {aligned};"
-            )
-        }
-        Check::ScrollAtEnd => "var g=document.querySelector('[data-dnacalc=grid]');return !!g&&g.scrollTop>0&&Math.abs(g.scrollHeight-g.clientHeight-g.scrollTop)<3&&g.scrollHeight<=8000001;".to_owned(),
-        Check::ActiveDescendant(name) => format!(
-            "var e={}; var id=e && e.getAttribute('aria-activedescendant'); var child=id && document.getElementById(id); return !!child && e.contains(child);",
-            q(name)
-        ),
-        Check::Contained(child, parent) => format!(
-            "var e={},p={};if(!e||!p)return false;var r=e.getBoundingClientRect(),b=p.getBoundingClientRect();return r.width>0&&r.height>0&&r.left>=b.left-1&&r.top>=b.top-1&&r.right<=b.right+1&&r.bottom<=b.bottom+1;",q(child),q(parent)),
         Check::Reachable(name) => format!(
             "var e={}; if(!e) return false; var r=e.getBoundingClientRect(); return r.width>0 && r.height>0 && r.left>=0 && r.top>=0 && r.right<=innerWidth+1 && r.bottom<=innerHeight+1 && getComputedStyle(e).visibility==='visible';",
             q(name)
         ),
-        Check::HitTarget(name) => format!("var e={};if(!e)return false;var r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!hit&&e.contains(hit);",q(name)),
         Check::Bounded(name, _) | Check::Count(name,_) => format!(
             "return document.querySelectorAll('{}').length;",
             select(app, name).replace('\'', "\\'")
-        ),
-        Check::Contrast(name) => format!(
-            "var e={}; if(!e) return null; var s=getComputedStyle(e); function lum(c) {{ var v=c.match(/[0-9.]+/g).slice(0,3).map(Number).map(x=>{{x/=255;return x<=0.04045?x/12.92:Math.pow((x+0.055)/1.055,2.4);}}); return v[0]*0.2126+v[1]*0.7152+v[2]*0.0722; }} var a=lum(s.color),b=lum(s.backgroundColor); return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);",
-            q(name)
         ),
         Check::Text(name, _) | Check::Starts(name, _) | Check::TextContains(name,_) => {
             format!("var e = {}; return e ? e.textContent : null;", q(name))
@@ -1916,30 +1647,9 @@ fn observe(app: &App, session: &Session, check: &Check) -> Result<Value, String>
 fn satisfied(check: &Check, seen: &Value) -> bool {
     match check {
         Check::Rendered(_, expected) => seen.as_bool() == Some(*expected),
-        Check::PinnedCell
-        | Check::ViewRetained
-        | Check::PresentationChanged(_)
-        | Check::MergedCell(..)
-        | Check::Editability(..)
-        | Check::FontReflow(_) => seen.get("ok").and_then(Value::as_bool) == Some(true),
-        Check::MaxWidth(_, width) => seen
-            .as_f64()
-            .is_some_and(|n| n > 0. && n <= f64::from(*width)),
-        Check::FitsText(_) => seen.as_array().is_some_and(|v| {
-            v[0].as_f64()
-                .zip(v[1].as_f64())
-                .is_some_and(|(need, have)| need <= have + 1.0)
-        }),
-        Check::DownloadedSession(_, _, expected)
-        | Check::Text(_, expected)
-        | Check::PlanCell(_, _, expected)
-        | Check::Value(_, expected)
-        | Check::SelectedText(_, expected)
-        | Check::Attr(_, _, expected)
-        | Check::Role(_, expected)
-        | Check::Name(_, expected) => seen.as_str() == Some(expected),
+        Check::DownloadedSession(_, _, expected) | Check::Text(_, expected) | Check::Value(_, expected) | Check::SelectedText(_, expected) | Check::Attr(_, _, expected) | Check::Role(_, expected) | Check::Name(_, expected) => seen.as_str() == Some(expected),
         Check::Starts(_, prefix) => seen.as_str().is_some_and(|text| text.starts_with(prefix)),
-        Check::TextContains(_, part) | Check::DownloadedPartContains(_, _, part) => {
+        Check::TextContains(_, part) => {
             seen.as_str().is_some_and(|text| text.contains(part))
         }
         Check::Fits => seen.as_array().is_some_and(|sizes| {
@@ -1984,30 +1694,7 @@ fn satisfied(check: &Check, seen: &Value) -> bool {
                 .iter()
                 .any(|item| item.as_str().is_some_and(|text| text.starts_with(wanted)))
         }),
-        Check::PrintRefreshed
-        | Check::PrintDocument(_)
-        | Check::Aligned(..)
-        | Check::PlanAbsent(_)
-        | Check::PlanReady
-        | Check::PainterStable
-        | Check::HeaderHeightRetained
-        | Check::MinHeight(..)
-        | Check::CanvasInk(_)
-        | Check::ActiveSemantic(_)
-        | Check::HashMask(_)
-        | Check::Spill(..)
-        | Check::TextBounds(_)
-        | Check::Before(_, _)
-        | Check::Absent(_)
-        | Check::Focused(_)
-        | Check::Contained(_, _)
-        | Check::Reachable(_)
-        | Check::HitTarget(_)
-        | Check::ActiveDescendant(_)
-        | Check::DragExtended
-        | Check::PageAligned { .. }
-        | Check::ScrollAtEnd => seen.as_bool() == Some(true),
-        Check::Contrast(_) => seen.as_f64().is_some_and(|ratio| ratio >= 4.5),
+        Check::Before(_, _) | Check::Absent(_) | Check::Focused(_) | Check::Reachable(_) => seen.as_bool() == Some(true),
         Check::Count(_, expected) => seen.as_u64() == Some(*expected as u64),
         Check::Bounded(_, limit) => seen
             .as_u64()
@@ -2038,67 +1725,12 @@ fn satisfied(check: &Check, seen: &Value) -> bool {
 
 fn describe(check: &Check) -> String {
     match check {
-        Check::PrintRefreshed => {
-            "recalculation replaces the preview epoch and its printed volatile value".into()
-        }
-        Check::PrintDocument(pages) => format!(
-            "the completed application print document has {pages} physical pages and decoded drawings"
-        ),
+
         Check::Rendered(name, expected) => {
             format!("the browser reports {name} rendered: {expected}")
         }
         Check::DownloadedSession(name, field, expected) => {
             format!("download {name} {field} is {expected:?}")
-        }
-        Check::DownloadedPartContains(name, part, expected) => {
-            format!("download {name} part {part} contains {expected:?}")
-        }
-        Check::PlanCell(address, field, expected) => {
-            format!("RenderPlan {address}.{field} is {expected:?}")
-        }
-        Check::PlanAbsent(address) => format!("RenderPlan has no painted {address}"),
-        Check::PlanReady => {
-            "the committed RenderPlan is ready and the transport has no pending requests".into()
-        }
-        Check::PainterStable => {
-            "switching painter preserves the exact committed plan and command count".into()
-        }
-        Check::CanvasInk(address) => {
-            if address.starts_with('[') {
-                format!("Canvas2D has a nonwhite drawing in {address}")
-            } else {
-                format!("Canvas2D has rasterized text in {address}")
-            }
-        }
-        Check::PresentationChanged(cause) => format!(
-            "{cause} rebuilds the RenderPlan without changing values, model revision or submitting a workbook command"
-        ),
-        Check::MergedCell(address, rows, cols) => {
-            format!("{address} has one semantic identity and {rows} by {cols} merged paint spans")
-        }
-        Check::Editability(address, allowed) => format!(
-            "{address} has committed host preflight editability {allowed} in paint and accessibility"
-        ),
-        Check::FontReflow(address) => {
-            format!("{address}'s applied real font changes measured and painted width and overflow")
-        }
-        Check::HashMask(address) => format!(
-            "{address}'s painted numeric overflow mask is the largest hash run that fits its actual font"
-        ),
-        Check::ActiveSemantic(address) => {
-            format!("{address} is the one active semantic cell and accessibility descendant")
-        }
-        Check::Aligned(name, h, v) => {
-            format!("{name} text aligns {h}/{v} in its physical source cell")
-        }
-        Check::Spill(name, first, last) => {
-            format!("{name} text clips between columns {first} and {last}")
-        }
-        Check::MinHeight(name, pixels) => {
-            format!("{name} keeps at least {pixels} pixels of visible height")
-        }
-        Check::HeaderHeightRetained => {
-            "the workbook title retains the header's measured height".to_owned()
         }
         Check::Before(first, last) => format!("{first} precedes {last} in the rendered layout"),
         Check::Text(name, expected) => format!("{name} is {expected:?}"),
@@ -2115,29 +1747,6 @@ fn describe(check: &Check) -> String {
         Check::Role(name, value) => format!("{name} has computed accessibility role {value}"),
         Check::Name(name, value) => format!("{name} has computed accessible name {value}"),
         Check::Reachable(name) => format!("{name} fits within the viewport"),
-        Check::HitTarget(name) => format!("the browser hit test reaches {name}"),
-        Check::Contained(child, parent) => format!("{child} fits inside {parent}"),
-        Check::PinnedCell => {
-            "the frozen cell keeps its rectangle while both scroll axes move".to_owned()
-        }
-        Check::ViewRetained => {
-            "the sheet retains its selection, zoom, scroll and active-cell geometry".to_owned()
-        }
-        Check::TextBounds(name) => format!("{name}'s rendered text fits within its cell"),
-        Check::FitsText(name) => format!("{name} displays its complete text"),
-        Check::MaxWidth(name, width) => format!("{name} is no wider than {width}px"),
-        Check::DragExtended => {
-            "selection extends beyond the initial viewport after a real out-of-view drag".to_owned()
-        }
-        Check::PageAligned { horizontal } => format!(
-            "{} moves the viewport and retains an interior active-cell position",
-            if *horizontal { "Alt+PageDown" } else { "PageDown" },
-        ),
-        Check::ScrollAtEnd => {
-            "physical scroll reaches the last worksheet row within browser bounds".to_owned()
-        }
-        Check::Contrast(name) => format!("{name} has text contrast at least 4.5:1"),
-        Check::ActiveDescendant(name) => format!("{name} identifies a rendered active descendant"),
         Check::Count(name, expected) => format!("{name} has exactly {expected} elements"),
         Check::Bounded(name, limit) => format!("{name} has between 1 and {limit} elements"),
         Check::Attr(name, attribute, expected) => {
@@ -2228,16 +1837,7 @@ fn capture_print_pdf(
 
 fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<(), String> {
     match action {
-        Action::WorkerCalculation => {
-            let result = session.script(&fixtures::calculation_script())?;
-            println!("{} WORKER finite calculation: {result}", app.label);
-            Ok(())
-        }
-        Action::WorkerPathPersona => {
-            let result = session.script(fixtures::path_persona_script())?;
-            println!("{} WORKER browser path persona: {result}", app.label);
-            Ok(())
-        }
+
         Action::FormulaLink(fragment) => {
             let fragment = serde_json::to_string(fragment).expect("a serializable fragment");
             let url = session.script(&format!(
@@ -2252,22 +1852,6 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 .ok_or("No page URL")?
                 .to_owned();
             session.post("/url", json!({"url":url}))?;
-            Ok(())
-        }
-        Action::RememberView(name) => {
-            // Name-box navigation resolves through the worker. Capture the selected view only
-            // after that reply, rather than the input's temporary, still-typed range text.
-            if let Some(reason) = wait_for(
-                app,
-                session,
-                &Check::Absent("[data-dnacalc=skin-grid][disabled]"),
-                settle(),
-            ) {
-                return Err(reason);
-            }
-            let selector = serde_json::to_string(&select(app, name)).unwrap();
-            let canvas_rect = renderer::cell_rect(app, session, name)?.unwrap_or(Value::Null);
-            session.script(&format!(r#"var g=document.querySelector('[data-dnacalc=grid]'),e=document.querySelector({selector}),r=e?e.getBoundingClientRect():{canvas_rect},b=g.getBoundingClientRect(),key=document.querySelector('[data-dnacalc=sheet-tab][aria-selected=true]').dataset.sheet;window.__dcViews=window.__dcViews||{{}};window.__dcViews[key]={{selector:{selector},x:r.left-b.left,y:r.top-b.top,w:r.width,h:r.height,left:g.scrollLeft,top:g.scrollTop,zoom:document.querySelector('[data-dnacalc=zoom]').textContent,address:document.querySelector('[data-dnacalc=name-box]').value}};return null;"#))?;
             Ok(())
         }
         Action::ScrollGrid(dx, dy) => {
@@ -2430,10 +2014,6 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             session.script(&format!("if(!Array.isArray(window.__dcHeldReplies))throw Error('Worker reply control requires the latency page');window.__dcHoldReplies={hold};if(!window.__dcHoldReplies)for(const deliver of window.__dcHeldReplies.splice(0))deliver();return null;"))?;
             Ok(())
         }
-        Action::RememberPrintPreview => {
-            session.script("const p=document.querySelector('[data-dnacalc=print-workspace]'),c=p?.querySelector('canvas');if(!p?.dataset.printEpoch||!c)throw new Error('Print values are not ready');window.__dcPrintHold={epoch:p.dataset.printEpoch,values:c.getAttribute('aria-label')};return null;")?;
-            Ok(())
-        }
         Action::CapturePrintPdf(name) => {
             // The Classic preview is the print document. Use its planned size for
             // WebDriver implementations that ignore CSS @page dimensions.
@@ -2515,130 +2095,20 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             }
             Ok(())
         }
-        Action::ManualDownloadFixture
-        | Action::ProtectedDownloadFixture
-        | Action::ViewDownloadFixture(_)
-        | Action::ViewDownloadFixtureFor(_, _)
-        | Action::StyledFixture
-        | Action::AlignmentFixture
-        | Action::ValidationFixture(_) => {
+        Action::ManualDownloadFixture | Action::ViewDownloadFixtureFor(_, _) => {
             #[cfg(target_arch = "wasm32")]
             {
                 Err("Package fixture preparation is native-only".to_owned())
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                let path = if matches!(action, Action::ValidationFixture(_)) {
-                    ws.root
-                        .join("crates/calc-host/tests/fixtures/dc_6yw/data-validation.xlsx")
-                } else if matches!(action, Action::StyledFixture | Action::AlignmentFixture) {
-                    ws.root
-                        .join("crates/calc-doc/tests/fixtures/dc_5sr/features.xlsx")
-                } else {
-                    session.downloads.join(match action {
-                        Action::ViewDownloadFixtureFor(name, _) => *name,
-                        _ => "Book1.xlsx",
-                    })
-                };
+                let path = session.downloads.join(match action {
+                    Action::ViewDownloadFixtureFor(name, _) => *name,
+                    _ => "Book1.xlsx",
+                });
                 let bytes = downloaded_bytes(&path)?;
-                if matches!(action, Action::AlignmentFixture) {
-                    return fs::write(
-                        session.downloads.join("alignment.xlsx"),
-                        fixtures::alignment(&bytes)?,
-                    )
-                    .map_err(|e| e.to_string());
-                }
                 let parts = crate::oracle_cases::package_parts(&bytes)?;
-                if let Action::ValidationFixture(kind) = action {
-                    if matches!(
-                        *kind,
-                        "sort"
-                            | "sort-pointwise"
-                            | "sort-links"
-                            | "sort-periods"
-                            | "sort-rich"
-                            | "filter-default-buttons"
-                            | "filter-invalid-boolean"
-                    ) {
-                        return fs::write(
-                            session.downloads.join(format!("validation-{kind}.xlsx")),
-                            fixtures::sort_metadata(&bytes, kind)?,
-                        )
-                        .map_err(|e| e.to_string());
-                    }
-                    let name = "xl/worksheets/sheet1.xml";
-                    let xml =
-                        std::str::from_utf8(parts.get(name).ok_or("no validation worksheet")?)
-                            .map_err(|e| e.to_string())?;
-                    if *kind != "list" {
-                        let mut xml = xml.to_owned();
-                        if *kind == "audit" {
-                            let cell = "<c r=\"A1\"><f>1</f><v>1</v></c>";
-                            if let Some(start) = xml.find("<c r=\"A1\"") {
-                                let end =
-                                    start + xml[start..].find("</c>").ok_or("unclosed A1")? + 4;
-                                xml.replace_range(start..end, cell);
-                            } else if let Some(row) = xml.find("<row r=\"1\"") {
-                                let start = row + xml[row..].find('>').ok_or("unclosed row")? + 1;
-                                xml.insert_str(start, cell);
-                            } else {
-                                let start = xml.find("<sheetData>").ok_or("no sheet data")?
-                                    + "<sheetData>".len();
-                                xml.insert_str(start, &format!("<row r=\"1\">{cell}</row>"));
-                            }
-                        } else if *kind == "candidate" {
-                            let rule = r#"<dataValidation type="custom" allowBlank="1" showErrorMessage="1" errorTitle="Positive only" error="Enter a positive result" sqref="M1:M5"><formula1>M1&gt;0</formula1></dataValidation>"#;
-                            xml = xml
-                                .replace(
-                                    "<dataValidations count=\"8\">",
-                                    "<dataValidations count=\"9\">",
-                                )
-                                .replace(
-                                    "</dataValidations>",
-                                    &format!("{rule}</dataValidations>"),
-                                );
-                        } else {
-                            return Err("Unknown validation fixture variation".into());
-                        }
-                        let bytes = crate::oracle_cases::replace_package_parts(
-                            &bytes,
-                            &std::collections::BTreeMap::from([(
-                                name.to_owned(),
-                                xml.into_bytes(),
-                            )]),
-                        )?;
-                        return fs::write(
-                            session.downloads.join(format!("validation-{kind}.xlsx")),
-                            bytes,
-                        )
-                        .map_err(|e| e.to_string());
-                    }
-                    if !xml.contains("\"Red,Green,Blue\"") {
-                        return Err("The retained validation list fixture changed".into());
-                    }
-                    let items = (1..=40)
-                        .map(|n| format!("V{n:02}"))
-                        .collect::<Vec<_>>()
-                        .join(",");
-                    let xml = xml
-                        .replace("\"Red,Green,Blue\"", &format!("\"{items}\""))
-                        .replace("sqref=\"A1:A5\"", "sqref=\"A1:A40\"")
-                        .replace("promptTitle=\"Colour\"", "promptTitle=\"Choice\"")
-                        .replace("Pick a colour", "Pick an item")
-                        .replace("Choose Red, Green or Blue", "Choose an item from the list");
-                    let bytes = crate::oracle_cases::replace_package_parts(
-                        &bytes,
-                        &std::collections::BTreeMap::from([(name.to_owned(), xml.into_bytes())]),
-                    )?;
-                    return fs::write(session.downloads.join("validation-list.xlsx"), bytes)
-                        .map_err(|e| e.to_string());
-                }
-                if let Some(view) = match action {
-                    Action::ViewDownloadFixture(view) | Action::ViewDownloadFixtureFor(_, view) => {
-                        Some(view)
-                    }
-                    _ => None,
-                } {
+                if let Action::ViewDownloadFixtureFor(_, view) = action {
                     let name = "xl/worksheets/sheet1.xml";
                     let xml = std::str::from_utf8(parts.get(name).ok_or("no worksheet part")?)
                         .map_err(|e| e.to_string())?;
@@ -2655,54 +2125,6 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                         &std::collections::BTreeMap::from([(name.to_owned(), xml.into_bytes())]),
                     )?;
                     return fs::write(session.downloads.join("view.xlsx"), bytes)
-                        .map_err(|e| e.to_string());
-                }
-                if matches!(action, Action::StyledFixture) {
-                    let styles = "xl/styles.xml";
-                    let sheet = "xl/worksheets/sheet1.xml";
-                    let xml = std::str::from_utf8(parts.get(styles).ok_or("no styles")?)
-                        .map_err(|e| e.to_string())?;
-                    let mut xml = xml.replacen(
-                        "<name val=\"Tahoma\"",
-                        "<name val=\"DNA Calc Deliberately Absent Font 971p\"",
-                        1,
-                    );
-                    // Extend the retained fixture's style table: rotation and indentation reuse its base font.
-                    let count = xml
-                        .split("<cellXfs count=\"")
-                        .nth(1)
-                        .and_then(|s| s.split('"').next())
-                        .ok_or("cell formats")?
-                        .parse::<usize>()
-                        .map_err(|e| e.to_string())?;
-                    xml=xml.replacen(&format!("<cellXfs count=\"{count}\""),&format!("<cellXfs count=\"{}\"",count+3),1).replacen("</cellXfs>","<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment textRotation=\"45\"/></xf><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment indent=\"2\"/></xf><xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs>",1);
-                    let sheet_xml = std::str::from_utf8(parts.get(sheet).ok_or("no worksheet")?)
-                        .map_err(|e| e.to_string())?;
-                    let sheet_xml=sheet_xml.replacen("</sheetData>",&format!("<row r=\"30\"><c r=\"A30\" s=\"{count}\" t=\"inlineStr\"><is><t>rotated wide text</t></is></c><c r=\"B30\" s=\"{}\" t=\"inlineStr\"><is><t>indented text</t></is></c><c r=\"D30\" s=\"{}\" t=\"inlineStr\"><is><t>unavailable font</t></is></c></row></sheetData>",count+1,count+2),1);
-                    let bytes = crate::oracle_cases::replace_package_parts(
-                        &bytes,
-                        &std::collections::BTreeMap::from([
-                            (styles.to_owned(), xml.into_bytes()),
-                            (sheet.to_owned(), sheet_xml.into_bytes()),
-                        ]),
-                    )?;
-                    return fs::write(session.downloads.join("styled.xlsx"), bytes)
-                        .map_err(|e| e.to_string());
-                }
-                if matches!(action, Action::ProtectedDownloadFixture) {
-                    let name = "xl/worksheets/sheet1.xml";
-                    let xml = std::str::from_utf8(parts.get(name).ok_or("no worksheet part")?)
-                        .map_err(|e| e.to_string())?;
-                    let xml = xml.replacen(
-                        "</sheetData>",
-                        "</sheetData><sheetProtection sheet=\"1\"/>",
-                        1,
-                    );
-                    let bytes = crate::oracle_cases::replace_package_parts(
-                        &bytes,
-                        &std::collections::BTreeMap::from([(name.to_owned(), xml.into_bytes())]),
-                    )?;
-                    return fs::write(session.downloads.join("protected.xlsx"), bytes)
                         .map_err(|e| e.to_string());
                 }
                 let xml =
@@ -2921,53 +2343,11 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         },
         Action::CtrlClick(name) | Action::ShiftClick(name) => {
             let modifier = if matches!(action, Action::CtrlClick(_)) { "\u{E009}" } else { "\u{E008}" };
-            if renderer::cell_rect(app, session, name)?.is_some() {
-                session.post("/actions",json!({"actions":[{"type":"key","id":"modifiers","actions":[{"type":"keyDown","value":modifier}]}]}))?;
-                let clicked = renderer::click_cell(app, session, name, false);
-                let released=session.post("/actions",json!({"actions":[{"type":"key","id":"modifiers","actions":[{"type":"keyUp","value":modifier}]}]}));
-                clicked?;
-                released?;
-                return Ok(());
-            }
             let element = session.element(&select(app, name))?;
             session.post("/actions",json!({"actions":[
                 {"type":"key","id":"modifiers","actions":[{"type":"keyDown","value":modifier},{"type":"pause"},{"type":"pause"},{"type":"keyUp","value":modifier}]},
                 {"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0},{"type":"pointerDown","button":0},{"type":"pointerUp","button":0},{"type":"pause"}]}
             ]}))?;
-            Ok(())
-        }
-        Action::DragOutside(name) => {
-            let (origin, start_x, start_y) = if let Some(rect) =
-                renderer::cell_rect(app, session, name)?
-            {
-                if rect["reachable"] != true {
-                    return Err(format!("Canvas drag source is obscured or clipped: {rect}"));
-                }
-                (
-                    json!("viewport"),
-                    rect["visible_point"][0]
-                        .as_f64()
-                        .ok_or("missing drag x")?
-                        .round() as i64,
-                    rect["visible_point"][1]
-                        .as_f64()
-                        .ok_or("missing drag y")?
-                        .round() as i64,
-                )
-            } else {
-                (
-                    json!({"element-6066-11e4-a52e-4f735466cecf":session.element(&select(app,name))?}),
-                    0,
-                    0,
-                )
-            };
-            let coordinates=session.script("var r=document.querySelector('[data-dnacalc=grid]').getBoundingClientRect();return [Math.round(r.left+90),Math.min(innerHeight-2,Math.round(r.bottom+24))];")?;
-            let x = coordinates[0].as_i64().ok_or("drag x")?;
-            let y = coordinates[1].as_i64().ok_or("drag y")?;
-            session.post("/actions",json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
-                {"type":"pointerMove","duration":0,"origin":origin,"x":start_x,"y":start_y},{"type":"pointerDown","button":0},
-                {"type":"pointerMove","duration":200,"origin":"viewport","x":x,"y":y},{"type":"pause","duration":700},{"type":"pointerUp","button":0}
-            ]}]}))?;
             Ok(())
         }
         Action::DoubleClickEdge(name, rows) | Action::ShiftDoubleClickEdge(name, rows) => {
@@ -3015,9 +2395,6 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             Ok(())
         }
         Action::DoubleClick(name) | Action::HeldClick(name, _) => {
-            if matches!(action, Action::DoubleClick(_)) && renderer::click_cell(app, session, name, true)? {
-                return Ok(());
-            }
             let element = session.element(&select(app, name))?;
             let mut clicks = vec![
                 json!({"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":element},"x":0,"y":0}),
@@ -3036,20 +2413,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::Drag(from, to) | Action::CtrlDrag(from, to)
         | Action::ShiftDrag(from, to) | Action::RightDrag(from, to) => {
             let point = |name: &str| -> Result<Value, String> {
-                if let Some(rect) = renderer::cell_rect(app, session, name)? {
-                    if rect["reachable"] != true {
-                        return Err(format!(
-                            "Canvas drag endpoint is obscured or clipped: {rect}"
-                        ));
-                    }
-                    Ok(
-                        json!({"type":"pointerMove","duration":200,"origin":"viewport","x":rect["visible_point"][0].as_f64().ok_or("missing drag x")?.round() as i64,"y":rect["visible_point"][1].as_f64().ok_or("missing drag y")?.round() as i64}),
-                    )
-                } else {
-                    Ok(
-                        json!({"type":"pointerMove","duration":200,"origin":{"element-6066-11e4-a52e-4f735466cecf":session.element(&select(app,name))?},"x":0,"y":0}),
-                    )
-                }
+                Ok(json!({"type":"pointerMove","duration":200,"origin":{"element-6066-11e4-a52e-4f735466cecf":session.element(&select(app,name))?},"x":0,"y":0}))
             };
             let mut start = point(from)?;
             start["duration"] = json!(0);
@@ -3260,57 +2624,6 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
             release?;
             Ok(())
         }
-        Action::DragToCell(from, row, col) => {
-            // Like RememberView, wait for name-box navigation to finish before reading
-            // geometry: the old handle can exist while the new target headers do not.
-            if let Some(reason) = wait_for(
-                app,
-                session,
-                &Check::Absent("[data-dnacalc=skin-grid][disabled]"),
-                settle(),
-            ) {
-                return Err(reason);
-            }
-            if let Some(reason) = wait_for(app, session, &Check::PlanReady, settle()) {
-                return Err(reason);
-            }
-            let started = Instant::now();
-            let xy = loop {
-                let xy=session.script(&format!(r#"
-                    var g=document.querySelector('[data-dnacalc=grid]'),b=g.getBoundingClientRect();
-                    var c=document.querySelector('[data-dnacalc=column-header][data-column="{col}"]'),r=document.querySelector('[data-dnacalc=row-header][data-row="{row}"]');
-                    var cr=c?.getBoundingClientRect(),rr=r?.getBoundingClientRect(),x=cr?cr.left+cr.width/2:0,y=rr?rr.top+rr.height/2:0;
-                    var left=b.left+(rr?.width||0),top=b.top+(cr?.height||0),right=b.left+g.clientWidth,bottom=b.top+g.clientHeight;
-                    var rows=Array.from(document.querySelectorAll('[data-dnacalc=row-header]')).map(e=>+e.dataset.row),cols=Array.from(document.querySelectorAll('[data-dnacalc=column-header]')).map(e=>e.dataset.column);
-                    var dx=cr?(x<=left+2?-1:x>=right-2?1:0):cols.length&&('{col}'.length<cols[0].length||'{col}'.length===cols[0].length&&'{col}'<cols[0])?-1:1;
-                    var dy=rr?(y<=top+2?-1:y>=bottom-2?1:0):rows.length&&{row}<Math.min(...rows)?-1:1;
-                    if(cr&&rr&&cr.width>0&&rr.height>0&&!dx&&!dy)return [Math.round(x),Math.round(y)];
-                    return {{dx,dy}};
-                "#))?;
-                if xy.is_array() {
-                    break xy;
-                }
-                if started.elapsed() >= settle() {
-                    return Err(format!(
-                        "Fill target {col}{row} did not acquire rendered headers"
-                    ));
-                }
-                // Use the same real wheel action as ScrollGrid, without changing selection.
-                let dx = 8 * xy["dx"].as_i64().unwrap_or(0) as i32;
-                let dy = 8 * xy["dy"].as_i64().unwrap_or(0) as i32;
-                if dx != 0 || dy != 0 {
-                    act(ws, app, session, &Action::ScrollGrid(dx, dy))?;
-                    if let Some(reason) = wait_for(app, session, &Check::PlanReady, settle()) {
-                        return Err(reason);
-                    }
-                } else {
-                    thread::sleep(Duration::from_millis(20));
-                }
-            };
-            let from = session.element(&select(app, from))?;
-            session.post("/actions",json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[{"type":"pointerMove","duration":0,"origin":{"element-6066-11e4-a52e-4f735466cecf":from},"x":0,"y":0},{"type":"pointerDown","button":0},{"type":"pointerMove","duration":200,"origin":"viewport","x":xy[0],"y":xy[1]},{"type":"pointerUp","button":0}]}]}))?;
-            Ok(())
-        }
         Action::Composing(name, text) => {
             let selector = serde_json::to_string(&select(app, name)).unwrap();
             let text = serde_json::to_string(text).unwrap();
@@ -3320,83 +2633,6 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::CompositionEnd(name) => {
             let selector = serde_json::to_string(&select(app, name)).unwrap();
             session.script(&format!("document.querySelector({selector}).dispatchEvent(new CompositionEvent('compositionend', {{bubbles:true}})); return null;"))?;
-            Ok(())
-        }
-        Action::SetPainter(mode) => {
-            act(ws, app, session, &Action::OpenDetails("pane-tools"))?;
-            let css = select(app, "grid-painter");
-            session.keys(
-                &css,
-                if *mode == "canvas" {
-                    "c\u{E007}"
-                } else {
-                    "d\u{E007}"
-                },
-            )?;
-            if let Some(reason) = wait_for(
-                app,
-                session,
-                &Check::Attr("grid", "data-painter", mode),
-                settle(),
-            ) {
-                return Err(reason);
-            }
-            session.keys(&select(app, "grid"), ESCAPE)
-        }
-        Action::RememberPresentation => {
-            if let Some(reason) = wait_for(app, session, &Check::PlanReady, settle()) {
-                return Err(reason);
-            }
-            let started = Instant::now();
-            loop {
-                let current=session.script(&format!("{READ_PLANS}var p=plans[0],g=document.querySelector('[data-dnacalc=grid][data-grid-active=true]');return !!p&&!p.pending&&!!g&&p.plan.viewport.width===g.clientWidth&&p.plan.viewport.height===g.clientHeight;"))?;
-                if current.as_bool() == Some(true) {
-                    break;
-                }
-                if started.elapsed() > settle() {
-                    return Err(
-                        "The committed viewport does not match the actual active grid".into(),
-                    );
-                }
-                thread::sleep(Duration::from_millis(100));
-            }
-            session.script(&format!(
-                "{READ_PLANS}window.__dcPresentation=plans[0];window.__dcHeaderHeight=document.querySelector('.dc-mast')?.getBoundingClientRect().height;window.__dcTextBounds=Object.fromEntries(Array.from(document.querySelectorAll('[data-dnacalc=cell]')).map(e=>[e.dataset.cell,e.querySelector('.dc-cell-text')?.getBoundingClientRect().width]));return null;"
-            ))?;
-            Ok(())
-        }
-        Action::FontLoaded => {
-            session
-                .script("document.fonts.dispatchEvent(new Event('loadingdone'));return null;")?;
-            Ok(())
-        }
-        Action::LoadLocalFont | Action::LoadAppliedFont => {
-            let applied = matches!(action, Action::LoadAppliedFont);
-            let script = r#"return (async function() {
-                const applied = $APPLIED, family = applied ? 'DnacalcReflow' : 'DnacalcSmokeFont';
-                const face = new FontFace(family, applied ? 'local("DejaVu Sans Mono"), local("Liberation Mono"), local("Courier New")' : 'local("DejaVu Sans"), local("Liberation Sans"), local("Arial"), local("Segoe UI")');
-                let finish, timer;
-                const completed = new Promise((resolve, reject) => {
-                    timer = setTimeout(() => reject(new Error('The local font did not complete within 8 seconds')), 8000);
-                    finish = event => {
-                    if (event.fontfaces.includes(face)) resolve(event.isTrusted);
-                }; });
-                document.fonts.addEventListener('loadingdone', finish);
-                document.fonts.add(face);
-                try {
-                    const [faces, trusted] = await Promise.all([document.fonts.load('13px '+family, 'iiii123'), completed]);
-                    if (!trusted || face.status !== 'loaded' || !faces.includes(face)) throw new Error('No real FontFaceSet completion for the loaded font');
-                    const result = { status: face.status, trusted, faces: faces.length };
-                    if (applied) window.__dcAppliedFont = result;
-                    return result;
-                } finally {
-                    clearTimeout(timer);
-                    document.fonts.removeEventListener('loadingdone', finish);
-                    if (!applied) document.fonts.delete(face);
-                }
-            })();"#.replace("$APPLIED", if applied {"true"}else{"false"});
-            let result = session.script(&script)?;
-            println!("{} FONT completion: {result}", app.label);
             Ok(())
         }
         Action::Wait(check) => wait_for(app, session, check, settle()).map_or(Ok(()), Err),
@@ -3410,14 +2646,6 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::Upload(name, path) => {
             let path = ws.root.join(path);
             upload(app, session, name, &path)
-        }
-        Action::UploadAs(name, path, filename) => {
-            if Path::new(filename).file_name().and_then(|n| n.to_str()) != Some(filename) {
-                return Err("Use one test filename".into());
-            }
-            let target = session.downloads.join(filename);
-            fs::copy(ws.root.join(path), &target).map_err(|e| e.to_string())?;
-            upload(app, session, name, &target)
         }
         Action::ScrollTo(name, top, left) => {
             let quoted = serde_json::to_string(&select(app, name)).unwrap();
@@ -3613,8 +2841,6 @@ fn wait_for(app: &App, session: &Session, check: &Check, settle: Duration) -> Op
         if started.elapsed() > settle {
             let geometry = if let Check::Reachable(name) = check {
                 session.script(&format!("var e=document.querySelector('{}');return {{viewport:[innerWidth,innerHeight],scroll:[scrollX,scrollY],rect:e?.getBoundingClientRect().toJSON(),ancestors:e?Array.from((function*(n){{for(;n;n=n.parentElement)yield n;}})(e)).slice(0,8).map(n=>({{tag:n.tagName,role:n.getAttribute('data-dnacalc'),rect:n.getBoundingClientRect().toJSON(),overflow:getComputedStyle(n).overflow}})):[]}};",select(app,name))).map(|v|format!("; geometry {v}")).unwrap_or_default()
-            } else if matches!(check, Check::PlanCell(..) | Check::PlanAbsent(_)) {
-                session.script(&format!(r#"{READ_PLANS}return {{held:window.__dcViews,active:document.querySelector('[data-dnacalc=name-box]')?.value,status:document.querySelector('[data-dnacalc=status]')?.textContent,plans:plans.map(p=>({{pane:p.pane,pending:p.pending,viewport:p.plan.viewport,scale:p.plan.scale,range:[p.plan.cells[0]?.address,p.plan.cells.at(-1)?.address],cells:p.plan.cells.filter(c=>c.shown.text).slice(-16).map(c=>[c.address,c.shown.text,c.shown.provenance])}}))}};"#)).map(|v|format!("; rendered state {v}")).unwrap_or_default()
             } else {
                 String::new()
             };
@@ -3664,7 +2890,6 @@ fn note_slow_step(
 /// record. Returns the failures.
 fn run_case(ws: &Workspace, app: &App, session: &Session, case: &Case) -> Vec<String> {
     let mut failures = Vec::new();
-    let mut rendered_state_recorded = false;
     for (index, action) in case.actions.iter().enumerate() {
         let step_started = Instant::now();
         let acted = act(ws, app, session, action);
@@ -3676,7 +2901,6 @@ fn run_case(ws: &Workspace, app: &App, session: &Session, case: &Case) -> Vec<St
                     failures.push(format!("keyboard page state: {state}"));
                 }
             }
-            record_input_trace(session, &mut failures);
             return failures;
         }
     }
@@ -3686,19 +2910,6 @@ fn run_case(ws: &Workspace, app: &App, session: &Session, case: &Case) -> Vec<St
         note_slow_step(app, session, case, "check", index + 1, step_started);
         if let Some(failure) = checked {
             failures.push(failure);
-            if !rendered_state_recorded
-                && matches!(check, Check::PlanCell(..) | Check::PlanAbsent(_))
-            {
-                rendered_state_recorded = true;
-                if let Ok(state) = session.script(&format!(r#"{READ_PLANS}return {{window:[innerWidth,innerHeight],active:document.querySelector('[data-dnacalc=name-box]')?.value,status:document.querySelector('[data-dnacalc=status]')?.textContent,grids:Array.from(document.querySelectorAll('[data-dnacalc=grid]')).map(g=>({{rect:g.getBoundingClientRect().toJSON(),scroll:[g.scrollLeft,g.scrollTop]}})),plans:plans.map(p=>({{pane:p.pane,pending:p.pending,viewport:p.plan.viewport,publication:p.plan.publication,range:[p.plan.cells[0]?.address,p.plan.cells.at(-1)?.address],formulas:p.plan.cells.filter(c=>c.shown.formula).slice(0,32).map(c=>[c.address,c.shown.text,c.shown.formula,c.shown.provenance])}}))}};"#)) {
-                    failures.push(format!("rendered page state: {state}"));
-                }
-            }
-            if matches!(check, Check::PainterStable) {
-                if let Ok(state) = session.script(&format!(r#"{READ_PLANS}var changes=[];function compare(a,b,path){{if(JSON.stringify(a)===JSON.stringify(b)||changes.length>=32)return;if(a&&b&&typeof a==='object'&&typeof b==='object'){{for(var k of new Set([...Object.keys(a),...Object.keys(b)]))compare(a[k],b[k],path+'.'+k);}}else changes.push({{path,before:a,after:b}});}}compare(window.__dcPresentation,plans[0],'plan');return changes;"#)) {
-                    failures.push(format!("presentation differences: {state}"));
-                }
-            }
         }
     }
     match faults(app, session) {
@@ -3706,55 +2917,7 @@ fn run_case(ws: &Workspace, app: &App, session: &Session, case: &Case) -> Vec<St
         Ok(list) => failures.extend(list.into_iter().map(|f| format!("page fault: {f}"))),
         Err(e) => failures.push(format!("cannot read the fault record: {e}")),
     }
-    record_input_trace(session, &mut failures);
     failures
-}
-
-/// Optional diagnostics from a locally instrumented bundle; ordinary pages have no trace.
-fn record_input_trace(session: &Session, failures: &mut Vec<String>) {
-    if failures.is_empty() {
-        return;
-    }
-    if let Ok(state)=session.script(&format!(r#"if(!window.__dcInputTrace)return null;{READ_PLANS}return {{trace:window.__dcInputTrace.slice(-3000),focus:document.activeElement?.getAttribute('data-dnacalc'),active:document.querySelector('[data-dnacalc=name-box]')?.value,grids:Array.from(document.querySelectorAll('[data-dnacalc=grid]')).map(g=>({{rect:g.getBoundingClientRect().toJSON(),scroll:[g.scrollLeft,g.scrollTop]}})),plans:plans.map(p=>({{pane:p.pane,pending:p.pending,viewport:p.plan.viewport,publication:p.plan.publication,range:[p.plan.cells[0]?.address,p.plan.cells.at(-1)?.address],cells:p.plan.cells.filter(c=>c.shown.text||c.shown.formula).slice(0,24).map(c=>[c.address,c.shown.text,c.shown.formula])}}))}};"#)){
-        if !state.is_null(){failures.push(format!("input trace: {state}"));}
-    }
-}
-
-/// The text of the element `name` selects, or why it could not be read.
-fn text_of(app: &App, session: &Session, name: &str) -> String {
-    let script = format!(
-        "var e = document.querySelector('{}'); return e ? e.textContent : null;",
-        select(app, name).replace('\'', "\\'")
-    );
-    match session.script(&script) {
-        Ok(Value::String(text)) => text,
-        Ok(other) => format!("(no text: {other})"),
-        Err(e) => format!("(script failed: {e})"),
-    }
-}
-
-/// Opens a workbook from outside the repository, enters the edit, and reports what the page says
-/// about it: timings and counts only.
-/// Starts (or restarts) the page's freeze meter (dc-p96): a timer task that runs as often as the
-/// page lets it and keeps the longest gap between two runs, the longest the page's main thread
-/// was busy and could not answer input.
-fn freeze_reset(session: &Session) {
-    let _ = session.script(
-        "window.__dcFreezeMax = 0; if (!window.__dcFreezeTick) { window.__dcFreezeLast = performance.now(); window.__dcFreezeTick = function () { var now = performance.now(); window.__dcFreezeMax = Math.max(window.__dcFreezeMax, now - window.__dcFreezeLast); window.__dcFreezeLast = now; setTimeout(window.__dcFreezeTick, 0); }; setTimeout(window.__dcFreezeTick, 0); } else { window.__dcFreezeLast = performance.now(); } return null;",
-    );
-}
-
-/// The longest gap the freeze meter saw since [`freeze_reset`], after letting it run once more.
-fn freeze_read(session: &Session) -> String {
-    thread::sleep(Duration::from_millis(300));
-    match session
-        .script("return window.__dcFreezeMax || null;")
-        .ok()
-        .and_then(|v| v.as_f64())
-    {
-        Some(ms) => format!("{ms:.0} ms"),
-        None => "an unknown time".to_owned(),
-    }
 }
 
 fn run_preview_workbook(
@@ -3839,303 +3002,6 @@ fn run_preview_workbook(
     }
 }
 
-fn run_workbook(app: &App, session: &Session, browser: &str, run: &WorkbookRun) -> Vec<String> {
-    let Some(path) = run.paths.first() else {
-        return vec!["There is no workbook to open".to_owned()];
-    };
-    let mut failures = Vec::new();
-    let name = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let label = app.label;
-    let profiling = run.profile.is_some() && browser == "chromium";
-    if profiling {
-        for (cmd, params) in [
-            ("Profiler.enable", json!({})),
-            ("Profiler.setSamplingInterval", json!({ "interval": 200 })),
-            ("Profiler.start", json!({})),
-        ] {
-            if let Err(e) =
-                session.post("/goog/cdp/execute", json!({ "cmd": cmd, "params": params }))
-            {
-                return vec![format!("the profiler did not start ({cmd}): {e}")];
-            }
-        }
-    }
-    if run.renderer_report.is_some() {
-        if let Err(e) = renderer::prepare(session, browser) {
-            return vec![e];
-        }
-    }
-    if run.renderer_report.is_none() {
-        freeze_reset(session);
-    }
-    let paint_workbook = match session.script("return document.querySelector('[data-dnacalc=grid][data-grid-active=true]')?.dataset.paintWorkbook || null;") {
-        Ok(value) => value,
-        Err(e) => return vec![format!("the current workbook paint could not be read: {e}")],
-    };
-    if let Err(e) = upload(app, session, "open-file", path) {
-        return vec![format!("the workbook was not chosen: {e}")];
-    }
-    let started = Instant::now();
-    loop {
-        let status = text_of(app, session, "status");
-        // A calculation can replace the transient open status before it is observed.
-        // The document and changed paint identity still prove the replacement appeared.
-        let painted_new = text_of(app, session, "document") == name
-            && session.script("return document.querySelector('[data-dnacalc=grid][data-grid-active=true]')?.dataset.paintWorkbook || null;")
-                .is_ok_and(|current| !current.is_null() && current != paint_workbook);
-        if painted_new {
-            println!("{label} WORKBOOK {browser} open: {status}");
-            if run.renderer_report.is_none() {
-                println!(
-                    "{label} WORKBOOK {browser} open froze the page for at most {}",
-                    freeze_read(session)
-                );
-            }
-            if profiling && let Some(path) = &run.profile {
-                match session.post(
-                    "/goog/cdp/execute",
-                    json!({ "cmd": "Profiler.stop", "params": {} }),
-                ) {
-                    Ok(stopped) => match fs::write(path, stopped.to_string()) {
-                        Ok(()) => {
-                            println!("{label} WORKBOOK {browser} profile: {}", path.display())
-                        }
-                        Err(e) => failures.push(format!("the profile was not written: {e}")),
-                    },
-                    Err(e) => failures.push(format!("the profiler did not stop: {e}")),
-                }
-            }
-            break;
-        }
-        if status.contains("did not open") || started.elapsed() > WORKBOOK_SETTLE {
-            failures.push(format!("the workbook did not open: {status}"));
-            return failures;
-        }
-        thread::sleep(Duration::from_millis(200));
-    }
-    if run.renderer_report.is_some() {
-        if let Err(e) = renderer::after_open(session) {
-            return vec![e];
-        }
-    }
-    if run.skins
-        && let Some(edit) = &run.edit
-    {
-        failures.extend(measure_skins(app, session, browser, edit));
-        if !failures.is_empty() {
-            return failures;
-        }
-    }
-    if let Some((sheet, cell, text)) = run.edit.as_ref().filter(|_| !run.skins) {
-        let tab = format!("[data-dnacalc=\"sheet-tab\"][data-sheet=\"{sheet}\"]");
-        let split = text.chars().next().map_or(0, char::len_utf8);
-        let (first, rest) = text.split_at(split);
-        let started_edit = (|| {
-            // The tab is clicked in the page: a long row of tabs may hide it from a pointer.
-            session.script(&format!(
-                "document.querySelector('{}').click(); return null;",
-                tab.replace('\'', "\\'")
-            ))?;
-            // Use the same focus and input events as the smoke cases; WebDriver Clear
-            // does not necessarily update the name box's reactive edit state.
-            act_click(app, session, "name-box")?;
-            session.keys(&select(app, "name-box"), "\u{E009}a\u{E000}")?;
-            session.keys(&select(app, "name-box"), &format!("\u{E003}{cell}{ENTER}"))?;
-            if let Some(reason) = wait_for(
-                app,
-                session,
-                &Check::Focused("grid"),
-                Duration::from_secs(30),
-            ) {
-                return Err(reason);
-            }
-            let selected = session.script("return document.querySelector('[data-dnacalc=name-box]').value;")?;
-            if !selected.as_str().is_some_and(|at| at.eq_ignore_ascii_case(cell)) {
-                return Err(format!("navigation selected {selected} instead of {cell}"));
-            }
-            session.keys(&select(app, "grid"), first)
-        })();
-        if let Err(e) = started_edit {
-            failures.push(format!("the edit did not start: {e}"));
-            return failures;
-        }
-        let before = text_of(app, session, "status");
-        let before_paint = match session.script("return document.querySelector('[data-dnacalc=grid][data-grid-active=true]')?.dataset.paintRevision || null;") {
-            Ok(value) => value,
-            Err(e) => return vec![format!("the current edit paint could not be read: {e}")],
-        };
-        if run.renderer_report.is_none() {
-            freeze_reset(session);
-        }
-        if let Err(e) = session.keys(&select(app, "cell-editor"), &format!("{rest}{ENTER}")) {
-            failures.push(format!("the edit was not entered: {e}"));
-            return failures;
-        }
-        let started = Instant::now();
-        if run.renderer_report.is_some() {
-            match session.script("return window.__rendererMeasurement.editPromise ? window.__rendererMeasurement.editPromise.then(()=>true) : false;") {
-                Ok(Value::Bool(true)) => println!(
-                    "{label} WORKBOOK {browser} edit {sheet}!{cell}: {} (painted after {:.1} s)",
-                    text_of(app, session, "status"), started.elapsed().as_secs_f64()
-                ),
-                other => {
-                    failures.push(format!("the edit's paint publication was not observed: {other:?}"));
-                    return failures;
-                }
-            }
-        } else {
-            loop {
-                let status = text_of(app, session, "status");
-                let painted = session.script("return document.querySelector('[data-dnacalc=grid][data-grid-active=true]')?.dataset.paintRevision || null;")
-                    .is_ok_and(|current| !current.is_null() && current != before_paint);
-                if painted {
-                    println!(
-                        "{label} WORKBOOK {browser} edit {sheet}!{cell}: {status} (seen after {:.1} s)",
-                        started.elapsed().as_secs_f64()
-                    );
-                    println!(
-                        "{label} WORKBOOK {browser} edit froze the page for at most {}",
-                        freeze_read(session)
-                    );
-                    break;
-                }
-                if status != before && (status.contains("refused") || status.contains("failed")) {
-                    failures.push(format!("the edit did not complete: {status}"));
-                    return failures;
-                }
-                if started.elapsed() > WORKBOOK_SETTLE {
-                    failures.push("the edit's status never came".to_owned());
-                    return failures;
-                }
-                thread::sleep(Duration::from_millis(200));
-            }
-        }
-    }
-    let started = Instant::now();
-    if let Some(dir) = &run.renderer_report {
-        return match renderer::finish(session, browser, path, dir) {
-            Ok(()) => faults(app, session).unwrap_or_else(|e| vec![e]),
-            Err(e) => vec![e],
-        };
-    }
-    if let Err(e) = act_click(app, session, "skin-atlas") {
-        failures.push(e);
-        return failures;
-    }
-    // The totals are computed once the atlas is shown; wait for a non-empty line.
-    loop {
-        let totals = text_of(app, session, "atlas-totals");
-        if totals.contains("formula cells") {
-            println!(
-                "{label} WORKBOOK {browser} atlas: {totals} (shown after {:.1} s)",
-                started.elapsed().as_secs_f64()
-            );
-            println!(
-                "{label} WORKBOOK {browser} {}",
-                text_of(app, session, "atlas-timings")
-            );
-            println!(
-                "{label} WORKBOOK {browser} {}",
-                text_of(app, session, "atlas-memory")
-            );
-            break;
-        }
-        if started.elapsed() > WORKBOOK_SETTLE {
-            failures.push("the atlas never showed its totals".to_owned());
-            break;
-        }
-        thread::sleep(Duration::from_millis(200));
-    }
-    match faults(app, session) {
-        Ok(list) if list.is_empty() => {}
-        Ok(list) => failures.extend(list.into_iter().map(|f| format!("page fault: {f}"))),
-        Err(e) => failures.push(format!("cannot read the fault record: {e}")),
-    }
-    failures
-}
-
-/// The skins `--skins` times, each with the selector of what shows it is there.
-const TIMED_SKINS: [(&str, &str); 4] = [
-    ("grid", "[data-skin=\"grid\"]"),
-    ("tree", "[data-dnacalc=\"tree-row\"][data-kind=\"cell\"]"),
-    (
-        "canvas",
-        "[data-dnacalc=\"canvas-node\"][data-center=\"true\"]",
-    ),
-    ("ledger", "[data-dnacalc=\"ledger-row\"]"),
-];
-
-/// Milliseconds in the page from the mark `window.__dcT0` until `css` selects an element, seen
-/// from a timer task: one runs only once the page's work for the click or the key (the handler,
-/// the intent, the reactive updates it queued) is done.
-fn painted_after_mark(session: &Session, css: &str) -> Result<f64, String> {
-    let script = format!(
-        "var done = arguments[arguments.length - 1]; var sel = '{}';\
-         function check() {{ var ms = performance.now() - window.__dcT0; if (document.querySelector(sel)) {{ done(ms); }} else if (ms > 100000) {{ done(-1); }} else {{ setTimeout(check, 2); }} }} setTimeout(check, 0);",
-        css.replace('\'', "\\'")
-    );
-    let value = session.post("/execute/async", json!({ "script": script, "args": [] }))?;
-    match value.get("value").unwrap_or(&value).as_f64() {
-        Some(ms) if ms >= 0.0 => Ok(ms),
-        Some(_) => Err(format!("nothing matched {css} within 100 s")),
-        None => Err(format!("no time from the page: {value}")),
-    }
-}
-
-/// `--skins`: shows each skin of [`TIMED_SKINS`] and enters the edit with it shown, printing the
-/// times the page measured.
-fn measure_skins(
-    app: &App,
-    session: &Session,
-    browser: &str,
-    (sheet, cell, text): &(String, String, String),
-) -> Vec<String> {
-    let label = app.label;
-    if let Err(e) = session.post("/timeouts", json!({ "script": 600_000 })) {
-        return vec![format!("the script timeout was not set: {e}")];
-    }
-    let base: f64 = text.parse().unwrap_or(1.0);
-    for (index, (skin, mark)) in TIMED_SKINS.iter().enumerate() {
-        let shown = (|| {
-            session.script("window.__dcT0 = performance.now(); return null;")?;
-            act_click(app, session, &format!("skin-{skin}"))?;
-            painted_after_mark(session, mark)
-        })();
-        let shown = match shown {
-            Ok(ms) => ms,
-            Err(e) => return vec![format!("the {skin} skin did not show: {e}")],
-        };
-        let value = base + index as f64;
-        let edited = (|| {
-            // The tab is clicked in the page: a long row of tabs may hide it from a pointer.
-            let tab = format!("[data-dnacalc=\"sheet-tab\"][data-sheet=\"{sheet}\"]");
-            session.script(&format!(
-                "document.querySelector('{}').click(); return null;",
-                tab.replace('\'', "\\'")
-            ))?;
-            session.clear(&select(app, "name-box"))?;
-            session.keys(&select(app, "name-box"), &format!("{cell}{ENTER}"))?;
-            session.clear(BAR)?;
-            session.keys(BAR, &value.to_string())?;
-            session.script("window.__dcT0 = performance.now(); return null;")?;
-            session.keys(BAR, ENTER)?;
-            painted_after_mark(session, mark)
-        })();
-        let edited = match edited {
-            Ok(ms) => ms,
-            Err(e) => return vec![format!("the edit with the {skin} skin shown failed: {e}")],
-        };
-        println!(
-            "{label} WORKBOOK {browser} skin {skin}: shown in {shown:.0} ms; edit {sheet}!{cell}={value} done in {edited:.0} ms; {}",
-            text_of(app, session, "status")
-        );
-    }
-    Vec::new()
-}
-
 /// Opens, with a real click on its summary as a person would, the closed disclosure that holds the
 /// element, so that an action on a control inside one (DNA OneCalc's Inputs) reaches it.
 fn reveal(session: &Session, css: &str) -> Result<(), String> {
@@ -4155,9 +3021,6 @@ fn reveal(session: &Session, css: &str) -> Result<(), String> {
 }
 
 fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
-    if renderer::click_cell(app, session, name, false)? {
-        return Ok(());
-    }
     let selector = select(app, name);
     if app.role_attribute == "data-onecalc" {
         reveal(session, &selector)?;
@@ -4454,11 +3317,6 @@ fn run_browser(
     from: usize,
 ) -> Result<(usize, usize, usize), Interrupted> {
     let before_any = |error: String| Interrupted { error, resume: from, counts: (0, 0, 0) };
-    if let Some(run) = workbook.filter(|r| r.renderer_report.is_some()) {
-        return renderer::run_measurements(ws, app, browser, page, run)
-            .map(|(p, f)| (p, f, 0))
-            .map_err(before_any);
-    }
     let (_driver, session) = open_attached(
         browser,
         &ws.root.join("target/app-smoke-downloads"),
@@ -4467,8 +3325,6 @@ fn run_browser(
         selection.save_dir.as_deref(),
     )
     .map_err(before_any)?;
-    let page = renderer::page(page, selection.renderer.as_deref());
-    let page = page.as_str();
     let (mut passed, mut failed, mut skipped) = (0, 0, 0);
     let outcome = (|| -> Result<(), (String, usize)> {
         let groups = app.groups.iter().enumerate().skip(from);
@@ -4594,20 +3450,14 @@ fn run_browser(
                 }
                 let started = Instant::now();
                 start_group(app, &session, page).map_err(|error| (error, index))?;
-                let failures = if let Some(manifest) = &run.skin {
-                    run_skin_workbook(ws, &session, browser.name, path, manifest)
-                        .err().into_iter().collect()
-                } else if app.key == "classic-preview" {
-                    run_preview_workbook(app, &session, browser.name, path)
-                        .err().into_iter().collect()
-                } else {
-                    run_workbook(app, &session, browser.name, run)
+                let opened = match &run.skin {
+                    Some(manifest) => run_skin_workbook(ws, &session, browser.name, path, manifest),
+                    None => run_preview_workbook(app, &session, browser.name, path),
                 };
-                if failures.is_empty() {
-                    passed += 1;
-                } else {
-                    failed += 1;
-                    for failure in failures {
+                match opened {
+                    Ok(()) => passed += 1,
+                    Err(failure) => {
+                        failed += 1;
                         println!("    {failure}");
                     }
                 }
@@ -4953,14 +3803,7 @@ fn smoke_selected(
         println!("{} RESULT failed: no browser named {only:?}", app.label);
         return ExitCode::from(2);
     }
-    if workbook.is_some_and(|r| r.renderer_report.is_some()) {
-        println!(
-            "{} RESULT {}: 6 renderer trials per browser; {}",
-            app.label,
-            if all_passed { "passed" } else { "failed" },
-            summary.join("; ")
-        );
-    } else if workbook.is_some_and(|run| run.skin.is_some()) {
+    if workbook.is_some_and(|run| run.skin.is_some()) {
         println!(
             "{} RESULT {}: 1 skin workbook per browser; {}",
             app.label,
@@ -5306,20 +4149,7 @@ mod tests {
     fn roles_and_selectors_select() {
         assert_eq!(select(&APPS[0], "formula"), "[data-onecalc=\"formula\"]");
         assert_eq!(select(&APPS[1], "grid"), "[data-dnacalc=\"grid\"]");
+        const BAR: &str = "[data-onecalc=\"formula\"]";
         assert_eq!(select(&APPS[1], BAR), BAR);
-    }
-
-    #[test]
-    fn an_edit_names_a_sheet_a_cell_and_a_text() {
-        assert_eq!(
-            parse_edit("'Inputs 2'!B5=12.5"),
-            Some(("Inputs 2".to_owned(), "B5".to_owned(), "12.5".to_owned()))
-        );
-        assert_eq!(
-            parse_edit("Calc!C3==A1*2"),
-            Some(("Calc".to_owned(), "C3".to_owned(), "=A1*2".to_owned()))
-        );
-        assert_eq!(parse_edit("B5=1"), None);
-        assert_eq!(parse_edit("Sheet1!B5"), None);
     }
 }

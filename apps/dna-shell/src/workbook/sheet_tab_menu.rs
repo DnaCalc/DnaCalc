@@ -1,4 +1,4 @@
-//! The Classic worksheet tab menu targets the worksheet that opened it.
+//! The Classic sheet tab menu targets the worksheet or chart sheet that opened it.
 
 use super::sheet_rename::{COMMAND, SheetRename};
 use calc_skin::{Refusal, WorkbookId, grid::Sheet};
@@ -107,10 +107,7 @@ impl SheetTabMenu {
         };
         event.prevent_default();
         event.stop_propagation();
-        let selector = format!(
-            "[data-worksheet-slot='{}'][data-worksheet-generation='{}']",
-            target.sheet.0, target.sheet.1
-        );
+        let selector = format!("[data-sheet-tab='{}:{}']", target.sheet.0, target.sheet.1);
         if let Some(tab) = document()
             .query_selector(&selector)
             .ok()
@@ -144,7 +141,7 @@ impl SheetTabMenu {
             self.0.get().map(|target| {
                 // Excel's tab menu, in its order. View Code and Protect Sheet are left out: there
                 // is no VBA editor or sheet protection in this view yet.
-                let hidden = session.summary().is_some_and(|book| book.sheets.iter().any(|entry| !entry.visible));
+                let hidden = session.summary().is_some_and(|book| book.sheets.iter().any(|entry| entry.can_unhide()));
                 let choices = [
                     ((INSERT, "Insert..."), None),
                     ((sheet_tabs::DELETE, "Delete"), None),

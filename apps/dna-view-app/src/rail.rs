@@ -27,7 +27,8 @@ pub(super) fn commands(session: Session, view: &ViewId) -> [ViewCommand; 2] {
                 .map_err(|_| "Choose a worksheet cell.".to_owned())?;
             session.select_cell(at);
             Ok(())
-        }),
+        })
+            .args(dna_kit::commands::Args::Any),
         ViewCommand::new(
             view,
             "forms.toggle-picker",

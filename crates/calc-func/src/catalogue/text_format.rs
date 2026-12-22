@@ -4,7 +4,7 @@
 //! text_delim_family.rs, text_compat_locale_family.rs (ASC and DBCS; JIS is held as absent from Excel on
 //! Windows), web_text_xml_family.rs and hyperlink_fn.rs. A call whose result is not modelled is refused as not modelled.
 
-use super::kit::{fail, flag, grid, num_as_stored, num_with_subnormal, text_arg};
+use super::kit::{Read, fail, flag, given, grid, num_as_stored, num_with_subnormal, read, read_given, read_opt, text_arg};
 use crate::call::EvalServices;
 use crate::coerce::{self, Numeric, Stop};
 use crate::format::{self, Failure};
@@ -260,15 +260,11 @@ fn text_without_settings(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     }
 }
 
-/// The places of FIXED and DOLLAR: 2 when the call leaves them out.
-fn places(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
-    if a.len() < 2 || a[1].is_missing() {
-        return Ok(2.0);
-    }
-    // A number past Excel's largest is kept as it is stored, for [`checked_places`].
-    let number = num_as_stored(site, a, 1)?;
-    // Excel 20527 uses the shared tolerant integer boundary on the magnitude.
-    Ok(crate::ported::text_kernels::date_integer_floor(number.abs()).copysign(number))
+/// The places of FIXED and DOLLAR as they are read, by the shared tolerant integer boundary on the
+/// magnitude (Excel 20527). One past Excel's largest stays as it is stored, for [`checked_places`].
+fn whole_places(places: Read<1>) -> f64 {
+    let [places] = places.stored();
+    crate::ported::text_kernels::date_integer_floor(places.abs()).copysign(places)
 }
 
 /// The places as a whole number: above 127 #VALUE!, below -400 as -400, which writes what every
@@ -288,30 +284,18 @@ fn checked_places(places: f64) -> Step<i32> {
     }
 }
 
-/// The number FIXED, DOLLAR and USDOLLAR write, kept as it is stored when it is past Excel's
-/// largest ([`num_as_stored`]): such a number cannot be written, but only once every argument has
-/// been read, an error in the places or the flag being the result (Excel 16.0.20625, 2026-12-19,
-/// sweep280 text/r10 fixed1.txt with ROUND(8E+307*2,-308) and its negation: `=FIXED(B1,1/0)`,
-/// `=FIXED(B1,2,1/0)`, `=DOLLAR(B1,1/0)` and `=USDOLLAR(B1,1/0)` are #DIV/0!, `=FIXED(B2,NA())`
-/// #N/A, `=FIXED(B1,"x")` and `=FIXED(B1,2,TRUE)` #VALUE!; text/r5 textmisc.txt: DOLLAR of it with
-/// 0, 2, -308 or -309 places, FIXED with 0 or -309 and USDOLLAR with -300 are #VALUE!).
-fn written_number(site: &Site<'_>, a: &[CalcValue]) -> Step<f64> {
-    num_as_stored(site, a, 0)
-}
-
-/// #VALUE! for a number past Excel's largest, once [`written_number`]'s arguments are read.
-fn writable(a: &[CalcValue]) -> Step<()> {
-    if a[0].is_excel_overflow() {
-        return fail(WorksheetErrorCode::Value);
-    }
-    Ok(())
-}
-
+/// FIXED, and DOLLAR and USDOLLAR below: a number past Excel's largest cannot be written, #VALUE!
+/// where other functions answer #NUM!, once every argument has been read (Excel 16.0.20625,
+/// 2026-12-19, sweep280 text/r10 fixed1.txt with ROUND(8E+307*2,-308) and its negation:
+/// `=FIXED(B1,1/0)`, `=FIXED(B1,2,1/0)`, `=DOLLAR(B1,1/0)` and `=USDOLLAR(B1,1/0)` are #DIV/0!,
+/// `=FIXED(B2,NA())` #N/A, `=FIXED(B1,"x")` and `=FIXED(B1,2,TRUE)` #VALUE!; text/r5 textmisc.txt:
+/// DOLLAR of it with 0, 2, -308 or -309 places, FIXED with 0 or -309 and USDOLLAR with -300 are
+/// #VALUE!).
 fn fixed(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let number = written_number(site, a)?;
-    let places = places(site, a)?;
+    let number = read(site, a)?;
+    let places = whole_places(read_given(site, a, 1, [2.0])?);
     let no_commas = a.len() > 2 && flag(site, a, 2)?;
-    writable(a)?;
+    let [number] = number.judged_as(WorksheetErrorCode::Value)?;
     let places = checked_places(places)?;
     let profile = site
         .environment()
@@ -323,14 +307,10 @@ fn fixed(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
 }
 
 fn dollar(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
-    let number = written_number(site, a)?;
+    let number = read(site, a)?;
     // W111 locale-profile 00193: unlike FIXED, an explicit placeholder means zero places.
-    let places = if a.get(1).is_some_and(CalcValue::is_missing) {
-        0.0
-    } else {
-        places(site, a)?
-    };
-    writable(a)?;
+    let places = whole_places(read_opt(site, a, 1, [2.0])?);
+    let [number] = number.judged_as(WorksheetErrorCode::Value)?;
     let mut negative_places = places.is_sign_negative();
     // Excel 20625 en-ZA (dc-0ufsf) keeps the minus on a rounded zero when
     // the decimal point plus the places underflows a signed 32-bit position.
@@ -352,11 +332,6 @@ fn dollar(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     let places = checked_places(places)?;
     let (_, profile) = profile(site)?;
     rendered(site, format::dollar(profile, number, places, negative_places))
-}
-
-/// An optional argument: `None` when the call does not reach it or leaves it empty.
-fn given(a: &[CalcValue], index: usize) -> bool {
-    a.get(index).is_some_and(|value| !value.is_missing())
 }
 
 /// A 0-or-1 flag argument (match modes, formats): another number is #VALUE!.

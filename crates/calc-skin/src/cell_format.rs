@@ -368,6 +368,10 @@ pub struct CellFormatFacts {
     /// The same for Merge Across, which keeps the first cell of each row.
     #[serde(default)]
     pub merge_across_discards: bool,
+    /// The active cell's own properties. Excel's Bold button shows and toggles from these when the selection
+    /// is mixed (Excel 16.0.20625, dc-28yxi). Absent from a host older than contract 1.2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_format: Option<Box<CellFormatting>>,
 }
 
 /// One number format applied to the Sample value.

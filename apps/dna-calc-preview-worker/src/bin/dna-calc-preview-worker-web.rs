@@ -2,6 +2,7 @@
 mod worker {
     use calc_skin::{Envelope, Message, Origin, Packet, Refusal, ViewId, WritePolicy, decode};
     use calc_skin_host::{Connection, SkinHost};
+    use dna_calc_preview_worker::Hosted;
     use std::{rc::Rc, time::Duration};
     use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
     use web_sys::{DedicatedWorkerGlobalScope, MessageEvent};
@@ -41,15 +42,22 @@ mod worker {
         }
     }
 
+    /// The browser's local date and time as a 1900-system serial.
+    fn local_serial() -> f64 {
+        let now = js_sys::Date::new_0();
+        (now.get_time() - now.get_timezone_offset() * 60_000.0) / 86_400_000.0 + 25_569.0
+    }
+
     fn clock(
         scope: &DedicatedWorkerGlobalScope,
-        host: Rc<SkinHost>,
+        hosted: Hosted,
         port: Rc<Connection>,
     ) -> Result<(), JsValue> {
         let Some(time) = scope.performance() else {
             return Ok(());
         };
-        host.enable_model_clock();
+        hosted.host.enable_model_clock();
+        hosted.set_local_clock(local_serial);
         let mut last = time.now();
         let drive = Closure::<dyn FnMut()>::new({
             let scope = scope.clone();
@@ -57,8 +65,9 @@ mod worker {
                 let now = time.now();
                 let elapsed = Duration::from_secs_f64((now - last).max(0.0) / 1000.0);
                 last = now;
-                if host.advance_model_clock(elapsed) {
-                    advance(scope.clone(), host.clone(), port.clone());
+                let ran = hosted.run_due_macro();
+                if hosted.host.advance_model_clock(elapsed) || ran {
+                    advance(scope.clone(), hosted.host.clone(), port.clone());
                 }
             }
         });
@@ -73,14 +82,15 @@ mod worker {
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let scope: DedicatedWorkerGlobalScope = js_sys::global().dyn_into()?;
-        let host = dna_calc_preview_worker::build(scope.navigator().language().as_deref())?.host;
+        let hosted = dna_calc_preview_worker::build(scope.navigator().language().as_deref())?;
+        let host = hosted.host.clone();
         let port = Rc::new(host.connect(
             Origin::User {
                 view: ViewId("classic".into()),
             },
             WritePolicy::Commit,
         ));
-        clock(&scope, host.clone(), port.clone())?;
+        clock(&scope, hosted, port.clone())?;
         let receive = Closure::<dyn FnMut(MessageEvent)>::new({
             let scope = scope.clone();
             move |event: MessageEvent| {

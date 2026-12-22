@@ -307,8 +307,9 @@ pub(crate) fn enter_rows(session: Session, rows: &[Vec<String>], styles: &TableS
 }
 
 /// Copied cells' text reaches the system clipboard: `written` gets the text once the clipboard took
-/// it. Nothing happens on a page without a [`Bridge`].
-pub(crate) fn publish(session: Session, id: u64, areas: Vec<Area>, written: impl FnOnce(String) + 'static) {
+/// it. Nothing happens on a page without a [`Bridge`]. Cells the person did not copy here (`quiet`) are left out
+/// without a word when they cannot go there.
+pub(crate) fn publish(session: Session, id: u64, areas: Vec<Area>, quiet: bool, written: impl FnOnce(String) + 'static) {
     let Some(bridge) = bridge(session) else { return };
     gather(session, areas, move |result| match result {
         Ok(rows) => {
@@ -319,6 +320,7 @@ pub(crate) fn publish(session: Session, id: u64, areas: Vec<Area>, written: impl
                 }
             }));
         }
+        Err(_) if quiet => {}
         Err(reason) => session.refuse(Refusal::Invalid {
             reason: format!("The cells are copied inside the workbook only: {reason}"),
         }),

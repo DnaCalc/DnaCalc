@@ -746,6 +746,7 @@ dependencies = [
  "calc-func",
  "calc-host",
  "calc-host-vba",
+ "calc-object-model",
  "calc-skin",
  "calc-vba",
  "cfb",
@@ -1886,6 +1887,7 @@ name = "dna-calc-preview-worker"
 version = "0.1.0"
 dependencies = [
  "calc-host",
+ "calc-host-vba",
  "calc-skin",
  "calc-skin-host",
  "js-sys",

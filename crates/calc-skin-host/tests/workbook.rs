@@ -7033,17 +7033,20 @@ fn the_tab_menu_inserts_after_moves_hides_unhides_and_deletes_worksheets() {
     operator.commit(revised(4, stamp(), ModelChange::SetSheetHidden { sheet: sheet("Sheet2"), hidden: true })).unwrap();
     assert_eq!(tabs(), "Sheet3|Sheet2~|Sheet1");
     operator.commit(revised(5, stamp(), ModelChange::SetSheetHidden { sheet: sheet("Sheet2"), hidden: false })).unwrap();
-    // Hiding the active sheet selects the visible sheet next to it, as Excel does.
+    // Unhiding a sheet goes to it. Hiding the active sheet selects the visible sheet next to it, as Excel does.
     let selected = || host.with_session(SelectionCause::History, |session| session.selection().active.map(|at| Sheet::of(at.sheet())));
+    assert_eq!(selected(), Some(sheet("Sheet2")));
+    let at = Key(first.0, first.1, 1, 1);
+    operator.select(Selection { seq: 0, target: target(at), active: Some(at), grouped: Vec::new(), item: None }, 1).unwrap();
     assert_eq!(selected(), Some(first));
     operator.commit(revised(6, stamp(), ModelChange::SetSheetHidden { sheet: first, hidden: true })).unwrap();
     assert_eq!((tabs().as_str(), selected()), ("Sheet3|Sheet2|Sheet1~", Some(sheet("Sheet2"))));
     operator.commit(revised(7, stamp(), ModelChange::SetSheetHidden { sheet: first, hidden: false })).unwrap();
-    operator.commit(revised(8, stamp(), ModelChange::DeleteSheet { sheet: sheet("Sheet3") })).unwrap();
+    operator.commit(revised(8, stamp(), ModelChange::DeleteSheet { sheet: sheet("Sheet3"), confirmed: false })).unwrap();
     assert_eq!(tabs(), "Sheet2|Sheet1");
     operator.commit(revised(9, stamp(), ModelChange::SetSheetHidden { sheet: sheet("Sheet2"), hidden: true })).unwrap();
     // Excel keeps one visible worksheet.
-    assert!(operator.commit(revised(10, stamp(), ModelChange::DeleteSheet { sheet: first })).is_err());
+    assert!(operator.commit(revised(10, stamp(), ModelChange::DeleteSheet { sheet: first, confirmed: true })).is_err());
     assert!(operator.commit(revised(11, stamp(), ModelChange::SetSheetHidden { sheet: first, hidden: true })).is_err());
 }
 

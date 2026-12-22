@@ -148,6 +148,17 @@ mod browser {
             });
             let _ = js_sys::Reflect::set(&window, &JsValue::from_str("__dnaProbe"), probe.as_ref());
             probe.forget();
+            // Read when asked, so both see every registration made below and later.
+            for (name, read) in [
+                ("__dnaCommands", dna_shell::workbook::command_probe as fn(_) -> serde_json::Value),
+                ("__dnaCommandStates", dna_shell::workbook::command_state_probe),
+            ] {
+                let probe = Closure::<dyn FnMut() -> JsValue>::new(move || {
+                    js_sys::JSON::parse(&read(state).to_string()).unwrap_or(JsValue::NULL)
+                });
+                let _ = js_sys::Reflect::set(&window, &JsValue::from_str(name), probe.as_ref());
+                probe.forget();
+            }
             let mut registry = dna_kit::Registry::default();
             dna_view_classic::install(&mut registry);
             dna_view_explorer::install_docked(&mut registry);

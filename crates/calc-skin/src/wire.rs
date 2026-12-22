@@ -121,6 +121,8 @@ pub enum WorkbookReply {
     MacroReview(crate::MacroReview),
     MacroRun(crate::MacroRun),
     Stamp(Stamp),
+    /// The reply to a commit that changed the workbook's sheets, in place of `Stamp`.
+    Receipt(crate::EditReceipt),
     SaveCopy { name: String },
     Accepted,
     /// The window's settled scroll of a sheet: 1-based top left cell and zoom in percent (1, 1 and 100 when unset).

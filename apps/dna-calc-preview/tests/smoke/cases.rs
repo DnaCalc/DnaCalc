@@ -4010,7 +4010,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Rendered("[data-cell=D1][class~=dna-frozen-row]", true),
-            Check::Absent("[data-cell=D2]"),
+            // The window drawn can still hold row 2 (dc-necv1); it must not be in view.
+            Check::Js("row 2 is scrolled out of view behind the frozen row", r#"(() => {
+                const row = document.querySelector('[data-cell=D2]');
+                return !row || row.getBoundingClientRect().bottom
+                    <= document.querySelector('[data-cell=D1]').getBoundingClientRect().bottom;
+            })()"#),
             Check::Absent("[data-cell][class~=dna-frozen-column]"),
         ],
     },
@@ -4028,7 +4033,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Rendered("[data-cell=A4][class~=dna-frozen-column]", true),
-            Check::Absent("[data-cell=B4]"),
+            Check::Js("column B is scrolled out of view behind the frozen column", r#"(() => {
+                const column = document.querySelector('[data-cell=B4]');
+                return !column || column.getBoundingClientRect().right
+                    <= document.querySelector('[data-cell=A4]').getBoundingClientRect().right;
+            })()"#),
             Check::Absent("[data-cell][class~=dna-frozen-row]"),
         ],
     },
@@ -7147,10 +7156,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 (() => {
                     const grid = document.querySelector('[data-dnacalc=grid]');
                     const cell = document.querySelector('[data-cell=C3]');
-                    if (!grid || !cell) return false;
-                    window.offscreenScroll = grid.scrollTop;
-                    return window.offscreenScroll > 50
-                        && cell.getBoundingClientRect().bottom < grid.getBoundingClientRect().top;
+                    if (!grid) return false;
+                    window.offscreenScroll = document.querySelector('[data-sheet-scroll=row]').value;
+                    return Number(window.offscreenScroll) > 50
+                        && (!cell || cell.getBoundingClientRect().bottom < grid.getBoundingClientRect().top);
                 })()
             "#)),
             Action::Keys("grid", "\u{e032}"),
@@ -7162,7 +7171,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Value("name-box", "C3"),
             Check::Js("F2 keeps the viewport and model revision",
-                "document.querySelector('[data-dnacalc=grid]').scrollTop === window.offscreenScroll && __dnaProbe().stamp.model === 1"),
+                "document.querySelector('[data-sheet-scroll=row]').value === window.offscreenScroll && __dnaProbe().stamp.model === 1"),
         ],
     },
     Case {
@@ -7856,7 +7865,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("name-box", "B1:C1048576"),
             Action::Keys("name-box", "\u{e007}"),
             Action::Wait(Check::Rendered("[data-cell=B2]", true)),
-            Action::Wait(Check::Absent("[data-cell=B60]")),
+            Action::Wait(Check::Js("row 60 is outside the viewport", r#"(() => {
+                const cell = document.querySelector('[data-cell=B60]');
+                return !cell || cell.getBoundingClientRect().top
+                    >= document.querySelector('[data-dnacalc=grid]').getBoundingClientRect().bottom;
+            })()"#)),
             Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
             Action::Wait(Check::Js("the original widths are available", r#"(() => {
                 const width = address => document.querySelector(`[data-cell=${address}]`).getBoundingClientRect().width;
@@ -10406,7 +10419,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the suggestion is painted beside the text in the editor overlay", r#"
                 (() => {
                     const suggestion = document.querySelector('[data-onecalc=inline-literal-suggestion]');
-                    return getComputedStyle(suggestion.parentElement).position === 'absolute'
+                    return suggestion.closest('[data-cell=B3] [data-dna-editor]') !== null
+                        && Math.abs(suggestion.getBoundingClientRect().left
+                            - suggestion.previousElementSibling.getBoundingClientRect().right) < 1
                         && getComputedStyle(suggestion).color !== getComputedStyle(suggestion.previousElementSibling).color;
                 })()
             "#)),
@@ -11125,6 +11140,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "a"),
             Action::Wait(Check::Value("[data-cell=B2] [data-dna-editor] textarea", "a")),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "bcdef"),
+            Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "\u{e008}\u{e012}\u{e012}\u{e012}\u{e000}"),
             Action::Keys("[data-cell=B2] [data-dna-editor] textarea", "Z"),
         ],
@@ -19339,7 +19356,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Text("[data-cell=B2]", ""),
-            Check::Count("[aria-label='Worksheets'] button", 3),
+            Check::Count("[aria-label='Worksheets'] button:not([data-dnacalc=new-sheet])", 3),
             Check::Count("[data-dnacalc=grouped-sheets]", 0),
         ],
     },
@@ -19908,10 +19925,76 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Value("[data-dnacalc='zoom-range']", "100")],
     },
+    // dc-5rokn: the file is authored with calc-doc's `vba_workbook` example. Its Workbook_Open writes C3, so C3
+    // stays empty while the unverified file is held; Module1.Fill adds 7 to B2.
+    Case {
+        name: "Classic runs a reviewed workbook macro at Guarded and nothing while macros are Off",
+        actions: &[
+            Action::WriteDownload("ReviewedMacro.xlsm", include_bytes!("../fixtures/reviewed-macro.xlsm")),
+            Action::UploadDownloadTo("ReviewedMacro.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ReviewedMacro.xlsm")),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "Macros disabled for this workbook.")),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-bar]", "The file origin could not be verified")),
+            Action::Wait(Check::Absent("[data-dnacalc=enable-file-macros]")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Fill"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Macro security is Off.")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-confirm]")),
+            Action::Wait(Check::Js(
+                "a page is never offered Unguarded",
+                "[...document.querySelectorAll('[data-dnacalc=macro-card] [role=group] button')].map(b => b.textContent + ':' + b.disabled).join() === 'Off:false,Guarded:false,Unguarded:true'",
+            )),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Fill()")),
+            Action::Wait(Check::Text("[data-cell=B2]", "")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=B2]", "7")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-confirm]")),
+        ],
+        checks: &[Check::Text("[data-cell=B2]", "7"), Check::Text("[data-cell=C3]", "")],
+    },
+    // dc-y0wtu: Module1.Arm schedules Ring one second after Now; Change registers TakeBack with OnUndo.
+    Case {
+        name: "Classic runs a macro's OnTime procedure at its time and its custom Undo from the Undo button",
+        actions: &[
+            Action::WriteDownload("MacroCallbacks.xlsm", include_bytes!("../fixtures/macro-callbacks.xlsm")),
+            Action::UploadDownloadTo("MacroCallbacks.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroCallbacks.xlsm")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Arm"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Arm()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=B2]", "armed")),
+            Action::Wait(Check::Text("[data-cell=B3]", "rang")),
+            Action::Wait(Check::Js(
+                "VBA's Now is today's local date",
+                "(() => { const now = new Date(); return Number(document.querySelector('[data-cell=B4]').textContent) === Math.floor((now - now.getTimezoneOffset() * 60000) / 86400000 + 25569); })()",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Change"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Change()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Text("[data-cell=B5]", "changed")),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::Text("[data-cell=B5]", "taken back")),
+        ],
+        checks: &[Check::Text("[data-cell=B5]", "taken back"), Check::Text("[data-cell=B3]", "rang")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 537;
+const DIALOG_CASES: usize = 539;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -20527,15 +20610,66 @@ pub(crate) const PREVIEW_LATENCY_CASES: &[Case] = &[
             Check::Absent("[data-cell=D6]:is(.dna-font-italic,.dna-font-underline,.dna-font-strike)"),
         ],
     },
+    // dc-kiafv: every reply on this page arrives 300 ms late, so each commit and redraw below is
+    // still under way while the following keys arrive. Nothing waits between the cells.
+    Case {
+        name: "Classic keeps every key of a burst while commits and redraws are slow",
+        actions: &[
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Rendered("[data-cell=A1]", true)),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}=a1+a2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Wait(Check::Text("mode", "Ready")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A1]", "1"),
+            Check::Text("[data-cell=A2]", "2"),
+            Check::Text("[data-cell=A3]", "3"),
+            Check::Text("[data-cell=A4]", ""),
+            Check::Js("three entries, nothing else", "__dnaProbe().stamp.model === 3 && __dnaProbe().draft === null"),
+        ],
+    },
+    Case {
+        name: "Classic keeps every key typed at 30 keys a second while commits and redraws are slow",
+        actions: &[
+            Action::Click("[data-cell=C1]"),
+            Action::Typed("1\u{e007}2\u{e007}=c1+c2\u{e007}", 33),
+            Action::Wait(Check::Text("[data-cell=C3]", "3")),
+            Action::Wait(Check::Value("name-box", "C4")),
+            Action::Wait(Check::Text("mode", "Ready")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C1]", "1"),
+            Check::Text("[data-cell=C2]", "2"),
+            Check::Text("[data-cell=C3]", "3"),
+            Check::Text("[data-cell=C4]", ""),
+            Check::Text("[data-cell=A4]", ""),
+            Check::Js("three more entries", "__dnaProbe().stamp.model === 6 && __dnaProbe().draft === null"),
+        ],
+    },
 ];
 
-pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[CaseGroup {
-    name: "classic-type-ahead",
-    start: 0,
-    end: PREVIEW_LATENCY_CASES.len(),
-    core: 0,
-    setup: &[],
-}];
+/// The slow-typing cases at the end of the latency suite.
+const SLOW_TYPING: usize = PREVIEW_LATENCY_CASES.len() - 2;
+
+pub(crate) const PREVIEW_LATENCY_GROUPS: &[CaseGroup] = &[
+    CaseGroup {
+        name: "classic-type-ahead",
+        start: 0,
+        end: SLOW_TYPING,
+        core: 0,
+        setup: &[],
+    },
+    CaseGroup {
+        name: "classic-typing-slow",
+        start: SLOW_TYPING,
+        end: PREVIEW_LATENCY_CASES.len(),
+        core: 2,
+        setup: &[],
+    },
+];
 
 const fn dialog_single_case(name: &'static str, offset: usize) -> CaseGroup {
     CaseGroup { name, start: DIALOGS + offset, end: DIALOGS + offset + 1, core: 1, setup: &[] }
@@ -24329,4 +24463,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-tab-menu", 534),
     dialog_single_case("classic-status-figures", 535),
     dialog_single_case("classic-status-views", 536),
+    dialog_single_case("classic-reviewed-macro", 537),
+    dialog_single_case("classic-macro-callbacks", 538),
 ];

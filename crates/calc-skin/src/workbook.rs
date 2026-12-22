@@ -337,6 +337,11 @@ pub enum WorkbookQuery {
         areas: Vec<Area>,
         active: Key,
     },
+    /// What a person may change in these areas now: typing in the active cell, and formatting the cells.
+    EditPermissions {
+        areas: Vec<Area>,
+        active: Key,
+    },
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
     PageSetup {
@@ -443,6 +448,27 @@ pub struct SheetSummary {
     pub worksheet: bool,
     #[serde(default)]
     pub chart: bool,
+    /// Which kind of hidden: `visible` cannot tell Hidden from VeryHidden. `None` from a host of contract 1.2 or before.
+    #[serde(default)]
+    pub visibility: Option<crate::SheetVisibility>,
+}
+
+impl SheetSummary {
+    /// Whether Unhide offers this sheet. A very hidden sheet is not offered.
+    pub fn can_unhide(&self) -> bool {
+        self.visibility.map_or(!self.visible, |visibility| visibility == crate::SheetVisibility::Hidden)
+    }
+}
+
+/// The reply to a committed change to the workbook's sheets: the stamp it produced, with the sheet and
+/// selection the host left this window on. A client shows them as they are and selects nothing itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EditReceipt {
+    pub stamp: Stamp,
+    /// The active sheet: a worksheet or a chart sheet.
+    pub sheet: Option<Sheet>,
+    /// The selection on it. Its `seq` is the one the frame's selection event carries.
+    pub selection: Selection,
 }
 
 /// Excel's status-bar figures over a selection: Count is the cells that are not empty, the
@@ -894,9 +920,14 @@ pub enum ModelChange {
     /// Move the sheet to the one-based `position` of the workbook's sheet order after the move
     /// (the tab menu's Move or Copy, or a dragged tab).
     MoveSheet { sheet: Sheet, position: u32 },
-    /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`.
-    DeleteSheet { sheet: Sheet },
-    /// Hide or unhide the sheet (the tab menu's Hide and Unhide).
+    /// Delete the sheet (the tab menu's Delete); formulas that read it then read `#REF!`. A preview warns when
+    /// the sheet holds anything, and a commit then needs `confirmed`: the person accepted that warning.
+    DeleteSheet {
+        sheet: Sheet,
+        #[serde(default)]
+        confirmed: bool,
+    },
+    /// Hide or unhide the sheet (the tab menu's Hide and Unhide). A very hidden sheet is refused both ways.
     SetSheetHidden { sheet: Sheet, hidden: bool },
     Enter {
         at: Key,
@@ -1667,6 +1698,15 @@ pub enum Operation {
     /// Capture areas that pack into one rectangle, or the same rectangle on
     /// grouped worksheets (one area per sheet, active sheet first).
     CopyAreas { workbook: WorkbookId, copy: u64, from: Vec<Area> },
+    /// Mark one rectangle as cut, numbered with the page's copies, so that macros and other faces see it. The page
+    /// moves the cells itself with [`ModelChange::MoveRange`]. The mark ends with the next change to the workbook.
+    CutCells { workbook: WorkbookId, copy: u64, from: Area },
+    /// Take over the copy someone else marked (a macro's `Range.Copy`, another page's Copy), numbered with this
+    /// page's copies, so that [`ModelChange::PasteCopied`] can paste it as it was copied. `from` is the marked area
+    /// the page was told; refused when something else, or nothing, is marked by now.
+    TakeMarkedCopy { workbook: WorkbookId, copy: u64, from: Area },
+    /// End the marked copy or cut, whoever made it. The page can still paste its own last copy.
+    ClearCopyMark { workbook: WorkbookId },
     /// Pin the current publication for these page bindings without editing the workbook.
     PinBaseline { expected: Stamp, bounds: Vec<Bound>, budget: Budget },
 }
@@ -1682,8 +1722,8 @@ pub enum Event {
     TryOn(LookOffer),
     /// `Application.StatusBar` changed (text, or `None` for the default status); the runtime's application channel.
     StatusBar { text: Option<String> },
-    /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy, or nothing marked
-    /// any more (`None`). The runtime's clipboard is the one owner.
+    /// The marked copy (the marching ants) changed: a macro's `Range.Copy`/`Cut`, a page's Copy or Cut, or nothing
+    /// marked in this workbook any more (`None`). The runtime's clipboard is the one owner.
     CopyMark { mark: Option<CopyMarkArea> },
     /// Whether a debugger can attach and where a macro is stopped (`surfaces`).
     Debug(crate::DebugFacts),
@@ -1698,6 +1738,9 @@ pub struct CopyMarkArea {
     pub bottom: u32,
     pub right: u32,
     pub cut: bool,
+    /// The number this connection gave the copy or cut, when it made it. `None` for anyone else's.
+    #[serde(default)]
+    pub copy: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1761,4 +1804,18 @@ pub fn worksheet_metrics(geometry: &WorksheetGeometry) -> crate::metrics::GridMe
         column_outline_levels: levels(&geometry.column_groups),
         ..Default::default()
     }))
+}
+
+/// What a person may change in a selection now, by the same rules the host applies when the change arrives. A
+/// control reads it to grey itself out; the host still checks every write.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditPermissions {
+    /// The workbook is open read-only on this host.
+    pub read_only: bool,
+    /// Contents protection applies to the selection's worksheet.
+    pub protected: bool,
+    /// Typing into the active cell is accepted.
+    pub entry: bool,
+    /// Formatting the selected cells is accepted.
+    pub format: bool,
 }

@@ -1114,6 +1114,8 @@
     border-color: transparent;
 }
 .dna-book-sheets .dna-book-new-sheet:hover:not(:disabled) { color: var(--dna-ink); border-color: var(--dna-line); }
+/* Application.StatusBar (dc-20efh): one line, cut short before it pushes the figures away. */
+.dna-book-status-text { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
 /* Excel's status bar right side (dc-a8h40): the selection's figures, the view buttons and the
    zoom slider sit at the trailing end. */
 .dna-book-figures { display: inline-flex; gap: var(--dna-gap-3); margin-inline-start: auto; white-space: nowrap; }

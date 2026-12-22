@@ -57,6 +57,7 @@ impl Proposals {
                 panel.list.at(Some(query::Proposals));
                 Ok(())
             })
+            .args(dna_kit::commands::Args::Any)
             .when("!editing"),
             ViewCommand::global(CLOSE, "Close proposals", &[], move |_| {
                 panel.close();
@@ -80,7 +81,8 @@ impl Proposals {
                 });
                 panel.reset();
                 Ok(())
-            }),
+            })
+            .args(dna_kit::commands::Args::Any),
             ViewCommand::global(PREVIEW, "Preview selected effects", &[], move |_| {
                 panel.preview(
                     session,
@@ -116,6 +118,7 @@ impl Proposals {
                 });
                 Ok(())
             })
+            .args(dna_kit::commands::Args::Schema(serde_json::json!({ "type": "boolean" })))
             .when("!editing && writable"),
         ]);
         panel

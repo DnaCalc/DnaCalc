@@ -53,11 +53,7 @@ pub(crate) fn inventory(
     for sheet in host.sheets() {
         let id = Sheet::of(sheet.id());
         if wanted(InventoryKind::Sheets) {
-            let visibility = match sheet.visibility() {
-                calc_doc_model::SheetVisibility::Visible => SheetVisibility::Visible,
-                calc_doc_model::SheetVisibility::Hidden => SheetVisibility::Hidden,
-                calc_doc_model::SheetVisibility::VeryHidden => SheetVisibility::VeryHidden,
-            };
+            let visibility = visibility(sheet.visibility());
             add(InventoryItem::Sheet {
                 sheet: id,
                 name: sheet.name().text().to_string_lossy(),
@@ -195,4 +191,12 @@ pub(crate) fn sources(
     }
     answer.volatile_cells.sort_unstable();
     Ok(answer)
+}
+
+pub(crate) fn visibility(visibility: calc_doc_model::SheetVisibility) -> SheetVisibility {
+    match visibility {
+        calc_doc_model::SheetVisibility::Visible => SheetVisibility::Visible,
+        calc_doc_model::SheetVisibility::Hidden => SheetVisibility::Hidden,
+        calc_doc_model::SheetVisibility::VeryHidden => SheetVisibility::VeryHidden,
+    }
 }

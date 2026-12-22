@@ -79,9 +79,9 @@ epochs; erased transparent pixels cannot satisfy the ink check. The alignment fi
 at 1440 by 1200 so its asserted bottom-row glyphs are visible. DOM remains the default.
 This is plan and paint evidence, without an Excel pixel comparison. Logs:
 `~/codex-runs/ui-r12-latest-core-canvas.log` and `ui-r12-canvas-probe-final.log`.
-Run `cargo xtask app smoke calc --workbook @renderer-grid --edit Data!A1=42
---renderer-report <directory>` on one shell line; repeat with formats/features fixture paths.
-Use `--renderer canvas` for ordinary runs. Raw JSON, plans, screenshots and summaries:
+The commands that produced these numbers went with the page they measured: Classic has one painter,
+and `cargo xtask app paint-compare classic-preview` compares it with Excel (dc-8vk22).
+Raw JSON, plans, screenshots and summaries:
 `~/codex-runs/ui-r11-renderer-merged/`; logs `ui-r11-merged-*.log`.
 Measured source: ed59f223; all 36 records have clean product sources and workbook hashes.
 Earlier matrices remain in ui-r11-renderer-u3/ and ui-r11-renderer-final/ as baselines.

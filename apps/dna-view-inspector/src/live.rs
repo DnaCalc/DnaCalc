@@ -241,7 +241,8 @@ pub(crate) fn commands(session: Session) -> Vec<ViewCommand> {
                     strings,
                 })
             },
-        ),
+        )
+            .args(dna_kit::commands::Args::Any),
         ViewCommand::global("inspector.record", "Record signal", &[], move |_| {
             let workbook = session.stamp().ok_or("Open a workbook first.")?.workbook;
             if !recording.with_untracked(|recording| {
@@ -309,7 +310,8 @@ pub(crate) fn commands(session: Session) -> Vec<ViewCommand> {
                 });
                 Ok(())
             },
-        ),
+        )
+            .args(dna_kit::commands::Args::Any),
     ]
 }
 
