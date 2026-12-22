@@ -270,6 +270,38 @@ fn macro_run_reports_a_denial_handled_by_vba() {
     assert_eq!(page.shown(page.at(1, 1)), "70");
 }
 
+/// Native-only: runs VBA through the workbook carrier.
+/// dc-63dlo: the desktop's message says what kind of failure it was. An error VBA raised is never
+/// called a missing part of DNA Calc, and a failed outside object says who decided.
+#[test]
+fn a_failed_macro_names_the_real_cause() {
+    use calc_skin::{MacroSecurity, Refusal};
+    let run = |level: MacroSecurity, body: &str| {
+        let page = macro_page(&format!("Public Sub Fill()\n Dim o As Object\n {body}\nEnd Sub\n"));
+        macro_level(&page, level);
+        run_macro(&page, macro_review(&page).approval.unwrap()).unwrap()
+    };
+    let create = "Set o = CreateObject(\"No.Such.Class\")";
+
+    let own = run(MacroSecurity::Guarded, "Err.Raise 1000, , \"Mine\"");
+    assert_eq!(own.error, Some(Refusal::Excel { reason: "VBA error 1000 · Mine".into() }));
+    assert_eq!(own.explanation, None);
+
+    let refused = run(MacroSecurity::Guarded, "ActiveWindow.Split = True");
+    assert!(matches!(&refused.error, Some(Refusal::NotModelled { owner, .. }) if owner.starts_with("dc-")), "{refused:?}");
+    assert_eq!(refused.explanation, None);
+
+    let denied = run(MacroSecurity::Guarded, create);
+    assert!(matches!(&denied.error, Some(Refusal::Excel { reason }) if reason.contains("429")), "{denied:?}");
+    let why = denied.explanation.expect("the record");
+    assert!(why.starts_with("Module1 line 3: create No.Such.Class (late bound)"), "{why}");
+    assert!(why.contains("decided by the policy"), "{why}");
+
+    let caught = run(MacroSecurity::Guarded, &format!("On Error Resume Next\n {create}"));
+    assert_eq!(caught.error, None);
+    assert!(caught.explanation.is_some_and(|why| why.starts_with("Module1 line 4: ")));
+}
+
 /// Native-only: checks the host's workbook checkpoint through the macro and history carrier.
 #[test]
 fn a_faulted_macro_has_one_checkpoint_for_its_writes_and_application_settings() {
