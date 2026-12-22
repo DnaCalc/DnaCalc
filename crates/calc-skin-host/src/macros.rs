@@ -43,6 +43,8 @@ pub(super) struct MacroSession {
     /// On a page carrier, what the runtime knows the workbook by for other workbooks' VBA (`ActiveWorkbook`,
     /// `Workbooks(...)`, OnKey, OnTime and OnUndo): the file's project, or an empty one when none runs.
     scope: Option<Rc<WorkbookEvents>>,
+    /// On a page carrier, the files its person granted the workbook's macros.
+    pub(super) files: Option<crate::file_grants::GrantedFiles>,
     /// The grant the file's enabled project runs under, which Debug VBA compiles it again with.
     grant: Option<ProjectGrant>,
     /// The project is compiled for the VBA debugger ([`SkinHost::begin_vba_debugging`]).
@@ -151,6 +153,7 @@ impl State {
         let has_project = self.session().host().loaded().has_vba_project();
         self.macros.has_project = has_project;
         let policy = self.macros.policy;
+        self.macros.files = self.macros.page().then(Default::default);
         self.open_scope();
         if has_project && let Some(level) = self.macros.runs_on_open() {
             let grant = ProjectGrant::trust_all(policy.trust_source(), level);
@@ -177,7 +180,7 @@ impl State {
         let plain = {
             let held = self.session();
             let name = held.file_full_name().to_owned();
-            let placement = calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook);
+            let placement = self.placement();
             calc_host_vba::prepare_plain_workbook(&placement, held.host(), &name, PROJECT_STEPS, None)
         };
         match plain {
@@ -209,7 +212,7 @@ impl State {
             let host = session.host();
             let name = host.model().definitions().workbook_name().unwrap_or("Book1");
             calc_host_vba::prepare_file_project_with_events(
-                &calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook),
+                &self.placement(),
                 &grant, host, name, PROJECT_STEPS, None, session.workbook_events_enabled(),
             ).map_err(|why| why.to_string())?.ok_or("This workbook has no VBA project.")?
         };
@@ -460,7 +463,7 @@ impl Connection {
             let policy = state.macros.mode().vba_policy().ok_or(Refusal::PolicyRefused)?;
             let grant = ProjectGrant::trust_all("operator-approved macro invocation", policy);
             let project = calc_host_vba::prepare_file_project_with_events(
-                &calc_host_vba::Placement::in_runtime(&state.runtime, state.workbook),
+                &state.placement(),
                 &grant, host, name, PROJECT_STEPS, None, false,
             )
             .map_err(|error| invalid(error.to_string()))?
@@ -585,7 +588,7 @@ impl State {
         let held = self.session();
         let host = held.host();
         let name = host.model().definitions().workbook_name().unwrap_or("Book1");
-        let placement = calc_host_vba::Placement::in_runtime(&self.runtime, self.workbook);
+        let placement = self.placement();
         let events = held.workbook_events_enabled();
         let prepared = if debug {
             calc_host_vba::prepare_file_project_for_debugging(&placement, grant, host, name, PROJECT_STEPS, events)

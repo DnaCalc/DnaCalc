@@ -166,20 +166,37 @@ impl AutomationHost for VbaAutomationHost {
         self.default_file_path.as_deref()
     }
 
-    fn get_open_filename(
-        &self,
-        title: Option<&str>,
-        _multi_select: bool,
-    ) -> Result<Option<String>, AutoError> {
-        match calc_vba::dialog::file_open(title, |raw| self.translate_picked_path(raw)) {
-            Some(Ok(picked)) => Ok(picked),
+    fn pick_files(&self, dialog: &calc_object_model::FileDialog) -> Result<Option<Vec<String>>, AutoError> {
+        match calc_vba::dialog::pick_files(dialog) {
+            Some(Ok(DialogReply::Files(paths))) => return Ok(Some(paths)),
+            Some(Ok(DialogReply::Cancelled)) => return Ok(None),
+            Some(Ok(_)) => return Err(AutoError::excel(1004, "The answer is not a file")),
+            // The run waits here, or its caller is told why the dialog cannot be shown.
+            Some(Err(reason)) => return Err(AutoError::excel(1004, reason)),
+            None => {}
+        }
+        let (title, translate) = (dialog.title.as_deref(), |raw: &str| self.translate_picked_path(raw));
+        let picked = if dialog.save {
+            calc_vba::dialog::file_save(title, translate)
+        } else {
+            calc_vba::dialog::file_open(title, translate)
+        };
+        match picked {
+            Some(Ok(picked)) => Ok(picked.map(|path| vec![path])),
             Some(Err(reason)) => Err(AutoError::excel(75, reason)),
             None => Err(AutoError::NotAvailableHere {
                 capability: calc_object_model::descriptor::Need::FileDialog,
                 route: Some("DNA Calc desktop"),
-                subject: "_Application.GetOpenFilename".into(),
+                subject: if dialog.save { "_Application.GetSaveAsFilename" } else { "_Application.GetOpenFilename" }.into(),
             }),
         }
+    }
+
+    fn confirm(&self, text: &str, accept: &str, reason: &'static str) -> Option<Result<bool, AutoError>> {
+        Some(match calc_vba::dialog::confirm(text, accept, reason)? {
+            Ok(reply) => Ok(matches!(reply, DialogReply::Confirmed)),
+            Err(why) => Err(AutoError::excel(1004, why)),
+        })
     }
 
     fn fit_contents(&self, area: GridArea, rows: bool) -> Option<Result<Vec<(u32, f64)>, AutoError>> {
@@ -227,22 +244,6 @@ impl AutomationHost for VbaAutomationHost {
                 capability: calc_object_model::descriptor::Need::Dialog,
                 route: None,
                 subject: "_Application.InputBox".into(),
-            }),
-        }
-    }
-
-    fn get_save_as_filename(
-        &self,
-        _initial_filename: Option<&str>,
-        title: Option<&str>,
-    ) -> Result<Option<String>, AutoError> {
-        match calc_vba::dialog::file_save(title, |raw| self.translate_picked_path(raw)) {
-            Some(Ok(picked)) => Ok(picked),
-            Some(Err(reason)) => Err(AutoError::excel(75, reason)),
-            None => Err(AutoError::NotAvailableHere {
-                capability: calc_object_model::descriptor::Need::FileDialog,
-                route: Some("DNA Calc desktop"),
-                subject: "_Application.GetSaveAsFilename".into(),
             }),
         }
     }

@@ -760,3 +760,168 @@ End Sub
     assert_eq!(bench.failures().len(), 1, "a failure after the prompt is kept: {:?}", bench.failures());
     assert!(!bench.runtime.macro_waits());
 }
+
+/// dc-2qcff: the files a person grants are all a page's macro can reach.
+const FILES: &str = "Public Sub ReadThem()
+ Dim picked As Variant, one As Variant, line As String, row As Long
+ picked = Application.GetOpenFilename(\"Text (*.txt; *.csv),*.txt;*.csv,All,*.*\", 2, \"Which?\", , True)
+ If Not IsArray(picked) Then
+  Range(\"A1\").Value2 = \"cancelled \" & TypeName(picked)
+  Exit Sub
+ End If
+ For Each one In picked
+  row = row + 1
+  Open one For Input As #1
+  Line Input #1, line
+  Close #1
+  Cells(row, 1).Value2 = Mid$(one, InStrRev(one, \"\\\") + 1) & \" \" & line
+ Next
+ On Error Resume Next
+ Open picked(1) For Output As #1
+ Range(\"B1\").Value2 = Err.Number
+ Err.Clear
+ Open \"C:\\other.txt\" For Output As #1
+ Range(\"B2\").Value2 = Err.Number
+End Sub
+Public Sub WriteIt()
+ Dim named As Variant
+ named = Application.GetSaveAsFilename(\"report.txt\", \"Text,*.txt\", , \"Save it\")
+ Range(\"A1\").Value2 = TypeName(named)
+ If named = False Then Exit Sub
+ Open named For Output As #1
+ Print #1, \"done\"
+ Close #1
+ On Error Resume Next
+ Open named & \".bak\" For Output As #1
+ Range(\"B1\").Value2 = Err.Number
+End Sub
+Public Sub NameOnly()
+ Range(\"A1\").Value2 = Application.GetSaveAsFilename
+End Sub
+Public Sub DropSheets()
+ Dim book As Workbook, home As Worksheet
+ Set home = ActiveSheet
+ Set book = Workbooks.Add
+ Do While book.Worksheets.Count < 4
+  book.Worksheets.Add
+ Loop
+ home.Range(\"B1\").Value2 = CStr(book.Worksheets(4).Delete)
+ home.Range(\"A1\").Value2 = book.Worksheets.Count
+ book.Worksheets(3).Range(\"A1\").Value2 = 1
+ home.Range(\"B2\").Value2 = CStr(book.Worksheets(3).Delete)
+ home.Range(\"A2\").Value2 = book.Worksheets.Count
+ book.Worksheets(3).Delete
+ home.Range(\"A3\").Value2 = book.Worksheets.Count
+ Application.DisplayAlerts = False
+ book.Worksheets(2).Range(\"A1\").Value2 = 1
+ book.Worksheets(2).Delete
+ home.Range(\"A4\").Value2 = book.Worksheets.Count
+End Sub
+Public Sub DropOwn()
+ Worksheets(1).Delete
+End Sub
+";
+
+impl Bench {
+    fn grant(&self, prompt: &SurfaceRequest, name: &str, bytes: Option<&[u8]>) -> Result<GrantedFile, Refusal> {
+        let SurfaceRequest { id, incarnation, revision, .. } = *prompt;
+        let message = Message::WorkbookRequest(WorkbookRequest::GrantFile { id, incarnation, revision, name: name.into() });
+        match self.page.handle(Packet { envelope: Envelope::new(900, message), bytes: bytes.map(<[u8]>::to_vec) }).envelope.message {
+            Message::WorkbookReply(WorkbookReply::Granted(file)) => Ok(file),
+            Message::Failure(why) => Err(why),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_macro_reads_and_writes_only_the_files_the_person_grants() {
+    let bench = Bench::trusted(FILES, "", "");
+    let (run, _) = bench.start("ReadThem");
+    let prompt = bench.prompt();
+    let SurfaceBody::FilePrompt(shown) = &prompt.body else { panic!("{prompt:?}") };
+    let filter = |label: &str, patterns: &[&str]| FileFilter {
+        label: label.into(), patterns: patterns.iter().map(|&pattern| pattern.into()).collect(),
+    };
+    assert_eq!(*shown, FilePrompt {
+        kind: FileKind::Open,
+        filters: vec![filter("Text (*.txt; *.csv)", &["*.txt", "*.csv"]), filter("All", &["*.*"])],
+        filter_index: 2,
+        suggested_name: None,
+        multi_select: true,
+        title: Some("Which?".into()),
+    });
+    for bad in ["", "..", "C:\\a.txt", "a/b.txt"] {
+        assert!(bench.grant(&prompt, bad, Some(b"")).is_err(), "{bad}");
+    }
+    assert!(bench.grant(&prompt, "a.txt", None).is_err(), "a file to read has content");
+    let first = bench.grant(&prompt, "a.txt", Some(b"one\r\ntwo\r\n")).unwrap();
+    let _unused = bench.grant(&prompt, "b.txt", Some(b"no\r\n")).unwrap();
+    let third = bench.grant(&prompt, "c.csv", Some(b"three\r\n")).unwrap();
+    // A handle the host did not issue is no grant.
+    let made_up = GrantedFile { handle: "file-99".into(), name: "a.txt".into() };
+    assert!(bench.answer(&prompt, SurfaceAnswer::Files(vec![made_up])).is_err());
+    bench.answer(&prompt, SurfaceAnswer::Files(vec![first, third])).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(1), ["a.txt one", "c.csv three"]);
+    assert_eq!((bench.cell(1, 2), bench.cell(2, 2)), ("75".into(), "75".into()));
+
+    let (run, _) = bench.start("ReadThem");
+    bench.answer(&bench.prompt(), SurfaceAnswer::Cancelled).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 1), "cancelled Boolean");
+    // A page that cannot show the dialog leaves the macro without a file.
+    let (run, _) = bench.start("ReadThem");
+    let refused = Refusal::NotAvailableHere { capability: Capability::Vba, route: None };
+    bench.answer(&bench.prompt(), SurfaceAnswer::Refused(refused)).unwrap();
+    assert!(bench.finished(run).unwrap().error.is_some());
+}
+
+#[test]
+fn a_file_a_macro_writes_goes_to_the_page_that_named_it() {
+    let bench = Bench::trusted(FILES, "", "");
+    let (_, _) = bench.start("WriteIt");
+    let prompt = bench.prompt();
+    assert!(matches!(&prompt.body, SurfaceBody::FilePrompt(FilePrompt { kind: FileKind::SaveAs, suggested_name: Some(name), multi_select: false, .. })
+        if name == "report.txt"), "{prompt:?}");
+    let named = bench.grant(&prompt, "mine.txt", None).unwrap();
+    bench.answer(&prompt, SurfaceAnswer::Files(vec![named.clone()])).unwrap();
+    let written: Vec<_> = bench.page.next_packets().unwrap().into_iter()
+        .filter_map(|packet| match packet.envelope.message {
+            Message::FileWritten(file) => Some((file, packet.bytes)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(written, [(named, Some(b"done\r\n".to_vec()))]);
+    assert_eq!((bench.cell(1, 1), bench.cell(1, 2)), ("String".into(), "75".into()));
+
+    let (run, _) = bench.start("WriteIt");
+    bench.answer(&bench.prompt(), SurfaceAnswer::Cancelled).unwrap();
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.cell(1, 1), "Boolean");
+    // Without a name the workbook's is suggested.
+    let _ = bench.start("NameOnly");
+    let prompt = bench.prompt();
+    assert!(matches!(&prompt.body, SurfaceBody::FilePrompt(FilePrompt { suggested_name: Some(name), .. }) if name == "Events.xlsm"), "{prompt:?}");
+    bench.answer(&prompt, SurfaceAnswer::Cancelled).unwrap();
+}
+
+#[test]
+fn deleting_a_sheet_with_a_value_asks_unless_alerts_are_off() {
+    let bench = Bench::trusted(FILES, "", "");
+    calc_host_vba::install_application_in(&bench.runtime, calc_host_vba::ApplicationOptions {
+        max_steps: 1_000_000, backend: None, loader: None, saver: None, grant: None, context: Default::default(),
+    });
+    let (run, _) = bench.start("DropSheets");
+    for choice in [2, 1] {
+        let prompt = bench.prompt();
+        assert!(matches!(&prompt.body, SurfaceBody::Alert(alert) if alert.reason == "delete-sheet" && alert.choices.len() == 2), "{prompt:?}");
+        bench.answer(&prompt, SurfaceAnswer::Choice(choice)).unwrap();
+    }
+    assert_eq!(bench.finished(run).unwrap().error, None);
+    assert_eq!(bench.column(1), ["3", "3", "2", "1"]);
+    assert_eq!(bench.cell(2, 2), "FALSE");
+    // A macro-enabled workbook does not lose a sheet yet (dc-2g5fn), so nobody is asked about it.
+    let (_, reply) = bench.start("DropOwn");
+    assert!(matches!(reply, Some(Message::WorkbookReply(WorkbookReply::MacroRun(MacroRun { error: Some(_), .. })))), "{reply:?}");
+}

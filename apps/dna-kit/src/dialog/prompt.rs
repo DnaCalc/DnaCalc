@@ -6,7 +6,7 @@
 
 use crate::Session;
 use calc_skin::{
-    Capability, EntryFault, HelpTopic, MsgBoxButtons, MsgBoxIcon, Prompt, PromptPosition, PromptValue, Refusal, SurfaceAnswer,
+    Alert, AlertChoice, Capability, EntryFault, HelpTopic, MsgBoxButtons, MsgBoxIcon, Prompt, PromptPosition, PromptValue, Refusal, SurfaceAnswer,
     SurfaceBody, SurfaceFault, SurfaceId,
 };
 use leptos::prelude::*;
@@ -125,6 +125,7 @@ pub fn mount_prompts(session: Session) -> impl IntoView {
                 let title = title.or_else(|| Some("Input".into()));
                 Some(input_box(asked, title, prompt, default, position, help, Some(type_mask)).into_any())
             }
+            SurfaceBody::Alert(alert) => Some(alert_box(asked, alert).into_any()),
             SurfaceBody::Service(service) => {
                 crate::services::run(session, request.id, service);
                 None
@@ -200,6 +201,25 @@ fn help_button(topic: Option<HelpTopic>) -> impl IntoView {
     })
 }
 
+/// A confirmation the host needs. Escape takes its last choice, which is always to stop.
+fn alert_box(asked: Asked, Alert { text, choices, default, .. }: Alert) -> impl IntoView {
+    let choose = move |code: i32| asked.answer(SurfaceAnswer::Choice(code));
+    let stop = choices.last().map(|choice| choice.code);
+    let dismiss = move || {
+        if let Some(code) = stop {
+            choose(code);
+        }
+    };
+    let choices = choices.into_iter().map(|AlertChoice { code, label }| view! {
+        <button type="button" data-prompt-button=code.to_string() autofocus=code == default
+            data-default=(code == default).then_some("") on:click=move |_| choose(code)>{label}</button>
+    }).collect_view();
+    frame(asked, "alert", None, None, dismiss, |_| false, view! {
+        <p id="dna-prompt-text">{text}</p>
+        <footer>{choices}</footer>
+    })
+}
+
 fn msg_box(
     asked: Asked,
     title: Option<String>,
@@ -247,9 +267,13 @@ fn msg_box(
 
 /// The message box over an `Application.InputBox` that did not take its entry. The entry stays, selected.
 fn wrong_entry(asked: Asked, text: &'static str, field: NodeRef<leptos::html::Input>) -> impl IntoView {
-    let element = NodeRef::new();
+    let element = NodeRef::<leptos::html::Dialog>::new();
     super::show_modal(element);
     let close = move || {
+        // Nothing behind an open modal dialog takes the focus.
+        if let Some(dialog) = element.get_untracked() {
+            dialog.close();
+        }
         asked.wrong.set(None);
         if let Some(field) = field.get_untracked() {
             let _ = field.focus();
