@@ -468,7 +468,7 @@ pub struct SheetSummary {
     /// The color of the sheet's tab; `None` is No Color. New in 1.8.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab_color: Option<TabColor>,
-    /// How the sheet's contents are protected; `None` when they are not. New in 1.19.
+    /// How the sheet's contents are protected; `None` when they are not. New in 1.20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protection: Option<crate::SheetProtection>,
 }
@@ -574,7 +574,7 @@ pub struct WorkbookSummary {
     /// The chart sheet shown in the connected window.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart_sheet: Option<Sheet>,
-    /// How the workbook's structure is protected; `None` when it is not. New in 1.19.
+    /// How the workbook's structure is protected; `None` when it is not. New in 1.20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<crate::StructureProtection>,
     pub edited: bool,
@@ -1232,6 +1232,9 @@ pub enum ModelChange {
     ReapplyFilter {
         at: Key,
     },
+    /// Clear in Sort & Filter: the criteria of the table at `at`, or of its worksheet, go and the filter stays.
+    /// New in 1.20.
+    ClearFilter { at: Key },
     /// Use the active data cell in a worksheet or table as the filter criterion.
     FilterByCell {
         at: Key,

@@ -22542,6 +22542,39 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    Case {
+        name: "Classic's color menus offer the workbook's theme, repeat its colors and color the sheet's tab",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Click("[data-node-open='TabHome.GroupFont.CellFillColorPicker']"),
+            Action::Wait(Check::Js("six rows of ten theme colors stand before the ten standard ones",
+                "document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch').length === 70")),
+            Action::Click("[data-node='TabHome.GroupFont.CellFillColorPicker.theme-2-4']"),
+            Action::Wait(Check::Js("one edit filled B2", "__dnaProbe().stamp.model === 1")),
+            Action::Click("[data-cell=C3]"),
+            Action::Click("[data-node='TabHome.GroupFont.CellFillColorPicker']"),
+            Action::Wait(Check::Js("the button repeats the theme color", "(() => { \
+                const fill = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundColor; \
+                return __dnaProbe().stamp.model === 2 && fill('B2') === fill('C3') && fill('B2') !== fill('E5'); })()")),
+            Action::Click("[data-node-open='TabHome.GroupFont.FontColorPicker']"),
+            Action::Click("[data-node='TabHome.GroupFont.FontColorPicker.FontColorMoreColorsDialogExcel']"),
+            Action::Wait(Check::Rendered("[data-dialog='font-colors'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='colors.color'] input[value='C00000']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("C3 has dark red text",
+                "getComputedStyle(document.querySelector('[data-cell=C3]')).color === 'rgb(192, 0, 0)'")),
+            Action::Ribbon("h", &["h-o", "h-o-t"]),
+            Action::Wait(Check::Js("the tab's menu has the theme too",
+                "document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch').length === 70")),
+            Action::Wait(Check::Js("the whole menu is in the window, with its colors apart", "(() => { \
+                const menu = document.querySelector('.dna-bar-menu[data-palette]').getBoundingClientRect(); \
+                const tops = [...document.querySelectorAll('.dna-bar-menu[data-palette] .dna-bar-swatch')].map(color => color.getBoundingClientRect()); \
+                return menu.left >= 0 && menu.right <= innerWidth && menu.bottom <= innerHeight && tops[10].top >= tops[0].bottom; })()")),
+            Action::Click("[data-node='h-o-t.theme-0-5']"),
+            Action::Wait(Check::Js("four edits were made", "__dnaProbe().stamp.model === 4")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
     // U0.11, dc-7z17s: Excel's dialogs and what protection lets a person do (docs/research/protection-2026-12-22).
     Case {
         name: "a sheet and the workbook's structure are protected and unprotected in Excel's dialogs",
@@ -22621,7 +22654,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 589;
+const DIALOG_CASES: usize = 590;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27141,5 +27174,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("ribbon-narrow", 585),
     dialog_single_case("agentic-chat", 586),
     dialog_single_case("agentic-speech", 587),
-    dialog_single_case("classic-protection", 588),
+    dialog_single_case("classic-theme-colors", 588),
+    dialog_single_case("classic-protection", 589),
 ];

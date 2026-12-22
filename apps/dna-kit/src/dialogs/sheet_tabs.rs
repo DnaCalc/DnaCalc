@@ -3,15 +3,17 @@
 //! sheet: the tab menu selects its tab first.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use super::colors;
+use crate::commands::Args;
 use crate::{Live, Session, ViewCommand};
 use calc_skin::grid::Sheet;
-use dna_skin_runtime::client::Watch;
-use leptos::prelude::*;
-use calc_skin::{ModelChange, PaletteColor, Refusal, query};
+use calc_skin::{ModelChange, Refusal};
+use serde_json::json;
 
 pub const DELETE: &str = "classic.delete-sheet";
 pub const MOVE_COPY: &str = "classic.move-copy-sheet";
 pub const TAB_COLOR: &str = "classic.tab-color";
+pub const SET_TAB_COLOR: &str = "classic.set-tab-color";
 pub const HIDE: &str = "classic.hide-sheet";
 pub const UNHIDE: &str = "classic.unhide-sheet";
 pub const SELECT_ALL: &str = "classic.select-all-sheets";
@@ -188,12 +190,9 @@ pub(super) static TAB_COLOR_FAMILY: Family = Family {
             fields: vec![Field::new(COLOR, "Color", Kind::Palette { none: "No Color", theme: Vec::new() })],
         }],
     },
-    begin: |session, _| {
-        end_palette(session);
-        session.local::<Reading>().0.set(Some(session.watch(query::PaletteOf {})));
-    },
+    begin: |session, _| colors::begin(session),
     poll: color_poll,
-    end: end_palette,
+    end: colors::end,
     enabled: Family::always,
     shown: Family::always,
     changed: Family::unlinked,
@@ -205,49 +204,22 @@ pub(super) static TAB_COLOR_FAMILY: Family = Family {
     modal: true,
 };
 
-#[derive(Clone, Copy, Default)]
-struct Reading(RwSignal<Option<Watch<query::PaletteOf>>>);
-
-fn end_palette(session: Session) {
-    let reading = session.local::<Reading>().0;
-    if let Some(watch) = reading.get_untracked() {
-        session.unwatch(watch);
-    }
-    reading.set(None);
-}
-
-fn color_value(color: &PaletteColor, rgb: &str) -> String {
-    match color {
-        PaletteColor::Theme { index, tint } => format!("theme:{index}:{tint}:{rgb}"),
-        PaletteColor::Rgb(rgb) => rgb.clone(),
-    }
-}
-
-fn parse_color(value: &str) -> Option<PaletteColor> {
-    let Some(theme) = value.strip_prefix("theme:") else {
-        return Some(PaletteColor::Rgb(value.to_owned()));
-    };
-    let mut parts = theme.split(':');
-    Some(PaletteColor::Theme { index: parts.next()?.parse().ok()?, tint: parts.next()?.parse().ok()? })
-}
-
 fn color_poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
-    let Some(watch) = session.local::<Reading>().0.get() else { return Live::Idle };
-    let palette = match session.read(watch) {
-        Live::Ready(answer) => answer.body,
+    let theme = match colors::theme(session) {
+        Live::Ready(theme) => theme,
         Live::Refused(reason) => return Live::Refused(reason),
+        Live::Idle => return Live::Idle,
         _ => return Live::Loading,
     };
     let Some(book) = session.summary() else { return Live::Loading };
     let grouped = session.selection().map(|selection| selection.grouped).unwrap_or_default();
     let sheets = if grouped.contains(&target.sheet) { grouped } else { vec![target.sheet] };
     let color = |sheet: &Sheet| book.sheets.iter().find(|entry| entry.sheet == *sheet)
-        .map(|entry| entry.tab_color.as_ref().map_or_else(|| "none".to_owned(), |tab| color_value(&tab.color, &tab.rgb)));
+        .map(|entry| entry.tab_color.as_ref().map_or_else(|| "none".to_owned(), |tab| colors::value(&tab.color, &tab.rgb)));
     let Some(first) = color(&sheets[0]) else {
         return Live::Refused(Refusal::Invalid { reason: "The sheet is unavailable.".into() });
     };
-    state.set_choices(COLOR, palette.rows.into_iter().flatten()
-        .map(|swatch| Choice::new(color_value(&swatch.color, &swatch.rgb), swatch.name)).collect());
+    state.set_choices(COLOR, theme);
     // Sheets of different colors show none chosen.
     if sheets.iter().all(|sheet| color(sheet).as_ref() == Some(&first)) {
         state.set_choice(COLOR, first);
@@ -260,7 +232,7 @@ fn color_commit(state: &State, target: &Target) -> Result<Commit, String> {
     let Some(value) = state.choice(COLOR).filter(|_| state.changed(COLOR)) else { return Ok(Commit::Nothing) };
     let color = match value {
         "none" => None,
-        value => Some(parse_color(value).ok_or("Choose a color.")?),
+        value => Some(colors::parse(value).ok_or("Choose a color.")?),
     };
     // The session gives the color to every sheet of the group.
     Ok(Commit::Edit(target.batch("Tab Color", ModelChange::SetTabColor { sheet: target.sheet, color })))
@@ -290,6 +262,18 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
             Ok(())
         })
         .when("mode:ready"),
+        // A choice of the Tab Color menu: a color as the palette states it, or automatic for none.
+        ViewCommand::new(view, SET_TAB_COLOR, "Tab Color", &[], move |invocation| {
+            let color = match invocation.args.as_str().unwrap_or_default() {
+                "automatic" => None,
+                value => Some(colors::parse(value.trim_start_matches('#')).ok_or("Give a color as #RRGGBB, or automatic.")?),
+            };
+            let target = Target::sheet(session)?;
+            session.submit(target.batch("Tab Color", ModelChange::SetTabColor { sheet: target.sheet, color }));
+            Ok(())
+        })
+        .args(Args::Schema(json!({ "type": "string" })))
+        .when("mode:ready && writable"),
     ]
 }
 

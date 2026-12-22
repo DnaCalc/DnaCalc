@@ -874,7 +874,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 185);
+        assert_eq!(profile.office_ids().len(), 188);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1027,12 +1027,12 @@ mod tests {
         let ours = |path: &String| !published["tabs"].contains(path);
         assert_eq!(tabs.iter().filter(|path| !ours(path)).cloned().collect::<Vec<_>>(), published["tabs"]);
         // What the profile adds to the tabs: the choices of galleries, which the list does not open, and ours. Each
-        // color button holds its default and the ten standard colors.
+        // color menu holds its default and the ten standard colors.
         // Icon Sets lists the 17 standard sets.
-        let colors = |path: &&str| ["dna:fill-color.", "dna:font-color.", "dna:icon-set."].iter().any(|list| path.starts_with(list));
+        let colors = |path: &&str| ["dna:fill-color.", "dna:font-color.", "dna:tab-color.", "dna:icon-set."].iter().any(|list| path.starts_with(list));
         let (palette, added): (Vec<_>, Vec<_>) =
             tabs.iter().filter(|path| ours(path)).map(|path| path.rsplit('/').next().unwrap()).partition(colors);
-        assert_eq!(palette.len(), 22 + 17);
+        assert_eq!(palette.len(), 33 + 17);
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
             "PasteFormatting", "PasteNoBorders", "PasteLink", "FreezePanes",
