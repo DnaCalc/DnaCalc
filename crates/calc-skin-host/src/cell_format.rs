@@ -430,6 +430,15 @@ pub(crate) fn step_indent(state: &State, selected: &[Area], more: bool, selectio
     Ok((edits, areas))
 }
 
+/// The cells of `selected` in the cell style `style`.
+pub(crate) fn apply_style(state: &State, selected: &[Area], style: &str, selection_bound: bool) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
+    let session = &state.session();
+    let host = session.host();
+    let areas = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+    areas_per_sheet(&areas, selection_bound.then_some(state))?;
+    Ok((calc_host::prepare_cell_style(host, &areas, style).map_err(excel)?, areas))
+}
+
 /// An entry of the Clear menu on the cells of one worksheet.
 pub(crate) fn clear(state: &State, selected: &[Area], what: calc_skin::ClearWhat) -> Result<(Vec<CellEdit>, Vec<GridArea>), Refusal> {
     use calc_host::{ClearWhat, ProtectedEdit};

@@ -97,6 +97,12 @@ impl Dressed {
 }
 
 impl HostState {
+    /// Whether tables can use the style `name`: one of the workbook's own or a built-in one.
+    pub fn has_table_style(&self, name: &str) -> bool {
+        calc_doc::table_style::built_in_table_styles().any(|style| style == name)
+            || self.styles().table_styles.iter().flat_map(|styles| &styles.custom).any(|style| style.table && style.name == name)
+    }
+
     /// The table styles of `sheet`, prepared to dress its cells.
     pub fn table_looks(&self, sheet: SheetId) -> TableLooks {
         let definitions = self.model().definitions();

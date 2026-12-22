@@ -718,24 +718,17 @@ impl Styles {
                 used & (1 << bit) != 0
             }
         };
-        if applied(0) {
-            attributes.push(("applyNumberFormat", "1".to_owned()));
-        }
-        if applied(1) {
-            attributes.push(("applyFont", "1".to_owned()));
-        }
-        if applied(4) {
-            attributes.push(("applyFill", "1".to_owned()));
-        }
-        if applied(3) {
-            attributes.push(("applyBorder", "1".to_owned()));
-        }
-        if applied(2) {
-            attributes.push(("applyAlignment", "1".to_owned()));
-        }
-        if applied(5) {
-            attributes.push(("applyProtection", "1".to_owned()));
-        }
+        let mut said = |bit, name| match (applied(bit), xf.is_style()) {
+            (true, _) => attributes.push((name, "1".to_owned())),
+            (false, true) => attributes.push((name, "0".to_owned())),
+            (false, false) => {}
+        };
+        said(0, "applyNumberFormat");
+        said(1, "applyFont");
+        said(4, "applyFill");
+        said(3, "applyBorder");
+        said(2, "applyAlignment");
+        said(5, "applyProtection");
         if xf.flags & 0x0008 != 0 {
             attributes.push(("quotePrefix", "1".to_owned()));
         }

@@ -541,6 +541,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::PageSetup { .. } => authored,
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
+        WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
@@ -1591,6 +1592,14 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::ColorPalette => {
             meter.work(1, 0, 0)?;
             query::PaletteOf::encode(&crate::palette::palette(host))?
+        }
+        WorkbookQuery::TableStyles { at } => {
+            meter.work(1, 0, 0)?;
+            query::TableStylesAt::encode(&crate::style_gallery::tables(host, cell(*at)?))?
+        }
+        WorkbookQuery::CellStyles { at } => {
+            meter.work(1, 0, 0)?;
+            query::CellStylesAt::encode(&crate::style_gallery::cells(host, cell(*at)?))?
         }
         WorkbookQuery::Properties => {
             meter.work(1, 0, 0)?;

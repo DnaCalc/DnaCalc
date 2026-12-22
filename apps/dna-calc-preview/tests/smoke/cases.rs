@@ -22930,10 +22930,55 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Classic's Format as Table and Cell Styles show the workbook's styles and apply the picked one",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Region\u{e007}West\u{e007}East\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "East")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("h", &["h-t"]),
+            Action::Wait(Check::Js("sixty small tables under three headings, in the window", "(() => { \
+                const menu = document.querySelector('.dna-bar-menu[data-gallery=tables]'); \
+                if (!menu) return false; \
+                const at = menu.getBoundingClientRect(); \
+                return ['Light', 'Medium', 'Dark'].every(name => menu.innerText.includes(name)) \
+                    && menu.querySelectorAll('.dna-style-table').length === 60 && !menu.querySelector('[data-chosen]') \
+                    && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
+            Action::Click("[data-node='h-t.style.TableStyleMedium3']"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$1:$A$3")),
+            Action::Keys("[data-field='create-table.range']", "\u{e007}"),
+            Action::Wait(Check::Js("the header is filled and bold and every other row striped", "(() => { \
+                const look = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)); \
+                const [header, first, second] = ['A1', 'A2', 'A3'].map(look); \
+                return header.color === 'rgb(255, 255, 255)' && +header.fontWeight === 700 \
+                    && header.backgroundColor !== first.backgroundColor && first.backgroundColor !== second.backgroundColor; })()")),
+            // Now it shows the table's own style, and another one needs no dialog.
+            Action::Ribbon("h", &["h-t"]),
+            Action::Wait(Check::Rendered("[data-node='h-t.style.TableStyleMedium3'] [data-chosen]", true)),
+            Action::Click("[data-node='h-t.style.TableStyleLight1']"),
+            Action::Wait(Check::Js("Light 1 has no filled header", "getComputedStyle(document.querySelector('[data-cell=A1]')).color !== 'rgb(255, 255, 255)'")),
+            Action::Click("[data-cell=C2]"),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Ribbon("h", &["h-j"]),
+            Action::Wait(Check::Js("the names in their own look, Normal chosen", "(() => { \
+                const menu = document.querySelector('.dna-bar-menu[data-gallery=cells]'); \
+                const at = menu?.getBoundingClientRect(); \
+                return at && menu.querySelectorAll('.dna-style-cell').length === 47 \
+                    && menu.querySelector('[data-chosen]')?.innerText === 'Normal' \
+                    && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
+            Action::Click("[data-node='h-j.style.Good']"),
+            Action::Wait(Check::Js("C2 is Good: dark green on light green", "(() => { \
+                const look = getComputedStyle(document.querySelector('[data-cell=C2]')); \
+                return look.backgroundColor === 'rgb(198, 239, 206)' && look.color === 'rgb(0, 97, 0)'; })()")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 597;
+const DIALOG_CASES: usize = 598;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27462,4 +27507,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("list-node-and-draft", 594),
     dialog_single_case("classic-typed-sign", 595),
     dialog_single_case("classic-view-switches", 596),
+    dialog_single_case("classic-style-galleries", 597),
 ];

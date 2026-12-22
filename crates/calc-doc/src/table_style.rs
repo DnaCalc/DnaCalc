@@ -67,15 +67,29 @@ static BUILT_IN: LazyLock<Vec<(String, Formats)>> = LazyLock::new(|| {
     styles
 });
 
-fn written_format(text: &str) -> DifferentialFormat {
+/// The format that a line of the data files states.
+pub(crate) fn written_format(text: &str) -> DifferentialFormat {
     let color = |text: &str| {
+        if let Some(rgb) = text.strip_prefix('#') {
+            return StyleColor { rgb: Some(format!("FF{rgb}")), ..Default::default() };
+        }
         let (theme, tint) = text.split_once(':').map_or((text, None), |(theme, tint)| (theme, Some(tint)));
         StyleColor { theme: Some(theme.into()), tint: tint.map(str::to_owned), ..Default::default() }
     };
     let mut format = DifferentialFormat::default();
     for part in text.split(' ') {
         match part.split_once('=') {
-            None => format.font.get_or_insert_with(Font::default).bold = part == "b",
+            None => {
+                let font = format.font.get_or_insert_with(Font::default);
+                match part {
+                    "b" => font.bold = true,
+                    "i" => font.italic = true,
+                    _ => font.underline = Some("single".into()),
+                }
+            }
+            Some(("size", value)) => format.font.get_or_insert_with(Font::default).size = Some(value.into()),
+            Some(("scheme", value)) => format.font.get_or_insert_with(Font::default).scheme = Some(value.into()),
+            Some(("sets" | "number", _)) => {}
             Some(("ink", value)) => format.font.get_or_insert_with(Font::default).color = Some(color(value)),
             Some(("fill", value)) => {
                 format.fill = Some(Fill {

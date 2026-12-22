@@ -277,7 +277,16 @@ pub(crate) fn read_styles(package: &Package, part: &str) -> Result<StyleTable, L
                         opened = Some(Open::Format(cell_format(&element), true));
                     }
                     (Some("cellStyleXfs"), "xf", _) => {
-                        opened = Some(Open::Format(cell_format(&element), false));
+                        let mut format = cell_format(&element);
+                        // A style decides every part that it doesn't say it leaves out.
+                        let sets = |name| flag(&element, name).unwrap_or(true);
+                        format.apply_number_format = sets("applyNumberFormat");
+                        format.apply_font = sets("applyFont");
+                        format.apply_fill = sets("applyFill");
+                        format.apply_border = sets("applyBorder");
+                        format.apply_alignment = sets("applyAlignment");
+                        format.apply_protection = sets("applyProtection");
+                        opened = Some(Open::Format(format, false));
                     }
                     (Some("cellStyles"), "cellStyle", _) => table.cell_styles.push(CellStyle {
                         name: text(&element, "name").unwrap_or_default(),
