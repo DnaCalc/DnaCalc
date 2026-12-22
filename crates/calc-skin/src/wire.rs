@@ -104,6 +104,15 @@ pub enum WorkbookRequest {
     /// file to read, the packet's bytes are its content; a name to save under has none. The host replies
     /// [`WorkbookReply::Granted`]. A grant that the answer does not name ends with the prompt.
     GrantFile { id: crate::SurfaceId, incarnation: u64, revision: u64, name: String },
+    /// Read a person's ribbon settings file: the packet's bytes are the file. The host keeps the file whole
+    /// and replies [`WorkbookReply::Customization`] with what it says. A file that is refused leaves the
+    /// one kept before as it was.
+    ReadCustomization { format: crate::CustomizationFormat },
+    /// Write the kept settings file with `edits` applied, everything else as it was read. `base` is the
+    /// revision the edits were made against. The reply is [`WorkbookReply::CustomizationFile`] with the
+    /// file in the packet's bytes; the edited file is the kept one from then on. If one edit is refused,
+    /// none is applied.
+    WriteCustomization { base: String, edits: Vec<crate::UiEdit>, format: crate::CustomizationFormat },
     /// What the person did on a surface that stays open (`surfaces`).
     SurfaceInput {
         id: crate::SurfaceId,
@@ -145,6 +154,11 @@ pub enum WorkbookReply {
     /// The window's settled scroll of a sheet: 1-based top left cell and zoom in percent (1, 1 and 100 when unset).
     Scroll { sheet: crate::grid::Sheet, row: u32, column: u32, zoom: u16 },
     Formula(FormulaAnswer),
+    /// What a ribbon settings file says: the reply to `ReadCustomization`.
+    Customization(crate::UiCustomization),
+    /// A ribbon settings file, in the packet's bytes: the reply to `WriteCustomization`. `revision` names
+    /// the file the host keeps now.
+    CustomizationFile { name: String, revision: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
