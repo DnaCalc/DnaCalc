@@ -1,0 +1,14 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"work-FREQUENCY-2":{"names":{},"sheets":[{"cells":{"A1":"0x4008000000000000","A2":"0x401c000000000000","A3":"0x4020000000000000","B1":"0x4010000000000000","B2":"0x401c000000000000","C1":"0x4022000000000000"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=FREQUENCY(,{5,9})","function":"FREQUENCY","id":"work-FREQUENCY-2 0000","layout":"work-FREQUENCY-2","layout_sha":"416980ec4a537bd66bad74d8ae6d110f03ee3bec58e2acf28af8e634d4ecc98e"},
+{"at":"D!AC1","formula":"=FREQUENCY(,A5)","function":"FREQUENCY","id":"work-FREQUENCY-2 0001","layout":"work-FREQUENCY-2","layout_sha":"35e9e3eebbe7842ca3650dcdaa81d93a6542ba17fc56e53525eda57ce2d08014"},
+{"at":"D!AC1","formula":"=FREQUENCY(,\"x\")","function":"FREQUENCY","id":"work-FREQUENCY-2 0002","layout":"work-FREQUENCY-2","layout_sha":"3a280264db576d30e2e642e7282521d2fe2e2bdcf781e67dd28311d8df36afa6"},
+{"at":"D!AC1","formula":"=FREQUENCY(,#N/A)","function":"FREQUENCY","id":"work-FREQUENCY-2 0003","layout":"work-FREQUENCY-2","layout_sha":"a5a385a530a59a35a0d3786531c2f0a33ce799dd32da278616a8549ebb1e5f59"},
+{"at":"D!AC1","formula":"=SUM(FREQUENCY(,{1;2}))","function":"SUM","id":"work-FREQUENCY-2 0004","layout":"work-FREQUENCY-2","layout_sha":"f5ed21e3feabc284af1e1862dd47b4f15e4cb2cec9ac7e6d9c6dcb226b925637"},
+{"at":"D!AC1","formula":"=FREQUENCY(A1:A3,OFFSET(B1,{1;0},0))","function":"FREQUENCY","id":"work-FREQUENCY-2 0005","layout":"work-FREQUENCY-2","layout_sha":"0e3d3a3154d5da3de52a49ffb079cef7beb9f8e993536bf86bec598b020db2b5"},
+{"at":"D!AC1","formula":"=FREQUENCY(A1:A3,OFFSET(B1:B2,{0;0},{0;1}))","function":"FREQUENCY","id":"work-FREQUENCY-2 0006","layout":"work-FREQUENCY-2","layout_sha":"9a97fa21acd52d4687312e1b287b161f47c5e5706997479d0de86751683f99b1"},
+{"at":"D!AC1","formula":"=FREQUENCY(OFFSET(A1,{0;2},0),OFFSET(B1,{0;1},0))","function":"FREQUENCY","id":"work-FREQUENCY-2 0007","layout":"work-FREQUENCY-2","layout_sha":"3e1016279a6f20a729399fd1d45796e6fd20d8e6f22a67cefb378e0675f23e7f"},
+{"at":"D!AC1","formula":"=FREQUENCY(OFFSET(A1,{0;2},0),B1:B2)","function":"FREQUENCY","id":"work-FREQUENCY-2 0008","layout":"work-FREQUENCY-2","layout_sha":"7a83d885ef16c05d346340aae7ede01a4ae0f2e60c0c669cd3228525a86943c8"},
+{"at":"D!AC1","formula":"=FREQUENCY(A1:A3,INDIRECT({\"B2\",\"B1\"}))","function":"FREQUENCY","id":"work-FREQUENCY-2 0009","layout":"work-FREQUENCY-2","layout_sha":"f103e9b47ccd93b65393205389e271515c268af693250fb1f7a664c5da5a8b77"},
+{"at":"D!AC1","formula":"=FREQUENCY(A1:A3,)","function":"FREQUENCY","id":"work-FREQUENCY-2 0010","layout":"work-FREQUENCY-2","layout_sha":"3930c263259b1d0ebe36e9e57a72379b564277809dd3369d356768140d26a243"},
+{"at":"D!AC1","formula":"=FREQUENCY(A1:A3,B1:B2)","function":"FREQUENCY","id":"work-FREQUENCY-2 0011","layout":"work-FREQUENCY-2","layout_sha":"33eb2a16455f03c61bd28a05514a9b28cea07acf15e701006cf91b5c4af054f9"}
+]}
