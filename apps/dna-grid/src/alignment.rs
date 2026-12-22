@@ -574,6 +574,11 @@ pub(super) fn fitted(
         let Some(container) = span.parent_element() else {
             return;
         };
+        // The page keeps a cell's element when its text or font changes. What an earlier mask or shrink set on it
+        // must not reach the new text (dc-12hni).
+        for property in ["font-family", "letter-spacing", "font-size-adjust", "line-height", "font-size"] {
+            let _ = web_sys::HtmlElement::style(&span).remove_property(property);
+        }
         let width = container.get_bounding_client_rect().width();
         let unit = span.get_bounding_client_rect().width();
         if width <= 0. || unit <= 0. {

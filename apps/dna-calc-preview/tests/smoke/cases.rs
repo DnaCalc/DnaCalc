@@ -2110,6 +2110,14 @@ const FIND_FORMATTED_SETUP: &[Action] = &[
     Action::Wait(Check::Rendered("[data-dialog='find'][data-dialog-ready='true']", true)),
 ];
 
+/// B3's number is drawn in Georgia, at its cell's own size and unscaled.
+const NUMBER_IN_CELL_FONT: &str = r#"(() => {
+    const cell = document.querySelector('[data-cell=B3]');
+    const run = cell.querySelector('.dna-fit-text > span');
+    const [own, drawn] = [getComputedStyle(cell), getComputedStyle(run)];
+    return drawn.fontFamily.startsWith('Georgia') && drawn.fontSize === own.fontSize && drawn.fontSizeAdjust === own.fontSizeAdjust;
+})()"#;
+
 pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic draws the workbook and follows a click",
@@ -21081,6 +21089,38 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=macro-prompt]"),
         ],
     },
+    // dc-12hni.
+    Case {
+        name: "Classic draws a number in its cell's font, also one whose digits it does not know, and after a mask",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("name-box", "B3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "aria-selected", "true")),
+            Action::Into("formula-bar", "1234.5"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "1234.5")),
+            Action::Click("[data-cell=B3]"),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='font']"),
+            Action::Into("[data-field='font.name']", "Georgia"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::Js("the number is in Georgia at the cell's size", NUMBER_IN_CELL_FONT)),
+            Action::KeyChord("\u{e009}", "1"),
+            Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='font.size']", "48"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
+            Action::Wait(Check::TextContains("[data-cell=B3]", "#")),
+            Action::Click("[data-command='edit.undo']"),
+            Action::Wait(Check::Text("[data-cell=B3]", "1234.5")),
+        ],
+        checks: &[
+            Check::Js("no trace of the mask's font is left", NUMBER_IN_CELL_FONT),
+        ],
+    },
     // U0.27, dc-x7czy.
     Case {
         name: "Views of one's own from the Excel ribbon, a blank page and Retro stand alone, change and come back after a reload",
@@ -21189,7 +21229,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 559;
+const DIALOG_CASES: usize = 560;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25679,5 +25719,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("retro", 555),
     dialog_single_case("file-page", 556),
     dialog_single_case("classic-macro-files", 557),
-    dialog_single_case("own-views", 558),
+    dialog_single_case("classic-number-font", 558),
+    dialog_single_case("own-views", 559),
 ];
