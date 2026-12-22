@@ -1,8 +1,10 @@
 //! The File page: what can be done with the workbook as a file, over the whole window as in Excel. Esc goes
 //! back to the workbook. An item this window cannot carry out stays in the list and says why.
 
+use calc_skin::query::PropertiesOf;
+use calc_skin::{WorkbookProperties, WorkbookPropertyKind};
 use dna_kit::files::{self, Section};
-use dna_kit::Session;
+use dna_kit::{Live, Session};
 use leptos::prelude::*;
 use leptos::wasm_bindgen::JsCast;
 
@@ -151,6 +153,79 @@ fn info(session: Session) -> impl IntoView {
         <h2>{move || session.summary().map(|book| book.name)}</h2>
         <p data-file="condition">{move || condition(session)}</p>
         <p data-file="place">{move || place(session)}</p>
+        {properties(session)}
+    }
+}
+
+/// The document properties with Excel's names, in the order of its Info page. What the file leaves out is left out.
+fn stated(properties: WorkbookProperties) -> Vec<(String, String)> {
+    let WorkbookProperties {
+        title, subject, author, manager, company, category, tags, comments, status, last_modified_by, created,
+        modified, last_printed, program, custom,
+    } = properties;
+    let moment = |at: Option<String>| at.map(|at| moment(&at));
+    let named = [
+        ("Title", title),
+        ("Tags", tags),
+        ("Comments", comments),
+        ("Status", status),
+        ("Categories", category),
+        ("Subject", subject),
+        ("Company", company),
+        ("Last Modified", moment(modified)),
+        ("Created", moment(created)),
+        ("Last Printed", moment(last_printed)),
+        ("Manager", manager),
+        ("Author", author),
+        ("Last Modified By", last_modified_by),
+        ("Program", program),
+    ];
+    let named = named.into_iter().filter_map(|(name, value)| Some((name.to_owned(), value?)));
+    named.chain(custom.into_iter().map(|property| {
+        let value = match property.kind {
+            WorkbookPropertyKind::Date => self::moment(&property.value),
+            WorkbookPropertyKind::YesNo => {
+                if matches!(property.value.as_str(), "true" | "1") { "Yes" } else { "No" }.into()
+            }
+            WorkbookPropertyKind::Text | WorkbookPropertyKind::Number => property.value,
+        };
+        (property.name, value)
+    })).collect()
+}
+
+/// A date and time of the file as people here write it; the file's own text when it is not one.
+fn moment(at: &str) -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use leptos::web_sys::js_sys::Date;
+        let date = Date::new(&leptos::wasm_bindgen::JsValue::from_str(at));
+        if !date.get_time().is_nan() {
+            return String::from(date.to_locale_string("default", &leptos::wasm_bindgen::JsValue::UNDEFINED));
+        }
+    }
+    at.to_owned()
+}
+
+fn properties(session: Session) -> impl IntoView {
+    let read = session.following::<PropertiesOf>();
+    view! {
+        <section data-file="properties">
+            <h3>"Properties"</h3>
+            {move || match read.at(Some(PropertiesOf {})) {
+                Live::Ready(answer) => {
+                    let stated = stated(answer.body);
+                    if stated.is_empty() {
+                        return view! { <p>"The file states no title, author or other properties."</p> }.into_any();
+                    }
+                    view! {
+                        <p>"As the file had them when it was opened."</p>
+                        <dl>{stated.into_iter().map(|(name, value)| view! { <dt>{name}</dt><dd>{value}</dd> }).collect_view()}</dl>
+                    }.into_any()
+                }
+                Live::Refused(why) => view! { <p>{dna_kit::refusal_text(why)}</p> }.into_any(),
+                _ => view! { <p aria-busy="true">"Reading the file's properties…"</p> }.into_any(),
+            }}
+        </section>
     }
 }
 

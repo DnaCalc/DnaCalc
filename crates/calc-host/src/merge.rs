@@ -107,6 +107,34 @@ pub(crate) fn prepare_merge(
     Ok(edits)
 }
 
+/// The merged cells of a table entered over `block`, which has no value in a cell they cover.
+/// Merged cells that were inside the block go; one that reaches out of it refuses the table.
+pub fn prepare_block_merges(
+    host: &HostState,
+    block: GridArea,
+    rects: Vec<GridArea>,
+) -> Result<Vec<CellEdit>, String> {
+    let sheet = block.sheet();
+    let inside = |area: &GridArea| block.contains(area.first()) && block.contains(area.last());
+    if !rects.iter().all(inside) || (1..rects.len()).any(|i| rects[..i].iter().any(|rect| meets(*rect, rects[i]))) {
+        return Err("The merged cells of the table overlap or leave it".into());
+    }
+    let definitions = host.model().definitions();
+    if rects.iter().any(|rect| definitions.arrays_meeting(*rect).next().is_some()) {
+        return Err("Cannot merge part of an array formula".into());
+    }
+    if definitions.tables().iter().any(|t| t.sheet == sheet && rects.iter().any(|rect| meets(t.area, *rect))) {
+        return Err("Cannot merge cells of a table".into());
+    }
+    let mut merges = host.merged_areas(sheet);
+    if merges.iter().any(|existing| meets(*existing, block) && !inside(existing)) {
+        return Err("The table would cover part of a merged cell".into());
+    }
+    merges.retain(|existing| !meets(*existing, block));
+    merges.extend(rects.into_iter().filter(|rect| rect.first() != rect.last()));
+    Ok(vec![finish(sheet, merges)])
+}
+
 /// Whether merging the areas would clear a value outside the cell each merged area keeps, so that
 /// Excel's Merge commands ask first (dc-971p.73). With `across`, each row keeps its first cell.
 /// A merge the workbook would refuse discards nothing.

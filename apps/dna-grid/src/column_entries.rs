@@ -171,16 +171,13 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
         return Ok(());
     };
     let at = list.request.at;
-    submit(
-        session,
-        list.request,
-        "Pick Cell Entry",
-        ModelChange::EnterLiteral {
-            at,
-            areas: vec![Area(at, at)],
-            value,
-        },
-    );
+    let change = match value {
+        RawValue::Text(text) if list.choices.typed => {
+            ModelChange::Enter { at, text: String::from_utf16_lossy(&text) }
+        }
+        value => ModelChange::EnterLiteral { at, areas: vec![Area(at, at)], value },
+    };
+    submit(session, list.request, "Pick Cell Entry", change);
     Ok(())
 }
 

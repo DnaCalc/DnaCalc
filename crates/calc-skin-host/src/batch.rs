@@ -995,13 +995,21 @@ pub(crate) fn prepare(
                             request.base.unwrap_or(base.model),
                         )?;
                     }
-                    let entry = prepare_entry(&state.session(), at, text)?;
+                    // A clipboard cell with the Text format keeps its characters: 00123 and =A1 are text.
+                    let entry = match change {
+                        ModelChange::EnterStyled { style, .. }
+                            if style.number_format.as_deref() == Some("@") && !text.is_empty() =>
+                        {
+                            prepare_entry(&state.session(), at, &format!("'{text}"))?
+                        }
+                        _ => prepare_entry(&state.session(), at, text)?,
+                    };
                     if let ModelChange::EnterStyled { style, .. } = change {
                         require_current_model(request, base.model)?;
                         if state.session().host().sheet_contents_protected(at.sheet()) {
                             return Err(Refusal::Protected(source_area(GridArea::cell(at))));
                         }
-                        if styled.insert(at, *style).is_some() {
+                        if styled.insert(at, style.clone()).is_some() {
                             return Err(invalid("A clipboard cell has more than one style"));
                         }
                     }
@@ -2032,6 +2040,11 @@ pub(crate) fn prepare(
             }));
             edits.extend(formats);
         }
+    }
+    let merged = crate::cell_format::clipboard_merges(state.session().host(), &styled, &areas)?;
+    for (block, merges) in merged {
+        ranges_with_metadata.push(block);
+        edits.extend(merges);
     }
     if before.view_part().as_ref() == &part {
         presentation.clear();

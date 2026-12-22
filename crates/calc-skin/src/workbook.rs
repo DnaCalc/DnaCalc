@@ -346,6 +346,8 @@ pub enum WorkbookQuery {
     },
     /// The theme colors a color palette offers in this workbook. New in 1.8.
     ColorPalette,
+    /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
+    Properties,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
     PageSetup {
