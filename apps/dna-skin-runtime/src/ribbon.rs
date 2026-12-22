@@ -17,6 +17,7 @@ use crate::blocks::Fault;
 use crate::commands::{CommandArgs, KeyTip, KeyTipAction, KeyTree};
 use crate::nodes::{CommandNode, NodeKind, Unavailable};
 
+pub mod customize;
 mod inventory;
 
 /// The profile's own namespace, for a definition whose Office `idMso` is not checked yet.

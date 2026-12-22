@@ -551,7 +551,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                     {in_menu.then(|| view! { <span>{node.label.clone()}</span> })}
                     <span class="dna-bar-box" data-wide=wide(&node)>
                         <input type="text" node_ref=field data-node=id data-command=node.command.clone() tabindex=tab_index
-                            aria-label=node.label.clone() disabled=move || !look().enabled
+                            aria-label=node.label.clone() placeholder=node.label.clone() disabled=move || !look().enabled
                             prop:value=current
                             on:focus=move |_| if let Some(field) = field.get_untracked() { field.select() }
                             on:blur=move |_| put(&untrack(current))
