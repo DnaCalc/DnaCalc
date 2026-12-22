@@ -228,6 +228,7 @@ impl Default for InstalledBlocks {
             mounts: BTreeMap::new(),
         };
         crate::dock::install_blocks(&mut blocks);
+        crate::command_bar::install_blocks(&mut blocks);
         blocks
     }
 }
@@ -383,7 +384,7 @@ mod block_tests {
         spec.regions = vec![blocks::Region::Stage, blocks::Region::Page];
         registry.block(spec, |part| part.label.into_any());
         let known = registry.blocks();
-        assert_eq!(known.iter().count(), 14);
+        assert_eq!(known.iter().count(), 16);
         assert!(known.get("test-stage").is_some());
         assert!(registry.blocks.mounts.contains_key("test-stage"));
         // A page that places it is checked against its descriptor like any other part.

@@ -1515,6 +1515,13 @@ impl Session {
         )
     }
 
+    /// Checks a skin or page declaration against this window's blocks, as the command line checks one
+    /// against the published blocks.
+    pub fn validate_declaration(self, source: &str) -> Result<dna_skin_runtime::skin::Validated, String> {
+        let blocks = self.blocks();
+        dna_skin_runtime::skin::validate_with(source, &blocks)
+    }
+
     /// The first of [`Self::page_faults`] as the message a page shows.
     pub fn validate_page(self, page: &calc_skin::Page) -> Result<(), String> {
         self.page_faults(page).first().map_or(Ok(()), |fault| Err(fault.to_string()))

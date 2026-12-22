@@ -33,6 +33,54 @@ const CLASSIC_VIEWPORT_POINT: &str = r#"
     })()
 "#;
 
+/// JavaScript that reads which line a cell paints along one of its sides. A thick or double line has three pixels:
+/// the cell before the grid line paints two of them and the next cell one (`share`), or a cell paints all three
+/// where nothing is drawn beyond it.
+macro_rules! reading_lines {
+    ($js:expr) => {
+        concat!(
+            r#"(() => {
+            const line = (cell, side) => {
+                const td = typeof cell === 'string' ? document.querySelector('[data-cell='+cell+']') : cell;
+                const style = getComputedStyle(td), box = td.getBoundingClientRect(), across = side === 'left' || side === 'right';
+                const dark = color => { const [r, g, b, a = 1] = color.match(/[\d.]+/g).map(Number); return a > 0 && r + g + b < 380; };
+                const px = (text, whole) => text.endsWith('%') ? parseFloat(text) * whole / 100 : parseFloat(text);
+                const images = style.backgroundImage.match(/linear-gradient\((?:[^()]|\([^()]*\))*\)/g) ?? [];
+                const sizes = style.backgroundSize.split(', '), places = style.backgroundPosition.split(', ');
+                const layers = images.map((image, i) => {
+                    const [w, h] = sizes[i].split(' ').map((text, axis) => px(text, axis ? box.height : box.width));
+                    const at = places[i].match(/calc\([^)]*\)|\S+/g).filter(word => word !== 'left' && word !== 'top');
+                    const start = (whole, size) => {
+                        let word = at.shift();
+                        if (word === 'right' || word === 'bottom') return whole - size - parseFloat(at.shift());
+                        if (word.startsWith('calc')) return whole - size - Math.abs(parseFloat(word.match(/-?[\d.]+px/)));
+                        return word.endsWith('%') ? parseFloat(word) * (whole - size) / 100 : parseFloat(word);
+                    };
+                    return { x: start(box.width, w), y: start(box.height, h), w, h, dark: dark(image.match(/rgba?\([^)]*\)/)[0]) };
+                });
+                const pixel = step => {
+                    const from = side === 'left' || side === 'top' ? step : (across ? box.width : box.height) - 1 - step;
+                    // A merged cell draws a side in one piece per column or row, so look all along it.
+                    const seen = new Set([.1, .3, .5, .7, .9].map(part => {
+                        const along = part * (across ? box.height : box.width), [left, top] = across ? [from, along] : [along, from];
+                        const hit = layers.find(({ x, y, w, h }) => x <= left + .1 && x + w > left + .1 && y <= top + .1 && y + h > top + .1);
+                        return hit ? (hit.dark ? 'ink' : 'blank') : 'none';
+                    }));
+                    return seen.size === 1 ? [...seen][0] : 'mixed';
+                };
+                const seen = [0, 1, 2].map(pixel).join(' ');
+                if (seen === 'ink ink ink' || (seen.startsWith('ink ink') && !['left', 'top'].includes(side))) return 'thick';
+                if (seen === 'ink blank ink' || (seen.startsWith('blank ink') && !['left', 'top'].includes(side))) return 'double';
+                if (seen.startsWith('ink')) return ['left', 'top'].includes(side) ? 'share' : 'thin';
+                return dark(style['border' + side[0].toUpperCase() + side.slice(1) + 'Color']) && !['left', 'top'].includes(side) ? 'thin' : 'none';
+            };
+            "#,
+            $js,
+            "})()"
+        )
+    };
+}
+
 macro_rules! horizontal_border_case {
     ($name:literal, $tip:literal, $has_top:literal, $width:literal, $line:literal) => {
         Case {
@@ -48,8 +96,14 @@ macro_rules! horizontal_border_case {
                             const hasTop = "#, stringify!($has_top), r#";
                             return (hasTop ? top.borderBottomColor !== clear && top.borderBottomWidth === '1px'
                                            : top.borderBottomColor === clear)
-                                && bottom.borderBottomColor !== clear && bottom.borderBottomWidth === '"#,
-                        $width, r#"' && bottom.borderBottomStyle === '"#, $line, r#"'
+                                // A thick line lies on both sides of the grid line: two pixels in C4 and one in C5.
+                                // A double line leaves the middle one blank.
+                                && ({
+                                    '1px solid': () => bottom.borderBottomColor !== clear && bottom.backgroundImage === 'none',
+                                    '3px solid': () => bottom.backgroundSize.includes('100% 2px') && cell('C5').backgroundSize.includes('100% 1px'),
+                                    '3px double': () => !bottom.backgroundSize.includes('100% 2px') && bottom.backgroundSize.split('100% 1px').length === 3
+                                        && cell('C5').backgroundSize.includes('100% 1px'),
+                                })['"#, $width, " ", $line, r#"']()
                                 && cell('C3').borderBottomColor === clear && cell('A2').borderRightColor === clear;
                         })()"#,
                     ),
@@ -59,8 +113,10 @@ macro_rules! horizontal_border_case {
                     "one Undo removed both authored edges",
                     r#"(() => {
                         const clear = 'rgba(0, 0, 0, 0)';
-                        return ['C1', 'C4'].every(cell =>
-                            getComputedStyle(document.querySelector('[data-cell='+cell+']')).borderBottomColor === clear);
+                        return ['C1', 'C4', 'C5'].every(cell => {
+                            const style = getComputedStyle(document.querySelector('[data-cell='+cell+']'));
+                            return style.borderBottomColor === clear && style.backgroundImage === 'none';
+                        });
                     })()"#,
                 )),
             ],
@@ -4276,8 +4332,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 r#"(() => {
                     const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
                     const first = cell('B1'), left = cell('A2'), last = cell('D4'), middle = cell('C3');
-                    return first.borderBottomWidth === '3px' && left.borderRightWidth === '3px'
-                        && last.borderRightWidth === '3px' && last.borderBottomWidth === '3px'
+                    const has = (style, size) => style.backgroundSize.split(', ').includes(size);
+                    // Two of the three pixels are the last ones of the cell before the line, the third is the next cell's.
+                    return has(first, '100% 2px') && has(left, '2px 100%') && has(last, '2px 100%') && has(last, '100% 2px')
+                        && has(cell('B2'), '1px 100%') && has(cell('B2'), '100% 1px')
+                        && has(cell('E4'), '1px 100%') && has(cell('D5'), '100% 1px')
+                        && middle.backgroundImage === 'none'
                         && middle.borderRightWidth === '1px' && middle.borderBottomWidth === '1px'
                         && middle.borderRightColor !== 'rgba(0, 0, 0, 0)'
                         && middle.borderBottomColor !== 'rgba(0, 0, 0, 0)';
@@ -4291,7 +4351,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 r#"(() => {
                     const first = getComputedStyle(document.querySelector('[data-cell=B1]'));
                     const last = getComputedStyle(document.querySelector('[data-cell=D4]'));
-                    return first.borderBottomWidth === '1px' && last.borderRightWidth === '1px'
+                    return first.backgroundImage === 'none' && last.backgroundImage === 'none'
                         && first.borderBottomColor !== 'rgba(0, 0, 0, 0)'
                         && last.borderRightColor !== 'rgba(0, 0, 0, 0)';
                 })()"#,
@@ -7923,16 +7983,20 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the authored height clips the second line", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
+                // Lines that overflow at the top do not count in scrollHeight.
+                const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 if (!text) return false;
                 window.classicPreFitRowHeight = cell.getBoundingClientRect().height;
-                return text.scrollHeight > text.clientHeight;
+                return textHeight() > text.clientHeight;
             })()"#)),
             Action::Keys("grid", "\u{e03a}hoa"),
             Action::Wait(Check::Js("the fitted row displays both lines", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
+                // Lines that overflow at the top do not count in scrollHeight.
+                const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 return cell.getBoundingClientRect().height > window.classicPreFitRowHeight
-                    && text.scrollHeight <= text.clientHeight;
+                    && textHeight() <= text.clientHeight;
             })()"#)),
             Action::Wait(Check::Js("the fitted height is one edit", "__dnaProbe().stamp.model === 3")),
             Action::KeyChord("\u{e009}", "z"),
@@ -7942,8 +8006,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo restores the row height and keeps the two lines", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
+                // Lines that overflow at the top do not count in scrollHeight.
+                const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 return cell.getBoundingClientRect().height === window.classicPreFitRowHeight
-                    && text.scrollHeight > text.clientHeight && __dnaProbe().stamp.model === 4;
+                    && textHeight() > text.clientHeight && __dnaProbe().stamp.model === 4;
             })()"#),
         ],
     },
@@ -8000,9 +8066,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the authored height clips the second line", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
+                // Lines that overflow at the top do not count in scrollHeight.
+                const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 if (!text) return false;
                 window.classicPreFitRowHeight = cell.getBoundingClientRect().height;
-                return text.scrollHeight > text.clientHeight;
+                return textHeight() > text.clientHeight;
             })()"#)),
             Action::Click("[data-cell=C3]"),
             Action::Wait(Check::Value("name-box", "C3")),
@@ -8010,8 +8078,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the fitted row displays both lines", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
+                // Lines that overflow at the top do not count in scrollHeight.
+                const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 return cell.getBoundingClientRect().height > window.classicPreFitRowHeight
-                    && text.scrollHeight <= text.clientHeight;
+                    && textHeight() <= text.clientHeight;
             })()"#)),
             Action::Wait(Check::Js("the fitted height is one edit", "__dnaProbe().stamp.model === 3")),
             Action::KeyChord("\u{e009}", "z"),
@@ -8021,8 +8091,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo restores the row height and keeps the two lines", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
+                // Lines that overflow at the top do not count in scrollHeight.
+                const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 return cell.getBoundingClientRect().height === window.classicPreFitRowHeight
-                    && text.scrollHeight > text.clientHeight && text.textContent === 'North\nSouth'
+                    && textHeight() > text.clientHeight && text.textContent === 'North\nSouth'
                     && __dnaProbe().stamp.model === 4;
             })()"#),
         ],
@@ -8193,6 +8265,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("capture the row height and pointer displacement", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
+                // Lines that overflow at the top do not count in scrollHeight.
+                const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 const grip = document.querySelector("[data-axis='row'][data-band='2']");
                 const target = document.querySelector('[data-cell=C5]');
                 const middle = node => { const box = node.getBoundingClientRect(); return Math.floor(box.y + box.height / 2); };
@@ -8200,15 +8274,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     height: cell.getBoundingClientRect().height,
                     delta: middle(target) - middle(grip),
                 };
-                return !!text && text.scrollHeight > text.clientHeight && window.classicRowResize.delta > 20;
+                return !!text && textHeight() > text.clientHeight && window.classicRowResize.delta > 20;
             })()"#)),
             Action::Drag("[data-axis='row'][data-band='2']", "[data-cell=C5]"),
             Action::Wait(Check::Js("the row follows the divider displacement", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
+                // Lines that overflow at the top do not count in scrollHeight.
+                const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 const expected = window.classicRowResize.height + window.classicRowResize.delta;
                 return Math.abs(cell.getBoundingClientRect().height - expected) <= 1
-                    && text.scrollHeight <= text.clientHeight && __dnaProbe().stamp.model === 3;
+                    && textHeight() <= text.clientHeight && __dnaProbe().stamp.model === 3;
             })()"#)),
             Action::KeyChord("\u{e009}", "z"),
         ],
@@ -8217,8 +8293,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("Undo restores the row height and keeps the two lines", r#"(() => {
                 const cell = document.querySelector('[data-cell=B2]');
                 const text = cell.querySelector('.dna-wrapped-text');
+                // Lines that overflow at the top do not count in scrollHeight.
+                const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 return cell.getBoundingClientRect().height === window.classicRowResize.height
-                    && text.scrollHeight > text.clientHeight && text.textContent === 'North\nSouth'
+                    && textHeight() > text.clientHeight && text.textContent === 'North\nSouth'
                     && __dnaProbe().stamp.model === 4;
             })()"#),
         ],
@@ -11867,7 +11945,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
             Action::Wait(Check::Computed("[data-cell=A1]", "text-align:right")),
             Action::Wait(Check::Computed("[data-cell=A1]", "vertical-align:top")),
-            Action::Wait(Check::Js("one indent is three digits", r#"parseFloat(getComputedStyle(document.querySelector('[data-cell=A1]')).paddingRight)>18"#)),
+            Action::Wait(Check::Js("one indent is nine pixels", r#"(() => {
+                const right = at => parseFloat(getComputedStyle(document.querySelector('[data-cell='+at+']')).paddingRight);
+                return right('A1') - right('B1') === 9;
+            })()"#)),
             Action::KeyChord("\u{e009}", "1"),
             Action::Wait(Check::Rendered("[data-dialog='format-cells'][data-dialog-ready='true']", true)),
             Action::Choose("[data-field='align.horizontal']", "fill"),
@@ -12921,31 +13002,25 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='classic.merge-center']"),
             Action::Wait(Check::Absent("[data-cell=D3]")),
             Action::Keys("grid", "\u{e03a}hbt"),
-            Action::Wait(Check::Js("grid draws all four perimeter edges", r#"
-                (() => {
-                    const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
-                    return cell('B1').borderBottomWidth === '3px' && cell('A2').borderRightWidth === '3px'
-                        && cell('B2').borderBottomWidth === '3px' && cell('B2').borderRightWidth === '3px';
-                })()"#)),
+            Action::Wait(Check::Js("grid draws all four perimeter edges", reading_lines!(r#"return line('B1', 'bottom') === 'thick' && line('A2', 'right') === 'thick'
+                    && line('B2', 'bottom') === 'thick' && line('B2', 'right') === 'thick'
+                    && line('B2', 'top') === 'share' && line('B2', 'left') === 'share';"#))),
             Action::Click("[data-command='classic.print-preview']"),
             Action::Wait(Check::Count("[data-print-page]", 1)),
-            Action::Wait(Check::Js("the merged cell shares edges with the previous row and column", r#"
-                (() => {
+            Action::Wait(Check::Js("the merged cell shares edges with the previous row and column", reading_lines!(r#"
                     const table = document.querySelector('[data-print-page] table');
-                    const cell = (r,c) => getComputedStyle(table.rows[r].cells[c]);
-                    return cell(0,1).borderBottomWidth === '3px' && cell(1,0).borderRightWidth === '3px'
-                        && cell(1,1).borderTopWidth === '0px' && cell(1,1).borderLeftWidth === '0px'
-                        && cell(1,1).borderRightWidth === '3px' && cell(1,1).borderBottomWidth === '3px';
-                })()"#)),
+                    const cell = (r, c) => table.rows[r].cells[c];
+                    // The merged cell ends the page, so its right and bottom lines lie inside it whole.
+                    return line(cell(0,1), 'bottom') === 'thick' && line(cell(1,0), 'right') === 'thick'
+                        && line(cell(1,1), 'top') === 'share' && line(cell(1,1), 'left') === 'share'
+                        && line(cell(1,1), 'bottom') === 'thick' && line(cell(1,1), 'right') === 'thick';"#))),
             Action::Keys("[data-dnacalc='classic-print-preview'] button", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-print-page]")),
             Action::Click("[data-command='classic.print-selection']"),
             Action::Wait(Check::Count("[data-print-page] td", 1)),
-            Action::Wait(Check::Js("selection retains the entire outline without neighbouring cells", r#"
-                (() => {
-                    const cell = getComputedStyle(document.querySelector('[data-print-page] td'));
-                    return ['Top','Right','Bottom','Left'].every(side => cell['border'+side+'Width'] === '3px');
-                })()"#)),
+            Action::Wait(Check::Js("selection retains the entire outline without neighbouring cells", reading_lines!(r#"
+                    const cells = document.querySelectorAll('[data-print-page] td');
+                    return cells.length === 1 && ['top', 'right', 'bottom', 'left'].every(side => line(cells[0], side) === 'thick');"#))),
             Action::CapturePrintPdf("classic-merge-outline.b64"),
             Action::Wait(Check::Text("[data-print-page] td", "42")),
             Action::Wait(Check::Attr("[data-print-page] td", "colspan", "3")),
@@ -13274,24 +13349,16 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='classic.merge-across']"),
             Action::Wait(Check::Absent("[data-cell=D3]")),
             Action::Keys("grid", "\u{e03a}hbt"),
-            Action::Wait(Check::Js("both merged rows share a single thick outline", r#"
-                (() => {
-                    const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
-                    return cell('B1').borderBottomWidth === '3px' && cell('A2').borderRightWidth === '3px'
-                        && cell('B2').borderRightWidth === '3px' && cell('B2').borderBottomWidth !== '3px'
-                        && cell('B3').borderRightWidth === '3px' && cell('B3').borderBottomWidth === '3px';
-                })()"#)),
+            Action::Wait(Check::Js("both merged rows share a single thick outline", reading_lines!(r#"return line('B1', 'bottom') === 'thick' && line('A2', 'right') === 'thick'
+                    && line('B2', 'right') === 'thick' && line('B2', 'bottom') === 'none'
+                    && line('B3', 'right') === 'thick' && line('B3', 'bottom') === 'thick';"#))),
             Action::Click("[data-command='classic.unmerge-cells']"),
             Action::Wait(Check::Rendered("[data-cell=D3]", true)),
         ],
         checks: &[
             Check::Text("[data-cell=B2]", "West"),
             Check::Text("[data-cell=B3]", "42"),
-            Check::Js("D3 retains the lower right corner", r#"
-                (() => {
-                    const corner = getComputedStyle(document.querySelector('[data-cell=D3]'));
-                    return corner.borderRightWidth === '3px' && corner.borderBottomWidth === '3px';
-                })()"#),
+            Check::Js("D3 retains the lower right corner", reading_lines!(r#"return line('D3', 'right') === 'thick' && line('D3', 'bottom') === 'thick';"#)),
         ],
     },
     sort_fixed_array_case!("Classic Data Sort moves a local range with a fixed CHOOSE selector on another sheet",
@@ -13355,19 +13422,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
             Action::Wait(Check::Js("double line between the merged rows",
-                "getComputedStyle(document.querySelector('[data-cell=B2]')).borderBottomStyle === 'double'")),
+                reading_lines!(r#"return line('B2', 'bottom') === 'double';"#))),
             Action::Click("[data-command='classic.unmerge-cells']"),
             Action::Wait(Check::Rendered("[data-cell=C3]", true)),
         ],
         checks: &[
             Check::Text("[data-cell=B2]", "West"),
             Check::Text("[data-cell=B3]", "42"),
-            Check::Js("only the requested horizontal separator survives Unmerge", r#"
-                (() => {
-                    const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
-                    return ['B2','C2'].every(at => cell(at).borderBottomStyle === 'double')
-                        && ['B2','B3'].every(at => cell(at).borderRightStyle !== 'double');
-                })()"#),
+            Check::Js("only the requested horizontal separator survives Unmerge", reading_lines!(r#"return ['B2','C2'].every(at => line(at, 'bottom') === 'double')
+                    && ['B2','B3'].every(at => line(at, 'right') === 'none');"#)),
         ],
     },
     sort_fixed_array_case!("Classic Data Sort moves a local range with fixed INDIRECT address text",
@@ -13442,12 +13505,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-field='border.preset-inside']"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Rendered("[data-cell=C3]", true)),
-            Action::Wait(Check::Js("double lines between the cells", r#"
-                (() => {
-                    const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
-                    return ['B2','C2'].every(at => cell(at).borderBottomStyle === 'double')
-                        && ['B2','B3'].every(at => cell(at).borderRightStyle === 'double');
-                })()"#)),
+            Action::Wait(Check::Js("double lines between the cells", reading_lines!(r#"return ['B2','C2'].every(at => line(at, 'bottom') === 'double')
+                    && ['B2','B3'].every(at => line(at, 'right') === 'double');"#))),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Wait(Check::Absent("[data-cell=C3]")),
         ],
@@ -13534,16 +13593,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-field='border.left']"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
-            Action::Wait(Check::Js("double lines between and to the left of the two rows only", r#"
-                (() => {
-                    const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
-                    return cell('B2').borderBottomStyle === 'double' && cell('D2').borderLeftStyle !== 'double'
-                        && ['A2','A3'].every(at => cell(at).borderRightStyle === 'double')
-                        && ['B2','B3'].every(at => cell(at).borderLeftStyle !== 'double' && cell(at).borderRightStyle !== 'double');
-                })()"#)),
+            Action::Wait(Check::Js("double lines between and to the left of the two rows only", reading_lines!(r#"return line('B2', 'bottom') === 'double' && line('D2', 'left') === 'none'
+                    && ['A2','A3'].every(at => line(at, 'right') === 'double')
+                    && ['B2','B3'].every(at => line(at, 'left') === 'share' && line(at, 'right') === 'none');"#))),
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Wait(Check::Js("Undo removes the separator",
-                "getComputedStyle(document.querySelector('[data-cell=B2]')).borderBottomStyle !== 'double'")),
+                reading_lines!(r#"return line('B2', 'bottom') === 'none';"#))),
         ],
         checks: &[
             Check::Text("[data-cell=D2]", "42"),
@@ -13771,10 +13826,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='classic.merge-cells']"),
             Action::Wait(Check::Absent("[data-cell=C3]")),
             Action::Keys("grid", "\u{e03a}hbt"),
-            Action::Wait(Check::Js("one thick edge on the grid", r#"(() => {
-                const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
-                return cell('B2').borderRightWidth === '3px' && cell('D2').borderLeftWidth !== '3px';
-            })()"#)),
+            Action::Wait(Check::Js("one thick edge on the grid", reading_lines!(r#"return line('B2', 'right') === 'thick' && line('D2', 'left') === 'share';"#))),
             Action::Click("[data-cell=D2]"),
             Action::Wait(Check::Value("formula-bar", "=6*7")),
             Action::Click("[data-command='classic.print-selection']"),
@@ -13783,7 +13835,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Text("[data-print-page] td", "42"),
             Check::Js("the right merge retains the line when printed alone",
-                "getComputedStyle(document.querySelector('[data-print-page] td')).borderLeftWidth === '3px'"),
+                reading_lines!(r#"return line(document.querySelector('[data-print-page] td'), 'left') === 'thick';"#)),
         ],
     },
     Case {
@@ -13888,10 +13940,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='classic.merge-across']"),
             Action::Wait(Check::Absent("[data-cell=C3]")),
             Action::Keys("grid", "\u{e03a}hbt"),
-            Action::Wait(Check::Js("one thick stroke per row", r#"['2','3'].every(row => {
-                const cell = col => getComputedStyle(document.querySelector('[data-cell='+col+row+']'));
-                return cell('B').borderRightWidth === '3px' && cell('D').borderLeftWidth !== '3px';
-            })"#)),
+            Action::Wait(Check::Js("one thick stroke per row", reading_lines!(r#"return ['2','3'].every(row => line('B'+row, 'right') === 'thick' && line('D'+row, 'left') === 'share');"#))),
             Action::Drag("[data-cell=D2]", "[data-cell=D3]"),
             Action::Wait(Check::Attr("[data-cell=D3]", "aria-selected", "true")),
             Action::Click("[data-command='classic.print-selection']"),
@@ -13901,7 +13950,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-print-page] tr:first-child td", "42"),
             Check::Text("[data-print-page] tr:last-child td", "East"),
             Check::Js("both shared edges print on the right selection alone",
-                "[...document.querySelectorAll('[data-print-page] td')].every(td => getComputedStyle(td).borderLeftWidth === '3px')"),
+                reading_lines!(r#"return [...document.querySelectorAll('[data-print-page] td')].every(td => line(td, 'left') === 'thick');"#)),
         ],
     },
     Case {
@@ -14013,9 +14062,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=C3]", "42")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-cell=C3]")),
-            Action::Wait(Check::Js("one shared double line", r#"
-                getComputedStyle(document.querySelector('[data-cell=B2]')).borderRightStyle === 'double'
-                && getComputedStyle(document.querySelector('[data-cell=D2]')).borderLeftStyle !== 'double'"#)),
+            Action::Wait(Check::Js("one shared double line", reading_lines!(r#"return line('B2', 'right') === 'double' && line('D2', 'left') === 'share';"#))),
             Action::KeyChord("\u{e009}", "z"),
             Action::Wait(Check::Text("[data-cell=C3]", "42")),
             Action::Click("[data-cell=C3]"),
@@ -18691,9 +18738,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("all wrapped lines fit and the next row follows", r#"(() => {
                 const cell = document.querySelector('[data-cell=B3]');
                 const text = cell?.querySelector('.dna-wrapped-text');
+                // Lines that overflow at the top do not count in scrollHeight.
+                const textHeight = () => { const all = document.createRange(); all.selectNodeContents(text); return all.getBoundingClientRect().height; };
                 const next = document.querySelector('[data-cell=A4]');
                 return text && next && cell.getBoundingClientRect().height > 40
-                    && text.scrollHeight <= text.clientHeight
+                    && textHeight() <= text.clientHeight
                     && Math.abs(next.getBoundingClientRect().top - cell.getBoundingClientRect().bottom) < 1;
             })()"#)),
         ],
@@ -19427,31 +19476,25 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
             Action::Keys("grid", "\u{e03a}hbt"),
             Action::Wait(Check::Js("one grouped border edit", "__dnaProbe().stamp.model === 2")),
-            Action::Wait(Check::Js("Sheet2 has a thick outline and thin gridlines inside", "(() => {
-                const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
-                return cell('B1').borderBottomWidth === '3px' && cell('A2').borderRightWidth === '3px'
-                    && cell('C3').borderRightWidth === '3px' && cell('B2').borderRightWidth === '1px';
-            })()")),
+            Action::Wait(Check::Js("Sheet2 has a thick outline and thin gridlines inside", reading_lines!(r#"return line('B1', 'bottom') === 'thick' && line('A2', 'right') === 'thick'
+                && line('C3', 'right') === 'thick' && line('B2', 'right') === 'none';"#))),
             Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
             Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
-            Action::Wait(Check::Js("Sheet1 has the same outline", "(() => {
-                const cell = address => getComputedStyle(document.querySelector('[data-cell='+address+']'));
-                return cell('B1').borderBottomWidth === '3px' && cell('A2').borderRightWidth === '3px'
-                    && cell('C3').borderRightWidth === '3px' && cell('B2').borderRightWidth === '1px';
-            })()")),
+            Action::Wait(Check::Js("Sheet1 has the same outline", reading_lines!(r#"return line('B1', 'bottom') === 'thick' && line('A2', 'right') === 'thick'
+                && line('C3', 'right') === 'thick' && line('B2', 'right') === 'none';"#))),
             Action::Click("[data-cell=B2]"),
             Action::KeyChord("\u{e009}", "z"),
             Action::Wait(Check::Js("one Undo", "__dnaProbe().stamp.model === 3")),
             Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
             Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(2)", "aria-current", "true")),
             Action::Wait(Check::Js("Sheet1 lost its outline",
-                "getComputedStyle(document.querySelector('[data-cell=B1]')).borderBottomWidth === '1px'")),
+                reading_lines!(r#"return line('B1', 'bottom') === 'none' && line('A2', 'right') === 'none';"#))),
             Action::Click("[aria-label='Worksheets'] button:nth-child(1)"),
             Action::Wait(Check::Attr("[aria-label='Worksheets'] button:nth-child(1)", "aria-current", "true")),
         ],
         checks: &[
             Check::Js("Sheet2 lost its outline",
-                "getComputedStyle(document.querySelector('[data-cell=B1]')).borderBottomWidth === '1px'"),
+                reading_lines!(r#"return line('B1', 'bottom') === 'none' && line('A2', 'right') === 'none';"#)),
         ],
     },
     Case {
@@ -20216,6 +20259,141 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("status-figures", "Count: 2Sum: 3")],
     },
+    // U0.17, dc-n5uh3.
+    Case {
+        name: "A page's nested menu and two toolbars run the same commands by key and by click",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='studio.open']"),
+            Action::Into("skin-source", r#"{
+                "schema":"dna.page/1","title":"Bars","root":{"kind":"stack","children":[
+                    {"kind":"part","id":"main","component":"menu-bar","props":{"label":"Main menu","nodes":[
+                        {"id":"menu.view","kind":"menu","label":"View","mnemonic":"V","children":[
+                            {"id":"menu.view.bar","kind":"button","label":"Formula Bar","mnemonic":"F","command":"shell.toggle-formula-bar"},
+                            {"id":"menu.view.sep","kind":"separator"},
+                            {"id":"menu.view.panels","kind":"menu","label":"Panels","mnemonic":"P","children":[
+                                {"id":"menu.view.panels.help","kind":"button","label":"Help","mnemonic":"H","command":"shell.help"},
+                                {"id":"menu.view.panels.close","kind":"button","label":"Close Help","mnemonic":"C","command":"shell.close-help"}
+                            ]}
+                        ]},
+                        {"id":"menu.tools","kind":"menu","label":"Tools","mnemonic":"T","children":[
+                            {"id":"menu.tools.soon","kind":"button","label":"Share","unavailable":{"owner":"dc-n5uh3","reason":"Sharing is not built yet"}}
+                        ]}
+                    ]}},
+                    {"kind":"part","id":"standard","component":"toolbar","props":{"label":"Standard","nodes":[
+                        {"id":"standard.bar","kind":"button","label":"Formula Bar","command":"shell.toggle-formula-bar"},
+                        {"id":"standard.help","kind":"split","label":"Help","command":"shell.help","children":[
+                            {"id":"standard.help.close","kind":"button","label":"Close Help","command":"shell.close-help"}
+                        ]},
+                        {"id":"standard.sep","kind":"separator"},
+                        {"id":"standard.details","kind":"button","label":"Workbook details and evidence","command":"shell.details"},
+                        {"id":"standard.calculate","kind":"button","label":"Calculate the whole workbook now","command":"calc.calculate"},
+                        {"id":"standard.close","kind":"button","label":"Close the keyboard shortcut help","command":"shell.close-help"}
+                    ]}},
+                    {"kind":"part","id":"second","component":"toolbar","props":{"label":"Second","nodes":[
+                        {"id":"second.bar","kind":"button","label":"Formula Bar","command":"shell.toggle-formula-bar"},
+                        {"id":"second.help","kind":"button","label":"Help","command":"shell.help"}
+                    ]}}
+                ]}
+            }"#),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Wait(Check::Rendered("[data-bar=main] [data-node='menu.view']", true)),
+            Action::Wait(Check::Attr("formula-bar", "data-expanded", "false")),
+            // The default action, by click on each toolbar and by keys through the menu.
+            Action::Click("[data-node='standard.bar']"),
+            Action::Wait(Check::Attr("formula-bar", "data-expanded", "true")),
+            Action::Click("[data-node='second.bar']"),
+            Action::Wait(Check::Attr("formula-bar", "data-expanded", "false")),
+            Action::Keys("[data-node='menu.view']", "\u{e015}"),
+            Action::Wait(Check::Js("Down opens View and puts the keys on its first entry",
+                "document.activeElement?.dataset.node === 'menu.view.bar' && document.querySelector(\"[data-node='menu.view']\").getAttribute('aria-expanded') === 'true'")),
+            Action::Keys("[data-node='menu.view.bar']", "\u{e007}"),
+            Action::Wait(Check::Attr("formula-bar", "data-expanded", "true")),
+            Action::Wait(Check::Absent("[data-node='menu.view.bar']")),
+            // The alternate action: by underlined letters through the submenu, then by click on the split's menu.
+            Action::Keys("[data-node='menu.view']", "\u{e015}ph"),
+            Action::Wait(Check::Rendered("shortcut-help", true)),
+            Action::Wait(Check::Absent("[data-node='menu.view.panels']")),
+            Action::Click("[data-node-open='standard.help']"),
+            Action::Wait(Check::Rendered("[data-node='standard.help.close']", true)),
+            Action::Click("[data-node='standard.help.close']"),
+            Action::Wait(Check::Absent("[data-dnacalc=shortcut-help]")),
+            Action::Wait(Check::Absent("[data-node='standard.help.close']")),
+            // The split's own button is the default: Help again, from the other toolbar's plain button too.
+            Action::Click("[data-node='standard.help']"),
+            Action::Wait(Check::Rendered("shortcut-help", true)),
+            Action::Keys("[data-node='standard.help']", "\u{e015}\u{e007}"),
+            Action::Wait(Check::Absent("[data-dnacalc=shortcut-help]")),
+            Action::Click("[data-node='second.help']"),
+            Action::Wait(Check::Rendered("shortcut-help", true)),
+            // Escape cancels the submenu first, then the menu; a press elsewhere closes an open menu.
+            Action::Keys("[data-node='menu.view']", "\u{e015}\u{e010}\u{e014}"),
+            Action::Wait(Check::Js("Right opens Panels", "document.activeElement?.dataset.node === 'menu.view.panels.help'")),
+            Action::Keys("[data-node='menu.view.panels.help']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-node='menu.view.panels.help']")),
+            Action::Wait(Check::Js("Escape leaves View open on Panels", "document.activeElement?.dataset.node === 'menu.view.panels'")),
+            Action::Keys("[data-node='menu.view.panels']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-node='menu.view.panels']")),
+            Action::Wait(Check::Rendered("shortcut-help", true)),
+            // An entry that is not built yet shows why and runs nothing.
+            Action::Click("[data-node='menu.tools']"),
+            Action::Wait(Check::Attr("[data-node='menu.tools.soon']", "aria-disabled", "true")),
+            Action::Wait(Check::Attr("[data-node='menu.tools.soon']", "title", "Sharing is not built yet")),
+            Action::Click("[data-dnacalc=shortcut-help] h2"),
+            Action::Wait(Check::Absent("[data-node='menu.tools.soon']")),
+            // A narrow window moves what does not fit under More, and the command there still runs.
+            Action::Window(520, 800),
+            Action::Wait(Check::Rendered("[data-node='standard.overflow']", true)),
+            Action::Wait(Check::Absent("[data-bar=standard] > .dna-bar-entry > [data-node='standard.close']")),
+            Action::Click("[data-node='standard.overflow']"),
+            Action::Wait(Check::Rendered("[data-node='standard.close']", true)),
+            Action::Click("[data-node='standard.close']"),
+            Action::Wait(Check::Absent("[data-dnacalc=shortcut-help]")),
+            Action::Window(1280, 900),
+            Action::Wait(Check::Absent("[data-node='standard.overflow']")),
+        ],
+        checks: &[
+            Check::Attr("formula-bar", "data-expanded", "true"),
+            Check::Js("the workbook and its selection are as they were",
+                "__dnaProbe().stamp.model === 0 && document.querySelector('[data-dnacalc=name-box]').value === 'A1'"),
+            Check::Js("the second toolbar never overflowed", "!document.querySelector(\"[data-node='second.overflow']\")"),
+        ],
+    },
+    Case {
+        name: "Classic opens a workbook on its saved sheet and cells, and draws each cell's own font, lines, fill and angle",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/sheet-look/look.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "look.xlsx")),
+            Action::Wait(Check::Js("the second sheet is open on C2:E4",
+                "document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Look' && __dnaProbe().active?.slice(2).join(',') === '2,3'")),
+            Action::Wait(Check::Attr("[data-cell=E4]", "aria-selected", "true")),
+            Action::Wait(Check::Js("24 point text is 32 pixels high in a row that grew for it",
+                r#"(() => { const of = at => document.querySelector(`[data-cell=${at}]`), big = of('A1'), normal = of('A2');
+                return getComputedStyle(big).fontSize === '32px' && getComputedStyle(normal).fontSize === '15px'
+                    && big.getBoundingClientRect().height === 42 && normal.getBoundingClientRect().height === 20 })()"#)),
+            Action::Wait(Check::Js("a thick box takes pixels of its own cell and of the ones around it",
+                r#"(() => { const sizes = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundSize.split(', ');
+                return sizes('B6').includes('2px 100%') && sizes('B6').includes('100% 1px') && sizes('A6').includes('2px 100%')
+                    && sizes('C6').includes('1px 100%') && sizes('A5').includes('2px 2px') && sizes('C7').includes('1px 1px') })()"#)),
+            Action::Wait(Check::Js("dashes, a pattern and a gradient",
+                r#"(() => { const image = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage;
+                return image('B8').startsWith('repeating-linear-gradient(') && image('E6').includes('data:image/svg+xml')
+                    && image('E8').startsWith('linear-gradient(90deg') })()"#)),
+            Action::Wait(Check::Js("turned text rises from the lower left corner inside its cell, and stacked letters stand on each other",
+                r#"(() => { const box = q => document.querySelector(q).getBoundingClientRect(), cell = box('[data-cell=A12]'), text = box('[data-cell=A12] .dna-turned-text'), stack = box('[data-cell=C12] .dna-turned-text'), under = box('[data-cell=C12]');
+                return text.left >= cell.left - 1 && text.bottom <= cell.bottom + 1 && text.top >= cell.top && text.width > 20 && text.height > 20 && text.right < cell.left + 45
+                    && stack.height > stack.width && Math.abs(stack.left + stack.right - under.left - under.right) < 4 && Math.abs(stack.bottom - under.bottom) < 3 })()"#)),
+            Action::Wait(Check::Js("wrapped text gives its row the lines it needs",
+                "document.querySelector('[data-cell=A14]').getBoundingClientRect().height >= 60")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e009}\u{e00e}\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+            Action::Wait(Check::Value("name-box", "B5")),
+            Action::Keys("grid", "\u{e009}\u{e00f}\u{e000}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+        ],
+        checks: &[Check::Js("the workbook is unchanged", "__dnaProbe().stamp.model === 0")],
+    },
     // dc-6jmhe: Module1.Pick asks Application.InputBox for a number, two ranges and a range that is not given.
     Case {
         name: "Classic picks the cells a macro's Application.InputBox asks for",
@@ -20277,7 +20455,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 545;
+const DIALOG_CASES: usize = 547;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24753,5 +24931,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-text-runs-in", 541),
     dialog_single_case("classic-macro-prompts", 542),
     dialog_single_case("strip-hidden", 543),
-    dialog_single_case("classic-macro-input-box", 544),
+    dialog_single_case("blocks-menu-toolbars", 544),
+    dialog_single_case("classic-cell-look", 545),
+    dialog_single_case("classic-macro-input-box", 546),
 ];
