@@ -785,6 +785,7 @@ fn save_protected_allowing(book: &mut HostSession, sheet: calc_host::value::Shee
                     file: calc_doc::FileProtection { allow, ..Default::default() },
                 }),
             )].into(),
+            book_protection: None,
         })),
         ..Default::default()
     };

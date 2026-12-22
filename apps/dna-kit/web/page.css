@@ -328,8 +328,8 @@
 }
 /* Turned around, the log stays at its end while a card in it grows. */
 .dna-chat-log { display: flex; flex-direction: column-reverse; max-block-size: 40dvh; overflow: auto; }
-.dna-chat-log li { display: grid; gap: var(--dna-gap-1); }
-.dna-chat-log li[data-by="person"] { justify-self: end; max-inline-size: 85%; padding: var(--dna-gap-1) var(--dna-gap-2); border: 1px solid var(--dna-line); border-radius: var(--dna-radius-card); }
+.dna-chat-log > ol > li { display: grid; gap: var(--dna-gap-1); }
+.dna-chat-log > ol > li[data-by="person"] { justify-self: end; max-inline-size: 85%; padding: var(--dna-gap-1) var(--dna-gap-2); border: 1px solid var(--dna-line); border-radius: var(--dna-radius-card); }
 .dna-chat-entry { display: flex; flex-wrap: wrap; gap: var(--dna-gap-2); }
 .dna-chat-entry input { flex: 1 1 12rem; min-inline-size: 0; }
 .dna-chat-entry small { flex-basis: 100%; }

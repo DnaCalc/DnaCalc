@@ -18807,6 +18807,7 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
             sheets: [(s, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            book_protection: None,
         })),
         ..Default::default()
     };
@@ -18833,6 +18834,7 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
             sheets: [(s, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            book_protection: None,
         })),
         ..Default::default()
     };
@@ -18951,6 +18953,7 @@ fn dc_971p_16__save_window_is_pinned_without_an_undo_entry_and_preserves_other_v
             sheets: [(sheet, v), (second, v2)].into(),
             display_objects: None,
             protections: Default::default(),
+            book_protection: None,
         })),
         ..Default::default()
     };
@@ -19018,6 +19021,7 @@ fn dc_971p_16__empty_view_elements_and_frozen_split_state_survive_window_save() 
                 sheets: [(sheet, state)].into(),
                 display_objects: None,
                 protections: Default::default(),
+                book_protection: None,
             })),
             ..Default::default()
         };
@@ -19079,6 +19083,7 @@ fn excel_offset_freeze_and_inactive_selection_survive_save() {
             sheets: [(frozen_sheet, frozen_view), (other_sheet, other_view)].into(),
             display_objects: None,
             protections: Default::default(),
+            book_protection: None,
         })),
         ..Default::default()
     };
@@ -29732,6 +29737,7 @@ fn dc_971p_65__printing_view_and_partial_pivot_breaks_round_trip() {
             sheets: [(sheet, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            book_protection: None,
         })),
         ..SavePolicy::default()
     };
@@ -34577,6 +34583,7 @@ fn dc_s2xup__view_modes_save_the_zoom_attributes_excel_writes() {
                 sheets: [(sheet, view)].into(),
                 display_objects: None,
                 protections: Default::default(),
+                book_protection: None,
             })),
             ..SavePolicy::default()
         };
