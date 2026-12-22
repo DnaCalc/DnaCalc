@@ -4930,7 +4930,8 @@ fn save_after_rapid_font_shortcuts_includes_all_four_effects_and_precedes_undo()
                 });
                 Ok(())
             }) as std::rc::Rc<dyn Fn(&'static str) -> Result<(), String>>),
-            choose: std::rc::Rc::new(|| unreachable!("nothing is opened")),
+            read: std::rc::Rc::new(|_, done| done(Ok(Vec::new()))),
+        choose: std::rc::Rc::new(|| unreachable!("nothing is opened")),
             download: std::rc::Rc::new(move |_, bytes| {
                 assert!(capture.replace(Some(bytes.to_vec())).is_none());
                 Ok(())

@@ -1242,8 +1242,12 @@ macro a page runs open a file prompt (contract 1.10). The page sends each chosen
 `GrantFile` and answers with the handles it gets. The macro finds the files in a file system of
 its own (`calc-skin-host/file_grants.rs`) that holds nothing else and takes no other write. A file
 it writes under a granted name goes back to that page as `Message::FileWritten`. Deleting a sheet
-that holds a value asks through `SurfaceBody::Alert` while `DisplayAlerts` is on. Not built: the
-page's side of the file prompt, which it still refuses, and `Workbooks.Open` of a granted file.
+that holds a value asks through `SurfaceBody::Alert` while `DisplayAlerts` is on.
+
+*Built 2026-12-22, the page's half:* the dialog is `dna-kit/dialog/file_prompt.rs`. It opens the
+browser's chooser, or takes a name, and gives a name without an extension the chosen filter's. A
+file the macro writes is downloaded. Not built: `Workbooks.Open` of a granted file, and saving a
+workbook from a macro (`Save`, `SaveAs`, `SaveCopyAs`), with its question about overwriting.
 
 Extend `calc-vba/dialog.rs`, `calc-skin-host/macros.rs`, the kit dialog frame and U2's
 file adapters. Route GetOpenFilename, GetSaveAsFilename and confirmation through the
