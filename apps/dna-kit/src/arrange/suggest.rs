@@ -71,7 +71,7 @@ impl Default for Suggesting {
 }
 
 impl Held {
-    fn known(&self) -> Vec<&ViewManifest> {
+    pub(super) fn known(&self) -> Vec<&ViewManifest> {
         let bundled = self.deployment.as_ref().ok().and_then(Option::as_ref).map_or(&[][..], |given| &given.bundled_views);
         let own = self.settings.current().map_or(&[][..], |own| &own.views);
         bundled.iter().chain(own).collect()
