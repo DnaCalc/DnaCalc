@@ -108,10 +108,13 @@ pub struct Context {
     pub mode: InputMode,
     pub read_only: bool,
     pub component: Option<String>,
+    /// The stage blocks the active view's layout places, by block id. A command that works on the
+    /// worksheet asks for `block:grid`, so it runs in any view that places one and in no other.
+    pub blocks: Vec<String>,
 }
 
-/// A condition on the context: a conjunction of `view:<id>`, `mode:<mode>`, `editing`, `writable`
-/// and their negations with `!`. The skin manifest writes it as `view:classic && mode:ready`.
+/// A condition on the context: a conjunction of `view:<id>`, `block:<id>`, `mode:<mode>`, `editing`,
+/// `writable` and their negations with `!`. The skin manifest writes it as `view:classic && mode:ready`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct When(Vec<(bool, Atom)>);
 
@@ -119,6 +122,7 @@ pub struct When(Vec<(bool, Atom)>);
 enum Atom {
     View(ViewId),
     Component(String),
+    Block(String),
     Mode(InputMode),
     Editing,
     Writable,
@@ -136,6 +140,7 @@ impl When {
             };
             let atom = match part.split_once(':') {
                 Some(("view", id)) if !id.is_empty() => Atom::View(ViewId(id.to_owned())),
+                Some(("block", id)) if !id.is_empty() => Atom::Block(id.to_owned()),
                 Some(("mode", mode)) => Atom::Mode(
                     InputMode::parse(mode).ok_or_else(|| format!("unknown input mode {mode}"))?,
                 ),
@@ -152,6 +157,11 @@ impl When {
         Self(vec![(true, Atom::View(ViewId(view.to_owned())))])
     }
 
+    /// Holds in a view whose layout places the stage block.
+    pub fn block(block: &str) -> Self {
+        Self(vec![(true, Atom::Block(block.to_owned()))])
+    }
+
     pub fn component(component: &str) -> Self {
         Self(vec![(true, Atom::Component(component.to_owned()))])
     }
@@ -166,19 +176,31 @@ impl When {
         // An unmentioned view can have the same truth values only as another unmentioned view.
         let mut views = vec![ViewId(String::new())];
         let mut components = vec![None];
+        let mut blocks: Vec<&String> = Vec::new();
         for (_, atom) in self.0.iter().chain(&other.0) {
             match atom {
                 Atom::View(view) => views.push(view.clone()),
                 Atom::Component(component) => components.push(Some(component.clone())),
+                Atom::Block(block) if !blocks.contains(&block) => blocks.push(block),
                 _ => {}
             }
         }
+        // Which blocks a view places is not known here, so every mix of the named ones is tried.
+        let placed: Vec<Vec<String>> = (0..1usize << blocks.len().min(8))
+            .map(|mask| blocks.iter().enumerate().filter(|(bit, _)| mask >> bit & 1 == 1)
+                .map(|(_, block)| (*block).clone()).collect())
+            .collect();
         views.into_iter().any(|view| {
             InputMode::ALL.into_iter().any(|mode| {
                 [false, true].into_iter().any(|read_only| {
                     components.iter().any(|component| {
-                        let context = Context { view: view.clone(), mode, read_only, component: component.clone() };
-                        self.holds(&context) && other.holds(&context)
+                        placed.iter().any(|blocks| {
+                            let context = Context {
+                                view: view.clone(), mode, read_only, component: component.clone(),
+                                blocks: blocks.clone(),
+                            };
+                            self.holds(&context) && other.holds(&context)
+                        })
                     })
                 })
             })
@@ -194,6 +216,7 @@ impl When {
                 let text = match atom {
                     Atom::View(view) => format!("view:{}", view.0),
                     Atom::Component(component) => format!("component:{component}"),
+                    Atom::Block(block) => format!("block:{block}"),
                     Atom::Mode(mode) => format!("mode:{}", mode.key()),
                     Atom::Editing => "editing".into(),
                     Atom::Writable => "writable".into(),
@@ -215,6 +238,7 @@ impl When {
                 == match atom {
                     Atom::View(view) => *view == context.view,
                     Atom::Component(component) => context.component.as_ref() == Some(component),
+                    Atom::Block(block) => context.blocks.contains(block),
                     Atom::Mode(mode) => *mode == context.mode,
                     Atom::Editing => context.mode.editing(),
                     Atom::Writable => !context.read_only,
@@ -1224,6 +1248,7 @@ mod tests {
             mode,
             read_only: false,
             component: None,
+            blocks: Vec::new(),
         }
     }
 
@@ -1250,6 +1275,33 @@ mod tests {
             ..press("k", false, false)
         };
         assert_eq!(composing.text(), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_e65oi__a_block_condition_holds_in_any_view_that_places_the_block_and_in_no_other() {
+        let grid = When::parse("block:grid && !editing").unwrap();
+        assert_eq!(grid.text(), "block:grid && !editing");
+        assert_eq!(grid, When::block("grid").and(When::parse("!editing").unwrap()));
+        let mut classic = context("classic", InputMode::Ready);
+        classic.blocks = vec!["grid".into(), "chart-sheet".into()];
+        let mut custom = context("custom.ledger", InputMode::Ready);
+        custom.blocks = vec!["grid".into()];
+        let page_only = context("app", InputMode::Ready);
+        assert!(grid.holds(&classic) && grid.holds(&custom));
+        assert!(!grid.holds(&page_only), "a view that places no worksheet takes no worksheet command");
+        assert!(When::parse("!block:grid").unwrap().holds(&page_only));
+        assert_eq!(When::parse("block:").unwrap_err(), "unknown condition block:");
+
+        // The same key may mean one thing with a worksheet and another without; two worksheet meanings clash.
+        let mut keymap = Keymap::default();
+        keymap.bind(Layer::View, When::block("grid"), "F2", CommandId::new("grid.edit-cell"));
+        keymap.bind(Layer::View, When::parse("!block:grid").unwrap(), "F2", CommandId::new("app.edit-field"));
+        assert!(!When::block("grid").overlaps(&When::parse("!block:grid").unwrap()));
+        assert!(When::block("grid").overlaps(&When::view("classic")));
+        let f2 = KeyInput { key: "F2".into(), alt: false, ctrl: false, shift: false, meta: false, alt_graph: false, composing: false };
+        assert_eq!(keymap.resolve(&f2, &custom), Resolution::Command(CommandId::new("grid.edit-cell")));
+        assert_eq!(keymap.resolve(&f2, &page_only), Resolution::Command(CommandId::new("app.edit-field")));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
