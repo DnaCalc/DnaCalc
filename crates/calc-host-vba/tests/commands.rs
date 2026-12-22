@@ -1456,6 +1456,89 @@ End Sub
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// Native-only: the classes work on files in a temporary host directory.
+/// dc-loed5: off Windows a program makes every portable class CalcVBA offers, and they see the
+/// session's mounts. Guarded refuses them with 429, as it refuses every outside class.
+#[cfg(not(any(target_arch = "wasm32", windows)))]
+#[test]
+fn portable_com_classes_are_offered_in_unguarded_and_refused_in_guarded() {
+    use calc_host_vba::files::{FileSession, HostPolicy, WindowsMountAccess};
+    let root = std::env::temp_dir().join(format!("dnacalc-portable-classes-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("a.txt"), "hello").unwrap();
+    let source = r#"
+Public Function Make(ByVal Name As String) As String
+    On Error Resume Next
+    Dim o As Object
+    Set o = CreateObject(Name)
+    If Err.Number = 0 Then Make = TypeName(o) Else Make = Err.Number
+End Function
+Public Function Use() As String
+    Dim fso As Object, f As Variant, d As Object, s As Object, l As Object
+    Set fso = CreateObject("Scripting.FileSystemObject")
+    For Each f In fso.GetFolder("D:\Data").Files
+        Use = Use & f.Name & "=" & fso.OpenTextFile(f.Path).ReadAll & ";"
+    Next f
+    Set d = CreateObject("MSXML2.DOMDocument")
+    d.LoadXML "<r><x>1</x></r>"
+    Use = Use & d.SelectSingleNode("/r/x").Text & ";"
+    Set s = CreateObject("ADODB.Stream")
+    s.Type = 2
+    s.Open
+    s.WriteText "abc"
+    Use = Use & s.Size & ";"
+    Set l = CreateObject("System.Collections.ArrayList")
+    l.Add 3
+    Use = Use & l.Count & ";"
+    On Error Resume Next
+    fso.GetFile "D:\Data\missing.txt"
+    Use = Use & Err.Number
+End Function
+"#;
+    let policy = HostPolicy {
+        allow_process_spawn: false,
+        allow_dynamic_link: false,
+        allow_interaction: false,
+        windows_faithful: true,
+        ..HostPolicy::native()
+    }
+    .with_windows_drive_mount(r"D:\Data", &root, WindowsMountAccess::Read)
+    .unwrap();
+    let text = |value: &str| Outcome::Success(ProcedureResult::Text(value.into()));
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        for (level, offered) in [
+            (calc_macro_security::VbaPolicy::Full, true),
+            (calc_macro_security::VbaPolicy::Guarded, false),
+        ] {
+            let placement = calc_host_vba::Placement::thread_default()
+                .with_files(FileSession::new(policy.clone()));
+            let (mut session, owner) =
+                try_placed_sources(&placement, source, "", level, backend).unwrap();
+            for (class, name) in [
+                ("Scripting.FileSystemObject", "FileSystemObject"),
+                ("ADODB.Stream", "Stream"),
+                ("WScript.Shell", "IWshShell3"),
+                ("WScript.Network", "IWshNetwork2"),
+                ("Scriptlet.TypeLib", "IGenScriptletTLib"),
+                ("MSXML2.DOMDocument", "DOMDocument"),
+                ("MSXML2.DOMDocument.6.0", "DOMDocument60"),
+                ("System.Collections.ArrayList", "ArrayList"),
+            ] {
+                let run = owner.run_procedure(&mut session, "Make", &[ProcedureArg::Text(class.into())]);
+                let expected = if offered { name } else { "429" };
+                assert_eq!(run.outcome, text(expected), "{backend:?} {level:?} {class}");
+            }
+            let missing = owner.run_procedure(&mut session, "Make", &[ProcedureArg::Text("No.Such.Class".into())]);
+            assert_eq!(missing.outcome, text("429"), "{backend:?} {level:?}");
+            if offered {
+                let used = owner.run_procedure(&mut session, "Use", &[]);
+                assert_eq!(used.outcome, text("a.txt=hello;1;8;1;53"), "{backend:?}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn guarded_macro_writing_outside_reach_formulas_is_decided_and_audited() {

@@ -836,7 +836,7 @@ pub(crate) fn prepare(
                         calc_host::SheetCopyRefusal::Refused(reason) => Refusal::Excel { reason },
                     })?;
                     inserted = Some((Sheet::of(copy.sheet()), copy.name().to_owned()));
-                    show = Some(copy.sheet());
+                    show = (!copy.hidden()).then(|| copy.sheet());
                     edits.extend_from_slice(copy.edits());
                     sheet_copy = Some(copy);
                 }

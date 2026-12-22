@@ -1366,6 +1366,39 @@ End Function
     );
 }
 
+/// Native-only: runs the CLI on an authored workbook.
+/// dc-63dlo: `dnacalc run --json` names the class, the line and who decided when an outside object
+/// fails, whether the error reached the caller or VBA caught it.
+#[test]
+fn a_failed_outside_object_is_explained_in_the_report() {
+    let book = dialog_workbook(
+        "outside-failure.xlsm",
+        "Public Function Caught() As Long\n    On Error Resume Next\n    Dim o As Object\n    Set o = CreateObject(\"No.Such.Class\")\n    Caught = Err.Number\nEnd Function\nPublic Sub Uncaught()\n    Dim o As Object\n    Set o = CreateObject(\"No.Such.Class\")\nEnd Sub\n",
+    );
+    let run = |level: &str, name: &str| {
+        dnacalc(&["run", &book, "--macro", name, "--macro-level", level, "--json"])
+    };
+    for (level, layer) in [("unguarded", None), ("guarded", Some("policy"))] {
+        let (caught, code, text) = run(level, "Dialogs.Caught");
+        assert_eq!(code, 0, "{text}");
+        assert_eq!(caught["result"]["value"], 429.0, "{text}");
+        let (uncaught, code, text) = run(level, "Dialogs.Uncaught");
+        assert_eq!(code, 1, "{text}");
+        assert_eq!(uncaught["invocation"]["outcome"]["kind"], "runtime-error", "{text}");
+        assert_eq!(uncaught["invocation"]["outcome"]["number"], 429, "{text}");
+        for (report, line) in [(caught, 4), (uncaught, 9)] {
+            let failure = &report["invocation"]["outside_failure"];
+            assert_eq!(failure["class"], "No.Such.Class", "{report}");
+            assert_eq!(failure["binding"], "late");
+            assert_eq!(failure["error"]["number"], 429);
+            assert_eq!((&failure["module"], &failure["line"]), (&"Dialogs".into(), &line.into()));
+            if let Some(layer) = layer {
+                assert_eq!(failure["decided_by"], layer);
+            }
+        }
+    }
+}
+
 /// Native-only: compiles a C library and runs it against an authored workbook.
 #[cfg(target_os = "linux")]
 #[test]

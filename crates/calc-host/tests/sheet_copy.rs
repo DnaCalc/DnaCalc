@@ -195,6 +195,241 @@ fn dc_e0v7r_1__the_copy_calculates_from_its_own_cells_and_takes_the_next_free_na
     assert_eq!(tabs(&book), "Sheet1|Sheet1 (3)|Sheet2|Sheet1 (2)");
 }
 
+/// The names local to a sheet, each with its formula and whether it is hidden.
+fn local_names(book: &HostSession, name: &str) -> Vec<(String, String, bool)> {
+    let id = sheet(book, name);
+    let names = book.host().model().definitions().names().iter();
+    let mut names: Vec<_> = names
+        .filter(|n| n.scope == calc_doc_model::NameScope::Sheet(id))
+        .map(|n| (n.name.clone(), n.formula.clone(), n.hidden))
+        .collect();
+    names.sort();
+    names
+}
+
+fn formula(book: &HostSession, at: CellKey) -> String {
+    match book.host().model().cell(at) {
+        Some(calc_doc_model::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn number(book: &HostSession, at: CellKey) -> String {
+    let page = project(book.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+    match page.cells()[0].value() {
+        calc_host::ProjectedValue::Calculated { value, .. } => format!("{:?}", value.core_ref()),
+        other => format!("{other:?}"),
+    }
+}
+
+/// Sheet1 and Sheet2 with these cells, names (with their attributes) and, on Sheet1, this view.
+fn named_book(cells: &[(&str, &str)], names: &str, view: &str) -> HostSession {
+    let mut rows = String::new();
+    for (index, (value, formula)) in cells.iter().enumerate() {
+        let row = index + 1;
+        let formula = if formula.is_empty() { String::new() } else { format!(r#"<c r="C{row}"><f>{formula}</f></c>"#) };
+        rows += &format!(r#"<row r="{row}"><c r="A{row}"><v>{value}</v></c>{formula}</row>"#);
+    }
+    let xml = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">{view}<sheetData>{rows}</sheetData></worksheet>"#);
+    let blank = calc_doc::blank_package_for_sheets(&["Sheet1", "Sheet2"]).unwrap();
+    let bytes = crate::round_trip::package_with_part_from(&blank, "xl/worksheets/sheet1.xml", |_| xml.clone());
+    open(crate::round_trip::package_with_part_from(&bytes, "xl/workbook.xml", |xml| {
+        xml.replace("</sheets>", &format!("</sheets><definedNames>{names}</definedNames>"))
+    }))
+}
+
+/// dc-99tlz (Excel 16.0.20625, 2026-12-22): a reference that names the sheet names the copy, text in INDIRECT and
+/// the formulas of other sheets stay, and a run of sheets that ends at the source is lost.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__a_formula_that_names_its_own_sheet_names_the_copy() {
+    let mut book = named_book(
+        &[
+            ("5", "Sheet1!A1*2"),
+            ("6", "SUM(Sheet1!$A$1:A2,Sheet2!A1)+A1"),
+            ("7", "INDIRECT(&quot;Sheet1!A1&quot;)"),
+            ("8", "SUM(Sheet1:Sheet2!A1)"),
+            ("9", "Sheet1!Local"),
+        ],
+        r#"<definedName name="Local" localSheetId="0">Sheet1!$A$1</definedName>"#,
+        "",
+    );
+    let other = sheet(&book, "Sheet2");
+    assert!(book.dispatch(SkinIntent::EnterCell { at: at(other, 3, 1), text: "=Sheet1!A1".into() }).accepted());
+    let added = copy(&mut book, "Sheet1", None);
+    let formulas = |book: &HostSession, sheet| (1..=5).map(|row| formula(book, at(sheet, row, 3))).collect::<Vec<_>>();
+    let expected = [
+        "'Sheet1 (2)'!A1*2",
+        "SUM('Sheet1 (2)'!$A$1:A2,Sheet2!A1)+A1",
+        "INDIRECT(\"Sheet1!A1\")",
+        "SUM(#REF!A1)",
+        "'Sheet1 (2)'!Local",
+    ];
+    assert_eq!(formulas(&book, added), expected);
+    assert_eq!(formula(&book, at(other, 3, 1)), "Sheet1!A1");
+    // The copy follows its own cells, not the source's.
+    assert!(book.dispatch(SkinIntent::EnterCell { at: at(added, 1, 1), text: "50".into() }).accepted());
+    assert_eq!(number(&book, at(added, 1, 3)), "Number(100.0)");
+    assert_eq!(number(&book, at(added, 5, 3)), "Number(50.0)");
+    let again = reopened(&mut book);
+    assert_eq!(formulas(&again, sheet(&again, "Sheet1 (2)")), expected);
+}
+
+/// dc-99tlz: a sheet that holds nothing but cells takes the short way to its commit; its formulas still find it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__a_bare_sheet_of_cells_reads_its_copy() {
+    let mut book = named_book(&[("5", "Sheet1!A1*2")], r#"<definedName name="Other">Sheet2!$A$1</definedName>"#, "");
+    let added = copy(&mut book, "Sheet1", None);
+    assert_eq!(local_names(&book, "Sheet1 (2)"), []);
+    assert!(book.dispatch(SkinIntent::EnterCell { at: at(added, 1, 1), text: "7".into() }).accepted());
+    assert_eq!(number(&book, at(added, 1, 3)), "Number(14.0)");
+}
+
+/// dc-99tlz: each workbook name that refers to the source gets a twin local to the copy, also one no formula uses;
+/// the sheet's own names follow whatever their formula; one Undo takes them all away.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__workbook_names_for_the_sheet_get_a_twin_on_the_copy() {
+    let mut book = named_book(
+        &[("5", "Shared*2")],
+        concat!(
+            r#"<definedName name="Constant">3</definedName>"#,
+            r#"<definedName name="Mixed" localSheetId="0">SUM(Sheet1!$A$1:$A$3,Sheet2!$A$1)</definedName>"#,
+            r#"<definedName name="Other">Sheet2!$A$1</definedName>"#,
+            r#"<definedName name="Relative" localSheetId="0">Sheet1!A1</definedName>"#,
+            r#"<definedName name="Secret" hidden="1">Sheet1!$A$4</definedName>"#,
+            r#"<definedName name="Shared">Sheet1!$A$1</definedName>"#,
+            r#"<definedName name="Unused">Sheet1!$A$1:$B$2</definedName>"#,
+        ),
+        "",
+    );
+    let twin = |name: &str, formula: &str, hidden| (name.to_owned(), formula.to_owned(), hidden);
+    let added = copy(&mut book, "Sheet1", None);
+    let expected = [
+        twin("Mixed", "SUM('Sheet1 (2)'!$A$1:$A$3,Sheet2!$A$1)", false),
+        twin("Relative", "'Sheet1 (2)'!A1", false),
+        twin("Secret", "'Sheet1 (2)'!$A$4", true),
+        twin("Shared", "'Sheet1 (2)'!$A$1", false),
+        twin("Unused", "'Sheet1 (2)'!$A$1:$B$2", false),
+    ];
+    assert_eq!(local_names(&book, "Sheet1 (2)"), expected);
+    assert_eq!(formula(&book, at(added, 1, 3)), "Shared*2");
+    assert!(book.dispatch(SkinIntent::EnterCell { at: at(added, 1, 1), text: "50".into() }).accepted());
+    assert_eq!(number(&book, at(added, 1, 3)), "Number(100.0)");
+    assert_eq!(number(&book, at(sheet(&book, "Sheet1"), 1, 3)), "Number(10.0)");
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(tabs(&book), "Sheet1|Sheet2");
+    assert_eq!(book.host().model().definitions().names().len(), 7);
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    assert_eq!(local_names(&book, "Sheet1 (2)"), expected);
+    // A copy of the copy has the same names, now all its own.
+    copy(&mut book, "Sheet1 (2)", None);
+    assert_eq!(local_names(&book, "Sheet1 (3)").len(), 5);
+    let again = reopened(&mut book);
+    assert_eq!(local_names(&again, "Sheet1 (2)"), expected);
+}
+
+/// dc-99tlz: the copy's number counts up from the source's own.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__the_copy_number_counts_up_from_the_sources() {
+    for (source, expected) in [
+        ("Sheet1 (4)", "Sheet1 (5)"),
+        ("Data", "Data (2)"),
+        ("A(2)", "A(3)"),
+        ("B (02)", "B (3)"),
+        ("C (x)", "C (x) (2)"),
+        ("Abcdefghijklmnopqrstuvwxyz12345", "Abcdefghijklmnopqrstuvwxyz1 (2)"),
+    ] {
+        let mut book = open(calc_doc::blank_package_for_sheets(&[source, "Other"]).unwrap());
+        copy(&mut book, source, None);
+        assert_eq!(tabs(&book), format!("{source}|Other|{expected}"));
+    }
+}
+
+/// dc-99tlz: the copy has the source's selection, scroll position, zoom and gridlines, live or from the file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__the_copy_is_shown_as_its_source_is() {
+    let view = r#"<sheetViews><sheetView showGridLines="0" topLeftCell="C40" zoomScale="80" workbookViewId="0"><selection activeCell="D42" sqref="D42:E44"/></sheetView></sheetViews>"#;
+    let mut book = named_book(&[("5", "")], "<definedName name=\"One\">1</definedName>", view);
+    let source = sheet(&book, "Sheet1");
+    let area = |sheet, a: (u32, u32), b: (u32, u32)| GridArea::new(at(sheet, a.0, a.1), at(sheet, b.0, b.1)).unwrap();
+    let plan = book.prepare_sheet_copy(source, None).unwrap();
+    assert_eq!(plan.selection().active, Some(at(plan.sheet(), 42, 4)));
+    assert_eq!(plan.selection().areas, [area(plan.sheet(), (42, 4), (44, 5))]);
+
+    let selection = calc_host::Selection {
+        active: Some(at(source, 7, 2)),
+        areas: vec![area(source, (1, 1), (2, 2)), area(source, (6, 2), (9, 3))],
+    };
+    assert!(book.dispatch(SkinIntent::Select(selection)).accepted());
+    let plan = book.prepare_sheet_copy(source, None).unwrap();
+    let added = copy(&mut book, "Sheet1", None);
+    let kept = book.remembered_selection(added).unwrap();
+    assert_eq!(&kept, plan.selection());
+    assert_eq!(kept.active, Some(at(added, 7, 2)));
+    assert_eq!(kept.areas, [area(added, (1, 1), (2, 2)), area(added, (6, 2), (9, 3))]);
+    let again = reopened(&mut book);
+    for book in [&book, &again] {
+        let view = book.host().sheet_view(sheet(book, "Sheet1 (2)")).unwrap();
+        assert_eq!((view.top_left, view.display_zoom(), view.show_grid_lines), (Some((40, 3)), 80, Some(false)));
+    }
+}
+
+/// dc-99tlz: the copy of a hidden sheet is hidden, also after Redo; a very hidden sheet is not copied.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__the_copy_of_a_hidden_sheet_is_hidden() {
+    use calc_host::SheetVisibility::{Hidden, VeryHidden, Visible};
+    let mut book = named_book(&[("5", "")], r#"<definedName name="One">1</definedName>"#, "");
+    let source = sheet(&book, "Sheet1");
+    let set = |book: &mut HostSession, visibility| {
+        let change = SheetChange::SetVisibility(visibility);
+        let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet { sheet: Some(source), change }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    let seen = |book: &HostSession| book.host().sheets().iter().map(|s| s.visibility()).collect::<Vec<_>>();
+    let start = at(sheet(&book, "Sheet2"), 3, 3);
+    assert!(book.dispatch(SkinIntent::Select(calc_host::Selection::cell(start))).accepted());
+    set(&mut book, Hidden);
+    let plan = book.prepare_sheet_copy(source, None).unwrap();
+    assert!(plan.hidden());
+    copy(&mut book, "Sheet1", None);
+    assert_eq!(seen(&book), [Hidden, Visible, Hidden]);
+    assert_eq!(book.selection().active, Some(start));
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(seen(&book), [Hidden, Visible]);
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    assert_eq!(seen(&book), [Hidden, Visible, Hidden]);
+    assert_eq!(seen(&reopened(&mut book)), [Hidden, Visible, Hidden]);
+    set(&mut book, VeryHidden);
+    let answer = book.prepare_sheet_copy(source, None).unwrap_err();
+    assert_eq!(answer.to_string(), "Unable to get the Copy property of the Worksheet class");
+}
+
+/// dc-99tlz: a sheet whose password only the file knows is copied under that password.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_99tlz__a_sheet_with_a_password_from_the_file_is_copied_with_it() {
+    for held in [
+        r#"password="CC1A""#,
+        r#"algorithmName="SHA-512" hashValue="AAAA" saltValue="BBBB" spinCount="100000""#,
+    ] {
+        let xml = SHEET.replace("<sheetProtection ", &format!("<sheetProtection {held} "));
+        let mut book = open(package(&xml));
+        copy(&mut book, "Sheet1", None);
+        assert_same(&book, "Sheet1", "Sheet1 (2)");
+        let again = reopened(&mut book);
+        let file = |name| again.host().loaded().sheet(sheet(&again, name)).unwrap().protection().cloned().unwrap();
+        assert_eq!(file("Sheet1 (2)"), file("Sheet1"));
+        assert!(!(file("Sheet1 (2)").hash + &file("Sheet1 (2)").legacy_password).is_empty());
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_e0v7r_1__a_note_and_a_chart_made_in_the_session_are_copied_and_the_chart_reads_the_copy() {
@@ -256,10 +491,6 @@ fn dc_e0v7r_1__content_a_copy_cannot_hold_refuses_it_and_changes_nothing() {
         );
         assert_eq!((book.host().revision(), book.history_depth(), tabs(&book).as_str()), (revision, (0, 0), "Sheet1|Sheet2"));
     };
-    refused(
-        SHEET.replace(r#"<sheetProtection sheet="1""#, r#"<sheetProtection password="CC1A" sheet="1""#),
-        "protection with a password saved in the file",
-    );
     refused(
         SHEET.replace("<autoFilter", r#"<protectedRanges><protectedRange sqref="A1" name="Open"/></protectedRanges><autoFilter"#),
         "ranges that a password unlocks",

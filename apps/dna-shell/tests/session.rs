@@ -1749,7 +1749,7 @@ fn classic_control_period_cycles_the_active_cell_around_one_selection() {
 
 /// Native-only: drives the workbook page's key dispatch against CalcHost.
 #[test]
-fn classic_f2_toggles_point_mode_on_the_existing_formula_draft() {
+fn classic_f2_switches_the_formula_draft_between_edit_and_enter() {
     let page = Page::open();
     let session = page.session;
     let at = page.at(2, 2);
@@ -1760,8 +1760,9 @@ fn classic_f2_toggles_point_mode_on_the_existing_formula_draft() {
     let stamp = session.stamp().unwrap();
     let selection = session.selection();
     assert_eq!(session.mode(), dna_kit::InputMode::Edit);
+    // Excel goes to Enter and never straight to Point (dc-kiafv).
     assert!(page.press("F2", Focus::Editor));
-    assert_eq!(session.mode(), dna_kit::InputMode::Point);
+    assert_eq!(session.mode(), dna_kit::InputMode::Enter);
     assert_eq!(session.edit().unwrap().at, at);
     assert_eq!(session.entry(), "=1+");
     assert!(page.press("F2", Focus::Editor));

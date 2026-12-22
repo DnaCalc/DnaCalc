@@ -213,14 +213,18 @@ what it says is an ordinary VBA error. Today Guarded (`PolicyMode::Safe`):
 [CODE_EXECUTION_POLICY.md](CODE_EXECUTION_POLICY.md) sections 2 and 3 describe a different Guarded (one
 check, when the object is obtained; a reference is not an activation). That is dc-i1l9w and is not built.
 
+**The record.** Every request above leaves one typed record (`calcvba_hal::outside::OutsideCall`) in the
+load's audit log: class, member, early or late, route, who decided, the server's HRESULT and text, the VBA
+error, module and line. The last failure is always kept (`AuditHandle::last_failure`); the rest only after
+`record_calls`, and argument values and `GetObject` paths only when asked for. VM3 and the JIT leave the same
+record. A project that makes outside objects runs on the general route, not on the typed worksheet-function
+route.
+
 **Where the code still differs.**
-- `SpreadsheetHost` (`crates/calc-vba/src/runtime/spreadsheet.rs`) refuses late calls on outside objects, and
-  sends early calls through CalcVBA's older route, which has no `IDispatch` fallback (dc-jhrky).
-- It refuses the classes the source passes to `CreateObject` and `GetObject`, and switches COM on only for a
-  project with a COM reference (dc-3rj1l).
-- Its refusals end the whole call, past `On Error` (dc-dhaui).
-- Off Windows only `Scripting.Dictionary` and `VBScript.RegExp` of the portable classes are reachable
-  (dc-loed5).
+- The Windows route is type-checked on Linux and has not run on Windows yet (dc-jhrky, dc-3rj1l).
+- `WithEvents` on an outside object is not wired on the JIT (dc-o1mu7).
+- The browser has no portable class beyond `Scripting.Dictionary` and `VBScript.RegExp` (dc-loed5).
+- `CreateObject` ignores a server name (dc-8bgdx).
 
 ## 9. Measured Excel behaviour these members follow (dc-1nbp.6, 2026-11-14)
 

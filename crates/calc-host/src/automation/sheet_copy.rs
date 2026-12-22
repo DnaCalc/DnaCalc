@@ -24,6 +24,11 @@ impl WorkbookAutomation {
             return self.with_write(|session| {
                 let meta = self.metadata()?;
                 self.validate(target, &meta)?;
+                if session.host().model().sheet_by_id(source).is_some_and(|sheet| {
+                    sheet.visibility() == calc_doc_model::SheetVisibility::VeryHidden
+                }) {
+                    return Err(AutoError::excel(1004, crate::sheet_copy::VERY_HIDDEN));
+                }
                 self.copy_to_new_book(session, &[source], false, call)
             });
         }
@@ -267,10 +272,10 @@ impl WorkbookAutomation {
             ));
         }
         session.finish_sheet_copy(&copy);
-        // The clone becomes the active sheet.
-        let first = CellKey::new(added, 1, 1).map_err(|_| geometry::type_mismatch())?;
-        self.select_announced(session, crate::Selection::cell(first),
-        );
+        // The clone becomes the active sheet, with its source's selection; a hidden one leaves the active sheet.
+        if !copy.hidden() {
+            self.select_announced(session, copy.selection().clone());
+        }
         Self::settle(session, receipt.recalc, call)?;
         Ok(added)
     }
@@ -280,6 +285,9 @@ fn copy_refusal(refusal: crate::SheetCopyRefusal) -> AutoError {
     match refusal {
         crate::SheetCopyRefusal::NotModelled { what, owner } => {
             AutoError::not_modelled(format!("Worksheet.Copy of a sheet with {what}"), owner)
+        }
+        crate::SheetCopyRefusal::Refused(why) if why == crate::sheet_copy::VERY_HIDDEN => {
+            AutoError::excel(1004, why)
         }
         crate::SheetCopyRefusal::Refused(why) => {
             AutoError::excel(1004, format!("Copy method of Worksheet class failed: {why}"))

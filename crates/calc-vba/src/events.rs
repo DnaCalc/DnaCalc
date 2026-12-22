@@ -50,9 +50,20 @@ pub struct ProjectModule {
 
 pub struct LoadedProject {
     pub(crate) session: Rc<OwnedSession>,
+    /// The lines of each module (by folded name) that the VBA editor does not show.
+    pub(crate) hidden_lines: BTreeMap<String, Vec<u32>>,
     pub(crate) functions: UserFunctions,
 }
 impl LoadedProject {
+    /// The line the VBA editor shows for line `line` of a module's stored source, which also
+    /// holds the module's and its procedures' `Attribute` lines.
+    pub fn editor_line(&self, module: &str, line: u32) -> u32 {
+        let hidden = self
+            .hidden_lines
+            .get(&calcvba_symbol::model::fold_identifier(module))
+            .map_or(0, |lines| lines.partition_point(|&hidden| hidden < line));
+        line - hidden as u32
+    }
     /// UDF entries and automatic handlers share this exact owning project session.
     pub fn functions(&self) -> UserFunctions {
         self.functions.clone()
@@ -116,8 +127,6 @@ pub struct ProjectReferences {
     pub(crate) compiler: Vec<calcvba_symbol::manifest::ProjectReference>,
     /// The reference names the platform's registered type libraries resolve.
     pub(crate) libraries: Vec<String>,
-    /// Whether calls reach platform COM objects (a native Windows build only).
-    pub(crate) com: bool,
     /// References unavailable to this compiler, named if compilation needs one.
     unavailable: Vec<String>,
     /// Whether the project uses the MSForms library, supplied by DNA Calc's descriptor.
@@ -194,7 +203,6 @@ impl ProjectReferences {
             return Ok(Self {
                 compiler,
                 libraries,
-                com: false,
                 unavailable,
                 msforms: project.lists_msforms(),
                 worksheet_controls: BTreeMap::new(),
@@ -220,7 +228,6 @@ impl ProjectReferences {
         Ok(Self {
             compiler,
             libraries,
-            com: !project.com_references().is_empty(),
             unavailable: Vec::new(),
             msforms: project.lists_msforms(),
             worksheet_controls: BTreeMap::new(),
@@ -475,6 +482,17 @@ fn load_project_impl(
         })?;
     let mut project = crate::prepare_project(module, max_steps, backend, profile, model)
         .map_err(|e| format!("document project (dc-hsa5.12): {e}"))?;
+    project.hidden_lines = modules
+        .iter()
+        .map(|module| {
+            let hidden = module.source.lines().zip(1..).filter(|(line, _)| {
+                line.trim_start()
+                    .get(..10)
+                    .is_some_and(|start| start.eq_ignore_ascii_case("attribute "))
+            });
+            (calcvba_symbol::model::fold_identifier(&module.name), hidden.map(|(_, at)| at).collect())
+        })
+        .collect();
     if private_worksheet_lookup {
         for procedure in calcvba_host_api::Session::procedures(&*project.session) {
             if procedure.kind == calcvba_host_api::ProcedureKind::PropertyGet

@@ -1,11 +1,12 @@
 //! Copy a worksheet within its book (dc-e0v7r.1): one plan for the tab menu's Move or Copy and for
 //! `Worksheet.Copy`. The plan inserts the new sheet and fills it in one batch, so one Undo removes the
-//! whole copy and a refusal leaves the book as it was. Formulas keep their text: a reference without a
-//! sheet name reads the copy. Sheet content the copy could not hold refuses the plan before anything
-//! changes; it never leaves something out without saying so.
-use crate::{CellEdit, HostState};
+//! whole copy and a refusal leaves the book as it was. The copy reads itself, as Excel's does (dc-99tlz): a
+//! reference without a sheet name keeps its text, one that names the source names the copy, and a workbook name
+//! that refers to the source gets a twin local to the copy. Sheet content the copy could not hold refuses the
+//! plan before anything changes; it never leaves something out without saying so.
+use crate::{CellEdit, HostState, Selection};
 use calc_doc_model::value::{CellKey, GridArea, SheetId};
-use calc_doc_model::{Axis, AxisFormatEdit, CellInput, ModelRoot, NameScope};
+use calc_doc_model::{Axis, AxisFormatEdit, CellInput, ModelRoot, NameScope, SheetEdit, SheetVisibility};
 use std::sync::Arc;
 
 /// The bead that owns sheet content a copy does not carry.
@@ -20,6 +21,8 @@ pub struct SheetCopy {
     sheet: SheetId,
     name: String,
     edits: Vec<CellEdit>,
+    selection: Selection,
+    hidden: bool,
 }
 
 impl SheetCopy {
@@ -35,7 +38,18 @@ impl SheetCopy {
     pub fn edits(&self) -> &[CellEdit] {
         &self.edits
     }
+    /// What the window selects on the copy: the cells it has selected on the source.
+    pub fn selection(&self) -> &Selection {
+        &self.selection
+    }
+    /// Whether the copy is hidden, as its source is. The window then stays on the sheet it shows.
+    pub fn hidden(&self) -> bool {
+        self.hidden
+    }
 }
+
+/// Excel's answer to copying a very hidden sheet (16.0.20625, 2026-12-22).
+pub(crate) const VERY_HIDDEN: &str = "Unable to get the Copy property of the Worksheet class";
 
 /// Why a worksheet cannot be copied. Nothing has changed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,33 +81,39 @@ fn refused(why: impl ToString) -> SheetCopyRefusal {
     SheetCopyRefusal::Refused(why.to_string())
 }
 
-/// Excel names the copy `<name> (n)`, n from 2 up past names in use, the base cut so the whole fits.
+/// The part of a sheet name before its copy number, and that number: `Sheet1 (4)` is `Sheet1 ` and 4.
+fn numbered(name: &str) -> Option<(&str, u32)> {
+    let (base, number) = name.strip_suffix(')')?.rsplit_once('(')?;
+    let digits = !number.is_empty() && number.bytes().all(|c| c.is_ascii_digit());
+    if base.trim_end().is_empty() || !digits {
+        return None;
+    }
+    Some((base, number.parse().ok()?))
+}
+
+/// Excel's name for a copy (16.0.20625, 2026-12-22, dc-99tlz): `Sheet1 (2)` for `Sheet1`, and a name that ends in
+/// a number in brackets counts up from that number, with a space before the bracket only when it had one. A number
+/// in use is passed over, and the text before the bracket is cut so that the whole name fits.
 pub(crate) fn copy_name(model: &ModelRoot, source: &str) -> String {
-    // A copy of "Sheet1 (2)" is "Sheet1 (3)": a trailing " (n)" is not part of the base (unmeasured: RUN-ON-WINDOWS).
-    let source = match source.rfind(" (") {
-        Some(at)
-            if source.ends_with(')')
-                && source[at + 2..source.len() - 1]
-                    .chars()
-                    .all(|c| c.is_ascii_digit())
-                && source.len() - 1 > at + 2 =>
-        {
-            &source[..at]
-        }
-        _ => source,
+    let (base, space, first) = match numbered(source) {
+        Some((base, number)) => match base.strip_suffix(' ') {
+            Some(base) => (base, " ", number.saturating_add(1)),
+            None => (base, "", number.saturating_add(1)),
+        },
+        None => (source, " ", 2),
     };
-    (2u32..)
+    (first..=u32::MAX)
         .map(|n| {
-            let suffix = format!(" ({n})");
+            let suffix = format!("{space}({n})");
             let room = NAME_LIMIT - suffix.encode_utf16().count();
-            let mut base = String::new();
-            for ch in source.chars() {
-                if base.encode_utf16().count() + ch.len_utf16() > room {
+            let mut kept = String::new();
+            for ch in base.chars() {
+                if kept.encode_utf16().count() + ch.len_utf16() > room {
                     break;
                 }
-                base.push(ch);
+                kept.push(ch);
             }
-            base + &suffix
+            kept + &suffix
         })
         .find(|name| {
             !model.sheets().iter().any(|s| {
@@ -103,11 +123,11 @@ pub(crate) fn copy_name(model: &ModelRoot, source: &str) -> String {
         .expect("a free sheet name")
 }
 
-/// Refuses a sheet with content the copy cannot hold; else its local names and their addresses.
+/// Refuses a sheet with content the copy cannot hold.
 pub(crate) fn check_copyable(
     host: &HostState,
     source: SheetId,
-) -> Result<Vec<(String, String)>, SheetCopyRefusal> {
+) -> Result<(), SheetCopyRefusal> {
     let refuse = |what: &str| {
         Err(SheetCopyRefusal::NotModelled { what: what.to_owned(), owner: OWNER })
     };
@@ -116,6 +136,9 @@ pub(crate) fn check_copyable(
     let Some(entry) = model.sheet_by_id(source) else {
         return Err(refused("The worksheet is unavailable"));
     };
+    if entry.visibility() == SheetVisibility::VeryHidden {
+        return Err(refused(VERY_HIDDEN));
+    }
     if entry.kind() == calc_doc_model::SheetKind::Chart {
         return refuse("a chart in place of cells");
     }
@@ -183,17 +206,11 @@ pub(crate) fn check_copyable(
             return refuse(what);
         }
     }
-    if host.protection_for_copy(source).is_err() {
-        return refuse("protection with a password saved in the file");
+    let macros = |n: &calc_doc_model::DefinedName| n.function || n.vb_procedure || n.xlm;
+    if defs.names().iter().any(|n| n.scope == NameScope::Sheet(source) && macros(n)) {
+        return refuse("sheet-local names of macros");
     }
-    let mut local_names = Vec::new();
-    for name in defs.names().iter().filter(|n| n.scope == NameScope::Sheet(source)) {
-        let Some(address) = fixed_local_address(host, source, name) else {
-            return refuse("sheet-local names other than fixed cells on the same sheet");
-        };
-        local_names.push((name.name.clone(), address.to_owned()));
-    }
-    Ok(local_names)
+    Ok(())
 }
 
 /// `area` at the same place on `sheet`.
@@ -211,24 +228,32 @@ pub(crate) fn prepare(
     let host = session.host();
     let model = host.model();
     let defs = model.definitions();
-    let local_names = check_copyable(host, source)?;
-    let source_name = model
-        .sheet_by_id(source)
-        .expect("a checked worksheet")
-        .name()
-        .text()
-        .to_string_lossy();
-    let name = copy_name(model, &source_name);
+    check_copyable(host, source)?;
+    let entry = model.sheet_by_id(source).expect("a checked worksheet");
+    let hidden = entry.visibility() != SheetVisibility::Visible;
+    let name = copy_name(model, &entry.name().text().to_string_lossy());
     let (added, insert) = session
         .prepare_worksheet_insert_at(name.clone(), before)
         .map_err(refused)?;
     let mut edits = vec![insert];
     let moved = |at: CellKey| CellKey::new(added, at.row(), at.column()).expect("a cell of a sheet");
 
+    let copied = |text: &str| calc_engine::copied_sheet_text(model, text, source, &name);
+    if hidden {
+        edits.push(CellEdit::Sheet(SheetEdit::SetVisibility { sheet: added, visibility: entry.visibility() }));
+    }
+
     styles(host, source, added, &mut edits);
 
-    // Cells: a formula keeps its text, at the same place. A legacy array is entered once, over its area.
+    // Cells: a formula reads the copy where it read the source. A legacy array is entered once, over its area.
     for (at, input) in model.sheet_cells(source).into_iter().flatten() {
+        let read = match input {
+            CellInput::Formula(formula) => {
+                calc_engine::copied_sheet_formula(model, formula, source, &name).map(CellInput::Formula)
+            }
+            _ => None,
+        };
+        let input = read.as_ref().unwrap_or(input);
         let array = defs
             .array_containing(at)
             .filter(|array| array.kind() == calc_doc_model::ArrayKind::Legacy);
@@ -270,6 +295,11 @@ pub(crate) fn prepare(
     if !validations.is_empty() {
         for rule in &mut validations {
             rule.authored_copy = rule.source.is_some();
+            for formula in [&mut rule.formula1, &mut rule.formula2].into_iter().flatten() {
+                if let Some(next) = copied(formula) {
+                    *formula = next;
+                }
+            }
         }
         edits.push(CellEdit::Validations { sheet: added, rules: validations });
     }
@@ -278,6 +308,11 @@ pub(crate) fn prepare(
         for rule in &mut rules {
             for area in &mut rule.areas {
                 *area = on_sheet(*area, added);
+            }
+            for formula in rule.formulas.iter_mut().chain(&mut rule.threshold_formulas) {
+                if let Some(next) = copied(formula) {
+                    *formula = next;
+                }
             }
         }
         edits.push(CellEdit::ConditionalRules { sheet: added, rules });
@@ -306,7 +341,7 @@ pub(crate) fn prepare(
         let charts = charts
             .iter()
             .map(|chart| {
-                let mut chart = retarget_chart(chart.clone(), &source_name, &name);
+                let mut chart = retarget_chart(chart.clone(), &copied);
                 chart.part = host.loaded().available_part_name("charts/dnaChart", "xml", &parts);
                 parts.push(chart.part.clone());
                 chart
@@ -323,15 +358,29 @@ pub(crate) fn prepare(
         }
         edits.push(CellEdit::ReviewLinks { sheet: added, links });
     }
-    let prefix = reference_prefix(&name);
-    for (name, address) in local_names {
-        edits.push(CellEdit::SetName {
-            name,
-            scope: NameScope::Sheet(added),
-            formula: Some(format!("{prefix}{address}")),
-        });
+    // The sheet's own names, then a twin of each workbook name that refers to the sheet: the copy's formulas
+    // keep such a name and read the twin.
+    let local = |name: &calc_doc_model::DefinedName| name.scope == NameScope::Sheet(source);
+    let names = defs.names();
+    for own in names.iter().filter(|name| local(name)) {
+        let formula = copied(&own.formula).unwrap_or_else(|| own.formula.clone());
+        edits.push(name_edit(own, formula, added));
     }
-    Ok(SheetCopy { source, sheet: added, name, edits })
+    for shared in names.iter().filter(|name| name.scope == NameScope::Workbook) {
+        if shared.function || shared.vb_procedure || shared.xlm {
+            continue;
+        }
+        let shadowed = |own: &calc_doc_model::DefinedName| {
+            local(own) && calc_value::workbook_names_equal(&own.name, &shared.name)
+        };
+        if let Some(formula) = copied(&shared.formula)
+            && !names.iter().any(shadowed)
+        {
+            edits.push(name_edit(shared, formula, added));
+        }
+    }
+    let selection = selection_on_copy(session, source, added);
+    Ok(SheetCopy { source, sheet: added, name, edits, selection, hidden })
 }
 
 /// Row and column formats become style runs; a cell with a format record keeps one of its own.
@@ -408,83 +457,79 @@ fn layout(host: &HostState, source: SheetId, added: SheetId, edits: &mut Vec<Cel
     }
 }
 
-/// Give the committed copy what its source holds beside the document: the window's display settings and the
-/// sheet's protection.
-pub(crate) fn finish(host: &mut HostState, copy: &SheetCopy) {
+/// Give the committed copy what its source holds beside the document: the window's display settings, its
+/// selection when the window does not show the copy, and the sheet's protection.
+pub(crate) fn finish(session: &mut crate::HostSession, copy: &SheetCopy) {
+    let host = &mut session.host;
     if host.model().sheet_by_id(copy.sheet).is_none() {
         return;
     }
     host.copy_sheet_view(copy.source, copy.sheet);
-    if let Ok(Some(protection)) = host.protection_for_copy(copy.source) {
+    if let Some(protection) = host.protection_for_copy(copy.source) {
         host.sheet_protection_saves.insert(copy.sheet, Some(protection));
     }
+    session.remember_selection(copy.sheet, copy.selection.clone());
 }
 
-/// The address of a plain worksheet name for one fixed cell, as Excel copied in ww24, or for one fixed
-/// rectangle (unmeasured: RUN-ON-WINDOWS).
-fn fixed_local_address<'a>(
-    host: &HostState,
-    sheet: SheetId,
-    name: &'a calc_doc_model::DefinedName,
-) -> Option<&'a str> {
-    if name.hidden || name.comment.is_some() || name.function || name.vb_procedure || name.xlm {
-        return None;
+/// A name of the copy: one of the source sheet's own, or one of the workbook's that refers to the source.
+fn name_edit(name: &calc_doc_model::DefinedName, formula: String, added: SheetId) -> CellEdit {
+    let scope = NameScope::Sheet(added);
+    if !name.hidden && name.comment.is_none() {
+        return CellEdit::SetName { name: name.name.clone(), scope, formula: Some(formula) };
     }
-    let (_, address) = name.formula.rsplit_once('!')?;
-    let fixed = |cell: &str| {
-        cell.strip_prefix('$')
-            .and_then(|cell| cell.split_once('$'))
-            .is_some_and(|(column, row)| {
-                !column.is_empty()
-                    && !row.is_empty()
-                    && column.bytes().all(|c| c.is_ascii_alphabetic())
-                    && row.bytes().all(|c| c.is_ascii_digit())
-            })
+    let mut table = calc_doc_model::NameTable::default();
+    table.set_formula(scope, &name.name, Some(&formula));
+    let key = calc_value::NameKey::new(scope, &name.name);
+    let mut records = table.snapshot_keys(&[key], false);
+    let definition = &mut records[0].records[0].definition;
+    definition.hidden = name.hidden;
+    definition.comment = name.comment.clone();
+    CellEdit::RestoreNames(records)
+}
+
+/// What the window has selected on `source`, on the same cells of `added`: the live selection, else the one the
+/// sheet held when it was left, else the one its file saved.
+fn selection_on_copy(session: &crate::HostSession, source: SheetId, added: SheetId) -> Selection {
+    let on_source = |selection: &Selection| {
+        selection.active.is_some_and(|at| at.sheet() == source)
+            && selection.areas.iter().all(|area| area.sheet() == source)
     };
-    let (first, last) = address.split_once(':').unwrap_or((address, address));
-    if !fixed(first) || !fixed(last) {
-        return None;
-    }
-    let anchor = CellKey::new(sheet, 1, 1).ok()?;
-    let crate::ReferenceTarget::Area(area) = host.resolve_reference_text(anchor, &name.formula)
-    else {
-        return None;
-    };
-    (area.sheet() == sheet).then_some(address)
-}
-
-/// A sheet name as a reference prefix: bare when it is a plain identifier, else quoted with doubled apostrophes.
-fn reference_prefix(name: &str) -> String {
-    let plain = name
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_alphabetic() || c == '_')
-        && name
-            .chars()
-            .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
-        && !name.chars().any(|c| c.is_ascii_digit());
-    if plain {
-        format!("{name}!")
-    } else {
-        format!("'{}'!", name.replace('\'', "''"))
-    }
-}
-
-/// A chart whose series formulas that begin with the source sheet's name begin with the copy's.
-fn retarget_chart(mut chart: calc_doc_model::Chart, from: &str, to: &str) -> calc_doc_model::Chart {
-    let (quoted_from, bare_from, to) = (
-        format!("'{}'!", from.replace('\'', "''")),
-        format!("{from}!"),
-        reference_prefix(to),
-    );
-    let swap = |formula: &mut Option<String>| {
-        if let Some(text) = formula.as_mut() {
-            let rest = text
-                .strip_prefix(&quoted_from)
-                .or_else(|| text.strip_prefix(&bare_from));
-            if let Some(rest) = rest {
-                *text = format!("{to}{rest}");
+    let mut selection = Some(session.selection())
+        .filter(on_source)
+        .or_else(|| session.remembered_selection(source).filter(on_source))
+        .or_else(|| {
+            let view = session.host().sheet_view(source)?;
+            let (row, column) = view.active_cell?;
+            let active = CellKey::new(source, row, column).ok()?;
+            let mut selection = Selection::cell(active);
+            if let Some((top, left, bottom, right)) = view.selection
+                && let (Ok(first), Ok(last)) =
+                    (CellKey::new(source, top, left), CellKey::new(source, bottom, right))
+                && let Ok(area) = GridArea::new(first, last)
+                && area.contains(active)
+            {
+                selection.areas = vec![area];
             }
+            Some(selection)
+        })
+        .unwrap_or_else(|| Selection::cell(CellKey::new(source, 1, 1).expect("A1 is in the worksheet")));
+    selection.active = selection.active.map(|at| on_sheet(GridArea::cell(at), added).first());
+    for area in &mut selection.areas {
+        *area = on_sheet(*area, added);
+    }
+    selection
+}
+
+/// The chart with each of its formulas as `copied` reads it.
+fn retarget_chart(
+    mut chart: calc_doc_model::Chart,
+    copied: &impl Fn(&str) -> Option<String>,
+) -> calc_doc_model::Chart {
+    let swap = |formula: &mut Option<String>| {
+        if let Some(text) = formula
+            && let Some(next) = copied(text)
+        {
+            *text = next;
         }
     };
     swap(&mut chart.title_formula);

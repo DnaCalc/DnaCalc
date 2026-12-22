@@ -653,6 +653,18 @@ pub(super) fn scroll_bars(session: Session) -> (RwSignal<(f64, f64)>, RwSignal<(
     (model.offset, model.extent)
 }
 
+/// The first scrolling row or column where the scroll bars stand, which can be ahead of the window drawn.
+pub(super) fn first_band(session: Session, rows: bool) -> Option<String> {
+    let position = Position::read(session)?;
+    let (column, row) = session.local::<Paging>().offset.get_untracked();
+    // A band shown by less than half a pixel counts as passed.
+    Some(if rows {
+        format!("Row {}", position.row_at(row + 0.5))
+    } else {
+        format!("Column {}", calc_skin::address::column_letters(position.column_at(column + 0.5)))
+    })
+}
+
 /// A scroll bar moved to `offset` on its axis: the window there is drawn.
 pub(super) fn scroll_to(session: Session, rows: bool, offset: f64) {
     let Some(position) = Position::read(session) else { return };
