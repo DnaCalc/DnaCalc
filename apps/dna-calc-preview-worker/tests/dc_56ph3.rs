@@ -31,6 +31,7 @@ fn dc_56ph3__an_opened_workbook_delivers_its_initial_selection() {
     use calc_skin::{Event, ViewId, WorkbookPort, WritePolicy};
     let hosted = dna_calc_preview_worker::build(None).unwrap();
     let page = hosted.host.connect(calc_skin::Origin::User { view: ViewId("classic".into()) }, WritePolicy::Commit);
+    page.welcome().unwrap();
     while page.next_frame().unwrap().is_some() {}
     let _ = page.handle(Packet {
         envelope: Envelope::new(1, Message::WorkbookRequest(WorkbookRequest::Open { name: "Example.xlsx".into() })),

@@ -1,0 +1,486 @@
+//! Version and feature negotiation for the view contract (UI_PLAN U0.01, dc-gu3wk).
+//!
+//! Two checks guard a connection, and they answer different questions:
+//!
+//! - **Framing.** Every control message is an [`crate::Envelope`] stamped with
+//!   [`crate::SCHEMA_VERSION`]. [`crate::decode`] refuses another stamp with
+//!   [`Refusal::SchemaMismatch`] before it reads the body.
+//! - **Contract.** The first request on a connection is [`crate::WorkbookRequest::Hello`] with the
+//!   client's [`Offer`]. The host answers [`crate::WorkbookReply::Welcome`] with the [`Agreement`]:
+//!   the same major, the lesser minor and the feature names both sides listed. A different major is
+//!   [`Refusal::ContractMismatch`]. Any other request before a Welcome is
+//!   [`Refusal::HelloRequired`]. Neither reaches the workbook.
+//!
+//! The contract starts at 1.0. What 1.0 holds is frozen in `data/contract-baseline.json`. A variant
+//! added later is listed in [`ADDED`] with the minor that introduced it and, when it belongs to an
+//! optional family, its feature in [`FEATURES`]. A sender checks each message with
+//! [`Agreement::admits`], so a peer never receives a variant it did not negotiate. A field added
+//! later carries `#[serde(default)]`, and both sides ignore fields they do not know. A change that
+//! gives an existing message another meaning needs a new major.
+//!
+//! `cargo xtask contract-reference` writes the reference from these definitions and
+//! `--check` fails when a variant or field is missing from it.
+
+use crate::Refusal;
+use serde::ser::{self, Serialize};
+
+/// The contract's major version. Sides with different majors do not talk.
+pub const CONTRACT_MAJOR: u32 = 1;
+/// The contract's minor version. Two sides use the lesser of their minors.
+pub const CONTRACT_MINOR: u32 = 0;
+
+/// A named, optional family of messages introduced after 1.0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Feature {
+    pub name: &'static str,
+    /// The minor that introduced it.
+    pub minor: u32,
+    pub summary: &'static str,
+}
+
+/// Every feature this build speaks.
+pub const FEATURES: &[Feature] = &[];
+
+/// A variant added to a contract enum after 1.0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Added {
+    /// The enum's name as serde writes it, such as `WorkbookRequest`.
+    pub family: &'static str,
+    pub variant: &'static str,
+    /// The minor that introduced it.
+    pub minor: u32,
+    /// The feature both sides must list, when the variant belongs to one.
+    pub feature: Option<&'static str>,
+}
+
+/// Every variant added after 1.0. The 1.0 variants are in `data/contract-baseline.json`.
+pub const ADDED: &[Added] = &[];
+
+/// The frozen 1.0 contract: each enum's variants and each struct's fields, as JSON.
+pub const BASELINE: &str = include_str!("../data/contract-baseline.json");
+
+/// One message of the contract, built from the typed definitions, for the reference.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Example {
+    pub name: &'static str,
+    pub note: &'static str,
+    /// The minor and the features a connection needs before this message may be sent.
+    pub minor: u32,
+    pub features: &'static [&'static str],
+    pub envelope: crate::Envelope,
+}
+
+/// The reference's examples: at least one of each kind of message. `cargo xtask contract-reference`
+/// prints them and checks that each crosses the wire unchanged within its version.
+pub fn contract_examples() -> Vec<Example> {
+    use crate::grid::{Area, Key, Sheet};
+    use crate::{
+        Budget, Capabilities, Capability, Envelope, Event, Frame, Interest, Message, Operation, Origin, Selection,
+        SelectionCause, SourceRef, Stamp, ViewId, WatchId, WorkbookQuery, WorkbookReply, WorkbookRequest, WritePolicy,
+    };
+    let budget = Budget { cells: 4096, nodes: 4096, edges: 4096, bytes: 4 * 1024 * 1024, millis: 100 };
+    let stamp = Stamp { workbook: 1.into(), model: 4.into(), view: 9.into(), calc: 4.into() };
+    let sheet = Sheet(1, 0);
+    let example = |name, note, envelope| Example { name, note, minor: 0, features: &[], envelope };
+    let request = |number, request| Envelope::new(number, Message::WorkbookRequest(request));
+    let reply = |number, reply| Envelope::new(number, Message::WorkbookReply(reply));
+    vec![
+        example("Hello", "The first request on a connection.", Envelope::hello(1)),
+        example(
+            "Welcome",
+            "The host's answer to a Hello: what was settled and what this connection can do.",
+            reply(1, WorkbookReply::Welcome {
+                major: CONTRACT_MAJOR,
+                minor: 0,
+                features: Vec::new(),
+                capabilities: Capabilities {
+                    read_only: false,
+                    supported: vec![Capability::Workbook, Capability::Printing],
+                    platform_reserved_chords: Vec::new(),
+                    origin: Some(Origin::User { view: ViewId("classic".into()) }),
+                    write: Some(WritePolicy::Commit),
+                },
+                incarnation: 1_871_512_345_678_901,
+                window: 1,
+            }),
+        ),
+        example(
+            "A request before Hello",
+            "Refused without reaching the workbook. A page that gets this is older than its host.",
+            Envelope::new(1, Message::Failure(Refusal::HelloRequired { major: CONTRACT_MAJOR, minor: 0 })),
+        ),
+        example(
+            "A Hello of another major",
+            "Refused: the two sides do not talk.",
+            Envelope::new(1, Message::Failure(Refusal::ContractMismatch { expected: CONTRACT_MAJOR, received: 2 })),
+        ),
+        example(
+            "Ask",
+            "One answer to one query, within a budget.",
+            request(2, WorkbookRequest::Ask { query: WorkbookQuery::Summary, budget }),
+        ),
+        example(
+            "Watch",
+            "A standing query. Its answers arrive in frames under the watch the reply names.",
+            request(3, WorkbookRequest::Watch {
+                query: WorkbookQuery::Cells {
+                    interest: Interest::Area(Area(Key(sheet.0, sheet.1, 1, 1), Key(sheet.0, sheet.1, 40, 12))),
+                },
+                budget,
+            }),
+        ),
+        example("Watching", "The reply to a Watch.", reply(3, WorkbookReply::Watching(WatchId(7)))),
+        example("Run", "An operation on the workbook. The reply is the stamp it produced.", request(4, WorkbookRequest::Run(Operation::Undo))),
+        example("Stamp", "The reply to a commit or an operation.", reply(4, WorkbookReply::Stamp(stamp))),
+        example(
+            "Frame",
+            "What the host publishes without being asked: the workbook's stamp, events and watch updates. Its request number is 0.",
+            Envelope::new(0, Message::Frame(Frame {
+                stamp,
+                events: vec![Event::Selection {
+                    selection: Selection {
+                        seq: 3,
+                        target: SourceRef::Workbook,
+                        active: Some(Key(sheet.0, sheet.1, 2, 2)),
+                        grouped: Vec::new(),
+                        item: None,
+                    },
+                    cause: SelectionCause::Open,
+                }],
+                updates: Vec::new(),
+            })),
+        ),
+        example(
+            "A refused write",
+            "A typed refusal in place of a reply.",
+            Envelope::new(5, Message::Failure(Refusal::ReadOnly)),
+        ),
+    ]
+}
+
+/// What one side speaks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    pub major: u32,
+    pub minor: u32,
+    pub features: Vec<String>,
+}
+
+impl Offer {
+    /// This build's version and features.
+    pub fn current() -> Self {
+        Self {
+            major: CONTRACT_MAJOR,
+            minor: CONTRACT_MINOR,
+            features: FEATURES.iter().map(|feature| feature.name.to_owned()).collect(),
+        }
+    }
+
+    /// Settle with a peer that speaks `major.minor` and `features`: the lesser minor and the
+    /// features both list, in this side's order. A different major is refused.
+    pub fn agree(&self, major: u32, minor: u32, features: &[String]) -> Result<Agreement, Refusal> {
+        if major != self.major {
+            return Err(Refusal::ContractMismatch { expected: self.major, received: major });
+        }
+        Ok(Agreement {
+            major,
+            minor: self.minor.min(minor),
+            features: self.features.iter().filter(|name| features.contains(name)).cloned().collect(),
+        })
+    }
+}
+
+impl Default for Offer {
+    fn default() -> Self {
+        Self::current()
+    }
+}
+
+/// What two sides settled on for one connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Agreement {
+    pub major: u32,
+    pub minor: u32,
+    pub features: Vec<String>,
+}
+
+impl Agreement {
+    pub fn has(&self, feature: &str) -> bool {
+        self.features.iter().any(|name| name == feature)
+    }
+
+    /// Whether everything this build can send is negotiated, so no message needs checking.
+    fn complete(&self, added: &[Added]) -> bool {
+        added.iter().all(|entry| self.admits_entry(entry))
+    }
+
+    fn admits_entry(&self, entry: &Added) -> bool {
+        entry.minor <= self.minor && entry.feature.is_none_or(|feature| self.has(feature))
+    }
+
+    /// Check that every enum variant in `message` is negotiated. A sender calls this before a
+    /// message leaves and a receiver before it acts on one.
+    pub fn admits<T: Serialize + ?Sized>(&self, message: &T) -> Result<(), Refusal> {
+        self.admits_with(ADDED, message)
+    }
+
+    /// [`Agreement::admits`] against `added` in place of this build's [`ADDED`].
+    pub fn admits_with<T: Serialize + ?Sized>(&self, added: &[Added], message: &T) -> Result<(), Refusal> {
+        if self.complete(added) {
+            return Ok(());
+        }
+        let mut refused = None;
+        variants(message, &mut |family, variant| {
+            if refused.is_some() {
+                return;
+            }
+            let entry = added.iter().find(|entry| entry.family == family && entry.variant == variant);
+            if let Some(entry) = entry.filter(|entry| !self.admits_entry(entry)) {
+                refused = Some(Refusal::NotNegotiated {
+                    what: format!("{family}::{variant}"),
+                    minor: entry.minor,
+                    feature: entry.feature.map(str::to_owned),
+                });
+            }
+        });
+        refused.map_or(Ok(()), Err)
+    }
+}
+
+/// Call `visit(enum, variant)` for every enum variant `value` serializes, outermost first.
+/// The names are the ones serde writes. Opaque JSON (`serde_json::Value`) holds none.
+pub fn variants<T: Serialize + ?Sized>(value: &T, visit: &mut dyn FnMut(&'static str, &'static str)) {
+    let _ = value.serialize(Walk { visit });
+}
+
+/// The variant of `value` itself, when it is an enum.
+pub fn variant_name<T: Serialize + ?Sized>(value: &T) -> Option<&'static str> {
+    let mut first = None;
+    variants(value, &mut |_, variant| {
+        first.get_or_insert(variant);
+    });
+    first
+}
+
+struct Walk<'a> {
+    visit: &'a mut dyn FnMut(&'static str, &'static str),
+}
+
+#[derive(Debug)]
+struct Never;
+
+impl std::fmt::Display for Never {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a value could not be walked")
+    }
+}
+
+impl std::error::Error for Never {}
+
+impl ser::Error for Never {
+    fn custom<T: std::fmt::Display>(_: T) -> Self {
+        Never
+    }
+}
+
+macro_rules! leaf {
+    ($($name:ident($type:ty)),*) => {
+        $(fn $name(self, _: $type) -> Result<(), Never> { Ok(()) })*
+    };
+}
+
+impl<'a> ser::Serializer for Walk<'a> {
+    type Ok = ();
+    type Error = Never;
+    type SerializeSeq = Self;
+    type SerializeTuple = Self;
+    type SerializeTupleStruct = Self;
+    type SerializeTupleVariant = Self;
+    type SerializeMap = Self;
+    type SerializeStruct = Self;
+    type SerializeStructVariant = Self;
+
+    leaf!(
+        serialize_bool(bool), serialize_i8(i8), serialize_i16(i16), serialize_i32(i32), serialize_i64(i64),
+        serialize_i128(i128), serialize_u8(u8), serialize_u16(u16), serialize_u32(u32), serialize_u64(u64),
+        serialize_u128(u128), serialize_f32(f32), serialize_f64(f64), serialize_char(char), serialize_str(&str),
+        serialize_bytes(&[u8]), serialize_unit_struct(&'static str)
+    );
+
+    fn serialize_none(self) -> Result<(), Never> {
+        Ok(())
+    }
+    fn serialize_some<T: Serialize + ?Sized>(self, value: &T) -> Result<(), Never> {
+        value.serialize(self)
+    }
+    fn serialize_unit(self) -> Result<(), Never> {
+        Ok(())
+    }
+    fn serialize_unit_variant(self, name: &'static str, _: u32, variant: &'static str) -> Result<(), Never> {
+        (self.visit)(name, variant);
+        Ok(())
+    }
+    fn serialize_newtype_struct<T: Serialize + ?Sized>(self, _: &'static str, value: &T) -> Result<(), Never> {
+        value.serialize(self)
+    }
+    fn serialize_newtype_variant<T: Serialize + ?Sized>(
+        self,
+        name: &'static str,
+        _: u32,
+        variant: &'static str,
+        value: &T,
+    ) -> Result<(), Never> {
+        (self.visit)(name, variant);
+        value.serialize(self)
+    }
+    fn serialize_seq(self, _: Option<usize>) -> Result<Self, Never> {
+        Ok(self)
+    }
+    fn serialize_tuple(self, _: usize) -> Result<Self, Never> {
+        Ok(self)
+    }
+    fn serialize_tuple_struct(self, _: &'static str, _: usize) -> Result<Self, Never> {
+        Ok(self)
+    }
+    fn serialize_tuple_variant(self, name: &'static str, _: u32, variant: &'static str, _: usize) -> Result<Self, Never> {
+        (self.visit)(name, variant);
+        Ok(self)
+    }
+    fn serialize_map(self, _: Option<usize>) -> Result<Self, Never> {
+        Ok(self)
+    }
+    fn serialize_struct(self, _: &'static str, _: usize) -> Result<Self, Never> {
+        Ok(self)
+    }
+    fn serialize_struct_variant(self, name: &'static str, _: u32, variant: &'static str, _: usize) -> Result<Self, Never> {
+        (self.visit)(name, variant);
+        Ok(self)
+    }
+}
+
+macro_rules! compound {
+    ($($trait:ident { $($method:ident($($key:ty)?)),* }),*) => {
+        $(impl<'a> ser::$trait for Walk<'a> {
+            type Ok = ();
+            type Error = Never;
+            $(fn $method<T: Serialize + ?Sized>(&mut self, $(_: $key,)? value: &T) -> Result<(), Never> {
+                value.serialize(Walk { visit: &mut *self.visit })
+            })*
+            fn end(self) -> Result<(), Never> {
+                Ok(())
+            }
+        })*
+    };
+}
+
+compound!(
+    SerializeSeq { serialize_element() },
+    SerializeTuple { serialize_element() },
+    SerializeTupleStruct { serialize_field() },
+    SerializeTupleVariant { serialize_field() },
+    SerializeMap { serialize_key(), serialize_value() },
+    SerializeStruct { serialize_field(&'static str) },
+    SerializeStructVariant { serialize_field(&'static str) }
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Capabilities, Capability, Envelope, Message, WorkbookReply, WorkbookRequest};
+
+    fn offer(minor: u32, features: &[&str]) -> Offer {
+        Offer { major: 1, minor, features: features.iter().map(|name| (*name).to_owned()).collect() }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn two_sides_settle_on_the_lesser_minor_and_the_features_both_list() {
+        let host = offer(3, &["surfaces", "arrangements", "ink"]);
+        let older = host.agree(1, 1, &["ink".into(), "surfaces".into(), "unknown".into()]).unwrap();
+        assert_eq!(older, Agreement { major: 1, minor: 1, features: vec!["surfaces".into(), "ink".into()] });
+        let newer = host.agree(1, 9, &[]).unwrap();
+        assert_eq!((newer.minor, newer.features.len()), (3, 0));
+        assert_eq!(
+            host.agree(2, 0, &["surfaces".into()]),
+            Err(Refusal::ContractMismatch { expected: 1, received: 2 })
+        );
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn this_build_lists_each_feature_once_and_no_addition_is_ahead_of_its_minor() {
+        let mut names: Vec<_> = FEATURES.iter().map(|feature| feature.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), FEATURES.len());
+        assert!(FEATURES.iter().all(|feature| (1..=CONTRACT_MINOR).contains(&feature.minor)));
+        for entry in ADDED {
+            assert!((1..=CONTRACT_MINOR).contains(&entry.minor), "{entry:?}");
+            let feature = entry.feature.map(|name| FEATURES.iter().find(|feature| feature.name == name).unwrap());
+            assert!(feature.is_none_or(|feature| feature.minor <= entry.minor), "{entry:?}");
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn every_variant_in_a_message_is_visited_under_its_enum() {
+        let message = Envelope::new(
+            1,
+            Message::WorkbookReply(WorkbookReply::Welcome {
+                major: 1,
+                minor: 0,
+                features: Vec::new(),
+                capabilities: Capabilities {
+                    supported: vec![Capability::Workbook, Capability::Printing],
+                    ..Capabilities::default()
+                },
+                incarnation: 7,
+                window: 1,
+            }),
+        );
+        let mut seen = Vec::new();
+        variants(&message, &mut |family, variant| seen.push((family, variant)));
+        assert_eq!(
+            seen,
+            [
+                ("Message", "WorkbookReply"),
+                ("WorkbookReply", "Welcome"),
+                ("Capability", "Workbook"),
+                ("Capability", "Printing"),
+            ]
+        );
+        assert_eq!(variant_name(&WorkbookRequest::ResetTiles), Some("ResetTiles"));
+        assert_eq!(variant_name(&3_u32), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_message_goes_out_only_when_its_minor_and_feature_are_negotiated() {
+        // A later build's table, applied to variants that exist today.
+        let added = [
+            Added { family: "WorkbookRequest", variant: "ResetTiles", minor: 1, feature: None },
+            Added { family: "Capability", variant: "Printing", minor: 1, feature: Some("print") },
+        ];
+        let later = offer(1, &["print"]);
+        let request = Message::WorkbookRequest(WorkbookRequest::ResetTiles);
+        let printing = Capabilities { supported: vec![Capability::Workbook, Capability::Printing], ..Capabilities::default() };
+
+        let same = later.agree(1, 1, &["print".into()]).unwrap();
+        assert_eq!(same.admits_with(&added, &request), Ok(()));
+        assert_eq!(same.admits_with(&added, &printing), Ok(()));
+
+        let older = later.agree(1, 0, &[]).unwrap();
+        assert_eq!(
+            older.admits_with(&added, &request),
+            Err(Refusal::NotNegotiated { what: "WorkbookRequest::ResetTiles".into(), minor: 1, feature: None })
+        );
+        assert_eq!(older.admits_with(&added, &Message::WorkbookRequest(WorkbookRequest::AskScroll { sheet: crate::grid::Sheet(1, 0) })), Ok(()));
+
+        let without_print = later.agree(1, 1, &[]).unwrap();
+        assert_eq!(without_print.admits_with(&added, &request), Ok(()));
+        assert_eq!(
+            without_print.admits_with(&added, &printing),
+            Err(Refusal::NotNegotiated { what: "Capability::Printing".into(), minor: 1, feature: Some("print".into()) })
+        );
+    }
+}

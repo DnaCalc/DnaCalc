@@ -9,6 +9,7 @@ pub mod tiles;
 
 mod cell_format;
 mod conditional;
+mod contract;
 mod control_face;
 mod declarations;
 mod find;
@@ -30,6 +31,7 @@ pub use calc_session_types::*;
 pub use calc_syntax::{AnchorId, DocId, InvalidId, NoteId};
 pub use cell_format::*;
 pub use conditional::*;
+pub use contract::*;
 pub use control_face::*;
 pub use declarations::*;
 pub use find::*;

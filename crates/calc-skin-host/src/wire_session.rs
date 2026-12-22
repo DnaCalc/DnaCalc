@@ -104,6 +104,12 @@ impl WireSession {
         Self { host, port }
     }
 
+    /// Settles this build's own contract version on the connection, as a page's Hello would; see
+    /// [`Connection::welcome`].
+    pub fn welcome(&self) -> Result<calc_skin::WorkbookReply, Refusal> {
+        self.port.welcome()
+    }
+
     /// Accesses the underlying [`SkinHost`] for native session hooks.
     pub fn host(&self) -> &SkinHost {
         &self.host
@@ -178,6 +184,7 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn wire_session_emits_schema_stamped_replies_tiles_and_frames() {
         let wire = WireSession::open_blank(HostOptions::default()).unwrap();
+        wire.welcome().unwrap();
         let budget = Budget {
             cells: 1024,
             nodes: 1024,
@@ -243,6 +250,7 @@ mod tests {
 
         let runtime = calc_host::automation::HostRuntime::new();
         let (wire, workbook) = WireSession::open_blank_in(runtime.clone()).unwrap();
+        wire.welcome().unwrap();
         let sheet = wire.host().with_session(SelectionCause::Open, |session| session.host().sheets()[0].id());
         let target = CellKey::new(sheet, 3, 2).unwrap();
         assert!(!wire.drain_packets().is_empty());

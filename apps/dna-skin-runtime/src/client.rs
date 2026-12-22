@@ -17,9 +17,10 @@ use crate::Live;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
-    Answer, Batch, Budget, CellFormatting, Change, Envelope, FormulaOperation, FormulaQuery,
+    Agreement, Answer, Batch, Budget, Capabilities, CellFormatting, Change, Envelope, FormulaOperation, FormulaQuery, Offer,
     Event, FormulaReply, Frame, LookOffer, Message, ModelChange, Operation, Packet, Preview, PreviewDepth, Refusal,
-    RawValue, Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookReply, WorkbookRequest,
+    RawValue, Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookQuery, WorkbookReply,
+    WorkbookRequest,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::marker::PhantomData;
@@ -135,7 +136,8 @@ impl Changes {
         *self == Self::default()
     }
 
-    fn merge(&mut self, other: Self) {
+    /// Adds what `other` changed to this.
+    pub fn merge(&mut self, other: Self) {
         self.watches.extend(other.watches);
         self.stamp |= other.stamp;
         self.selection |= other.selection;
@@ -176,6 +178,22 @@ enum Pending {
 
 struct Slot {
     id: Option<WatchId>,
+    /// What the watch asked for, to ask again of a host the client reconnects to.
+    query: WorkbookQuery,
+    budget: Budget,
+}
+
+/// Where the client is in settling the contract with its host (UI_PLAN U0.01).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Link {
+    /// Nothing has been sent on this connection.
+    #[default]
+    Unsent,
+    /// The Hello with this request number awaits its Welcome. Other requests wait behind it.
+    Greeting(u64),
+    Agreed(Agreement),
+    /// The host refused the Hello, or does not know one. Nothing more is sent.
+    Refused(Refusal),
 }
 
 /// A change the workbook accepted, for the crash-recovery journal.
@@ -196,6 +214,17 @@ struct NavigationFlags {
 
 #[derive(Default)]
 pub struct Client {
+    /// What this client speaks: this build's version and features unless a test says otherwise.
+    offer: Offer,
+    link: Link,
+    /// Requests made before the Welcome, in order.
+    waiting: VecDeque<Packet>,
+    /// What requests that could not be sent changed, until the binding asks ([`Client::settle`]).
+    unsettled: Changes,
+    capabilities: Option<Capabilities>,
+    /// The host runtime the last Welcome named, and the window the connection shows.
+    incarnation: Option<u64>,
+    window: Option<u32>,
     next_request: u64,
     scroll_seq: u64,
     reported_scroll: Option<(Sheet, u32, u32)>,
@@ -600,13 +629,168 @@ impl Client {
         matches!(self.seam(), Seam::Previewing | Seam::Committing)
     }
 
+    /// Queue a request. Before the Welcome it waits behind the Hello, which the first request sends. A request
+    /// the host did not negotiate, or any request after a refused Hello, is answered here and never sent.
     fn send(&mut self, request: WorkbookRequest, bytes: Option<Vec<u8>>, pending: Pending) {
+        if matches!(self.link, Link::Unsent) {
+            self.next_request += 1;
+            self.link = Link::Greeting(self.next_request);
+            let Offer { major, minor, features } = self.offer.clone();
+            self.outbox.push_back(Packet {
+                envelope: Envelope::new(
+                    self.next_request,
+                    Message::WorkbookRequest(WorkbookRequest::Hello { major, minor, features }),
+                ),
+                bytes: None,
+            });
+        }
         self.next_request += 1;
-        self.pending.insert(self.next_request, pending);
-        self.outbox.push_back(Packet {
+        let packet = Packet {
             envelope: Envelope::new(self.next_request, Message::WorkbookRequest(request)),
             bytes,
-        });
+        };
+        let refused = match &self.link {
+            Link::Agreed(agreed) => agreed.admits(&packet.envelope.message).err(),
+            Link::Refused(reason) => Some(reason.clone()),
+            Link::Unsent | Link::Greeting(_) => {
+                self.pending.insert(self.next_request, pending);
+                self.waiting.push_back(packet);
+                return;
+            }
+        };
+        match refused {
+            None => {
+                self.pending.insert(self.next_request, pending);
+                self.outbox.push_back(packet);
+            }
+            Some(reason) => {
+                let changes = self.reply(pending, Err(reason), None);
+                self.unsettled.merge(changes);
+            }
+        }
+    }
+
+    /// What requests that were answered without being sent changed since the last call. A binding
+    /// adds this to the changes of each call it makes.
+    pub fn settle(&mut self) -> Changes {
+        std::mem::take(&mut self.unsettled)
+    }
+
+    /// Speak `offer` in place of this build's version and features: how a test stands in for an older or a
+    /// newer page. It applies to the next Hello.
+    pub fn set_offer(&mut self, offer: Offer) {
+        self.offer = offer;
+    }
+
+    pub fn link(&self) -> &Link {
+        &self.link
+    }
+
+    /// What the two sides settled, once the host has said Welcome.
+    pub fn agreement(&self) -> Option<&Agreement> {
+        match &self.link {
+            Link::Agreed(agreed) => Some(agreed),
+            _ => None,
+        }
+    }
+
+    /// What the connection can do: as the Welcome said, then as each workbook summary says.
+    pub fn capabilities(&self) -> Option<&Capabilities> {
+        self.capabilities.as_ref()
+    }
+
+    /// The host runtime the Welcome named.
+    pub fn incarnation(&self) -> Option<u64> {
+        self.incarnation
+    }
+
+    /// The workbook window the connection shows.
+    pub fn window(&self) -> Option<u32> {
+        self.window
+    }
+
+    /// The carrier has a new connection in place of a lost one. Requests in flight are answered as lost, since
+    /// their numbers mean nothing to the new connection. A new Hello goes first and every watch the page still
+    /// holds is asked for again behind it.
+    pub fn reconnect(&mut self) -> Changes {
+        self.outbox.clear();
+        self.waiting.clear();
+        self.link = Link::Unsent;
+        self.tiles = TileFrames::default();
+        self.orphans.clear();
+        let mut changes = Changes::default();
+        for (_, pending) in std::mem::take(&mut self.pending) {
+            if !matches!(pending, Pending::Quiet | Pending::Watch(_)) {
+                changes.merge(self.reply(pending, Err(Refusal::Transport("The connection was lost.".into())), None));
+            }
+        }
+        let watches: Vec<_> = self
+            .slots
+            .iter_mut()
+            .map(|(key, slot)| (*key, slot.id.take(), slot.query.clone(), slot.budget.clone()))
+            .collect();
+        for (key, id, query, budget) in watches {
+            if let Some(id) = id {
+                self.store.unwatch(id);
+            }
+            self.send(WorkbookRequest::Watch { query, budget }, None, Pending::Watch(key));
+            changes.watches.insert(key);
+        }
+        changes
+    }
+
+    /// The host said Welcome to the Hello: keep what was settled and send what waited, in order.
+    fn welcomed(
+        &mut self,
+        (major, minor, features): (u32, u32, Vec<String>),
+        capabilities: Capabilities,
+        incarnation: u64,
+        window: u32,
+    ) -> Changes {
+        let agreed = match self.offer.agree(major, minor, &features) {
+            Ok(agreed) => agreed,
+            Err(reason) => return self.unwelcome(reason),
+        };
+        let mut changes = Changes::default();
+        if self.incarnation.is_some_and(|known| known != incarnation) {
+            // Another runtime: its stamps, selection and workbook are not the ones this client knew.
+            self.store = FrameStore::default();
+            changes.merge(self.reset_navigation_flags());
+            changes.edit = self.edit.take().is_some() || !self.held.is_empty();
+            self.held.clear();
+            changes.seam = self.seam.take().is_some();
+            self.macro_views.clear();
+            changes.stamp = true;
+            changes.selection = true;
+        }
+        self.capabilities = Some(capabilities);
+        self.incarnation = Some(incarnation);
+        self.window = Some(window);
+        self.link = Link::Agreed(agreed.clone());
+        for packet in std::mem::take(&mut self.waiting) {
+            match agreed.admits(&packet.envelope.message) {
+                Ok(()) => self.outbox.push_back(packet),
+                Err(reason) => {
+                    if let Some(pending) = self.pending.remove(&packet.envelope.request) {
+                        changes.merge(self.reply(pending, Err(reason), None));
+                    }
+                }
+            }
+        }
+        changes
+    }
+
+    /// The Hello was refused. Everything that waited behind it is answered with the reason.
+    fn unwelcome(&mut self, reason: Refusal) -> Changes {
+        self.link = Link::Refused(reason.clone());
+        let mut changes = Changes::default();
+        for packet in std::mem::take(&mut self.waiting) {
+            if let Some(pending) = self.pending.remove(&packet.envelope.request) {
+                changes.merge(self.reply(pending, Err(reason.clone()), None));
+            }
+        }
+        changes.merge(self.refuse(reason));
+        changes
     }
 
     fn say(&mut self, text: impl Into<String>) -> Changes {
@@ -646,7 +830,7 @@ impl Client {
         self.next_watch += 1;
         let key = WatchKey(self.next_watch);
         let query = query.request();
-        self.slots.insert(key, Slot { id: None });
+        self.slots.insert(key, Slot { id: None, query: query.clone(), budget: budget.clone() });
         self.send(
             WorkbookRequest::Watch {
                 query,
@@ -1298,7 +1482,23 @@ impl Client {
 
     pub fn deliver(&mut self, packet: Packet) -> Changes {
         let request = packet.envelope.request;
+        let greeting = match self.link {
+            Link::Greeting(hello) => Some(hello),
+            _ => None,
+        };
         match packet.envelope.message {
+            Message::WorkbookReply(WorkbookReply::Welcome { major, minor, features, capabilities, incarnation, window }) => {
+                if greeting == Some(request) {
+                    self.welcomed((major, minor, features), capabilities, incarnation, window)
+                } else {
+                    Changes::default()
+                }
+            }
+            Message::Failure(reason) if greeting == Some(request) => self.unwelcome(reason),
+            // A host from before the contract cannot read a Hello, and says so without a request number.
+            Message::Failure(Refusal::Transport(_)) if greeting.is_some() && request == 0 => {
+                self.unwelcome(Refusal::ContractMismatch { expected: self.offer.major, received: 0 })
+            }
             Message::Frame(frame) => match self.tiles.finish(frame) {
                 Ok((frame, transaction)) => {
                     if let Some(transaction) = transaction {
@@ -1362,6 +1562,18 @@ impl Client {
         }).collect::<Vec<_>>();
         if !self.store.apply(frame) {
             return Changes::default();
+        }
+        // The workbook summary says what the workbook allows now. Who the connection is stays as welcomed.
+        let summary = self.slots.values().find_map(|slot| {
+            let id = slot.id.filter(|id| slot.query == WorkbookQuery::Summary && touched.contains(id))?;
+            match self.store.live(id)? {
+                Live::Ready(answer) => serde_json::from_value::<Capabilities>(answer.body.get("capabilities")?.clone()).ok(),
+                _ => None,
+            }
+        });
+        if let Some(now) = summary {
+            let known = self.capabilities.take().unwrap_or_default();
+            self.capabilities = Some(Capabilities { origin: known.origin, write: known.write, ..now });
         }
         let mut changes = Changes {
             stamp: before.0 != self.stamp(),
@@ -1740,6 +1952,10 @@ pub fn refusal_text(reason: Refusal) -> String {
         Refusal::Protected(_) => "The worksheet is protected.".into(),
         Refusal::NotModelled { what, owner } => format!("{what} is unavailable ({owner})"),
         Refusal::OverBudget { .. } => "Choose a smaller worksheet area.".into(),
+        Refusal::SchemaMismatch { .. } | Refusal::HelloRequired { .. } | Refusal::ContractMismatch { .. } => {
+            "This page and DNA Calc are different versions. Reload the page.".into()
+        }
+        Refusal::NotNegotiated { what, .. } => format!("{what} is not available on this connection."),
         reason => format!("{reason:?}"),
     }
 }
@@ -1800,6 +2016,160 @@ mod tests {
         }
     }
 
+    /// A client its host has already welcomed at this build's version, so request numbers start at 1.
+    fn agreed() -> Client {
+        let Offer { major, minor, features } = Offer::current();
+        Client { link: Link::Agreed(Offer::current().agree(major, minor, &features).unwrap()), ..Client::default() }
+    }
+
+    fn welcome(request: u64, minor: u32, features: &[&str], incarnation: u64) -> Packet {
+        reply(request, WorkbookReply::Welcome {
+            major: 1,
+            minor,
+            features: features.iter().map(|name| (*name).to_owned()).collect(),
+            capabilities: Capabilities {
+                origin: Some(calc_skin::Origin::User { view: calc_skin::ViewId("classic".into()) }),
+                write: Some(calc_skin::WritePolicy::Commit),
+                ..Capabilities::default()
+            },
+            incarnation,
+            window: 1,
+        })
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_first_request_sends_a_hello_and_the_rest_wait_for_the_welcome() {
+        let mut client = Client::default();
+        let calc = client.watch(query::CalcState);
+        client.report_scroll(Sheet(0, 0), 40, 3);
+        let first = sent(&mut client);
+        assert_eq!(first, [(1, WorkbookRequest::Hello { major: 1, minor: 0, features: Vec::new() })]);
+        assert_eq!(client.link(), &Link::Greeting(1));
+        assert!(sent(&mut client).is_empty());
+
+        // A Welcome for another request number is not this Hello's.
+        client.deliver(welcome(9, 0, &[], 5));
+        assert!(sent(&mut client).is_empty());
+
+        // A newer host's Welcome carries a field this client does not know.
+        let mut newer = serde_json::to_value(welcome(1, 0, &[], 5).envelope).unwrap();
+        newer["message"]["WorkbookReply"]["Welcome"]["motd"] = "hello".into();
+        newer["message"]["WorkbookReply"]["Welcome"]["capabilities"]["touch"] = true.into();
+        let packet = calc_skin::decode(newer.to_string().as_bytes(), None).unwrap();
+        client.deliver(packet);
+        assert_eq!(client.agreement().map(|agreed| (agreed.major, agreed.minor)), Some((1, 0)));
+        assert_eq!((client.incarnation(), client.window()), (Some(5), Some(1)));
+        assert_eq!(client.capabilities().unwrap().write, Some(calc_skin::WritePolicy::Commit));
+        let rest = sent(&mut client);
+        assert!(matches!(rest[0], (2, WorkbookRequest::Watch { query: WorkbookQuery::CalcState, .. })));
+        assert!(matches!(rest[1], (3, WorkbookRequest::ReportScroll { row: 40, .. })));
+        client.deliver(reply(2, WorkbookReply::Watching(WatchId(7))));
+        assert!(matches!(client.read(calc), Live::Loading));
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_refused_hello_answers_what_waited_and_sends_nothing_more() {
+        for (refusal, expected) in [
+            // The host speaks another major.
+            (failure(1, Refusal::ContractMismatch { expected: 2, received: 1 }), Refusal::ContractMismatch { expected: 2, received: 1 }),
+            // A host from before the contract cannot decode a Hello and answers without a request number.
+            (failure(0, Refusal::Transport("unknown variant `Hello`".into())), Refusal::ContractMismatch { expected: 1, received: 0 }),
+        ] {
+            let mut client = Client::default();
+            let answered = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let seen = answered.clone();
+            client.ask_once(query::CalcState, move |result| *seen.borrow_mut() = Some(result.map(|_| ())));
+            assert_eq!(sent(&mut client).len(), 1);
+            let changes = client.deliver(refusal);
+            assert!(changes.notice);
+            assert_eq!(client.link(), &Link::Refused(expected.clone()));
+            assert!(expected.offers_reload());
+            assert_eq!(client.notice(), "This page and DNA Calc are different versions. Reload the page.");
+            client.take_completions().into_iter().for_each(|complete| complete());
+            assert_eq!(answered.borrow_mut().take(), Some(Err(expected.clone())));
+
+            // Nothing is sent to a host the client has no agreement with.
+            client.open("Book.xlsx".into(), vec![1]);
+            client.run(Operation::Undo, None);
+            assert!(sent(&mut client).is_empty());
+            client.settle();
+            assert_eq!(client.last_refusal(), Some(&expected));
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_welcome_from_another_major_is_refused_by_the_client_too() {
+        let mut client = Client::default();
+        client.report_scroll(Sheet(0, 0), 2, 2);
+        sent(&mut client);
+        let mut other = welcome(1, 0, &[], 5);
+        if let Message::WorkbookReply(WorkbookReply::Welcome { major, .. }) = &mut other.envelope.message {
+            *major = 2;
+        }
+        client.deliver(other);
+        assert_eq!(client.link(), &Link::Refused(Refusal::ContractMismatch { expected: 1, received: 2 }));
+        assert!(sent(&mut client).is_empty());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn an_older_and_a_newer_side_settle_on_what_both_speak() {
+        // A newer page (1.4 with two features) on an older host (1.2 with one of them and one of its own).
+        let mut client = Client::default();
+        client.set_offer(Offer { major: 1, minor: 4, features: vec!["surfaces".into(), "ink".into()] });
+        client.report_scroll(Sheet(0, 0), 2, 2);
+        assert_eq!(
+            sent(&mut client),
+            [(1, WorkbookRequest::Hello { major: 1, minor: 4, features: vec!["surfaces".into(), "ink".into()] })]
+        );
+        client.deliver(welcome(1, 2, &["ink", "arrangements"], 5));
+        let agreed = client.agreement().unwrap();
+        assert_eq!((agreed.minor, agreed.features.as_slice()), (2, &["ink".to_owned()][..]));
+        assert_eq!(sent(&mut client).len(), 1);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_reconnect_answers_what_was_in_flight_says_hello_again_and_watches_again() {
+        let mut client = opened();
+        let calc = client.watch(query::CalcState);
+        let dropped = client.watch(query::CalcState);
+        client.deliver(reply(1, WorkbookReply::Watching(WatchId(4))));
+        client.unwatch(dropped);
+        let lost = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let seen = lost.clone();
+        client.ask_scroll(Sheet(0, 0), move |scroll| *seen.borrow_mut() = Some(scroll));
+        sent(&mut client);
+
+        let changes = client.reconnect();
+        assert!(changes.watches.contains(&calc.key()));
+        client.take_completions().into_iter().for_each(|complete| complete());
+        assert_eq!(lost.borrow_mut().take(), Some(None));
+        assert!(matches!(client.read(calc), Live::Loading));
+        let hello = sent(&mut client);
+        assert!(matches!(hello[..], [(4, WorkbookRequest::Hello { .. })]));
+
+        // The same runtime: what the client knew of the workbook stands.
+        client.deliver(welcome(4, 0, &[], 5));
+        assert_eq!(client.stamp(), Some(stamp(1, 0)));
+        let again = sent(&mut client);
+        assert!(matches!(again[..], [(5, WorkbookRequest::Watch { query: WorkbookQuery::CalcState, .. })]));
+        // An answer to a request of the lost connection is nobody's.
+        assert!(client.deliver(reply(2, WorkbookReply::Watching(WatchId(9)))).is_empty());
+        client.deliver(reply(5, WorkbookReply::Watching(WatchId(1))));
+        assert!(sent(&mut client).is_empty());
+
+        // Another runtime: its stamps start over, so the old ones must not make its frames look stale.
+        client.reconnect();
+        sent(&mut client);
+        let changes = client.deliver(welcome(6, 0, &[], 6));
+        assert!(changes.stamp && changes.selection);
+        assert_eq!((client.stamp(), client.incarnation()), (None, Some(6)));
+    }
+
     /// The requests the client queued, with their request numbers.
     fn sent(client: &mut Client) -> Vec<(u64, WorkbookRequest)> {
         client
@@ -1814,7 +2184,7 @@ mod tests {
 
     /// A client on workbook 1 with the host's selection at A1.
     fn opened() -> Client {
-        let mut client = Client::default();
+        let mut client = agreed();
         client.deliver(frame(
             stamp(1, 0),
             vec![Event::Selection {

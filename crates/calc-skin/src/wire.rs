@@ -5,7 +5,9 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
-/// Version of the control-message schema. Increment when an incompatible message changes.
+/// Version of the envelope framing: `{ schema, request, message }` beside an optional binary payload.
+/// [`decode`] checks it before reading the body. The messages inside are versioned by the contract
+/// two sides negotiate with [`WorkbookRequest::Hello`] ([`crate::CONTRACT_MAJOR`]).
 pub const SCHEMA_VERSION: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -19,6 +21,16 @@ pub enum Message {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum WorkbookRequest {
+    /// The first request on a connection: the contract version and features the client speaks.
+    /// The host answers [`WorkbookReply::Welcome`], or refuses a different major with
+    /// [`Refusal::ContractMismatch`]. Until then every other request is [`Refusal::HelloRequired`].
+    /// A later Hello on the same connection starts it afresh: its watches end.
+    Hello {
+        major: u32,
+        minor: u32,
+        #[serde(default)]
+        features: Vec<String>,
+    },
     Open {
         name: String,
     },
@@ -70,6 +82,20 @@ pub enum WorkbookRequest {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum WorkbookReply {
+    /// The agreement for this connection: the client's major, the lesser minor and the features
+    /// both sides listed. `capabilities` are the connection's, with its origin and write policy.
+    /// `incarnation` names the host runtime, so a client that reconnects knows whether it reached
+    /// the same one. `window` is the workbook window the connection shows.
+    Welcome {
+        major: u32,
+        minor: u32,
+        #[serde(default)]
+        features: Vec<String>,
+        #[serde(default)]
+        capabilities: crate::Capabilities,
+        incarnation: u64,
+        window: u32,
+    },
     Answer(Answer<serde_json::Value>),
     Watching(WatchId),
     Preview(Preview),
@@ -97,6 +123,12 @@ impl Envelope {
             request,
             message,
         }
+    }
+
+    /// The Hello of this build: its contract version and features.
+    pub fn hello(request: u64) -> Self {
+        let crate::Offer { major, minor, features } = crate::Offer::current();
+        Self::new(request, Message::WorkbookRequest(WorkbookRequest::Hello { major, minor, features }))
     }
 }
 

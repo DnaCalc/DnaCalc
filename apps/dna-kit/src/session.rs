@@ -257,7 +257,9 @@ impl Session {
         let inner = self.inner();
         let mut changes = {
             let mut client = inner.client.borrow_mut();
-            let changes = call(&mut client);
+            let mut changes = call(&mut client);
+            // Requests the client answered itself (not negotiated with this host) changed things too.
+            changes.merge(client.settle());
             // Input can arrive between any commit receipt and its frame, even
             // when the queue was empty when the receipt arrived.
             if let Some(stamp) = changes.committed {

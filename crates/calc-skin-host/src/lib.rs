@@ -556,6 +556,16 @@ pub enum WindowAttachment {
 pub struct SkinHost {
     state: Rc<RefCell<State>>,
     next_connection: Cell<u64>,
+    /// The contract version and features new connections speak (UI_PLAN U0.01).
+    offer: RefCell<calc_skin::Offer>,
+}
+
+/// A number for a runtime's incarnation that differs between two runs of a host and between two runtimes of one
+/// run: the time in milliseconds, then a count. It stays below 2^53, so a page can hold it as a number.
+fn issue_incarnation() -> u64 {
+    static ISSUED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let count = ISSUED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    (snapshot::captured_unix_ms().unwrap_or(0) & ((1 << 43) - 1)) << 10 | (count & 1023)
 }
 
 impl SkinHost {
@@ -635,6 +645,7 @@ impl SkinHost {
         let feed = runtime.subscribe();
         Some(Self {
             next_connection: Cell::new(1),
+            offer: RefCell::default(),
             state: Rc::new(RefCell::new(State {
                 selection,
                 grouped,
@@ -681,6 +692,12 @@ impl SkinHost {
         })
     }
 
+    /// Have connections made from now on speak `offer` in place of this build's version and features: how a
+    /// test stands in for an older or a newer host.
+    pub fn set_offer(&self, offer: calc_skin::Offer) {
+        *self.offer.borrow_mut() = offer;
+    }
+
     pub fn connect(&self, origin: Origin, policy: WritePolicy) -> Connection {
         let id = self.next_connection.get();
         self.next_connection.set(id + 1);
@@ -689,6 +706,8 @@ impl SkinHost {
             host: self.state.clone(),
             origin,
             policy,
+            offer: self.offer.borrow().clone(),
+            agreement: RefCell::new(None),
             formula: RefCell::default(),
             serving: Cell::new(false),
             local: RefCell::new(Local {
@@ -882,6 +901,10 @@ pub struct Connection {
     host: Rc<RefCell<State>>,
     origin: Origin,
     policy: WritePolicy,
+    /// What this end speaks, and what it settled with the client's Hello (UI_PLAN U0.01). Packets are refused
+    /// until there is an agreement; the typed [`WorkbookPort`] calls of the same program need none.
+    offer: calc_skin::Offer,
+    agreement: RefCell<Option<calc_skin::Agreement>>,
     formula: RefCell<Option<calc_formula_host::FormulaHost>>,
     local: RefCell<Local>,
     /// Set while a packet is being served on this connection (dc-svebc): a call that arrives under it, from an event
@@ -1768,12 +1791,73 @@ impl Connection {
             .map_err(|error| Refusal::Excel { reason: error.description() })
     }
 
+    /// Answer a Hello: settle the version and features, start the connection's conversation afresh and say what
+    /// the connection can do. A refused Hello leaves the connection without an agreement.
+    fn hello(&self, major: u32, minor: u32, features: &[String]) -> Result<WorkbookReply, Refusal> {
+        *self.agreement.borrow_mut() = None;
+        let agreement = self.offer.agree(major, minor, features)?;
+        let state = self.host.borrow();
+        {
+            // What the last client watched, was told and had in flight is gone with it.
+            let mut local = self.local.borrow_mut();
+            local.watches.clear();
+            local.last_stamp = None;
+            local.last_selection = 0;
+            local.last_chart_sheet = None;
+            local.last_status = state.status_seq;
+            local.last_copy_mark = state.copy_mark_seq;
+            local.last_look = state.look_revision;
+            local.awaiting_tiles = None;
+            local.last_client_seq = 0;
+            local.last_scroll_seq = 0;
+        }
+        let mut capabilities = query::capabilities(&state);
+        capabilities.supported.retain(|capability| agreement.admits(capability).is_ok());
+        capabilities.origin = Some(self.origin.clone());
+        capabilities.write = Some(self.policy);
+        let reply = WorkbookReply::Welcome {
+            major: agreement.major,
+            minor: agreement.minor,
+            features: agreement.features.clone(),
+            capabilities,
+            incarnation: state.runtime.incarnation(issue_incarnation),
+            window: state.window_number(),
+        };
+        *self.agreement.borrow_mut() = Some(agreement);
+        Ok(reply)
+    }
+
+    /// Settle this build's own version and features on the connection, exactly as a client's Hello with them
+    /// would: for a caller of the same build that hands the connection packets it makes itself.
+    pub fn welcome(&self) -> Result<WorkbookReply, Refusal> {
+        let calc_skin::Offer { major, minor, features } = calc_skin::Offer::current();
+        let _serving = self.enter()?;
+        self.hello(major, minor, &features)
+    }
+
+    /// The agreement this connection's client settled with its Hello, when it has.
+    pub fn agreement(&self) -> Option<calc_skin::Agreement> {
+        self.agreement.borrow().clone()
+    }
+
     /// Dispatch one control packet on this connection. The origin and write policy stay at the host.
     pub fn handle(&self, packet: Packet) -> Packet {
         let request = packet.envelope.request;
         let entered = self.enter();
+        let agreed = self.agreement.borrow().clone();
+        let hello = matches!(packet.envelope.message, Message::WorkbookRequest(WorkbookRequest::Hello { .. }));
+        // Nothing reaches the workbook before the two sides agree, or outside what they agreed.
+        let gate = match &agreed {
+            _ if hello => Ok(()),
+            None => Err(Refusal::HelloRequired { major: self.offer.major, minor: self.offer.minor }),
+            Some(agreed) => agreed.admits(&packet.envelope.message),
+        };
         let result = match (packet.envelope.message, packet.bytes) {
             _ if entered.is_err() => Err(entered.as_ref().err().cloned().expect("refused")),
+            _ if gate.is_err() => gate.map(|()| unreachable!("refused")),
+            (Message::WorkbookRequest(WorkbookRequest::Hello { major, minor, features }), None) => {
+                self.hello(major, minor, &features).map(|reply| (reply, None))
+            }
             (Message::WorkbookRequest(WorkbookRequest::Open { name }), Some(bytes)) => {
                 self.open(name, bytes).map(|stamp| (WorkbookReply::Stamp(stamp), None))
             }
@@ -1786,6 +1870,11 @@ impl Connection {
         let (message, bytes) = match result {
             Ok((reply, bytes)) => (Message::WorkbookReply(reply), bytes),
             Err(reason) => (Message::Failure(reason), None),
+        };
+        // A reply holding something the client did not negotiate is not sent as it stands.
+        let (message, bytes) = match agreed.as_ref().map(|agreed| agreed.admits(&message)) {
+            Some(Err(reason)) => (Message::Failure(reason), None),
+            _ => (message, bytes),
         };
         Packet {
             envelope: Envelope::new(request, message),
@@ -1856,12 +1945,27 @@ impl Connection {
     /// Produce one atomic update. A connection has one binary publication in flight.
     pub fn next_packets(&self) -> Result<Vec<Packet>, Refusal> {
         let _serving = self.enter()?;
+        // Nothing is published to a client before it says Hello.
+        let Some(agreed) = self.agreement.borrow().clone() else {
+            return Ok(Vec::new());
+        };
         if self.local.borrow().awaiting_tiles.is_some() {
             return Ok(Vec::new());
         }
         let Some(mut frame) = self.next_frame()? else {
             return Ok(Vec::new());
         };
+        // The client is sent only what it negotiated: another event is left out, another update is refused.
+        frame.events.retain(|event| agreed.admits(event).is_ok());
+        for update in &mut frame.updates {
+            if let Err(reason) = agreed.admits(update) {
+                let (Update::Ready { watch, .. }
+                | Update::Tiles { watch, .. }
+                | Update::Outdated { watch, .. }
+                | Update::Refused { watch, .. }) = update;
+                *update = Update::Refused { watch: *watch, reason };
+            }
+        }
         let mut local = self.local.borrow_mut();
         let sequence = local.next_publication;
         let mut packets = Vec::new();
@@ -2004,6 +2108,7 @@ impl Connection {
 
     fn request(&self, message: WorkbookRequest) -> Result<WorkbookReply, Refusal> {
         Ok(match message {
+            WorkbookRequest::Hello { .. } => return Err(invalid("A Hello carries no binary payload")),
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
             WorkbookRequest::SaveCopy { .. } => return Err(invalid("A workbook copy needs a binary carrier")),
             WorkbookRequest::Ask { query, budget } => {

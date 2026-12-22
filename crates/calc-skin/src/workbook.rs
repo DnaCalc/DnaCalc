@@ -157,11 +157,31 @@ pub enum Refusal {
     Irreversible {
         reason: String,
     },
+    /// The envelope's framing stamp is not [`crate::SCHEMA_VERSION`].
     SchemaMismatch {
         expected: u32,
         received: u32,
     },
     Transport(String),
+    /// A request arrived before [`crate::WorkbookRequest::Hello`]. The host speaks `major.minor`.
+    /// A page that gets this is older than its host and should be reloaded.
+    HelloRequired {
+        major: u32,
+        minor: u32,
+    },
+    /// The two sides speak different contract majors.
+    ContractMismatch {
+        expected: u32,
+        received: u32,
+    },
+    /// The message holds a variant this connection did not negotiate: it needs contract minor
+    /// `minor` and, when named, `feature`.
+    NotNegotiated {
+        what: String,
+        minor: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        feature: Option<String>,
+    },
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -169,6 +189,21 @@ pub struct Capabilities {
     pub read_only: bool,
     pub supported: Vec<Capability>,
     pub platform_reserved_chords: Vec<String>,
+    /// Who the connection acts as, from the host's `connect`. Absent where no connection is
+    /// described, as in [`WorkbookSummary`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<crate::Origin>,
+    /// What the connection may do with a change, from the host's `connect`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write: Option<WritePolicy>,
+}
+
+impl Refusal {
+    /// Whether the refusal means the page and its host are different builds, so reloading the
+    /// page is the way forward.
+    pub fn offers_reload(&self) -> bool {
+        matches!(self, Self::SchemaMismatch { .. } | Self::HelloRequired { .. } | Self::ContractMismatch { .. })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
