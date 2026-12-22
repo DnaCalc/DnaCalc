@@ -1,0 +1,205 @@
+//! The arrangement a window follows: read before anything is drawn, and asked wherever a view or a tool opens.
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use calc_skin::{Arrangement, ViewId, ViewManifest};
+use dna_skin_runtime::workspace::{self, Condition, Deployment, Registered, Settings, SettingsStore, WindowArrangement};
+use leptos::prelude::*;
+
+use crate::{Registry, Session};
+
+/// What the program that starts a window gives it. Nothing here comes from a workbook.
+pub struct Startup {
+    /// The installation's own statement, or why it could not be read.
+    pub deployment: Result<Option<Deployment>, String>,
+    /// Where the person's settings are kept.
+    pub settings: Option<Box<dyn SettingsStore>>,
+    /// Closes the window, where the program can.
+    pub close: Option<Rc<dyn Fn()>>,
+}
+
+impl Default for Startup {
+    fn default() -> Self {
+        Self { deployment: Ok(None), settings: None, close: None }
+    }
+}
+
+struct Held {
+    deployment: Result<Option<Deployment>, String>,
+    settings: Settings,
+    stages: Vec<ViewId>,
+    tools: Vec<String>,
+    /// The commands that open a view or a tool, by the view or the tool's own command.
+    commands: Vec<(Owner, String)>,
+    close: Option<Rc<dyn Fn()>>,
+}
+
+enum Owner {
+    View(ViewId),
+    Tool(String),
+}
+
+#[derive(Clone, Copy)]
+struct Arranging {
+    held: StoredValue<Option<Held>, LocalStorage>,
+    /// Moves with every change to the settings, saved or not.
+    settings: RwSignal<u64>,
+}
+
+impl Default for Arranging {
+    fn default() -> Self {
+        Self { held: StoredValue::new_local(None), settings: RwSignal::new(0) }
+    }
+}
+
+impl Held {
+    fn new(registry: &Registry, startup: Startup) -> Self {
+        let views = registry.views();
+        let mut commands = Vec::new();
+        for spec in &views {
+            commands.push((Owner::View(spec.id.clone()), format!("view.{}", spec.id.0)));
+            // A panel that belongs to a view goes with it.
+            if let Some(dock) = registry.find(&spec.id).and_then(|view| view.dock()) {
+                commands.extend(dock.panel.map(|panel| (Owner::View(spec.id.clone()), panel.visibility_command.to_owned())));
+                commands.push((Owner::View(spec.id.clone()), dock.command));
+            }
+        }
+        let tools: Vec<String> = registry.tool_docks().map(|dock| dock.command.clone()).collect();
+        commands.extend(tools.iter().map(|tool| (Owner::Tool(tool.clone()), tool.clone())));
+        Self {
+            deployment: startup.deployment,
+            settings: Settings::open(startup.settings),
+            stages: views.into_iter().map(|spec| spec.id).collect(),
+            tools,
+            commands,
+            close: startup.close,
+        }
+    }
+
+    fn with_registered<T>(&self, session: Session, run: impl FnOnce(&Registered<'_>) -> T) -> T {
+        let tools: Vec<&str> = self.tools.iter().map(String::as_str).collect();
+        let custom = |view: &ViewManifest| {
+            let source = serde_json::to_string(view).map_err(|error| error.to_string())?;
+            session.validate_declaration(&source)?;
+            // The view is sound. What is missing is the frame to open it in.
+            Err("This version cannot open a view document yet".to_owned())
+        };
+        run(&Registered { stages: &self.stages, tools: &tools, custom: &custom })
+    }
+
+    fn resolve(&self, session: Session) -> WindowArrangement {
+        match &self.deployment {
+            Err(reason) => workspace::refused(reason.clone()),
+            Ok(deployment) => self.with_registered(session, |registered| {
+                workspace::resolve(deployment.as_ref(), self.settings.current(), registered)
+            }),
+        }
+    }
+
+    fn withheld(&self, arrangement: &WindowArrangement) -> BTreeMap<String, String> {
+        self.commands
+            .iter()
+            .filter(|(owner, _)| match owner {
+                Owner::View(view) => !arrangement.offers(view),
+                Owner::Tool(tool) => !arrangement.resolved.tools.contains(tool),
+            })
+            .map(|(_, command)| (command.clone(), "This window does not offer it.".to_owned()))
+            .collect()
+    }
+}
+
+/// Decides what the window offers. Called once, after every view and tool has registered its commands and
+/// before anything is mounted.
+pub(crate) fn install(registry: &Registry, session: Session, startup: Startup) {
+    let state = session.local::<Arranging>();
+    state.held.set_value(Some(Held::new(registry, startup)));
+    settle(session);
+}
+
+/// Resolves again and moves the stage if its view is no longer offered.
+fn settle(session: Session) {
+    let state = session.local::<Arranging>();
+    let resolved = state.held.with_value(|held| {
+        held.as_ref().map(|held| {
+            let arrangement = held.resolve(session);
+            let withheld = held.withheld(&arrangement);
+            (arrangement, withheld)
+        })
+    });
+    if let Some((arrangement, withheld)) = resolved {
+        session.follow_arrangement(arrangement, withheld);
+    }
+    state.settings.update(|count| *count += 1);
+}
+
+/// How the person's saved settings stand, and whether this window holds a change that is not saved.
+pub fn condition(session: Session) -> (Condition, bool) {
+    let state = session.local::<Arranging>();
+    state.settings.track();
+    state.held.with_value(|held| {
+        held.as_ref().map_or((Condition::Saved, false), |held| (held.settings.condition().clone(), held.settings.unsaved()))
+    })
+}
+
+fn settings<T>(session: Session, act: impl FnOnce(&mut Settings) -> T) -> Result<T, String> {
+    let done = session
+        .local::<Arranging>()
+        .held
+        .try_update_value(|held| held.as_mut().map(|held| act(&mut held.settings)))
+        .flatten()
+        .ok_or("This window has no arrangement")?;
+    settle(session);
+    Ok(done)
+}
+
+/// Follows an arrangement the person chose, or the one that would apply without their choice, and saves that.
+/// It is refused where the installation holds its arrangement, and when it names something that is not there.
+pub fn choose(session: Session, arrangement: Option<Arrangement>) -> Result<(), String> {
+    if !session.arrangement().is_none_or(|now| now.can_amend()) {
+        return Err("This installation holds its arrangement".into());
+    }
+    let state = session.local::<Arranging>();
+    let revision = state.held.with_value(|held| {
+        let held = held.as_ref().ok_or("This window has no arrangement")?;
+        let deployment = held.deployment.as_ref().map_err(Clone::clone)?.as_ref();
+        let draft = workspace::Workspace { arrangement: arrangement.clone(), ..held.settings.current().cloned().unwrap_or_default() };
+        held.with_registered(session, |registered| workspace::check(&draft, deployment, registered))?;
+        Ok::<_, String>(deployment.filter(|given| given.arrangement.is_some()).map(|given| given.revision.clone()))
+    })?;
+    settings(session, |settings| {
+        settings.change(|workspace| {
+            workspace.deployment = arrangement.as_ref().and(revision);
+            workspace.arrangement = arrangement;
+        });
+    })
+}
+
+/// Saves again a change that did not reach the store; `over` replaces what another window saved.
+pub fn save(session: Session, over: bool) -> Result<(), String> {
+    settings(session, |settings| settings.save(over))
+}
+
+/// Takes what is saved now, and drops a change of this window that is not.
+pub fn reload(session: Session) -> Result<(), String> {
+    settings(session, Settings::reload)
+}
+
+/// Keeps what can be read of settings that cannot be used. The answer names what was lost.
+pub fn repair(session: Session) -> Result<Vec<String>, String> {
+    settings(session, Settings::repair)?
+}
+
+pub fn reset(session: Session) -> Result<(), String> {
+    settings(session, Settings::reset)?
+}
+
+/// The program saw another window save the settings.
+pub fn changed_elsewhere(session: Session) {
+    let _ = settings(session, Settings::changed_elsewhere);
+}
+
+/// Closes the window, where the program that started it can.
+pub fn closer(session: Session) -> Option<Rc<dyn Fn()>> {
+    session.local::<Arranging>().held.with_value(|held| held.as_ref().and_then(|held| held.close.clone()))
+}

@@ -10,6 +10,7 @@ pub mod strict;
 pub mod view;
 pub mod workbook;
 pub mod workbook_tiles;
+pub mod workspace;
 
 use calc_skin::Refusal;
 
