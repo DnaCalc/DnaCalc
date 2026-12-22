@@ -402,12 +402,45 @@ impl Walk<'_, '_> {
             let value = !is_cell(text);
             return Shape { value, ..Shape::default() };
         }
+        // `Sales[[#This Row],[Qty]]` is one cell.
+        if crate::reference::is_current_row_cell(text) {
+            return Shape::default();
+        }
         let formula = (self.name_formula)(sheet, text);
         Shape {
             multi: formula.is_none_or(|formula| !is_constant(formula)),
             vector: formula.map(vector_address).unwrap_or_default(),
             ..Shape::default()
         }
+    }
+
+    /// Whether `node` is a function's name alone (`SUM` in `GROUPBY(A1:A3,B1:B3,SUM)`), and not a
+    /// LET or LAMBDA name or a defined name.
+    fn names_function(&self, node: &SyntaxNode) -> bool {
+        let tokens = node.tokens();
+        let [token] = tokens.as_slice() else {
+            return false;
+        };
+        node.kind() == SyntaxKind::IdentifierExpr
+            && token.kind() == TokenKind::Identifier
+            && !is_cell(token.text())
+            && !token.text().eq_ignore_ascii_case("TRUE")
+            && !token.text().eq_ignore_ascii_case("FALSE")
+            && function(token.text()).is_some()
+            && !absent_on_windows(token.text())
+            && self.parameter(token.text()).is_none()
+            && (self.name_formula)(None, token.text()).is_none()
+    }
+
+    /// Walks the sides of a range. A side spelled as a function is the column of that name
+    /// (`SUM(N:N)`, dc-rypkt), which has nothing to write.
+    fn walk_sides(&mut self, node: &SyntaxNode, depth: usize) -> Result<(), FileFormError> {
+        for side in node.child_nodes() {
+            if !self.names_function(side) {
+                self.walk(side, depth + 1)?;
+            }
+        }
+        Ok(())
     }
 
     fn walk(&mut self, node: &SyntaxNode, depth: usize) -> Result<Shape, FileFormError> {
@@ -461,15 +494,7 @@ impl Walk<'_, '_> {
                     self.insert(token.span().start, calc_catalogue::PARAMETER_PREFIX);
                     return Ok(Shape { named: self.reads(), ..parameter });
                 }
-                if token.kind() == TokenKind::Identifier
-                    && tokens.len() == 1
-                    && !is_cell(token.text())
-                    && !token.text().eq_ignore_ascii_case("TRUE")
-                    && !token.text().eq_ignore_ascii_case("FALSE")
-                    && function(token.text()).is_some()
-                    && !absent_on_windows(token.text())
-                    && (self.name_formula)(None, token.text()).is_none()
-                {
+                if self.names_function(node) {
                     self.insert(token.span().start, calc_catalogue::FUNCTION_VALUE_PREFIX);
                     return multi(false);
                 }
@@ -507,8 +532,12 @@ impl Walk<'_, '_> {
                 })
             }
             SyntaxKind::RangeExpr | SyntaxKind::UnionExpr | SyntaxKind::IntersectionExpr => {
-                for child in node.child_nodes() {
-                    self.walk(child, depth + 1)?;
+                if node.kind() == SyntaxKind::RangeExpr {
+                    self.walk_sides(node, depth)?;
+                } else {
+                    for child in node.child_nodes() {
+                        self.walk(child, depth + 1)?;
+                    }
                 }
                 let vector = if node.kind() == SyntaxKind::RangeExpr {
                     vector_address(&node.text())
@@ -643,9 +672,7 @@ impl Walk<'_, '_> {
                     return Err(FileFormError::Unreadable);
                 };
                 self.insert(node.span().start, &function);
-                for child in node.child_nodes() {
-                    self.walk(child, depth + 1)?;
-                }
+                self.walk_sides(node, depth)?;
                 self.edits
                     .push((first.span().start, last.span().end(), ":".to_owned()));
                 self.insert(node.span().end(), ")");
