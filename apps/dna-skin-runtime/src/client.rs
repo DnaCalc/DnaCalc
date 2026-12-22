@@ -17,7 +17,7 @@ use crate::Live;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
-    Agreement, Answer, Batch, Budget, Capabilities, CellFormatting, Change, CopyMarkArea, DebugFacts, Envelope, FormulaOperation, FormulaQuery,
+    Agreement, Answer, Batch, Budget, Capabilities, CellFormatting, Change, CopyMarkArea, DebugFacts, EditReceipt, Envelope, FormulaOperation, FormulaQuery,
     Offer, SurfaceAnswer, SurfaceEnd, SurfaceFault, SurfaceId, SurfaceInput, SurfaceMessage, SurfaceRequest,
     Event, FormulaReply, Frame, LookOffer, Message, ModelChange, Operation, Packet, Preview, PreviewDepth, Refusal,
     RawValue, Revision, Selection, SourceRef, Stamp, Target, ViewRequest, WatchId, WorkbookId, WorkbookQuery, WorkbookReply,
@@ -432,7 +432,9 @@ impl Client {
         complete: impl FnOnce(Result<Stamp, Refusal>) + 'static,
     ) {
         let request = match step {
-            crate::journal::Step::Commit(batch) => {
+            crate::journal::Step::Commit(mut batch) => {
+                // The person accepted the deletion when it was first made.
+                confirm_deletion(&mut batch);
                 if let Ok(serial) = batch.id.parse::<u64>() {
                     self.next_batch = self.next_batch.max(serial);
                 }
@@ -448,7 +450,7 @@ impl Client {
         };
         self.complete(request, move |reply| {
             complete(reply.and_then(|reply| match reply {
-                WorkbookReply::Stamp(stamp) => Ok(stamp),
+                WorkbookReply::Stamp(stamp) | WorkbookReply::Receipt(EditReceipt { stamp, .. }) => Ok(stamp),
                 _ => Err(Refusal::Transport("Unexpected workbook reply".into())),
             }))
         });
@@ -1572,7 +1574,10 @@ impl Client {
     /// Applies the change under review.
     pub fn apply_review(&mut self) -> Changes {
         match self.seam.take() {
-            Some((Seam::Review(_), batch, submission)) => self.commit(batch, submission),
+            Some((Seam::Review(_), mut batch, submission)) => {
+                confirm_deletion(&mut batch);
+                self.commit(batch, submission)
+            }
             other => {
                 self.seam = other;
                 Changes::default()
@@ -1871,11 +1876,19 @@ impl Client {
                 changes
             }
             (Pending::Preview, result) => self.previewed(result),
-            (Pending::Commit { edit }, Ok(WorkbookReply::Stamp(stamp))) => {
+            (Pending::Commit { edit }, Ok(reply @ (WorkbookReply::Stamp(_) | WorkbookReply::Receipt(_)))) => {
+                let (stamp, selected) = match reply {
+                    WorkbookReply::Receipt(EditReceipt { stamp, selection, .. }) => {
+                        (stamp, self.store.adopt(stamp.workbook, selection))
+                    }
+                    WorkbookReply::Stamp(stamp) => (stamp, false),
+                    _ => unreachable!("the arm takes a stamp or a receipt"),
+                };
                 if let Some((_, batch, _)) = self.seam.take() {
                     self.accepted.push(Accepted::Committed(batch, stamp));
                 }
                 let mut changes = self.say("");
+                changes.selection = selected;
                 changes.seam = true;
                 changes.edit = edit && self.edit.take().is_some();
                 changes.committed = Some(stamp);
@@ -1967,6 +1980,15 @@ impl Client {
         let mut changes = self.refuse(refusal);
         changes.seam = true;
         changes
+    }
+}
+
+/// The person accepted what the preview said a deletion loses.
+fn confirm_deletion(batch: &mut Batch) {
+    for change in &mut batch.changes {
+        if let Change::Model(ModelChange::DeleteSheet { confirmed, .. }) = change {
+            *confirmed = true;
+        }
     }
 }
 

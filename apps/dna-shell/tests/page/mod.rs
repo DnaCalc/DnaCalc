@@ -94,12 +94,22 @@ impl Page {
 
     /// Carries packets both ways until neither side has anything to say.
     pub fn settle(&self) {
+        self.carry();
+    }
+
+    /// [`Self::settle`], counting the selections the page asked for on the way.
+    pub fn carry(&self) -> usize {
+        let mut selects = 0;
         loop {
             let mut moved = false;
             loop {
                 let Some(packet) = self.sent.borrow_mut().pop_front() else {
                     break;
                 };
+                selects += usize::from(matches!(
+                    packet.envelope.message,
+                    Message::WorkbookRequest(WorkbookRequest::Select { .. } | WorkbookRequest::Navigate(_))
+                ));
                 self.session.deliver(self.port.handle(packet));
                 moved = true;
             }
@@ -109,7 +119,7 @@ impl Page {
                 moved = true;
             }
             if !moved {
-                return;
+                return selects;
             }
         }
     }

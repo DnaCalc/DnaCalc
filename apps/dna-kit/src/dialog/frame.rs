@@ -52,6 +52,15 @@ impl Target {
         })
     }
 
+    /// The active sheet, for what acts on a whole sheet: a worksheet or a chart sheet. It names A1, not the
+    /// selected cells.
+    pub fn sheet(session: Session) -> Result<Self, String> {
+        let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
+        let sheet = session.active_sheet().ok_or("Select a sheet first.")?;
+        let active = Key(sheet.0, sheet.1, 1, 1);
+        Ok(Self { workbook: stamp.workbook, revision: stamp.model, sheet, areas: vec![Area(active, active)], active })
+    }
+
     /// One workbook change at the revision the dialog read.
     pub fn batch(&self, label: &str, change: ModelChange) -> Batch {
         Batch {

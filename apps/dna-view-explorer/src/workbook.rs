@@ -123,6 +123,7 @@ fn commands(session: Session) -> Vec<ViewCommand> {
                 Ok(())
             },
         )
+            .args(dna_kit::commands::Args::Any)
         .when("writable && !editing"),
     ]
 }

@@ -5,7 +5,8 @@ use calc_host::portability::{HostKind, HostProfile};
 use calc_host::{
     FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, WorkBudget, blank_package,
 };
-use calc_skin_host::SkinHost;
+use calc_skin::MacroPolicy;
+use calc_skin_host::{FileOrigin, MacroCarrier, SkinHost};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 /// The runtime of one worker and the skin host attached to its workbook.
@@ -33,6 +34,9 @@ pub fn build(language: Option<&str>) -> Result<Hosted, String> {
     let workbook = runtime.adopt(Rc::new(RefCell::new(session)));
     let host = SkinHost::attach(runtime.clone(), workbook, false, HostProfile::new(HostKind::local()))
         .ok_or("the runtime did not hold the new workbook")?;
+    // The browser hands over a file's name and bytes and nothing on where it came from.
+    host.start_file_macros(MacroCarrier::Page, MacroPolicy::default(), FileOrigin::Unknown)
+        .map_err(|why| format!("macro policy: {why:?}"))?;
     Ok(Hosted { runtime, host: Rc::new(host), workbook })
 }
 

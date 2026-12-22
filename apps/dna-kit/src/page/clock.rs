@@ -22,6 +22,7 @@ pub fn command(session: Session) -> ViewCommand {
             operate(session, document, &part, &action, value)
         },
     )
+            .args(crate::commands::Args::Any)
     .when("writable")
     .when("!editing")
 }

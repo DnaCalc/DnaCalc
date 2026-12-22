@@ -1155,6 +1155,11 @@ Report disabled, missing and unverified controls separately from parity.
 
 **dc-5rokn** · Needs U0.01
 
+*Built 2026-12-22:* every carrier calls `SkinHost::start_file_macros` with a `MacroCarrier`.
+A page offers Off and Guarded only. The operator's `--macro-level` is a pin; without it a
+served page starts Off. An upload of unknown origin runs reviewed procedures, never its
+open events. The rest of this section describes the state before that change.
+
 `calc-skin-host/macros.rs` gates file projects on `desktop`. Desktop starts
 `start_desktop_macros`. The browser bootstrap and `dnacalc/serve.rs::open_skin` lack the
 equivalent policy and project setup. Generalize that initialization in place. Bind

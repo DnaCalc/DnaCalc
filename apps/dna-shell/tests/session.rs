@@ -1740,7 +1740,7 @@ fn classic_control_period_cycles_the_active_cell_around_one_selection() {
 
 /// Native-only: drives the workbook page's key dispatch against CalcHost.
 #[test]
-fn classic_f2_toggles_point_mode_on_the_existing_formula_draft() {
+fn classic_f2_switches_the_formula_draft_between_edit_and_enter() {
     let page = Page::open();
     let session = page.session;
     let at = page.at(2, 2);
@@ -1751,8 +1751,9 @@ fn classic_f2_toggles_point_mode_on_the_existing_formula_draft() {
     let stamp = session.stamp().unwrap();
     let selection = session.selection();
     assert_eq!(session.mode(), dna_kit::InputMode::Edit);
+    // Excel goes to Enter and never straight to Point (dc-kiafv).
     assert!(page.press("F2", Focus::Editor));
-    assert_eq!(session.mode(), dna_kit::InputMode::Point);
+    assert_eq!(session.mode(), dna_kit::InputMode::Enter);
     assert_eq!(session.edit().unwrap().at, at);
     assert_eq!(session.entry(), "=1+");
     assert!(page.press("F2", Focus::Editor));
@@ -5569,7 +5570,7 @@ fn classic_shift_f11_inserts_a_worksheet_before_the_active_one() {
     assert_eq!(sheets.len(), before + 1);
     assert_eq!(sheets[1].sheet, page.sheet, "the original worksheet moved one place right");
     assert_ne!(sheets[0].sheet, page.sheet);
-    // Activating the new worksheet follows the refreshed summary, which a browser case covers.
+    assert_eq!(session.active_sheet(), Some(sheets[0].sheet));
 }
 
 /// Native-only: Ctrl+Shift+End and Ctrl+Shift+Home extend the selection from its active cell to the worksheet boundary.
@@ -6020,4 +6021,103 @@ fn dc_28yxi__a_protected_format_is_refused_from_a_key_a_sequence_and_the_host() 
     let request = query::EditPermissionsFor { areas: vec![Area(at, at)], active: at };
     let permissions = query::EditPermissionsFor::decode(open.port.ask(request.request(), dna_kit::PAGE_BUDGET).unwrap()).unwrap().body;
     assert_eq!(permissions, calc_skin::EditPermissions { read_only: false, protected: false, entry: true, format: true });
+}
+
+/// Native-only: reads the table of a page core with every shell, view and tool registration made.
+#[test]
+fn dc_oqro6__the_exported_table_is_the_running_table_and_holds_no_workbook_value() {
+    use dna_kit::commands::{Args, CommandId, CommandSpec, Reading, Scope, When};
+    let page = Page::open();
+    let session = page.session;
+    let export = || dna_shell::workbook::command_probe(session);
+    let ids = |export: &serde_json::Value| -> Vec<String> {
+        export["commands"].as_array().unwrap().iter().map(|command| command["id"].as_str().unwrap().to_owned()).collect()
+    };
+    let first = export();
+    let listed = ids(&first);
+    assert_eq!(first["schema"], "dna.commands/1");
+    assert!(listed.len() > 200, "{} commands", listed.len());
+    // Each registered ID once, in order, and each is a command the session can report on.
+    assert!(listed.windows(2).all(|pair| pair[0] < pair[1]));
+    for id in &listed {
+        assert!(session.command_state(&CommandId::from(id.as_str())).is_some(), "{id}");
+    }
+    let states = dna_shell::workbook::command_state_probe(session);
+    assert_eq!(states.as_array().unwrap().iter().map(|entry| entry["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>(), listed);
+    let find = |export: &serde_json::Value, id: &str| {
+        export["commands"].as_array().unwrap().iter().find(|command| command["id"] == id).cloned().unwrap_or_else(|| panic!("{id} is listed"))
+    };
+    // A shell command, a view switch, a view's command and parameterized ones; none says it takes what it does not.
+    const MACRO: &str = dna_kit::page::REVIEW_MACRO;
+    for id in ["edit.undo", "view.classic", "grid.bold", "grid.fill-handle", MACRO] {
+        find(&first, id);
+    }
+    assert_eq!(find(&first, "grid.bold")["args_schema"], serde_json::Value::Null);
+    assert_eq!(find(&first, "grid.fill-handle")["args_schema"], serde_json::json!({}));
+    assert_eq!(find(&first, MACRO)["args_schema"], serde_json::json!({ "type": ["null", "string"] }));
+    let bold = find(&first, "grid.bold");
+    assert_eq!((bold["state_binding"].as_str(), bold["scope"].as_str()), (Some("bold"), Some("built-in")));
+    assert!(bold["chords"].as_array().unwrap().iter().any(|chord| chord["chord"] == "Ctrl+B"), "{bold}");
+
+    // The static table says nothing of the workbook: a draft, an entry and a format leave it as it was, and
+    // the commands a draft disables are still listed.
+    session.begin_edit(page.at(1, 1), Some("secret 4711".into()));
+    assert_eq!(export(), first);
+    assert!(!session.command_state(&CommandId::new("grid.bold")).unwrap().enabled);
+    session.commit_edit();
+    page.settle();
+    session.select_cell(page.at(1, 1));
+    page.settle();
+    assert_eq!(export(), first);
+    assert!(!first.to_string().contains("4711"));
+
+    // Bold is found from its Office ID, and one valid invocation toggles once.
+    let bold = session.command_for_office("Bold").unwrap();
+    assert_eq!(bold.as_str(), "grid.bold");
+    let before = session.stamp().unwrap().model;
+    session.run(&dna_kit::Invocation::of(bold.clone())).unwrap();
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model.0, before.0 + 1);
+    session.command_state(&bold);
+    page.settle();
+    assert_eq!(session.command_state(&bold).unwrap().checked, Reading::Known(true));
+    // Bad arguments fail where the person sees it, and nothing runs.
+    let after = session.stamp().unwrap().model;
+    let refused = session.run(&dna_kit::Invocation { command: bold.clone(), args: serde_json::json!({ "on": true }) });
+    assert_eq!(refused, Err(CommandError::BadArguments(bold.clone(), "it takes no arguments".into())));
+    assert_eq!(session.last_refusal(), Some(calc_skin::Refusal::Invalid { reason: "Bold was not run: it takes no arguments.".into() }));
+    let trail = CommandId::new("proposal.trail");
+    {
+        let refused = session.run(&dna_kit::Invocation { command: trail.clone(), args: serde_json::json!("on") });
+        assert_eq!(refused, Err(CommandError::BadArguments(trail, "arguments must be boolean".into())));
+    }
+    page.settle();
+    assert_eq!(session.stamp().unwrap().model, after);
+
+    // A skin's sequence and a provider's contribution are listed as temporary, and go when their owner does.
+    let manifest: calc_skin::SkinManifest = serde_json::from_value(serde_json::json!({
+        "schema": "dna.skin/1", "id": "audit", "name": "Audit",
+        "theme": { "base": "cockpit-light", "density": "working" },
+        "commands": [{ "id": "skin.embolden", "label": "Embolden", "steps": [["grid.bold", null]] }],
+    }))
+    .unwrap();
+    session.set_skin_layer(Some(&manifest)).unwrap();
+    let mut contributed = CommandSpec {
+        id: CommandId::new("acme.refresh"),
+        label: "Refresh prices".into(),
+        enabled: When::ALWAYS,
+        state: None,
+        about: Default::default(),
+    }
+    .args(Args::Any);
+    contributed.about.scope = Scope::Contribution("acme.addin".into());
+    session.register(contributed, |_| Ok(()));
+    let with = export();
+    assert_eq!(ids(&with).len(), listed.len() + 2);
+    let (sequence, refresh) = (find(&with, "skin.embolden"), find(&with, "acme.refresh"));
+    assert_eq!((sequence["scope"].as_str(), sequence["temporary"].as_bool()), (Some("skin"), Some(true)));
+    assert_eq!((refresh["scope"].as_str(), refresh["temporary"].as_bool()), (Some("contribution:acme.addin"), Some(true)));
+    assert_eq!(session.remove_contributed_commands("acme.addin"), 1);
+    session.set_skin_layer(None).unwrap();
+    assert_eq!(export(), first);
 }

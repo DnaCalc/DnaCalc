@@ -910,10 +910,6 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
 
 /// The grid's commands for `view`, with the keys of the Excel profile. A view that mounts the
 /// grid returns these from `View::commands`.
-/// The worksheets known when Shift+F11 committed; the first summary with another one selects it (Excel activates what it inserts).
-#[derive(Clone, Copy, Default)]
-struct AwaitingNewSheet(StoredValue<Option<Vec<Sheet>>>);
-
 pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
     let tab_run = StoredValue::new(None);
     let last_number_format = StoredValue::new(None::<(calc_skin::Stamp, &'static str)>);
@@ -1093,6 +1089,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             session.select_special(query::SpecialCellsOf { areas, active, kind });
             Ok(())
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready")
     };
     let fill = |id, label, chords: &[&'static str], direction| {
@@ -1222,6 +1219,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, id, label, &[], move |invocation| {
             autofit::fit(session, rows, label, &invocation.args)
         })
+            .args(dna_kit::commands::Args::Any)
             .when("mode:ready && writable")
     };
     let border = |id, label, chords: &[&'static str], change: fn(Area) -> ModelChange| {
@@ -1257,10 +1255,18 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             (!matches!(id, "grid.format-date" | "grid.format-time" | "grid.format-currency")).then(|| code.into()),
         ))
     };
-    let format_toggle = |id, label, chords: &[&'static str], binding, toggle| {
+    let format_toggle = |id: &'static str, label, chords: &[&'static str], binding, toggle| {
         ViewCommand::new(view, id, label, chords, move |_| toggle_cell_format(session, label, toggle))
             .when("mode:ready && writable")
             .state(binding)
+            .office(match id {
+                "grid.bold" => &["Bold"],
+                "grid.italic" => &["Italic"],
+                "grid.underline" => &["Underline"],
+                "grid.strikethrough" => &["Strikethrough"],
+                "grid.wrap-text" => &["WrapText"],
+                _ => &[],
+            })
     };
     let mut commands = vec![
         navigation("grid.move-down", "Move down", "ArrowDown", Direction::Down, false, false),
@@ -1290,18 +1296,22 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, "grid.fill-handle", "Fill Handle", &[], move |invocation| {
             fill_handle::commit(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.move-range", "Move Selected Cells", &[], move |invocation| {
             range_drag::commit(session, invocation, false)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.copy-range", "Copy Selected Cells", &[], move |invocation| {
             range_drag::commit(session, invocation, true)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.insert-range", "Insert Selected Cells", &[], move |invocation| {
             range_drag::commit_insert(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.cell-dragging-on", "Enable Fill Handle and Cell Drag-and-Drop", &[], move |_| {
             preferences::cell_dragging(session).set(true);
@@ -1350,14 +1360,17 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, "grid.select-heading", "Select Worksheet from Header", &[], move |invocation| {
             select_heading(session, &invocation.args)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready"),
         ViewCommand::new(view, "grid.toggle-checkbox", "Toggle Linked Worksheet Checkbox", &[], move |invocation| {
             objects::toggle_checkbox(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.select-object", "Select Worksheet Object", &[], move |invocation| {
             objects::select(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("!editing"),
         ViewCommand::new(view, "grid.first-object", "Select First Worksheet Object", &["Ctrl+Alt+5"], move |_| {
             objects::traverse(session, objects::Traversal::First)
@@ -1570,7 +1583,8 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
             tab_run.set_value(None);
             extend_selection(session, at);
             Ok(())
-        }).when("mode:ready"),
+        })
+            .args(dna_kit::commands::Args::Any).when("mode:ready"),
         ViewCommand::new(view, "grid.clear-contents", "Clear Contents", &["Delete"], move |_| {
             let areas = selected_areas(session);
             let stamp = session.stamp().filter(|_| !areas.is_empty())
@@ -1604,6 +1618,7 @@ pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> 
         ViewCommand::new(view, "grid.resize-axis", "Resize a worksheet row or column", &[], move |invocation| {
             axis_resize::commit(session, invocation)
         })
+            .args(dna_kit::commands::Args::Any)
         .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.toggle-gridlines", "Toggle Gridlines", &[], move |_| {
             let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
@@ -1998,15 +2013,6 @@ fn formula_bar_pointing(
     Effect::new(move |_| {
         if session.edit().is_none() && (bridge.point_sheet().is_some() || bridge.point_span().is_some()) {
             bridge.show_point_sheet(None, None);
-        }
-    });
-    Effect::new(move |_| {
-        let awaiting = session.local::<AwaitingNewSheet>().0;
-        let Some(book) = session.summary() else { return };
-        let Some(known) = awaiting.get_value() else { return };
-        if let Some(created) = book.sheets.iter().map(|sheet| sheet.sheet).find(|sheet| !known.contains(sheet)) {
-            awaiting.set_value(None);
-            session.select_cell(Key(created.0, created.1, 1, 1));
         }
     });
     Effect::new(move |previous: Option<Option<(Sheet, Sheet)>>| {
@@ -2423,12 +2429,10 @@ fn autofit_band(session: Session, rows: bool, index: u32) {
 }
 
 fn insert_worksheet(session: Session, change: impl FnOnce(Sheet) -> ModelChange) -> Result<(), String> {
-    let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
-        return Err("Select a worksheet cell.".into());
+    let (Some(at), Some(stamp)) = (session.active_sheet(), session.stamp()) else {
+        return Err("Select a sheet first.".into());
     };
-    let known: Vec<Sheet> = session.summary().map(|book| book.sheets.iter().map(|sheet| sheet.sheet).collect()).unwrap_or_default();
-    // Excel activates the worksheet it inserts.
-    session.local::<AwaitingNewSheet>().0.set_value(Some(known));
+    // Excel activates the worksheet it inserts. The host does, and its reply says so.
     session.submit(Batch {
         id: String::new(),
         workbook: Some(stamp.workbook),
@@ -2436,7 +2440,7 @@ fn insert_worksheet(session: Session, change: impl FnOnce(Sheet) -> ModelChange)
         expects: Vec::new(),
         selection_seq: None,
         label: Some("Insert Worksheet".into()),
-        changes: vec![Change::Model(change(Sheet(at.0, at.1)))],
+        changes: vec![Change::Model(change(at))],
     });
     Ok(())
 }
