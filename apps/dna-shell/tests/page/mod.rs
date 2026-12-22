@@ -78,6 +78,7 @@ impl Page {
         dna_view_notebook::install(&mut registry);
         dna_view_map::install(&mut registry);
         dna_view_app::install(&mut registry);
+        dna_shell::workbook::install_blocks(&mut registry);
         dna_shell::workbook::install(&registry, session);
         let page = Self {
             host,
