@@ -13,6 +13,10 @@ use std::sync::Arc;
 /// follows the Excel format reading retained by dc-971p.43; the workbook stores IDs.
 pub(crate) fn builtin_formats(options: &crate::HostOptions) -> BTreeMap<u32, String> {
     let mut codes = BTreeMap::new();
+    if options.time_leading_zero {
+        codes.insert(20, "hh:mm".to_owned());
+        codes.insert(21, "hh:mm:ss".to_owned());
+    }
     if let Some(profile) = &options.locale {
         let date = profile.short_date_pattern.to_ascii_lowercase();
         codes.insert(14, date.clone());
@@ -20,6 +24,9 @@ pub(crate) fn builtin_formats(options: &crate::HostOptions) -> BTreeMap<u32, Str
         codes.insert(22, format!("{date} {hour}:mm"));
         if profile.id == calc_func::locale::LocaleId::EnZa {
             codes.insert(37, "#,##0;-#,##0".to_owned());
+            // Typed entries (docs/research/ww35-2026-12-05/typed-entry.tsv).
+            codes.insert(15, "dd-mmm-yy".to_owned());
+            codes.insert(16, "dd-mmm".to_owned());
         }
     }
     codes
@@ -208,8 +215,7 @@ mod regional_format_tests {
 pub struct FormatPatch {
     /// Excel number format code.
     pub number_format: Option<String>,
-    /// The regional currency shortcut uses Excel's two-decimal red-negative
-    /// currency slot when the workbook has no conflicting definition.
+    /// The number format is the region's currency with red negatives, which uses Excel's own slot for it when the workbook has no conflicting definition.
     pub regional_red_currency: bool,
     /// Horizontal alignment keyword.
     pub horizontal: Option<String>,
@@ -581,23 +587,39 @@ pub(crate) fn number_format_id(table: &mut StyleTable, code: &String) -> Result<
     Ok(id)
 }
 
-/// Excel stores the regional two-decimal currency with red negatives as
-/// number format 8 (calc-engine fixtures dc_10y and l3). A custom format
+/// The region's currency format with red negatives. Excel writes `R#,##0;[Red]-R#,##0` in the South African
+/// region (docs/research/ww35-2026-12-05/typed-entry.tsv) and `$#,##0_);[Red]($#,##0)` in the American one
+/// (ECMA-376 Part 1, 18.8.30, formats 6 and 8). `None` for a region whose symbol follows the amount or stands
+/// apart from it: Excel's format there is not recorded.
+pub(crate) fn regional_currency(profile: &crate::FormatProfile, decimals: bool) -> Option<String> {
+    use calc_func::locale::{CurrencyNegativePattern, CurrencyPlacement, CurrencySpacing, LocaleId};
+    let amount = format!("{}{}", profile.currency_symbol, if decimals { "#,##0.00" } else { "#,##0" });
+    if profile.id == LocaleId::EnUs {
+        return Some(format!("{amount}_);[Red]({amount})"));
+    }
+    (profile.currency_placement == CurrencyPlacement::Before
+        && profile.currency_spacing == CurrencySpacing::None
+        && profile.currency_negative_pattern == CurrencyNegativePattern::LeadingMinus)
+        .then(|| format!("{amount};[Red]-{amount}"))
+}
+
+/// Excel stores the regional currency with red negatives as number format 6
+/// without decimals and 8 with two (calc-engine fixtures dc_10y and l3). A custom format
 /// with the same text can be read back differently, e.g. an escaped R.
 /// Never change an existing format or introduce a new definition for an
 /// ID an imported cell or style already references.
 fn regional_currency_id(table: &mut StyleTable, code: &String) -> Result<u32, String> {
-    const ID: u32 = 8;
-    if let Some(format) = table.number_formats.iter().find(|f| f.id == ID) {
+    let slot = if code.contains("0.0") { 8 } else { 6 };
+    if let Some(format) = table.number_formats.iter().find(|f| f.id == slot) {
         if &format.code == code {
-            return Ok(ID);
+            return Ok(slot);
         }
     } else if !table.cell_formats.iter().chain(&table.cell_style_formats)
-        .any(|xf| xf.number_format_id == Some(ID))
-        && !table.differential_formats.iter().any(|d| d.number_format.as_ref().is_some_and(|f| f.id == ID))
+        .any(|xf| xf.number_format_id == Some(slot))
+        && !table.differential_formats.iter().any(|d| d.number_format.as_ref().is_some_and(|f| f.id == slot))
     {
-        table.number_formats.push(NumberFormat { id: ID, code: code.clone() });
-        return Ok(ID);
+        table.number_formats.push(NumberFormat { id: slot, code: code.clone() });
+        return Ok(slot);
     }
     number_format_id(table, code)
 }

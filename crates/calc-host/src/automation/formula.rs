@@ -544,7 +544,7 @@ impl WorkbookAutomation {
                     }
                 }
             }
-            Ok(SessionCommand::EnterEntries { entries, form })
+            Ok(SessionCommand::EnterEntries { entries, form, regional: call.member.name.ends_with("Local") })
         })
     }
 }

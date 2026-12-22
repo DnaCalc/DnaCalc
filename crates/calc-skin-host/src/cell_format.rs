@@ -623,9 +623,10 @@ pub(crate) fn clipboard_merges(
 
 /// The entry formatter supplies the date or date-time code. The clock here is only a
 /// sizing sample. The actual value is calculated and published by the engine.
-pub(crate) fn entry_width(state: &State, typed: &[CellEdit], formats: &[CellEdit]) -> Vec<CellEdit> {
+pub(crate) fn entry_width(state: &State, typed: &[calc_host::TypedEntry], formats: &[CellEdit]) -> Vec<CellEdit> {
     use calc_doc_model::CellInput;
-    let [CellEdit::Set { at, input }] = typed else { return Vec::new() };
+    let [entry] = typed else { return Vec::new() };
+    let [CellEdit::Set { at, input }] = entry.edits.as_slice() else { return Vec::new() };
     let session = state.session();
     let host = session.host();
     let applied = formats.iter().find_map(|edit| match edit {

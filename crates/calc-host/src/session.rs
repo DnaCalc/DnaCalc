@@ -30,7 +30,8 @@
 //! identities, candidates, scenarios, sweeps, personas and Leptos signals.
 
 use crate::command::{CellEdit, CommandError, CommandReceipt, dispatch_slice};
-use crate::entry::{EntryRefusal, interpret_entry_at, interpret_entry_in};
+use crate::entry::{EntryRefusal, interpret_entry_at, interpret_entry_in, read_entry_at};
+use crate::entry_format::TypedEntry;
 use crate::history::{History, Inverse, Irreversible, MacroCheckpoint, Selection, Shown, Step, inverse};
 use crate::project::{ProjectedCell, ProjectedValue, ProjectionRequest, project};
 use crate::recalc::{HostProgress, calculate, calculate_full, step};
@@ -183,6 +184,8 @@ pub enum SkinIntent {
         entries: Vec<(GridArea, String)>,
         /// The dialect selected by the formula property that supplied the entries.
         form: FormulaForm,
+        /// Whether texts read under the user's region (Range.Formula2Local), not as US English.
+        regional: bool,
     },
     /// Cell edits (values, formulas and clears, over any cells) applied in order as one
     /// transaction and one undo step.
@@ -575,7 +578,10 @@ impl fmt::Debug for HostSession {
 }
 
 enum CellEntry<'a> {
-    Text(&'a str, Option<FormulaForm>),
+    /// What a person typed.
+    Typed(&'a str),
+    /// What a program put through a formula property, read as US English unless `regional`.
+    Program { text: &'a str, form: FormulaForm, regional: bool },
     Literal(CellInput),
 }
 
@@ -1922,11 +1928,11 @@ impl HostSession {
             SkinIntent::EnterCell { at, text } => {
                 let was_blank = self.host.model().cell(at).is_none();
                 let done = self
-                    .prepare_cell_entry(at, &text)
-                    .and_then(|mut edits| {
-                        let formats = self.prepare_entry_formats(&edits)?;
-                        edits.extend(formats);
-                        self.enter(edits, &mut receipt)
+                    .prepare_typed(at, &text, &[GridArea::cell(at)])
+                    .and_then(|mut typed| {
+                        let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
+                        typed.edits.extend(formats);
+                        self.enter(typed.edits, &mut receipt)
                     });
                 if done.is_ok() && was_blank && self.host.model().cell(at).is_some() {
                     // Excel's table AutoExpansion is its own undo step after the typing.
@@ -1942,34 +1948,39 @@ impl HostSession {
                     edits.extend(layout.into_iter().map(CellEdit::Layout));
                     self.enter(edits, &mut receipt)
                 }),
-            SkinIntent::EnterEntries { entries, form } => {
-                let mut edits = Ok(Vec::new());
+            SkinIntent::EnterEntries { entries, form, regional } => {
+                let mut typed = Vec::new();
+                let mut refused = None;
                 for (area, text) in &entries {
                     match self.prepare_entries_from(
                         area.first(),
                         &[*area],
-                        CellEntry::Text(text, Some(form)),
+                        CellEntry::Program { text, form, regional },
                     ) {
-                        Ok(more) => {
-                            if let Ok(all) = &mut edits {
-                                all.extend(more);
-                            }
-                        }
+                        Ok(entry) => typed.push(entry),
                         Err(error) => {
-                            edits = Err(error);
+                            refused = Some(error);
                             break;
                         }
                     }
                 }
-                edits.and_then(|edits| self.enter(edits, &mut receipt))
+                match refused {
+                    Some(error) => Err(error),
+                    None => {
+                        self.prepare_entry_formats(&typed).and_then(|formats| {
+                            let edits = typed.into_iter().flat_map(|entry| entry.edits).chain(formats).collect();
+                            self.enter(edits, &mut receipt)
+                        })
+                    }
+                }
             }
             SkinIntent::EnterSelection { text } => match self.selection().active {
                 Some(at) => self
-                    .prepare_entries(at, &text, &self.selection().areas)
-                    .and_then(|mut edits| {
-                        let formats = self.prepare_entry_formats(&edits)?;
-                        edits.extend(formats);
-                        self.enter(edits, &mut receipt)
+                    .prepare_typed(at, &text, &self.selection().areas)
+                    .and_then(|mut typed| {
+                        let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
+                        typed.edits.extend(formats);
+                        self.enter(typed.edits, &mut receipt)
                     }),
                 None => Err(IntentError::EmptySelection),
             },
@@ -2604,7 +2615,22 @@ impl HostSession {
         text: &str,
         areas: &[GridArea],
     ) -> Result<Vec<CellEdit>, IntentError> {
-        self.prepare_entries_from(origin, areas, CellEntry::Text(text, None))
+        Ok(self.prepare_typed(origin, text, areas)?.edits)
+    }
+
+    /// [`HostSession::prepare_entries`] with what [`HostSession::prepare_entry_formats`] needs.
+    pub fn prepare_typed(
+        &self,
+        origin: CellKey,
+        text: &str,
+        areas: &[GridArea],
+    ) -> Result<TypedEntry, IntentError> {
+        self.prepare_entries_from(origin, areas, CellEntry::Typed(text))
+    }
+
+    /// The formats Excel gives the cells of `typed` ([`crate::entry_format`]).
+    pub fn prepare_entry_formats(&self, typed: &[TypedEntry]) -> Result<Vec<CellEdit>, IntentError> {
+        crate::entry_format::prepare(&self.host, typed).map_err(IntentError::Workbook)
     }
 
     /// Prepare an exact literal for the same validated worksheet entry route.
@@ -2617,7 +2643,7 @@ impl HostSession {
         if matches!(input, CellInput::Formula(_)) {
             return Err(IntentError::Workbook("Choose a literal cell value.".into()));
         }
-        self.prepare_entries_from(origin, areas, CellEntry::Literal(input))
+        Ok(self.prepare_entries_from(origin, areas, CellEntry::Literal(input))?.edits)
     }
 
     fn prepare_entries_from(
@@ -2625,7 +2651,7 @@ impl HostSession {
         origin: CellKey,
         areas: &[GridArea],
         entry: CellEntry<'_>,
-    ) -> Result<Vec<CellEdit>, IntentError> {
+    ) -> Result<TypedEntry, IntentError> {
         let count = areas.iter().map(|area| area.cell_count()).sum::<u64>();
         if count == 0 {
             return Err(IntentError::EmptySelection);
@@ -2641,7 +2667,7 @@ impl HostSession {
         // before relocating formulas or validating inputs, or Unmerge would
         // expose entries the user never saw. Keep explicit automation writes
         // (EnterEntries supplies the formula form) on their own target list.
-        if count > 1 && !matches!(entry, CellEntry::Text(_, Some(_))) {
+        if count > 1 && !matches!(entry, CellEntry::Program { .. }) {
             let merges = self.host.merged_areas(origin.sheet());
             for area in areas {
                 for merged in &merges {
@@ -2651,18 +2677,43 @@ impl HostSession {
                 }
             }
         }
-        let (entry, text) = match entry {
-            CellEntry::Text(text, form) => {
-                let environment = self.host.entry_environment();
-                let mut entry = interpret_entry_at(text, Some(&environment), &self.host.model, origin)
-                    .map_err(IntentError::Entry)?;
-                if let (Some(CellInput::Formula(formula)), Some(form)) = (&mut entry, form) {
-                    *formula = FormulaText::with_form(formula.text().clone(), form)
-                        .expect("entry parser accepted a nonempty formula");
-                }
-                (entry, Some(text))
+        let mut environment = self.host.entry_environment();
+        if let CellEntry::Program { text, regional: false, .. } = entry {
+            environment = crate::entry::us_english(text, environment);
+        }
+        let (read, text) = match &entry {
+            CellEntry::Typed(text) => (read_entry_at(text, &environment, &self.host.model, origin), Some(*text)),
+            CellEntry::Program { text, .. } => {
+                let read = match read_entry_at(text, &environment, &self.host.model, origin) {
+                    Err(EntryRefusal::Signed { .. }) => crate::entry::program_entry(text, &environment),
+                    read => read,
+                };
+                (read, Some(*text))
             }
-            CellEntry::Literal(input) => (Some(input), None),
+            CellEntry::Literal(input) => (Ok((Some(input.clone()), calc_fml::EntryFormat::General)), None),
+        };
+        // `1/2` is a half in a cell that shows digits, whatever it is in another.
+        let half = |at: CellKey| {
+            let text = crate::entry_format::as_fraction(text?, self.host.number_format(at))?;
+            match interpret_entry_in(&text, Some(&environment)) {
+                Ok(input @ Some(CellInput::Number(_))) => input,
+                _ => None,
+            }
+        };
+        let (entry, format) = match (read, &entry) {
+            (Ok((Some(CellInput::Formula(formula)), format)), CellEntry::Program { form, .. }) => {
+                let formula = FormulaText::with_form(formula.text().clone(), *form)
+                    .expect("entry parser accepted a nonempty formula");
+                (Some(CellInput::Formula(formula)), format)
+            }
+            (Ok(read), _) => read,
+            // A person's `+1/2` is refused as text, but read in a number cell.
+            (Err(EntryRefusal::Signed { .. }), _)
+                if areas.iter().all(|area| cells_of(Some(*area)).all(|at| half(at).is_some())) =>
+            {
+                (None, calc_fml::EntryFormat::General)
+            }
+            (Err(refusal), _) => return Err(IntentError::Entry(refusal)),
         };
         for area in areas {
             for at in cells_of(Some(*area)).filter(|at| seen.insert(*at)) {
@@ -2675,6 +2726,7 @@ impl HostSession {
                     )),
                     other => other.clone(),
                 };
+                let input = half(at).or(input);
                 // A cell formatted as text (`@`) keeps what is typed as text, a formula's or a
                 // number's spelling too (Excel 16.0.20527, 2026-11-16, Touchstone sheet cases:
                 // =GROUPBY(...) entered over a text cell reads back as its own text). An entry
@@ -2710,44 +2762,7 @@ impl HostSession {
                 });
             }
         }
-        Ok(edits)
-    }
-
-    /// The cell formats Excel gives General cells for the typed formulas among `edits`: a formula
-    /// that is `NOW()` alone takes the built-in date-time format (22) and `TODAY()` alone the
-    /// built-in date format (14), which show m/d/yyyy h:mm and m/d/yyyy under en-US and follow
-    /// the locale otherwise (Windows, 2026-12-11: =NOW() in Classic showed 46367.20518 where Excel
-    /// shows a date and time). A cell with another format keeps it. The formats Excel gives other
-    /// formulas and typed dates, percentages and currency are not set (dc-lsljd).
-    pub fn prepare_entry_formats(&self, edits: &[CellEdit]) -> Result<Vec<CellEdit>, IntentError> {
-        let (mut date_time, mut date) = (Vec::new(), Vec::new());
-        for edit in edits {
-            let CellEdit::Set { at, input: CellInput::Formula(formula) } = edit else {
-                continue;
-            };
-            if !self.host.number_format(*at).is_some_and(|code| code.eq_ignore_ascii_case("General")) {
-                continue;
-            }
-            let call: String = formula.text().to_string_lossy().chars()
-                .filter(|c| !c.is_whitespace())
-                .collect::<String>()
-                .to_ascii_uppercase();
-            match call.as_str() {
-                "NOW()" => date_time.push(GridArea::cell(*at)),
-                "TODAY()" => date.push(GridArea::cell(*at)),
-                _ => {}
-            }
-        }
-        let patch = |code: &str| crate::FormatPatch { number_format: Some(code.to_owned()), ..Default::default() };
-        let (date_time_patch, date_patch) = (patch("m/d/yyyy h:mm"), patch("m/d/yyyy"));
-        let groups = [(&date_time[..], &date_time_patch), (&date[..], &date_patch)]
-            .into_iter()
-            .filter(|(areas, _)| !areas.is_empty())
-            .collect::<Vec<_>>();
-        if groups.is_empty() {
-            return Ok(Vec::new());
-        }
-        crate::format::prepare_groups(&self.host, groups).map_err(IntentError::Workbook)
+        Ok(TypedEntry { text: text.unwrap_or_default().to_owned(), format, edits })
     }
 
     /// The edit an entry makes ([`HostSession::authored`] of a set).

@@ -767,8 +767,8 @@ impl WorkbookAutomation {
         let mut edits = Vec::new();
         // Where areas overlap the later area's value stands (ww7), so a cell's edit is replaced.
         let mut placed: HashMap<CellKey, usize> = HashMap::new();
-        // Puts can give a General cell its first date, time or scientific format.
-        let mut automatic_formats = BTreeMap::new();
+        // What asks its cell for a number format: a text or a date.
+        let mut formatted = BTreeMap::new();
         let not_reached = Put::Input(Some(CellInput::Error(WorksheetErrorCode::NA)));
         for area in areas {
             for row in 0..area.row_count() {
@@ -789,17 +789,20 @@ impl WorkbookAutomation {
                     let (input, format) = match value {
                         Put::Input(input) => (input.clone(), None),
                         Put::Text(text) => {
-                            let (input, exponent) =
+                            let (input, format) =
                                 text_put(text, session.host().number_format(at), &environment)?;
-                            (input, exponent.then_some("0.00E+00"))
+                            (input, format.map(|format| (text.to_string_lossy(), format)))
                         }
                         Put::Date { raw, serial } => {
-                            date_cell_input(*raw, *serial, session.host().number_format(at))?
+                            let (input, code) =
+                                date_cell_input(*raw, *serial, session.host().number_format(at))?;
+                            (input, code.map(|code| (String::new(), calc_fml::EntryFormat::Code(code))))
                         }
                     };
-                    automatic_formats.remove(&at);
-                    if let Some(code) = format {
-                        automatic_formats.insert(at, code);
+                    formatted.remove(&at);
+                    if let (Some(input), Some((text, format))) = (&input, format) {
+                        let edits = vec![CellEdit::Set { at, input: input.clone() }];
+                        formatted.insert(at, crate::TypedEntry { text, format, edits });
                     }
                     let edit = match input {
                         Some(input @ CellInput::Formula(_)) => {
@@ -837,26 +840,9 @@ impl WorkbookAutomation {
                 }
             }
         }
-        if !automatic_formats.is_empty() {
-            let mut areas_by_format = BTreeMap::<_, Vec<_>>::new();
-            for (at, code) in automatic_formats {
-                areas_by_format.entry(code).or_default().push(GridArea::cell(at));
-            }
-            let groups: Vec<_> = areas_by_format
-                .into_iter()
-                .map(|(code, areas)| {
-                    let patch = crate::FormatPatch {
-                        number_format: Some(code.to_owned()),
-                        ..Default::default()
-                    };
-                    (areas, patch)
-                })
-                .collect();
-            let mut formats = crate::format::prepare_groups(
-                session.host(),
-                groups.iter().map(|(areas, patch)| (areas.as_slice(), patch)),
-            )
-            .map_err(|error| {
+        if !formatted.is_empty() {
+            let formatted = formatted.into_values().collect::<Vec<_>>();
+            let mut formats = session.prepare_entry_formats(&formatted).map_err(|error| {
                 AutoError::not_modelled(format!("Range.Value number format: {error}"), "dc-1nbp.6")
             })?;
             formats.append(&mut edits);
@@ -1263,23 +1249,20 @@ fn date_cell_input(
 }
 
 /// What a text put through `Range.Value` or `Value2` stores in a cell of number format `format`,
-/// and whether the cell takes the scientific format `0.00E+00`. Excel 16.0.20625.20108 (ww17 E11,
+/// and the format it asks of the cell, `None` where the cell keeps its own. Excel 16.0.20625.20108 (ww17 E11,
 /// 136 puts, both members alike, `ww17-e11-text-assignment.jsonl`):
 /// - a cell formatted as text (`@`) keeps the text, the empty text too; a leading apostrophe is
 ///   dropped (`'00123` is the text `00123`);
 /// - elsewhere the empty text clears the cell, a leading apostrophe makes the rest text (a lone
-///   `'` is the empty text), and other text reads as a typed entry: `TRUE`, `#N/A`, `=2+3` (a
-///   formula), `00123`, `+00123` and ` 23 ` (numbers; the format stays), `1E3` (1000, and a
-///   General cell becomes `0.00E+00`); a lone UTF-16 surrogate stays text.
-///
-/// A text that reads as a date, time, percentage or fraction (`1/2`, `2024-03-07`) is refused:
-/// the number format Excel gives a General cell then (`d-mmm`, `m/d/yyyy`) and the reading under
-/// other formats (`1/2` is 0.5 in a `0.00` cell) belong to dc-ye8dd.
+///   `'` is the empty text), and other text reads as an entry in US English whatever the region
+///   ([`crate::entry::us_english`]): `TRUE`, `#N/A`, `=2+3` (a formula), `00123`, `+00123` and ` 23 `
+///   (numbers), `1/2` (2 January, and 0.5 in a `0.00` cell), `$5`, `+abc` (text); a lone UTF-16
+///   surrogate stays text.
 fn text_put(
     text: &calc_value::ExcelText,
     format: Option<&str>,
     environment: &calc_func::locale::CalcEnvironment,
-) -> Result<(Option<CellInput>, bool), AutoError> {
+) -> Result<(Option<CellInput>, Option<calc_fml::EntryFormat>), AutoError> {
     let cell_text = |units: &[u16]| {
         calc_doc_model::CellText::new(calc_value::ExcelText::from_utf16_code_units(
             units.to_vec(),
@@ -1289,13 +1272,13 @@ fn text_put(
     };
     let units = text.utf16_code_units();
     if units.first() == Some(&u16::from(b'\'')) {
-        return Ok((Some(cell_text(&units[1..])?), false));
+        return Ok((Some(cell_text(&units[1..])?), None));
     }
     if format == Some("@") {
-        return Ok((Some(cell_text(units)?), false));
+        return Ok((Some(cell_text(units)?), None));
     }
     if units.is_empty() {
-        return Ok((None, false));
+        return Ok((None, None));
     }
     let Ok(typed) = String::from_utf16(units) else {
         // An unpaired surrogate reads as no number, logical or error.
@@ -1305,27 +1288,20 @@ fn text_put(
                 "dc-1nbp.6",
             ));
         }
-        return Ok((Some(cell_text(units)?), false));
+        return Ok((Some(cell_text(units)?), None));
     };
-    match crate::interpret_entry_in(&typed, Some(environment)) {
-        Ok(Some(CellInput::Number(number))) => {
-            let plain = typed.trim_matches(' ');
-            if !crate::entry::is_plain_number(plain) {
-                return Err(AutoError::not_modelled(
-                    "Range.Value text that reads as a date, time, percentage or fraction (E11)",
-                    "dc-ye8dd",
-                ));
-            }
-            let general = format.is_none_or(|format| format.eq_ignore_ascii_case("General"));
-            Ok((
-                Some(CellInput::Number(number)),
-                general && plain.contains(['e', 'E']),
-            ))
-        }
-        Ok(input) => Ok((input, false)),
+    let environment = crate::entry::us_english(&typed, *environment);
+    if let Some(fraction) = crate::entry_format::as_fraction(&typed, format)
+        && let Ok((input @ Some(CellInput::Number(_)), format)) =
+            crate::entry::program_entry(&fraction, &environment)
+    {
+        return Ok((input, Some(format)));
+    }
+    match crate::entry::program_entry(&typed, &environment) {
+        Ok((input, format)) => Ok((input, Some(format))),
         Err(crate::entry::EntryRefusal::NumberShaped { .. }) => Err(AutoError::not_modelled(
             "Range.Value text that may read as a number, date or formula (E11)",
-            "dc-ye8dd",
+            "dc-g0n31",
         )),
         Err(refusal) => Err(AutoError::not_modelled(
             format!("Range.Value text Excel's entry would not take: {refusal}"),

@@ -3381,6 +3381,7 @@ fn dc_9d7pp__the_files_document_properties_are_told_as_it_states_them() {
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
     let (host, sheet) = localized_workbook();
+    host.set_wall_clock(|| Some(46_378.75));
     let operator = port(&host);
     let at = |row, column| Key(sheet.0, sheet.1, row, column);
     operator.commit(batch(1, vec![
@@ -3417,19 +3418,20 @@ fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
         let RawValue::Text(units) = choice else { panic!("a typed list has text items") };
         let key = at(row as u32 + 1, 1);
         let entered = String::from_utf16(units).unwrap();
-        let reply = operator.commit(revised(row as u64 + 10, stamp(), ModelChange::Enter { at: key, text: entered.clone() }));
-        // Excel enters 2 January. A typed date is refused everywhere until dc-b1l reads it.
-        if entered == "1/2" {
-            assert!(matches!(reply, Err(Refusal::Excel { ref reason }) if reason.contains("dc-b1l")), "{reply:?}");
-        } else {
-            reply.unwrap();
-        }
+        operator.commit(revised(row as u64 + 10, stamp(), ModelChange::Enter { at: key, text: entered })).unwrap();
     }
     while host.advance() {}
-    for (row, value) in [(2, number(4.0)), (4, number(1.0)), (6, RawValue::Logical(true)),
+    // 1/2 is 2 January of the clock's year.
+    for (row, value) in [(2, number(4.0)), (4, number(1.0)), (5, number(46_024.0)), (6, RawValue::Logical(true)),
         (7, RawValue::Error("#NAME?".into())), (8, number(0.5))] {
         assert_eq!(shown(at(row, 1)), value, "row {row}");
     }
+    host.with_session(SelectionCause::History, |session| {
+        for (row, format) in [(2, "General"), (5, "d-mmm"), (8, "0%")] {
+            let cell = calc_host::value::CellKey::new(sheet.id(), row, 1).unwrap();
+            assert_eq!(session.host().number_format(cell).map(|code| code.replace("dd", "d")), Some(format.into()));
+        }
+    });
     let outside = |id, words: &str| operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(9, 1), text: words.into() }));
     assert!(matches!(outside(30, "5"), Err(Refusal::Validation { .. })));
     assert!(matches!(outside(31, "FALSE"), Err(Refusal::Validation { .. })));
