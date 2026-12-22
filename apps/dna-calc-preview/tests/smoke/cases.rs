@@ -21226,6 +21226,100 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // U0.15a, dc-aj4f3.
+    Case {
+        name: "A page holds a worksheet and a live excerpt of another: they scroll, enter and print, and let go when the page closes",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Into("name-box", "B300"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-cell=B300]", true)),
+            Action::Keys("grid", "far down\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B300]", "far down")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Js("the second sheet is active", "__dnaProbe().active?.[0] === 1 && !!document.querySelector('[data-dnacalc=grid] [data-cell=A1]')")),
+            Action::Keys("grid", "=Sheet1!A1+100\u{e007}"),
+            Action::Wait(Check::Text("[data-dnacalc=grid] [data-cell=A1]", "107")),
+            Action::Wait(Check::Js("the updates that Classic reads are counted", "(window.__idleWatches = __dnaProbe().watches) > 0")),
+            Action::Click("[data-command='studio.open']"),
+            Action::Into("skin-source", r#"{
+                "schema":"dna.view/1","id":"custom.board","name":"Board",
+                "stage":{"id":"main","block":"page","props":{"page":"home"}},
+                "chrome":{"sheet_tabs":true,"bridge":["name-box","formula-bar"],"toolbars":[{"id":"tools","label":"Tools","items":[
+                    {"id":"tools.print","kind":"button","label":"Print Selection","command":"classic.print-selection"}
+                ]}]},
+                "pages":{"home":{"schema":"dna.page/1","title":"Board","root":{"kind":"stack","children":[
+                    {"kind":"part","id":"sheet","component":"grid"},
+                    {"kind":"part","id":"first","component":"sheet-excerpt","props":{"sheet":"sheet1"}},
+                    {"kind":"part","id":"none","component":"sheet-excerpt","props":{"sheet":"Nowhere"}}
+                ]}}}
+            }"#),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Text("[data-dnacalc=grid] [data-cell=A1]", "107")),
+            Action::Wait(Check::Text("[data-dnacalc=sheet-excerpt] [data-cell=A1]", "7")),
+            Action::Wait(Check::TextContains("sheet-stage-missing", "no sheet Nowhere")),
+            // The page's own worksheet scrolls past what it first drew and takes an entry there.
+            Action::Click("[data-dnacalc=grid] [data-cell=B2]"),
+            Action::KeyChord("", "\u{e00f}"),
+            Action::KeyChord("", "\u{e00f}"),
+            Action::KeyChord("", "\u{e00f}"),
+            Action::Wait(Check::Js("the worksheet drew other rows", "__dnaProbe().active[2] > 43 && !document.querySelector('[data-dnacalc=grid] [data-cell=A1]')")),
+            Action::Keys("grid", "=Sheet1!A1*2\u{e007}"),
+            Action::Wait(Check::Js("the entry is in", "[...document.querySelectorAll('[data-dnacalc=grid] td')].some((cell) => cell.textContent === '14')")),
+            // The excerpt scrolls by key, reads as it goes and leaves the selection alone.
+            Action::Wait(Check::Js("the selection is known", "(window.__was = JSON.stringify(__dnaProbe().active), document.querySelector('[data-dnacalc=sheet-excerpt]').focus(), true)")),
+            Action::KeyChord("", "\u{e00f}"),
+            Action::KeyChord("", "\u{e00f}"),
+            Action::Wait(Check::Js("a key scrolls the excerpt", "!document.querySelector('[data-dnacalc=sheet-excerpt] [data-cell=A1]')")),
+            Action::Wait(Check::Js("the excerpt reaches row 300", r#"(() => {
+                const grid = document.querySelector('[data-dnacalc=sheet-excerpt]');
+                const cell = grid.querySelector('[data-cell=B300]');
+                if (cell) return cell.textContent === 'far down';
+                grid.scrollTop += 150;
+                return false;
+            })()"#)),
+            Action::Wait(Check::Js("row 300 stands in the middle", r#"(() => {
+                const cell = document.querySelector('[data-dnacalc=sheet-excerpt] [data-cell=B300]');
+                if (!cell) return false;
+                const at = cell.getBoundingClientRect().top;
+                cell.scrollIntoView({ block: 'center' });
+                return cell.dataset.cell === 'B300' && Math.abs(cell.getBoundingClientRect().top - at) < 2;
+            })()"#)),
+            Action::Click("[data-dnacalc=sheet-excerpt] [data-cell=B300]"),
+            Action::Wait(Check::Js("reading selects nothing", "JSON.stringify(__dnaProbe().active) === window.__was")),
+            // A print of the selection, given up.
+            Action::Click("[data-node='tools.print']"),
+            Action::Wait(Check::Rendered("classic-print-preview", true)),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::Absent("classic-print-preview")),
+            // A view beside it follows the selection and leaves the keys where they are.
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.beside']"),
+            Action::Click("[data-node='views.beside.inspector']"),
+            Action::Wait(Check::Js("the Inspector is beside the page", "!!document.querySelector('[data-slot=companion]')")),
+            Action::Click("[data-dnacalc=grid] tbody tr:nth-child(12) td:nth-of-type(3)"),
+            Action::KeyChord("", "\u{e015}"),
+            Action::Wait(Check::Js("the Inspector names the new cell and the page has the keys", r#"(() => {
+                const cell = document.querySelector('[data-dnacalc=grid] td.dna-active')?.dataset.cell;
+                return !!cell && document.querySelector('[data-slot=companion]').textContent.includes(cell)
+                    && __dnaProbe().view === 'custom.board' && !document.activeElement.closest('[data-slot=companion]');
+            })()"#)),
+            // Going to the sheet makes it the active one, in the page's worksheet too.
+            Action::Click("sheet-stage-show"),
+            Action::Wait(Check::Js("the first sheet is active", "__dnaProbe().active[0] === 0")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.beside']"),
+            Action::Click("[data-node='views.close-beside']"),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.classic']"),
+        ],
+        checks: &[
+            Check::Js("the page let go of all it read", "__dnaProbe().view === 'classic' && !document.querySelector('[data-dnacalc=sheet-excerpt]') && __dnaProbe().watches <= window.__idleWatches"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
     // dc-vaqcu: the loan's app lists its cells; then an app over an add-in function and a circle.
     Case {
         name: "Forms maker shows what an app depends on, names an add-in and names a circle",
@@ -21278,7 +21372,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 561;
+const DIALOG_CASES: usize = 562;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -25770,5 +25864,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-macro-files", 557),
     dialog_single_case("classic-number-font", 558),
     dialog_single_case("own-views", 559),
-    dialog_single_case("app-scope", 560),
+    dialog_single_case("page-worksheets", 560),
+    dialog_single_case("app-scope", 561),
 ];

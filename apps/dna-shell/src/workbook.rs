@@ -671,6 +671,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "dialog": dna_kit::dialog::probe(session),
         "recovery": dna_kit::recovery::probe(session),
         "held": session.held_edits(),
+        "watches": session.open_watches(),
     })
 }
 
