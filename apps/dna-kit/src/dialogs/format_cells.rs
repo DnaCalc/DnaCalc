@@ -914,6 +914,7 @@ mod tests {
             date1904: false,
             merge_discards: false,
             merge_across_discards: false,
+            active_format: None,
         }
     }
 
