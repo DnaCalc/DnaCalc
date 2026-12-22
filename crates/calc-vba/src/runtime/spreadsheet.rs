@@ -284,6 +284,9 @@ pub(crate) struct SpreadsheetHost {
     /// CalcVBA's host for objects outside DNA Calc: the system's COM on Windows, for every
     /// project. DNA's own objects never reach it.
     com: Option<Arc<dyn HostServices>>,
+    /// Whether a program may have the portable classes CalcVBA offers where there is no system
+    /// COM. Guarded refuses them, as it refuses every outside class (OBJECT_MODEL.md 8a).
+    offers_portable_classes: bool,
     /// The record of outside requests: the load's audit log when it has a policy.
     audit: calcvba_hal::AuditHandle,
     /// Native Declare is available only while loading a Windows project in Full mode.
@@ -394,6 +397,8 @@ impl SpreadsheetHost {
             model_id,
             external_model,
             com: platform_services(true, false),
+            offers_portable_classes: cfg!(not(windows))
+                && context.policy() != Some(crate::policy::PolicyMode::Safe),
             audit: context.audit().cloned().unwrap_or_default(),
             native_dynlink,
             // Empty until a portable class registers (dc-8svfs.8): `New Excel.Application` in
@@ -425,9 +430,12 @@ impl SpreadsheetHost {
     /// CalcVBA's host for an object that is not DNA's. Every object of DNA's (a range, a form, a
     /// control) is a host object or a document that stands for one.
     fn foreign(&self, object: &ObjectRef) -> Option<&dyn ComHal> {
+        if projection::unwrap_host_document(object).is_some() {
+            return None;
+        }
         match &self.com {
-            Some(com) if projection::unwrap_host_document(object).is_none() => Some(com.com()),
-            _ => None,
+            Some(com) => Some(com.com()),
+            None => self.offers_portable_classes.then(|| self.base.com()),
         }
     }
 
@@ -578,6 +586,18 @@ impl SpreadsheetHost {
 impl HostServices for SpreadsheetHost {
     fn is_host_class(&self, target: &str) -> bool {
         target.eq_ignore_ascii_case(descriptor::GLOBAL_GUID_TEXT)
+    }
+    fn permits_com_activation(&self) -> bool {
+        self.com.is_some()
+    }
+    /// CalcVBA's portable classes, made by the host that serves the project's files: they see the
+    /// same mounts and current directory as `Open` and `Dir`.
+    fn create_offered_object(&self, prog_id: &str) -> HalResult<Option<Variant>> {
+        if self.offers_portable_classes {
+            self.base.create_offered_object(prog_id)
+        } else {
+            Ok(None)
+        }
     }
     /// Outside objects take one route, the general one, which has every fallback Excel has.
     fn typed_route_takes_outside_objects(&self) -> bool {
