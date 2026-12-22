@@ -5,7 +5,12 @@ use super::{
     text::{RawTag, xstring_attribute},
 };
 use crate::{
-    load::{MAIN_NAMESPACE, address::column_letters, filter::VISIBILITY},
+    load::{
+        MAIN_NAMESPACE,
+        address::column_letters,
+        conditional::{EXTENSION_ICON_SETS, X14_NAMESPACE},
+        filter::{COMPATIBILITY, VISIBILITY},
+    },
     xml::{XmlEvent, XmlPart},
 };
 use calc_doc_model::{AutoFilter, Axis, Definitions, FilterCriteria};
@@ -181,6 +186,21 @@ pub(super) fn render(prefix: &str, filter: &AutoFilter, definitions: &Definition
                     format!(
                         "<{prefix}colorFilter dxfId=\"{dxf_id}\" cellColor=\"{}\"/>",
                         u8::from(*cell_color)
+                    )
+                    .bytes(),
+                );
+            }
+            // The sets of Excel 2010 are not in the main schema: they go into an alternative that a reader of the
+            // extension takes. Without a fallback, an older reader keeps the hidden rows and no criteria.
+            FilterCriteria::Icon {
+                set,
+                index: Some(index),
+            } if EXTENSION_ICON_SETS.contains(&set.as_str()) => {
+                out.extend(
+                    format!(
+                        "<mc:AlternateContent xmlns:mc=\"{COMPATIBILITY}\"><mc:Choice Requires=\"x14\" \
+                         xmlns:x14=\"{X14_NAMESPACE}\"><x14:iconFilter iconSet=\"{set}\" iconId=\"{index}\"/>\
+                         </mc:Choice></mc:AlternateContent>"
                     )
                     .bytes(),
                 );

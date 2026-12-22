@@ -1060,8 +1060,9 @@ valid: true                                               <span class="c"># exit
     <thead><tr><th>File or command</th><th>What it holds</th></tr></thead>
     <tbody>
       <tr><td><code>schemas/dna.view-1.schema.json</code>, <code>dna.arrangement-1</code>, <code>dna.skin-1</code>, <code>dna.page-1</code>, <code>dna.deployment-1</code><br><code>dnacalc skin schema dna.view/1</code></td><td>One JSON Schema (draft 2020-12) per kind of document: members, which are required, defaults, the names also read (<code>Stack</code> for <code>stack</code>) and the <code>kind</code> tag of a page node. Each lists under <code>x-dna-semantic</code> what a schema cannot decide.</td></tr>
-      <tr><td><code>catalogue.json</code><br><code>dnacalc skin catalogue</code></td><td>Every block with its regions, properties, slots, commands, states and an example; every command with its label, what it does on screen (<code>does</code>, one line; written for the window's general commands so far, and the generated index says for how many), arguments, the condition it runs under, the state it shows, its keys with their layer, and its Office id; the panels; the key layers in the order they win; a minimal document for each region; and what a set of broken documents is refused for.</td></tr>
+      <tr><td><code>catalogue.json</code><br><code>dnacalc skin catalogue</code></td><td>Every block with its regions, properties, slots, commands, states and an example; every command with its label, what it does on screen (<code>does</code>, one line; written for the window's general commands so far, and the generated index says for how many), arguments, the condition it runs under, the state it shows, its keys with their layer, and its Office id; the panels; the key layers in the order they win, how a chord is written, the eight Safety keys and what the check cannot know of a browser's own keys (<code>keyboard</code>); the names a view id and a toolbar id may not take (<code>names</code>); the ids an arrangement's <code>tools</code> accepts (<code>tools</code>); the values of a place's <code>icon</code> (<code>icons</code>); a minimal document for each region; and what a set of broken documents is refused for.</td></tr>
       <tr><td><code>docs/generated/skin-catalogue.md</code></td><td>The same as tables, for reading.</td></tr>
+      <tr><td><code>examples/starters/</code></td><td>The four views the Studio's New Custom view starts from, written from the code that offers them: <code>retro</code> (menus and toolbars), <code>excel-ribbon</code> (the whole Excel ribbon as a view's own copy), <code>agentic</code> and <code>blank</code>. Copy one, give it your own <code>id</code> and <code>name</code>, and change it.</td></tr>
       <tr><td><code>examples/minimal/</code></td><td>The smallest document that fills each region: stage, bridge, chrome, sheet tabs, status, dock and page.</td></tr>
     </tbody>
   </table></div>
@@ -1116,6 +1117,9 @@ saved: {"bytes":6941,"path":"Loan-bound.xlsx"}</pre>
         <span class="k">"bind"</span>: { <span class="k">"value"</span>: { <span class="k">"anchor"</span>: <span class="s">"00000000-0000-0000-0000-000000000004"</span>, <span class="k">"address"</span>: <span class="s">"Loan!B4"</span> } } } ] } } },
   <span class="k">"keymap"</span>: { <span class="k">"profile"</span>: <span class="s">"excel-365-win-en-us"</span>, <span class="k">"bindings"</span>: [
     { <span class="k">"when"</span>: <span class="s">"view:custom.loan-desk &amp;&amp; !editing"</span>, <span class="k">"chord"</span>: <span class="s">"Ctrl+Shift+K"</span>, <span class="k">"command"</span>: <span class="s">"calc.calculate"</span> } ] } }</pre>
+  <p>A page's <code>input</code> says when what was typed is written. In a text field every keystroke is kept as a draft and nothing is written yet. With <code>"live"</code> (the default) Enter in the field writes that one input; leaving the field does not write, and the draft stays in the field. A checkbox, a choice list, a slider and a stepper write as soon as the person changes them. With <code>"batched"</code> nothing is written by Enter or by a change: the page shows <b>Apply inputs</b> and <b>Discard</b> below its parts, and Apply writes all drafts as one change (<code>page.apply-inputs</code>, <code>page.discard-inputs</code>). Escape in a field takes back what was typed in that field. <span class="src">Read from <code>dna-kit</code> (<code>page/editor.rs</code>, <code>page/input.rs</code>); Enter on a live page was seen in Chrome, leaving a field and a batched page were not.</span></p>
+  <p>A part has no number format of its own. A <code>value</code> part shows the text the workbook gives for the cell, in the cell's own number format, as the worksheet shows it; so in <code>Loan.xlsx</code>, whose cells are General, the rate reads 0.05 and the payment 1073.643246. Format the cell in the workbook (Percentage, or two decimals) and the page follows.</p>
+  <p>While the focus is in a field (a page's input, or any text box, list or editable text) a key belongs to the field. Only a chord with Alt reaches the keymap from there, and Escape from a page's input; so <code>Ctrl+Shift+K</code> above does nothing while the person types in Annual rate and runs once the focus is on the page itself. This holds for every chord, not only for keys that type text, and no <code>when</code> changes it: a condition is looked at only after the key has reached the keymap. Give a key that must work from a field an Alt chord, or put the command on a toolbar button.</p>
   <p>Check it with the workbook it is for. Every binding is checked, and a grid's <code>sheet</code> must be in the workbook. A refusal names each place and what to run:</p>
 <pre><span class="c">$</span> dnacalc skin validate loan-desk.dnaview.json --workbook Loan.xlsx
 dnacalc: loan-desk.dnaview.json: pages.desk.root.children[0].bind.value · Loan!B2: the workbook has no anchor
@@ -1288,7 +1292,7 @@ valid: true</pre>
       <text x="24" y="118" class="ink2 sm">3 · submit as a Try-On; the person keeps or discards</text>
       <text x="24" y="146" class="ink3 sm">Keeping it is one PresentationChange.</text>
       <text x="24" y="162" class="ink3 sm">The model revision provably does not move.</text>
-      <text x="24" y="184" class="greenink sm b">steps 1–2 built</text><text x="124" y="184" class="ink3 sm b">· step 3 designed</text>
+      <text x="24" y="184" class="greenink sm b">steps 1–2 built</text><text x="124" y="184" class="ink3 sm b">· step 3 in build</text>
       <rect x="398" y="10" width="372" height="186" rx="14" class="fpaper steal w2"/>
       <text x="412" y="36" class="ink big">Lane 2 · Model</text>
       <text x="412" y="56" class="ink3 sm">cells, formulas, names</text>
@@ -1297,7 +1301,7 @@ valid: true</pre>
       <text x="412" y="118" class="ink2 sm">3 · send a Proposal of units, each a Batch</text>
       <text x="412" y="136" class="ink2 sm">4 · the person ticks units; Decide commits them</text>
       <text x="412" y="162" class="ink3 sm">Each accepted unit is its own history entry.</text>
-      <text x="412" y="184" class="greenink sm b">steps 1–2 built</text><text x="512" y="184" class="ink3 sm b">· steps 3–4 designed</text>
+      <text x="412" y="184" class="greenink sm b">steps 1–2 built</text><text x="512" y="184" class="ink3 sm b">· steps 3–4 in build</text>
     </svg>
     </div></div>
   </figure>
@@ -1311,8 +1315,8 @@ valid: true</pre>
       <tr><td>To know what an edit would write</td><td class="wrapc"><code>WorkbookPort::preview(&amp;batch, PreviewDepth::WritesOnly)</code> returns the exact cell writes, warnings and any refusal, without committing.</td><td><span class="st built">Built</span></td></tr>
       <tr><td>Not to overwrite someone</td><td class="wrapc">Set <code>Batch.base</code> to the model revision you read and <code>Batch.expects</code> to what you read. A change underneath you returns <code>Refusal::Conflict</code>.</td><td><span class="st built">Built</span></td></tr>
       <tr><td>A permission level</td><td class="wrapc"><code>SkinHost::connect(origin, policy)</code>. The policy is fixed at connection and held at the host: <code>Look</code> and <code>Propose</code> connections get <code>PolicyRefused</code> on <code>commit</code>; <code>ApplyThenReview</code> commits are marked <code>unreviewed</code>.</td><td><span class="st built">Built</span></td></tr>
-      <tr><td>To propose model changes</td><td class="wrapc"><code>Proposal</code> of units with dependencies, subset preview, and <code>Operation::Decide</code>.</td><td><span class="st designed">Designed</span></td></tr>
-      <tr><td>A record of what you did</td><td class="wrapc">The trail, kept in the workbook's view part and switchable off (owner decision 14).</td><td><span class="st designed">Designed</span></td></tr>
+      <tr><td>To propose model changes</td><td class="wrapc"><code>Proposal</code> of units with dependencies, subset preview, and <code>Operation::Decide</code>. The host and the window's proposals card have them, with tests; not exercised in a browser here.</td><td><span class="st build">In build</span></td></tr>
+      <tr><td>A record of what you did</td><td class="wrapc">The trail, kept in the workbook's view part and switchable off (owner decision 14). The host records it, with tests.</td><td><span class="st build">In build</span></td></tr>
       <tr><td>To see the page as a person does</td><td class="wrapc"><code>window.__dnaProbe()</code> on the preview page; <code>data-command</code> and <code>data-dnacalc</code> attributes on the shell's controls.</td><td><span class="st preview">Preview</span></td></tr>
     </tbody>
   </table></div>

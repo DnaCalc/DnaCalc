@@ -1,0 +1,23 @@
+{
+  "id": "custom.blank",
+  "name": "Blank",
+  "pages": {
+    "home": {
+      "input": "live",
+      "root": {
+        "children": [],
+        "kind": "stack"
+      },
+      "schema": "dna.page/1",
+      "title": "Home"
+    }
+  },
+  "schema": "dna.view/1",
+  "stage": {
+    "block": "page",
+    "id": "main",
+    "props": {
+      "page": "home"
+    }
+  }
+}

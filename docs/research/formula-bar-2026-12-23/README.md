@@ -8,7 +8,11 @@ separators" off. The region's sign is a no-break space, but Excel turns it into 
 `1 234` typed with a plain space is a number, and typed with a no-break space it is text.
 
 - `f2.tsv`: value and format, what the cell shows, what F2 shows, and what Enter without a change leaves.
+- `f2-more.tsv`: the same for half seconds, fractions, text, TRUE and FALSE, more date patterns and more numbers.
+- `f2-small.tsv`: the same for very small and very large numbers.
 - `typed-percent.tsv`: what is typed in percent and other cells, with automatic percent entry on and off.
+- `typed-percent-editor.tsv`: the editor's text after each character, in an empty cell and in one that holds 0.25, with digits
+  of other scripts too.
 - `pasted-percent.tsv`: the same kind of text pasted as a column.
 
 ## Findings: F2
@@ -22,6 +26,13 @@ separators" off. The region's sign is a no-break space, but Excel turns it into 
 - `0%` and the like show the value times 100 with up to 15 digits and `%`. `General%` and `0.0"%"` show the bare number.
 - Any other number shows 15 digits without its format, so Enter turns 1/3 into 0.333333333333333.
 - A number in a Text cell becomes text on Enter.
+- A fraction shows as its number (0.5). A mix such as `# ?/?%` shows the bare number, not a percentage.
+- Text shows as it is, with `'` in front only when the cell has one as its prefix or the text itself starts with one. Enter
+  reads the text again: `5` becomes 5, `TRUE` a Boolean, `=no` a formula. In a Text cell it stays, and TRUE becomes text.
+  A `%` is never added when the entry starts from F2.
+- A number is written out when that takes at most 21 characters, not counting a minus sign, else it has the E form: 1E-19 and
+  1E+20 are written out, 1.5E-19, 1.23456789012345E-06 and 1E+21 are not. For a percentage the rule counts value times 100
+  without its `%`. After Enter an E-form entry gives the cell the format 0.00E+00. (`f2-small.tsv`)
 - Enter can change the number format too (column `format after`).
 
 ## Findings: typing in a percent cell, automatic percent entry on (Excel's default)
@@ -32,3 +43,9 @@ separators" off. The region's sign is a no-break space, but Excel turns it into 
 - An entry that starts with `=`, `(`, `'`, a letter or a space gets no `%`: `(5)` is -500%.
 - With the option off, 5 is 500%, 1/2 is 0.5 with a fraction format, and 1:30 a time.
 - Pasted text never gets a `%`: 5 is 500%.
+- The `%` appears with the first digit (`5%`), also after a sign (`-` then `-5%`), and stays behind the cursor: `1/2%`. Typing
+  `%` yourself does not double it. It does not appear when the entry starts with `.`, `=`, `(`, `'`, a letter, a space or `--`.
+- What the cell held makes no difference. A refused entry leaves the old value.
+- Arabic-Indic and Devanagari digits count as digits (`٥` is 5%, and in a General cell 5 with the format [$-2000401]0).
+  Full-width digits get the `%` in the editor but the entry is text.
+- `-1:30` is a formula over rows 1 to 30, hence #SPILL!. The text of the refusal message could not be read.

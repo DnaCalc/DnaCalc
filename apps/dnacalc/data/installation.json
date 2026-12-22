@@ -675,5 +675,7 @@
     "inspector.trace",
     "selection-pane"
   ],
-  "extensions": {"dnakode.live-tree":"1.0.0"}
+  "extensions": {"dnakode.live-tree":"1.0.0"},
+  "tools": ["explorer.dock"],
+  "icons": ["new","open","save","print","print-preview","spelling","cut","copy","paste","format-painter","undo","redo","hyperlink","auto-sum","sort-ascending","sort-descending","chart","help","find","bold","italic","underline","font-size-up","font-size-down","align-top","align-middle","align-bottom","orientation","wrap-text","fill-down","clear","double-underline","align-left","align-center","align-right","merge-center","currency","percent","comma","increase-decimal","decrease-decimal","increase-indent","decrease-indent","fill-color","font-color","border-none","border-bottom","border-double-bottom","border-thick-bottom","border-top","border-left","border-right","border-top-bottom","border-top-double-bottom","border-top-thick-bottom","border-all","border-outside","border-thick-outside"]
 }
