@@ -266,6 +266,7 @@ mod tests {
             zoom: 100,
             hide_drawing_objects: false,
             show_grid_lines: None,
+            hide_headings: false,
             page: None,
             show_formulas: false,
             show_outline_symbols: None,

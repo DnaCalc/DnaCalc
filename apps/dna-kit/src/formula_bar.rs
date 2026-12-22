@@ -32,6 +32,7 @@ pub struct FormulaBar {
     point_sheet: RwSignal<PointWorksheet>,
     caret: RwSignal<usize>,
     reference_badges: RwSignal<Vec<ReferenceBadge>>,
+    shown: RwSignal<bool>,
 }
 
 impl Default for FormulaBar {
@@ -43,11 +44,21 @@ impl Default for FormulaBar {
             point_sheet: RwSignal::new(PointWorksheet::default()),
             caret: RwSignal::new(0),
             reference_badges: RwSignal::new(Vec::new()),
+            shown: RwSignal::new(true),
         }
     }
 }
 
 impl FormulaBar {
+    /// Whether the window shows the formula bar, with the name box beside it.
+    pub fn shown(self) -> bool {
+        self.shown.get()
+    }
+
+    pub fn toggle(self) {
+        self.shown.update(|shown| *shown = !*shown);
+    }
+
     pub fn caret(self) -> usize {
         self.caret.get()
     }

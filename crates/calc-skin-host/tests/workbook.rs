@@ -5173,6 +5173,49 @@ fn new_scales_bars_and_icons_match_the_ones_in_an_excel_workbook() {
     }
 }
 
+/// Stars, triangles and boxes show the same icons after saving and opening, and the opened rules can be changed.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__the_icon_sets_of_excel_2010_survive_saving() {
+    let (mut host, mut sheet) = object_fixture(&calc_host::blank_package());
+    let sets = [(1, "3Stars", 3), (2, "3Triangles", 3), (3, "5Boxes", 5)];
+    port(&host).commit(batch(1, (1..=3).flat_map(|column| (1..=5).map(move |row| (row, column)))
+        .map(|(row, column)| enter(Key(sheet.0, sheet.1, row, column), &row.to_string())).collect())).unwrap();
+    let add = |host: &SkinHost, id, column, sheet: Sheet, set: &str| {
+        let operator = port(host);
+        let stamp = operator.ask(query::Summary.request(), BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, ModelChange::AddConditionalRule {
+            sheet,
+            rule: Box::new(NewConditionalRule {
+                areas: vec![Area(Key(sheet.0, sheet.1, 1, column), Key(sheet.0, sheet.1, 5, column))],
+                test: ConditionalTest::IconSet { set: set.into(), reverse: false, icon_only: false },
+                fill_rgb: None, look: Default::default(), stop_if_true: false,
+            }),
+        })).unwrap();
+    };
+    for (column, set, _) in sets {
+        add(&host, 10 + u64::from(column), column, sheet, set);
+    }
+    for column in [4, 5] {
+        for (column, set, count) in sets {
+            let area = Area(Key(sheet.0, sheet.1, 1, column), Key(sheet.0, sheet.1, 5, column));
+            let icons: Vec<_> = ask(&port(&host), query::Cells { interest: Interest::Area(area) }).cells.into_iter()
+                .map(|cell| cell.mark.unwrap().icon.unwrap()).collect();
+            assert!(icons.iter().all(|icon| icon.set == set), "{icons:?}");
+            assert_eq!(icons.iter().map(|icon| icon.index).collect::<std::collections::BTreeSet<_>>().len(), count);
+        }
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            assert!(session.host().sheet_review(session.host().sheets()[0].id()).unsupported.is_empty());
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        (host, sheet) = object_fixture(&saved);
+        // An opened file's rules are written again when another one joins them.
+        add(&host, 20 + u64::from(column), column, sheet, "3Stars");
+    }
+}
+
 /// Each choice of the Data Bars and Color Scales galleries looks as the rule Excel saved for it, also below zero and
 /// after saving and opening.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -5233,6 +5276,26 @@ fn dc_coi23__data_bars_and_color_scales_look_as_the_ones_excel_saved() {
         bytes
     });
     check(&object_fixture(&saved).0);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__hidden_headings_are_told_and_saved() {
+    let (host, sheet) = localized_workbook();
+    let hidden = |host: &SkinHost, sheet: Sheet| {
+        ask(&port(host), query::Geometry { sheet }).hide_headings
+    };
+    assert!(!hidden(&host, sheet));
+    let workbook = port(&host).ask(query::Summary.request(), BUDGET).unwrap().stamp.workbook;
+    port(&host).run(Operation::ToggleHeadings { workbook, sheet }).unwrap();
+    assert!(hidden(&host, sheet));
+    let saved = host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    let (opened, sheet) = object_fixture(&saved);
+    assert!(hidden(&opened, sheet));
 }
 
 /// An opened rule's format is edited in one part, and the rest stays as the file has it.
@@ -6164,6 +6227,110 @@ fn classic_cell_filter_uses_the_table_and_distinguishes_fill_from_font() {
     assert_eq!(hidden(), vec![2]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!(hidden(), vec![4]);
+}
+
+/// A table is drawn in its style, under what its cells' own formats say, and a PivotTable in its measured layers.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s9mzo__tables_and_pivot_tables_are_drawn_in_their_style() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, vec![
+        enter(at(1, 1), "Region"), enter(at(1, 2), "Amount"),
+        enter(at(2, 1), "West"), enter(at(2, 2), "2"),
+        enter(at(3, 1), "East"), enter(at(3, 2), "5"),
+        enter(at(4, 1), "West"),
+        enter(at(5, 1), "East"), enter(at(5, 2), "9"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 2)), headers: true })).unwrap();
+    while host.advance() {}
+    let cells = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(1, 1), at(6, 3))) }).cells;
+    let cell = |row, column| cells().into_iter().find(|cell| cell.at == at(row, column));
+    let fill = |row| cell(row, 2).and_then(|cell| cell.display_fill());
+    // Medium 2 by default: a filled header with white bold text, and every other row striped, blank cells too.
+    let header = cell(1, 1).unwrap();
+    assert!(header.font_effects.bold);
+    assert_eq!(header.font_color, Some([255, 255, 255]));
+    let accent = header.display_fill().expect("the header is filled");
+    let stripe = fill(2).expect("the first data row is striped");
+    assert_ne!(accent, stripe);
+    assert_eq!([fill(3), fill(4), fill(5)], [None, Some(stripe), None]);
+    assert!(cell(4, 2).is_some_and(|cell| cell.input.is_empty() && !cell.borders.is_empty()));
+    assert_eq!(cell(2, 3), None);
+    // Hidden rows don't count, so the stripes still alternate.
+    operator.commit(revised(3, stamp(), ModelChange::SetRowsHidden { sheet, bands: vec![(3, 3)], hidden: true })).unwrap();
+    assert_eq!([fill(2), fill(4), fill(5)], [Some(stripe), None, Some(stripe)]);
+    operator.run(Operation::Undo).unwrap();
+    // A cell's own format wins over the table's, one property at a time.
+    operator.commit(format_cells(4, stamp(), vec![Area(at(1, 1), at(1, 1))], CellFormatting {
+        fill_color: Some(FormatColor::Rgb([255, 0, 0])), ..Default::default()
+    })).unwrap();
+    let own = cell(1, 1).unwrap();
+    assert_eq!((own.display_fill(), own.font_color, own.font_effects.bold), (Some([255, 0, 0]), Some([255, 255, 255]), true));
+    // Another style, and none, are told to a watching page.
+    let watch = operator.watch(WorkbookQuery::Cells { interest: Interest::Area(Area(at(1, 1), at(5, 2))) }, BUDGET).unwrap();
+    operator.next_frame().unwrap();
+    let restyle = |style: &str, stripes: bool| host.with_session(SelectionCause::Open, |session| {
+        let revision = session.host().revision().get();
+        let change = calc_host::TableChange::Options {
+            part: session.host().model().definitions().tables()[0].part.clone(),
+            headers: true, totals: false, style: style.into(),
+            row_stripes: stripes, column_stripes: false, first_column: true, last_column: false,
+        };
+        let receipt = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Table { revision, change }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    restyle("TableStyleMedium3", true);
+    let told = operator.next_frame().unwrap().is_some_and(|frame| {
+        frame.updates.iter().any(|update| matches!(update, Update::Ready { watch: ready, .. } if *ready == watch))
+    });
+    assert!(told);
+    assert_ne!(fill(2), Some(stripe));
+    assert!(fill(2).is_some() && cell(3, 1).unwrap().font_effects.bold);
+    restyle("", true);
+    assert_eq!((fill(2), cell(1, 2).unwrap().font_effects.bold), (None, false));
+
+    // A PivotTable's style, where it was measured in Excel.
+    host.with_session(SelectionCause::Open, |session| {
+        let revision = session.host().revision().get();
+        let receipt = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::PivotCreate {
+            revision, source: Area(at(1, 1), at(5, 2)).area().unwrap(), destination: "M3".into(), row: 0, value: 1, subtotal: "sum".into(),
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    while host.advance() {}
+    // Its rows are only known by their kind once it was saved and opened again.
+    let mut saved = Vec::new();
+    host.save_as("Pivot.xlsx", calc_host::SpreadsheetFormat::Xlsx, |bytes| {
+        saved = bytes.to_vec();
+        Ok(())
+    }).unwrap();
+    let (opened, _) = object_fixture(&saved);
+    let (area, looks) = opened.with_session(SelectionCause::Open, |session| {
+        let host = session.host();
+        let area = host.model().definitions().pivots().tables().next().unwrap().area;
+        let looks: Vec<_> = (area.first().row()..=area.last().row())
+            .flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column)))
+            .filter_map(|(row, column)| {
+                let at = calc_host::value::CellKey::new(area.sheet(), row, column).unwrap();
+                Some((Key::of(at), host.pivot_style_look(at)?))
+            })
+            .collect();
+        (Area::of(area), looks)
+    });
+    assert!(looks.iter().any(|(_, look)| look.bold == Some(true)), "the default PivotTable style is measured");
+    let drawn = ask(&port(&opened), query::Cells { interest: Interest::Area(area) }).cells;
+    for (at, look) in looks {
+        let cell = drawn.iter().find(|cell| cell.at == at).unwrap();
+        assert_eq!(cell.font_effects.bold, look.bold.unwrap_or(false), "{at:?}");
+        assert_eq!(cell.display_fill().is_some(), look.fill.is_some(), "{at:?}");
+        assert_eq!(cell.borders.is_empty(), look.borders.iter().all(Option::is_none), "{at:?}");
+    }
 }
 
 /// A-081: Ctrl+Alt+L reapplies the sheet's filter to the current values, as one edit; a sheet with no filter refuses.

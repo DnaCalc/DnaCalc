@@ -119,3 +119,34 @@ fn dc_z6mj9__two_views_with_the_same_names_and_keys_run_their_own_commands() {
     assert_eq!(go(&keymap, "custom.one"), Resolution::Command("edit.undo".into()));
     assert!(table.iter().all(|spec| !spec.id.as_str().starts_with("custom.one")));
 }
+
+/// dc-1vsn6.7 item 3: a view's keys hold in that view alone, so a condition on another view is a mistake the
+/// check names, not a key that silently never runs.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[allow(non_snake_case)]
+fn dc_1vsn6_7__a_views_key_that_asks_for_another_view_is_refused_where_it_is_written() {
+    let view = |bindings: serde_json::Value| json!({
+        "schema": "dna.view/1", "id": "custom.ledger", "name": "Ledger",
+        "stage": { "id": "main", "block": "grid" },
+        "keymap": { "profile": "excel-365-win-en-us", "bindings": bindings },
+    }).to_string();
+    let (blocks, commands) = (blocks(), commands());
+    let known = || Known { commands: Some(&commands), ..Known::blocks(&blocks) };
+    let faults = |bindings| crate::skin::faults_in(&view(bindings), known()).map(drop).unwrap_or_else(|faults| panic!("{faults:?}"));
+    // Its own id, no view at all, and against another view all hold in this view.
+    faults(json!([
+        { "chord": "Ctrl+J", "when": "view:custom.ledger && mode:ready", "command": "x.one" },
+        { "chord": "Ctrl+K", "when": "", "command": "x.two" },
+        { "chord": "Ctrl+L", "when": "!view:classic", "command": "x.two" },
+    ]));
+    let refused = crate::skin::faults_in(&view(json!([
+        { "chord": "Ctrl+J", "when": "view:custom.leger && mode:ready", "command": "x.one" },
+        { "chord": "Ctrl+K", "when": "!view:custom.ledger", "command": "x.two" },
+    ])), known()).map(drop).unwrap_err();
+    let said: Vec<String> = refused.iter().map(ToString::to_string).collect();
+    assert_eq!(said, [
+        "keymap.bindings[0].when · This view is custom.ledger: a key for view:custom.leger never runs in it",
+        "keymap.bindings[1].when · This view is custom.ledger: a key for !view:custom.ledger never runs in it",
+    ]);
+}

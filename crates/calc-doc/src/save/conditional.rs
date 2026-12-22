@@ -3,10 +3,10 @@ use super::{
     SaveRefusal,
     conditional_bars::{self, BarFill},
     reader::Reader,
-    text::{RawTag, Splice, xstring},
+    text::{RawTag, Splice, xstring, xstring_attribute},
 };
 use crate::{
-    load::{self, Events, MAIN_NAMESPACE},
+    load::{self, Events, MAIN_NAMESPACE, conditional::EXTENSION_ICON_SETS},
     xml::{XmlEvent, XmlLimits, XmlPart},
 };
 use std::collections::BTreeSet;
@@ -89,6 +89,9 @@ pub(crate) fn sources(
             reader.element_end()?;
         }
     }
+    let icons = parse_sheet(xml)
+        .map_err(|detail| SaveRefusal::InvalidPart { part: xml.name().into(), detail })?
+        .1;
     held.into_iter()
         .map(|mut fragment| {
             fragment.extend_from_slice(&extensions);
@@ -132,7 +135,41 @@ pub(crate) fn sources(
                 authored: false,
             })
         })
+        .chain(icons.iter().map(|rule| icon_source(rule, sheet)))
         .collect()
+}
+
+/// An icon rule of the extension list, written as a rule of the worksheet.
+fn icon_source(rule: &load::conditional::ExtensionIcons, sheet: SheetId) -> Result<ConditionalRuleSource, SaveRefusal> {
+    let attribute = |text: &str| {
+        let mut out = Vec::new();
+        xstring_attribute(&text.encode_utf16().collect::<Vec<_>>(), &mut out);
+        String::from_utf8(out).expect("an escaped attribute is UTF-8")
+    };
+    let areas: Vec<GridArea> = rule.areas.iter()
+        .filter_map(|&(t, l, b, r)| GridArea::new(CellKey::new(sheet, t, l).ok()?, CellKey::new(sheet, b, r).ok()?).ok())
+        .collect();
+    let icons = &rule.icons;
+    let thresholds: String = icons.thresholds.iter().map(|at| {
+        let value = at.value.as_deref().map(|value| format!(" val={}", attribute(value))).unwrap_or_default();
+        format!("<cfvo type=\"{}\"{value}{}/>", at.kind, if at.gte { "" } else { " gte=\"0\"" })
+    }).collect();
+    let source = format!(
+        "<worksheet xmlns=\"{MAIN_NAMESPACE}\"><conditionalFormatting sqref=\"{}\"><cfRule type=\"iconSet\" priority=\"{}\">\
+         <iconSet iconSet=\"{}\" reverse=\"{}\" showValue=\"{}\">{thresholds}</iconSet></cfRule></conditionalFormatting></worksheet>",
+        sqref(&areas), rule.priority, icons.name, u8::from(icons.reverse), u8::from(icons.show_value),
+    ).into_bytes();
+    Ok(ConditionalRuleSource {
+        threshold_formulas: threshold_formulas(&XmlPart::new(
+            "conditional-threshold-source.xml".into(), source.clone(), XmlLimits::default(),
+        ))?,
+        source: source.into(),
+        areas,
+        priority: rule.priority,
+        stop: rule.stop,
+        formulas: Vec::new(),
+        authored: false,
+    })
 }
 
 /// Materialize the editable fields while retaining the source rule's other fields and extensions.
@@ -246,9 +283,15 @@ fn write_formula(prefix: &[u8], text: &str, out: &mut Vec<u8>) {
 }
 
 fn parse(xml: &XmlPart) -> Result<Vec<load::ConditionalFormat>, String> {
+    Ok(parse_sheet(xml)?.0)
+}
+
+/// The worksheet's rules, and the icon rules that only its extension list holds.
+fn parse_sheet(xml: &XmlPart) -> Result<(Vec<load::ConditionalFormat>, Vec<load::conditional::ExtensionIcons>), String> {
     let mut events = Events::new(xml);
     let mut blocks = Vec::new();
     let mut extensions = std::collections::BTreeMap::new();
+    let mut icons = Vec::new();
     while let Some(event) = events.next().map_err(|e| e.to_string())? {
         if let XmlEvent::Start(e) = event {
             if e.name.is(MAIN_NAMESPACE, "conditionalFormatting") {
@@ -256,7 +299,7 @@ fn parse(xml: &XmlPart) -> Result<Vec<load::ConditionalFormat>, String> {
                     load::conditional::read_block(&mut events, &e).map_err(|e| e.to_string())?,
                 );
             } else if e.name.is(MAIN_NAMESPACE, "extLst") {
-                load::conditional::read_extensions(&mut events, &mut extensions, &mut Vec::new(), &mut Vec::new())
+                load::conditional::read_extensions(&mut events, &mut extensions, &mut icons, &mut Vec::new(), &mut Vec::new())
                     .map_err(|e| e.to_string())?;
             }
         }
@@ -270,7 +313,7 @@ fn parse(xml: &XmlPart) -> Result<Vec<load::ConditionalFormat>, String> {
             }
         }
     }
-    Ok(blocks)
+    Ok((blocks, icons))
 }
 
 /// Convert an authored conditional rule to its worksheet representation.
@@ -303,7 +346,7 @@ pub enum VisualRule {
     /// A bar between two thresholds, with or without the cell's value. Without a `fill` it is a gradient, and the
     /// file says nothing of values below zero.
     DataBar { low: VisualThreshold, high: VisualThreshold, rgb: [u8; 3], show_value: bool, fill: Option<BarFill> },
-    /// A set of the standard namespace, whose icons split the range in equal shares.
+    /// One of Excel's sets, whose icons split the range in equal shares.
     IconSet { name: String, reverse: bool, show_value: bool },
 }
 
@@ -371,9 +414,9 @@ pub fn new_visual_rule(areas: Vec<GridArea>, rule: &VisualRule) -> Result<Condit
             // Excel's starting thresholds for a set of this many icons.
             let shares: &[u8] = match name.as_str() {
                 "3Arrows" | "3ArrowsGray" | "3Flags" | "3TrafficLights1" | "3TrafficLights2" | "3Signs" | "3Symbols"
-                | "3Symbols2" => &[0, 33, 67],
+                | "3Symbols2" | "3Stars" | "3Triangles" => &[0, 33, 67],
                 "4Arrows" | "4ArrowsGray" | "4RedToBlack" | "4Rating" | "4TrafficLights" => &[0, 25, 50, 75],
-                "5Arrows" | "5ArrowsGray" | "5Rating" | "5Quarters" => &[0, 20, 40, 60, 80],
+                "5Arrows" | "5ArrowsGray" | "5Rating" | "5Quarters" | "5Boxes" => &[0, 20, 40, 60, 80],
                 _ => return Err("Choose one of the listed icon sets".into()),
             };
             let thresholds: String = shares.iter().map(|share| format!("<cfvo type=\"percent\" val=\"{share}\"/>")).collect();
@@ -526,7 +569,7 @@ fn rewrite_rules(
     xml: &XmlPart,
     rules: &[ConditionalRuleSource],
 ) -> Result<(Vec<u8>, conditional_bars::Bars, BTreeSet<String>), SaveRefusal> {
-    let held = parse(xml)
+    let (held, icons) = parse_sheet(xml)
         .map_err(|detail| SaveRefusal::InvalidPart {
             part: xml.name().into(),
             detail,
@@ -537,7 +580,8 @@ fn rewrite_rules(
             detail: "Conditional container extensions cannot be rewritten (dc-971p)".into(),
         });
     }
-    let ids = held.iter().flat_map(|block| &block.rules).filter_map(|rule| rule.extension_id.clone()).collect();
+    let ids = held.iter().flat_map(|block| &block.rules).filter_map(|rule| rule.extension_id.clone())
+        .chain(icons.into_iter().map(|rule| rule.id)).collect();
     let mut replacement = Vec::new();
     let mut bars = conditional_bars::Bars::default();
     for source in rules {
@@ -547,6 +591,12 @@ fn rewrite_rules(
                 part: xml.name().into(),
                 detail,
             })?;
+        if let Some((rule, icons)) = blocks.iter().flat_map(|block| &block.rules)
+            .find_map(|rule| rule.icon_set.as_ref().filter(|icons| EXTENSION_ICON_SETS.contains(&icons.name.as_str())).map(|icons| (rule, icons)))
+        {
+            bars.add_icons(rule, icons, &sqref(&source.areas));
+            continue;
+        }
         let extension = blocks.iter().flat_map(|block| &block.rules).find_map(|rule| rule.extension_id.as_deref());
         let renamed = match extension {
             Some(id) => bars.take(&part, id, &sqref(&source.areas))?,

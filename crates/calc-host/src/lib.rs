@@ -343,6 +343,8 @@ pub use calc_doc_model::note_segments;
 mod pivot;
 mod pivot_style;
 pub use pivot_style::PivotStyleLook;
+mod table_look;
+pub use table_look::{StyleLook, TableLooks};
 
 pub use pivot::{
     PivotCacheInspection, PivotDataReference, data_reference as pivot_data_reference,

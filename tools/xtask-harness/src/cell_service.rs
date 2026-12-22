@@ -76,7 +76,7 @@ impl Failure {
 
     /// Sending the formula again would cost another Excel.
     pub fn never_again(&self) -> bool {
-        matches!(self, Failure::Deadline(_) | Failure::ExcelEnded(_))
+        matches!(self, Failure::ExcelEnded(_))
     }
 
     fn of_code(code: &str, detail: String) -> Failure {
