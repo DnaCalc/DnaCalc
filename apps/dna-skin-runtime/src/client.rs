@@ -966,7 +966,9 @@ impl Client {
 
     fn say(&mut self, text: impl Into<String>) -> Changes {
         let text = text.into();
-        let notice = self.notice != text || self.last_refusal.take().is_some();
+        // A later success ends the refusal, whatever either of them says.
+        let refused = self.last_refusal.take().is_some();
+        let notice = self.notice != text || refused;
         self.notice = text;
         Changes {
             notice,

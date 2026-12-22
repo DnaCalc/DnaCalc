@@ -814,7 +814,22 @@
 .dna-book-search { grid-row: 4; }
 .dna-book-stage { grid-row: 5; }
 .dna-book-sheets { grid-row: 6; }
-.dna-book-strip { grid-row: 7; }
+.dna-workbook > .dna-book-strip { grid-row: 7; }
+/* A refusal no strip on the page shows. */
+.dna-refusal-overlay {
+    position: fixed;
+    z-index: 40;
+    inset-block-end: var(--dna-gap-3);
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    max-inline-size: min(36rem, 90vw);
+    margin: 0;
+    padding: var(--dna-gap-2) var(--dna-gap-3);
+    border: 1px solid var(--dna-line);
+    border-radius: var(--dna-radius-chip);
+    background: var(--dna-chrome);
+    color: var(--dna-chrome-ink);
+}
 
 .dna-book-open { display: inline-flex; align-items: center; gap: var(--dna-gap-1); }
 .dna-book-open input { max-inline-size: 11rem; }
