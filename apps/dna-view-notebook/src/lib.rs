@@ -4,6 +4,7 @@ mod author;
 mod commands;
 mod names;
 mod blocks;
+mod draft;
 mod spill;
 mod stage;
 
@@ -11,7 +12,7 @@ use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, ViewDocumentFacts};
 use calc_skin::{AnchorId, Answer, DocId, Selection, SourceRef, Stamp, Target, ViewId};
 use dna_kit::{
-    Following, Live, Located, MountedView, Registry, Session, View, ViewCommand, ViewSpec, Watch,
+    Live, Located, MountedView, Registry, Session, View, ViewCommand, ViewSpec, Watch,
 };
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -80,8 +81,9 @@ struct State {
     part: Watch<query::ViewPartOf>,
     item: RwSignal<Option<(calc_skin::WorkbookId, AnchorId)>>,
     workspace: StoredValue<Workspace, LocalStorage>,
-    draft: RwSignal<Option<calc_skin::WorkbookId>>,
-    structure: Following<query::StructureOf>,
+    draft: RwSignal<Option<(calc_skin::WorkbookId, Drafting)>>,
+    /// What the last link left out, for the workbook it was made in.
+    linked: RwSignal<Option<(calc_skin::WorkbookId, Vec<String>)>>,
     author: author::Authoring,
     prose_editor: RwSignal<Option<(calc_skin::WorkbookId, AnchorId)>>,
     formula_editor: StoredValue<Option<dna_formula_ui::formula_field::FormulaAssist>, LocalStorage>,
@@ -92,8 +94,19 @@ struct State {
     rows: RwSignal<BTreeMap<(calc_skin::WorkbookId, AnchorId), RowControls>>,
 }
 
+#[derive(Clone, PartialEq)]
+enum Drafting {
+    /// The workbook is being read.
+    Reading,
+    /// A draft of the workbook as it was at this revision.
+    Read(calc_skin::Revision, draft::Draft),
+    Refused(String),
+}
+
 #[derive(Default)]
 struct Workspace {
+    /// Which question about the workbook's formulas is the latest; an older answer is dropped.
+    asked: u64,
     owner: Option<calc_skin::WorkbookId>,
     copied: Option<CopiedCell>,
     delete_armed: Option<(calc_skin::WorkbookId, AnchorId)>,
@@ -203,7 +216,7 @@ impl State {
             item: RwSignal::new(None),
             workspace: StoredValue::new_local(Workspace::default()),
             draft: RwSignal::new(None),
-            structure: session.following(),
+            linked: RwSignal::new(None),
             author: author::Authoring::new(session),
             prose_editor: RwSignal::new(None),
             formula_editor: StoredValue::new_local(None),
@@ -246,40 +259,6 @@ impl State {
             None => (None, Chain::default()),
         };
         Ok(Snapshot { part, doc, chain })
-    }
-
-    fn structure(self) -> Option<Vec<(Kind, SourceRef)>> {
-        let Live::Ready(answer) = self.structure.at(Some(query::StructureOf {
-            scope: SourceRef::Workbook,
-        })) else {
-            return None;
-        };
-        let (calc_skin::Evidence::Derived { body, .. }
-        | calc_skin::Evidence::Observed { body, .. }) = answer.body
-        else {
-            return None;
-        };
-        let tables = body.tables.into_iter().map(|table| {
-            (
-                Kind::Table {
-                    name: Some(table.name),
-                },
-                source_area(table.area),
-            )
-        });
-        let runs = body
-            .runs
-            .into_iter()
-            .flat_map(|run| run.members)
-            .map(|member| {
-                let kind = if member.0 == member.1 {
-                    Kind::Formula
-                } else {
-                    Kind::Table { name: None }
-                };
-                (kind, source_area(member))
-            });
-        Some(tables.chain(runs).take(100).collect())
     }
 
     fn row_controls(self, id: AnchorId) -> RowControls {

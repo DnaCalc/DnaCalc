@@ -219,7 +219,7 @@ fn keeps_measured_concurrency(policy: Option<calc_func::UserReevaluationReason>)
 const XLL_CALL_PREFIX: &str = "_xll.";
 
 /// Runtime supplying a user-defined worksheet function, independent of its lookup name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CallableProvider {
     /// A native XLL registration.
     Xll,
@@ -330,6 +330,20 @@ impl CallableTable {
             .get(&Self::key(provider, name))
             .or_else(stored)
             .map(|r| r.handle)
+    }
+    /// The runtime that provides a registered function and where its provider said it comes from
+    /// (`xll Name.xll`), for people. `None` when no provider registered the name.
+    pub fn provided_by(
+        &self,
+        provider: Option<&str>,
+        name: &str,
+    ) -> Option<(Option<CallableProvider>, Option<&str>)> {
+        self.bind(provider, name)?;
+        let name = calc_catalogue::strip_ascii_prefix(name, XLL_CALL_PREFIX).unwrap_or(name);
+        let key = Self::key(provider, name);
+        let registration = self.entries.get(&key)?;
+        let origin = self.descriptors.get(&key).map(|told| told.origin.as_str());
+        Some((registration.kind, origin.or(registration.provider.as_deref())))
     }
     /// Borrows the executable adapter if the handle identifies a live slot in this table.
     pub fn resolve(&self, handle: CallableHandle) -> Option<&Rc<dyn UserFunction>> {

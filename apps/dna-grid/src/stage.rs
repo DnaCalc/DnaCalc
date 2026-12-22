@@ -4,7 +4,8 @@
 //! their descriptors, so a page that places `grid` gets the stage Classic shows.
 
 use calc_skin::SourceRef;
-use calc_skin::grid::{Key, Sheet};
+use calc_skin::Target;
+use calc_skin::grid::Sheet;
 use dna_kit::view::{Located, PartContext};
 use dna_kit::{Live, Registry, Session};
 use dna_kit::page::blocks::{BlockCommand, BlockFocus, BlockSpec, Cardinality, Region, props};
@@ -16,9 +17,8 @@ use serde_json::json;
 pub enum StageSheet {
     /// The window's active sheet, whichever it is.
     Active,
-    /// One sheet by name. The worksheet surface follows the window's one selection, so the stage shows this
-    /// sheet while it is the active one; otherwise it names the sheet and offers to show it, and changes
-    /// nothing until that is pressed.
+    /// One sheet by name. While another sheet is active it is live and read-only, because cells are entered
+    /// where the window's one selection is. It offers to go there, and changes nothing until that is pressed.
     Fixed(String),
 }
 
@@ -88,27 +88,48 @@ pub fn mount(session: Session, stage: SheetStage) -> AnyView {
     };
     let wanted = Memo::new(move |_| stage.fixed(session).flatten());
     let shown = Memo::new(move |_| wanted.get().is_some() && wanted.get() == session.active_sheet());
-    let label = name.clone();
     view! {
-        <Show when=move || shown.get() fallback=move || {
-            let name = label.clone();
-            match wanted.get() {
-                Some(Sheet(slot, generation)) => view! {
-                    <section class="dna-stage-elsewhere" data-dnacalc="sheet-stage-elsewhere">
-                        <p role="status">{format!("{name} is not the active sheet.")}</p>
-                        <button type="button" on:click=move |_| session.navigate_cell(Key(slot, generation, 1, 1))>
-                            {format!("Show {name}")}
-                        </button>
-                    </section>
-                }.into_any(),
-                None => view! {
-                    <p role="alert" data-dnacalc="sheet-stage-missing">{format!("This workbook has no sheet {name}.")}</p>
-                }.into_any(),
-            }
-        }>
+        <Show when=move || shown.get() fallback=move || excerpt(session, name.clone(), provenance_tints)>
             {active()}
         </Show>
     }.into_any()
+}
+
+/// The sheet of this name, live and read-only, whichever sheet is active, with a button that goes to it.
+pub fn excerpt(session: Session, name: String, provenance_tints: Signal<bool>) -> AnyView {
+    let found = {
+        let name = name.clone();
+        // Its identity and whether it is a chart sheet.
+        Memo::new(move |_| session.summary().and_then(|summary| {
+            summary.sheets.iter().find(|sheet| sheet.name.eq_ignore_ascii_case(&name)).map(|sheet| (sheet.sheet, sheet.chart))
+        }))
+    };
+    let sheet = Signal::derive(move || found.get().map(|(sheet, _)| sheet));
+    let chart = Memo::new(move |_| found.get().map(|(_, chart)| chart));
+    let body = move || match chart.get() {
+        Some(chart) => view! {
+            // An action field: the arrow and page keys scroll it and leave the window's selection alone.
+            <section class="dna-sheet-excerpt" data-dnacalc="sheet-stage-elsewhere" data-dna-action-field aria-label=name.clone()>
+                <header>
+                    <span>{format!("{name}, read only")}</span>
+                    <button type="button" data-dnacalc="sheet-stage-show" on:click=move |_| {
+                        if let Some(sheet) = sheet.get_untracked() {
+                            session.navigate(Target::Sheet(sheet));
+                        }
+                    }>{format!("Go to {name}")}</button>
+                </header>
+                {if chart {
+                    chart_stage(session, sheet).into_any()
+                } else {
+                    crate::excerpt(session, sheet, move || provenance_tints.get()).into_any()
+                }}
+            </section>
+        }.into_any(),
+        None => view! {
+            <p role="alert" data-dnacalc="sheet-stage-missing">{format!("This workbook has no sheet {name}.")}</p>
+        }.into_any(),
+    };
+    body.into_any()
 }
 
 /// The active chart sheet's charts. It reads nothing while no chart sheet is active.
@@ -162,8 +183,8 @@ fn stage_of(part: &PartContext) -> SheetStage {
     }
 }
 
-/// The descriptors of the three stage blocks, in the order they are registered.
-pub fn block_specs() -> [BlockSpec; 3] {
+/// The descriptors of the stage blocks, in the order they are registered.
+pub fn block_specs() -> [BlockSpec; 4] {
     let places = [Region::Stage, Region::Page];
     let mut grid = BlockSpec::new("grid", "Worksheet", &places)
         .states(&["loading", "chart-sheet", "elsewhere", "missing"])
@@ -188,12 +209,21 @@ pub fn block_specs() -> [BlockSpec; 3] {
         .into_iter()
         .map(|id| BlockCommand { id: id.into(), args: None })
         .collect();
-    [grid, chart, print]
+    let mut excerpt = BlockSpec::new("sheet-excerpt", "Worksheet, read only", &places)
+        .states(&["loading", "chart-sheet", "missing"])
+        .example(json!({}), json!({ "sheet": "Sheet1", "provenance_tints": true }));
+    excerpt.props_schema = props(&[("label", "string"), ("sheet", "string"), ("provenance_tints", "boolean")], &["sheet"]);
+    [grid, chart, print, excerpt]
 }
 
 /// Registers the worksheet stage, the chart stage and the print preview as blocks.
 pub fn install_blocks(registry: &mut Registry) {
-    let [grid, chart, print] = block_specs();
+    let [grid, chart, print, excerpts] = block_specs();
+    registry.block(excerpts, |part| {
+        let SheetStage { sheet, provenance_tints, .. } = stage_of(&part);
+        let StageSheet::Fixed(name) = sheet else { return ().into_any() };
+        excerpt(part.session, name, provenance_tints)
+    });
     registry.block(grid, |part| mount(part.session, stage_of(&part)));
     registry.block(chart, |part| {
         let session = part.session;
@@ -213,6 +243,8 @@ pub fn install_blocks(registry: &mut Registry) {
         commands
     });
     registry.block_commands("print-preview", |scope, session| crate::printing::commands(scope, session).into());
+    // The selection pane goes with the worksheet: a view that places it may take the pane as its own panel.
+    registry.block_panel("grid", crate::selection_dock());
 }
 
 #[cfg(test)]
@@ -226,7 +258,7 @@ mod tests {
         let mut registry = Registry::default();
         install_blocks(&mut registry);
         let blocks: Blocks = registry.blocks();
-        assert_eq!(blocks.iter().count(), 19);
+        assert_eq!(blocks.iter().count(), 21);
         for spec in block_specs() {
             let page: calc_skin::Page = serde_json::from_value(json!({
                 "schema": "dna.page/1", "title": "T", "root": spec.example

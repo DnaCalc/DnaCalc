@@ -2744,7 +2744,10 @@ impl HostFacts for WorkbookReader<'_> {
                 {
                     return None;
                 }
-                Some(calc_fml::assist::worksheet_formula_display(&format!("={text}"), legacy))
+                let tables = self.view.inputs.definitions().tables();
+                let own = tables.iter().find(|table| table.area.contains(cell));
+                let own = own.map(|table| table.display_name.as_str());
+                Some(calc_fml::assist::worksheet_formula_display(&format!("={text}"), legacy, own))
             }
             _ => Some(None),
         }

@@ -178,7 +178,7 @@ impl From<Selection> for Shown {
 pub(crate) struct Step {
     pub(crate) skin: Option<calc_session_types::HistoryEntry>,
     pub(crate) forward: Vec<CellEdit>,
-    pub(crate) coordinates: Option<calc_fml::reference::StructuralEdit>,
+    pub(crate) coordinates: Vec<calc_fml::reference::StructuralEdit>,
     pub(crate) imported: Option<calc_doc::LoadedWorkbook>,
     pub(crate) inverse: Result<Inverse, Irreversible>,
     pub(crate) before: Shown,

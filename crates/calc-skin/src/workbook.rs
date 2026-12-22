@@ -244,6 +244,8 @@ pub enum WorkbookQuery {
     OutputCandidates {
         scope: SourceRef,
     },
+    /// What a page's outputs depend on, back to its inputs (1.13).
+    CalculationScope { inputs: Vec<Bound>, outputs: Vec<Bound> },
     Objects { sheet: Sheet },
     ChartImage {
         object: SourceRef,
@@ -344,6 +346,8 @@ pub enum WorkbookQuery {
     },
     /// The theme colors a color palette offers in this workbook. New in 1.8.
     ColorPalette,
+    /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
+    Properties,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
     PageSetup {
@@ -1228,6 +1232,8 @@ pub enum ModelChange {
         areas: Vec<Area>,
         format: Box<crate::CellFormatting>,
     },
+    /// Increase or Decrease Indent: each cell steps from its own level. New in 1.12.
+    StepIndent { areas: Vec<Area>, more: bool },
     /// Merge Across: each row of each area becomes one merged cell holding its first value.
     MergeAcross {
         areas: Vec<Area>,

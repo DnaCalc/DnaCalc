@@ -162,7 +162,7 @@ fn screen(session: Session, studio: Studio, shown: Shown) -> impl IntoView {
         <fieldset disabled=!open>
             <legend>"From a file"</legend>
             <label>"Import a view, a skin or an arrangement "
-                <input type="file" accept=".json,application/json" data-dnacalc="arrange-import" on:change=move |event| read_file(session, &event)/>
+                <input type="file" accept=".json,application/json" data-dnacalc="arrange-import" on:change=move |event| read_file(&event, move |text| act(editor::import(session, &text)))/>
             </label>
             {editor::export(session, None).ok().map(|text| download("arrangement.dnaarrangement.json", &text, "Export the arrangement"))}
         </fieldset>
@@ -278,7 +278,7 @@ fn question(session: Session, shown: &Shown, asks: Asks) -> impl IntoView + use<
 }
 
 /// A link that saves this text as a file.
-fn download(name: &str, text: &str, label: &'static str) -> impl IntoView + use<> {
+pub(super) fn download(name: &str, text: &str, label: &'static str) -> impl IntoView + use<> {
     let mut href = String::from("data:application/json;charset=utf-8,");
     for byte in text.bytes() {
         if byte.is_ascii_alphanumeric() {
@@ -291,7 +291,7 @@ fn download(name: &str, text: &str, label: &'static str) -> impl IntoView + use<
 }
 
 #[cfg(target_arch = "wasm32")]
-fn read_file(session: Session, event: &leptos::ev::Event) {
+pub(super) fn read_file(event: &leptos::ev::Event, take: impl FnOnce(String) + 'static) {
     use leptos::wasm_bindgen::{JsCast, closure::Closure};
     let input: web_sys::HtmlInputElement = event_target(event);
     let Some(file) = input.files().and_then(|files| files.item(0)) else { return };
@@ -301,11 +301,11 @@ fn read_file(session: Session, event: &leptos::ev::Event) {
     let done = reader.clone();
     let read = Closure::once_into_js(move || {
         let text = done.result().ok().and_then(|text| text.as_string()).unwrap_or_default();
-        act(editor::import(session, &text));
+        take(text);
     });
     reader.set_onloadend(Some(read.unchecked_ref()));
     let _ = reader.read_as_text(&file);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn read_file(_: Session, _: &leptos::ev::Event) {}
+pub(super) fn read_file(_: &leptos::ev::Event, _: impl FnOnce(String) + 'static) {}

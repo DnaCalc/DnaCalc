@@ -951,7 +951,7 @@ fn classic_fill_menu_copies_from_the_bottom_and_right_edges() {
         for key in ["F10", "h", "f", "i"] {
             assert!(page.press(key, Focus::Stage));
         }
-        assert_eq!(session.key_tip_path(), Some("H F I"));
+        assert_eq!(session.key_tip_path().as_deref(), Some("H F I"));
     };
 
     session.select_cell(page.at(1, 2));
@@ -1078,7 +1078,7 @@ fn classic_key_tips_keep_the_excel_path_and_return_to_the_grid() {
     assert_eq!(session.mode(), InputMode::KeyTips);
     assert!(page.press("Tab", Focus::Stage));
     assert!(page.press("ArrowRight", Focus::Stage));
-    assert_eq!(session.key_tip_path(), Some(""));
+    assert_eq!(session.key_tip_path().as_deref(), Some(""));
     assert_eq!(session.active(), Some(page.at(1, 1)));
     assert_eq!(session.stamp().unwrap().model, model);
     for key in ["h", "o", "Escape", "o", "i"] {
@@ -1129,9 +1129,10 @@ fn classic_key_tips_keep_the_excel_path_and_return_to_the_grid() {
 fn a_skins_alt_digits_work_in_a_view_made_from_it_and_not_in_classic() {
     let page = Page::open();
     let session = page.session;
-    let key_tips = || session.key_tip_choices().into_iter().map(|tip| tip.key()).collect::<Vec<_>>();
+    // The digit in Classic is the Quick Access Toolbar's first place, whatever a skin binds to Alt+1.
+    let first = || session.key_tip_choices().into_iter().find(|choice| choice.keys == "1").map(|choice| session.key_tip_label(&choice.tip));
     assert!(page.press("F10", Focus::Stage));
-    assert!(!key_tips().contains(&"1"));
+    assert_eq!(first().as_deref(), Some("Save"));
     assert!(page.press("Escape", Focus::Stage));
 
     let skin = serde_json::json!({
@@ -1152,7 +1153,7 @@ fn a_skins_alt_digits_work_in_a_view_made_from_it_and_not_in_classic() {
     try_on(&page, &skin);
     assert!(!page.press("Alt+1", Focus::Stage), "Classic keeps Excel's keys");
     assert!(page.press("F10", Focus::Stage));
-    assert!(!key_tips().contains(&"1"));
+    assert_eq!(first().as_deref(), Some("Save"));
     assert!(page.press("Escape", Focus::Stage));
 
     make_view(&page);
@@ -3034,6 +3035,91 @@ fn notebook_linking_and_reordering_only_edit_the_view_part() {
     assert_eq!(page.shown(a1), "42", "unlinking preserves the referenced worksheet cell");
 }
 
+/// Native-only: drives the real workbook service by packets.
+#[test]
+fn dc_n5u9c__a_lone_formula_and_its_inputs_start_a_notebook_both_ways() {
+    for command in ["notebook.draft", "notebook.link"] {
+        let page = Page::open();
+        let session = page.session;
+        for (row, text) in [(1, "1"), (2, "2"), (3, "=A1+A2")] {
+            session.begin_edit(page.at(row, 1), Some(text.into()));
+            session.commit_edit();
+            page.settle();
+        }
+        session.select_cell(page.at(3, 1));
+        session.command("view.notebook").unwrap();
+        page.settle();
+        let before = session.stamp().unwrap();
+        let part = session.watch(query::ViewPartOf);
+        let places = || {
+            page.settle();
+            let Live::Ready(answer) = session.read(part) else { panic!("the view part is read") };
+            let Some(document) = answer.body.documents.iter().find(|doc| doc.view.0 == dna_view_notebook::ID) else {
+                return Vec::new();
+            };
+            let cells = document.body["cells"].as_array().unwrap();
+            cells
+                .iter()
+                .map(|item| {
+                    let anchor = answer.body.anchors.iter().find(|anchor| item["id"] == serde_json::json!(anchor.id));
+                    anchor.unwrap().area.unwrap().0
+                })
+                .collect::<Vec<_>>()
+        };
+        session.command(command).unwrap();
+        page.settle();
+        if command == "notebook.draft" {
+            assert_eq!(session.stamp(), Some(before), "a draft changes nothing");
+            session.command("notebook.keep").unwrap();
+        }
+        let expected = [page.at(1, 1), page.at(2, 1), page.at(3, 1)];
+        assert_eq!(places(), expected, "{command}");
+        assert_eq!(session.stamp().unwrap().model, before.model);
+
+        // Linking what is there already adds nothing.
+        session.select_cell(page.at(3, 1));
+        session.command("notebook.link").unwrap();
+        assert_eq!(places(), expected);
+
+        session.begin_edit(page.at(3, 1), Some("=A1*A2+40".into()));
+        session.commit_edit();
+        page.settle();
+        assert_eq!(page.shown(page.at(3, 1)), "42");
+        session.command("edit.undo").unwrap();
+        assert_eq!(places(), expected);
+        assert_eq!(page.shown(page.at(3, 1)), "3");
+        session.command("edit.undo").unwrap();
+        assert!(places().is_empty(), "one step back takes the whole Notebook away");
+        session.command("edit.redo").unwrap();
+        assert_eq!(places(), expected);
+    }
+}
+
+/// Native-only: drives the real workbook service by packets.
+#[test]
+fn dc_n5u9c__an_empty_or_changed_workbook_keeps_no_draft() {
+    let page = Page::open();
+    let session = page.session;
+    session.command("view.notebook").unwrap();
+    session.command("notebook.draft").unwrap();
+    page.settle();
+    let before = session.stamp().unwrap();
+    let _ = session.command("notebook.keep");
+    page.settle();
+    assert_eq!(session.stamp(), Some(before), "an empty draft is not kept");
+
+    session.begin_edit(page.at(1, 1), Some("=6*7".into()));
+    session.commit_edit();
+    page.settle();
+    let changed = session.stamp().unwrap();
+    let _ = session.command("notebook.keep");
+    page.settle();
+    assert_eq!(session.stamp(), Some(changed), "the draft is read again first");
+    session.command("notebook.keep").unwrap();
+    page.settle();
+    assert!(session.stamp().unwrap().view > changed.view);
+}
+
 /// Native-only: drives Notebook authoring, placement and undo through the workbook service.
 #[test]
 fn notebook_authors_scalar_and_array_anchors_in_one_history_step_each() {
@@ -3252,7 +3338,7 @@ fn notebook_names_a_spill_renames_its_callers_and_defines_a_lambda() {
     };
     assert!(
         created.body.iter().any(|record| matches!(record, InventoryItem::Name { scope: NameScope::Workbook, name, formula, .. }
-            if name == "scopeOrders" && formula == "=_xlfn.ANCHORARRAY(Analysis!$A$10)")),
+            if name == "scopeOrders" && formula == "=Analysis!$A$10#")),
         "Workbook names: {:?}; {}",
         created.body,
         session.notice()
@@ -4233,6 +4319,32 @@ fn app_saves_native_scenario_reviews_replay_and_undoes_it_once() {
     assert_eq!(page.shown(at(1)), "4");
 }
 
+/// Native-only: reads the page declaration back through the real workbook service.
+#[test]
+fn dc_54zkh__a_cell_offered_in_the_rail_is_added_without_selecting_it() {
+    let page = Page::open();
+    let session = page.session;
+    let run = |command, args| {
+        session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+        page.settle();
+    };
+    run("view.forms", serde_json::Value::Null);
+    run("forms.create", serde_json::Value::Null);
+    let active = session.active();
+    let model = session.stamp().unwrap().model;
+    run("forms.add-cell", serde_json::json!({ "at": page.at(2, 1), "label": "Count" }));
+    run("forms.add-cell", serde_json::json!({ "at": page.at(3, 1), "output": true }));
+    assert_eq!(session.active(), active);
+    assert_eq!(session.stamp().unwrap().model, model);
+    let Live::Ready(part) = session.view_part() else { panic!("expected the App declaration") };
+    let document: calc_skin::Page = serde_json::from_value(part.body.documents[0].body.clone()).unwrap();
+    let mut parts = Vec::new();
+    document.root.for_each_part(&mut |_, component, bind| {
+        parts.push((component.to_owned(), bind["value"].address.clone()));
+    });
+    assert_eq!(parts, [("input".to_owned(), "Sheet1!A2".to_owned()), ("value".to_owned(), "Sheet1!A3".to_owned())]);
+}
+
 /// Native-only: this exercises the App command table without a browser print carrier.
 #[test]
 fn app_print_key_opens_the_executive_summary_and_escape_closes_it() {
@@ -4454,6 +4566,13 @@ fn app_pins_live_values_and_line_chart_without_editing_the_workbook() {
     };
     let ask = |query| page.port.ask(query, page::BUDGET).unwrap();
     let compared = || query::NumericComparisonOf::decode(ask(numeric.request())).unwrap().body;
+    let scope = query::CalculationScopeOf {
+        inputs: Vec::new(),
+        outputs: vec![bindings["value"].clone(), bindings["chart"].clone()],
+    };
+    let scope = query::CalculationScopeOf::decode(ask(scope.request())).unwrap().body;
+    assert!(scope.outputs.iter().all(|output| output.source.is_some() && !output.linked), "{scope:?}");
+    assert!(scope.formulas > 0 && !scope.fixed.is_empty() && scope.obstacles.is_empty(), "{scope:?}");
     let first = compared().expect("pin the calculated total");
     assert_eq!((first.baseline, first.current), (20f64.to_bits(), 20f64.to_bits()));
     page.host.with_session(SelectionCause::Open, |book| {
@@ -5790,13 +5909,7 @@ fn classic_grouped_tabs_enter_clear_and_undo_both_sheets() {
         assert_eq!(page::format_of(&page, Area(at(sheet), end(sheet))).common.bold, Some(false));
     }
 
-    // Never apply a grouped merge only to the active sheet.
     let before = session.stamp().unwrap().model;
-    session.command("classic.merge-center").unwrap();
-    page.settle();
-    assert!(matches!(session.last_refusal(),
-        Some(calc_skin::Refusal::NotModelled { owner, .. }) if owner == "dc-971p.74"));
-    assert_eq!(session.stamp().unwrap().model, before);
     session.group_worksheets(vec![new, new]);
     page.settle();
     assert!(matches!(session.last_refusal(), Some(calc_skin::Refusal::Excel { .. })));
@@ -6552,10 +6665,9 @@ fn dc_asxai__the_key_path_the_ribbon_place_and_the_chord_reach_one_bold_and_show
     let page = Page::open();
     let session = page.session;
     let profile = RibbonProfile::excel();
-    // Every command the profile names is registered in this window, with the arguments it supplies. The one
-    // exception is Evaluate Formula: this test page installs no Formula Explorer, and the check says so.
+    // Every command the profile names is registered in this window, with the arguments it supplies.
     let faults: Vec<String> = session.ribbon_faults(profile).iter().map(ToString::to_string).collect();
-    assert_eq!(faults, ["nodes.dna:explorer.dock.command · dna:explorer.dock · command explorer.dock is not available"]);
+    assert_eq!(faults, Vec::<String>::new());
     // A definition's state binding is the command's own.
     let table = session.command_descriptors();
     for (id, def) in &profile.nodes {
@@ -6636,4 +6748,50 @@ fn dc_asxai__command_states_cost_two_watches_only_while_a_bar_is_drawn() {
     page.settle();
     assert_eq!(command_state(&page, "grid.bold").checked, dna_kit::commands::Reading::Known(false));
     assert_eq!(session.open_watches(), before + 2);
+}
+
+/// dc-1vsn6.4 item 8. A bar is counted when it first reads a workbook state, so a command registered after the
+/// bar was drawn is counted too, and the pair of watches goes when that bar goes.
+/// Native-only: it counts the watches of a page built on the native test host.
+#[test]
+#[allow(non_snake_case)]
+fn dc_1vsn6_4__a_command_registered_after_a_bar_is_drawn_is_counted_at_its_first_read() {
+    use dna_kit::commands::{CommandId, CommandSpec, StateBinding, When};
+    let page = Page::open();
+    let session = page.session;
+    page.settle();
+    let before = session.open_watches();
+    // The bar is drawn with one node, for a command nobody has registered yet, and one that reads nothing.
+    let (late, plain) = (CommandId::new("acme.embolden"), CommandId::new("view.classic"));
+    let mut counted = false;
+    assert!(session.bar_reads(&late, &mut counted).is_none());
+    assert!(session.bar_reads(&plain, &mut counted).is_some());
+    page.settle();
+    assert_eq!((counted, session.open_watches()), (false, before));
+    // An extension registers the command, with a state that follows the selection.
+    let spec = CommandSpec {
+        id: late.clone(),
+        label: "Embolden".into(),
+        enabled: When::ALWAYS,
+        state: Some(StateBinding::Bold),
+        about: Default::default(),
+    };
+    session.register(spec, |_| Ok(()));
+    assert!(session.bar_reads(&late, &mut counted).is_some());
+    page.settle();
+    assert_eq!((counted, session.open_watches()), (true, before + 2));
+    // A second read counts nothing more, and a second bar shares the pair.
+    session.bar_reads(&late, &mut counted);
+    let mut other = false;
+    session.bar_reads(&late, &mut other);
+    page.settle();
+    assert_eq!(session.open_watches(), before + 2);
+    session.bar_gone(other);
+    assert_eq!(session.open_watches(), before + 2);
+    // The first bar goes: nothing is left holding the watches.
+    session.bar_gone(counted);
+    assert_eq!(session.open_watches(), before);
+    // A bar that read no workbook state gives nothing back.
+    session.bar_gone(false);
+    assert_eq!(session.open_watches(), before);
 }

@@ -381,6 +381,20 @@ All four share the observation preparation and validation code at `E:61-105,4757
 
 ### 4.2 Timeline preparation and its fitted conditions
 
+**Done on 2026-12-22, the same way as the season detection (4.6).** 58 special branches were switched off
+one at a time and then together. Those that changed nothing on ordinary timelines are gone, about 1,500
+lines: gaps of 2^31 steps and more, durations that cancel, times past the double range, Excel's own
+sort order, end-of-run ties, and extended precision in the histogram. What is left is the histogram,
+the run of times that anchors the count, the calendar steps and the filling of gaps.
+
+| Timelines | Trimmed |
+|---|---:|
+| Ordinary uneven ones, step and forecast, asked after the choice of branches (Excel 16.0.20625) | 600 of 600 to the last bit, as before |
+| 8,000 and 12,000 more formulas against the code before | 2 and 1 differ |
+| Built at the limits (fb1): FORECAST.ETS, CONFINT, STAT | at least 907 of 1,043, 262 of 313, 1,569 of 2,555; before, all |
+
+The 600 are in `crates/calc-func/tests/fixtures/ets-timelines.tsv`. The table below describes the code before that.
+
 The timeline implementation combines several recognizers.
 
 | Source | Current condition or algorithm | Assessment |
@@ -510,6 +524,22 @@ A more general version of the first hypothesis would interpolate the state diffe
 The next questions distinguish those possibilities. Do not add a correction of one ulp at `2^31`.
 
 ### 4.6 Automatic seasonality — replace the selection algorithm
+
+**Done on 2026-12-22 by trimming, not replacing.** A detector written new from the general rules below, about
+100 lines, reached 1,731 of the 2,335 recorded histories but only 260 of 320 new ordinary ones; the
+detector of the day had 315 of those 320. So its rules were kept and its branches switched off one
+at a time. 22 of 34 special branches and all comparisons of last bits went without losing one
+ordinary answer:
+
+| Histories | Before | Trimmed |
+|---|---:|---:|
+| New ordinary ones, used while trimming (Excel 16.0.20625) | 315 of 320 | 315 |
+| A second new set, asked after the trimming | 397 of 400 | 396 |
+| Earlier fresh ones (sweep280 r9 to r13) | 556 of 608 | 559 |
+| Saved example rows (ig1, lt1), each history once | 405 of 479 | 410 |
+| Built on a tie between two periods (fb1), each history once | 514 of 514 | 392 |
+
+Both new sets are in `crates/calc-func/tests/fixtures/ets-seasons.tsv`. The line numbers and the inventory below describe the code before that.
 
 **Recorded scope.** `K:314-692`.
 

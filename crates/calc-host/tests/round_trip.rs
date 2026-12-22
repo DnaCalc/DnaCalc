@@ -50,6 +50,7 @@ fn dc_971p__format_cells_is_atomic_undoable_and_round_trips_styles() {
             shrink: Some(true),
             rotation: Some(-30),
             indent: Some(2),
+            indent_step: None,
             justify_last_line: None,
             font_name: Some("Arial".into()),
             font_size: Some("18".into()),
@@ -24404,6 +24405,49 @@ fn dc_971p_41__calculated_columns_author_copy_resize_history_and_reopen() {
     );
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(book.host().model().definitions().tables()[0].column_formulas[0].is_some());
+}
+
+/// Spill and table references are typed and shown as Excel spells them, and stored as a file
+/// holds them (Excel 16.0.20625, engine cases tables, probe-basic and data-table).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2gup3__spill_and_table_references_are_shown_as_excel_spells_them() {
+    let mut book = session(&calc_host::blank_package());
+    let (s, _) = create_test_table(&mut book);
+    let check = |book: &HostSession, cell: &str, stored: &str, shown: &str| {
+        let model = book.host().model();
+        let text = calc_host::search::entry_text(model.cell(at(s, cell)));
+        assert_eq!(text, stored, "{cell}");
+        assert_eq!(calc_host::shown_formula(model, at(s, cell)).as_deref(), Some(shown), "{cell}");
+    };
+    let rows = [
+        ("A2", "=[@Amount]*2", "=Sales[[#This Row],[Amount]]*2", "=[@Amount]*2"),
+        ("D2", "=Sales[@Amount]", "=Sales[[#This Row],[Amount]]", "=Sales[@Amount]"),
+        ("D3", "=ROWS(sales)", "=ROWS(sales[])", "=ROWS(sales)"),
+        ("F1", "=SEQUENCE(3)", "=_xlfn.SEQUENCE(3)", "=SEQUENCE(3)"),
+        ("G1", "=SUM(F1#)", "=SUM(_xlfn.ANCHORARRAY(F1))", "=SUM(F1#)"),
+    ];
+    for (cell, typed, ..) in rows {
+        enter(&mut book, at(s, cell), typed);
+    }
+    let values: Vec<_> = rows.iter().map(|(cell, ..)| calculated(book.host(), at(s, cell))).collect();
+    assert!(values.iter().all(Option::is_some), "{values:?}");
+    for (cell, _, stored, shown) in rows {
+        check(&book, cell, stored, shown);
+        // What is shown, entered again, is the same formula.
+        enter(&mut book, at(s, cell), shown);
+        check(&book, cell, stored, shown);
+    }
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let mut book = session(&saved);
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    for ((cell, _, stored, shown), value) in rows.into_iter().zip(values) {
+        check(&book, cell, stored, shown);
+        assert_eq!(calculated(book.host(), at(s, cell)), value, "{cell}");
+        let dynamic = book.host().model().definitions().array(at(s, cell)).is_some();
+        assert_eq!(dynamic, cell == "F1", "{cell} is stored as an array");
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -22,7 +22,7 @@
 //!    or waiting calculation is recorded with the state; it is never retried in a loop.
 //! 4. The state is read through `calc_host::project` over every occupied cell of every sheet:
 //!    values with their provenance, formula texts as the formula bar shows them
-//!    (`calc_fml::assist::display_formula` of the entry text) and spill ranges.
+//!    (`calc_host::shown_formula`) and spill ranges.
 //! 5. The state is compared with Excel's:
 //!    - a formula cell (one Excel lists, or one DNA Calc holds a formula in) is matched,
 //!      mismatched or refused. Only a value DNA Calc calculated matches; a file cache never does.
@@ -1202,16 +1202,11 @@ fn standing_of(value: &ProjectedValue) -> (Option<String>, Standing) {
 /// array's formula, which Excel shows in each of its cells.
 fn formula_text(host: &HostState, at: CellKey) -> Option<String> {
     let model = host.model();
-    let shown = |input: Option<&CellInput>| match input {
-        Some(CellInput::Formula(_)) => Some(calc_fml::assist::display_formula(
-            &calc_host::search::entry_text(input),
-        )),
-        _ => None,
-    };
-    shown(model.cell(at)).or_else(|| {
+    let shown = |at| calc_host::shown_formula(model, at);
+    shown(at).or_else(|| {
         let array = model.definitions().array_containing(at)?;
         (array.kind() == ArrayKind::Legacy)
-            .then(|| shown(model.cell(array.anchor())))
+            .then(|| shown(array.anchor()))
             .flatten()
     })
 }

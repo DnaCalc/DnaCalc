@@ -468,6 +468,45 @@ impl CompiledPlan {
             .collect()
     }
 
+    /// References written only alone as arguments that are asked which cells they are and not what
+    /// the cells hold ([`calc_catalogue::arguments::asks_only_which_cells`]), and nowhere else in
+    /// the formula or its names.
+    pub fn place_only_references(&self) -> Vec<usize> {
+        let mut place = vec![false; self.references.len()];
+        let mut ordinary = vec![false; self.references.len()];
+        for block in &self.blocks {
+            let mut asked = vec![false; block.len()];
+            for (at, instruction) in block.iter().enumerate() {
+                if let Instruction::Call { target, argc, .. } = instruction
+                    && let Some(first) = at.checked_sub(*argc)
+                    // Every argument is one instruction, so position k is `first + k`.
+                    && block[first..at].iter().all(|argument| {
+                        matches!(
+                            argument,
+                            Instruction::Reference(_)
+                                | Instruction::Literal(_)
+                                | Instruction::Omitted
+                        )
+                    })
+                {
+                    for position in 0..*argc {
+                        asked[first + position] =
+                            calc_catalogue::arguments::asks_only_which_cells(target.0.spelling(), position);
+                    }
+                }
+            }
+            for (at, instruction) in block.iter().enumerate() {
+                match instruction {
+                    Instruction::Reference(index) if asked[at] => place[*index] = true,
+                    Instruction::Reference(index) => ordinary[*index] = true,
+                    Instruction::Reference3D { first, count } => ordinary[*first..first + count].fill(true),
+                    _ => {}
+                }
+            }
+        }
+        (0..place.len()).filter(|index| place[*index] && !ordinary[*index]).collect()
+    }
+
     /// Checks whether any bound user call advertises a reevaluation policy.
     pub fn has_provisional_calls(&self, functions: &crate::CallableTable) -> bool {
         self.blocks.iter().flatten().any(|instruction| matches!(instruction,

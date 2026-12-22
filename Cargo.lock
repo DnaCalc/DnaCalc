@@ -2072,6 +2072,7 @@ dependencies = [
  "dna-grid",
  "dna-kit",
  "leptos",
+ "serde",
  "serde_json",
 ]
 
@@ -2079,10 +2080,7 @@ dependencies = [
 name = "dna-view-classic"
 version = "0.1.0"
 dependencies = [
- "calc-skin",
- "dna-grid",
  "dna-kit",
- "leptos",
 ]
 
 [[package]]
@@ -2134,6 +2132,7 @@ dependencies = [
  "serde",
  "serde_json",
  "wasm-bindgen",
+ "wasm-bindgen-test",
  "web-sys",
 ]
 
@@ -2147,6 +2146,7 @@ dependencies = [
  "leptos",
  "serde",
  "serde_json",
+ "wasm-bindgen-test",
 ]
 
 [[package]]

@@ -46,6 +46,9 @@ pub struct CommandNode {
     /// The underlined letter. It must be a letter or digit of the label.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mnemonic: Option<char>,
+    /// The key that reaches the place from the one that holds it, after Alt. Only a view's ribbon has key tips.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keytip: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -70,6 +73,7 @@ impl CommandNode {
             kind,
             label: label.into(),
             mnemonic: None,
+            keytip: None,
             icon: None,
             command: None,
             args: Value::Null,

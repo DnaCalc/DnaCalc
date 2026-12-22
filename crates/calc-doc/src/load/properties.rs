@@ -1,0 +1,188 @@
+//! The workbook's document properties: what its core, extended and custom property parts state
+//! (ECMA-376 Part 2 clause 11, Part 1 clauses 22.2 and 22.3).
+
+use super::LoadedWorkbook;
+use super::strings::decode;
+use crate::error::PartReadError;
+use crate::xml::{XmlElement, XmlError, XmlEvent};
+use std::fmt;
+
+/// The type of a custom property, from the element that holds its value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PropertyKind {
+    /// Text, and every type not listed here.
+    Text,
+    /// A whole or a floating-point number.
+    Number,
+    /// A date and time, as the file writes it.
+    Date,
+    /// `true` or `false`.
+    YesNo,
+}
+
+/// A property someone added to the workbook.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CustomProperty {
+    /// The name it was given.
+    pub name: String,
+    /// The type of its value.
+    pub kind: PropertyKind,
+    /// The value as the file writes it.
+    pub value: String,
+}
+
+/// What the file states of the workbook as a document. A property it leaves out or leaves empty is
+/// `None`. Dates are the file's own text, in the form of XML Schema's `dateTime`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub struct DocumentProperties {
+    pub title: Option<String>,
+    pub subject: Option<String>,
+    pub author: Option<String>,
+    pub manager: Option<String>,
+    pub company: Option<String>,
+    pub category: Option<String>,
+    /// Excel calls them Tags.
+    pub keywords: Option<String>,
+    /// Excel calls it Comments.
+    pub description: Option<String>,
+    pub status: Option<String>,
+    pub last_modified_by: Option<String>,
+    pub created: Option<String>,
+    pub modified: Option<String>,
+    pub last_printed: Option<String>,
+    /// The program that wrote the file.
+    pub application: Option<String>,
+    /// In the file's order.
+    pub custom: Vec<CustomProperty>,
+}
+
+/// Why the properties could not be read. The workbook itself is not affected.
+#[derive(Debug)]
+pub enum PropertiesError {
+    /// The part's bytes.
+    Part(PartReadError),
+    /// The part's XML.
+    Xml(XmlError),
+}
+
+impl fmt::Display for PropertiesError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Part(error) => error.fmt(f),
+            Self::Xml(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for PropertiesError {}
+
+/// The child elements of a part's document element, each with the text inside it. `within` is the
+/// element directly inside the child, where there is one.
+struct Child {
+    element: XmlElement,
+    within: Option<String>,
+    text: String,
+}
+
+impl LoadedWorkbook {
+    /// The document properties the opened file states. Each part is found by its relationship from
+    /// the package, whose type differs between the transitional and the strict form of the format.
+    pub fn document_properties(&self) -> Result<DocumentProperties, PropertiesError> {
+        let mut found = DocumentProperties::default();
+        let Some(relationships) = self.package.relationships_of(None) else { return Ok(found) };
+        let mut read = [false; 3];
+        for relationship in relationships.items() {
+            let kind = match relationship.kind.rsplit('/').next() {
+                Some("core-properties" | "coreProperties") => 0,
+                Some("extended-properties" | "extendedProperties") => 1,
+                Some("custom-properties" | "customProperties") => 2,
+                _ => continue,
+            };
+            // A file has one part of each kind; the first one counts.
+            if std::mem::replace(&mut read[kind], true) {
+                continue;
+            }
+            let Some(part) = relationship.resolved.as_deref().filter(|name| self.package.part(name).is_some()) else {
+                continue;
+            };
+            for child in self.children(part)? {
+                match kind {
+                    0 | 1 => found.state(child),
+                    _ => found.add(child),
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    fn children(&self, part: &str) -> Result<Vec<Child>, PropertiesError> {
+        let xml = self.package.read_xml(part).map_err(PropertiesError::Part)?;
+        let mut reader = xml.reader();
+        let mut children: Vec<Child> = Vec::new();
+        let mut depth = 0;
+        while let Some(event) = reader.next_event().map_err(PropertiesError::Xml)? {
+            match event {
+                XmlEvent::Start(element) => {
+                    depth += 1;
+                    match (depth, children.last_mut()) {
+                        (2, _) => children.push(Child { element, within: None, text: String::new() }),
+                        (3, Some(child)) if child.within.is_none() => {
+                            child.within = Some(element.name.local.as_str().to_owned());
+                        }
+                        _ => {}
+                    }
+                }
+                XmlEvent::End(_) => depth -= 1,
+                XmlEvent::Text(text) => {
+                    if depth >= 2 && let Some(child) = children.last_mut() {
+                        child.text.push_str(&text);
+                    }
+                }
+            }
+        }
+        for child in &mut children {
+            child.text = String::from_utf16_lossy(&decode(&child.text)).replace("\r\n", "\n");
+        }
+        Ok(children)
+    }
+}
+
+impl DocumentProperties {
+    fn state(&mut self, child: Child) {
+        let place = match child.element.name.local.as_str() {
+            "title" => &mut self.title,
+            "subject" => &mut self.subject,
+            "creator" => &mut self.author,
+            "Manager" => &mut self.manager,
+            "Company" => &mut self.company,
+            "category" => &mut self.category,
+            "keywords" => &mut self.keywords,
+            "description" => &mut self.description,
+            "contentStatus" => &mut self.status,
+            "lastModifiedBy" => &mut self.last_modified_by,
+            "created" => &mut self.created,
+            "modified" => &mut self.modified,
+            "lastPrinted" => &mut self.last_printed,
+            "Application" => &mut self.application,
+            _ => return,
+        };
+        let text = child.text.trim();
+        if !text.is_empty() {
+            *place = Some(text.to_owned());
+        }
+    }
+
+    fn add(&mut self, child: Child) {
+        let Some(name) = child.element.attribute("name") else { return };
+        let kind = match child.within.as_deref() {
+            Some("i1" | "i2" | "i4" | "i8" | "int" | "ui1" | "ui2" | "ui4" | "ui8" | "uint" | "r4" | "r8" | "decimal") => {
+                PropertyKind::Number
+            }
+            Some("filetime" | "date") => PropertyKind::Date,
+            Some("bool") => PropertyKind::YesNo,
+            _ => PropertyKind::Text,
+        };
+        self.custom.push(CustomProperty { name: name.to_owned(), kind, value: child.text.trim().to_owned() });
+    }
+}

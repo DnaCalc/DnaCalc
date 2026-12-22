@@ -13,7 +13,7 @@ pub use calc_value::matrix_shape;
 
 /// Only whole-cell properties read from external table cells cross the clipboard bridge.
 /// An absent property leaves the destination unchanged.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CellStyle {
     pub bold: Option<bool>,
@@ -23,6 +23,53 @@ pub struct CellStyle {
     pub color: Option<[u8; 3]>,
     pub background: Option<[u8; 3]>,
     pub horizontal: Option<crate::HorizontalAlignment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vertical: Option<crate::VerticalAlignment>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wrap: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_name: Option<String>,
+    /// Size in points: `11`, `10.5`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_size: Option<String>,
+    /// The number format code. A cell with the Text format `@` keeps its text as typed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number_format: Option<String>,
+    /// The cell's own top, right, bottom and left edge.
+    #[serde(skip_serializing_if = "no_borders")]
+    pub borders: [Option<crate::EdgeStroke>; 4],
+    /// The rows and columns of the merged cell that starts here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge: Option<(u32, u32)>,
+}
+
+fn no_borders(borders: &[Option<crate::EdgeStroke>; 4]) -> bool {
+    borders.iter().all(Option::is_none)
+}
+
+impl CellStyle {
+    /// This style with every property that `over` states taken from `over`.
+    #[must_use]
+    pub fn under(self, over: Self) -> Self {
+        let [top, right, bottom, left] = self.borders;
+        let [over_top, over_right, over_bottom, over_left] = over.borders;
+        Self {
+            bold: over.bold.or(self.bold),
+            italic: over.italic.or(self.italic),
+            underline: over.underline.or(self.underline),
+            strike: over.strike.or(self.strike),
+            color: over.color.or(self.color),
+            background: over.background.or(self.background),
+            horizontal: over.horizontal.or(self.horizontal),
+            vertical: over.vertical.or(self.vertical),
+            wrap: over.wrap.or(self.wrap),
+            font_name: over.font_name.or(self.font_name),
+            font_size: over.font_size.or(self.font_size),
+            number_format: over.number_format.or(self.number_format),
+            borders: [over_top.or(top), over_right.or(right), over_bottom.or(bottom), over_left.or(left)],
+            merge: over.merge.or(self.merge),
+        }
+    }
 }
 
 /// Sparse zero-based offsets in the rectangular table, in row order.

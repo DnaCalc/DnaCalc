@@ -879,10 +879,10 @@ footer.end{color:var(--ink-3);font-size:13.5px;padding:6px 4px 40px}
       <span class="k">"root"</span>: { <span class="k">"kind"</span>: <span class="s">"stack"</span>, <span class="k">"children"</span>: [
         { <span class="k">"kind"</span>: <span class="s">"section"</span>, <span class="k">"title"</span>: <span class="s">"Assumptions"</span>, <span class="k">"children"</span>: [
           { <span class="k">"kind"</span>: <span class="s">"part"</span>, <span class="k">"id"</span>: <span class="s">"rate"</span>, <span class="k">"component"</span>: <span class="s">"input"</span>,
-            <span class="k">"bind"</span>: { <span class="k">"value"</span>: { <span class="k">"anchor"</span>: <span class="s">"00000000-0000-0000-0000-0000000000a2"</span>, <span class="k">"address"</span>: <span class="s">"Loan!B2"</span> } },
+            <span class="k">"bind"</span>: { <span class="k">"value"</span>: { <span class="k">"anchor"</span>: <span class="s">"00000000-0000-0000-0000-000000000002"</span>, <span class="k">"address"</span>: <span class="s">"Loan!B2"</span> } },
             <span class="k">"props"</span>: { <span class="k">"label"</span>: <span class="s">"Rate"</span> } } ] },
         { <span class="k">"kind"</span>: <span class="s">"part"</span>, <span class="k">"id"</span>: <span class="s">"payment"</span>, <span class="k">"component"</span>: <span class="s">"value"</span>,
-          <span class="k">"bind"</span>: { <span class="k">"value"</span>: { <span class="k">"anchor"</span>: <span class="s">"00000000-0000-0000-0000-0000000000a4"</span>, <span class="k">"address"</span>: <span class="s">"Loan!B4"</span> } },
+          <span class="k">"bind"</span>: { <span class="k">"value"</span>: { <span class="k">"anchor"</span>: <span class="s">"00000000-0000-0000-0000-000000000004"</span>, <span class="k">"address"</span>: <span class="s">"Loan!B4"</span> } },
           <span class="k">"props"</span>: { <span class="k">"label"</span>: <span class="s">"Monthly payment"</span> } } ] }
     }
   }
@@ -998,7 +998,7 @@ footer.end{color:var(--ink-3);font-size:13.5px;padding:6px 4px 40px}
 <section class="s" id="make">
   <div class="sh"><span class="num"><i></i><b>07</b></span></div>
   <h2>Make a skin, step by step</h2>
-  <p class="lead">Five small exercises, from one colour to a whole App. They follow the Design Book's customisation scenes U01 to U05. Writing and validating work today; trying a skin on in the running application is the next piece to land.</p>
+  <p class="lead">Five small exercises, from one colour to a whole App. They follow the Design Book's customisation scenes U01 to U05. Writing, validating and trying on in the running application all work today.</p>
 
   <ol class="steps">
     <li>
@@ -1046,8 +1046,11 @@ footer.end{color:var(--ink-3);font-size:13.5px;padding:6px 4px 40px}
 { <span class="k">"bindings"</span>: <span class="n">5</span>, <span class="k">"bindings_checked"</span>: <span class="n">null</span>, <span class="k">"colour_overrides"</span>: {}, <span class="k">"contrast_pairs"</span>: <span class="n">0</span>,
   <span class="k">"density"</span>: <span class="n">null</span>, <span class="k">"formula_font_px"</span>: <span class="n">null</span>, <span class="k">"schema"</span>: <span class="s">"dna.page/1"</span>, <span class="k">"theme"</span>: <span class="n">null</span>, <span class="k">"valid"</span>: <span class="n">true</span> }   <span class="c"># exit 0</span>
 
-<span class="c">$</span> dnacalc skin validate loan-planner.dnapage.json --workbook Book.xlsx   <span class="c"># Book.xlsx has no Loan sheet</span>
-dnacalc: Loan!B1: Source missing                          <span class="c"># exit 2</span></pre>
+<span class="c">$</span> dnacalc skin validate loan-planner.dnapage.json --workbook Loan.xlsx   <span class="c"># the examples' own workbook</span>
+bindings: 5
+bindings_checked: 5
+…                                                         <span class="c"># the other keys as above, and the document as read</span>
+valid: true                                               <span class="c"># exit 0</span></pre>
   <p class="src">Output of <code>dnacalc skin validate</code> built at HEAD on 2026-12-04, run on the two files in <code>docs/guide/skinning/examples/</code>; the report prints its keys in sorted order <span class="st built">Built</span></p>
   <p>Without <code>--workbook</code> the check is the document alone: schema, tokens, contrast, keys, sequences, page parts. With it, the CLI opens the workbook read-only in manual calculation, connects as <code>Origin::Automation</code> with <code>WritePolicy::Look</code>, and asks <code>ResolveBound</code> for every binding. A binding whose anchor and address do not resolve to the same source fails, with no guessing at a nearby cell.</p>
 
@@ -1069,6 +1072,74 @@ dnacalc: Loan!B1: Source missing                          <span class="c"># exit
   <span class="k">"faults"</span>: [ { <span class="k">"path"</span>: <span class="s">"root.children[0].children[1].component"</span>,
                 <span class="k">"reason"</span>: <span class="s">"Page part rate names the unknown component gauge"</span> } ] }</pre>
   <p class="src"><code>cargo xtask skin-reference --write</code> writes the four schemas and the catalogue; <code>--check</code> fails when a definition, a block or a command changed and they were not written again, when a shipped example is refused by its schema or by the runtime, or when one of the broken documents is accepted or refused somewhere else.</p>
+
+  <h3>Bind cells: anchors <span class="st built">Built</span></h3>
+  <p>A part reads and writes a workbook through a binding: <code>{ "anchor": …, "address": … }</code>. The anchor is the workbook's own name for a source, kept in the workbook file; it follows the cells when rows are inserted. The address is what the author saw. Both must name the same source or the part is refused. You never invent an anchor. The workbook gives you one:</p>
+<pre><span class="c">$</span> dnacalc skin anchors Loan.xlsx                       <span class="c"># what is bound already</span>
+anchors: [{"address":"Loan!B1","anchor":"00000000-0000-0000-0000-000000000001"},
+          {"address":"Loan!B2","anchor":"00000000-0000-0000-0000-000000000002"}, … ]
+<span class="c">$</span> dnacalc skin bind Loan.xlsx Loan!B5 --out Loan-bound.xlsx
+bound: [{"bind":{"address":"Loan!B5","anchor":"00000000-0000-0000-0000-000000000006"}}]
+saved: {"bytes":6941,"path":"Loan-bound.xlsx"}</pre>
+  <p><code>skin bind</code> takes cells (<code>Loan!B2</code>), ranges (<code>Loan!A9:D20</code>) and defined names (<code>Years</code>). An address that is bound already keeps its anchor, so running it again is safe. It writes the workbook to <code>--out</code>, which may be the same file, and changes no cell and no setting. Copy each printed pair into the part's <code>bind</code> under the slot's name, for example <code>"bind": { "value": { "anchor": …, "address": "Loan!B2" } }</code>. In a window, the Forms maker does the same when you pick a cell. <code>examples/Loan.xlsx</code> is bound for the examples beside it.</p>
+  <p class="src"><code>apps/dnacalc/src/skin.rs</code> <code>anchors</code>; the output above is how the fresh author of <code>examples/loan-desk.dnaview.json</code> bound <code>Loan!B5</code>; <code>examples/Loan.xlsx</code> holds all six anchors now. A cell and a defined name for it are two sources with an anchor each: bind the one you write as the address. <code>--out</code> on the same path writes over the workbook <span class="st built">Built</span></p>
+
+  <h3>A view document: dna.view/1 <span class="st built">Built</span></h3>
+  <p>A view document is a whole view as data: what is on its stage, what stands around it, its keys. It places published blocks and names registered commands, and carries no code. Its <code>id</code> is <code>custom.</code> and a lowercase slug. A region you do not write is not there: no <code>chrome.status</code>, no status strip.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Member</th><th>What it is</th></tr></thead>
+    <tbody>
+      <tr><td><code>stage</code></td><td>One block: <code>{ "id": "main", "block": "grid" }</code> for the worksheet, or <code>{ "id": "main", "block": "page", "props": { "page": "desk" } }</code> for a page you write under <code>pages.desk</code>. <code>id</code> names the place and is unique in the document.</td></tr>
+      <tr><td><code>companion</code>, <code>panels</code></td><td>A second work area beside the stage, and panels at the right or the bottom. Each is a block like the stage.</td></tr>
+      <tr><td><code>pages</code></td><td><code>dna.page/1</code> documents by name, for <code>page</code> blocks. This is where bound inputs and outputs go: <code>input</code>, <code>value</code>, <code>data-frame</code> (a table) and the other page parts.</td></tr>
+      <tr><td><code>chrome.toolbars</code>, <code>chrome.menus</code>, <code>chrome.qat</code></td><td>Command nodes. Each has an <code>id</code> and a <code>kind</code>: <code>button</code>, <code>toggle</code> (shows its command's state), <code>split</code>, <code>menu</code> (has <code>children</code>), <code>list</code>, <code>combo</code> or <code>separator</code>. A leaf names a <code>command</code> from the catalogue and may carry <code>args</code>, <code>label</code> and <code>icon</code>.</td></tr>
+      <tr><td><code>chrome.bridge</code></td><td>The band above the stage: <code>"name-box"</code>, <code>"formula-bar"</code>.</td></tr>
+      <tr><td><code>chrome.sheet_tabs</code>, <code>chrome.status</code></td><td><code>true</code> for the sheet tabs. The status strip's parts in order, from the <code>items</code> of the <code>status-strip</code> block in the catalogue (<code>mode</code>, <code>calculation</code>, <code>notice</code>, <code>figures</code>, <code>zoom</code>…). <code>aggregates</code> is read as <code>figures</code>.</td></tr>
+      <tr><td><code>keymap</code></td><td><code>profile</code> is <code>excel-365-win-en-us</code>. Each of <code>bindings</code> has a <code>chord</code>, a <code>command</code> and a <code>when</code>. The bindings hold only while this view has the input, in the View layer, so they cannot take a Safety key (Esc, Ctrl+Z, Ctrl+Y, Alt+Q) and an open cell editor comes first.</td></tr>
+      <tr><td><code>commands</code>, <code>theme</code>, <code>requires</code></td><td>Named sequences of commands (<code>skin.…</code>), the look, and the extensions it needs, as in a skin.</td></tr>
+    </tbody>
+  </table></div>
+  <p>The <code>grid</code> block takes <code>sheet</code> (a sheet's name: the grid stays on it; without it the grid follows the active sheet), <code>interactive</code> (default <code>true</code>: cells can be selected and entered; with <code>false</code> they can be selected and not entered) and <code>label</code> (a name for the part). A worksheet brings its chart sheets and its print preview with it.</p>
+  <p>A condition (<code>when</code>) is a conjunction of <code>view:&lt;id&gt;</code>, <code>block:&lt;block&gt;</code> (the view on stage places that block), <code>mode:&lt;ready|enter|edit|point&gt;</code>, <code>editing</code> and <code>writable</code>, each negated with <code>!</code> and joined with <code>&amp;&amp;</code>. For a key of your own view write your own id: <code>"view:custom.loan-desk &amp;&amp; !editing"</code>. The validator checks the grammar, not that the id is yours. To pick a free chord, look at the <code>chords</code> of the commands in the catalogue: a chord of the Shell layer (F9) is shadowed by your binding while your view has the input.</p>
+<pre>{ <span class="k">"schema"</span>: <span class="s">"dna.view/1"</span>, <span class="k">"id"</span>: <span class="s">"custom.loan-desk"</span>, <span class="k">"name"</span>: <span class="s">"Loan desk"</span>,
+  <span class="k">"stage"</span>: { <span class="k">"id"</span>: <span class="s">"main"</span>, <span class="k">"block"</span>: <span class="s">"page"</span>, <span class="k">"props"</span>: { <span class="k">"page"</span>: <span class="s">"desk"</span> } },
+  <span class="k">"chrome"</span>: {
+    <span class="k">"toolbars"</span>: [ { <span class="k">"id"</span>: <span class="s">"desk-tools"</span>, <span class="k">"label"</span>: <span class="s">"Loan desk"</span>, <span class="k">"items"</span>: [
+      { <span class="k">"id"</span>: <span class="s">"undo"</span>, <span class="k">"kind"</span>: <span class="s">"button"</span>, <span class="k">"label"</span>: <span class="s">"Undo"</span>, <span class="k">"command"</span>: <span class="s">"edit.undo"</span> },
+      { <span class="k">"id"</span>: <span class="s">"redo"</span>, <span class="k">"kind"</span>: <span class="s">"button"</span>, <span class="k">"label"</span>: <span class="s">"Redo"</span>, <span class="k">"command"</span>: <span class="s">"edit.redo"</span> } ] } ],
+    <span class="k">"status"</span>: [ <span class="s">"mode"</span>, <span class="s">"calculation"</span> ] },
+  <span class="k">"pages"</span>: { <span class="k">"desk"</span>: { <span class="k">"schema"</span>: <span class="s">"dna.page/1"</span>, <span class="k">"title"</span>: <span class="s">"Loan desk"</span>, <span class="k">"input"</span>: <span class="s">"live"</span>,
+    <span class="k">"root"</span>: { <span class="k">"kind"</span>: <span class="s">"stack"</span>, <span class="k">"children"</span>: [
+      { <span class="k">"kind"</span>: <span class="s">"part"</span>, <span class="k">"id"</span>: <span class="s">"rate"</span>, <span class="k">"component"</span>: <span class="s">"input"</span>, <span class="k">"props"</span>: { <span class="k">"label"</span>: <span class="s">"Annual rate"</span> },
+        <span class="k">"bind"</span>: { <span class="k">"value"</span>: { <span class="k">"anchor"</span>: <span class="s">"00000000-0000-0000-0000-000000000002"</span>, <span class="k">"address"</span>: <span class="s">"Loan!B2"</span> } } },
+      { <span class="k">"kind"</span>: <span class="s">"part"</span>, <span class="k">"id"</span>: <span class="s">"payment"</span>, <span class="k">"component"</span>: <span class="s">"value"</span>, <span class="k">"props"</span>: { <span class="k">"label"</span>: <span class="s">"Monthly payment"</span> },
+        <span class="k">"bind"</span>: { <span class="k">"value"</span>: { <span class="k">"anchor"</span>: <span class="s">"00000000-0000-0000-0000-000000000004"</span>, <span class="k">"address"</span>: <span class="s">"Loan!B4"</span> } } } ] } } },
+  <span class="k">"keymap"</span>: { <span class="k">"profile"</span>: <span class="s">"excel-365-win-en-us"</span>, <span class="k">"bindings"</span>: [
+    { <span class="k">"when"</span>: <span class="s">"view:custom.loan-desk &amp;&amp; !editing"</span>, <span class="k">"chord"</span>: <span class="s">"Ctrl+Shift+K"</span>, <span class="k">"command"</span>: <span class="s">"calc.calculate"</span> } ] } }</pre>
+  <p>Check it with the workbook it is for. Every binding is checked, and a grid's <code>sheet</code> must be in the workbook. A refusal names each place and what to run:</p>
+<pre><span class="c">$</span> dnacalc skin validate loan-desk.dnaview.json --workbook Loan.xlsx
+dnacalc: loan-desk.dnaview.json: pages.desk.root.children[0].bind.value · Loan!B2: the workbook has no anchor
+  00000000-0000-0000-0000-000000000002. `dnacalc skin bind &lt;book&gt; Loan!B2 --out &lt;file&gt;` binds the address
+  and prints the pair to write                                                    <span class="c"># exit 2</span></pre>
+  <p class="src"><code>crates/calc-skin/src/declarations.rs</code> <code>ViewManifest</code> · <code>crates/calc-skin/src/nodes.rs</code> <code>NodeKind</code> · <code>apps/dna-skin-runtime/src/commands.rs</code> <code>When</code> · <code>apps/dna-grid/src/stage.rs</code> <code>stage_of</code> <span class="st built">Built</span></p>
+
+  <h3>An arrangement: dna.arrangement/1, and getting both into a window <span class="st built">Built</span></h3>
+  <p>An arrangement says which views a window offers, in what order, and which one it opens on: <code>views</code> (built-in ids <code>classic</code>, <code>inspector</code>, <code>notebook</code>, <code>map</code>, <code>app</code>, <code>forms</code>, and the <code>custom.…</code> id of a view document), <code>first</code> (one of them), <code>switch</code> (whether the person can move between them), <code>configure</code> (whether they can change the arrangement from the window), <code>tools</code> and <code>include_installed</code>. The command line checks its shape. Whether a <code>custom.…</code> view is installed is known only in a window, which says so when you import.</p>
+  <ol class="steps">
+    <li><h4>Open the workbook</h4><p>The one you bound, in a DNA Calc window: the desktop application, or the page at the address <code>dnacalc serve --port &lt;n&gt;</code> prints (File, Open there). Give <code>serve</code> a fixed port: the browser keeps a person's views for the page's address.</p></li>
+    <li><h4>View menu, <em>Arrange views…</em></h4><p>Under <em>From a file</em>, import the view document, then the arrangement. The file names do not matter; the window reads <code>schema</code>. The summary line says what the window will offer.</p></li>
+    <li><h4>Apply</h4><p>The view is in the View menu at once. The window opens on <code>first</code> from the next time it opens. The person's views are kept by the browser for the page's address, or in the desktop profile.</p></li>
+  </ol>
+  <p>An installation gives every window the same views with a <code>dna.deployment/1</code> document that holds the arrangement and the view documents under <code>bundled_views</code> (<code>dnacalc serve --deployment &lt;file&gt;</code>, or <code>dnacalc-deployment.json</code> beside the program; see <code>apps/PACKAGING.md</code>).</p>
+  <p>What you see then, for <code>examples/loan-desk.dnaview.json</code> and <code>examples/loan-desk.dnaarrangement.json</code> on <code>examples/Loan.xlsx</code>. A fresh author wrote the two from this guide, the catalogue, the schemas and the command line alone, and they are imported as they stand:</p>
+  <ul>
+    <li>The title bar with the View menu, <em>Go to</em> and <em>Help</em> stays in every view, so a person can always switch and reach <em>Arrange views…</em>. Everything below it is the document's.</li>
+    <li>An <code>input</code> writes its cell when Enter is pressed. The workbook calculates as it is set to (automatically, unless it was saved in manual calculation), and every bound <code>value</code> shows the new result: the rate 0.06 gives a payment of 1199.10105 and a total of 431676.3781. Parts show the cell's formatted text, so number formats are set on the cells.</li>
+    <li>The view's key runs while the focus is not in a text field: a field keeps what is typed in it. Ctrl+Shift+K opens the list of keys (<code>shell.help</code>), which names the chord beside the command; Esc closes it.</li>
+    <li>The edit is one step in the workbook's one history: in Classic, Undo puts the rate back.</li>
+  </ul>
+  <p class="src"><code>apps/dna-calc-preview/tests/smoke/cases.rs</code>, group <code>authored-view</code>, runs exactly this in a browser <span class="st built">Built</span></p>
+  <p class="src"><code>apps/dna-shell/src/workbook/arranging.rs</code> · <code>apps/dna-skin-runtime/src/workspace.rs</code> <code>Deployment</code> <span class="st built">Built</span></p>
 
   <h3>Try it on, and keep it <span class="st built">Built</span></h3>
   <p>The Customisation Studio (Deck button <em>Customise</em>) opens a panel with a <em>Skin JSON</em> field, a <em>Try on</em> button, an <em>Agent trail</em> button and <em>Close</em>. Pasting a manifest and pressing <em>Try on</em> mounts it and shows one banner: <em>Trying Calm Review · Classic takes its look and leaves out 1 key, 1 command, 2 panels, … · Presentation only · 0 cells, formulas or names changed</em>, with <em>Keep for file</em>, <em>Keep for me</em>, <em>Make a view of it</em>, <em>Edit</em>, <em>Discard</em> and <em>Restore Classic</em>. The model revision does not move while a skin is on trial. When a workbook you receive carries a skin, its pages and per-view settings apply on open, and its theme, key bindings and shell layout are only offered under the same banner. A file never rebinds your keyboard unasked. Classic always keeps Excel's keys, panels and cells: a skin changes its colors, type and density alone. <em>Make a view of it</em> opens the rest as a Custom view, and the skin stays as it is. <em>Arrange views…</em> in the title bar's view menu imports a skin the same way.</p>
@@ -1237,7 +1308,7 @@ dnacalc: Loan!B1: Source missing                          <span class="c"># exit
   <ol class="steps">
     <li><h4>Look, do not invent</h4><p>Ask <code>InputCandidates { scope }</code> for the cells the workbook itself marks as inputs, and <code>Structure { scope }</code> for its tables and formula runs. The payment formula already exists in <code>Loan!B4</code>. A page holds no formulas, so there is nothing to duplicate.</p></li>
     <li><h4>Write the page</h4><p>Produce <code>loan-planner.dnapage.json</code> (in <code>docs/guide/skinning/examples/</code>): three <code>input</code> parts, one <code>value</code>, one <code>data-frame</code>, each with a <code>Bound { anchor, address }</code>.</p></li>
-    <li><h4>Validate against the workbook</h4><p><code>dnacalc skin validate loan-planner.dnapage.json --workbook Loan.xlsx --json</code>. Each anchor must already be in the workbook's view part (a <code>PresentationChange::Bind</code> puts it there) and must resolve to the same source as its address. One that does not comes back as <code>&lt;address&gt;: Source missing</code>. Fix the page; do not move the binding to a nearby cell.</p></li>
+    <li><h4>Validate against the workbook</h4><p><code>dnacalc skin validate loan-planner.dnapage.json --workbook Loan.xlsx --json</code>. Each anchor must already be in the workbook's view part (<code>dnacalc skin bind</code> puts it there, or a <code>PresentationChange::Bind</code> in a window) and must resolve to the same source as its address. One that does not comes back with its path, its address and whether the anchor is absent or stands somewhere else. Fix the page; do not move the binding to a nearby cell.</p></li>
     <li><h4>Hand it over</h4><p>Offer the page as a presentation change. If you also want a defined name added, that is a separate model proposal, previewed on its own.</p></li>
     <li><h4>Check what the person sees</h4><p>On the page, <code>__dnaProbe()</code> returns the selection, the visible cells with provenance, the draft and the stamp. This is real output from the published preview:</p>
 <pre>{ <span class="k">"active"</span>: [<span class="n">0</span>,<span class="n">0</span>,<span class="n">4</span>,<span class="n">2</span>],

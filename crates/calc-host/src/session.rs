@@ -492,6 +492,11 @@ enum SkinHistory {
         sheet: SheetId,
         selection: Option<Selection>,
     },
+    /// One entry that moves the same cells on several sheets, prepared one sheet after the other.
+    Moves {
+        entry: calc_session_types::HistoryEntry,
+        coordinates: Vec<calc_fml::reference::StructuralEdit>,
+    },
     Group {
         units: Vec<SkinEditUnit>,
         trail: Vec<calc_doc_model::ViewTrailEvent>,
@@ -501,7 +506,7 @@ enum SkinHistory {
 impl SkinHistory {
     fn single(self) -> Option<calc_session_types::HistoryEntry> {
         match self {
-            Self::Single(entry) | Self::Showing { entry, .. } => Some(entry),
+            Self::Single(entry) | Self::Showing { entry, .. } | Self::Moves { entry, .. } => Some(entry),
             Self::Group { .. } => None,
         }
     }
@@ -1327,7 +1332,7 @@ impl HostSession {
                 unreviewed: false,
             }),
             forward: Vec::new(),
-            coordinates: None,
+            coordinates: Vec::new(),
             imported: None,
             inverse: Ok(Inverse::MacroCheckpoint(checkpoint)),
             before,
@@ -1725,6 +1730,20 @@ impl HostSession {
         )
     }
 
+    /// Commit the prepared moves ([`Self::prepare_skin_move`]) of a group of worksheets as one history step.
+    pub fn dispatch_skin_moves(
+        &mut self,
+        moves: Vec<SkinMove>,
+        entry: calc_session_types::HistoryEntry,
+    ) -> IntentReceipt {
+        let coordinates = moves.iter().filter_map(|moved| moved.coordinates.clone()).collect();
+        self.dispatch_with_history(
+            CommandIngress::UserInterface,
+            SkinIntent::Edit { edits: moves.into_iter().flat_map(|moved| moved.edits).collect() },
+            Some(SkinHistory::Moves { entry, coordinates }),
+        )
+    }
+
     /// Commit a prepared skin edit that inserts or unhides `sheet`, and show that sheet, in one history step:
     /// with `selection` on it (a copied sheet), else with the cells it last had selected.
     pub fn dispatch_skin_edit_showing(
@@ -1955,6 +1974,9 @@ impl HostSession {
                 None => Err(IntentError::EmptySelection),
             },
             SkinIntent::Edit { edits } => match history {
+                Some(SkinHistory::Moves { entry, coordinates }) => {
+                    self.record_edit(edits, coordinates, None, Some(entry), &mut receipt)
+                }
                 Some(SkinHistory::Group { units, trail }) => {
                     self.edit_skin_group(units, trail, &mut receipt)
                 }
@@ -2295,7 +2317,7 @@ impl HostSession {
                     skin: None,
                     inverse: inverse(&model, &session.host.axis_edits, &forward),
                     forward,
-                    coordinates: None,
+                    coordinates: Vec::new(),
                     imported: None,
                     before: selection.clone().into(),
                     after: selection.into(),
@@ -2812,6 +2834,10 @@ impl HostSession {
     ) -> CellEdit {
         let file_form = |formula: &FormulaText, sheet| {
             let lookup = |qualifier: Option<&str>, spelling: &str| {
+                if qualifier.is_none() && calc_fml::reference::is_current_row_cell(spelling) {
+                    // One value, as a name for a constant is.
+                    return Some("0");
+                }
                 let local = match qualifier {
                     Some(name) => model
                         .sheets()
@@ -2868,11 +2894,14 @@ impl HostSession {
             .ok()?;
             Some((text, dynamic))
         };
+        let stored = |formula: &FormulaText, at| {
+            crate::shown::stored_tables(model, at, formula).unwrap_or_else(|| formula.clone())
+        };
         match edit {
             CellEdit::Set {
                 at,
                 input: CellInput::Formula(formula),
-            } => match file_form(&formula, at.sheet()) {
+            } => match file_form(&stored(&formula, at), at.sheet()) {
                 Some((text, true)) => CellEdit::SetArray {
                     array: ArrayFormula::new(
                         GridArea::cell(at),
@@ -2891,7 +2920,7 @@ impl HostSession {
             },
             CellEdit::SetArray { array, formula } => {
                 let text =
-                    file_form(&formula, array.anchor().sheet()).map_or(formula, |(text, _)| text);
+                    file_form(&stored(&formula, array.anchor()), array.anchor().sheet()).map_or(formula, |(text, _)| text);
                 CellEdit::SetArray {
                     array,
                     formula: FormulaText::with_form(
@@ -3069,7 +3098,7 @@ impl HostSession {
             steps.push(Step {
                 skin: Some(unit.history),
                 forward: edits,
-                coordinates: unit.coordinates.clone(),
+                coordinates: unit.coordinates.clone().into_iter().collect(),
                 imported: None,
                 inverse: Ok(inverse),
                 before: running.clone(),
@@ -3175,11 +3204,23 @@ impl HostSession {
         skin: Option<calc_session_types::HistoryEntry>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
-        let before = self.shown();
         let mut edits = edits;
         self.map_view_part(&mut edits, coordinates.as_ref());
+        self.record_edit(edits, coordinates.into_iter().collect(), after_shown, skin, receipt)
+    }
+
+    /// Commit `edits`, which already carry the view part through each of `coordinates`, as one history step.
+    fn record_edit(
+        &mut self,
+        edits: Vec<CellEdit>,
+        coordinates: Vec<calc_fml::reference::StructuralEdit>,
+        after_shown: Option<Shown>,
+        skin: Option<calc_session_types::HistoryEntry>,
+        receipt: &mut IntentReceipt,
+    ) -> Result<(), IntentError> {
+        let before = self.shown();
         let inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
-        self.commit_coordinates(&edits, coordinates.as_ref(), receipt)?;
+        self.commit_moves(&edits, &coordinates, receipt)?;
         // Keep the inverse with this entry's Change even when recalculation defers delivery.
         let undo_entry = self
             .active_command
@@ -3385,7 +3426,7 @@ impl HostSession {
         self.history.record(Step {
             skin: None,
             forward: Vec::new(),
-            coordinates: None,
+            coordinates: Vec::new(),
             imported: Some(source),
             inverse,
             before: self.shown(),
@@ -3452,14 +3493,10 @@ impl HostSession {
         let undone = match inverse {
             Inverse::Edits(mut edits) => {
                 self.retain_trail_in_edits(&mut edits);
-                self.commit_coordinates(
-                    &edits,
-                    step.coordinates
-                        .as_ref()
-                        .map(crate::history::inverse_coordinates)
-                        .as_ref(),
-                    receipt,
-                )
+                let coordinates = step.coordinates.iter().rev()
+                    .map(crate::history::inverse_coordinates)
+                    .collect::<Vec<_>>();
+                self.commit_moves(&edits, &coordinates, receipt)
             }
             Inverse::Restore {
                 model,
@@ -3543,9 +3580,9 @@ impl HostSession {
         {
             let mut edits = step.forward.clone();
             self.retain_trail_in_edits(&mut edits);
-            self.commit_coordinates(&edits, step.coordinates.as_ref(), receipt)
+            self.commit_moves(&edits, &step.coordinates, receipt)
         } else {
-            self.commit_coordinates(&step.forward, step.coordinates.as_ref(), receipt)
+            self.commit_moves(&step.forward, &step.coordinates, receipt)
         };
         if let Err(error) = result {
             self.history.restore_redo(step);

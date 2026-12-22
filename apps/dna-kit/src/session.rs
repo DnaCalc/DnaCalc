@@ -23,7 +23,7 @@ use dna_skin_runtime::client::{Changes, Client, EditSession, EditSurface, Seam, 
 use dna_skin_runtime::commands::takes_skin;
 use dna_skin_runtime::commands::{
     Chord, CommandDescriptor, CommandError, CommandId, CommandSpec, CommandState, CommandTable, Context, Fact, InputMode, Invocation,
-    KeyInput, KeyTip, KeyTipAction, Keymap, Layer, Resolution, StateFacts, When,
+    KeyChoice, KeyInput, KeyTip, KeyTipAction, KeyTree, Keymap, Layer, Resolution, StateFacts, When,
 };
 use leptos::prelude::*;
 use std::any::{Any, TypeId};
@@ -119,6 +119,8 @@ struct Inner {
     notebook_profile: RefCell<Option<ViewId>>,
     passive_views: RefCell<Vec<ViewId>>,
     layouts: RefCell<BTreeMap<ViewId, crate::view::Layout>>,
+    /// The commands the shell's own controls stand for, each with the place that names it.
+    shell_controls: RefCell<Vec<(String, String)>>,
     block_cancels: RefCell<Vec<(String, fn(Session) -> bool)>>,
     after_commit: RefCell<Option<Box<dyn FnOnce(Stamp)>>>,
     type_ahead: TypeAhead,
@@ -209,7 +211,7 @@ pub struct Session {
     mount: Option<mounts::MountId>,
     /// What this window offers. `None` in a surface that follows no arrangement.
     arrangement: RwSignal<Option<WindowArrangement>>,
-    tip_path: RwSignal<Option<&'static str>>,
+    tip_path: RwSignal<Option<String>>,
 }
 
 impl FormulaPort for Session {
@@ -261,6 +263,7 @@ impl Session {
                 notebook_profile: RefCell::new(None),
                 passive_views: RefCell::default(),
                 layouts: RefCell::default(),
+                shell_controls: RefCell::default(),
                 block_cancels: RefCell::default(),
                 after_commit: RefCell::new(None),
                 type_ahead: TypeAhead::default(),
@@ -1577,10 +1580,38 @@ impl Session {
         self.inner().pages.borrow().iter().find(|page| page.id == id).cloned()
     }
 
+    /// The label of a registered command.
+    pub fn command_label(self, id: &CommandId) -> Option<String> {
+        self.inner().commands.borrow().spec(id).map(|spec| spec.label.to_string())
+    }
+
+    /// Whether a command of this name is registered or declared now.
+    pub fn command_known(self, id: &CommandId) -> bool {
+        self.inner().commands.borrow().spec(id).is_some()
+    }
+
     /// Whether a command's state is read from the workbook: its checked mark, value or permission follows the
     /// selection. A command without such a binding costs the host nothing to show.
     pub fn command_reads_workbook(self, id: &CommandId) -> bool {
         self.inner().commands.borrow().spec(id).is_some_and(|spec| spec.state.is_some())
+    }
+
+    /// A command's state as a drawn bar reads it. `counted` is the bar's own mark: the bar is counted among those
+    /// that show workbook states ([`Session::command_states_shown`]) at its first read of such a state, whenever
+    /// the command was registered, and gives the mark back with [`Session::bar_gone`].
+    pub fn bar_reads(self, id: &CommandId, counted: &mut bool) -> Option<CommandState> {
+        if !*counted && self.command_reads_workbook(id) {
+            *counted = true;
+            self.command_states_shown();
+        }
+        self.command_state(id)
+    }
+
+    /// The bar with this mark is no longer drawn.
+    pub fn bar_gone(self, counted: bool) {
+        if counted {
+            self.command_states_hidden();
+        }
     }
 
     /// A drawn bar with such a command says it shows command states from now on. It must say [`Session::command_states_hidden`]
@@ -1713,6 +1744,38 @@ impl Session {
         self.inner().layouts.borrow().get(view).cloned()
             .or_else(|| self.document_layout(view))
             .unwrap_or_default()
+    }
+
+    /// Declares the commands that controls of the shell stand for in `place` (`shell.deck`). The shell draws
+    /// those controls from the same list, and every view's composition is checked with them.
+    pub fn install_shell_controls(self, place: &str, commands: &[&str]) {
+        let inner = self.inner();
+        let mut controls = inner.shell_controls.borrow_mut();
+        controls.retain(|(known, _)| !known.starts_with(&format!("{place}[")));
+        controls.extend(commands.iter().enumerate().map(|(index, command)| (format!("{place}[{index}]"), (*command).to_owned())));
+    }
+
+    /// What a view asks of this window: its profile, the layout the window holds for it, its panel, and the
+    /// shell's own controls around it. The same for a view a crate registered and one a document described.
+    pub fn composed(self, view: &ViewId) -> dna_skin_runtime::view::Composed {
+        let layout = self.layout_of(view);
+        let found = self.find_view(view);
+        let mut commands: Vec<(String, String)> = layout.contributions.iter().enumerate()
+            .map(|(index, own)| (format!("contributions[{index}].command"), own.command.to_owned()))
+            .collect();
+        commands.extend(self.inner().shell_controls.borrow().iter().cloned());
+        dna_skin_runtime::view::Composed {
+            profile: found.as_ref().map(|view| view.spec().profile.into_owned()).unwrap_or_default(),
+            stage: layout.stage.to_vec(),
+            ribbon: layout.ribbon,
+            commands,
+            panel: found.and_then(|view| view.dock()).map(|dock| dock.id),
+        }
+    }
+
+    /// Every problem in what a view asks of this window, checked against what is installed here.
+    pub fn composition_faults(self, view: &ViewId) -> Vec<dna_skin_runtime::blocks::Fault> {
+        dna_skin_runtime::view::composed_faults(&self.composed(view), self.installed().known())
     }
 
     pub(crate) fn install_block_cancels(self, cancels: Vec<(String, fn(Session) -> bool)>) {
@@ -1939,7 +2002,11 @@ impl Session {
 
     /// Removes the commands a provider contributed. Returns how many went.
     pub fn remove_contributed_commands(self, provider: &str) -> usize {
-        self.inner().commands.borrow_mut().remove_contributions(provider)
+        let gone = self.inner().commands.borrow_mut().remove_contributions(provider);
+        if gone > 0 {
+            self.local::<crate::arrange::qat::Providers>().0.update(|count| *count += 1);
+        }
+        gone
     }
 
     /// `aim` moves the shared watches to the current selection and tracks them; without it the watches are
@@ -2028,7 +2095,11 @@ impl Session {
         spec: CommandSpec,
         handler: impl Fn(&Invocation) -> Result<(), String> + 'static,
     ) {
+        let contributed = matches!(spec.about.scope, dna_skin_runtime::commands::Scope::Contribution(_));
         self.inner().commands.borrow_mut().register(spec, handler);
+        if contributed {
+            self.local::<crate::arrange::qat::Providers>().0.update(|count| *count += 1);
+        }
     }
 
     /// See [`crate::commands::CommandTable::declare`].
@@ -2043,11 +2114,22 @@ impl Session {
             .bind(layer, when, chord, command);
     }
 
-    pub fn set_key_tips(self, view: ViewId, tips: &'static [KeyTip]) {
+    /// Gives a view the key tips of its resolved ribbon profile, in place of the ones it had. An open path
+    /// that is no longer there closes.
+    pub fn set_key_tips(self, view: ViewId, tips: std::sync::Arc<KeyTree>) {
+        let gone = self.view.get_untracked() == view
+            && self.tip_path.get_untracked().is_some_and(|path| !path.is_empty() && tips.choices(&path).is_empty() && tips.tip(&path).is_none());
         self.inner().keymap.borrow_mut().set_key_tips(view, tips);
+        if gone {
+            self.dismiss_key_tips();
+        }
     }
 
-    pub fn key_tip_path(self) -> Option<&'static str> {
+    fn key_tree(self, view: &ViewId) -> Option<std::sync::Arc<KeyTree>> {
+        self.inner().keymap.borrow().key_tips(view).cloned()
+    }
+
+    pub fn key_tip_path(self) -> Option<String> {
         self.tip_path.get()
     }
 
@@ -2057,46 +2139,36 @@ impl Session {
         }
     }
 
-    pub fn key_tip_choices(self) -> Vec<KeyTip> {
+    /// The tips that show now. One with two keys, such as Format Painter's F P, shows both until the first
+    /// is pressed.
+    pub fn key_tip_choices(self) -> Vec<KeyChoice> {
         let Some(path) = self.key_tip_path() else {
             return Vec::new();
         };
         self.skin.track();
-        self.inner().keymap.borrow().key_tips(&self.view()).iter()
-            .copied()
-            .filter(|tip| tip.path.rsplit_once(' ').map_or("", |(parent, _)| parent) == path)
-            .filter(|tip| !tip.hidden)
-            .filter(|tip| tip.action != KeyTipAction::QuickAccess
-                || self.quick_access_command(tip.key()).is_some())
+        self.key_tree(&self.view())
+            .map(|tree| tree.choices(&path))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|choice| !choice.tip.hidden)
+            .filter(|choice| choice.tip.action != KeyTipAction::QuickAccess
+                || self.quick_access(&choice.keys).is_some())
             .collect()
     }
 
-    pub fn key_tip_label(self, tip: KeyTip) -> String {
+    pub fn key_tip_label(self, tip: &KeyTip) -> String {
         if tip.action == KeyTipAction::QuickAccess
-            && let Some(command) = self.quick_access_command(tip.key())
-            && let Some(spec) = self.inner().commands.borrow().spec(&command)
+            && let Some(run) = self.quick_access(&tip.path)
+            && let Some(spec) = self.inner().commands.borrow().spec(&run.command)
         {
             return spec.label.to_string();
         }
-        tip.label.into()
+        tip.label.clone()
     }
 
-    fn quick_access_command(self, digit: &str) -> Option<CommandId> {
-        let mut context = self.context();
-        context.mode = InputMode::Ready;
-        let input = KeyInput {
-            key: digit.into(),
-            alt: true,
-            ctrl: false,
-            shift: false,
-            meta: false,
-            alt_graph: false,
-            composing: false,
-        };
-        match self.inner().keymap.borrow().resolve(&input, &context) {
-            Resolution::Command(command) => Some(command),
-            Resolution::Text | Resolution::Unbound => None,
-        }
+    /// What the digit after Alt runs: the command at that place of the Quick Access Toolbar as it shows now.
+    fn quick_access(self, digit: &str) -> Option<Invocation> {
+        crate::arrange::qat::at_tip(self, digit)
     }
 
     /// Cancel the pending dialog of a command group or return to the parent key tips.
@@ -2105,16 +2177,15 @@ impl Session {
             return false;
         };
         let view = self.view.get_untracked();
-        let command_group = self.inner().keymap.borrow().key_tips(&view).iter().any(|tip| {
-            tip.path == path && matches!(tip.action, KeyTipAction::CommandGroup(_))
-        });
+        let command_group = self.key_tree(&view)
+            .is_some_and(|tree| tree.tip(&path).is_some_and(|tip| matches!(tip.action, KeyTipAction::CommandGroup(_))));
         if command_group && close_group_dialog() {
             self.dismiss_key_tips();
             return true;
         }
-        self.tip_path.set(match path {
+        self.tip_path.set(match path.as_str() {
             "" => None,
-            _ => Some(path.rsplit_once(' ').map_or("", |(parent, _)| parent)),
+            path => Some(path.rsplit_once(' ').map_or("", |(parent, _)| parent).to_owned()),
         });
         true
     }
@@ -2122,43 +2193,54 @@ impl Session {
     pub fn toggle_key_tips(self) {
         let context = self.context();
         if matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
-            && !self.inner().keymap.borrow().key_tips(&context.view).is_empty()
+            && self.inner().keymap.borrow().key_tips(&context.view).is_some()
         {
-            self.tip_path.update(|path| *path = path.is_none().then_some(""));
+            self.tip_path.update(|path| *path = path.is_none().then(String::new));
         }
     }
 
+    /// Presses one key while the key tips show. A key that no tip goes on with does nothing.
     pub fn choose_key_tip(self, key: &str) {
         let Some(path) = self.tip_path.get_untracked() else {
             return;
         };
-        let at = self.view.get_untracked();
-        let next = self.inner().keymap.borrow().key_tips(&at).iter().copied().find(|tip| {
-            tip.path.rsplit_once(' ').map_or("", |(parent, _)| parent) == path
-                && tip.key().eq_ignore_ascii_case(key)
-        });
-        if let Some(tip) = next {
-            match tip.action {
-                KeyTipAction::Group => self.tip_path.set(Some(tip.path)),
-                KeyTipAction::Command(id) => {
+        let Some(tree) = self.key_tree(&self.view.get_untracked()) else {
+            return;
+        };
+        let Some(path) = tree.step(&path, key) else {
+            return;
+        };
+        match tree.tip(&path).cloned() {
+            Some(tip) => self.take_key_tip(tip),
+            None => self.tip_path.set(Some(path)),
+        }
+    }
+
+    /// Does what a shown tip does, as a click on it asks.
+    pub fn take_key_tip(self, tip: KeyTip) {
+        let run = |id: &str| {
+            let _ = self.run(&Invocation { command: CommandId::from(id), args: tip.args.clone() });
+        };
+        match tip.action {
+            KeyTipAction::Group => self.tip_path.set(Some(tip.path)),
+            KeyTipAction::Command(ref id) => {
+                self.dismiss_key_tips();
+                run(id);
+            }
+            KeyTipAction::CommandGroup(ref id) => {
+                self.dismiss_key_tips();
+                run(id);
+                self.tip_path.set(Some(tip.path));
+            }
+            KeyTipAction::QuickAccess => {
+                if let Some(run) = self.quick_access(&tip.path) {
                     self.dismiss_key_tips();
-                    let _ = self.command(id);
+                    let _ = self.run(&run);
                 }
-                KeyTipAction::CommandGroup(id) => {
-                    self.dismiss_key_tips();
-                    let _ = self.command(id);
-                    self.tip_path.set(Some(tip.path));
-                }
-                KeyTipAction::QuickAccess => {
-                    if let Some(command) = self.quick_access_command(tip.key()) {
-                        self.dismiss_key_tips();
-                        let _ = self.run(&Invocation::of(command));
-                    }
-                }
-                KeyTipAction::NotModelled { owner } => {
-                    self.dismiss_key_tips();
-                    self.refuse(Refusal::NotModelled { owner: owner.into(), what: tip.label.into() });
-                }
+            }
+            KeyTipAction::NotModelled { owner } => {
+                self.dismiss_key_tips();
+                self.refuse(Refusal::NotModelled { owner, what: tip.label });
             }
         }
     }
@@ -2496,13 +2578,20 @@ impl Session {
         if input.key == "Alt" && deck_keys
             && matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
             && !input.ctrl && !input.shift && !input.meta && !input.alt_graph && !input.composing
-            && (!self.inner().keymap.borrow().key_tips(&context.view).is_empty() || self.menus_answer_alt())
+            && (self.inner().keymap.borrow().key_tips(&context.view).is_some() || self.menus_answer_alt())
         {
             self.inner().alt_tap.set(true);
             return true;
         }
         self.inner().alt_tap.set(false);
         if deck_keys && context.mode == InputMode::Ready && self.menu_key(input) {
+            return true;
+        }
+        if deck_keys && input.key == "F10" && !input.ctrl && !input.shift && !input.alt && !input.meta && !input.composing
+            && matches!(context.mode, InputMode::Ready | InputMode::KeyTips)
+            && untrack(|| self.document()).is_some_and(|document| document.manifest.chrome.ribbon.is_some())
+        {
+            self.toggle_key_tips();
             return true;
         }
         if component.is_some() && input.key == "Tab" && !input.ctrl && !input.alt && !input.meta {

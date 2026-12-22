@@ -1344,6 +1344,34 @@ impl HostState {
         self.engine.anchors_in(area)
     }
 
+    /// The areas a bound formula names only to ask where they are (`=ROW(D1)`), which are among its
+    /// [`Self::dependency_inputs`] though what they hold does not reach its value.
+    pub fn place_only_inputs(&self, at: CellKey) -> Vec<GridArea> {
+        let Some(instance) = self.engine.node_at(at).and_then(|node| self.engine.instance(node)) else {
+            return Vec::new();
+        };
+        let place = instance.plan().place_only_references();
+        let area = |index: usize| instance.areas()[index].ok();
+        let read: Vec<_> = (0..instance.areas().len()).filter(|index| !place.contains(index)).filter_map(area).collect();
+        place.iter().filter_map(|index| area(*index)).filter(|area| !read.contains(area)).collect()
+    }
+
+    /// Whether a bound formula works out references while it calculates, so that its other
+    /// values can make it read other cells: it calls INDIRECT or OFFSET, in a name it uses included.
+    pub fn chooses_references(&self, at: CellKey) -> bool {
+        self.engine.node_at(at).and_then(|node| self.engine.instance(node)).is_some_and(|instance| {
+            instance.plan().calls().any(|call| matches!(call.spelling(), "INDIRECT" | "OFFSET"))
+        })
+    }
+
+    /// Every formula whose result fills a cell of an area: those in it, and those outside it whose
+    /// spill or array formula reaches into it. One can be named twice.
+    pub fn dependency_producers(&self, area: GridArea) -> impl Iterator<Item = CellKey> + '_ {
+        let spills = self.engine.spills().filter(move |spill| spill.area().intersection(area).is_some());
+        let arrays = self.model.definitions().arrays_meeting(area).map(|array| array.area().first());
+        self.engine.anchors_in(area).chain(spills.map(|spill| spill.anchor())).chain(arrays)
+    }
+
     /// Formula anchors with reverse edges touching an area. Multiple edges can name one reader.
     pub fn dependency_readers(&self, area: GridArea) -> impl Iterator<Item = CellKey> + '_ {
         self.engine.readers_of_area(&self.model, area)

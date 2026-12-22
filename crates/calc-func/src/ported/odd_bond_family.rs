@@ -146,17 +146,7 @@ fn days360_us_both(start: i64, end: i64) -> Result<f64, OddBondEvalError> {
 }
 
 fn days360_eu(start: i64, end: i64) -> Result<f64, OddBondEvalError> {
-    let (sy, sm, mut sd) = ymd_from_excel_serial(WorkbookDateSystem::System1900, start as f64)
-        .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Value))?;
-    let (ey, em, mut ed) = ymd_from_excel_serial(WorkbookDateSystem::System1900, end as f64)
-        .ok_or(OddBondEvalError::Domain(WorksheetErrorCode::Value))?;
-    if sd == 31 {
-        sd = 30;
-    }
-    if ed == 31 {
-        ed = 30;
-    }
-    Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
+    crate::ported::day_count_common::eu_30_360(start, end).map_err(OddBondEvalError::Domain)
 }
 
 fn day_count(start: i64, end: i64, basis: DayCountBasis) -> Result<f64, OddBondEvalError> {

@@ -92,13 +92,17 @@ pub(super) fn draw(session: Session, at: Key) -> Area {
 /// row and column that fits (Windows, 2026-12-11: a 1280 px window stopped at column R and left its
 /// last row blank), within the cells one page request may ask for.
 fn fill_viewport(session: Session, area: Area) -> Area {
+    let size = session.mounted::<super::GridViewport>().0.get();
+    match session.worksheet_geometry() {
+        Live::Ready(answer) => fill(area, &answer.body, size),
+        _ => area,
+    }
+}
+
+/// [`fill_viewport`] for a grid of this client size.
+pub(super) fn fill(area: Area, geometry: &WorksheetGeometry, (width, height): (i32, i32)) -> Area {
     let Area(first, last) = area;
-    let (width, height) = session.mounted::<super::GridViewport>().0.get();
-    let Live::Ready(answer) = session.worksheet_geometry() else {
-        return area;
-    };
-    let geometry = answer.body;
-    let measures = super::display_metrics(&geometry);
+    let measures = super::display_metrics(geometry);
     let scale = super::column_display_scale(geometry.show_formulas);
     // Beyond the window, a scroll has room to move natively while the next window loads
     // ([`follow`]): one more window of rows and half a window of columns. Every redraw builds
@@ -282,7 +286,7 @@ impl BandMeasurement<'_> {
 
 /// The browser can raise a short row to the line height of its cells. Use the
 /// painted minimum for paging, with the workbook's taller and hidden bands intact.
-fn measure_rows(grid: &HtmlElement, geometry: &WorksheetGeometry, measures: &mut GridMetrics) {
+pub(super) fn measure_rows(grid: &HtmlElement, geometry: &WorksheetGeometry, measures: &mut GridMetrics) {
     let mut row = grid
         .query_selector("tbody")
         .ok()

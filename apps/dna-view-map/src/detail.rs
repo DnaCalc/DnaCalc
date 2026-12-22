@@ -58,6 +58,7 @@ pub(super) fn selection(
                         })
                     }}
                     {move || has_formula.get().then(|| button(session, "map.rewire", "Rewire reference"))}
+                    {button(session, "view.classic", "Show in Classic")}
                 }.into_any()
             }}
             {move || {
@@ -394,7 +395,7 @@ pub(super) fn excerpt(session: Session, area: Area) -> impl IntoView {
                             view! {
                                 <td aria-colindex=column hidden=layout.width(column) == 0.0>
                                     <button type="button" data-command="map.select" aria-label=a1(at)
-                                        aria-pressed=move || session.active() == Some(at)
+                                        aria-pressed=move || (session.active() == Some(at)).to_string()
                                         on:click=move |_| invoke(session, "map.select", at)>{value}</button>
                                 </td>
                             }

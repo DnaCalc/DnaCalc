@@ -153,6 +153,9 @@ fn spelling(parsed: &Parsed) -> String {
     if parsed.sections.is_empty() && parsed.columns.len() == 1 {
         return format!("{table}[{}]", quote_table_column(&parsed.columns[0]));
     }
+    if let ([Section::ThisRow], []) = (&parsed.sections[..], &parsed.columns[..]) {
+        return format!("{table}[#This Row]");
+    }
     let mut parts = parsed
         .sections
         .iter()
@@ -180,6 +183,129 @@ fn spelling(parsed: &Parsed) -> String {
         );
     }
     format!("{table}[{}]", parts.join(","))
+}
+
+/// A formula's stored table references as Excel shows them: `Sales[[#This Row],[Qty]]` as
+/// `Sales[@Qty]` and `Sales[]` as `Sales`. In a cell of the table itself (`own_table`), the current
+/// row and a single column drop the table's name (`[@Qty]`, `[Qty]`). `None` when nothing changes.
+///
+/// Measured: `[@Qty]` inside, `Sales[@Qty]` and `Sales` outside (Excel 16.0.20625, engine case
+/// tables). After `@` a name goes into a second pair of brackets when it has an ASCII character
+/// other than a letter, a digit or `|` (Excel's answers on dc-2gup3).
+pub fn display_table_references(text: &str, own_table: Option<&str>) -> Option<String> {
+    if !text.contains('[') {
+        return None;
+    }
+    respell(text, &mut |token| {
+        let mut parsed = parse(token)?;
+        let this_row = parsed.sections == [Section::ThisRow];
+        if parsed.sections.is_empty() && parsed.columns.is_empty() {
+            return parsed.table;
+        }
+        let own = parsed.table.as_deref().zip(own_table).is_some_and(|(a, b)| same_name(a, b));
+        if own && parsed.columns.len() == 1 && (this_row || parsed.sections.is_empty()) {
+            parsed.table = None;
+        }
+        if !this_row {
+            return parsed.table.is_none().then(|| spelling(&parsed));
+        }
+        let table = parsed.table.as_deref().unwrap_or("");
+        Some(match parsed.columns.as_slice() {
+            [] => format!("{table}[@]"),
+            [one] if one.chars().all(|c| !c.is_ascii() || c.is_ascii_alphanumeric() || c == '|') => format!("{table}[@{one}]"),
+            columns => {
+                let columns: Vec<_> = columns.iter().map(|c| format!("[{}]", quote_table_column(c))).collect();
+                format!("{table}[@{}]", columns.join(":"))
+            }
+        })
+    })
+}
+
+/// An entered formula's table references as a file stores them: `[@Qty]` in a cell of the table
+/// Sales as `Sales[[#This Row],[Qty]]`, `[Qty]` as `Sales[Qty]`, and the name of a table alone
+/// (`is_table`) as `Sales[]`. `None` when nothing changes. A LAMBDA's optional parameter `[y]` and
+/// a parameter with a table's name are left alone.
+pub fn stored_table_references(
+    text: &str,
+    own_table: Option<&str>,
+    is_table: &dyn Fn(&str) -> bool,
+) -> Option<String> {
+    respell(text, &mut |token| {
+        if !token.contains('[') {
+            return is_table(token).then(|| format!("{token}[]"));
+        }
+        let mut parsed = parse(token)?;
+        let short = parsed.sections == [Section::ThisRow] && token.contains("[@");
+        if parsed.table.is_none() {
+            parsed.table = Some(own_table?.to_owned());
+        } else if !short {
+            return None;
+        }
+        Some(spelling(&parsed))
+    })
+}
+
+/// Whether `text` is a table selector for one cell of the formula's own row
+/// (`Sales[[#This Row],[Qty]]`). A formula of such cells is stored as an ordinary formula, not a
+/// dynamic array (Excel 16.0.20625, engine case tables).
+pub fn is_current_row_cell(text: &str) -> bool {
+    text.ends_with(']')
+        && parse(text).is_some_and(|parsed| parsed.sections == [Section::ThisRow] && parsed.columns.len() == 1)
+}
+
+/// `text` with each unqualified identifier and bracket group replaced by what `change` gives.
+/// The parameters a LET or LAMBDA declares, and their uses, are not offered to it.
+fn respell(text: &str, change: &mut dyn FnMut(&str) -> Option<String>) -> Option<String> {
+    use crate::syntax::{SyntaxChild, SyntaxKind};
+    let tree = crate::parse_formula(text);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut parameters: Vec<String> = Vec::new();
+    let mut found = Vec::new();
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        match node.kind() {
+            SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => continue,
+            SyntaxKind::IdentifierExpr => {
+                found.extend(node.tokens().into_iter().map(|token| (token.span(), token.text().to_owned())));
+                continue;
+            }
+            SyntaxKind::CallExpr => {
+                if let [SyntaxChild::Token(name), SyntaxChild::Node(arguments)] = node.children()
+                    && let Some(form) = calc_catalogue::binding_form(
+                        crate::eval::without_prefix(name.text(), calc_catalogue::FUTURE_FUNCTION_PREFIX)
+                            .unwrap_or(name.text()),
+                    )
+                {
+                    let arguments: Vec<_> = arguments.child_nodes().collect();
+                    let step = if form == calc_catalogue::BindingForm::Lambda { 1 } else { 2 };
+                    let declared = arguments.len().saturating_sub(1);
+                    for argument in arguments[..declared].iter().step_by(step) {
+                        let name = argument.text().trim().to_owned();
+                        parameters.push(name.trim_start_matches('[').trim_end_matches(']').to_owned());
+                        parameters.push(name);
+                    }
+                }
+            }
+            _ => {}
+        }
+        pending.extend(node.child_nodes());
+    }
+    let mut changes: Vec<_> = found
+        .into_iter()
+        .filter(|(_, token)| !parameters.iter().any(|name| same_name(name, token)))
+        .filter_map(|(span, token)| change(&token).filter(|new| *new != token).map(|new| (span, new)))
+        .collect();
+    if changes.is_empty() {
+        return None;
+    }
+    changes.sort_by_key(|(span, _)| span.start);
+    let mut units: Vec<u16> = text.encode_utf16().collect();
+    for (span, new) in changes.into_iter().rev() {
+        units.splice(span.start..span.end(), new.encode_utf16());
+    }
+    String::from_utf16(&units).ok()
 }
 
 /// Rename actual selectors, preserving literals, unrelated tables and all surrounding text.

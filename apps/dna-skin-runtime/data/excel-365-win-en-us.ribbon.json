@@ -2,133 +2,184 @@
  "id": "excel-365-win-en-us",
  "build": "unrecorded",
  "locale": "en-US",
- "evidence": "Key paths carried over from the Classic conformance table. A definition without a dna: prefix carries an Office idMso from one of two sources (dc-1vsn6.4, 2026-12-22): Excel 16.0.20625 gave a label for it through CommandBars.GetLabelMso, or it is in a list Microsoft publishes (MS-CUSTOMUI 3.1.2 Excel 2007; idMSOs supported in Excel for Mac). Neither shows that the control sits at the place given here. A dna: definition has no confirmed id. U2.01 (dc-xsjc1) completes and verifies the inventory against Excel.",
+ "evidence": "The tabs, groups and controls and their order are Microsoft's published list for Excel, Microsoft 365 Current Channel (excel-365.controls.tsv, cargo xtask office-controls); this file adds what the list does not have. Key paths were carried over from the Classic conformance table. An id outside the published list was named by Excel 16.0.20625 through CommandBars.GetLabelMso (dc-1vsn6.4, 2026-12-22). A dna: definition has no confirmed id. A control without a caption here is marked uncaptioned until Excel's own captions, key tips and visibility are captured (tools/excel-ribbon-capture, dc-xsjc1).",
  "nodes": {
-  "Bold": {
-   "kind": "toggle",
-   "label": "Bold",
-   "command": "grid.bold",
-   "state": "bold"
-  },
-  "Font": {
-   "kind": "combo",
-   "label": "Font",
-   "command": "grid.font-name",
-   "state": "font-name"
-  },
-  "FontSize": {
-   "kind": "combo",
-   "label": "Font Size",
-   "command": "grid.font-size",
-   "state": "font-size"
-  },
-  "FontColorPicker": {
-   "kind": "combo",
-   "label": "Font Color",
-   "command": "grid.font-color"
-  },
-  "CellFillColorPicker": {
-   "kind": "combo",
-   "label": "Fill Color",
-   "command": "grid.fill-color"
-  },
-  "AlignLeft": {
-   "kind": "toggle",
-   "label": "Align Left",
-   "command": "grid.align-left",
-   "state": "horizontal:left"
+  "AccountingFormat": {
+   "kind": "button",
+   "label": "Accounting Number Format",
+   "command": "grid.currency-style",
+   "image": "currency"
   },
   "AlignCenter": {
    "kind": "toggle",
    "label": "Center",
    "command": "grid.align-center",
-   "state": "horizontal:center"
+   "state": "horizontal:center",
+   "image": "align-center"
+  },
+  "AlignLeft": {
+   "kind": "toggle",
+   "label": "Align Left",
+   "command": "grid.align-left",
+   "state": "horizontal:left",
+   "image": "align-left"
   },
   "AlignRight": {
    "kind": "toggle",
    "label": "Align Right",
    "command": "grid.align-right",
-   "state": "horizontal:right"
+   "state": "horizontal:right",
+   "image": "align-right"
   },
-  "IndentIncreaseExcel": {
-   "kind": "button",
-   "label": "Increase Indent",
-   "command": "grid.increase-indent"
-  },
-  "IndentDecreaseExcel": {
-   "kind": "button",
-   "label": "Decrease Indent",
-   "command": "grid.decrease-indent"
-  },
-  "DecimalsIncrease": {
-   "kind": "button",
-   "label": "Increase Decimal",
-   "command": "grid.increase-decimal"
-  },
-  "DecimalsDecrease": {
-   "kind": "button",
-   "label": "Decrease Decimal",
-   "command": "grid.decrease-decimal"
-  },
-  "AccountingFormat": {
-   "kind": "button",
-   "label": "Accounting Number Format",
-   "command": "grid.currency-style"
-  },
-  "CommaStyle": {
-   "kind": "button",
-   "label": "Comma Style",
-   "command": "grid.comma-style"
-  },
-  "PercentStyle": {
-   "kind": "button",
-   "label": "Percent Style",
-   "command": "grid.format-percentage"
-  },
-  "ZoomClassic": {
-   "kind": "combo",
-   "label": "Zoom",
-   "command": "grid.zoom",
-   "state": "zoom"
-  },
-  "Italic": {
+  "Bold": {
    "kind": "toggle",
-   "label": "Italic",
-   "command": "grid.italic",
-   "state": "italic"
+   "label": "Bold",
+   "command": "grid.bold",
+   "state": "bold",
+   "image": "bold"
   },
-  "Strikethrough": {
-   "kind": "toggle",
-   "label": "Strikethrough",
-   "command": "grid.strikethrough",
-   "state": "strikethrough"
-  },
-  "Underline": {
-   "kind": "toggle",
-   "label": "Underline",
-   "command": "grid.underline",
-   "state": "underline"
-  },
-  "WrapText": {
-   "kind": "toggle",
-   "label": "Wrap Text",
-   "command": "grid.wrap-text",
-   "state": "wrap"
-  },
-  "PrintAreaAddToPrintArea": {
+  "BorderBottomNoToggle": {
    "kind": "button",
-   "label": "Add to Print Area",
-   "command": "classic.add-print-area"
+   "label": "Bottom Border",
+   "command": "grid.bottom-border",
+   "image": "border-bottom"
   },
-  "PrintAreaClearPrintArea": {
+  "BorderDoubleBottom": {
    "kind": "button",
-   "label": "Clear Print Area",
-   "command": "classic.clear-print-area"
+   "label": "Bottom Double Border",
+   "command": "grid.double-bottom-border",
+   "image": "border-double-bottom"
+  },
+  "BorderLeftNoToggle": {
+   "kind": "button",
+   "label": "Left Border",
+   "command": "grid.left-border",
+   "image": "border-left"
+  },
+  "BorderNone": {
+   "kind": "button",
+   "label": "No Border",
+   "command": "grid.no-border",
+   "image": "border-none"
+  },
+  "BorderOutside": {
+   "kind": "button",
+   "label": "Outside Borders",
+   "command": "grid.outline-border",
+   "image": "border-outside"
+  },
+  "BorderRightNoToggle": {
+   "kind": "button",
+   "label": "Right Border",
+   "command": "grid.right-border",
+   "image": "border-right"
+  },
+  "BorderThickBottom": {
+   "kind": "button",
+   "label": "Thick Bottom Border",
+   "command": "grid.thick-bottom-border",
+   "image": "border-thick-bottom"
+  },
+  "BorderThickOutside": {
+   "kind": "button",
+   "label": "Thick Outside Borders",
+   "command": "grid.thick-outside-borders",
+   "image": "border-thick-outside"
+  },
+  "BorderTopAndBottom": {
+   "kind": "button",
+   "label": "Top and Bottom Border",
+   "command": "grid.top-bottom-border",
+   "image": "border-top-bottom"
+  },
+  "BorderTopAndDoubleBottom": {
+   "kind": "button",
+   "label": "Top and Double Bottom Border",
+   "command": "grid.top-double-bottom-border",
+   "image": "border-top-double-bottom"
+  },
+  "BorderTopAndThickBottom": {
+   "kind": "button",
+   "label": "Top and Thick Bottom Border",
+   "command": "grid.top-thick-bottom-border",
+   "image": "border-top-thick-bottom"
+  },
+  "BorderTopNoToggle": {
+   "kind": "button",
+   "label": "Top Border",
+   "command": "grid.top-border",
+   "image": "border-top"
+  },
+  "BordersAll": {
+   "kind": "button",
+   "label": "All Borders",
+   "command": "grid.all-borders",
+   "image": "border-all"
+  },
+  "BordersGallery": {
+   "kind": "menu",
+   "label": "Borders"
+  },
+  "CellAlignmentOptions": {
+   "kind": "button",
+   "label": "Alignment Settings",
+   "command": "classic.format-cells-alignment"
+  },
+  "CellFillColorPicker": {
+   "kind": "split",
+   "label": "Fill Color",
+   "command": "grid.fill-color",
+   "image": "fill-color",
+   "args": "#FFFF00"
+  },
+  "CellsDelete": {
+   "kind": "button",
+   "label": "Delete Cells",
+   "command": "classic.delete-cells"
+  },
+  "CellsInsertDialog": {
+   "kind": "button",
+   "label": "Insert Cells",
+   "command": "classic.insert-cells"
+  },
+  "ClearContents": {
+   "kind": "button",
+   "label": "Clear Contents",
+   "command": "grid.clear-contents"
+  },
+  "ClearMenu": {
+   "kind": "menu",
+   "label": "Clear"
   },
   "ColumnWidth": {
    "kind": "button",
    "label": "Column Width",
    "command": "classic.column-width"
+  },
+  "ColumnWidthAutoFit": {
+   "kind": "button",
+   "label": "AutoFit Column Width",
+   "command": "grid.autofit-columns"
+  },
+  "ColumnsHide": {
+   "kind": "button",
+   "label": "Hide Columns",
+   "command": "grid.hide-columns"
+  },
+  "ColumnsUnhide": {
+   "kind": "button",
+   "label": "Unhide Columns",
+   "command": "grid.unhide-columns"
+  },
+  "CommaStyle": {
+   "kind": "button",
+   "label": "Comma Style",
+   "command": "grid.comma-style",
+   "image": "comma"
+  },
+  "ConditionalFormattingMenu": {
+   "kind": "menu",
+   "label": "Conditional Formatting"
   },
   "ConditionalFormattingNewRule": {
    "kind": "button",
@@ -140,60 +191,268 @@
    "label": "Manage Rules",
    "command": "classic.conditional-rules-manager"
   },
-  "TableInsertExcel": {
-   "kind": "button",
-   "label": "Table",
-   "command": "classic.create-table"
-  },
   "DataValidation": {
    "kind": "button",
    "label": "Data Validation",
    "command": "classic.data-validation"
   },
-  "NameDefine": {
-   "kind": "button",
-   "label": "Define Name",
-   "command": "classic.define-name"
+  "DataValidationMenu": {
+   "kind": "menu",
+   "label": "Data Validation"
   },
-  "CellsDelete": {
+  "DecimalsDecrease": {
    "kind": "button",
-   "label": "Delete Cells",
-   "command": "classic.delete-cells"
+   "label": "Decrease Decimal",
+   "command": "grid.decrease-decimal",
+   "image": "decrease-decimal"
   },
-  "SheetColumnsDelete": {
+  "DecimalsIncrease": {
    "kind": "button",
-   "label": "Delete Sheet Columns",
-   "command": "classic.delete-columns"
+   "label": "Increase Decimal",
+   "command": "grid.increase-decimal",
+   "image": "increase-decimal"
   },
-  "SheetRowsDelete": {
+  "FileClose": {
    "kind": "button",
-   "label": "Delete Sheet Rows",
-   "command": "classic.delete-rows"
+   "label": "Close",
+   "command": "file.close"
+  },
+  "FileMenu": {
+   "kind": "button",
+   "label": "File",
+   "command": "file.page"
+  },
+  "FileNew": {
+   "kind": "button",
+   "label": "New",
+   "command": "file.new"
+  },
+  "FileOpen": {
+   "kind": "button",
+   "label": "Open",
+   "command": "file.open"
+  },
+  "FileSave": {
+   "kind": "button",
+   "label": "Save",
+   "command": "file.save"
+  },
+  "FileSaveAs": {
+   "kind": "button",
+   "label": "Save As",
+   "command": "file.save-as"
+  },
+  "FillAcrossWorksheets": {
+   "kind": "button",
+   "label": "Across Worksheets",
+   "missing": {
+    "owner": "dc-s2xup",
+    "reason": "Not modelled yet"
+   }
+  },
+  "FillDown": {
+   "kind": "button",
+   "label": "Down",
+   "command": "grid.fill-down"
+  },
+  "FillJustify": {
+   "kind": "button",
+   "label": "Justify",
+   "missing": {
+    "owner": "dc-s2xup",
+    "reason": "Not modelled yet"
+   }
+  },
+  "FillLeft": {
+   "kind": "button",
+   "label": "Left",
+   "command": "grid.fill-left"
+  },
+  "FillMenu": {
+   "kind": "menu",
+   "label": "Fill"
+  },
+  "FillRight": {
+   "kind": "button",
+   "label": "Right",
+   "command": "grid.fill-right"
   },
   "FillSeries": {
    "kind": "button",
    "label": "Series",
    "command": "classic.fill-series"
   },
+  "FillUp": {
+   "kind": "button",
+   "label": "Up",
+   "command": "grid.fill-up"
+  },
+  "Filter": {
+   "kind": "button",
+   "label": "Filter",
+   "command": "grid.toggle-filter"
+  },
   "FindDialogExcel": {
    "kind": "button",
    "label": "Find",
    "command": "classic.find"
+  },
+  "Font": {
+   "kind": "combo",
+   "label": "Font",
+   "command": "grid.font-name",
+   "state": "font-name",
+   "choices": [
+    {
+     "label": "Aptos Narrow",
+     "value": "Aptos Narrow"
+    },
+    {
+     "label": "Arial",
+     "value": "Arial"
+    },
+    {
+     "label": "Arial Black",
+     "value": "Arial Black"
+    },
+    {
+     "label": "Arial Narrow",
+     "value": "Arial Narrow"
+    },
+    {
+     "label": "Calibri",
+     "value": "Calibri"
+    },
+    {
+     "label": "Cambria",
+     "value": "Cambria"
+    },
+    {
+     "label": "Consolas",
+     "value": "Consolas"
+    },
+    {
+     "label": "Courier New",
+     "value": "Courier New"
+    },
+    {
+     "label": "Georgia",
+     "value": "Georgia"
+    },
+    {
+     "label": "Segoe UI",
+     "value": "Segoe UI"
+    },
+    {
+     "label": "Tahoma",
+     "value": "Tahoma"
+    },
+    {
+     "label": "Times New Roman",
+     "value": "Times New Roman"
+    },
+    {
+     "label": "Trebuchet MS",
+     "value": "Trebuchet MS"
+    },
+    {
+     "label": "Verdana",
+     "value": "Verdana"
+    }
+   ]
+  },
+  "FontColorPicker": {
+   "kind": "split",
+   "label": "Font Color",
+   "command": "grid.font-color",
+   "image": "font-color",
+   "args": "#FF0000"
+  },
+  "FontSize": {
+   "kind": "combo",
+   "label": "Font Size",
+   "command": "grid.font-size",
+   "state": "font-size",
+   "choices": [
+    {
+     "label": "8",
+     "value": "8"
+    },
+    {
+     "label": "9",
+     "value": "9"
+    },
+    {
+     "label": "10",
+     "value": "10"
+    },
+    {
+     "label": "11",
+     "value": "11"
+    },
+    {
+     "label": "12",
+     "value": "12"
+    },
+    {
+     "label": "14",
+     "value": "14"
+    },
+    {
+     "label": "16",
+     "value": "16"
+    },
+    {
+     "label": "18",
+     "value": "18"
+    },
+    {
+     "label": "20",
+     "value": "20"
+    },
+    {
+     "label": "22",
+     "value": "22"
+    },
+    {
+     "label": "24",
+     "value": "24"
+    },
+    {
+     "label": "26",
+     "value": "26"
+    },
+    {
+     "label": "28",
+     "value": "28"
+    },
+    {
+     "label": "36",
+     "value": "36"
+    },
+    {
+     "label": "48",
+     "value": "48"
+    },
+    {
+     "label": "72",
+     "value": "72"
+    }
+   ]
   },
   "FormatCellsDialog": {
    "kind": "button",
    "label": "Format Cells",
    "command": "classic.format-cells"
   },
-  "CellAlignmentOptions": {
-   "kind": "button",
-   "label": "Alignment Settings",
-   "command": "classic.format-cells-alignment"
-  },
   "FormatCellsFontDialog": {
    "kind": "button",
    "label": "Font Settings",
    "command": "classic.format-cells-font"
+  },
+  "FormatCellsMenu": {
+   "kind": "menu",
+   "label": "Format"
   },
   "FormatCellsNumberDialog": {
    "kind": "button",
@@ -205,6 +464,21 @@
    "label": "Format Painter",
    "command": "classic.format-painter"
   },
+  "FreezeFirstColumn": {
+   "kind": "button",
+   "label": "Freeze First Column",
+   "command": "grid.freeze-first-column"
+  },
+  "FreezePanes": {
+   "kind": "button",
+   "label": "Freeze Panes",
+   "command": "grid.freeze-panes"
+  },
+  "FreezeTopRow": {
+   "kind": "button",
+   "label": "Freeze Top Row",
+   "command": "grid.freeze-top-row"
+  },
   "GoTo": {
    "kind": "button",
    "label": "Go To",
@@ -215,45 +489,159 @@
    "label": "Go To Special",
    "command": "classic.go-to-special"
   },
-  "CellsInsertDialog": {
+  "GoalSeek": {
    "kind": "button",
-   "label": "Insert Cells",
-   "command": "classic.insert-cells"
+   "label": "Goal Seek",
+   "missing": {
+    "owner": "dc-s2xup",
+    "reason": "Not modelled yet"
+   }
   },
-  "SheetColumnsInsert": {
-   "kind": "button",
-   "label": "Insert Sheet Columns",
-   "command": "classic.insert-columns"
+  "GridlinesExcel": {
+   "kind": "toggle",
+   "label": "Gridlines",
+   "command": "grid.toggle-gridlines",
+   "state": "gridlines"
   },
-  "PageBreakInsertExcel": {
-   "kind": "button",
-   "label": "Insert Page Break",
-   "command": "classic.insert-page-break"
+  "GroupAlignmentExcel": {
+   "kind": "group",
+   "label": "Alignment"
   },
-  "SheetRowsInsert": {
-   "kind": "button",
-   "label": "Insert Sheet Rows",
-   "command": "classic.insert-rows"
+  "GroupClipboard": {
+   "kind": "group",
+   "label": "Clipboard"
   },
-  "MergeCellsAcross": {
+  "GroupDataTools": {
+   "kind": "group",
+   "label": "Data Tools"
+  },
+  "GroupEditingExcel": {
+   "kind": "group",
+   "label": "Editing"
+  },
+  "GroupFont": {
+   "kind": "group",
+   "label": "Font"
+  },
+  "GroupPageSetup": {
+   "kind": "group",
+   "label": "Page Setup"
+  },
+  "GroupProtectExcel": {
+   "kind": "group",
+   "label": "Protect"
+  },
+  "GroupViewShowHide": {
+   "kind": "group",
+   "label": "Show"
+  },
+  "HideAndUnhideMenu": {
+   "kind": "menu",
+   "label": "Hide and Unhide"
+  },
+  "IndentDecreaseExcel": {
    "kind": "button",
-   "label": "Merge Across",
-   "command": "classic.merge-across"
+   "label": "Decrease Indent",
+   "command": "grid.decrease-indent",
+   "image": "decrease-indent"
+  },
+  "IndentIncreaseExcel": {
+   "kind": "button",
+   "label": "Increase Indent",
+   "command": "grid.increase-indent",
+   "image": "increase-indent"
+  },
+  "InsertCellstMenu": {
+   "kind": "menu",
+   "label": "Insert"
+  },
+  "Italic": {
+   "kind": "toggle",
+   "label": "Italic",
+   "command": "grid.italic",
+   "state": "italic",
+   "image": "italic"
   },
   "MergeCells": {
    "kind": "button",
    "label": "Merge Cells",
    "command": "classic.merge-cells"
   },
+  "MergeCellsAcross": {
+   "kind": "button",
+   "label": "Merge Across",
+   "command": "classic.merge-across"
+  },
   "MergeCenter": {
    "kind": "button",
    "label": "Merge & Center",
    "command": "classic.merge-center"
   },
+  "MergeCenterMenu": {
+   "kind": "split",
+   "label": "Merge & Center",
+   "command": "classic.merge-center"
+  },
+  "NameDefine": {
+   "kind": "button",
+   "label": "Define Name",
+   "command": "classic.define-name"
+  },
+  "NameDefineMenu": {
+   "kind": "menu",
+   "label": "Define Name"
+  },
   "NameManager": {
    "kind": "button",
    "label": "Name Manager",
    "command": "classic.name-manager"
+  },
+  "OutlineGroup": {
+   "kind": "button",
+   "label": "Group",
+   "command": "grid.group"
+  },
+  "OutlineGroupMenu": {
+   "kind": "menu",
+   "label": "Group"
+  },
+  "OutlineHideDetail": {
+   "kind": "button",
+   "label": "Hide Detail",
+   "command": "grid.hide-detail"
+  },
+  "OutlineShowDetail": {
+   "kind": "button",
+   "label": "Show Detail",
+   "command": "grid.show-detail"
+  },
+  "OutlineUngroup": {
+   "kind": "button",
+   "label": "Ungroup",
+   "command": "grid.ungroup"
+  },
+  "OutlineUngroupMenu": {
+   "kind": "menu",
+   "label": "Ungroup"
+  },
+  "PageBreakInsertExcel": {
+   "kind": "button",
+   "label": "Insert Page Break",
+   "command": "classic.insert-page-break"
+  },
+  "PageBreakMenu": {
+   "kind": "menu",
+   "label": "Breaks"
+  },
+  "PageBreakRemove": {
+   "kind": "button",
+   "label": "Remove Page Break",
+   "command": "classic.remove-page-break"
+  },
+  "PageBreaksResetAll": {
+   "kind": "button",
+   "label": "Reset All Page Breaks",
+   "command": "classic.reset-page-breaks"
   },
   "PageSetupPageDialog": {
    "kind": "button",
@@ -285,6 +673,11 @@
    "label": "Paste Link",
    "command": "classic.paste-link"
   },
+  "PasteMenu": {
+   "kind": "split",
+   "label": "Paste",
+   "command": "classic.paste-all"
+  },
   "PasteNoBorders": {
    "kind": "button",
    "label": "Paste No Borders",
@@ -310,6 +703,31 @@
    "label": "Paste Values and Number Formatting",
    "command": "classic.paste-values-number-formats"
   },
+  "PercentStyle": {
+   "kind": "button",
+   "label": "Percent Style",
+   "command": "grid.format-percentage",
+   "image": "percent"
+  },
+  "PrintAreaAddToPrintArea": {
+   "kind": "button",
+   "label": "Add to Print Area",
+   "command": "classic.add-print-area"
+  },
+  "PrintAreaClearPrintArea": {
+   "kind": "button",
+   "label": "Clear Print Area",
+   "command": "classic.clear-print-area"
+  },
+  "PrintAreaMenu": {
+   "kind": "menu",
+   "label": "Print Area"
+  },
+  "PrintAreaSetPrintArea": {
+   "kind": "button",
+   "label": "Set Print Area",
+   "command": "classic.set-print-area"
+  },
   "PrintPreviewAndPrint": {
    "kind": "button",
    "label": "Print",
@@ -320,431 +738,49 @@
    "label": "Print Titles",
    "command": "classic.print-titles"
   },
-  "PageBreakRemove": {
-   "kind": "button",
-   "label": "Remove Page Break",
-   "command": "classic.remove-page-break"
-  },
   "ReplaceDialog": {
    "kind": "button",
    "label": "Replace",
    "command": "classic.replace"
-  },
-  "PageBreaksResetAll": {
-   "kind": "button",
-   "label": "Reset All Page Breaks",
-   "command": "classic.reset-page-breaks"
   },
   "RowHeight": {
    "kind": "button",
    "label": "Row Height",
    "command": "classic.row-height"
   },
-  "ScenarioManager": {
-   "kind": "button",
-   "label": "Scenario Manager",
-   "command": "classic.scenarios"
-  },
-  "dna:classic.select-paste-special-values": {
-   "kind": "button",
-   "label": "Values",
-   "command": "classic.select-paste-special-values"
-  },
-  "PrintAreaSetPrintArea": {
-   "kind": "button",
-   "label": "Set Print Area",
-   "command": "classic.set-print-area"
-  },
-  "SortDialog": {
-   "kind": "button",
-   "label": "Sort",
-   "command": "classic.sort"
-  },
-  "UnmergeCells": {
-   "kind": "button",
-   "label": "Unmerge Cells",
-   "command": "classic.unmerge-cells"
-  },
-  "dna:explorer.dock": {
-   "kind": "button",
-   "label": "Evaluate Formula",
-   "command": "explorer.dock"
-  },
-  "FileClose": {
-   "kind": "button",
-   "label": "Close",
-   "command": "file.close"
-  },
-  "FileNew": {
-   "kind": "button",
-   "label": "New",
-   "command": "file.new"
-  },
-  "FileOpen": {
-   "kind": "button",
-   "label": "Open",
-   "command": "file.open"
-  },
-  "dna:file.options": {
-   "kind": "button",
-   "label": "Options",
-   "command": "file.options"
-  },
-  "FileSave": {
-   "kind": "button",
-   "label": "Save",
-   "command": "file.save"
-  },
-  "FileSaveAs": {
-   "kind": "button",
-   "label": "Save As",
-   "command": "file.save-as"
-  },
-  "BordersAll": {
-   "kind": "button",
-   "label": "All Borders",
-   "command": "grid.all-borders"
-  },
-  "ColumnWidthAutoFit": {
-   "kind": "button",
-   "label": "AutoFit Column Width",
-   "command": "grid.autofit-columns"
-  },
   "RowHeightAutoFit": {
    "kind": "button",
    "label": "AutoFit Row Height",
    "command": "grid.autofit-rows"
-  },
-  "BorderBottomNoToggle": {
-   "kind": "button",
-   "label": "Bottom Border",
-   "command": "grid.bottom-border"
-  },
-  "ClearContents": {
-   "kind": "button",
-   "label": "Clear Contents",
-   "command": "grid.clear-contents"
-  },
-  "TraceRemoveAllArrows": {
-   "kind": "button",
-   "label": "Remove All Arrows",
-   "command": "grid.clear-traces"
-  },
-  "BorderDoubleBottom": {
-   "kind": "button",
-   "label": "Bottom Double Border",
-   "command": "grid.double-bottom-border"
-  },
-  "FillDown": {
-   "kind": "button",
-   "label": "Down",
-   "command": "grid.fill-down"
-  },
-  "FillLeft": {
-   "kind": "button",
-   "label": "Left",
-   "command": "grid.fill-left"
-  },
-  "FillRight": {
-   "kind": "button",
-   "label": "Right",
-   "command": "grid.fill-right"
-  },
-  "FillUp": {
-   "kind": "button",
-   "label": "Up",
-   "command": "grid.fill-up"
-  },
-  "dna:grid.flash-fill": {
-   "kind": "button",
-   "label": "Flash Fill",
-   "command": "grid.flash-fill"
-  },
-  "FreezeFirstColumn": {
-   "kind": "button",
-   "label": "Freeze First Column",
-   "command": "grid.freeze-first-column"
-  },
-  "FreezePanes": {
-   "kind": "button",
-   "label": "Freeze Panes",
-   "command": "grid.freeze-panes"
-  },
-  "FreezeTopRow": {
-   "kind": "button",
-   "label": "Freeze Top Row",
-   "command": "grid.freeze-top-row"
-  },
-  "OutlineGroup": {
-   "kind": "button",
-   "label": "Group",
-   "command": "grid.group"
-  },
-  "ColumnsHide": {
-   "kind": "button",
-   "label": "Hide Columns",
-   "command": "grid.hide-columns"
-  },
-  "OutlineHideDetail": {
-   "kind": "button",
-   "label": "Hide Detail",
-   "command": "grid.hide-detail"
   },
   "RowsHide": {
    "kind": "button",
    "label": "Hide Rows",
    "command": "grid.hide-rows"
   },
-  "BorderLeftNoToggle": {
-   "kind": "button",
-   "label": "Left Border",
-   "command": "grid.left-border"
-  },
-  "BorderNone": {
-   "kind": "button",
-   "label": "No Border",
-   "command": "grid.no-border"
-  },
-  "BorderOutside": {
-   "kind": "button",
-   "label": "Outside Borders",
-   "command": "grid.outline-border"
-  },
-  "BorderRightNoToggle": {
-   "kind": "button",
-   "label": "Right Border",
-   "command": "grid.right-border"
-  },
-  "OutlineShowDetail": {
-   "kind": "button",
-   "label": "Show Detail",
-   "command": "grid.show-detail"
-  },
-  "BorderThickBottom": {
-   "kind": "button",
-   "label": "Thick Bottom Border",
-   "command": "grid.thick-bottom-border"
-  },
-  "BorderThickOutside": {
-   "kind": "button",
-   "label": "Thick Outside Borders",
-   "command": "grid.thick-outside-borders"
-  },
-  "Filter": {
-   "kind": "button",
-   "label": "Filter",
-   "command": "grid.toggle-filter"
-  },
-  "ShowFormulas": {
-   "kind": "button",
-   "label": "Show Formulas",
-   "command": "grid.toggle-formulas"
-  },
-  "GridlinesExcel": {
-   "kind": "toggle",
-   "label": "Gridlines",
-   "command": "grid.toggle-gridlines",
-   "state": "gridlines"
-  },
-  "BorderTopNoToggle": {
-   "kind": "button",
-   "label": "Top Border",
-   "command": "grid.top-border"
-  },
-  "BorderTopAndBottom": {
-   "kind": "button",
-   "label": "Top and Bottom Border",
-   "command": "grid.top-bottom-border"
-  },
-  "BorderTopAndDoubleBottom": {
-   "kind": "button",
-   "label": "Top and Double Bottom Border",
-   "command": "grid.top-double-bottom-border"
-  },
-  "BorderTopAndThickBottom": {
-   "kind": "button",
-   "label": "Top and Thick Bottom Border",
-   "command": "grid.top-thick-bottom-border"
-  },
-  "TraceDependents": {
-   "kind": "button",
-   "label": "Trace Dependents",
-   "command": "grid.trace-dependents"
-  },
-  "TracePrecedents": {
-   "kind": "button",
-   "label": "Trace Precedents",
-   "command": "grid.trace-precedents"
-  },
-  "OutlineUngroup": {
-   "kind": "button",
-   "label": "Ungroup",
-   "command": "grid.ungroup"
-  },
-  "ColumnsUnhide": {
-   "kind": "button",
-   "label": "Unhide Columns",
-   "command": "grid.unhide-columns"
-  },
   "RowsUnhide": {
    "kind": "button",
    "label": "Unhide Rows",
    "command": "grid.unhide-rows"
   },
-  "ViewNormalViewExcel": {
+  "ScenarioManager": {
    "kind": "button",
-   "label": "Normal View",
-   "command": "grid.view-normal"
-  },
-  "ViewPageBreakPreviewView": {
-   "kind": "button",
-   "label": "Page Break Preview",
-   "command": "grid.view-page-break-preview"
-  },
-  "ViewPageLayoutView": {
-   "kind": "button",
-   "label": "Page Layout View",
-   "command": "grid.view-page-layout"
-  },
-  "OutlineGroupMenu": {
-   "kind": "menu",
-   "label": "Group"
-  },
-  "dna:group.a-s-sort": {
-   "kind": "menu",
-   "label": "Sort"
-  },
-  "OutlineUngroupMenu": {
-   "kind": "menu",
-   "label": "Ungroup"
-  },
-  "GroupDataTools": {
-   "kind": "menu",
-   "label": "Data Tools"
-  },
-  "WhatIfAnalysisMenu": {
-   "kind": "menu",
-   "label": "What-If Analysis"
-  },
-  "BordersGallery": {
-   "kind": "menu",
-   "label": "Borders"
-  },
-  "dna:group.h-d-delete": {
-   "kind": "menu",
-   "label": "Delete"
-  },
-  "ClearMenu": {
-   "kind": "menu",
-   "label": "Clear"
+   "label": "Scenario Manager",
+   "command": "classic.scenarios"
   },
   "SelectMenuExcel": {
    "kind": "menu",
    "label": "Find and Select"
   },
-  "GroupEditingExcel": {
-   "kind": "menu",
-   "label": "Editing"
-  },
-  "FillMenu": {
-   "kind": "menu",
-   "label": "Fill"
-  },
-  "InsertCellstMenu": {
-   "kind": "menu",
-   "label": "Insert"
-  },
-  "ConditionalFormattingMenu": {
-   "kind": "menu",
-   "label": "Conditional Formatting"
-  },
-  "MergeCenterMenu": {
-   "kind": "menu",
-   "label": "Merge & Center"
-  },
-  "FormatCellsMenu": {
-   "kind": "menu",
-   "label": "Format"
-  },
-  "HideAndUnhideMenu": {
-   "kind": "menu",
-   "label": "Hide and Unhide"
-  },
-  "PasteMenu": {
-   "kind": "menu",
-   "label": "Paste"
-  },
-  "GroupAlignmentExcel": {
-   "kind": "group",
-   "label": "Alignment"
-  },
-  "GroupClipboard": {
-   "kind": "group",
-   "label": "Clipboard"
-  },
-  "GroupFont": {
-   "kind": "group",
-   "label": "Font"
-  },
-  "TraceRemoveArrowsMenu": {
-   "kind": "menu",
-   "label": "Remove Arrows"
-  },
-  "NameDefineMenu": {
-   "kind": "menu",
-   "label": "Define Name"
-  },
-  "PageBreakMenu": {
-   "kind": "menu",
-   "label": "Breaks"
-  },
-  "PrintAreaMenu": {
-   "kind": "menu",
-   "label": "Print Area"
-  },
-  "GroupPageSetup": {
-   "kind": "menu",
-   "label": "Page Setup"
-  },
-  "GroupProtectExcel": {
-   "kind": "menu",
-   "label": "Protect"
-  },
-  "ViewFreezePanesGallery": {
-   "kind": "menu",
-   "label": "Freeze Panes"
-  },
-  "GroupViewShowHide": {
-   "kind": "menu",
-   "label": "Show"
-  },
-  "dna:menu.edit": {
-   "kind": "menu",
-   "label": "Edit"
-  },
-  "FillAcrossWorksheets": {
+  "SheetColumnsDelete": {
    "kind": "button",
-   "label": "Across Worksheets",
-   "missing": {
-    "owner": "dc-s2xup",
-    "reason": "Not modelled yet"
-   }
+   "label": "Delete Sheet Columns",
+   "command": "classic.delete-columns"
   },
-  "GoalSeek": {
+  "SheetColumnsInsert": {
    "kind": "button",
-   "label": "Goal Seek",
-   "missing": {
-    "owner": "dc-s2xup",
-    "reason": "Not modelled yet"
-   }
-  },
-  "FillJustify": {
-   "kind": "button",
-   "label": "Justify",
-   "missing": {
-    "owner": "dc-s2xup",
-    "reason": "Not modelled yet"
-   }
+   "label": "Insert Sheet Columns",
+   "command": "classic.insert-columns"
   },
   "SheetProtect": {
    "kind": "button",
@@ -754,24 +790,36 @@
     "reason": "Not modelled yet"
    }
   },
-  "dna:qat.slot": {
-   "kind": "quick-access",
-   "label": "Quick Access"
-  },
   "SheetRename": {
    "kind": "button",
    "label": "Rename Sheet",
    "command": "sheet.rename"
   },
-  "TellMe": {
+  "SheetRowsDelete": {
    "kind": "button",
-   "label": "Command Search",
-   "command": "shell.search"
+   "label": "Delete Sheet Rows",
+   "command": "classic.delete-rows"
   },
-  "dna:studio.open": {
+  "SheetRowsInsert": {
    "kind": "button",
-   "label": "Customisation Studio",
-   "command": "studio.open"
+   "label": "Insert Sheet Rows",
+   "command": "classic.insert-rows"
+  },
+  "ShowFormulas": {
+   "kind": "button",
+   "label": "Show Formulas",
+   "command": "grid.toggle-formulas"
+  },
+  "SortDialog": {
+   "kind": "button",
+   "label": "Sort",
+   "command": "classic.sort"
+  },
+  "Strikethrough": {
+   "kind": "toggle",
+   "label": "Strikethrough",
+   "command": "grid.strikethrough",
+   "state": "strikethrough"
   },
   "TabData": {
    "kind": "tab",
@@ -780,11 +828,6 @@
   "TabDeveloper": {
    "kind": "tab",
    "label": "Developer"
-  },
-  "FileMenu": {
-   "kind": "button",
-   "label": "File",
-   "command": "file.page"
   },
   "TabFormulas": {
    "kind": "tab",
@@ -809,6 +852,271 @@
   "TabView": {
    "kind": "tab",
    "label": "View"
+  },
+  "TableDeleteRowsAndColumnsMenu": {
+   "kind": "menu",
+   "label": "Delete"
+  },
+  "TableInsertExcel": {
+   "kind": "button",
+   "label": "Table",
+   "command": "classic.create-table"
+  },
+  "TellMe": {
+   "kind": "button",
+   "label": "Command Search",
+   "command": "shell.search"
+  },
+  "TraceDependents": {
+   "kind": "button",
+   "label": "Trace Dependents",
+   "command": "grid.trace-dependents"
+  },
+  "TracePrecedents": {
+   "kind": "button",
+   "label": "Trace Precedents",
+   "command": "grid.trace-precedents"
+  },
+  "TraceRemoveAllArrows": {
+   "kind": "button",
+   "label": "Remove All Arrows",
+   "command": "grid.clear-traces"
+  },
+  "TraceRemoveArrowsMenu": {
+   "kind": "menu",
+   "label": "Remove Arrows"
+  },
+  "Underline": {
+   "kind": "toggle",
+   "label": "Underline",
+   "command": "grid.underline",
+   "state": "underline",
+   "image": "underline"
+  },
+  "UnmergeCells": {
+   "kind": "button",
+   "label": "Unmerge Cells",
+   "command": "classic.unmerge-cells"
+  },
+  "ViewFreezePanesGallery": {
+   "kind": "menu",
+   "label": "Freeze Panes"
+  },
+  "ViewNormalViewExcel": {
+   "kind": "button",
+   "label": "Normal View",
+   "command": "grid.view-normal"
+  },
+  "ViewPageBreakPreviewView": {
+   "kind": "button",
+   "label": "Page Break Preview",
+   "command": "grid.view-page-break-preview"
+  },
+  "ViewPageLayoutView": {
+   "kind": "button",
+   "label": "Page Layout View",
+   "command": "grid.view-page-layout"
+  },
+  "WhatIfAnalysisMenu": {
+   "kind": "menu",
+   "label": "What-If Analysis"
+  },
+  "WrapText": {
+   "kind": "toggle",
+   "label": "Wrap Text",
+   "command": "grid.wrap-text",
+   "state": "wrap"
+  },
+  "ZoomClassic": {
+   "kind": "combo",
+   "label": "Zoom",
+   "command": "grid.zoom",
+   "state": "zoom"
+  },
+  "dna:classic.select-paste-special-values": {
+   "kind": "button",
+   "label": "Values",
+   "command": "classic.select-paste-special-values"
+  },
+  "dna:explorer.dock": {
+   "kind": "button",
+   "label": "Evaluate Formula",
+   "command": "explorer.dock"
+  },
+  "dna:file.options": {
+   "kind": "button",
+   "label": "Options",
+   "command": "file.options"
+  },
+  "dna:fill-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "grid.fill-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:fill-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "grid.fill-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:fill-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "grid.fill-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:fill-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "grid.fill-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:fill-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "grid.fill-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:fill-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "grid.fill-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:fill-color.no-fill": {
+   "kind": "button",
+   "label": "No Fill",
+   "command": "grid.fill-color",
+   "args": "automatic"
+  },
+  "dna:fill-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "grid.fill-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:fill-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "grid.fill-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "dna:fill-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "grid.fill-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:fill-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "grid.fill-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
+  },
+  "dna:font-color.automatic": {
+   "kind": "button",
+   "label": "Automatic",
+   "command": "grid.font-color",
+   "args": "automatic"
+  },
+  "dna:font-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "grid.font-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:font-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "grid.font-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:font-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "grid.font-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:font-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "grid.font-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:font-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "grid.font-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:font-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "grid.font-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:font-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "grid.font-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:font-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "grid.font-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "dna:font-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "grid.font-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:font-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "grid.font-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
+  },
+  "dna:grid.flash-fill": {
+   "kind": "button",
+   "label": "Flash Fill",
+   "command": "grid.flash-fill"
+  },
+  "dna:menu.edit": {
+   "kind": "menu",
+   "label": "Edit"
+  },
+  "dna:qat.slot": {
+   "kind": "quick-access",
+   "label": "Quick Access"
+  },
+  "dna:studio.open": {
+   "kind": "button",
+   "label": "Customisation Studio",
+   "command": "studio.open"
   }
  },
  "backstage": [
@@ -871,6 +1179,22 @@
        "keytip": "V",
        "children": [
         {
+         "key": "h-v-p",
+         "ref": "Paste",
+         "keytip": "P"
+        },
+        {
+         "key": "TabHome.GroupClipboard.PasteMenu.PasteGallery",
+         "ref": "PasteGallery",
+         "children": [
+          {
+           "key": "h-v-s",
+           "ref": "PasteSpecialDialog",
+           "keytip": "S"
+          }
+         ]
+        },
+        {
          "key": "h-v-v",
          "ref": "PasteValues",
          "keytip": "V"
@@ -884,11 +1208,6 @@
          "key": "h-v-t",
          "ref": "PasteTranspose",
          "keytip": "T"
-        },
-        {
-         "key": "h-v-p",
-         "ref": "Paste",
-         "keytip": "P"
         },
         {
          "key": "h-v-a",
@@ -914,13 +1233,13 @@
          "key": "h-v-n",
          "ref": "PasteLink",
          "keytip": "N"
-        },
-        {
-         "key": "h-v-s",
-         "ref": "PasteSpecialDialog",
-         "keytip": "S"
         }
        ]
+      },
+      {
+       "key": "h-f-p",
+       "ref": "FormatPainter",
+       "keytip": "F P"
       }
      ]
     },
@@ -939,9 +1258,192 @@
        "keytip": "2"
       },
       {
-       "key": "h-3",
-       "ref": "Underline",
-       "keytip": "3"
+       "key": "TabHome.GroupFont.UnderlineGallery",
+       "ref": "UnderlineGallery",
+       "children": [
+        {
+         "key": "h-3",
+         "ref": "Underline",
+         "keytip": "3"
+        }
+       ]
+      },
+      {
+       "key": "h-b",
+       "ref": "BordersGallery",
+       "keytip": "B",
+       "children": [
+        {
+         "key": "h-b-o",
+         "ref": "BorderBottomNoToggle",
+         "keytip": "O"
+        },
+        {
+         "key": "h-b-p",
+         "ref": "BorderTopNoToggle",
+         "keytip": "P"
+        },
+        {
+         "key": "h-b-l",
+         "ref": "BorderLeftNoToggle",
+         "keytip": "L"
+        },
+        {
+         "key": "h-b-r",
+         "ref": "BorderRightNoToggle",
+         "keytip": "R"
+        },
+        {
+         "key": "h-b-n",
+         "ref": "BorderNone",
+         "keytip": "N"
+        },
+        {
+         "key": "h-b-a",
+         "ref": "BordersAll",
+         "keytip": "A"
+        },
+        {
+         "key": "h-b-s",
+         "ref": "BorderOutside",
+         "keytip": "S"
+        },
+        {
+         "key": "h-b-t",
+         "ref": "BorderThickOutside",
+         "keytip": "T"
+        },
+        {
+         "key": "h-b-b",
+         "ref": "BorderDoubleBottom",
+         "keytip": "B"
+        },
+        {
+         "key": "h-b-h",
+         "ref": "BorderThickBottom",
+         "keytip": "H"
+        },
+        {
+         "key": "h-b-d",
+         "ref": "BorderTopAndBottom",
+         "keytip": "D"
+        },
+        {
+         "key": "h-b-c",
+         "ref": "BorderTopAndThickBottom",
+         "keytip": "C"
+        },
+        {
+         "key": "h-b-u",
+         "ref": "BorderTopAndDoubleBottom",
+         "keytip": "U"
+        }
+       ]
+      },
+      {
+       "key": "h-f-n",
+       "ref": "FormatCellsFontDialog",
+       "keytip": "F N"
+      },
+      {
+       "key": "TabHome.GroupFont.CellFillColorPicker",
+       "ref": "CellFillColorPicker",
+       "children": [
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.no-fill",
+         "ref": "dna:fill-color.no-fill"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.dark-red",
+         "ref": "dna:fill-color.dark-red"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.red",
+         "ref": "dna:fill-color.red"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.orange",
+         "ref": "dna:fill-color.orange"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.yellow",
+         "ref": "dna:fill-color.yellow"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.light-green",
+         "ref": "dna:fill-color.light-green"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.green",
+         "ref": "dna:fill-color.green"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.light-blue",
+         "ref": "dna:fill-color.light-blue"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.blue",
+         "ref": "dna:fill-color.blue"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.dark-blue",
+         "ref": "dna:fill-color.dark-blue"
+        },
+        {
+         "key": "TabHome.GroupFont.CellFillColorPicker.purple",
+         "ref": "dna:fill-color.purple"
+        }
+       ]
+      },
+      {
+       "key": "TabHome.GroupFont.FontColorPicker",
+       "ref": "FontColorPicker",
+       "children": [
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.automatic",
+         "ref": "dna:font-color.automatic"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.dark-red",
+         "ref": "dna:font-color.dark-red"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.red",
+         "ref": "dna:font-color.red"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.orange",
+         "ref": "dna:font-color.orange"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.yellow",
+         "ref": "dna:font-color.yellow"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.light-green",
+         "ref": "dna:font-color.light-green"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.green",
+         "ref": "dna:font-color.green"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.light-blue",
+         "ref": "dna:font-color.light-blue"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.blue",
+         "ref": "dna:font-color.blue"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.dark-blue",
+         "ref": "dna:font-color.dark-blue"
+        },
+        {
+         "key": "TabHome.GroupFont.FontColorPicker.purple",
+         "ref": "dna:font-color.purple"
+        }
+       ]
       }
      ]
     },
@@ -980,188 +1482,170 @@
          "keytip": "U"
         }
        ]
+      },
+      {
+       "key": "h-f-a",
+       "ref": "CellAlignmentOptions",
+       "keytip": "F A"
       }
      ]
     },
     {
-     "key": "h-e",
-     "ref": "ClearMenu",
-     "keytip": "E",
+     "key": "TabHome.GroupNumber",
+     "ref": "GroupNumber",
      "children": [
       {
-       "key": "h-e-c",
-       "ref": "ClearContents",
-       "keytip": "C"
+       "key": "h-f-m",
+       "ref": "FormatCellsNumberDialog",
+       "keytip": "F M"
       }
      ]
     },
     {
-     "key": "h-o",
-     "ref": "FormatCellsMenu",
-     "keytip": "O",
+     "key": "TabHome.GroupStyles",
+     "ref": "GroupStyles",
      "children": [
       {
-       "key": "h-o-r",
-       "ref": "SheetRename",
-       "keytip": "R"
-      },
-      {
-       "key": "h-o-i",
-       "ref": "ColumnWidthAutoFit",
-       "keytip": "I"
-      },
-      {
-       "key": "h-o-a",
-       "ref": "RowHeightAutoFit",
-       "keytip": "A"
-      },
-      {
-       "key": "h-o-u",
-       "ref": "HideAndUnhideMenu",
-       "keytip": "U",
+       "key": "h-l",
+       "ref": "ConditionalFormattingMenu",
+       "keytip": "L",
        "children": [
         {
-         "key": "h-o-u-c",
-         "ref": "ColumnsHide",
-         "keytip": "C"
+         "key": "h-l-n",
+         "ref": "ConditionalFormattingNewRule",
+         "keytip": "N"
         },
         {
-         "key": "h-o-u-r",
-         "ref": "RowsHide",
+         "key": "h-l-r",
+         "ref": "ConditionalFormattingsManage",
+         "keytip": "R"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "TabHome.GroupCells",
+     "ref": "GroupCells",
+     "children": [
+      {
+       "key": "h-i",
+       "ref": "InsertCellstMenu",
+       "keytip": "I",
+       "children": [
+        {
+         "key": "h-i-i",
+         "ref": "CellsInsertDialog",
+         "keytip": "I"
+        },
+        {
+         "key": "h-i-r",
+         "ref": "SheetRowsInsert",
          "keytip": "R"
         },
         {
-         "key": "h-o-u-o",
-         "ref": "RowsUnhide",
-         "keytip": "O"
-        },
-        {
-         "key": "h-o-u-l",
-         "ref": "ColumnsUnhide",
-         "keytip": "L"
+         "key": "h-i-c",
+         "ref": "SheetColumnsInsert",
+         "keytip": "C"
         }
        ]
       },
       {
-       "key": "h-o-e",
-       "ref": "FormatCellsDialog",
-       "keytip": "E"
+       "key": "h-d",
+       "ref": "TableDeleteRowsAndColumnsMenu",
+       "keytip": "D",
+       "children": [
+        {
+         "key": "h-d-d",
+         "ref": "CellsDelete",
+         "keytip": "D"
+        },
+        {
+         "key": "h-d-r",
+         "ref": "SheetRowsDelete",
+         "keytip": "R"
+        },
+        {
+         "key": "h-d-c",
+         "ref": "SheetColumnsDelete",
+         "keytip": "C"
+        }
+       ]
       },
       {
-       "key": "h-o-h",
-       "ref": "RowHeight",
-       "keytip": "H"
-      },
-      {
-       "key": "h-o-w",
-       "ref": "ColumnWidth",
-       "keytip": "W"
-      }
-     ]
-    },
-    {
-     "key": "h-b",
-     "ref": "BordersGallery",
-     "keytip": "B",
-     "children": [
-      {
-       "key": "h-b-o",
-       "ref": "BorderBottomNoToggle",
-       "keytip": "O"
-      },
-      {
-       "key": "h-b-p",
-       "ref": "BorderTopNoToggle",
-       "keytip": "P"
-      },
-      {
-       "key": "h-b-l",
-       "ref": "BorderLeftNoToggle",
-       "keytip": "L"
-      },
-      {
-       "key": "h-b-r",
-       "ref": "BorderRightNoToggle",
-       "keytip": "R"
-      },
-      {
-       "key": "h-b-a",
-       "ref": "BordersAll",
-       "keytip": "A"
-      },
-      {
-       "key": "h-b-s",
-       "ref": "BorderOutside",
-       "keytip": "S"
-      },
-      {
-       "key": "h-b-t",
-       "ref": "BorderThickOutside",
-       "keytip": "T"
-      },
-      {
-       "key": "h-b-n",
-       "ref": "BorderNone",
-       "keytip": "N"
-      },
-      {
-       "key": "h-b-b",
-       "ref": "BorderDoubleBottom",
-       "keytip": "B"
-      },
-      {
-       "key": "h-b-h",
-       "ref": "BorderThickBottom",
-       "keytip": "H"
-      },
-      {
-       "key": "h-b-d",
-       "ref": "BorderTopAndBottom",
-       "keytip": "D"
-      },
-      {
-       "key": "h-b-c",
-       "ref": "BorderTopAndThickBottom",
-       "keytip": "C"
-      },
-      {
-       "key": "h-b-u",
-       "ref": "BorderTopAndDoubleBottom",
-       "keytip": "U"
-      }
-     ]
-    },
-    {
-     "key": "h-l",
-     "ref": "ConditionalFormattingMenu",
-     "keytip": "L",
-     "children": [
-      {
-       "key": "h-l-n",
-       "ref": "ConditionalFormattingNewRule",
-       "keytip": "N"
-      },
-      {
-       "key": "h-l-r",
-       "ref": "ConditionalFormattingsManage",
-       "keytip": "R"
+       "key": "h-o",
+       "ref": "FormatCellsMenu",
+       "keytip": "O",
+       "children": [
+        {
+         "key": "h-o-h",
+         "ref": "RowHeight",
+         "keytip": "H"
+        },
+        {
+         "key": "h-o-a",
+         "ref": "RowHeightAutoFit",
+         "keytip": "A"
+        },
+        {
+         "key": "h-o-w",
+         "ref": "ColumnWidth",
+         "keytip": "W"
+        },
+        {
+         "key": "h-o-i",
+         "ref": "ColumnWidthAutoFit",
+         "keytip": "I"
+        },
+        {
+         "key": "h-o-u",
+         "ref": "HideAndUnhideMenu",
+         "keytip": "U",
+         "children": [
+          {
+           "key": "h-o-u-r",
+           "ref": "RowsHide",
+           "keytip": "R"
+          },
+          {
+           "key": "h-o-u-c",
+           "ref": "ColumnsHide",
+           "keytip": "C"
+          },
+          {
+           "key": "h-o-u-o",
+           "ref": "RowsUnhide",
+           "keytip": "O"
+          },
+          {
+           "key": "h-o-u-l",
+           "ref": "ColumnsUnhide",
+           "keytip": "L"
+          }
+         ]
+        },
+        {
+         "key": "h-o-r",
+         "ref": "SheetRename",
+         "keytip": "R"
+        },
+        {
+         "key": "h-o-e",
+         "ref": "FormatCellsDialog",
+         "keytip": "E"
+        }
+       ]
       }
      ]
     },
     {
      "key": "h-f",
      "ref": "GroupEditingExcel",
-     "keytip": "F",
      "children": [
-      {
-       "key": "h-f-p",
-       "ref": "FormatPainter",
-       "keytip": "P"
-      },
       {
        "key": "h-f-i",
        "ref": "FillMenu",
-       "keytip": "I",
+       "keytip": "F I",
        "children": [
         {
          "key": "h-f-i-d",
@@ -1206,35 +1690,22 @@
        ]
       },
       {
-       "key": "h-f-n",
-       "ref": "FormatCellsFontDialog",
-       "keytip": "N"
-      },
-      {
-       "key": "h-f-m",
-       "ref": "FormatCellsNumberDialog",
-       "keytip": "M"
-      },
-      {
-       "key": "h-f-a",
-       "ref": "CellAlignmentOptions",
-       "keytip": "A"
+       "key": "h-e",
+       "ref": "ClearMenu",
+       "keytip": "E",
+       "children": [
+        {
+         "key": "h-e-c",
+         "ref": "ClearContents",
+         "keytip": "C"
+        }
+       ]
       },
       {
        "key": "h-f-d",
        "ref": "SelectMenuExcel",
-       "keytip": "D",
+       "keytip": "F D",
        "children": [
-        {
-         "key": "h-f-d-g",
-         "ref": "GoTo",
-         "keytip": "G"
-        },
-        {
-         "key": "h-f-d-s",
-         "ref": "GoToSpecial",
-         "keytip": "S"
-        },
         {
          "key": "h-f-d-f",
          "ref": "FindDialogExcel",
@@ -1244,52 +1715,18 @@
          "key": "h-f-d-r",
          "ref": "ReplaceDialog",
          "keytip": "R"
+        },
+        {
+         "key": "h-f-d-g",
+         "ref": "GoTo",
+         "keytip": "G"
+        },
+        {
+         "key": "h-f-d-s",
+         "ref": "GoToSpecial",
+         "keytip": "S"
         }
        ]
-      }
-     ]
-    },
-    {
-     "key": "h-i",
-     "ref": "InsertCellstMenu",
-     "keytip": "I",
-     "children": [
-      {
-       "key": "h-i-i",
-       "ref": "CellsInsertDialog",
-       "keytip": "I"
-      },
-      {
-       "key": "h-i-r",
-       "ref": "SheetRowsInsert",
-       "keytip": "R"
-      },
-      {
-       "key": "h-i-c",
-       "ref": "SheetColumnsInsert",
-       "keytip": "C"
-      }
-     ]
-    },
-    {
-     "key": "h-d",
-     "ref": "dna:group.h-d-delete",
-     "keytip": "D",
-     "children": [
-      {
-       "key": "h-d-d",
-       "ref": "CellsDelete",
-       "keytip": "D"
-      },
-      {
-       "key": "h-d-r",
-       "ref": "SheetRowsDelete",
-       "keytip": "R"
-      },
-      {
-       "key": "h-d-c",
-       "ref": "SheetColumnsDelete",
-       "keytip": "C"
       }
      ]
     }
@@ -1301,9 +1738,15 @@
    "keytip": "N",
    "children": [
     {
-     "key": "n-t",
-     "ref": "TableInsertExcel",
-     "keytip": "T"
+     "key": "TabInsert.GroupInsertTablesExcel",
+     "ref": "GroupInsertTablesExcel",
+     "children": [
+      {
+       "key": "n-t",
+       "ref": "TableInsertExcel",
+       "keytip": "T"
+      }
+     ]
     }
    ]
   },
@@ -1315,63 +1758,62 @@
     {
      "key": "p-s",
      "ref": "GroupPageSetup",
-     "keytip": "S",
      "children": [
       {
-       "key": "p-s-p",
-       "ref": "PageSetupPageDialog",
-       "keytip": "P"
-      }
-     ]
-    },
-    {
-     "key": "p-r",
-     "ref": "PrintAreaMenu",
-     "keytip": "R",
-     "children": [
-      {
-       "key": "p-r-s",
-       "ref": "PrintAreaSetPrintArea",
-       "keytip": "S"
+       "key": "p-r",
+       "ref": "PrintAreaMenu",
+       "keytip": "R",
+       "children": [
+        {
+         "key": "p-r-s",
+         "ref": "PrintAreaSetPrintArea",
+         "keytip": "S"
+        },
+        {
+         "key": "p-r-c",
+         "ref": "PrintAreaClearPrintArea",
+         "keytip": "C"
+        },
+        {
+         "key": "p-r-a",
+         "ref": "PrintAreaAddToPrintArea",
+         "keytip": "A"
+        }
+       ]
       },
       {
-       "key": "p-r-a",
-       "ref": "PrintAreaAddToPrintArea",
-       "keytip": "A"
+       "key": "p-b",
+       "ref": "PageBreakMenu",
+       "keytip": "B",
+       "children": [
+        {
+         "key": "p-b-i",
+         "ref": "PageBreakInsertExcel",
+         "keytip": "I"
+        },
+        {
+         "key": "p-b-r",
+         "ref": "PageBreakRemove",
+         "keytip": "R"
+        },
+        {
+         "key": "p-b-a",
+         "ref": "PageBreaksResetAll",
+         "keytip": "A"
+        }
+       ]
       },
       {
-       "key": "p-r-c",
-       "ref": "PrintAreaClearPrintArea",
-       "keytip": "C"
-      }
-     ]
-    },
-    {
-     "key": "p-b",
-     "ref": "PageBreakMenu",
-     "keytip": "B",
-     "children": [
-      {
-       "key": "p-b-i",
-       "ref": "PageBreakInsertExcel",
+       "key": "p-i",
+       "ref": "PrintTitles",
        "keytip": "I"
       },
       {
-       "key": "p-b-r",
-       "ref": "PageBreakRemove",
-       "keytip": "R"
-      },
-      {
-       "key": "p-b-a",
-       "ref": "PageBreaksResetAll",
-       "keytip": "A"
+       "key": "p-s-p",
+       "ref": "PageSetupPageDialog",
+       "keytip": "S P"
       }
      ]
-    },
-    {
-     "key": "p-i",
-     "ref": "PrintTitles",
-     "keytip": "I"
     }
    ]
   },
@@ -1381,53 +1823,65 @@
    "keytip": "M",
    "children": [
     {
-     "key": "m-n",
-     "ref": "NameManager",
-     "keytip": "N"
-    },
-    {
-     "key": "m-m",
-     "ref": "NameDefineMenu",
-     "keytip": "M",
+     "key": "TabFormulas.GroupNamedCells",
+     "ref": "GroupNamedCells",
      "children": [
       {
-       "key": "m-m-d",
-       "ref": "NameDefine",
+       "key": "m-n",
+       "ref": "NameManager",
+       "keytip": "N"
+      },
+      {
+       "key": "m-m",
+       "ref": "NameDefineMenu",
+       "keytip": "M",
+       "children": [
+        {
+         "key": "m-m-d",
+         "ref": "NameDefine",
+         "keytip": "D"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "TabFormulas.GroupFormulaAuditing",
+     "ref": "GroupFormulaAuditing",
+     "children": [
+      {
+       "key": "m-p",
+       "ref": "TracePrecedents",
+       "keytip": "P"
+      },
+      {
+       "key": "m-d",
+       "ref": "TraceDependents",
        "keytip": "D"
-      }
-     ]
-    },
-    {
-     "key": "m-h",
-     "ref": "ShowFormulas",
-     "keytip": "H"
-    },
-    {
-     "key": "m-p",
-     "ref": "TracePrecedents",
-     "keytip": "P"
-    },
-    {
-     "key": "m-d",
-     "ref": "TraceDependents",
-     "keytip": "D"
-    },
-    {
-     "key": "m-a",
-     "ref": "TraceRemoveArrowsMenu",
-     "keytip": "A",
-     "children": [
+      },
       {
-       "key": "m-a-a",
-       "ref": "TraceRemoveAllArrows",
-       "keytip": "A"
+       "key": "m-a",
+       "ref": "TraceRemoveArrowsMenu",
+       "keytip": "A",
+       "children": [
+        {
+         "key": "m-a-a",
+         "ref": "TraceRemoveAllArrows",
+         "keytip": "A"
+        }
+       ]
+      },
+      {
+       "key": "m-h",
+       "ref": "ShowFormulas",
+       "keytip": "H"
+      },
+      {
+       "key": "m-v",
+       "ref": "dna:explorer.dock",
+       "keytip": "V"
       }
      ]
-    },
-    {
-     "key": "m-v",
-     "ref": "dna:explorer.dock",
-     "keytip": "V"
     }
    ]
   },
@@ -1437,82 +1891,99 @@
    "keytip": "A",
    "children": [
     {
-     "key": "a-v",
-     "ref": "GroupDataTools",
-     "keytip": "V",
-     "children": [
-      {
-       "key": "a-v-v",
-       "ref": "DataValidation",
-       "keytip": "V"
-      }
-     ]
-    },
-    {
-     "key": "a-g",
-     "ref": "OutlineGroupMenu",
-     "keytip": "G",
-     "children": [
-      {
-       "key": "a-g-g",
-       "ref": "OutlineGroup",
-       "keytip": "G"
-      }
-     ]
-    },
-    {
-     "key": "a-u",
-     "ref": "OutlineUngroupMenu",
-     "keytip": "U",
-     "children": [
-      {
-       "key": "a-u-u",
-       "ref": "OutlineUngroup",
-       "keytip": "U"
-      }
-     ]
-    },
-    {
-     "key": "a-j",
-     "ref": "OutlineShowDetail",
-     "keytip": "J"
-    },
-    {
-     "key": "a-h",
-     "ref": "OutlineHideDetail",
-     "keytip": "H"
-    },
-    {
-     "key": "a-s",
-     "ref": "dna:group.a-s-sort",
-     "keytip": "S",
+     "key": "TabData.GroupSortFilter",
+     "ref": "GroupSortFilter",
      "children": [
       {
        "key": "a-s-s",
        "ref": "SortDialog",
-       "keytip": "S"
+       "keytip": "S S"
+      },
+      {
+       "key": "a-t",
+       "ref": "Filter",
+       "keytip": "T"
       }
      ]
     },
     {
-     "key": "a-t",
-     "ref": "Filter",
-     "keytip": "T"
-    },
-    {
-     "key": "a-w",
-     "ref": "WhatIfAnalysisMenu",
-     "keytip": "W",
+     "key": "a-v",
+     "ref": "GroupDataTools",
      "children": [
       {
-       "key": "a-w-g",
-       "ref": "GoalSeek",
-       "keytip": "G"
+       "key": "a-v-menu",
+       "ref": "DataValidationMenu",
+       "keytip": "V",
+       "children": [
+        {
+         "key": "a-v-v",
+         "ref": "DataValidation",
+         "keytip": "V"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "TabData.GroupForecast",
+     "ref": "GroupForecast",
+     "children": [
+      {
+       "key": "a-w",
+       "ref": "WhatIfAnalysisMenu",
+       "keytip": "W",
+       "children": [
+        {
+         "key": "a-w-s",
+         "ref": "ScenarioManager",
+         "keytip": "S"
+        },
+        {
+         "key": "a-w-g",
+         "ref": "GoalSeek",
+         "keytip": "G"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "TabData.GroupOutline",
+     "ref": "GroupOutline",
+     "children": [
+      {
+       "key": "a-g",
+       "ref": "OutlineGroupMenu",
+       "keytip": "G",
+       "children": [
+        {
+         "key": "a-g-g",
+         "ref": "OutlineGroup",
+         "keytip": "G"
+        }
+       ]
       },
       {
-       "key": "a-w-s",
-       "ref": "ScenarioManager",
-       "keytip": "S"
+       "key": "a-u",
+       "ref": "OutlineUngroupMenu",
+       "keytip": "U",
+       "children": [
+        {
+         "key": "a-u-u",
+         "ref": "OutlineUngroup",
+         "keytip": "U"
+        }
+       ]
+      },
+      {
+       "key": "a-j",
+       "ref": "OutlineShowDetail",
+       "keytip": "J"
+      },
+      {
+       "key": "a-h",
+       "ref": "OutlineHideDetail",
+       "keytip": "H"
       }
      ]
     }
@@ -1526,12 +1997,11 @@
     {
      "key": "r-p",
      "ref": "GroupProtectExcel",
-     "keytip": "P",
      "children": [
       {
        "key": "r-p-s",
        "ref": "SheetProtect",
-       "keytip": "S"
+       "keytip": "P S"
       }
      ]
     }
@@ -1543,58 +2013,69 @@
    "keytip": "W",
    "children": [
     {
-     "key": "w-f",
-     "ref": "ViewFreezePanesGallery",
-     "keytip": "F",
+     "key": "TabView.GroupWorkbookViews",
+     "ref": "GroupWorkbookViews",
      "children": [
       {
-       "key": "w-f-f",
-       "ref": "FreezePanes",
-       "keytip": "F"
+       "key": "w-l",
+       "ref": "ViewNormalViewExcel",
+       "keytip": "L"
       },
       {
-       "key": "w-f-r",
-       "ref": "FreezeTopRow",
-       "keytip": "R"
+       "key": "w-i",
+       "ref": "ViewPageBreakPreviewView",
+       "keytip": "I"
       },
       {
-       "key": "w-f-c",
-       "ref": "FreezeFirstColumn",
-       "keytip": "C"
+       "key": "w-p",
+       "ref": "ViewPageLayoutView",
+       "keytip": "P"
       }
      ]
     },
     {
      "key": "w-v",
      "ref": "GroupViewShowHide",
-     "keytip": "V",
      "children": [
       {
        "key": "w-v-g",
        "ref": "GridlinesExcel",
-       "keytip": "G"
+       "keytip": "V G"
       }
      ]
     },
     {
-     "key": "w-l",
-     "ref": "ViewNormalViewExcel",
-     "keytip": "L"
-    },
-    {
-     "key": "w-p",
-     "ref": "ViewPageLayoutView",
-     "keytip": "P"
+     "key": "TabView.GroupWindow",
+     "ref": "GroupWindow",
+     "children": [
+      {
+       "key": "w-f",
+       "ref": "ViewFreezePanesGallery",
+       "keytip": "F",
+       "children": [
+        {
+         "key": "w-f-f",
+         "ref": "FreezePanes",
+         "keytip": "F"
+        },
+        {
+         "key": "w-f-r",
+         "ref": "FreezeTopRow",
+         "keytip": "R"
+        },
+        {
+         "key": "w-f-c",
+         "ref": "FreezeFirstColumn",
+         "keytip": "C"
+        }
+       ]
+      }
+     ]
     },
     {
      "key": "w-u",
      "ref": "dna:studio.open",
      "keytip": "U"
-    },
-    {
-     "key": "w-i",
-     "ref": "ViewPageBreakPreviewView",
-     "keytip": "I"
     }
    ]
   },

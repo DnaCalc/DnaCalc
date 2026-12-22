@@ -1,6 +1,8 @@
 use crate::locale::{
     DateSystem as WorkbookDateSystem, excel_serial_from_ymd, ymd_from_excel_serial,
 };
+use crate::ported::date_kernels::is_leap;
+use crate::ported::day_count_common::{eu_30_360, us_30_360};
 use crate::ported::excel_numeric::{excel_x87_div, excel_x87_sub};
 use crate::ported::real_policy::excel_stored_mul;
 use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
@@ -9,9 +11,8 @@ use crate::value::{CalcValue, CoreValue, WorksheetErrorCode};
 pub enum AmorDepreciationEvalError {
     Domain(WorksheetErrorCode),
     /// AMORDEGRC with a period between 0 and 1, once every argument check has passed and cost
-    /// differs from salvage: Excel answers with a leftover of its memory, different from call to
-    /// call (sweep280 money r4 AMOR4: AMORDEGRC(10000,40000,40180,500,0.5,0.15,1) was
-    /// 7.973799966814e-312 and with the period written 1/2 7.97380003132e-312; dc-ymjf.2.42).
+    /// differs from salvage: Excel's answer for a fractional period is not steady from one
+    /// calculation to the next (dc-0sotf).
     Leftover,
     /// A schedule walked further than [`LATER_CHARGE_STEPS`] periods with a changing book value.
     Endless,
@@ -44,111 +45,33 @@ fn date_serial(value: f64) -> i64 {
     value.trunc() as i64
 }
 
-fn days_in_year(year: i64) -> f64 {
-    if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 {
-        366.0
-    } else {
-        365.0
-    }
-}
-
-fn days_in_month(year: i64, month: i64) -> i64 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if days_in_year(year) == 366.0 {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 30,
-    }
-}
-
-fn actual_days(start: i64, end: i64) -> f64 {
-    (end - start) as f64
-}
-
-fn days360_us(start: i64, end: i64) -> Result<f64, AmorDepreciationEvalError> {
-    let (sy, sm, mut sd) = ymd_from_excel_serial(WorkbookDateSystem::System1900, start as f64)
-        .ok_or(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value))?;
-    let (ey, em, mut ed) = ymd_from_excel_serial(WorkbookDateSystem::System1900, end as f64)
-        .ok_or(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value))?;
-
-    let start_last_feb = sm == 2 && sd == days_in_month(sy, sm);
-    let end_last_feb = em == 2 && ed == days_in_month(ey, em);
-
-    // Test the end 31st against the original start day. From the last
-    // day of February to March 31 the US numerator is 31 days.
-    if ed == 31 && sd >= 30 {
-        ed = 30;
-    }
-    if sd == 31 || start_last_feb {
-        sd = 30;
-    }
-    if end_last_feb && start_last_feb {
-        ed = 30;
-    }
-
-    Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
-}
-
-fn days360_eu(start: i64, end: i64) -> Result<f64, AmorDepreciationEvalError> {
-    let (sy, sm, mut sd) = ymd_from_excel_serial(WorkbookDateSystem::System1900, start as f64)
-        .ok_or(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value))?;
-    let (ey, em, mut ed) = ymd_from_excel_serial(WorkbookDateSystem::System1900, end as f64)
-        .ok_or(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value))?;
-    if sd == 31 {
-        sd = 30;
-    }
-    if ed == 31 {
-        ed = 30;
-    }
-    Ok(((ey - sy) * 360 + (em - sm) * 30 + (ed - sd)) as f64)
-}
-
-/// The actual/actual fraction of the first period: the actual days divided by the days of the
-/// purchase year, also when the period ends in a later year (dc-j9k: 40 of 40 AMORLINC and 40 of
-/// 40 AMORDEGRC readings in the catalogue oracle's sheet dcj9k_closed_form; the year-split sum
-/// this replaces missed every reading that crosses into a year of another length).
-fn actual_actual_positive(start: i64, end: i64) -> Result<f64, AmorDepreciationEvalError> {
-    if end <= start {
-        return Ok(0.0);
-    }
-    let (sy, _, _) = ymd_from_excel_serial(WorkbookDateSystem::System1900, start as f64)
-        .ok_or(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value))?;
-    Ok(excel_x87_div(actual_days(start, end), days_in_year(sy)))
-}
-
 // On actual-day bases both endpoints use February 28 in place of a
 // Gregorian leap day. Serial 60 does not belong to a Gregorian leap year.
 fn actual_endpoint(serial: i64) -> Result<i64, AmorDepreciationEvalError> {
     let (year, month, day) = ymd_from_excel_serial(WorkbookDateSystem::System1900, serial as f64)
         .ok_or(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value))?;
-    Ok(serial - i64::from(month == 2 && day == 29 && days_in_year(year) == 366.0))
+    Ok(serial - i64::from(month == 2 && day == 29 && is_leap(year)))
 }
 
-/// The fraction of a year from purchase to the first period's end. Equal dates have none, as a
-/// first period of no days (30/360 from the 30th to the 31st) has.
+/// The fraction of a year from purchase to the first period's end. Actual/actual divides by the days
+/// of the purchase year, also when the period ends in a later year (dc-j9k: 40 of 40 AMORLINC and 40
+/// of 40 AMORDEGRC readings in the catalogue oracle's sheet dcj9k_closed_form).
 fn first_period_fraction(purchase: i64, first_period: i64, basis: AmorBasis) -> Result<f64, AmorDepreciationEvalError> {
     if purchase > first_period {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
-    let (purchase, first_period) = match basis {
-        AmorBasis::ActualActual | AmorBasis::Actual365 => (actual_endpoint(purchase)?, actual_endpoint(first_period)?),
-        _ => (purchase, first_period),
+    let actual_days = || Ok((actual_endpoint(first_period)? - actual_endpoint(purchase)?) as f64);
+    let (days, year) = match basis {
+        AmorBasis::Us30_360 => (us_30_360(purchase, first_period).map_err(AmorDepreciationEvalError::Domain)?, 360.0),
+        AmorBasis::ActualActual => {
+            let (year, _, _) = ymd_from_excel_serial(WorkbookDateSystem::System1900, purchase as f64)
+                .ok_or(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Value))?;
+            (actual_days()?, if is_leap(year) { 366.0 } else { 365.0 })
+        }
+        AmorBasis::Actual365 => (actual_days()?, 365.0),
+        AmorBasis::European30_360 => (eu_30_360(purchase, first_period).map_err(AmorDepreciationEvalError::Domain)?, 360.0),
     };
-    if purchase == first_period {
-        return Ok(0.0);
-    }
-    Ok(match basis {
-        AmorBasis::Us30_360 => excel_x87_div(days360_us(purchase, first_period)?, 360.0),
-        AmorBasis::ActualActual => actual_actual_positive(purchase, first_period)?,
-        AmorBasis::Actual365 => excel_x87_div(actual_days(purchase, first_period), 365.0),
-        AmorBasis::European30_360 => excel_x87_div(days360_eu(purchase, first_period)?, 360.0),
-    })
+    Ok(excel_x87_div(days, year))
 }
 
 /// The whole periods of AMORLINC's and AMORDEGRC's period, kept in binary64 as the life is: both
@@ -161,8 +84,7 @@ fn whole_periods(value: f64) -> Result<f64, AmorDepreciationEvalError> {
 }
 
 /// The asset life of AMORLINC and AMORDEGRC: the stored x87 reciprocal of the rate, rounded up
-/// (dc-4pc7y). In AMORDEGRC it sets the coefficient, the high-rate schedule and the number of
-/// periods alike (sweep280, Excel
+/// (dc-4pc7y). In AMORDEGRC it sets the coefficient and the number of periods alike (sweep280, Excel
 /// 16.0.20625: at rate 0.25-2^-55 the reciprocal double-rounds to 4, so the coefficient is 1.5 and
 /// the schedule four periods long, 1849 for period 0, where the binary64 reciprocal, just above 4,
 /// gave 2.0 and five; at 0.125-2^-56 eight periods, not nine; at 0.5-2^-54 the life is 2, too short).
@@ -174,18 +96,13 @@ pub(crate) fn asset_life(rate: f64) -> f64 {
     crate::ported::real_policy::excel_underflow_to_zero(excel_x87_div(1.0, rate)).ceil()
 }
 
-/// A positive rate whose life is under three years is #NUM! as the rate is read.
-fn amordegrc_life_too_short(rate: f64) -> bool {
-    rate > 0.0 && asset_life(rate) < 3.0
-}
-
 /// The coefficient of the life: 1.5 below five years, 2.0 to six, 2.5 above (fc7, dc-n29iq: rates
-/// 0.2067, 0.2081 and 0.23, lives 4.8 to 4.3, take the 2.0 of a five-year life).
-fn amordegrc_coefficient(rate: f64) -> Result<f64, AmorDepreciationEvalError> {
-    if !rate.is_finite() || rate <= 0.0 || amordegrc_life_too_short(rate) {
+/// 0.2067, 0.2081 and 0.23, lives 4.8 to 4.3, take the 2.0 of a five-year life). A life under three
+/// years is #NUM!.
+fn amordegrc_coefficient(life: f64) -> Result<f64, AmorDepreciationEvalError> {
+    if life < 3.0 {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
-    let life = asset_life(rate);
     Ok(if life < 5.0 {
         1.5
     } else if life <= 6.0 {
@@ -213,43 +130,6 @@ fn whole_charge(value: f64) -> f64 {
 /// AMORLINC(C5,59,60,0,1,0.15,0) are 0 (sweep280 cfr2 08a, Excel 16.0.20625).
 fn past_range(book_value: f64) -> bool {
     !book_value.is_finite()
-}
-
-/// A three-year life: with a stub the charges run to period 2, the last two each half of the book
-/// value after the first; without one (a first charge that is no normal number) to period 3, every
-/// one at the adjusted rate.
-fn amordegrc_high_rate(
-    cost: f64,
-    salvage: f64,
-    period: f64,
-    adjusted_rate: f64,
-    first_charge: f64,
-    no_stub: bool,
-) -> f64 {
-    let last = if no_stub { 3.0 } else { 2.0 };
-    if cost == salvage || period > last {
-        return 0.0;
-    }
-    let first = whole_charge(first_charge.min(excel_x87_sub(cost, salvage)));
-    if period == 0.0 {
-        return first;
-    }
-    let mut balance = excel_x87_sub(cost, first);
-    if past_range(balance) || balance < salvage || balance <= 0.0 {
-        return 0.0;
-    }
-    if !no_stub {
-        // The schedule subtracts the unrounded half. Only publication rounds.
-        let half = excel_stored_mul(balance, 0.5);
-        return if period == 2.0 && half < salvage { 0.0 } else { whole_charge(half) };
-    }
-    for _ in 1..period as u8 {
-        balance = excel_x87_sub(balance, excel_stored_mul(balance, adjusted_rate));
-        if balance < salvage || balance <= 0.0 {
-            return 0.0;
-        }
-    }
-    whole_charge(excel_stored_mul(balance, adjusted_rate))
 }
 
 pub fn amorlinc_kernel(
@@ -380,7 +260,7 @@ pub fn amordegrc_kernel(
     if !cost.is_finite() || !salvage.is_finite() || !rate.is_finite() {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
-    if cost <= 0.0 || salvage < 0.0 || salvage > cost {
+    if cost <= 0.0 || salvage < 0.0 || salvage > cost || rate <= 0.0 {
         return Err(AmorDepreciationEvalError::Domain(WorksheetErrorCode::Num));
     }
 
@@ -388,7 +268,8 @@ pub fn amordegrc_kernel(
     let first = date_serial(first_period);
     let basis = parse_basis(basis.unwrap_or(0.0))?;
     let normalized_period = whole_periods(period)?;
-    let coefficient = amordegrc_coefficient(rate)?;
+    let life = asset_life(rate);
+    let coefficient = amordegrc_coefficient(life)?;
     let initial_fraction = first_period_fraction(purchase, first, basis)?;
     if cost == salvage {
         return Ok(0.0);
@@ -396,8 +277,6 @@ pub fn amordegrc_kernel(
     if period > 0.0 && period < 1.0 {
         return Err(AmorDepreciationEvalError::Leftover);
     }
-    let life = asset_life(rate);
-    let high_rate = life == 3.0;
     // Every step is an x87 operation stored, a product below the normal range as +0, as AMORLINC's
     // are: the rate times the first period's fraction below the normal range is 0, so the first
     // charge is the annual one (Excel 16.0.20625, cfr2 S08, C1 the largest double:
@@ -411,17 +290,25 @@ pub fn amordegrc_kernel(
     // one that overflows (dc-4pc7y).
     let no_stub = !prorated_charge.is_normal();
     let first_charge = if no_stub { excel_stored_mul(cost, adjusted_rate) } else { prorated_charge };
-    if high_rate {
-        return Ok(amordegrc_high_rate(cost, salvage, normalized_period, adjusted_rate, first_charge, no_stub));
-    }
     // The rounded first charge is also the amount deducted from the opening book value.
     let first_depreciation = whole_charge(first_charge.min(excel_x87_sub(cost, salvage)));
     if normalized_period == 0.0 {
         return Ok(first_depreciation);
     }
 
-    // Without a stub the schedule is one period shorter.
-    let total_periods = if no_stub { life - 1.0 } else { life };
+    // Without a stub the schedule is one period shorter. A three-year life has no closing periods
+    // then: every charge to period 3 is at the adjusted rate, and none follows (Excel 20527: cost
+    // 100000 at rate 0.4 charges 60000, 24000, 9600 and 3840). The period is compared as given:
+    // 3.000000001 charges 0, where 2.999 charges period 2's 9600.
+    let total_periods = if !no_stub {
+        life
+    } else if life > 3.0 {
+        life - 1.0
+    } else if period > 3.0 {
+        return Ok(0.0);
+    } else {
+        f64::INFINITY
+    };
     // The book value is reduced by the unrounded charge each period (dc-n29iq).
     // Excel stores the product with the adjusted rate from x87 before publication (dc-4pc7y).
     later_charge(excel_x87_sub(cost, first_depreciation), salvage, total_periods, adjusted_rate, normalized_period)
@@ -730,9 +617,8 @@ mod tests {
             amorlinc_kernel(2400.0, 39679.0, 39813.0, 300.0, 2.9, 0.15, Some(1.0)).unwrap(),
             360.0
         );
-        // Excel reads a leftover of its memory here (AMORDEGRC(10000,40000,40180,500,0.5,0.15,1)
-        // was 7.973799966814e-312, and 7.97380003132e-312 with the period written 1/2), and 0 only
-        // where cost equals salvage.
+        // Excel's answer for a fractional period is not steady from one calculation to the next
+        // (dc-0sotf); it is 0 where cost equals salvage.
         assert_eq!(
             amordegrc_kernel(2400.0, 39679.0, 39813.0, 300.0, 0.1, 0.15, Some(1.0)),
             Err(AmorDepreciationEvalError::Leftover)
@@ -782,5 +668,28 @@ mod tests {
     fn date_helper_matches_known_serials() {
         assert_eq!(serial(2008, 8, 19), 39679.0);
         assert_eq!(serial(2008, 12, 31), 39813.0);
+    }
+
+    /// A three-year life walks the schedule every other life does: with a stub its last two charges
+    /// halve the rest, without one they stay at the adjusted rate and end after period 3. A book
+    /// value below the salvage charges nothing.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn amordegrc_three_year_life_schedule_ends() {
+        let charges = |first: f64, salvage: f64| {
+            [0.0, 1.0, 2.0, 3.0, 4.0, 1e20]
+                .map(|period| amordegrc_kernel(1e5, 40000.0, first, salvage, period, 0.4, Some(3.0)).unwrap())
+        };
+        assert_eq!(charges(40000.0, 0.0), [60000.0, 24000.0, 9600.0, 3840.0, 0.0, 0.0]);
+        assert_eq!(charges(40000.0, 15000.0), [60000.0, 24000.0, 9600.0, 0.0, 0.0, 0.0]);
+        assert_eq!(charges(40365.0, 0.0), [60000.0, 20000.0, 20000.0, 0.0, 0.0, 0.0]);
+        assert_eq!(charges(40365.0, 20001.0), [60000.0, 20000.0, 0.0, 0.0, 0.0, 0.0]);
+        // A broken period past 3 is past the last charge; one before it is cut to its whole period.
+        let broken = |first: f64, rate: f64, period: f64| {
+            amordegrc_kernel(1e5, 40000.0, first, 0.0, period, rate, Some(3.0)).unwrap()
+        };
+        assert_eq!([1.5, 2.999, 3.000000001, 3.5].map(|period| broken(40000.0, 0.4, period)), [24000.0, 9600.0, 0.0, 0.0]);
+        assert_eq!([0.34, 0.49].map(|rate| broken(40000.0, rate, 3.5)), [0.0, 0.0]);
+        assert_eq!([2.5, 3.5].map(|period| broken(40180.0, 0.4, period)), [35206.0, 0.0]);
     }
 }

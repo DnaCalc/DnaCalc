@@ -4,6 +4,15 @@ use dna_kit::commands::CommandId;
 use dna_kit::{Invocation, Seam};
 use serde::de::DeserializeOwned;
 
+/// A person waits for these answers, and they may cover all of the workbook.
+const SURVEY: calc_skin::Budget = calc_skin::Budget {
+    cells: 2_000_000,
+    nodes: 32_768,
+    edges: 2_000_000,
+    bytes: 4 * 1024 * 1024,
+    millis: 5_000,
+};
+
 pub(super) fn install(state: State) -> Vec<ViewCommand> {
     let id = ViewId(ID.into());
     let command = |id_str, label, chords, run: fn(State, &Invocation) -> Result<(), String>| {
@@ -109,12 +118,7 @@ pub(super) fn install(state: State) -> Vec<ViewCommand> {
             "notebook.draft",
             "Draft from workbook structure",
             &[],
-            |state, _| {
-                state
-                    .draft
-                    .set(state.session.stamp().map(|stamp| stamp.workbook));
-                Ok(())
-            },
+            |state, _| state.read_draft(),
         ),
         command("notebook.keep", "Keep notebook draft", &[], |state, _| {
             state.keep()
@@ -543,25 +547,144 @@ impl State {
         })
     }
 
+    /// Puts the selected cells and what they read directly into the Notebook.
     fn link(self) -> Result<(), String> {
         let snapshot = self.snapshot()?;
         let selection = self
             .session
             .selection()
             .ok_or("Select a worksheet cell first.")?;
-        let (kind, source) = match selection.target {
-            SourceRef::Cells { ref areas, .. } if areas.len() == 1 => {
-                let kind = if areas[0].0 == areas[0].1 {
-                    Kind::Formula
-                } else {
-                    Kind::Table { name: None }
-                };
-                (kind, selection.target)
-            }
-            SourceRef::Spill { .. } => (Kind::Formula, selection.target),
-            _ => return Err("Select a cell, a spill, or a single range.".into()),
+        let chosen = draft::chosen(&selection.target)?;
+        self.ask(
+            Some(chosen),
+            move |answer| {
+                if self.session.stamp().is_none_or(|stamp| stamp.workbook != snapshot.part.stamp.workbook) {
+                    return;
+                }
+                let linked = answer.and_then(|(draft, _)| self.link_rows(draft));
+                if let Err(reason) = linked {
+                    self.session.refuse(calc_skin::Refusal::Invalid { reason });
+                }
+            },
+        );
+        Ok(())
+    }
+
+    /// Adds the rows the Notebook does not have yet, and moves to the chosen one.
+    fn link_rows(self, draft: draft::Draft) -> Result<(), String> {
+        let snapshot = self.snapshot()?;
+        let held = |row: &draft::Row| {
+            snapshot.chain.cells.iter().find(|item| {
+                snapshot.anchor(item.id).is_some_and(|anchor| {
+                    anchor.source.as_ref() == Some(&row.source)
+                        || row.input
+                            && matches!(item.kind, Kind::Formula | Kind::Table { .. })
+                            && anchor.area.is_some_and(|area| draft::contains(area, row.area))
+                })
+            })
         };
-        self.add(&snapshot, kind, Some(source), true)
+        let first = draft.rows.iter().find(|row| !row.input);
+        let present = first.and_then(held).map(|item| (item.id, item.kind.clone()));
+        let rows: Vec<_> = draft.rows.iter().filter(|row| held(row).is_none()).cloned().collect();
+        let book = snapshot.part.stamp.workbook;
+        self.linked.set((!draft.notes.is_empty()).then(|| (book, draft.notes.clone())));
+        if rows.is_empty() {
+            if let Some((id, _)) = present {
+                self.select(snapshot.part.stamp, id, snapshot.source(id));
+                stage::reveal(id);
+            }
+            return Ok(());
+        }
+        let (batch, ids) = self.prepare_rows(&snapshot, &rows, "Link worksheet cells")?;
+        let shown = present.map(|(id, _)| id).or_else(|| {
+            rows.iter().zip(&ids).find(|(row, _)| !row.input).map(|(_, id)| *id)
+        });
+        self.item.set(shown.map(|id| (book, id)));
+        self.session.submit(batch);
+        Ok(())
+    }
+
+    /// Reads the workbook's formulas for a draft. Nothing is saved until it is kept.
+    fn read_draft(self) -> Result<(), String> {
+        let book = self.session.stamp().ok_or("Open a workbook first.")?.workbook;
+        self.draft.set(Some((book, Drafting::Reading)));
+        self.ask(None, move |answer| {
+            let drafting = match answer {
+                Ok((draft, model)) => Drafting::Read(model, draft),
+                Err(reason) => Drafting::Refused(reason),
+            };
+            self.draft.set(Some((book, drafting)));
+        });
+        Ok(())
+    }
+
+    /// Asks what the chosen sources read, or, with none chosen, all of the workbook's tables
+    /// and formulas. Tables and names are missing from a link when the workbook is too large.
+    fn ask(
+        self,
+        chosen: Option<Vec<draft::Seed>>,
+        done: impl FnOnce(Result<(draft::Draft, calc_skin::Revision), String>) + 'static,
+    ) {
+        let turn = self.workspace.try_update_value(|workspace| {
+            workspace.asked += 1;
+            workspace.asked
+        });
+        let current = move || self.workspace.try_with_value(|workspace| workspace.asked) == turn;
+        let of = query::StructureOf { scope: SourceRef::Workbook };
+        self.session.ask_once_with_budget(of, SURVEY, move |answer| {
+            if !current() {
+                return;
+            }
+            let (structure, model, refused) = match answer {
+                Ok(answer) => (draft::body(answer.body), Some(answer.stamp.model), None),
+                Err(refusal) => (None, None, Some(dna_kit::refusal_text(refusal))),
+            };
+            let whole_book = chosen.is_none();
+            let seeds = match (chosen, &structure) {
+                (Some(chosen), _) => chosen,
+                (None, Some(structure)) => draft::seeds(structure),
+                (None, None) => {
+                    return done(Err(refused.unwrap_or_else(|| "The workbook's formulas are not available.".into())));
+                }
+            };
+            let Some(model) = model.or_else(|| self.session.stamp().map(|stamp| stamp.model)) else {
+                return done(Err("Open a workbook first.".into()));
+            };
+            let questions = draft::questions(&seeds, false);
+            self.ask_reads(questions.into_iter(), draft::Reads::default(), Box::new(move |reads| {
+                let finish = move |seeds: Vec<draft::Seed>, reads: draft::Reads| {
+                    if current() {
+                        done(Ok((draft::draft(&seeds, structure.as_ref(), &reads, whole_book), model)));
+                    }
+                };
+                if !reads.refused {
+                    return finish(seeds, reads);
+                }
+                // Too much to follow at once: the first cell of each range tells most of it.
+                let questions = draft::questions(&seeds, true);
+                let reads = draft::Reads { first_cells_only: true, ..draft::Reads::default() };
+                self.ask_reads(questions.into_iter(), reads, Box::new(move |reads| finish(seeds, reads)));
+            }));
+        });
+    }
+
+    /// Asks one worksheet after another, so a workbook with many sheets does not queue them all.
+    fn ask_reads(
+        self,
+        mut questions: std::vec::IntoIter<query::Deps>,
+        mut reads: draft::Reads,
+        done: Box<dyn FnOnce(draft::Reads)>,
+    ) {
+        let Some(question) = questions.next() else {
+            return done(reads);
+        };
+        self.session.ask_once_with_budget(question, SURVEY, move |answer| {
+            match answer.ok().and_then(|answer| draft::body(answer.body)) {
+                Some(graph) => reads.graphs.push(graph),
+                None => reads.refused = true,
+            }
+            self.ask_reads(questions, reads, done);
+        });
     }
 
     fn keep(self) -> Result<(), String> {
@@ -569,23 +692,49 @@ impl State {
         if snapshot.doc.is_some() {
             return Err("This workbook already has a Notebook.".into());
         }
-        let rows = self
-            .structure()
-            .ok_or("The workbook structure has not arrived yet.")?;
+        let stamp = snapshot.part.stamp;
+        let draft = match self.draft.get_untracked() {
+            Some((book, Drafting::Read(model, draft))) if book == stamp.workbook => {
+                if self.session.stamp().is_some_and(|stamp| stamp.model != model) {
+                    self.read_draft()?;
+                    return Err("The workbook changed, so the draft was read again. Check it, then keep it.".into());
+                }
+                draft
+            }
+            _ => return Err("Draft the Notebook first.".into()),
+        };
+        if draft.rows.is_empty() {
+            return Err("There is nothing to keep yet.".into());
+        }
+        let (batch, ids) = self.prepare_rows(&snapshot, &draft.rows, "Keep workbook structure draft")?;
+        self.linked.set((!draft.notes.is_empty()).then_some((stamp.workbook, draft.notes)));
+        self.item.set(ids.first().map(|id| (stamp.workbook, *id)));
+        self.session.submit_then(batch, move || self.draft.set(None));
+        Ok(())
+    }
+
+    /// One change that adds the rows after the selected cell, each bound to its source.
+    fn prepare_rows(
+        self,
+        snapshot: &Snapshot,
+        rows: &[draft::Row],
+        label: &str,
+    ) -> Result<(Batch, Vec<AnchorId>), String> {
+        let mut chain = snapshot.chain.clone();
+        let at = self.selected(snapshot).map_or(0, |index| index + 1);
         let mut next = snapshot.next_id()?;
-        let mut chain = Chain::default();
+        let mut ids = Vec::new();
         let mut changes = Vec::new();
-        for (kind, source) in rows {
+        for (offset, row) in rows.iter().enumerate() {
             let id = AnchorId(next);
-            chain.cells.push(Item::new(id, kind));
-            changes.push(bind(id, source));
+            chain.cells.insert(at + offset, Item::new(id, row.kind.clone()));
+            changes.push(bind(id, row.source.clone()));
+            ids.push(id);
             next = next
-                .get()
                 .checked_add(1)
-                .and_then(NonZeroU128::new)
                 .ok_or("The workbook has no available Notebook item ID.")?;
         }
-        self.submit(&snapshot, &chain, changes, "Keep workbook structure draft")
+        Ok((self.prepare_batch(snapshot, &chain, changes, label)?, ids))
     }
 
     pub(super) fn add(

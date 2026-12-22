@@ -106,6 +106,13 @@ query!(
     |q: &OutputCandidates| WorkbookQuery::OutputCandidates { scope: q.scope.clone() }
 );
 query!(
+    /// What a page's outputs depend on, back to its inputs.
+    CalculationScopeOf { inputs: Vec<crate::Bound>, outputs: Vec<crate::Bound> } => crate::CalculationScope,
+    |q: &CalculationScopeOf| WorkbookQuery::CalculationScope {
+        inputs: q.inputs.clone(), outputs: q.outputs.clone(),
+    }
+);
+query!(
     /// Drawing objects and linked controls on a worksheet.
     Objects { sheet: Sheet } => crate::WorksheetObjects,
     |q: &Objects| WorkbookQuery::Objects { sheet: q.sheet });
@@ -179,6 +186,9 @@ query!(
 query!(
     /// The theme colors a color palette offers.
     PaletteOf {} => crate::ColorPalette, |_: &PaletteOf| WorkbookQuery::ColorPalette);
+query!(
+    /// What the workbook's file states of it as a document.
+    PropertiesOf {} => crate::WorkbookProperties, |_: &PropertiesOf| WorkbookQuery::Properties);
 query!(
     /// What Page Setup shows for a worksheet.
     PageSetupOf { sheet: Sheet } => crate::PageSettings,
@@ -490,6 +500,10 @@ pub struct InputChoice {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColumnEntryChoices {
     pub validation: bool,
+    /// The entries are written in the validation rule: a choice is entered as if it had been typed.
+    /// Otherwise the value itself is entered. New in 1.14.
+    #[serde(default)]
+    pub typed: bool,
     pub entries: Vec<crate::RawValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<ColumnFilterChoices>,
