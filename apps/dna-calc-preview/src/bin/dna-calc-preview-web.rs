@@ -160,6 +160,8 @@ mod browser {
                 probe.forget();
             }
             let mut registry = dna_kit::Registry::default();
+            // The worksheet, chart and print stages and their commands, once, for every view that places them.
+            dna_grid::stage::install_blocks(&mut registry);
             dna_view_classic::install(&mut registry);
             dna_view_explorer::install_docked(&mut registry);
             dna_view_inspector::install(&mut registry);

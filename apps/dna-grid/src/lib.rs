@@ -908,7 +908,7 @@ fn copy_from_above(session: Session, copy_value: bool) -> Result<(), String> {
 
 /// The grid's commands for `view`, with the keys of the Excel profile. A view that mounts the
 /// grid returns these from `View::commands`.
-pub fn commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
+pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewCommand> {
     let tab_run = StoredValue::new(None);
     let last_number_format = StoredValue::new(None::<(calc_skin::Stamp, &'static str)>);
     let axes = Memo::new(move |_| match session.worksheet_geometry() {

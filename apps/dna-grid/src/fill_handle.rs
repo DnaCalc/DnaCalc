@@ -384,7 +384,7 @@ fn choose(session: Session, action: MenuAction) -> Result<(), String> {
     }
 }
 
-pub(super) fn menu_commands(view: &calc_skin::ViewId, session: Session) -> Vec<ViewCommand> {
+pub(super) fn menu_commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewCommand> {
     let mut commands: Vec<_> = MENU_ITEMS.into_iter().map(|(choice, command, label)| {
         ViewCommand::new(view, command, label, &[], move |_| choose(session, choice))
             .when("mode:ready && writable")

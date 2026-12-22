@@ -2,7 +2,7 @@
 
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{
-    DependencyDirection, DependencyGrouping, DependencyTarget, Evidence, SourceRef, ViewId,
+    DependencyDirection, DependencyGrouping, DependencyTarget, Evidence, SourceRef,
     WorkbookId, address, query,
 };
 use dna_kit::{Live, Session, ViewCommand};
@@ -24,7 +24,7 @@ fn sheet_of(at: Key) -> Sheet {
     Sheet(at.0, at.1)
 }
 
-pub(super) fn commands(view: &ViewId, session: Session) -> [ViewCommand; 3] {
+pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 3] {
     let traces = session.local::<Traces>().0;
     let trace = |id, title, direction| {
         ViewCommand::new(view, id, title, &[], move |_| {

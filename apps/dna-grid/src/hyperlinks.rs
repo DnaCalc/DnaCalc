@@ -1,10 +1,10 @@
 //! Worksheet hyperlink activation uses the target on the accepted cell tile.
-use calc_skin::{CellHyperlink, HyperlinkTarget, Refusal, Revision, Stamp, ViewId, WorkbookId};
+use calc_skin::{CellHyperlink, HyperlinkTarget, Refusal, Revision, Stamp, WorkbookId};
 use dna_kit::{Invocation, Session, ViewCommand, commands::CommandId};
 
 pub(super) const FOLLOW: &str = "grid.follow-hyperlink";
 
-pub(super) fn command(view: &ViewId, session: Session) -> ViewCommand {
+pub(super) fn command(view: &dna_kit::view::Scope, session: Session) -> ViewCommand {
     ViewCommand::new(view, FOLLOW, "Follow hyperlink", &[], move |invocation| {
         let (workbook, revision, target): (WorkbookId, Revision, HyperlinkTarget) =
             serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a linked cell.")?;
