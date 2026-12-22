@@ -216,6 +216,8 @@ struct Mount {
     host_prefix: String,
     access: WindowsMountAccess,
     persistent: bool,
+    /// The one file that can be written, where the person granted a name to save under.
+    only: Option<String>,
     root: Node,
     pending_writes: BTreeMap<String, Option<Vec<u8>>>,
 }
@@ -340,6 +342,7 @@ impl VirtualFileSystem {
             host_prefix: "/opfs".to_owned(),
             access: WindowsMountAccess::ReadWrite,
             persistent: true,
+            only: None,
             root,
             pending_writes: BTreeMap::new(),
         }];
@@ -358,6 +361,22 @@ impl VirtualFileSystem {
                 clock_ms,
             })),
         }
+    }
+
+    /// A file system that holds only what the person grants: its `C:` drive is empty and cannot be written.
+    pub fn for_grants() -> Self {
+        let files = Self::new(Box::new(MemoryBackingStore::new()));
+        files.inner.borrow_mut().mounts[0].access = WindowsMountAccess::Read;
+        files
+    }
+
+    /// Mount a folder in which `name` alone can be written, and return the path to write.
+    pub fn mount_for_saving(&self, mount_id: String, name: &str) -> Result<String, String> {
+        let info = self.mount_session(mount_id.clone(), None, WindowsMountAccess::ReadWrite, Vec::new())?;
+        let mut inner = self.inner.borrow_mut();
+        let mount = inner.mounts.iter_mut().find(|mount| mount.mount_id == mount_id).expect("just mounted");
+        mount.only = Some(name.to_owned());
+        Ok(format!("{}\\{name}", info.windows_prefix))
     }
 
     /// Build a [`HostServices`] facade over this virtual file system.
@@ -379,6 +398,8 @@ impl VirtualFileSystem {
             fs: self.clone(),
             fallback: WasmHostServices::new(policy.clone()),
             policy,
+            #[cfg(not(target_arch = "wasm32"))]
+            native: crate::files::native_local_host(),
         })
     }
 
@@ -428,6 +449,7 @@ impl VirtualFileSystem {
 
         if let Some(existing) = inner.mounts.iter_mut().find(|m| m.mount_id == mount_id) {
             existing.access = access;
+            existing.only = None;
             existing.root = root;
             existing.pending_writes.clear();
             return Ok(existing.info());
@@ -449,6 +471,7 @@ impl VirtualFileSystem {
             host_prefix,
             access,
             persistent: false,
+            only: None,
             root,
             pending_writes: BTreeMap::new(),
         };
@@ -528,6 +551,8 @@ struct VirtualHostServices {
     fs: VirtualFileSystem,
     fallback: WasmHostServices,
     policy: HostPolicy,
+    #[cfg(not(target_arch = "wasm32"))]
+    native: Arc<dyn HostServices>,
 }
 
 impl VirtualHostServices {
@@ -599,7 +624,13 @@ impl HostServices for VirtualHostServices {
         self.fallback.com()
     }
     fn time_locale(&self) -> &dyn TimeLocaleHal {
-        self.fallback.time_locale()
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.native.time_locale();
+        #[cfg(target_arch = "wasm32")]
+        match crate::files::LocalClock::get() {
+            Some(clock) => clock,
+            None => self.fallback.time_locale(),
+        }
     }
     fn dynlink(&self) -> &dyn DynamicLinkHal {
         self.fallback.dynlink()
@@ -751,6 +782,12 @@ impl FsInner {
             return Err(75);
         }
         let rel_segments = segments[mount.windows_prefix.len()..].to_vec();
+        if write
+            && let Some(only) = &mount.only
+            && !matches!(&rel_segments[..], [name] if name.eq_ignore_ascii_case(only))
+        {
+            return Err(75);
+        }
         Ok(ResolvedPath {
             drive,
             mount_index,

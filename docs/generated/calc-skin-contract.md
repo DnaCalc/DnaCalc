@@ -35,6 +35,7 @@ Defined in `crates/calc-skin/src/wire.rs`.
 | `Tile` | `TileStamp` | 1.0 |  |  |
 | `Failure` | `Refusal` | 1.0 |  |  |
 | `Surface` | `SurfaceMessage` | 1.1 | surfaces | A host surface opens, changes or ends (`surfaces`). |
+| `FileWritten` | `GrantedFile` | 1.10 | surfaces | A macro wrote the file the person granted with a save dialog. |
 
 ## Requests
 
@@ -64,6 +65,7 @@ Defined in `crates/calc-skin/src/wire.rs`.
 | `FormulaQuery` | `FormulaQuery` | 1.0 |  |  |
 | `FormulaOperation` | `FormulaOperation` | 1.0 |  |  |
 | `AnswerSurface` | `id: SurfaceId`, `incarnation: u64`, `revision: u64`, `answer: SurfaceAnswer` | 1.1 | surfaces | The one answer to a surface that takes one (`surfaces`). |
+| `GrantFile` | `id: SurfaceId`, `incarnation: u64`, `revision: u64`, `name: String` | 1.10 | surfaces | Grant a file for the open file prompt it names (`surfaces`), before the prompt is answered with it. |
 | `SurfaceInput` | `id: SurfaceId`, `incarnation: u64`, `revision: u64`, `input: SurfaceInput` | 1.1 | surfaces | What the person did on a surface that stays open (`surfaces`). |
 
 ## Replies
@@ -84,6 +86,7 @@ Defined in `crates/calc-skin/src/wire.rs`.
 | `Receipt` | `EditReceipt` | 1.3 |  | The reply to a commit that changed the workbook's sheets, in place of `Stamp`. |
 | `SaveCopy` | `name: String` | 1.0 |  |  |
 | `Accepted` |  | 1.0 |  |  |
+| `Granted` | `GrantedFile` | 1.10 | surfaces | The handle the prompt is answered with. |
 | `Scroll` | `sheet: Sheet`, `row: u32`, `column: u32`, `zoom: u16` | 1.0 |  | The window's settled scroll of a sheet: 1-based top left cell and zoom in percent (1, 1 and 100 when unset). |
 | `Formula` | `FormulaAnswer` | 1.0 |  |  |
 
