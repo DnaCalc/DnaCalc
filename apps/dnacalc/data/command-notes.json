@@ -30,7 +30,7 @@
   "dock.close": "Takes a panel off the window.",
   "dock.place": "Puts a panel at the right or the bottom of the window.",
   "edit.apply-review": "Applies the change that is waiting for the person's review.",
-  "edit.cancel": "Escape. Steps out of what is open, one thing at a time: key tips, the search box, a cell edit, a page's drafts, an open card, Help, a skin on trial.",
+  "edit.cancel": "Escape. Steps out of what is open, one thing at a time: key tips, the search box, a cell edit, what was typed in a page's field, an open card, Help, a skin on trial.",
   "edit.commit": "Enters the cell edit that is open.",
   "edit.redo": "Does again the change that was undone last.",
   "edit.undo": "Undoes the last change to the workbook.",

@@ -278,7 +278,7 @@ Profile `excel-365-win-en-us`. Layers, first to win: safety, editor, component, 
 | `dock.close` | Close a panel | Takes a panel off the window. | `{"additionalProperties":false,"properties":{"panel":{"type":"string"}},"required":["panel"],"type":"object"}` |  |  |  |  |  |
 | `dock.place` | Place a panel | Puts a panel at the right or the bottom of the window. | `{"additionalProperties":false,"properties":{"panel":{"type":"string"},"side":{"enum":["right","bottom"],"type":"string"}},"required":["panel","side"],"type":"object"}` |  |  |  |  |  |
 | `edit.apply-review` | Apply the change | Applies the change that is waiting for the person's review. |  |  |  |  |  |  |
-| `edit.cancel` | Cancel | Escape. Steps out of what is open, one thing at a time: key tips, the search box, a cell edit, a page's drafts, an open card, Help, a skin on trial. |  |  |  | Escape (safety) |  |  |
+| `edit.cancel` | Cancel | Escape. Steps out of what is open, one thing at a time: key tips, the search box, a cell edit, what was typed in a page's field, an open card, Help, a skin on trial. |  |  |  | Escape (safety) |  |  |
 | `edit.commit` | Enter | Enters the cell edit that is open. |  | editing |  | Enter (editor), Enter (editor), Enter (editor), Enter (editor), Enter (editor) |  |  |
 | `edit.redo` | Redo | Does again the change that was undone last. |  | !editing |  | Ctrl+Y (safety) |  |  |
 | `edit.undo` | Undo | Undoes the last change to the workbook. |  | !editing |  | Ctrl+Z (safety) |  |  |
