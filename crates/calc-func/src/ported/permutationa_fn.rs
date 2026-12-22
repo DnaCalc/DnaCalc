@@ -4,6 +4,12 @@ use crate::value::WorksheetErrorCode;
 /// PERMUTATIONA: n to the power k, both truncated, by repeated squaring (10^k by decimal
 /// conversion); #NUM! outside the admitted domain.
 pub fn permutationa_kernel(n: f64, k: f64) -> Result<f64, WorksheetErrorCode> {
+    // A count past the double range below zero is a power that overflowed, whose reciprocal is 0
+    // (Excel 16.0.20625, dc-6tn5f, A2 = ROUND(-8E+307*2,-308): PERMUTATIONA(5,A2), (2,A2) and (1,A2)
+    // are 0, PERMUTATIONA(0,A2) and PERMUTATIONA(5,-3) #NUM!).
+    if k.is_nan() && k.is_sign_negative() && n >= 1.0 && n < 2147483647.0 {
+        return Ok(0.0);
+    }
     // W111 distinguishes raw-base admission from exponent truncation:
     // a negative fractional base is invalid, but -1 < k < 0 truncates to zero.
     if !n.is_finite()

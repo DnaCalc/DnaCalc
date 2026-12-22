@@ -13,12 +13,13 @@
 
 use super::aggregate::{Held, direct_first};
 use super::kit::{
-    fail, flag, given, grid, held_cells, num, num_as_stored, numbers, out, out_chosen, out_matrix, out_with_subnormal, pairs, arrays_first, values,
+    fail, flag, given, grid, held_cells, num, num_as_stored, numbers, out, out_chosen, out_matrix, out_with_subnormal, pairs, read, read_given, arrays_first, values,
 };
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
 use crate::ported::paired_stats_common::{self as paired, CovarianceDivisor};
 use crate::ported::percentrank_common::{PercentRankMode, percentrank};
+use crate::ported::real_policy::beyond_every_number;
 use crate::ported::rank_common::{RankOrder, chosen_place, order_statistic_index, rank_avg, rank_eq};
 use crate::ported::variance_common::{VarianceDivisor, stdev_from_values, variance_from_values};
 use crate::ported::{self as k};
@@ -129,11 +130,7 @@ fn rank(
     sv: &mut EvalServices<'_>,
     average: bool,
 ) -> Step<CalcValue> {
-    let (number, number_overflow) = if a[0].is_excel_overflow() {
-        (a[0].as_number().expect("qualified overflow"), true)
-    } else {
-        (num(site, a, 0)?, false)
-    };
+    let number = num_as_stored(site, a, 0)?;
     let ascending = if !given(a, 2) {
         false
     } else if let CoreRef::Text(text) = a[2].core_ref() {
@@ -150,7 +147,7 @@ fn rank(
         RankOrder::Descending
     };
     let vals = order_values(site, a, 1, sv)?;
-    if !number_overflow && vals.iter().all(|v| !v.is_excel_overflow()) {
+    if !number.is_nan() && vals.iter().all(|v| !v.is_excel_overflow()) {
         let plain: Vec<f64> = vals.iter().map(|v| v.as_number().unwrap()).collect();
         let r = if average {
             rank_avg(number, &plain, order)
@@ -387,7 +384,9 @@ ported_shared_family! {
         // A value not above zero is #NUM!, compared by its high 16 bits as HARMEAN compares, so a
         // positive one below 2^-1026 is zero (sweep280 stats: `=GEOMEAN((1+2^-40)*2^-1022-2^-1022,1)`
         // is #NUM!).
-        if values.is_empty() || values.iter().any(|v| *v <= 0.0 || super::kit::excel_hi16_zero(*v)) {
+        // So is one past the double range, which no product takes (Excel 16.0.20625, dc-6tn5f, A1 =
+        // ROUND(8E+307*2,-308): GEOMEAN(A1), GEOMEAN(1E-300,A1) and GEOMEAN(VSTACK(A1,2,3))).
+        if values.is_empty() || values.iter().any(|v| !v.is_finite() || *v <= 0.0 || super::kit::excel_hi16_zero(*v)) {
             return fail(WorksheetErrorCode::Num);
         }
         // Values all equal give that value, bit for bit and a subnormal too, with no log/exp
@@ -612,7 +611,7 @@ ported_shared_family! {
         out(s, k::moment_stats_family::trimmean_kernel(&mut values, percent))
     }
     50 standardize |s, a, sv| {
-        let (x, mean, sd) = (num(s, a, 0)?, num(s, a, 1)?, num(s, a, 2)?);
+        let [x, mean, sd] = read(s, a)?.judged()?;
         out(s, k::standardize_fn::standardize_kernel(x, mean, sd))
     }
     51 fisher |s, a, sv| {
@@ -886,8 +885,13 @@ fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -
     // columns costs what it holds.
     let xs = held_cells(site, a, 0, sv)?;
     let ps = held_cells(site, a, 1, sv)?;
-    let lower = num(site, a, 2)?;
-    let upper = if given(a, 3) { num(site, a, 3)? } else { lower };
+    let bounds = read_given(site, a, 2, [0.0])?;
+    let upper = given(a, 3).then(|| read_given(site, a, 3, [0.0])).transpose()?;
+    // A bound or an x past the double range lies past every number, with its sign (dc-6tn5f, A1 =
+    // ROUND(8E+307*2,-308), A2 its negative: over {1;2;3} with {0.2;0.3;0.5}, PROB(..,2,A1) is 0.8,
+    // PROB(..,A2,A1) 1, PROB(..,A1) 0, and PROB(VSTACK(A1,2,3),..,A1) 0.2).
+    let [lower] = bounds.stored().map(beyond_every_number);
+    let upper = upper.map_or(lower, |upper| beyond_every_number(upper.stored()[0]));
     if xs.count != ps.count {
         return fail(WorksheetErrorCode::NA);
     }
@@ -899,7 +903,7 @@ fn prob_of_bounds(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -
         }
     }
     let number = |value: &CalcValue| match value.core_ref() {
-        CoreRef::Number(n) => Some(n),
+        CoreRef::Number(n) => Some(beyond_every_number(n)),
         _ => None,
     };
     // The places where both lists hold a number, in order (both are held in place order).

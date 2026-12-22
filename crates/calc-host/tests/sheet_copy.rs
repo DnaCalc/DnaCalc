@@ -1,0 +1,297 @@
+//! dc-e0v7r.1: a worksheet copied within its book is one planned batch. The copy holds what its source
+//! holds, also after a save and reopen, one Undo removes it, and a sheet it cannot hold whole is refused.
+#![allow(non_snake_case)]
+
+use calc_host::value::{CellKey, GridArea, SheetId};
+use calc_host::{
+    CalcMode, CellEdit, HostOptions, HostSession, MemorySource, OpenPolicy, ProjectionRequest,
+    SavePolicy, SheetChange, SheetCopyRefusal, SkinIntent, WorkbookCommand, project,
+};
+use std::sync::Arc;
+
+const STYLES: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="9" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="1"><dxf><font><color rgb="FFFF0000"/></font></dxf></dxfs></styleSheet>"#;
+
+/// What Excel writes for a worksheet with most of the ordinary records on it.
+const SHEET: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView showGridLines="0" zoomScale="80" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultColWidth="12.7109375" defaultRowHeight="15"/><cols><col min="2" max="2" width="20.7109375" style="1" customWidth="1"/><col min="7" max="7" width="0" hidden="1" customWidth="1"/></cols><sheetData><row r="1"><c r="A1"><v>5</v></c><c r="B1" s="1"><f>A1*2</f><v>10</v></c><c r="C1" s="2"><v>1.5</v></c><c r="D1" t="inlineStr"><is><r><t>rich </t></r><r><rPr><b/></rPr><t>text</t></r></is></c></row><row r="2" ht="30" customHeight="1"><c r="A2"><f>SUM($A$1:B1)</f><v>15</v></c><c r="C2" s="3"/></row><row r="4" s="2" customFormat="1"><c r="A4" s="2"><f t="array" ref="A4:A5">TRANSPOSE(A1:B1)</f><v>5</v></c></row><row r="5"><c r="A5"><v>10</v></c></row><row r="6"><c r="A6"><f>Sheet2!A1+Twice</f><v>7</v></c></row></sheetData><sheetProtection sheet="1" formatCells="0"/><autoFilter ref="A1:C2"/><mergeCells count="1"><mergeCell ref="E5:F6"/></mergeCells><conditionalFormatting sqref="A1:A2"><cfRule type="cellIs" dxfId="0" priority="1" operator="greaterThan"><formula>B1</formula></cfRule></conditionalFormatting><dataValidations count="1"><dataValidation type="whole" operator="lessThan" showErrorMessage="1" sqref="C1:C2"><formula1>$A$1</formula1></dataValidation></dataValidations><pageMargins left="1" right="1" top="1" bottom="1" header="0.3" footer="0.3"/><pageSetup orientation="landscape"/></worksheet>"#;
+
+fn package(sheet: &str) -> Vec<u8> {
+    let blank = calc_doc::blank_package_for_sheets(&["Sheet1", "Sheet2"]).unwrap();
+    let replace = |bytes: &[u8], part: &str, with: &dyn Fn(&str) -> String| {
+        crate::round_trip::package_with_part_from(bytes, part, with)
+    };
+    let bytes = replace(&blank, "xl/worksheets/sheet1.xml", &|_| sheet.to_owned());
+    let bytes = replace(&bytes, "xl/styles.xml", &|_| STYLES.to_owned());
+    replace(&bytes, "xl/workbook.xml", &|xml| {
+        xml.replace(
+            "</sheets>",
+            r#"</sheets><definedNames><definedName name="Block" localSheetId="0">Sheet1!$A$1:$B$2</definedName><definedName name="Rate" localSheetId="0">Sheet1!$C$1</definedName><definedName name="Twice">Sheet2!$A$1*2</definedName></definedNames>"#,
+        )
+    })
+}
+
+fn open(bytes: Vec<u8>) -> HostSession {
+    HostSession::open(
+        Arc::new(MemorySource::new(bytes)),
+        &OpenPolicy::default(),
+        HostOptions { calc_mode: Some(CalcMode::Automatic), ..Default::default() },
+    )
+    .unwrap()
+}
+
+fn sheet(book: &HostSession, name: &str) -> SheetId {
+    let sheets = book.host().sheets();
+    sheets.iter().find(|s| s.name().text().to_string_lossy() == name).unwrap_or_else(|| panic!("no {name}")).id()
+}
+
+fn tabs(book: &HostSession) -> String {
+    let sheets = book.host().sheets();
+    sheets.iter().map(|s| s.name().text().to_string_lossy()).collect::<Vec<_>>().join("|")
+}
+
+fn at(sheet: SheetId, row: u32, column: u32) -> CellKey {
+    CellKey::new(sheet, row, column).unwrap()
+}
+
+/// Everything the host shows of a sheet, without the sheet's own identity or name.
+fn shown(book: &HostSession, name: &str) -> Vec<String> {
+    let id = sheet(book, name);
+    let host = book.host();
+    let defs = host.model().definitions();
+    let mut out = Vec::new();
+    for row in 1..=8 {
+        for column in 1..=9 {
+            let at = at(id, row, column);
+            let page = project(host, &ProjectionRequest { cells: vec![at] }).unwrap();
+            let cell = &page.cells()[0];
+            let value = match cell.value() {
+                calc_host::ProjectedValue::Calculated { value, .. } => format!("{:?}", value.core_ref()),
+                calc_host::ProjectedValue::Literal(value) => format!("{:?}", value.core_ref()),
+                calc_host::ProjectedValue::FileCached(cached) => format!("{:?}", cached.value()).replace("FiniteNumber(10.0)", "10.0"),
+                other => format!("{other:?}"),
+            };
+            out.push(format!(
+                "R{row}C{column} {:?} {value} format {} rich {}",
+                cell.input(),
+                host.cell_style(at),
+                defs.text_sources().contains_key(&at),
+            ));
+        }
+    }
+    // Column B and row 4 carry their format down and across the whole sheet.
+    out.push(format!("far {} {}", host.cell_style(at(id, 900_000, 2)), host.cell_style(at(id, 4, 9_000))));
+    let layouts = defs.axis_layouts();
+    for column in [1, 2, 7, 8, 16_000] {
+        let band = layouts.get(id, calc_doc_model::Axis::Columns, column);
+        let width = band.size().or_else(|| host.loaded().sheet(id)?.geometry().default_column_width);
+        out.push(format!("column {column} {width:?} {}", band.hidden()));
+    }
+    let row = layouts.get(id, calc_doc_model::Axis::Rows, 2);
+    out.push(format!("row 2 {:?}", row.size()));
+    let area = |area: GridArea| (area.first().row(), area.first().column(), area.last().row(), area.last().column());
+    out.push(format!("merges {:?}", host.merged_areas(id).into_iter().map(area).collect::<Vec<_>>()));
+    out.push(format!(
+        "arrays {:?}",
+        defs.arrays().filter(|a| a.area().sheet() == id).map(|a| (area(a.area()), a.kind())).collect::<Vec<_>>()
+    ));
+    out.push(format!("filter {:?}", defs.auto_filter(id).map(|f| area(f.area))));
+    out.push(format!("panes {:?}", defs.frozen_panes(id)));
+    out.push(format!(
+        "rules {:?}",
+        defs.conditional_rules(id).iter().map(|r| (r.areas.iter().map(|a| area(*a)).collect::<Vec<_>>(), r.formulas.clone())).collect::<Vec<_>>()
+    ));
+    out.push(format!(
+        "validations {:?}",
+        defs.validations(id).iter().map(|v| (v.areas.clone(), v.kind.clone(), v.operator.clone(), v.formula1.clone(), v.show_error)).collect::<Vec<_>>()
+    ));
+    out.push(format!("page {:?}", defs.page_setup(id)));
+    let view = host.sheet_view(id).unwrap();
+    out.push(format!("view grid {:?} zoom {}", view.show_grid_lines, view.display_zoom()));
+    out.push(format!("protection {:?}", host.sheet_protection(id).map(|p| p.allow)));
+    let names: Vec<_> = defs
+        .names()
+        .iter()
+        .filter(|n| n.scope == calc_doc_model::NameScope::Sheet(id))
+        .map(|n| (n.name.clone(), n.formula.rsplit_once('!').unwrap().1.to_owned()))
+        .collect();
+    out.push(format!("names {names:?}"));
+    out
+}
+
+fn copy(book: &mut HostSession, source: &str, before: Option<&str>) -> SheetId {
+    let before = before.map(|name| sheet(book, name));
+    let plan = book.prepare_sheet_copy(sheet(book, source), before).unwrap();
+    let previewed = book.preview_edits(plan.edits()).unwrap();
+    let receipt = book.dispatch(SkinIntent::Edit { edits: plan.edits().to_vec() });
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(previewed.sheets(), book.host().model().sheets());
+    book.finish_sheet_copy(&plan);
+    assert_eq!(sheet(book, plan.name()), plan.sheet());
+    plan.sheet()
+}
+
+fn reopened(book: &mut HostSession) -> HostSession {
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    open(bytes)
+}
+
+fn assert_same(book: &HostSession, source: &str, copy: &str) {
+    for (source, copy) in shown(book, source).into_iter().zip(shown(book, copy)) {
+        assert_eq!(source, copy);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e0v7r_1__a_copied_sheet_holds_what_its_source_holds_also_after_reopening() {
+    let mut book = open(package(SHEET));
+    let settled = |book: &HostSession| shown(book, "Sheet1").into_iter().filter(|line| !line.contains("Formula")).collect::<Vec<_>>();
+    let before = settled(&book);
+    assert!(before.iter().any(|line| line.contains("rich true")), "{before:#?}");
+    let depth = book.history_depth();
+    let added = copy(&mut book, "Sheet1", Some("Sheet1"));
+    assert_eq!(tabs(&book), "Sheet1 (2)|Sheet1|Sheet2");
+    for (now, before) in settled(&book).into_iter().zip(before) {
+        assert_eq!(now, before, "the source is unchanged");
+    }
+    assert_same(&book, "Sheet1", "Sheet1 (2)");
+    let anchor = at(added, 1, 1);
+    let calc_host::ReferenceTarget::Area(block) = book.host().resolve_reference_text(anchor, "Block") else {
+        panic!("the local name resolves");
+    };
+    assert_eq!(block.sheet(), added, "the copy's local name names the copy's cells");
+
+    // One Undo takes the whole copy away, and Redo brings all of it back.
+    assert_eq!(book.history_depth(), (depth.0 + 1, 0));
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(tabs(&book), "Sheet1|Sheet2");
+    assert_eq!(book.host().model().definitions().names().len(), 3);
+    let redo = book.dispatch(SkinIntent::Redo);
+    assert!(redo.accepted(), "{:?}", redo.error);
+    assert_same(&book, "Sheet1", "Sheet1 (2)");
+
+    let again = reopened(&mut book);
+    assert_eq!(tabs(&again), "Sheet1 (2)|Sheet1|Sheet2");
+    assert_same(&again, "Sheet1", "Sheet1 (2)");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e0v7r_1__the_copy_calculates_from_its_own_cells_and_takes_the_next_free_name() {
+    // Without the protection, so its cells can be entered.
+    let open_sheet = SHEET.replace(r#"<sheetProtection sheet="1" formatCells="0"/>"#, "");
+    let mut book = open(package(&open_sheet));
+    let added = copy(&mut book, "Sheet1", None);
+    assert_eq!(tabs(&book), "Sheet1|Sheet2|Sheet1 (2)");
+    assert!(book.dispatch(SkinIntent::EnterCell { at: at(added, 1, 1), text: "7".into() }).accepted());
+    let value = |book: &HostSession, sheet, row, column| {
+        let page = project(book.host(), &ProjectionRequest { cells: vec![at(sheet, row, column)] }).unwrap();
+        format!("{:?}", page.cells()[0].value())
+    };
+    let source = sheet(&book, "Sheet1");
+    assert!(value(&book, added, 1, 2).contains("14"), "{}", value(&book, added, 1, 2));
+    assert!(value(&book, source, 1, 2).contains("10"), "{}", value(&book, source, 1, 2));
+    copy(&mut book, "Sheet1 (2)", Some("Sheet2"));
+    assert_eq!(tabs(&book), "Sheet1|Sheet1 (3)|Sheet2|Sheet1 (2)");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e0v7r_1__a_note_and_a_chart_made_in_the_session_are_copied_and_the_chart_reads_the_copy() {
+    let mut book = open(package(&SHEET.replace(r#"<sheetProtection sheet="1" formatCells="0"/>"#, "")));
+    let source = sheet(&book, "Sheet1");
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::ChartCreate {
+        revision: book.host().revision().get(),
+        area: GridArea::new(at(source, 1, 1), at(source, 2, 2)).unwrap(),
+        kind: "bar".into(),
+        rows: false,
+        headers: false,
+        categories: false,
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
+        at: at(source, 9, 9),
+        revision: book.host().revision().get(),
+        action: calc_host::ReviewAction::Create {
+            parent: None,
+            threaded: false,
+            author: "A".into(),
+            text: "Check this".into(),
+            timestamp: String::new(),
+        },
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let notes = |book: &HostSession, sheet: SheetId| {
+        let notes = book.host().model().definitions().review_notes(sheet).to_vec();
+        notes.into_iter().map(|note| (note.at.row(), note.at.column(), note.text)).collect::<Vec<_>>()
+    };
+    let added = copy(&mut book, "Sheet1", None);
+    assert_eq!(notes(&book, added), [(9, 9, "Check this".to_owned())]);
+    let formulas = |book: &HostSession, sheet: SheetId| {
+        let charts = book.host().model().definitions().charts(sheet).to_vec();
+        assert_eq!(charts.len(), 1);
+        charts[0].plots[0].series[0].values.as_ref().and_then(|data| data.formula.clone()).unwrap()
+    };
+    assert_eq!(formulas(&book, added), formulas(&book, source).replace("Sheet1!", "'Sheet1 (2)'!"));
+    let again = reopened(&mut book);
+    for name in ["Sheet1", "Sheet1 (2)"] {
+        assert_eq!(notes(&again, sheet(&again, name)), [(9, 9, "Check this".to_owned())]);
+    }
+    assert_eq!(
+        formulas(&again, sheet(&again, "Sheet1 (2)")),
+        formulas(&again, sheet(&again, "Sheet1")).replace("Sheet1!", "'Sheet1 (2)'!"),
+    );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e0v7r_1__content_a_copy_cannot_hold_refuses_it_and_changes_nothing() {
+    let refused = |xml: String, what: &str| {
+        let book = open(package(&xml));
+        let revision = book.host().revision();
+        let answer = book.prepare_sheet_copy(sheet(&book, "Sheet1"), None).unwrap_err();
+        assert!(
+            matches!(&answer, SheetCopyRefusal::NotModelled { what: told, .. } if told == what),
+            "{answer:?}"
+        );
+        assert_eq!((book.host().revision(), book.history_depth(), tabs(&book).as_str()), (revision, (0, 0), "Sheet1|Sheet2"));
+    };
+    refused(
+        SHEET.replace(r#"<sheetProtection sheet="1""#, r#"<sheetProtection password="CC1A" sheet="1""#),
+        "protection with a password saved in the file",
+    );
+    refused(
+        SHEET.replace("<autoFilter", r#"<protectedRanges><protectedRange sqref="A1" name="Open"/></protectedRanges><autoFilter"#),
+        "ranges that a password unlocks",
+    );
+    let scenarios = r#"<scenarios current="0"><scenario name="Low" count="1"><inputCells r="A1" val="1"/></scenario></scenarios><autoFilter"#;
+    refused(SHEET.replace("<autoFilter", scenarios), "scenarios");
+
+    // A workbook whose structure is protected takes no new sheet.
+    let locked = crate::round_trip::package_with_part_from(&package(SHEET), "xl/workbook.xml", |xml| {
+        xml.replace("<sheets>", r#"<workbookProtection lockStructure="1"/><sheets>"#)
+    });
+    let book = open(locked);
+    assert!(matches!(
+        book.prepare_sheet_copy(sheet(&book, "Sheet1"), None),
+        Err(SheetCopyRefusal::Refused(_))
+    ));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_e0v7r_1__a_batch_that_fills_a_new_sheet_reaches_no_other_sheet() {
+    let mut book = open(package(SHEET));
+    let source = sheet(&book, "Sheet1");
+    let mut edits = book.prepare_sheet_copy(source, None).unwrap().edits().to_vec();
+    edits.push(CellEdit::Clear { area: GridArea::cell(at(source, 1, 1)) });
+    let revision = book.host().revision();
+    assert!(!book.dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!((book.host().revision(), tabs(&book).as_str()), (revision, "Sheet1|Sheet2"));
+    // The identity the refused batch was planned with is still free.
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet {
+        sheet: None,
+        change: SheetChange::Add { name: "Next".into() },
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+}

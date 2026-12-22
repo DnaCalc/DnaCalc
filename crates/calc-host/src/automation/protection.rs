@@ -34,6 +34,34 @@ pub(crate) struct ProtectionSave {
     pub(crate) user_interface_only: bool,
 }
 
+impl HostState {
+    /// The protection a copy of `sheet` holds: `None` when the sheet has none, and an error when its password is
+    /// known only as the hash the file saved, which a copy made in this session cannot hold yet.
+    pub(crate) fn protection_for_copy(&self, sheet: SheetId) -> Result<Option<ProtectionSave>, ()> {
+        if let Some(held) = self.sheet_protection_saves.get(&sheet) {
+            return Ok(held.clone());
+        }
+        let Some(loaded) = self.loaded().sheet(sheet) else {
+            return Ok(None);
+        };
+        let file = loaded.protection();
+        if !loaded.protected() && !file.is_some_and(|file| file.objects || file.scenarios) {
+            return Ok(None);
+        }
+        if file.is_some_and(|file| !file.hash.is_empty() || !file.legacy_password.is_empty()) {
+            return Err(());
+        }
+        Ok(Some(ProtectionSave {
+            password: None,
+            contents: loaded.protected(),
+            objects: file.is_some_and(|file| file.objects),
+            scenarios: file.is_some_and(|file| file.scenarios),
+            allow: file.map_or([false; 11], |file| file.allow),
+            user_interface_only: false,
+        }))
+    }
+}
+
 impl ProtectionSave {
     /// The `sheetProtection` to write for the sheet named `sheet`: the SHA-512 hash, spun 100,000 times (what Excel
     /// writes), over a salt made from the sheet name and password (Excel's is random; any salt verifies).

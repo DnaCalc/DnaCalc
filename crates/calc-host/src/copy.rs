@@ -272,7 +272,7 @@ struct PackedAxes {
 }
 
 impl CopyShape {
-    fn rectangle(bounds: GridArea) -> Self {
+    pub(crate) fn rectangle(bounds: GridArea) -> Self {
         Self { bounds, axes: None }
     }
 

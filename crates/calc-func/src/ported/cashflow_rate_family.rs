@@ -598,13 +598,10 @@ pub(crate) fn xnpv_walk(
     use crate::ported::excel_numeric::{excel_x87_add, excel_x87_div, excel_x87_sub};
     use crate::ported::power_fn::power_kernel;
 
-    if !rate.is_finite() || rate <= 0.0 {
+    if rate.is_nan() || rate <= 0.0 {
         return Err(WorksheetErrorCode::Num);
     }
     let base = excel_x87_add(1.0, rate);
-    if !base.is_finite() || base <= 0.0 {
-        return Err(WorksheetErrorCode::Num);
-    }
     let mut anchor = None;
     let mut total = 0.0;
     for pair in pairs {
@@ -627,7 +624,11 @@ pub(crate) fn xnpv_walk(
             total = value;
             continue;
         };
-        if date < anchor {
+        // A rate past every number (the infinity) overflows at the first pair it discounts, one on the
+        // anchor's date included, and the first pair is not discounted (Excel 16.0.20625, dc-6tn5f, A1 =
+        // ROUND(8E+307*2,-308): XNPV(A1,-100,45000) is -100, XNPV(A1,{-100;#N/A},{45000;45365}) #N/A,
+        // XNPV(A1,{-100;50;#N/A},{45000;45365;45366}) and XNPV(A1,{-100;50},{45000;45000}) #NUM!).
+        if date < anchor || !base.is_finite() {
             return Err(WorksheetErrorCode::Num);
         }
         // The day count is an x87 difference stored to a double, then divided by 365: past 2^64 a

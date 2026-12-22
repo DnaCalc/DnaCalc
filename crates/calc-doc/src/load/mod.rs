@@ -933,19 +933,17 @@ impl LoadedWorkbook {
         }
         let new = &new[..];
         if !anchor_edits.is_empty() || !new.is_empty() || !moved_in.is_empty() || !removed.is_empty() {
-            // A chart sheet a session made has no loaded part; the saver writes it from the model (dc-oxh8w.23).
-            let new_chart_sheet = || {
-                chart_sheet
-                    .then(|| {
-                        LoadedSheet::empty(sheet, "dnaCheck".into(), "xl/chartsheets/dnaCheck.xml".into())
-                    })
-            };
+            // A sheet a session made has no loaded part; the saver writes it from the model (dc-oxh8w.23, dc-e0v7r.1).
             let owned;
             let source = match self.sheet(sheet) {
                 Some(source) => source,
                 None => {
-                    owned = new_chart_sheet()
-                        .ok_or_else(|| fail("Save and reopen the new worksheet before creating a chart"))?;
+                    let part = if chart_sheet {
+                        "xl/chartsheets/dnaCheck.xml"
+                    } else {
+                        "xl/worksheets/dnaCheck.xml"
+                    };
+                    owned = LoadedSheet::empty(sheet, "dnaCheck".into(), part.into());
                     &owned
                 }
             };
@@ -1089,6 +1087,47 @@ impl LoadedWorkbook {
             return true;
         };
         rename_metadata_supported(&self.package, sheet)
+    }
+
+    /// What the worksheet part of `sheet` holds that no model record carries, in words for "it has ...", so a
+    /// copy made from the model can refuse instead of leaving it out. `None` when there is no such content.
+    pub fn sheet_content_outside_model(&self, sheet: SheetId) -> Option<&'static str> {
+        const UNREAD: &str = "content that could not be read";
+        let part = self.sheet(sheet)?.part().name();
+        for rel in self.package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items()) {
+            match rel.kind.rsplit('/').next().unwrap_or("") {
+                // The records behind these are modelled, or are a printer's own settings.
+                "comments" | "threadedComment" | "vmlDrawing" | "hyperlink" | "drawing" | "table"
+                | "printerSettings" => {}
+                "image" => return Some("a background picture"),
+                "slicer" | "timeline" => return Some("slicers or timelines"),
+                "pivotTable" => return Some("PivotTables"),
+                "queryTable" => return Some("query tables"),
+                _ => return Some("embedded objects or controls"),
+            }
+        }
+        let Ok(xml) = self.package.read_xml(part) else {
+            return Some(UNREAD);
+        };
+        let mut reader = xml.reader();
+        loop {
+            match reader.next_event() {
+                Ok(Some(crate::xml::XmlEvent::Start(e))) => match e.name.local.as_str() {
+                    "oleObjects" | "controls" => return Some("embedded objects or controls"),
+                    "picture" => return Some("a background picture"),
+                    "legacyDrawingHF" => return Some("pictures in its header or footer"),
+                    "customSheetViews" => return Some("custom views"),
+                    "protectedRanges" => return Some("ranges that a password unlocks"),
+                    "dataConsolidate" => return Some("data consolidation settings"),
+                    "customProperties" => return Some("custom properties"),
+                    "webPublishItems" => return Some("web publishing settings"),
+                    _ => {}
+                },
+                Ok(Some(_)) => {}
+                Ok(None) => return None,
+                Err(_) => return Some(UNREAD),
+            }
+        }
     }
 
     /// Whether a rectangular shift can preserve this sheet's position metadata today.
