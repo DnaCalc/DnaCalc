@@ -163,6 +163,7 @@
         "calc-formula-host",
         "calc-chart-render",
         "dna-shell",
+        "dna-grid",
         "dna-view-explorer",
         "dna-view-inspector",
         "dna-view-notebook",
@@ -170,7 +171,7 @@
         "dna-view-map",
         "dna-view-custom"
       ],
-      "reason": "Skin architecture section 3.2: workbook page code uses the skin interface"
+      "reason": "UI_PLAN U0.29: Classic is a composition of public blocks and reaches them through the kit alone"
     },
     {
       "package": "dna-view-inspector",
@@ -251,7 +252,8 @@
         "dna-view-explorer",
         "dna-view-inspector",
         "dna-view-notebook",
-        "dna-view-app"
+        "dna-view-app",
+        "dna-view-custom"
       ],
       "reason": "Skin architecture section 3.2: workbook page code uses the skin interface"
     },
@@ -578,6 +580,46 @@
       "reason": "dc-oxh8w.22: the chart renderer draws calc-host's ChartView and is called by the applications; it knows no application, skin or macro host"
     }
   ],
+  "view_rules": {
+    "prefix": "dna-view-",
+    "every_view_forbids": [
+      "calc-doc-model",
+      "calc-doc",
+      "calc-engine",
+      "calc-host",
+      "calc-skin-host",
+      "calc-formula-host",
+      "calc-chart-render",
+      "dna-shell"
+    ],
+    "level_zero": {
+      "packages": [
+        "dna-onecalc",
+        "dna-formula-ui",
+        "dna-onecalc-desktop"
+      ],
+      "views": [
+        "dna-view-explorer"
+      ],
+      "forbids": [
+        "calc-engine",
+        "calc-host",
+        "calc-skin-host",
+        "dna-grid"
+      ]
+    },
+    "composed": [
+      {
+        "package": "dna-view-classic",
+        "dependencies": [
+          "dna-kit"
+        ],
+        "imports": [
+          "dna_kit"
+        ]
+      }
+    ]
+  },
   "os_binding_crates": [
     "libc",
     "nix",

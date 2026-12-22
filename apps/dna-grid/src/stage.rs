@@ -243,6 +243,8 @@ pub fn install_blocks(registry: &mut Registry) {
         commands
     });
     registry.block_commands("print-preview", |scope, session| crate::printing::commands(scope, session).into());
+    // The selection pane goes with the worksheet: a view that places it may take the pane as its own panel.
+    registry.block_panel("grid", crate::selection_dock());
 }
 
 #[cfg(test)]
