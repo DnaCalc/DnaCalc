@@ -12,6 +12,7 @@ pub mod live_tree;
 pub mod name_manager;
 pub mod page;
 pub mod paste_special;
+pub mod range_pick;
 pub mod recovery;
 pub mod scenario_manager;
 pub mod session;

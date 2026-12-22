@@ -20184,10 +20184,68 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B2]", "2"), Check::Text("[data-cell=B5]", "2")],
     },
+    // dc-6jmhe: Module1.Pick asks Application.InputBox for a number, two ranges and a range that is not given.
+    Case {
+        name: "Classic picks the cells a macro's Application.InputBox asks for",
+        actions: &[
+            Action::WriteDownload("MacroInputBox.xlsm", include_bytes!("../fixtures/macro-input-box.xlsm")),
+            Action::UploadDownloadTo("MacroInputBox.xlsm", "open-file"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "MacroInputBox.xlsm")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button[aria-current=true]", "Sheet2")),
+            Action::Click("[aria-label='Worksheets'] button[data-sheet-tab]"),
+            Action::Wait(Check::Text("[aria-label='Worksheets'] button[aria-current=true]", "Data")),
+            Action::Click("[data-dnacalc=review-file-macro]"),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Js(
+                "Guarded is chosen",
+                "document.querySelector('[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)')?.getAttribute('aria-pressed') === 'true'",
+            )),
+            Action::Into("[data-dnacalc=macro-card] input", "Module1.Pick"),
+            Action::Click("[data-dnacalc=macro-card] button[type=submit]"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Public Sub Pick()")),
+            Action::Click("[data-dnacalc=macro-confirm]"),
+            Action::Wait(Check::Text("[data-prompt=application-input] h2", "Count")),
+            Action::Wait(Check::Js("the default is in the field", "document.activeElement.matches('[data-prompt-text]') && document.activeElement.value === '3'")),
+            Action::Into("[data-prompt-text]", "many"),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::TextContains("[data-prompt=application-input] [role=alert]", "Enter a number")),
+            Action::Into("[data-prompt-text]", "12"),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Text("#dna-prompt-text", "Which cells?")),
+            Action::Wait(Check::Text("[data-prompt=application-input] h2", "Input")),
+            Action::Wait(Check::Text("[data-cell=B2]", "12")),
+            Action::Drag("[data-cell=C4]", "[data-cell=D6]"),
+            Action::Wait(Check::Js("the picked cells are in the field, which keeps the focus",
+                "document.activeElement.matches('[data-prompt-text]') && document.activeElement.value === '$C$4:$D$6'")),
+            Action::Wait(Check::Js("the picked cells are outlined", "document.querySelectorAll('[data-dnacalc=formula-reference]').length > 0")),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Text("#dna-prompt-text", "Which cells next?")),
+            Action::Wait(Check::Text("[data-cell=B3]", "Data $C$4:$D$6")),
+            Action::Click("[aria-label='Worksheets'] button[data-sheet-tab]:nth-of-type(2)"),
+            Action::Wait(Check::Text("[data-cell=B3]", "")),
+            Action::Click("[data-cell=E7]"),
+            Action::Wait(Check::Js("the picked cell names its sheet", "document.querySelector('[data-prompt-text]').value === \"'Sheet2'!$E$7\"")),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Text("#dna-prompt-text", "Once more?")),
+            Action::Wait(Check::Text("[data-cell=B4]", "Sheet2 $E$7")),
+            Action::Click("[data-cell=C9]"),
+            Action::Wait(Check::Js("the cell is picked", "document.querySelector('[data-prompt-text]').value === '$C$9'")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Wait(Check::TextContains("[data-dnacalc=macro-card]", "Finished")),
+            Action::Wait(Check::Absent("[data-dnacalc=macro-prompt]")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B5]", "Boolean"),
+            Check::Text("[aria-label='Worksheets'] button[aria-current=true]", "Data"),
+            Check::Js("no pick is left", "document.querySelectorAll('[data-dnacalc=formula-reference]').length === 0"),
+            Check::Js("the selection never moved", "document.querySelector('[data-cell=A1]')?.getAttribute('aria-selected') === 'true'"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 543;
+const DIALOG_CASES: usize = 544;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -24662,4 +24720,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-shapes", 540),
     dialog_single_case("classic-text-runs-in", 541),
     dialog_single_case("classic-macro-prompts", 542),
+    dialog_single_case("classic-macro-input-box", 543),
 ];

@@ -133,6 +133,12 @@ impl VbaAutomationHost {
 }
 
 impl AutomationHost for VbaAutomationHost {
+    /// A person is asked by whoever runs the macro, on every platform; `input_box` refuses a run that has nobody.
+    fn host_profile(&self) -> calc_host::portability::HostProfile {
+        use calc_host::portability::{HostKind, HostProfile, Need, Provision};
+        HostProfile::new(HostKind::local()).with_provision(Need::Dialog, Provision::Host)
+    }
+
     fn worksheet_control(&self, sheet: SheetId, name: &str) -> Option<Result<AutoValue, AutoError>> {
         let control = self.worksheet_controls.get(&sheet)?.iter()
             .find(|saved| saved.eq_ignore_ascii_case(name))?;

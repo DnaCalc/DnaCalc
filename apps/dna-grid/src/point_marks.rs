@@ -128,7 +128,9 @@ pub(super) fn draft_marks(
     pointed_name: Option<((usize, usize), Area)>,
 ) -> Vec<Mark> {
     let Some(draft) = session.edit() else {
-        return Vec::new();
+        // Cells picked for a macro's Application.InputBox.
+        let picked = session.local::<dna_kit::range_pick::RangePick>().areas().into_iter();
+        return picked.map(|area| Mark { area, slot: 0, current: true, span: (0, 0), spelling: None }).collect();
     };
     if !draft.text.trim_start().starts_with('=') {
         return Vec::new();
