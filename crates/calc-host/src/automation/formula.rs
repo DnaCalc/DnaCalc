@@ -650,6 +650,11 @@ fn convert_text(
 /// A number as Excel's `Range.Formula` writes it: 15 significant digits, trailing zeros dropped, scientific
 /// (`1.5E-10`, `1E+15`) from 1E+15 and below 1E-9.
 fn number_text_15(n: f64) -> String {
+    number_digits(n, 15)
+}
+
+/// [`number_text_15`], written out below 10 to the power `scientific_from`.
+pub(crate) fn number_digits(n: f64, scientific_from: i32) -> String {
     if n == 0.0 {
         return "0".to_owned();
     }
@@ -660,7 +665,7 @@ fn number_text_15(n: f64) -> String {
     let digits = digits.trim_end_matches('0');
     let digits = if digits.is_empty() { "0" } else { digits };
     let sign = if n < 0.0 { "-" } else { "" };
-    if !(-9..15).contains(&exponent) {
+    if !(-9..scientific_from).contains(&exponent) {
         let (first, rest) = digits.split_at(1);
         let fraction = if rest.is_empty() {
             String::new()

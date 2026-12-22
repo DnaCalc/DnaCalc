@@ -8348,3 +8348,29 @@ fn dc_g0n31__typed_pasted_and_replaced_texts() {
     while host.advance() {}
     assert_eq!(shown(5), "1:30");
 }
+
+/// The formula bar and F2 show a date, a time and a percentage as text that reads back as the same number (dc-7xbin).
+#[test]
+fn dc_7xbin__an_entry_is_edited_as_its_format_shows_it() {
+    let locale = calc_host::FormatProfile::for_culture("en-US");
+    let (host, sheet) = workbook_with_options(HostOptions { locale, ..HostOptions::default() });
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let typed = ["1/2/2026", "1/2/2026 12:30", "50%", "0.5", "1:30"];
+    let edited = ["1/2/2026", "1/2/2026  12:30:00 PM", "50%", "0.5", "1:30:00 AM"];
+    operator.commit(batch(1, typed.iter().enumerate().map(|(row, text)| enter(at(row as u32 + 1), text)).collect())).unwrap();
+    while host.advance() {}
+    let bar = || (1..=5).map(|row| ask(&operator, query::Formula { at: at(row) }).input).collect::<Vec<_>>();
+    let cells = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(1), at(5))) }).cells;
+    assert_eq!(bar(), edited);
+    let before = cells();
+    assert_eq!(before.iter().map(|cell| cell.input.as_str()).collect::<Vec<_>>(), edited);
+    // F2 and Enter without a change.
+    operator.commit(batch(2, bar().iter().enumerate().map(|(row, text)| enter(at(row as u32 + 1), text)).collect())).unwrap();
+    while host.advance() {}
+    let after = cells();
+    assert_eq!(
+        after.iter().map(|cell| (&cell.shown.value, &cell.text)).collect::<Vec<_>>(),
+        before.iter().map(|cell| (&cell.shown.value, &cell.text)).collect::<Vec<_>>(),
+    );
+}
