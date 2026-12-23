@@ -6687,6 +6687,85 @@ fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__subtotals_are_added_replaced_and_removed_as_one_step() {
+    use calc_skin::SubtotalFunction;
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let rows = [["Area", "Item", "Qty"], ["East", "a", "1"], ["east", "b", "2"], ["West", "c", "4"], ["West", "d", "=C2+7"], ["South", "e", "16"]];
+    let mut data: Vec<_> = (1..).zip(rows).flat_map(|(row, texts)| (1..).zip(texts).map(move |(column, text)| enter(at(row, column), text))).collect();
+    data.extend([enter(at(1, 6), "=SUM(C2:C6)"), enter(at(8, 1), "below"), enter(at(8, 2), "=C6")]);
+    let mut data = batch(1, data);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let shown = || {
+        while host.advance() {}
+        let mut rows = std::collections::BTreeMap::<u32, Vec<String>>::new();
+        for cell in ask(&operator, query::Cells { interest: Interest::Area(Area(at(1, 1), at(20, 6))) }).cells {
+            if !cell.text.is_empty() { rows.entry(cell.at.2).or_default().push(cell.text); }
+        }
+        rows.into_iter().map(|(row, texts)| format!("{row}: {}", texts.join(" "))).collect::<Vec<_>>()
+    };
+    let levels = || host.with_session(SelectionCause::Open, |session| {
+        let layouts = session.host().model().definitions().axis_layouts();
+        (1..=11).map(|row| layouts.get(sheet.id(), calc_doc_model::Axis::Rows, row).outline_level()).collect::<Vec<_>>()
+    });
+    let breaks = || host.with_session(SelectionCause::Open, |session| {
+        session.host().model().definitions().page_setup(sheet.id()).row_breaks.iter().map(|held| held.id).collect::<Vec<_>>()
+    });
+    let before = shown();
+    let one = Area(at(2, 2), at(2, 2));
+    let add = |number, function, columns: &[u32], replace, below| operator.commit(revised(number, stamp(), ModelChange::Subtotal {
+        selected: one, by: 0, function, columns: columns.to_vec(), replace, page_breaks: below, below,
+    }));
+    add(2, SubtotalFunction::Sum, &[2], true, true).unwrap();
+    let summed = [
+        "1: Area Item Qty 46", "2: East a 1", "3: east b 2", "4: East Total 3", "5: West c 4", "6: West d 8", "7: West Total 12",
+        "8: South e 16", "9: South Total 16", "10: Grand Total 31", "12: below 16",
+    ];
+    // The sum beside the labels takes the subtotals inside its range in; the reference below the list followed its cell.
+    assert_eq!(shown(), summed);
+    assert_eq!(levels(), [0, 2, 2, 1, 2, 2, 1, 2, 1, 0, 0]);
+    assert_eq!(breaks(), [4, 7]);
+    let source = |row, column| host.with_session(SelectionCause::Open, |session| {
+        match session.host().model().cell(calc_host::value::CellKey::new(sheet.id(), row, column).unwrap()) {
+            Some(calc_doc_model::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+            other => format!("{other:?}"),
+        }
+    });
+    assert_eq!([source(4, 3), source(10, 3), source(6, 3)], ["SUBTOTAL(9,C2:C3)", "SUBTOTAL(9,C2:C9)", "C2+7"]);
+    let bold = |row| ask(&operator, query::Cells { interest: Interest::Area(Area(at(row, 1), at(row, 1))) }).cells[0].font_effects.bold;
+    assert_eq!([bold(3), bold(4), bold(10)], [false, true, true]);
+    // One step back and forward.
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((shown(), levels(), breaks()), (before.clone(), vec![0; 11], vec![]));
+    operator.run(Operation::Redo).unwrap();
+    assert_eq!((shown(), breaks()), (summed.map(str::to_owned).to_vec(), vec![4, 7]));
+    // Those that are there are not covered twice: they are replaced, or the command says why not.
+    assert!(matches!(add(3, SubtotalFunction::Max, &[2], false, true), Err(Refusal::Excel { reason }) if reason.contains("Replace")));
+    assert!(add(4, SubtotalFunction::Sum, &[0], true, true).is_err());
+    assert!(add(5, SubtotalFunction::Sum, &[], true, true).is_err());
+    add(6, SubtotalFunction::Average, &[2], true, false).unwrap();
+    assert_eq!(shown()[1..], [
+        "2: Grand Average 6.2", "3: East Average 1.5", "4: East a 1", "5: east b 2", "6: West Average 6", "7: West c 4", "8: West d 8",
+        "9: South Average 16", "10: South e 16", "12: below 16",
+    ]);
+    assert_eq!(levels(), [0, 0, 1, 2, 2, 1, 2, 2, 1, 2, 0]);
+    let remove = |number| operator.commit(revised(number, stamp(), ModelChange::RemoveSubtotals { selected: one }));
+    remove(7).unwrap();
+    assert_eq!((shown(), levels()), (before, vec![0; 11]));
+    let model = stamp().model;
+    remove(8).unwrap();
+    assert_eq!(stamp().model, model);
+    // A table has its own totals row.
+    operator.commit(revised(9, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(6, 3)), headers: true, style: None })).unwrap();
+    assert!(matches!(add(10, SubtotalFunction::Sum, &[2], true, true), Err(Refusal::Excel { reason }) if reason.contains("table")));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__text_to_columns_reads_each_field_and_stops_before_data() {
     use calc_skin::{DateOrder, SplitColumn, TextSplit};
     let (host, sheet) = localized_workbook();

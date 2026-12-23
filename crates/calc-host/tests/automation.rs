@@ -19818,6 +19818,51 @@ fn dc_oxh8w_64_precision_as_displayed_rounds_stored_and_calculated_values() {
     assert_eq!(words(), [0x3ff6666666666666, 0x3fdddddddddddddd, 0x3ff6666666666666]);
 }
 
+/// dc-sei2d: Range.RemoveDuplicates, Subtotal and RemoveSubtotal do what the Data tab's commands do; their columns
+/// count from 1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__remove_duplicates_and_subtotals_of_a_range() {
+    let (_host, model) = setup();
+    let sheets = worksheets(&model);
+    let first = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
+    let sub = |a: &str| obj(invoke(&model, &first, "Range", vec![AutoValue::text(a)]).unwrap());
+    for (row, (name, qty)) in (1..).zip([("Area", None), ("East", Some(1.0)), ("East", Some(1.0)), ("West", Some(4.0)), ("East", Some(2.0))]) {
+        put_value(&model, &sub(&format!("A{row}")), AutoValue::text(name)).unwrap();
+        put_value(&model, &sub(&format!("B{row}")), qty.map_or(AutoValue::text("Qty"), AutoValue::R8)).unwrap();
+    }
+    let column = |letter: &str| {
+        invoke_kind(&model, &first, "Calculate", InvokeKind::Method, vec![]).unwrap();
+        (1..=8).map(|row| match invoke_kind(&model, &sub(&format!("{letter}{row}")), "Value", InvokeKind::Get, vec![]).unwrap() {
+            AutoValue::Text(text) => text.to_string_lossy(),
+            AutoValue::R8(number) => number.to_string(),
+            _ => "-".into(),
+        }).collect::<Vec<_>>().join(" ")
+    };
+    let run = |member: &str, args: Vec<AutoValue>| invoke_kind(&model, &sub("A1:B5"), member, InvokeKind::Method, args);
+    let list = |columns: &[i32]| {
+        AutoValue::Array(Box::new(calc_object_model::AutoArray::vector(0, columns.iter().map(|column| AutoValue::I4(*column)).collect())))
+    };
+    run("RemoveDuplicates", vec![list(&[1, 2]), AutoValue::I4(1)]).unwrap();
+    assert_eq!((column("A"), column("B")), ("Area East West East - - - -".into(), "Qty 1 4 2 - - - -".into()));
+    // Nothing is left to remove, and a column outside the range is refused.
+    run("RemoveDuplicates", vec![list(&[1, 2]), AutoValue::I4(1)]).unwrap();
+    assert!(run("RemoveDuplicates", vec![AutoValue::I4(3), AutoValue::I4(1)]).is_err());
+    assert!(run("RemoveDuplicates", vec![AutoValue::I4(0), AutoValue::I4(1)]).is_err());
+    let subtotal = |by: i32, function: i32, columns| run("Subtotal", vec![AutoValue::I4(by), AutoValue::I4(function), columns]);
+    subtotal(1, -4157, list(&[2])).unwrap();
+    assert_eq!(column("A"), "Area East East Total West West Total East East Total Grand Total");
+    assert_eq!(column("B"), "Qty 1 1 4 4 2 2 7");
+    // They are replaced unless the caller says otherwise.
+    let whole = vec![AutoValue::I4(1), AutoValue::I4(-4136), list(&[2])];
+    invoke_kind(&model, &sub("A1:B8"), "Subtotal", InvokeKind::Method, whole).unwrap();
+    assert_eq!(column("B"), "Qty 1 1 4 4 2 2 4");
+    assert!(subtotal(1, 5, list(&[2])).is_err());
+    invoke_kind(&model, &sub("A1:B8"), "RemoveSubtotal", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!((column("A"), column("B")), ("Area East West East - - - -".into(), "Qty 1 4 2 - - - -".into()));
+    invoke_kind(&model, &sub("A1:B8"), "RemoveSubtotal", InvokeKind::Method, vec![]).unwrap();
+}
+
 /// dc-oxh8w.71: Range.AdvancedFilter xlFilterCopy copies the header and the records that meet the criteria range
 /// (the database-function criteria: a row of conditions per alternative, text matches a prefix, operators), to the
 /// CopyToRange; Unique drops repeated records; bad Action or a missing CopyToRange is 1004; in-place is a typed refusal.

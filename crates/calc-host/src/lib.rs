@@ -144,6 +144,8 @@ pub use filter::{
 };
 mod clear;
 mod duplicates;
+mod subtotals;
+pub use subtotals::Subtotals;
 pub use duplicates::{Duplicates, find_duplicates, shown_text};
 pub use clear::{ClearWhat, prepare_clear};
 mod merge;

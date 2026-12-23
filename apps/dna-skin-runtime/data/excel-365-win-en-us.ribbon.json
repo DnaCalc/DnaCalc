@@ -881,6 +881,11 @@
    "kind": "menu",
    "image": "orientation"
   },
+  "OutlineSubtotals": {
+   "kind": "button",
+   "command": "classic.subtotal",
+   "image": "subtotal"
+  },
   "OutlineGroup": {
    "kind": "button",
    "command": "grid.group"
@@ -1382,6 +1387,14 @@
   "TraceDependents": {
    "kind": "button",
    "command": "grid.trace-dependents"
+  },
+  "ErrorChecking": {
+   "kind": "button",
+   "command": "classic.error-checking"
+  },
+  "TraceError": {
+   "kind": "button",
+   "command": "grid.trace-error"
   },
   "TracePrecedents": {
    "kind": "button",

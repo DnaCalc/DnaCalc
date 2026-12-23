@@ -2,7 +2,7 @@
 
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{
-    DependencyDirection, DependencyGrouping, DependencyTarget, Evidence, SourceRef,
+    Dependencies, DependencyDirection, DependencyGrouping, DependencyTarget, Evidence, Issues, SourceRef,
     WorkbookId, address, query,
 };
 use dna_kit::{Live, Session, ViewCommand};
@@ -18,13 +18,18 @@ struct Trace {
     root: Key,
     direction: DependencyDirection,
     depth: u16,
+    /// Only the way the error of the root came: arrows from cells with an error value.
+    errors: bool,
 }
+
+/// How far back an error is followed.
+const ERROR_DEPTH: u16 = 64;
 
 fn sheet_of(at: Key) -> Sheet {
     Sheet(at.0, at.1)
 }
 
-pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 5] {
+pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 6] {
     let traces = session.mounted::<Traces>().0;
     let trace = |id, title, direction| {
         ViewCommand::new(view, id, title, &[], move |_| {
@@ -39,7 +44,7 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCo
                 traces.retain(|trace| trace.workbook == workbook);
                 if let Some(trace) = traces
                     .iter_mut()
-                    .find(|trace| trace.root == root && trace.direction == direction)
+                    .find(|trace| trace.root == root && trace.direction == direction && !trace.errors)
                 {
                     trace.depth = trace.depth.saturating_add(1);
                 } else {
@@ -48,6 +53,7 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCo
                         root,
                         direction,
                         depth: 1,
+                        errors: false,
                     });
                 }
             });
@@ -60,7 +66,7 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCo
         ViewCommand::new(view, id, title, &[], move |_| {
             let root = session.active().ok_or("Choose a worksheet cell.")?;
             traces.update(|traces| traces.retain_mut(|trace| {
-                if trace.root == root && trace.direction == direction {
+                if trace.root == root && trace.direction == direction && !trace.errors {
                     trace.depth -= 1;
                 }
                 trace.depth > 0
@@ -82,6 +88,21 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCo
             "Trace Dependents",
             DependencyDirection::Dependents,
         ),
+        ViewCommand::new(view, "grid.trace-error", "Trace Error", &[], move |_| {
+            let root = session.active().ok_or("Choose a worksheet cell to trace.")?;
+            let workbook = session.stamp().ok_or("The workbook is unavailable.")?.workbook;
+            session.ask_once(query::IssuesIn { scope: SourceRef::Sheet(sheet_of(root)) }, move |answer| {
+                if !answer.is_ok_and(|answer| error_cells(answer.body).contains(&root)) {
+                    return session.say("The active cell must show an error to trace it.");
+                }
+                traces.update(|traces| {
+                    traces.retain(|trace| trace.workbook == workbook && !(trace.root == root && trace.errors));
+                    traces.push(Trace { workbook, root, direction: DependencyDirection::Precedents, depth: ERROR_DEPTH, errors: true });
+                });
+            });
+            Ok(())
+        })
+        .when("mode:ready"),
         ViewCommand::new(
             view,
             "grid.clear-traces",
@@ -116,11 +137,45 @@ pub(super) fn layer(
                         trace.workbook == stamp.workbook && sheet_of(trace.root) == sheet_of(at)
                     }).collect::<Vec<_>>())
                 }
-                key=|trace| (trace.workbook, trace.root, trace.direction == DependencyDirection::Precedents, trace.depth)
+                key=|trace| (trace.workbook, trace.root, trace.direction == DependencyDirection::Precedents, trace.depth, trace.errors)
                 children=move |trace| arrows(session, content, page, trace)
             />
         </div>
     }
+}
+
+fn error_cells(issues: Evidence<Issues>) -> BTreeSet<Key> {
+    match issues {
+        Evidence::Observed { body, .. } | Evidence::Derived { body, .. } => body.errors.iter().map(|error| error.at).collect(),
+        Evidence::Unavailable { .. } => BTreeSet::new(),
+    }
+}
+
+/// The steps by which an error reached `root`: from each cell with an error to a formula that reads it.
+fn error_steps(graph: &Dependencies, errors: &BTreeSet<Key>, root: Key) -> BTreeSet<(Key, Key)> {
+    let areas = |target: &DependencyTarget| match target {
+        DependencyTarget::Source(SourceRef::Cells { areas, .. }) => areas.clone(),
+        DependencyTarget::Source(SourceRef::Spill { anchor }) => vec![Area(*anchor, *anchor)],
+        _ => Vec::new(),
+    };
+    let mut steps = BTreeSet::new();
+    let (mut seen, mut next) = (BTreeSet::from([root]), vec![root]);
+    while let Some(reader) = next.pop() {
+        for edge in &graph.edges {
+            if graph.nodes.get(edge.from).and_then(endpoint) != Some(reader) {
+                continue;
+            }
+            for Area(first, last) in graph.nodes.get(edge.to).map(areas).unwrap_or_default() {
+                for &error in errors.range(first..=last).filter(|at| (first.3..=last.3).contains(&at.3) && **at != reader) {
+                    steps.insert((error, reader));
+                    if seen.insert(error) {
+                        next.push(error);
+                    }
+                }
+            }
+        }
+    }
+    steps
 }
 
 fn cell_address(at: Key) -> String {
@@ -163,6 +218,7 @@ fn arrows(
     trace: Trace,
 ) -> impl IntoView {
     let deps = session.following::<query::Deps>();
+    let issues = session.following::<query::IssuesIn>();
     let lines = RwSignal::new(Vec::<Line>::new());
     Effect::new(move |_| {
         let page_at_read = page.get();
@@ -189,21 +245,25 @@ fn arrows(
                 return;
             }
         };
-        let edges = graph
-            .edges
-            .iter()
-            .filter_map(|edge| {
-                let left = graph.nodes.get(edge.from).and_then(endpoint)?;
-                let right = graph.nodes.get(edge.to).and_then(endpoint)?;
-                if left == right || (sheet_of(left) != sheet && sheet_of(right) != sheet) {
-                    return None;
-                }
-                Some(match trace.direction {
-                    DependencyDirection::Precedents => (right, left),
-                    DependencyDirection::Dependents => (left, right),
-                })
+        let errors = trace.errors.then(|| match issues.at(Some(query::IssuesIn { scope: SourceRef::Sheet(sheet) })) {
+            Live::Ready(answer) => error_cells(answer.body),
+            _ => BTreeSet::new(),
+        });
+        let read = |edge: &calc_skin::DependencyEdge| {
+            let left = graph.nodes.get(edge.from).and_then(endpoint)?;
+            let right = graph.nodes.get(edge.to).and_then(endpoint)?;
+            if left == right || (sheet_of(left) != sheet && sheet_of(right) != sheet) {
+                return None;
+            }
+            Some(match trace.direction {
+                DependencyDirection::Precedents => (right, left),
+                DependencyDirection::Dependents => (left, right),
             })
-            .collect::<BTreeSet<_>>();
+        };
+        let edges = match errors {
+            Some(errors) => error_steps(&graph, &errors, trace.root),
+            None => graph.edges.iter().filter_map(read).collect::<BTreeSet<_>>(),
+        };
         request_animation_frame(move || {
             if page.get_untracked() != page_at_read || session.stamp() != stamp_at_read {
                 return;
@@ -319,5 +379,28 @@ fn arrows(
                 }
             })
             .collect_view()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_skin::DependencyEdge;
+
+    #[test]
+    fn dc_sei2d__an_error_is_followed_back_through_the_cells_that_show_one() {
+        let at = |row, column| Key(1, 1, row, column);
+        let cells = |first, last| DependencyTarget::Source(SourceRef::Cells { sheet: Sheet(1, 1), areas: vec![Area(first, last)] });
+        // C5 reads C4 and D1; C4 reads A1:A3, of which A2 shows an error; D1 shows none.
+        let graph = Dependencies {
+            nodes: vec![cells(at(5, 3), at(5, 3)), cells(at(4, 3), at(4, 3)), cells(at(1, 4), at(1, 4)), cells(at(1, 1), at(3, 1))],
+            edges: [(0, 1), (0, 2), (1, 3)].map(|(from, to)| DependencyEdge { from, to, kind: calc_skin::DependencyKind::Placed }).to_vec(),
+            ..Default::default()
+        };
+        let errors = BTreeSet::from([at(2, 1), at(4, 3), at(5, 3), at(9, 9)]);
+        assert_eq!(
+            error_steps(&graph, &errors, at(5, 3)),
+            BTreeSet::from([(at(4, 3), at(5, 3)), (at(2, 1), at(4, 3))]),
+        );
     }
 }

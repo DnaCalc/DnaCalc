@@ -8,7 +8,7 @@ pub fn picture(name: &str) -> Option<&'static str> {
     PICTURES.iter().find(|(known, _)| *known == name).map(|(_, inside)| *inside)
 }
 
-pub const PICTURES: [(&str, &str); 100] = [
+pub const PICTURES: [(&str, &str); 101] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),
     ("save", r#"<path d="M1.5 1.5h11l2 2v11h-13z M4.5 1.5v4h6v-4 M4 14.5v-5h8v5"/>"#),
@@ -32,6 +32,7 @@ pub const PICTURES: [(&str, &str); 100] = [
     ("map", r#"<circle cx="8" cy="8" r="6.5"/><path d="M1.5 8h13 M8 1.5c-4 4-4 9 0 13 M8 1.5c4 4 4 9 0 13"/>"#),
     ("symbol", r#"<path d="M3 13.5h3.5v-1.6a4.6 4.6 0 1 1 3 0v1.6H13"/>"#),
     ("text-to-columns", r#"<path d="M1.5 1.5h5v13h-5z M9.5 1.5h5v13h-5z M12 1.5v13 M3 5h2 M3 8h2 M3 11h2 M7 8h2"/>"#),
+    ("subtotal", r#"<path d="M1.5 2h6 M1.5 5h6 M1.5 8h6 M1.5 13h6 M9.5 2h3v6h-3 M12.5 5h2 M9.5 10.5h5 M9.5 13h5"/>"#),
     ("remove-duplicates", r#"<path d="M1.5 1.5h6v13h-6z M1.5 5.8h6 M1.5 10.2h6 M10 6l4.5 4.5 M14.5 6l-4.5 4.5"/>"#),
     ("zoom", r#"<circle cx="6.5" cy="6.5" r="5"/><path d="M10.3 10.3l4.2 4.2"/>"#),
     ("zoom-100", r#"<path d="M9.5 1.5h-7v13h11v-9z M9.5 1.5v4h4 M4.5 9l1-1v4 M8 8v4 M11 8v4"/>"#),

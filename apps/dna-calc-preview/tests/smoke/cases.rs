@@ -23584,7 +23584,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("two arrows", "document.querySelectorAll('[data-dnacalc=trace-arrow]').length === 2")),
             Action::Ribbon("m", &["m-a", "TabFormulas.GroupFormulaAuditing.TraceRemoveArrowsMenu.TracePrecedentsRemoveArrows"]),
             Action::Wait(Check::Js("one arrow is left", "document.querySelectorAll('[data-dnacalc=trace-arrow]').length === 1")),
-            Action::Ribbon("m", &["m-a", "m-a.TraceDependentRemoveArrows"]),
+            Action::Ribbon("m", &["m-a", "TabFormulas.GroupFormulaAuditing.TraceRemoveArrowsMenu.TraceDependentRemoveArrows"]),
         ],
         checks: &[Check::Absent("trace-arrow"), Check::Absent("[data-dnacalc=refusal]")],
     },
@@ -23733,10 +23733,57 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Data > Subtotal adds a grouped summary row for each value and takes them out again",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e007}East\u{e007}East\u{e007}West\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "West")),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "Qty\u{e007}1\u{e007}2\u{e007}4\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "4")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("a", &["TabData.GroupOutline.OutlineSubtotals"]),
+            Action::Wait(Check::Rendered("[data-dialog='subtotal'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the last column is proposed", "[...document.querySelectorAll('[data-dnacalc=subtotal-column]')].map(box => box.checked).join() === 'false,true'")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='subtotal']", false)),
+            Action::Wait(Check::Text("[data-cell=A7]", "Grand Total")),
+            Action::Wait(Check::Text("[data-cell=B7]", "7")),
+            Action::Wait(Check::Text("[data-cell=A4]", "East Total")),
+            Action::Wait(Check::Text("[data-cell=B4]", "3")),
+            Action::Ribbon("a", &["TabData.GroupOutline.OutlineSubtotals"]),
+            Action::Wait(Check::Rendered("[data-dialog='subtotal'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='subtotal.remove-all']"),
+            Action::Wait(Check::Rendered("[data-dialog='subtotal']", false)),
+            Action::Wait(Check::Text("[data-cell=A4]", "West")),
+        ],
+        checks: &[Check::Text("[data-cell=A7]", ""), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Error Checking goes from error to error, and Trace Error shows where one came from",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e007}=1/0\u{e007}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "#DIV/0!")),
+            Action::Click("[data-cell=C4]"),
+            Action::Keys("grid", "=SUM(A1:A3)\u{e007}=C4+1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C5]", "#DIV/0!")),
+            Action::Click("[data-cell=C5]"),
+            Action::Ribbon("m", &["TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu", "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu.TraceError"]),
+            Action::Wait(Check::Js("the way back to the first error", "[...document.querySelectorAll('[data-dnacalc=trace-arrow]')].map(arrow => arrow.dataset.from + '>' + arrow.dataset.to).sort().join() === 'A2>C4,C4>C5'")),
+            Action::Click("[data-cell=B1]"),
+            Action::Ribbon("m", &["TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu", "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu.ErrorChecking"]),
+            Action::Wait(Check::Js("the next error is shown", "document.querySelector('[data-dnacalc=error-found]')?.textContent.includes('Error in cell A2: #DIV/0!')")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("then the one after it", "document.querySelector('[data-dnacalc=error-found]')?.textContent.includes('Error in cell C4')")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 625;
+const DIALOG_CASES: usize = 627;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28293,4 +28340,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-advanced-filter", 622),
     dialog_single_case("classic-symbol", 623),
     dialog_single_case("classic-box-key-tips", 624),
+    dialog_single_case("classic-subtotal", 625),
+    dialog_single_case("classic-error-checking", 626),
 ];

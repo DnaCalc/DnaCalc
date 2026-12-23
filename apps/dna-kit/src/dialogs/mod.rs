@@ -15,6 +15,8 @@ pub mod format_cells;
 pub mod go_to;
 mod goal_seek;
 mod remove_duplicates;
+mod error_checking;
+mod subtotal;
 mod symbol;
 mod text_to_columns;
 mod workbook_statistics;
@@ -37,6 +39,7 @@ pub mod zoom;
 use crate::dialog::Family;
 use crate::{Session, ViewCommand, name_manager, paste_special, scenario_manager, sort_dialog};
 use calc_skin::{address::parse_address, grid::{Area, Key}};
+use leptos::prelude::*;
 
 /// Every family, in the order their commands register.
 pub const FAMILIES: &[&Family] = &[
@@ -96,6 +99,8 @@ pub const FAMILIES: &[&Family] = &[
     &goal_seek::FAMILY,
     &remove_duplicates::FAMILY,
     &advanced_filter::FAMILY,
+    &subtotal::FAMILY,
+    &error_checking::FAMILY,
     &symbol::FAMILY,
     &text_to_columns::FAMILY,
     &workbook_statistics::FAMILY,
@@ -121,6 +126,26 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.extend(sheet_tabs::commands(view, session));
     commands.extend(protection::commands(view, session));
     commands
+}
+
+/// A box for each column of a list. `chosen` says which are ticked.
+fn column_boxes(legend: &'static str, name: &'static str, names: Memo<Vec<String>>, chosen: RwSignal<Vec<bool>>) -> AnyView {
+    view! {
+        <fieldset class="dna-column-choices">
+            <legend>{legend}</legend>
+            {move || names.get().into_iter().enumerate().map(|(index, label)| view! {
+                <label>
+                    <input type="checkbox" data-dnacalc=name
+                        prop:checked=move || chosen.with(|chosen| chosen.get(index).copied().unwrap_or(false))
+                        on:change=move |event| {
+                            let on = event_target_checked(&event);
+                            chosen.update(|chosen| if let Some(one) = chosen.get_mut(index) { *one = on; });
+                        }/>
+                    {label}
+                </label>
+            }).collect_view()}
+        </fieldset>
+    }.into_any()
 }
 
 /// A range typed in the dialog: `A1`, `$A$1:$B$3`, with or without a leading `=`, on the sheet the dialog opened over.

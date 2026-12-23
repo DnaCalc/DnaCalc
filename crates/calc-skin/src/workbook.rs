@@ -1497,6 +1497,22 @@ pub enum ModelChange {
         columns: Vec<u32>,
         header: Option<bool>,
     },
+    /// Data > Subtotal: at each change in the column `by` of the list, whose first row holds labels, a row with
+    /// `function` of the rows of that value in each of `columns`, and one row for all of them, with the rows grouped.
+    /// Columns count from the list's first. `replace` takes the subtotals that are there out first. New in 1.35.
+    Subtotal {
+        selected: Area,
+        by: u32,
+        function: crate::SubtotalFunction,
+        columns: Vec<u32>,
+        replace: bool,
+        page_breaks: bool,
+        below: bool,
+    },
+    /// Remove All in the Subtotal dialog: the subtotals of the list go, with the grouping of its rows. New in 1.35.
+    RemoveSubtotals {
+        selected: Area,
+    },
     /// Data > Text to Columns: what each cell of `column`, one cell wide, shows is cut into fields, which go beside each
     /// other from `to` on, row by row. `reads` says how the fields are read, the rest being general. A cell that would
     /// lose what it holds stops it unless `replace`. New in 1.33.
