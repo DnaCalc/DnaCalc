@@ -1,0 +1,113 @@
+case	command	state	message	error	before	after
+Format cells True, ClearAll, unlocked	ClearAll	enabled			value '5' fill 4 bold False format 0.00 locked False	value '' fill -4142 bold False format General locked True
+Format cells True, Undo after ClearAll	Undo	enabled			value '' fill -4142 bold False format General locked True	value '5' fill 4 bold False format 0.00 locked False
+Format cells True, ClearFormats, unlocked	ClearFormats	enabled			value '5' fill 4 bold False format 0.00 locked False	value '5' fill -4142 bold False format General locked True
+Format cells True, Undo after ClearFormats	Undo	enabled			value '5' fill -4142 bold False format General locked True	value '5' fill 4 bold False format 0.00 locked False
+Format cells True, Paste, unlocked	Paste	enabled			value '5' fill 4 bold False format 0.00 locked False	value 'bold' fill 6 bold True format General locked False
+Format cells True, Undo after Paste	Undo	enabled			value 'bold' fill 6 bold True format General locked False	value '5' fill 4 bold False format 0.00 locked False
+Format cells True, PasteFormatting, unlocked	PasteFormatting	enabled			value '5' fill 4 bold False format 0.00 locked False	value '5' fill 6 bold True format General locked False
+Format cells True, Undo after PasteFormatting	Undo	enabled			value '5' fill 6 bold True format General locked False	value '5' fill 4 bold False format 0.00 locked False
+Format cells True, Paste formula, unlocked	Paste	enabled			value '5' fill 4 bold False format 0.00 locked False	value '=A2*2+1' fill 7 bold False format General locked False
+Format cells True, Undo after Paste formula	Undo	enabled			value '=A2*2+1' fill 7 bold False format General locked False	value '5' fill 4 bold False format 0.00 locked False
+Format cells False, ClearAll, unlocked	ClearAll	enabled			value '5' fill 4 bold False format 0.00 locked False	value '' fill 4 bold False format 0.00 locked False
+Format cells False, Undo after ClearAll	Undo	enabled			value '' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+Format cells False, ClearFormats, unlocked	ClearFormats	grey			value '5' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+Format cells False, Undo after ClearFormats	Undo	grey			value '5' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+Format cells False, Paste, unlocked	Paste	enabled			value '5' fill 4 bold False format 0.00 locked False	value 'bold' fill 4 bold False format 0.00 locked False
+Format cells False, Undo after Paste	Undo	enabled			value 'bold' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+Format cells False, PasteFormatting, unlocked	PasteFormatting	enabled			value '5' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+Format cells False, Undo after PasteFormatting	Undo	grey			value '5' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+Format cells False, Paste formula, unlocked	Paste	enabled			value '5' fill 4 bold False format 0.00 locked False	value '=A2*2+1' fill 4 bold False format 0.00 locked False
+Format cells False, Undo after Paste formula	Undo	enabled			value '=A2*2+1' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+Insert hyperlinks True, unlocked cell	HyperlinkInsert	enabled, not pressed				
+Insert hyperlinks True, unlocked cell	HyperlinksClear	enabled			links 2 value 'go' fill -4142 bold False format General locked False underline 2	links 1 value 'go' fill -4142 bold False format General locked False underline 2
+Insert hyperlinks True, unlocked cell	HyperlinksRemove	enabled			links 2 value 'go' fill -4142 bold False format General locked False underline 2	links 1 value 'go' fill -4142 bold False format General locked True underline -4142
+Insert hyperlinks True, unlocked cell	HyperlinkRemove	enabled			links 2 value 'go' fill -4142 bold False format General locked False underline 2	links 1 value 'go' fill -4142 bold False format General locked True underline -4142
+Insert hyperlinks True, locked cell	HyperlinkInsert	grey, not pressed				
+Insert hyperlinks True, locked cell	HyperlinksClear	grey			links 2 value 'go' fill -4142 bold False format General locked True underline 2	links 2 value 'go' fill -4142 bold False format General locked True underline 2
+Insert hyperlinks True, locked cell	HyperlinksRemove	grey			links 2 value 'go' fill -4142 bold False format General locked True underline 2	links 2 value 'go' fill -4142 bold False format General locked True underline 2
+Insert hyperlinks True, locked cell	HyperlinkRemove	grey			links 2 value 'go' fill -4142 bold False format General locked True underline 2	links 2 value 'go' fill -4142 bold False format General locked True underline 2
+Insert hyperlinks False, unlocked cell	HyperlinkInsert	grey, not pressed				
+Insert hyperlinks False, unlocked cell	HyperlinksClear	grey			links 2 value 'go' fill -4142 bold False format General locked False underline 2	links 2 value 'go' fill -4142 bold False format General locked False underline 2
+Insert hyperlinks False, unlocked cell	HyperlinksRemove	grey			links 2 value 'go' fill -4142 bold False format General locked False underline 2	links 2 value 'go' fill -4142 bold False format General locked False underline 2
+Insert hyperlinks False, unlocked cell	HyperlinkRemove	grey			links 2 value 'go' fill -4142 bold False format General locked False underline 2	links 2 value 'go' fill -4142 bold False format General locked False underline 2
+Insert hyperlinks False, locked cell	HyperlinkInsert	grey, not pressed				
+Insert hyperlinks False, locked cell	HyperlinksClear	grey			links 2 value 'go' fill -4142 bold False format General locked True underline 2	links 2 value 'go' fill -4142 bold False format General locked True underline 2
+Insert hyperlinks False, locked cell	HyperlinksRemove	grey			links 2 value 'go' fill -4142 bold False format General locked True underline 2	links 2 value 'go' fill -4142 bold False format General locked True underline 2
+Insert hyperlinks False, locked cell	HyperlinkRemove	grey			links 2 value 'go' fill -4142 bold False format General locked True underline 2	links 2 value 'go' fill -4142 bold False format General locked True underline 2
+Edit objects True, unlocked cell	ReviewNewComment	enabled, not pressed				
+Edit objects True, unlocked cell	ShapeRectangle	enabled, not pressed				
+Edit objects True, unlocked cell	ChartInsert	enabled, not pressed				
+Edit objects True, unlocked cell	PivotTableInsert	grey, not pressed				
+Edit objects True, unlocked cell	ScenarioManager	enabled, not pressed				
+Edit objects True, unlocked cell	ClearComments	enabled		Unexpected HRESULT has been returned from a call to a COM component.	notes 2	notes 2
+Edit objects True, unlocked cell	ReviewDeleteComment	enabled			notes 2	notes 1
+Edit objects True, locked cell	ReviewNewComment	enabled, not pressed				
+Edit objects True, locked cell	ShapeRectangle	enabled, not pressed				
+Edit objects True, locked cell	ChartInsert	enabled, not pressed				
+Edit objects True, locked cell	PivotTableInsert	grey, not pressed				
+Edit objects True, locked cell	ScenarioManager	enabled, not pressed				
+Edit objects True, locked cell	ClearComments	enabled		Unexpected HRESULT has been returned from a call to a COM component.	notes 2	notes 2
+Edit objects True, locked cell	ReviewDeleteComment	enabled			notes 2	notes 1
+Edit objects False, unlocked cell	ReviewNewComment	grey, not pressed				
+Edit objects False, unlocked cell	ShapeRectangle	grey, not pressed				
+Edit objects False, unlocked cell	ChartInsert	grey, not pressed				
+Edit objects False, unlocked cell	PivotTableInsert	grey, not pressed				
+Edit objects False, unlocked cell	ScenarioManager	enabled, not pressed				
+Edit objects False, unlocked cell	ClearComments	enabled		Unexpected HRESULT has been returned from a call to a COM component.	notes 2	notes 2
+Edit objects False, unlocked cell	ReviewDeleteComment	grey			notes 2	notes 2
+Edit objects False, locked cell	ReviewNewComment	grey, not pressed				
+Edit objects False, locked cell	ShapeRectangle	grey, not pressed				
+Edit objects False, locked cell	ChartInsert	grey, not pressed				
+Edit objects False, locked cell	PivotTableInsert	grey, not pressed				
+Edit objects False, locked cell	ScenarioManager	enabled, not pressed				
+Edit objects False, locked cell	ClearComments	enabled		Unexpected HRESULT has been returned from a call to a COM component.	notes 2	notes 2
+Edit objects False, locked cell	ReviewDeleteComment	grey			notes 2	notes 2
+Use PivotTable True, Edit objects True	RefreshAll	enabled	new style: Microsoft Excel / That command cannot be performed while a protected sheet contains another PivotTable report based on the same source data. To remove protection from the sheet that has the other report, click the sheet tab, and then click Unprotect Sheet (Review tab, Protect group). Then try the command again. [OK]		rows 5 total 10	rows 5 total 10
+Use PivotTable True, Edit objects True	Refresh	grey			rows 5 total 10	rows 5 total 10
+Use PivotTable True, Edit objects True	PivotTableInsert	grey, not pressed				
+Use PivotTable True, Edit objects True	by code: hide item b	by code		Unable to set the Visible property of the PivotItem class	rows 5 total 10	rows 5 total 10
+Use PivotTable True, Edit objects True	by code: page filter to x	by code		0x800A03EC	rows 5 total 10	rows 5 total 10
+Use PivotTable True, Edit objects True	by code: move kind to columns	by code			rows 5 total 10	rows 6 total 3
+Use PivotTable True, Edit objects True	by code: take who out	by code			rows 6 total 3	rows 3 total 3
+Use PivotTable True, Edit objects True	by code: refresh by code	by code		Unable to get the RefreshTable property of the PivotTable class	rows 3 total 3	rows 3 total 3
+Use PivotTable True, Edit objects False	RefreshAll	enabled	new style: Microsoft Excel / That command cannot be performed while a protected sheet contains another PivotTable report based on the same source data. To remove protection from the sheet that has the other report, click the sheet tab, and then click Unprotect Sheet (Review tab, Protect group). Then try the command again. [OK]		rows 5 total 10	rows 5 total 10
+Use PivotTable True, Edit objects False	Refresh	grey			rows 5 total 10	rows 5 total 10
+Use PivotTable True, Edit objects False	PivotTableInsert	grey, not pressed				
+Use PivotTable True, Edit objects False	by code: hide item b	by code		Unable to set the Visible property of the PivotItem class	rows 5 total 10	rows 5 total 10
+Use PivotTable True, Edit objects False	by code: page filter to x	by code		0x800A03EC	rows 5 total 10	rows 5 total 10
+Use PivotTable True, Edit objects False	by code: move kind to columns	by code			rows 5 total 10	rows 6 total 3
+Use PivotTable True, Edit objects False	by code: take who out	by code			rows 6 total 3	rows 3 total 3
+Use PivotTable True, Edit objects False	by code: refresh by code	by code		Unable to get the RefreshTable property of the PivotTable class	rows 3 total 3	rows 3 total 3
+Use PivotTable False, Edit objects True	RefreshAll	enabled	new style: Microsoft Excel / Cannot edit PivotTable on protected sheet. [OK]		rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects True	Refresh	grey			rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects True	PivotTableInsert	grey, not pressed				
+Use PivotTable False, Edit objects True	by code: hide item b	by code		Unable to set the Visible property of the PivotItem class	rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects True	by code: page filter to x	by code		0x800A03EC	rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects True	by code: move kind to columns	by code		Unable to set the Orientation property of the PivotField class	rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects True	by code: take who out	by code		Unable to set the Orientation property of the PivotField class	rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects True	by code: refresh by code	by code		Unable to get the RefreshTable property of the PivotTable class	rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects False	RefreshAll	enabled	new style: Microsoft Excel / Cannot edit PivotTable on protected sheet. [OK]		rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects False	Refresh	grey			rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects False	PivotTableInsert	grey, not pressed				
+Use PivotTable False, Edit objects False	by code: hide item b	by code		Unable to set the Visible property of the PivotItem class	rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects False	by code: page filter to x	by code		0x800A03EC	rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects False	by code: move kind to columns	by code		Unable to set the Orientation property of the PivotField class	rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects False	by code: take who out	by code		Unable to set the Orientation property of the PivotField class	rows 5 total 10	rows 5 total 10
+Use PivotTable False, Edit objects False	by code: refresh by code	by code		Unable to get the RefreshTable property of the PivotTable class	rows 5 total 10	rows 5 total 10
+Use PivotTable no protection, Edit objects True	RefreshAll	enabled			rows 5 total 10	rows 5 total 10
+Use PivotTable no protection, Edit objects True	Refresh	enabled			rows 5 total 10	rows 5 total 10
+Use PivotTable no protection, Edit objects True	PivotTableInsert	grey, not pressed				
+Use PivotTable no protection, Edit objects True	by code: hide item b	by code			rows 5 total 10	rows 4 total 8
+Use PivotTable no protection, Edit objects True	by code: page filter to x	by code			rows 4 total 8	rows 3 total 1
+Use PivotTable no protection, Edit objects True	by code: move kind to columns	by code			rows 3 total 1	rows 5 total 1
+Use PivotTable no protection, Edit objects True	by code: take who out	by code			rows 5 total 1	rows 3 total 3
+Use PivotTable no protection, Edit objects True	by code: refresh by code	by code			rows 3 total 3	rows 3 total 3
+Use PivotTable no protection, Edit objects False	RefreshAll	enabled			rows 5 total 10	rows 5 total 10
+Use PivotTable no protection, Edit objects False	Refresh	enabled			rows 5 total 10	rows 5 total 10
+Use PivotTable no protection, Edit objects False	PivotTableInsert	grey, not pressed				
+Use PivotTable no protection, Edit objects False	by code: hide item b	by code			rows 5 total 10	rows 4 total 8
+Use PivotTable no protection, Edit objects False	by code: page filter to x	by code			rows 4 total 8	rows 3 total 1
+Use PivotTable no protection, Edit objects False	by code: move kind to columns	by code			rows 3 total 1	rows 5 total 1
+Use PivotTable no protection, Edit objects False	by code: take who out	by code			rows 5 total 1	rows 3 total 3
+Use PivotTable no protection, Edit objects False	by code: refresh by code	by code			rows 3 total 3	rows 3 total 3
