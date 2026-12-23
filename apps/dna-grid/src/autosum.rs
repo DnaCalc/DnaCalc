@@ -144,7 +144,7 @@ fn total_line(session: Session, first: Key, last: Key, function: &'static str) -
                 return super::refuse_selection(session, "AutoSum without a complete adjacent run of numbers");
             }
             let (above, left) = if vertical { (count, 0) } else { (0, count) };
-            changes.push(Change::Model(ModelChange::Enter { at, text: formula(function, (at.2, at.3), above, left) }));
+            changes.push(Change::Model(ModelChange::Enter { at, text: formula(function, (at.2, at.3), above, left), over: false }));
         }
         session.submit(Batch {
             id: String::new(),

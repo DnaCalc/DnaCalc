@@ -299,7 +299,7 @@ pub fn entry_text(input: Option<&CellInput>) -> String {
         Some(CellInput::Text(text)) => {
             let text = text.text().to_string_lossy();
             match crate::interpret_entry(&text) {
-                Ok(Some(CellInput::Text(_))) => text,
+                Ok(Some(CellInput::Text(_))) if !text.starts_with('\'') => text,
                 _ => format!("'{text}"),
             }
         }
@@ -313,13 +313,20 @@ pub fn entry_text(input: Option<&CellInput>) -> String {
 /// asks for it (Excel 16.0.20625, dc-7xbin). A percentage is `50%`; a date is the region's short date, with two
 /// spaces and the long time when the number or the format has a time of day; any other number has 15 digits.
 pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> String {
-    let plain = entry_text(input);
+    let plain = match input {
+        // A Text cell keeps what is entered, so its text needs no apostrophe.
+        Some(CellInput::Text(text)) if host.number_format(at) == Some("@") => {
+            let text = text.text().to_string_lossy();
+            return if text.starts_with('\'') { format!("'{text}") } else { text };
+        }
+        input => entry_text(input),
+    };
     let Some(CellInput::Number(number)) = input else { return plain };
     let environment = host.entry_environment();
     let Some(profile) = environment.profile else { return plain };
     let number = number.get();
     let digits = |number| {
-        crate::automation::formula::number_digits(number, 21).replacen('.', profile.decimal_separator, 1)
+        crate::automation::formula::edited_digits(number).replacen('.', profile.decimal_separator, 1)
     };
     let shown = |number: f64, code: &str| {
         let system = if host.declared_date1904() {
@@ -329,16 +336,16 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
         };
         calc_func::cell_text(&profile, system, &calc_value::CalcValue::number(number), code).ok()
     };
-    let kind = host.number_format(at).map_or(calc_func::EditedNumber::Plain, calc_func::edited_number);
+    let kind = host.number_format(at).map_or(calc_func::EditedNumber::Plain, |code| calc_func::edited_number(code, Some(number)));
     let text = match kind {
         calc_func::EditedNumber::Plain => None,
         calc_func::EditedNumber::Percent => Some(format!("{}%", digits(number * 100.0))),
         calc_func::EditedNumber::DateTime { .. } if number < 0.0 => None,
         calc_func::EditedNumber::DateTime { date: shows_date, time: shows_time } => {
             let day = number.trunc();
-            // To the nearest second. Excel keeps the day when the time rounds up to midnight, so 46024.999999 is
+            // To the nearest second, a half second down. Excel keeps the day when the time rounds up to midnight, so 46024.999999 is
             // edited as `2026/01/02  00:00:00`, a day less.
-            let seconds = (number.fract() * 86_400.0).round() % 86_400.0;
+            let seconds = (number.fract() * 86_400.0 - 0.5).ceil() % 86_400.0;
             let long_time = if host.options().time_leading_zero { "hh:mm:ss" } else { "h:mm:ss AM/PM" };
             let date = || shown(day, &profile.short_date_pattern.to_ascii_lowercase());
             let time = || shown(seconds / 86_400.0, long_time);

@@ -343,6 +343,21 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
     })).collect()
 }
 
+/// The control as the sheet and the printed page draw it.
+pub(super) fn control_face(c: &calc_skin::FormControlObject, width: f64, height: f64, scale: f64) -> String {
+    calc_skin::control_markup(calc_skin::ControlFace {
+        kind: &c.kind,
+        caption: c.caption.as_deref(),
+        checked: &c.checked,
+        selected: c.selected,
+        items: &c.items,
+        horizontal: c.horizontal,
+        value: c.value,
+        min: c.min.unwrap_or(0),
+        max: c.max.unwrap_or(100),
+    }, width, height, scale)
+}
+
 impl PictureStyle {
     pub(super) fn of(shape: &DrawingObject) -> Option<Self> {
         Some(Self {
@@ -528,17 +543,7 @@ pub(super) fn layer(
                         view! { <span use:styled=markup/> }.into_any()
                     }
                     Visual::Control(c) => {
-                        let markup = calc_skin::control_markup(calc_skin::ControlFace {
-                            kind: &c.kind,
-                            caption: c.caption.as_deref(),
-                            checked: &c.checked,
-                            selected: c.selected,
-                            items: &c.items,
-                            horizontal: c.horizontal,
-                            value: c.value,
-                            min: c.min.unwrap_or(0),
-                            max: c.max.unwrap_or(100),
-                        }, width, height, layout.scale);
+                        let markup = control_face(c, width, height, layout.scale);
                         view! { <span aria-hidden="true" style:pointer-events="none" use:styled=markup/> }.into_any()
                     }
                 };

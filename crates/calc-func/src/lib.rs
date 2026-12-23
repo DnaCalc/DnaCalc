@@ -192,7 +192,7 @@ pub fn read_entry_text(
     }
 }
 
-pub use value_text::EntryFormat;
+pub use value_text::{EntryFormat, takes_percent_sign};
 
 /// Whether a cell of number format `code` reads a typed `1/2` as a half: its first section shows digits. Under
 /// General, a date or a time, or a section of literals alone, the text is a day and a month (Excel 16.0.20625,
@@ -228,12 +228,19 @@ pub enum EditedNumber {
     DateTime { date: bool, time: bool },
 }
 
-/// How a number is edited in a cell of number format `code`, by the format's first section.
-pub fn edited_number(code: &str) -> EditedNumber {
+/// How a number is edited in a cell of number format `code`: by the section that shows `number`, or the first one
+/// where none is given.
+pub fn edited_number(code: &str, number: Option<f64>) -> EditedNumber {
     use format::datetime::{DateTimeFormat, classify_datetime_format, shown_parts};
     let sections = format::format_sections(code);
-    let first = sections.first().map_or("", String::as_str);
-    let mut characters = first.chars();
+    let shown_by = number.and_then(|number| cell_section(code, &crate::value::CalcValue::number(number)));
+    let section = sections.get(shown_by.unwrap_or(0)).map_or("", String::as_str);
+    // `[$-409]` names the language, `[$-F800]` and `[$-F400]` the region's long date and time.
+    let section = match section.strip_prefix("[$-").and_then(|rest| rest.split_once(']')) {
+        Some((_, rest)) => rest,
+        None => section,
+    };
+    let mut characters = section.chars();
     let mut unquoted = String::new();
     while let Some(character) = characters.next() {
         match character {
@@ -249,11 +256,12 @@ pub fn edited_number(code: &str) -> EditedNumber {
     if unquoted.to_ascii_lowercase().contains("general") {
         return EditedNumber::Plain;
     }
-    if matches!(classify_datetime_format(first, '.'), DateTimeFormat::DateTime | DateTimeFormat::NamedDateTime) {
-        let (date, time) = shown_parts(first);
+    if matches!(classify_datetime_format(section, '.'), DateTimeFormat::DateTime | DateTimeFormat::NamedDateTime) {
+        let (date, time) = shown_parts(section);
         return EditedNumber::DateTime { date, time };
     }
-    if unquoted.contains('%') { EditedNumber::Percent } else { EditedNumber::Plain }
+    // So is one in a fraction or a scientific format.
+    if unquoted.contains('%') && !unquoted.contains(['/', 'E', 'e']) { EditedNumber::Percent } else { EditedNumber::Plain }
 }
 
 /// A number in Excel's General format under a locale profile, as a cell shows it.
