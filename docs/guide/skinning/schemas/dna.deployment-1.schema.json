@@ -134,6 +134,11 @@
         "args": {
           "default": null
         },
+        "captioned": {
+          "default": false,
+          "description": "A ribbon group shows the label beside the icon. Without this a node with an icon shows only that, except as a tall button and in a menu.",
+          "type": "boolean"
+        },
         "children": {
           "default": [],
           "items": {

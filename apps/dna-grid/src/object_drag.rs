@@ -3,8 +3,6 @@
 //! The worksheet notes where it draws each object. A press on an object or a handle that then moves draws the object
 //! at its new place, and letting go sends the new frames to the workbook. Escape gives it up.
 
-use std::collections::BTreeSet;
-
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::metrics::GridMetrics;
 use calc_skin::{ModelChange, ObjectCorner, ObjectFrame, ObjectRect, SourceRef};
@@ -45,12 +43,12 @@ impl Placed {
         Self { sheet: Some(sheet), layout: layout.clone(), column_scale, frames }
     }
 
-    pub(super) fn names(&self, sheet: Sheet) -> BTreeSet<String> {
-        self.frames.iter().filter(|_| self.sheet == Some(sheet)).map(|(name, _)| name.clone()).collect()
+    pub(super) fn rect(&self, sheet: Sheet, name: &str) -> Option<ObjectRect> {
+        self.frames.iter().filter(|_| self.sheet == Some(sheet)).find(|(held, _)| held == name).map(|(_, rect)| *rect)
     }
 
     /// The frame as the workbook keeps it: its corners in the cells that hold them.
-    fn frame(&self, sheet: Sheet, rect: ObjectRect) -> ObjectFrame {
+    pub(super) fn frame(&self, sheet: Sheet, rect: ObjectRect) -> ObjectFrame {
         let corner = |x: f64, y: f64| {
             let column = self.layout.col_at(x / self.column_scale, COLUMNS);
             let row = self.layout.row_at(y, ROWS);
@@ -64,7 +62,7 @@ impl Placed {
     }
 
     /// `at` moved to the nearest edge of a column (or row).
-    fn snapped(&self, at: f64, columns: bool) -> f64 {
+    pub(super) fn snapped(&self, at: f64, columns: bool) -> f64 {
         let (start, next) = if columns {
             let column = self.layout.col_at(at / self.column_scale, COLUMNS);
             (self.layout.col_start(column) * self.column_scale, self.layout.col_start(column + 1) * self.column_scale)

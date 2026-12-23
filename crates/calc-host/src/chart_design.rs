@@ -350,9 +350,7 @@ fn one_object(host: &HostState, sheet: SheetId, name: &str, place: Option<[f64; 
     if definitions.controls(sheet).iter().any(|control| control.name == name) {
         return Err("A form control cannot be deleted, moved or resized yet (dc-sei2d).".into());
     }
-    let mut held = host.shapes(sheet).iter().filter(|shape| shape.name == name);
-    let id = held.next().filter(|_| held.next().is_none())
-        .ok_or("Select one object: its name is not on the sheet or is there twice.")?.id;
+    let id = crate::drawing_edit::shape_named(host, sheet, name)?.id;
     let change = match place.map(|place| place.map(|at| Some(Points::new(at)))) {
         None => ShapeChange::Delete { id },
         Some([left, top, width, height]) => ShapeChange::Place { id, left, top, width, height },
@@ -374,13 +372,21 @@ impl HostSession {
             ObjectsChange::Delete(names) => names.iter().map(|name| (name.as_str(), None)).collect(),
             ObjectsChange::Place(places) => places.iter().map(|(name, place)| (name.as_str(), Some(*place))).collect(),
         };
+        self.prepare_steps(steps, |host, (name, place)| one_object(host, sheet, name, place))
+    }
+
+    /// Plans each step on what the ones before it leave: an edit of drawing objects holds the sheet's whole list.
+    pub(crate) fn prepare_steps<T>(
+        &self, steps: Vec<T>, plan: impl Fn(&HostState, T) -> Result<Vec<CellEdit>, String>,
+    ) -> Result<Vec<CellEdit>, String> {
         let mut edits = Vec::new();
         let mut staged: Option<Self> = None;
-        for (at, (name, place)) in steps.iter().enumerate() {
+        let mut left = steps.len();
+        for step in steps {
+            left -= 1;
             let session = staged.as_ref().unwrap_or(self);
-            let step = one_object(session.host(), sheet, name, *place)?;
-            if at + 1 < steps.len() {
-                // The next one is planned on what the ones before it leave: both hold the sheet's whole list.
+            let step = plan(session.host(), step)?;
+            if left > 0 && !step.is_empty() {
                 let model = session.for_staged_edits(session.host().model().clone())
                     .preview_edits(&step).map_err(|error| error.to_string())?;
                 staged = Some(session.for_staged_edits(model));

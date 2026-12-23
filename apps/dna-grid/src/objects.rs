@@ -521,6 +521,7 @@ pub(super) fn layer(
                 let primary = named.insert(name.clone());
                 let target = object.source.clone();
                 let context_target = target.clone();
+                let double_target = target.clone();
                 let title = object.title.clone();
                 let picture = object.visual.picture();
                 let control = object.visual.control();
@@ -609,6 +610,7 @@ pub(super) fn layer(
                         on:pointerup=move |event| object_drag::release(session, &event)
                         on:pointercancel=move |_| { object_drag::cancel(session); }
                         on:contextmenu=move |event| super::object_menu::on_context(session, &context_target, event)
+                        on:dblclick=move |_| super::object_draw::double_click(session, &double_target)
                         on:click=move |event: leptos::ev::MouseEvent| {
                             if object_drag::ends(session) {
                                 return;

@@ -415,6 +415,54 @@ mod tests {
         Shape::new(2, "S".into(), kind, anchor)
     }
 
+    /// The pictures of the Shapes menu are the shapes themselves. `DNACALC_WRITE_SHAPES=1` writes them anew.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn dc_sei2d__the_shapes_menu_shows_each_shape_as_the_sheet_draws_it() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/dna-kit/data/shapes.tsv");
+        let listed = std::fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
+        let mut heading = "";
+        let mut made = String::new();
+        for line in listed.lines() {
+            let mut fields = line.split('\t');
+            let (preset, caption) = (fields.next().unwrap(), fields.next());
+            let Some(caption) = caption else {
+                heading = line;
+                made += &format!("{line}\n");
+                continue;
+            };
+            let flat = ["# Rectangles", "# Flowchart", "# Callouts"].contains(&heading);
+            let (width, height) = (13.0, if flat { 9.0 } else { 13.0 });
+            let mut s = shape(ShapeKind::Shape);
+            s.geometry = Some(preset.into());
+            s.extent = ((width * EMU_PER_PIXEL) as i64, (height * EMU_PER_PIXEL) as i64);
+            s.fill = ShapeFill::None;
+            let drawn = drawn(&s, &[], &[]).unwrap_or_else(|| panic!("{preset} is not drawn"));
+            let markup = calc_skin::shape_markup(&drawn, width, height, 1.0, "i", &|_| None).unwrap();
+            let paths: Vec<&str> = markup.split(" d=\"").skip(1).map(|rest| rest.split('"').next().unwrap()).collect();
+            assert!(!paths.is_empty(), "{preset}: {markup}");
+            // One decimal is enough at this size.
+            let mut path = String::new();
+            let mut number = String::new();
+            for part in paths.join(" ").chars().chain([' ']) {
+                if part.is_ascii_digit() || part == '.' || part == '-' {
+                    number.push(part);
+                    continue;
+                }
+                if !number.is_empty() {
+                    path += &format!("{}", (number.parse::<f64>().unwrap() * 10.0).round() / 10.0);
+                    number.clear();
+                }
+                path.push(part);
+            }
+            made += &format!("{preset}\t{caption}\t{}\t{}\n", if flat { "3.5" } else { "1.5" }, path.trim_end());
+        }
+        if std::env::var_os("DNACALC_WRITE_SHAPES").is_some() {
+            std::fs::write(&file, &made).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap().replace("\r\n", "\n"), made);
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_zjsg_2__a_stated_fill_outline_dash_and_text_are_drawn() {

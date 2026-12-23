@@ -1788,6 +1788,27 @@ fn prepare_one(
                     edits.extend(state.session().prepare_objects(id, &change)
                         .map_err(|reason| Refusal::Excel { reason })?);
                 }
+                ModelChange::InsertDrawing { sheet, drawing, frame } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Insert an object as one workbook change"));
+                    }
+                    let id = crate::query::checked_sheet(state.session().host(), *sheet)?;
+                    let place = crate::objects::points(state.session().host(), id, frame)?;
+                    let object = crate::drawing_edit::object(drawing)?;
+                    edits.extend(state.session().prepare_new_object(id, &object, place)
+                        .map_err(|reason| Refusal::Excel { reason })?);
+                }
+                ModelChange::ChangeDrawings { sheet, names, change } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change worksheet objects as one workbook change"));
+                    }
+                    let id = crate::query::checked_sheet(state.session().host(), *sheet)?;
+                    let change = crate::drawing_edit::change(change)?;
+                    edits.extend(state.session().prepare_drawing_change(id, names, &change)
+                        .map_err(|reason| Refusal::Excel { reason })?);
+                }
                 ModelChange::InsertChart { selected, chart, shown } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "3c35a4dbc16a3c29",
+      "revision": "8085e22df6eb8706",
       "tabs": [
         {
           "command": "file.page",
@@ -1332,6 +1332,7 @@
               "label": "Styles"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "children": [
@@ -1874,6 +1875,7 @@
                   "label": "Manage Rules..."
                 }
               ],
+              "icon": "conditional-formatting",
               "id": "h-l",
               "keytip": "L",
               "kind": "menu",
@@ -1881,6 +1883,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "args": "TableStyleMedium2",
@@ -1910,6 +1913,7 @@
                   }
                 }
               ],
+              "icon": "format-as-table",
               "id": "h-t",
               "keytip": "T",
               "kind": "menu",
@@ -1917,6 +1921,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "args": "Normal",
@@ -1943,6 +1948,7 @@
                   }
                 }
               ],
+              "icon": "cell-styles",
               "id": "h-j",
               "keytip": "J",
               "kind": "menu",
@@ -1955,6 +1961,7 @@
               "label": "Cells"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.insert-cells",
@@ -2009,6 +2016,7 @@
                   "label": "Insert Sheet"
                 }
               ],
+              "icon": "insert-cells",
               "id": "h-i",
               "keytip": "I",
               "kind": "menu",
@@ -2016,6 +2024,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.delete-cells",
@@ -2058,6 +2067,7 @@
                   "label": "Delete Sheet"
                 }
               ],
+              "icon": "delete-cells",
               "id": "h-d",
               "keytip": "D",
               "kind": "menu",
@@ -2065,6 +2075,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.row-height",
@@ -2268,7 +2279,9 @@
                   "label": "Tab Color"
                 },
                 {
+                  "captioned": true,
                   "command": "classic.protect-sheet",
+                  "icon": "protect-sheet",
                   "id": "TabHome.GroupCells.FormatCellsMenu.SheetProtect",
                   "keytip": "P",
                   "kind": "button",
@@ -2289,6 +2302,7 @@
                   "label": "Format Cells..."
                 }
               ],
+              "icon": "format-cells",
               "id": "h-o",
               "keytip": "O",
               "kind": "menu",
@@ -2412,7 +2426,9 @@
                   }
                 },
                 {
+                  "captioned": true,
                   "command": "grid.flash-fill",
+                  "icon": "flash-fill",
                   "id": "h-f-i-f",
                   "keytip": "F",
                   "kind": "button",
@@ -2479,6 +2495,7 @@
               "line": "third-of-three"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.sort-ascending",
@@ -2504,27 +2521,34 @@
                   "label": "Custom Sort..."
                 },
                 {
+                  "captioned": true,
                   "command": "grid.toggle-filter",
+                  "icon": "filter",
                   "id": "TabHome.GroupEditingExcel.SortFilterMenu.Filter",
                   "keytip": "F",
                   "kind": "button",
                   "label": "Filter"
                 },
                 {
+                  "captioned": true,
                   "command": "grid.clear-filter",
+                  "icon": "filter-clear",
                   "id": "TabHome.GroupEditingExcel.SortFilterMenu.SortClear",
                   "keytip": "C",
                   "kind": "button",
                   "label": "Clear"
                 },
                 {
+                  "captioned": true,
                   "command": "grid.reapply-filter",
+                  "icon": "filter-reapply",
                   "id": "TabHome.GroupEditingExcel.SortFilterMenu.FilterReapply",
                   "keytip": "Y",
                   "kind": "button",
                   "label": "Reapply"
                 }
               ],
+              "icon": "sort-filter",
               "id": "TabHome.GroupEditingExcel.SortFilterMenu",
               "keytip": "S",
               "kind": "menu",
@@ -2532,6 +2556,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.find",
@@ -2606,13 +2631,16 @@
                   }
                 },
                 {
+                  "captioned": true,
                   "command": "grid.selection-pane",
+                  "icon": "selection-pane",
                   "id": "TabHome.GroupEditingExcel.SelectMenuExcel.SelectionPane",
                   "keytip": "P",
                   "kind": "button",
                   "label": "Selection Pane..."
                 }
               ],
+              "icon": "find",
               "id": "h-f-d",
               "keytip": "F D",
               "kind": "menu",
@@ -2625,6 +2653,8 @@
               "label": "Add-ins"
             },
             {
+              "captioned": true,
+              "icon": "add-ins",
               "id": "TabHome.GroupOfficeExtensionsAddinFlyout.OfficeExtensionsShowAddinFlyout",
               "keytip": "A S",
               "kind": "button",
@@ -2648,6 +2678,7 @@
               "label": "Tables"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabInsert.GroupInsertTablesExcel.InsertPivotTableDropdown.CreatePivotTableFromTableRange",
@@ -2680,6 +2711,7 @@
                   }
                 }
               ],
+              "icon": "pivot-table",
               "id": "TabInsert.GroupInsertTablesExcel.InsertPivotTableDropdown",
               "keytip": "V",
               "kind": "menu",
@@ -2687,6 +2719,8 @@
               "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "pivot-table-suggested",
               "id": "TabInsert.GroupInsertTablesExcel.PivotTableSuggestion",
               "keytip": "S P",
               "kind": "button",
@@ -2698,7 +2732,9 @@
               }
             },
             {
+              "captioned": true,
               "command": "classic.create-table",
+              "icon": "table",
               "id": "n-t",
               "keytip": "T",
               "kind": "button",
@@ -2706,6 +2742,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabInsert.GroupInsertTablesExcel.SplitButtonMsForm.MsFormInsert",
@@ -2748,6 +2785,7 @@
                   }
                 }
               ],
+              "icon": "form",
               "id": "TabInsert.GroupInsertTablesExcel.SplitButtonMsForm",
               "keytip": "F R",
               "kind": "menu",
@@ -2760,17 +2798,26 @@
               "label": "Illustrations"
             },
             {
+              "captioned": true,
+              "children": [
+                {
+                  "args": "shapes:",
+                  "command": "grid.draw-shape",
+                  "id": "TabInsert.GroupInsertIllustrations.ShapesInsertGallery.all",
+                  "kind": "button",
+                  "label": "Shapes"
+                }
+              ],
+              "icon": "shapes",
               "id": "TabInsert.GroupInsertIllustrations.ShapesInsertGallery",
               "keytip": "S H",
-              "kind": "button",
+              "kind": "menu",
               "label": "Shapes",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "icon-picture",
               "id": "TabInsert.GroupInsertIllustrations.IconInsertFromFile",
               "keytip": "N S",
               "kind": "button",
@@ -2782,6 +2829,7 @@
               }
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabInsert.GroupInsertIllustrations.Insert3DModelDropdown.Insert3DModelFromFile",
@@ -2804,6 +2852,7 @@
                   }
                 }
               ],
+              "icon": "model-3d",
               "id": "TabInsert.GroupInsertIllustrations.Insert3DModelDropdown",
               "keytip": "S 3",
               "kind": "menu",
@@ -2811,6 +2860,8 @@
               "line": "first-of-three"
             },
             {
+              "captioned": true,
+              "icon": "smart-art",
               "id": "TabInsert.GroupInsertIllustrations.SmartArtInsert",
               "keytip": "M 1",
               "kind": "button",
@@ -2822,6 +2873,7 @@
               }
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabInsert.GroupInsertIllustrations.ScreenshotInsertGallery.ScreenClipping",
@@ -2834,6 +2886,7 @@
                   }
                 }
               ],
+              "icon": "screenshot",
               "id": "TabInsert.GroupInsertIllustrations.ScreenshotInsertGallery",
               "keytip": "S C",
               "kind": "menu",
@@ -2841,6 +2894,7 @@
               "line": "third-of-three"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "children": [
@@ -2883,14 +2937,11 @@
                 {
                   "children": [
                     {
+                      "command": "grid.insert-picture",
                       "id": "TabInsert.GroupInsertIllustrations.InsertPicturesInCellOverCellsMenu.InsertPicturePlaceOverCellsMenu.PictureInsertFromFile",
                       "keytip": "D",
                       "kind": "button",
-                      "label": "This Device...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
+                      "label": "This Device..."
                     },
                     {
                       "id": "TabInsert.GroupInsertIllustrations.InsertPicturesInCellOverCellsMenu.InsertPicturePlaceOverCellsMenu.InsertM365Picture",
@@ -2919,6 +2970,7 @@
                   "label": "Place over Cells"
                 }
               ],
+              "icon": "pictures",
               "id": "TabInsert.GroupInsertIllustrations.InsertPicturesInCellOverCellsMenu",
               "keytip": "P",
               "kind": "menu",
@@ -2931,6 +2983,8 @@
               "label": "Charts"
             },
             {
+              "captioned": true,
+              "icon": "chart-suggested",
               "id": "TabInsert.GroupInsertChartsExcel.ChartInsertGalleryNew",
               "keytip": "R",
               "kind": "button",
@@ -3250,6 +3304,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabInsert.GroupInsertChartsExcel.NewPivotChartSplitButton.PivotChartInsert",
@@ -3272,6 +3327,7 @@
                   }
                 }
               ],
+              "icon": "pivot-chart",
               "id": "TabInsert.GroupInsertChartsExcel.NewPivotChartSplitButton",
               "keytip": "S Z",
               "kind": "menu",
@@ -3327,6 +3383,8 @@
               "label": "Filters"
             },
             {
+              "captioned": true,
+              "icon": "slicer",
               "id": "TabInsert.GroupSlicerInsert.SlicerInsert",
               "keytip": "S F",
               "kind": "button",
@@ -3338,6 +3396,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "timeline",
               "id": "TabInsert.GroupSlicerInsert.InsertTimeline",
               "keytip": "S T",
               "kind": "button",
@@ -3368,7 +3428,9 @@
               "label": "Comments"
             },
             {
+              "captioned": true,
               "command": "classic.cell-comment",
+              "icon": "comment",
               "id": "TabInsert.GroupInsertComments.InsertNewComment",
               "keytip": "C M",
               "kind": "button",
@@ -3381,6 +3443,8 @@
               "label": "Controls"
             },
             {
+              "captioned": true,
+              "icon": "check-box-ticked",
               "id": "TabInsert.GroupCellControls.InsertInCellCheckbox",
               "keytip": "C B",
               "kind": "button",
@@ -3397,17 +3461,18 @@
               "label": "Text"
             },
             {
+              "captioned": true,
+              "command": "grid.insert-text-box",
+              "icon": "text-box",
               "id": "TabInsert.GroupInsertText.TextBoxInsertExcel",
               "keytip": "X",
-              "kind": "toggle",
+              "kind": "button",
               "label": "Text Box",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "header-footer",
               "id": "TabInsert.GroupInsertText.HeaderFooterInsert",
               "keytip": "H 1",
               "kind": "button",
@@ -3419,6 +3484,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "word-art",
               "id": "TabInsert.GroupInsertText.WordArtInsertGallery",
               "keytip": "W",
               "kind": "button",
@@ -3430,6 +3497,7 @@
               }
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabInsert.GroupInsertText.SignatureLineInsertMenu.SignatureServicesAdd",
@@ -3442,6 +3510,7 @@
                   }
                 }
               ],
+              "icon": "signature",
               "id": "TabInsert.GroupInsertText.SignatureLineInsertMenu",
               "keytip": "G",
               "kind": "menu",
@@ -3449,6 +3518,8 @@
               "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "embedded-object",
               "id": "TabInsert.GroupInsertText.OleObjectctInsert",
               "keytip": "J",
               "kind": "button",
@@ -3465,6 +3536,7 @@
               "label": "Symbols"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabInsert.GroupInsertSymbols.InsertBuildingBlocksEquationsGallery.EquationInsertNew",
@@ -3487,6 +3559,7 @@
                   }
                 }
               ],
+              "icon": "equation",
               "id": "TabInsert.GroupInsertSymbols.InsertBuildingBlocksEquationsGallery",
               "keytip": "E",
               "kind": "menu",
@@ -3515,6 +3588,7 @@
               "label": "Themes"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabPageLayoutExcel.GroupThemesExcel.ThemesGallery.ThemeBrowseForThemes",
@@ -3537,6 +3611,7 @@
                   }
                 }
               ],
+              "icon": "themes",
               "id": "TabPageLayoutExcel.GroupThemesExcel.ThemesGallery",
               "keytip": "T H",
               "kind": "menu",
@@ -3544,6 +3619,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabPageLayoutExcel.GroupThemesExcel.ThemeColorsGallery.ThemeColorsCreateNew",
@@ -3556,6 +3632,7 @@
                   }
                 }
               ],
+              "icon": "theme-colors",
               "id": "TabPageLayoutExcel.GroupThemesExcel.ThemeColorsGallery",
               "keytip": "T C",
               "kind": "menu",
@@ -3563,6 +3640,7 @@
               "line": "first-of-three"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabPageLayoutExcel.GroupThemesExcel.ThemeFontsGallery.ThemeFontsCreateNew",
@@ -3575,6 +3653,7 @@
                   }
                 }
               ],
+              "icon": "theme-fonts",
               "id": "TabPageLayoutExcel.GroupThemesExcel.ThemeFontsGallery",
               "keytip": "T F",
               "kind": "menu",
@@ -3582,6 +3661,8 @@
               "line": "second-of-three"
             },
             {
+              "captioned": true,
+              "icon": "theme-effects",
               "id": "TabPageLayoutExcel.GroupThemesExcel.ThemeEffectsGallery",
               "keytip": "T E",
               "kind": "button",
@@ -3598,6 +3679,7 @@
               "label": "Page Setup"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.margins-normal",
@@ -3625,6 +3707,7 @@
                   "label": "Custom Margins..."
                 }
               ],
+              "icon": "page-margins",
               "id": "p-m",
               "keytip": "M",
               "kind": "menu",
@@ -3632,6 +3715,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.page-portrait",
@@ -3646,6 +3730,7 @@
                   "label": "Landscape"
                 }
               ],
+              "icon": "page-orientation",
               "id": "p-o",
               "keytip": "O",
               "kind": "menu",
@@ -3653,6 +3738,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "args": "1",
@@ -3732,6 +3818,7 @@
                   "label": "More Paper Sizes..."
                 }
               ],
+              "icon": "page-size",
               "id": "p-z",
               "keytip": "S Z",
               "kind": "menu",
@@ -3739,6 +3826,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.set-print-area",
@@ -3762,6 +3850,7 @@
                   "label": "Add to Print Area"
                 }
               ],
+              "icon": "print-area",
               "id": "p-r",
               "keytip": "R",
               "kind": "menu",
@@ -3769,6 +3858,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.insert-page-break",
@@ -3792,6 +3882,7 @@
                   "label": "Reset All Page Breaks"
                 }
               ],
+              "icon": "page-breaks",
               "id": "p-b",
               "keytip": "B",
               "kind": "menu",
@@ -3799,6 +3890,8 @@
               "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "sheet-background",
               "id": "TabPageLayoutExcel.GroupPageSetup.SheetBackground",
               "keytip": "G",
               "kind": "button",
@@ -3810,7 +3903,9 @@
               }
             },
             {
+              "captioned": true,
               "command": "classic.print-titles",
+              "icon": "print-titles",
               "id": "p-i",
               "keytip": "I",
               "kind": "button",
@@ -4030,65 +4125,61 @@
               "label": "Arrange"
             },
             {
+              "captioned": true,
               "children": [
                 {
+                  "command": "grid.bring-forward",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectBringForwardMenu.ObjectBringForward",
                   "keytip": "F",
                   "kind": "button",
-                  "label": "Bring Forward",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Bring Forward"
                 },
                 {
+                  "command": "grid.bring-to-front",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectBringForwardMenu.ObjectBringToFront",
                   "keytip": "R",
                   "kind": "button",
-                  "label": "Bring to Front",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Bring to Front"
                 }
               ],
+              "command": "grid.bring-forward",
+              "icon": "bring-forward",
               "id": "TabPageLayoutExcel.GroupArrange.ObjectBringForwardMenu",
               "keytip": "A F",
-              "kind": "menu",
+              "kind": "split",
               "label": "Bring Forward",
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
+                  "command": "grid.send-backward",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectSendBackwardMenu.ObjectSendBackward",
                   "keytip": "B",
                   "kind": "button",
-                  "label": "Send Backward",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Send Backward"
                 },
                 {
+                  "command": "grid.send-to-back",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectSendBackwardMenu.ObjectSendToBack",
                   "keytip": "K",
                   "kind": "button",
-                  "label": "Send to Back",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Send to Back"
                 }
               ],
+              "command": "grid.send-backward",
+              "icon": "send-backward",
               "id": "TabPageLayoutExcel.GroupArrange.ObjectSendBackwardMenu",
               "keytip": "A E",
-              "kind": "menu",
+              "kind": "split",
               "label": "Send Backward",
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "grid.selection-pane",
+              "icon": "selection-pane",
               "id": "TabPageLayoutExcel.GroupArrange.SelectionPane",
               "keytip": "A P",
               "kind": "button",
@@ -4096,86 +4187,63 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
+                  "command": "grid.align-objects-left",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.ObjectsAlignLeft",
                   "keytip": "L",
                   "kind": "button",
-                  "label": "Align Left",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Align Left"
                 },
                 {
+                  "command": "grid.align-objects-center",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.ObjectsAlignCenterHorizontal",
                   "keytip": "C",
                   "kind": "button",
-                  "label": "Align Center",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Align Center"
                 },
                 {
+                  "command": "grid.align-objects-right",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.ObjectsAlignRight",
                   "keytip": "R",
                   "kind": "button",
-                  "label": "Align Right",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Align Right"
                 },
                 {
+                  "command": "grid.align-objects-top",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.ObjectsAlignTop",
                   "keytip": "T",
                   "kind": "button",
-                  "label": "Align Top",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Align Top"
                 },
                 {
+                  "command": "grid.align-objects-middle",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.ObjectsAlignMiddleVertical",
                   "keytip": "M",
                   "kind": "button",
-                  "label": "Align Middle",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Align Middle"
                 },
                 {
+                  "command": "grid.align-objects-bottom",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.ObjectsAlignBottom",
                   "keytip": "B",
                   "kind": "button",
-                  "label": "Align Bottom",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Align Bottom"
                 },
                 {
+                  "command": "grid.distribute-objects-across",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.AlignDistributeHorizontallyClassic",
                   "keytip": "H",
                   "kind": "button",
-                  "label": "Distribute Horizontally",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Distribute Horizontally"
                 },
                 {
+                  "command": "grid.distribute-objects-down",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.AlignDistributeVerticallyClassic",
                   "keytip": "V",
                   "kind": "button",
-                  "label": "Distribute Vertically",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Distribute Vertically"
                 },
                 {
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu.SnapToGrid",
@@ -4208,6 +4276,7 @@
                   }
                 }
               ],
+              "icon": "align-objects",
               "id": "TabPageLayoutExcel.GroupArrange.ObjectAlignMenu",
               "keytip": "A A",
               "kind": "menu",
@@ -4215,15 +4284,13 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
+                  "command": "grid.group-objects",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectsGroupMenu.ObjectsGroup",
                   "kind": "button",
-                  "label": "Group",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Group"
                 },
                 {
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectsGroupMenu.ObjectsRegroup",
@@ -4235,15 +4302,13 @@
                   }
                 },
                 {
+                  "command": "grid.ungroup-objects",
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectsGroupMenu.ObjectsUngroup",
                   "kind": "button",
-                  "label": "Ungroup",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Ungroup"
                 }
               ],
+              "icon": "group-objects",
               "id": "TabPageLayoutExcel.GroupArrange.ObjectsGroupMenu",
               "keytip": "A G",
               "kind": "menu",
@@ -4251,7 +4316,36 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
+                {
+                  "command": "grid.rotate-right",
+                  "id": "TabPageLayoutExcel.GroupArrange.ObjectRotateGallery.rotate-right",
+                  "keytip": "R",
+                  "kind": "button",
+                  "label": "Rotate Right 90°"
+                },
+                {
+                  "command": "grid.rotate-left",
+                  "id": "TabPageLayoutExcel.GroupArrange.ObjectRotateGallery.rotate-left",
+                  "keytip": "L",
+                  "kind": "button",
+                  "label": "Rotate Left 90°"
+                },
+                {
+                  "command": "grid.flip-vertical",
+                  "id": "TabPageLayoutExcel.GroupArrange.ObjectRotateGallery.flip-vertical",
+                  "keytip": "V",
+                  "kind": "button",
+                  "label": "Flip Vertical"
+                },
+                {
+                  "command": "grid.flip-horizontal",
+                  "id": "TabPageLayoutExcel.GroupArrange.ObjectRotateGallery.flip-horizontal",
+                  "keytip": "H",
+                  "kind": "button",
+                  "label": "Flip Horizontal"
+                },
                 {
                   "id": "TabPageLayoutExcel.GroupArrange.ObjectRotateGallery.ObjectRotationOptionsDialog",
                   "kind": "button",
@@ -4262,6 +4356,7 @@
                   }
                 }
               ],
+              "icon": "rotate-object",
               "id": "TabPageLayoutExcel.GroupArrange.ObjectRotateGallery",
               "keytip": "A Y",
               "kind": "menu",
@@ -4670,7 +4765,9 @@
               "label": "Defined Names"
             },
             {
+              "captioned": true,
               "command": "classic.name-manager",
+              "icon": "name-manager",
               "id": "m-n",
               "keytip": "N",
               "kind": "button",
@@ -4678,6 +4775,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.define-name",
@@ -4697,6 +4795,7 @@
                   }
                 }
               ],
+              "icon": "define-name",
               "id": "m-m",
               "keytip": "M",
               "kind": "menu",
@@ -4704,6 +4803,7 @@
               "line": "first-of-three"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "args": "",
@@ -4719,6 +4819,7 @@
                   "label": "Paste Names..."
                 }
               ],
+              "icon": "name-in-formula",
               "id": "m-s",
               "keytip": "S",
               "kind": "menu",
@@ -4726,7 +4827,9 @@
               "line": "second-of-three"
             },
             {
+              "captioned": true,
               "command": "classic.create-names",
+              "icon": "names-from-selection",
               "id": "TabFormulas.GroupNamedCells.NameCreateFromSelection",
               "keytip": "C",
               "kind": "button",
@@ -4739,7 +4842,9 @@
               "label": "Formula Auditing"
             },
             {
+              "captioned": true,
               "command": "grid.trace-precedents",
+              "icon": "trace-precedents",
               "id": "m-p",
               "keytip": "P",
               "kind": "button",
@@ -4747,7 +4852,9 @@
               "line": "first-of-three"
             },
             {
+              "captioned": true,
               "command": "grid.trace-dependents",
+              "icon": "trace-dependents",
               "id": "m-d",
               "keytip": "D",
               "kind": "button",
@@ -4755,6 +4862,7 @@
               "line": "second-of-three"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "grid.clear-traces",
@@ -4778,6 +4886,7 @@
                   "label": "Remove Dependent Arrows"
                 }
               ],
+              "icon": "remove-arrows",
               "id": "m-a",
               "keytip": "A",
               "kind": "menu",
@@ -4785,7 +4894,9 @@
               "line": "third-of-three"
             },
             {
+              "captioned": true,
               "command": "grid.toggle-formulas",
+              "icon": "show-formulas",
               "id": "m-h",
               "keytip": "H",
               "kind": "button",
@@ -4793,6 +4904,7 @@
               "line": "first-of-three"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.error-checking",
@@ -4818,6 +4930,7 @@
                   }
                 }
               ],
+              "icon": "error-checking",
               "id": "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu",
               "keytip": "K",
               "kind": "menu",
@@ -4825,7 +4938,9 @@
               "line": "second-of-three"
             },
             {
+              "captioned": true,
               "command": "explorer.dock",
+              "icon": "evaluate-formula",
               "id": "m-v",
               "keytip": "V",
               "kind": "button",
@@ -4833,6 +4948,8 @@
               "line": "third-of-three"
             },
             {
+              "captioned": true,
+              "icon": "watch-window",
               "id": "TabFormulas.GroupFormulaAuditing.WatchWindow",
               "keytip": "W",
               "kind": "toggle",
@@ -4887,7 +5004,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "calc.calculate",
+              "icon": "calculate-now",
               "id": "TabFormulas.GroupCalculation.CalculateNow",
               "keytip": "B",
               "kind": "button",
@@ -4895,7 +5014,9 @@
               "line": "first-of-two"
             },
             {
+              "captioned": true,
               "command": "calc.calculate-sheet",
+              "icon": "calculate-sheet",
               "id": "TabFormulas.GroupCalculation.CalculateSheet",
               "keytip": "J",
               "kind": "button",
@@ -4915,6 +5036,7 @@
               "label": "Get & Transform Data"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryModernGetData",
@@ -4939,6 +5061,8 @@
                       }
                     },
                     {
+                      "captioned": true,
+                      "icon": "text-file",
                       "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromFileSubscription19.GetPowerQueryGetTransformDataFromText",
                       "keytip": "T",
                       "kind": "button",
@@ -5261,6 +5385,8 @@
                 {
                   "children": [
                     {
+                      "captioned": true,
+                      "icon": "table",
                       "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryGetTransformDataFromTable",
                       "keytip": "T",
                       "kind": "button",
@@ -5271,6 +5397,8 @@
                       }
                     },
                     {
+                      "captioned": true,
+                      "icon": "map",
                       "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19.PowerQueryGetTransformDataFromOtherSourceSubscription19.GetPowerQueryDataFromWeb",
                       "keytip": "W",
                       "kind": "button",
@@ -5425,6 +5553,7 @@
                   }
                 }
               ],
+              "icon": "get-data",
               "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryGetTransformDataMenuSubscription19",
               "keytip": "P N",
               "kind": "menu",
@@ -5432,6 +5561,8 @@
               "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "text-file",
               "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.GetPowerQueryGetTransformDataFromText",
               "keytip": "F T",
               "kind": "button",
@@ -5443,6 +5574,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "map",
               "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.GetPowerQueryDataFromWeb",
               "keytip": "F W",
               "kind": "button",
@@ -5454,6 +5587,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "table",
               "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.GetPowerQueryGetTransformDataFromTable",
               "keytip": "P T",
               "kind": "button",
@@ -5465,6 +5600,7 @@
               }
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.DataFromPicture.DataFromScreenshot",
@@ -5487,6 +5623,7 @@
                   }
                 }
               ],
+              "icon": "pictures",
               "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.DataFromPicture",
               "keytip": "F 1",
               "kind": "menu",
@@ -5494,6 +5631,8 @@
               "line": "first-of-three"
             },
             {
+              "captioned": true,
+              "icon": "recent",
               "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.PowerQueryRecentSources",
               "keytip": "P R",
               "kind": "button",
@@ -5505,6 +5644,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "connections",
               "id": "TabData.GroupPowerQueryGetTransformDataSubscription19.GetTransformExistingConnections",
               "keytip": "X",
               "kind": "button",
@@ -5521,6 +5662,7 @@
               "label": "Queries & Connections"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.RefreshAll",
@@ -5573,6 +5715,7 @@
                   }
                 }
               ],
+              "icon": "refresh",
               "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu",
               "keytip": "R",
               "kind": "menu",
@@ -5580,6 +5723,8 @@
               "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "connections",
               "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.ShowQueriesAndConnections",
               "keytip": "O",
               "kind": "toggle",
@@ -5591,6 +5736,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "properties",
               "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.DataRangeProperties",
               "keytip": "P 1",
               "kind": "button",
@@ -5602,6 +5749,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "hyperlink",
               "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.WorkbookLinks",
               "keytip": "K",
               "kind": "button",
@@ -5618,6 +5767,8 @@
               "label": "Data Types"
             },
             {
+              "captioned": true,
+              "icon": "data-types",
               "id": "TabData.GroupLinkedEntityConvert.ConvertToLinkedEntity",
               "kind": "button",
               "label": "Data Types",
@@ -5651,7 +5802,9 @@
               "line": "second-of-two"
             },
             {
+              "captioned": true,
               "command": "classic.sort",
+              "icon": "sort",
               "id": "a-s-s",
               "keytip": "S S",
               "kind": "button",
@@ -5659,7 +5812,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "grid.toggle-filter",
+              "icon": "filter",
               "id": "a-t",
               "keytip": "T",
               "kind": "button",
@@ -5667,7 +5822,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "grid.clear-filter",
+              "icon": "filter-clear",
               "id": "TabData.GroupSortFilter.SortClear",
               "keytip": "C",
               "kind": "button",
@@ -5675,7 +5832,9 @@
               "line": "first-of-three"
             },
             {
+              "captioned": true,
               "command": "grid.reapply-filter",
+              "icon": "filter-reapply",
               "id": "TabData.GroupSortFilter.FilterReapply",
               "keytip": "Y",
               "kind": "button",
@@ -5683,7 +5842,9 @@
               "line": "second-of-three"
             },
             {
+              "captioned": true,
               "command": "classic.advanced-filter",
+              "icon": "filter-advanced",
               "id": "TabData.GroupSortFilter.AdvancedFilterDialog",
               "keytip": "Q",
               "kind": "button",
@@ -5705,7 +5866,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "grid.flash-fill",
+              "icon": "flash-fill",
               "id": "TabData.GroupDataTools.QuickCode",
               "keytip": "F F",
               "kind": "button",
@@ -5722,6 +5885,7 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.data-validation",
@@ -5745,6 +5909,7 @@
                   "label": "Clear Validation Circles"
                 }
               ],
+              "icon": "data-validation",
               "id": "a-v-menu",
               "keytip": "V",
               "kind": "menu",
@@ -5752,7 +5917,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "classic.consolidate",
+              "icon": "consolidate",
               "id": "TabData.GroupDataTools.Consolidate",
               "keytip": "N",
               "kind": "button",
@@ -5765,6 +5932,7 @@
               "label": "Forecast"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.scenarios",
@@ -5791,6 +5959,7 @@
                   }
                 }
               ],
+              "icon": "what-if",
               "id": "a-w",
               "keytip": "W",
               "kind": "menu",
@@ -5798,6 +5967,8 @@
               "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "forecast",
               "id": "TabData.GroupForecast.ForecastInsert",
               "keytip": "F C",
               "kind": "button",
@@ -5814,6 +5985,7 @@
               "label": "Outline"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "grid.group",
@@ -5833,6 +6005,7 @@
                   }
                 }
               ],
+              "icon": "outline-group",
               "id": "a-g",
               "keytip": "G",
               "kind": "menu",
@@ -5840,9 +6013,12 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "children": [
                 {
+                  "captioned": true,
                   "command": "grid.ungroup",
+                  "icon": "outline-ungroup",
                   "id": "a-u-u",
                   "keytip": "U",
                   "kind": "button",
@@ -5856,6 +6032,7 @@
                   "label": "Clear Outline"
                 }
               ],
+              "icon": "outline-ungroup",
               "id": "a-u",
               "keytip": "U",
               "kind": "menu",
@@ -5872,7 +6049,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "grid.show-detail",
+              "icon": "detail-show",
               "id": "a-j",
               "keytip": "J",
               "kind": "button",
@@ -5880,7 +6059,9 @@
               "line": "first-of-three"
             },
             {
+              "captioned": true,
               "command": "grid.hide-detail",
+              "icon": "detail-hide",
               "id": "a-h",
               "keytip": "H",
               "kind": "button",
@@ -5911,6 +6092,8 @@
               "label": "Proofing"
             },
             {
+              "captioned": true,
+              "icon": "spelling",
               "id": "TabReview.GroupProofing.Spelling",
               "keytip": "S",
               "kind": "button",
@@ -5922,6 +6105,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "thesaurus",
               "id": "TabReview.GroupProofing.Thesaurus",
               "keytip": "E",
               "kind": "button",
@@ -5933,7 +6118,9 @@
               }
             },
             {
+              "captioned": true,
               "command": "classic.workbook-statistics",
+              "icon": "workbook-statistics",
               "id": "TabReview.GroupProofing.StatusWorkbookStatistics",
               "keytip": "B",
               "kind": "button",
@@ -5946,6 +6133,8 @@
               "label": "Performance"
             },
             {
+              "captioned": true,
+              "icon": "performance",
               "id": "TabReview.GroupPerformance.CheckPerformance",
               "keytip": "K",
               "kind": "button",
@@ -5962,6 +6151,7 @@
               "label": "Accessibility"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabReview.GroupAccessibility.MenuAccessibility.AccessibilityChecker",
@@ -5984,6 +6174,7 @@
                   }
                 },
                 {
+                  "captioned": true,
                   "children": [
                     {
                       "id": "TabReview.GroupAccessibility.MenuAccessibility.FormatAsTableGallery.TableStyleNew",
@@ -6006,6 +6197,7 @@
                       }
                     }
                   ],
+                  "icon": "format-as-table",
                   "id": "TabReview.GroupAccessibility.MenuAccessibility.FormatAsTableGallery",
                   "keytip": "T",
                   "kind": "menu",
@@ -6039,6 +6231,7 @@
                   }
                 }
               ],
+              "icon": "accessibility",
               "id": "TabReview.GroupAccessibility.MenuAccessibility",
               "keytip": "A",
               "kind": "menu",
@@ -6051,6 +6244,8 @@
               "label": "Language"
             },
             {
+              "captioned": true,
+              "icon": "translate",
               "id": "TabReview.GroupLanguage.Translator",
               "keytip": "L",
               "kind": "button",
@@ -6067,6 +6262,8 @@
               "label": "Changes"
             },
             {
+              "captioned": true,
+              "icon": "changes",
               "id": "TabReview.GroupLineage.LineageShowChanges",
               "keytip": "G",
               "kind": "toggle",
@@ -6083,7 +6280,9 @@
               "label": "Comments"
             },
             {
+              "captioned": true,
               "command": "classic.cell-comment",
+              "icon": "comment-new",
               "id": "TabReview.GroupThreadedComments.NewThreadedComment",
               "keytip": "C",
               "kind": "button",
@@ -6091,7 +6290,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "grid.clear-notes",
+              "icon": "comment-delete",
               "id": "TabReview.GroupThreadedComments.ReviewDeleteComment",
               "keytip": "D",
               "kind": "button",
@@ -6099,7 +6300,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "grid.previous-comment",
+              "icon": "comment-previous",
               "id": "TabReview.GroupThreadedComments.PreviousThreadedComment",
               "keytip": "V",
               "kind": "button",
@@ -6107,7 +6310,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "grid.next-comment",
+              "icon": "comment-next",
               "id": "TabReview.GroupThreadedComments.NextThreadedComment",
               "keytip": "N",
               "kind": "button",
@@ -6115,6 +6320,8 @@
               "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "comments",
               "id": "TabReview.GroupThreadedComments.ShowThreadedComments",
               "keytip": "H 1",
               "kind": "toggle",
@@ -6131,6 +6338,7 @@
               "label": "Notes"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "classic.cell-note",
@@ -6178,6 +6386,7 @@
                   }
                 }
               ],
+              "icon": "note",
               "id": "TabReview.GroupCommentsLegacy.ReviewNoteSplit",
               "keytip": "T",
               "kind": "menu",
@@ -6190,7 +6399,9 @@
               "label": "Protect"
             },
             {
+              "captioned": true,
               "command": "classic.protect-sheet",
+              "icon": "protect-sheet",
               "id": "r-p-s",
               "keytip": "P S",
               "kind": "button",
@@ -6198,7 +6409,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "classic.protect-workbook",
+              "icon": "protect-workbook",
               "id": "r-p-w",
               "keytip": "P W",
               "kind": "toggle",
@@ -6206,6 +6419,8 @@
               "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "edit-ranges",
               "id": "TabReview.GroupProtectExcel.ReviewAllowUsersToEditRangesCoauth",
               "keytip": "U 1",
               "kind": "button",
@@ -6217,6 +6432,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "unshare",
               "id": "TabReview.GroupProtectExcel.SameAsName",
               "keytip": "U 2",
               "kind": "button",
@@ -6233,6 +6450,7 @@
               "label": "Ink"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabReview.GroupInk.HideInkSplitButton.HideInk",
@@ -6265,6 +6483,7 @@
                   }
                 }
               ],
+              "icon": "ink",
               "id": "TabReview.GroupInk.HideInkSplitButton",
               "keytip": "H 2",
               "kind": "menu",
@@ -6295,6 +6514,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "save",
               "id": "TabView.GroupNamedSheetView.KeepTemporarySheetView",
               "keytip": "V K",
               "kind": "button",
@@ -6306,6 +6527,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "eye",
               "id": "TabView.GroupNamedSheetView.ExitSheetView",
               "keytip": "V E",
               "kind": "button",
@@ -6344,7 +6567,9 @@
               "label": "Workbook Views"
             },
             {
+              "captioned": true,
               "command": "grid.view-normal",
+              "icon": "view-normal",
               "id": "w-l",
               "keytip": "L",
               "kind": "button",
@@ -6352,7 +6577,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "grid.view-page-break-preview",
+              "icon": "view-page-breaks",
               "id": "w-i",
               "keytip": "I",
               "kind": "button",
@@ -6360,7 +6587,9 @@
               "line": "tall"
             },
             {
+              "captioned": true,
               "command": "grid.view-page-layout",
+              "icon": "view-page-layout",
               "id": "w-p",
               "keytip": "P",
               "kind": "button",
@@ -6368,6 +6597,8 @@
               "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "custom-views",
               "id": "TabView.GroupWorkbookViews.ViewCustomViews",
               "keytip": "C",
               "kind": "button",
@@ -6384,6 +6615,8 @@
               "label": "Show"
             },
             {
+              "captioned": true,
+              "icon": "navigation",
               "id": "TabView.GroupViewShowHide.NavigationPaneExcelFeature",
               "keytip": "K",
               "kind": "toggle",
@@ -6395,13 +6628,17 @@
               }
             },
             {
+              "captioned": true,
               "command": "grid.focus-cell",
+              "icon": "focus-cell",
               "id": "TabView.GroupViewShowHide.FocusActiveCell",
               "kind": "toggle",
               "label": "Focus Cell",
               "line": "third-of-three"
             },
             {
+              "captioned": true,
+              "icon": "check-box",
               "id": "TabView.GroupViewShowHide.ViewRulerExcel",
               "keytip": "R",
               "kind": "toggle",
@@ -6437,6 +6674,8 @@
               "line": "first-of-three"
             },
             {
+              "captioned": true,
+              "icon": "check-box",
               "id": "TabView.GroupViewShowHide.DataTypeIcons",
               "keytip": "V I",
               "kind": "toggle",
@@ -6486,6 +6725,8 @@
               "label": "Window"
             },
             {
+              "captioned": true,
+              "icon": "window-new",
               "id": "TabView.GroupWindow.WindowNew",
               "keytip": "N",
               "kind": "button",
@@ -6497,6 +6738,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "windows-arrange",
               "id": "TabView.GroupWindow.WindowsArrangeAll",
               "keytip": "A",
               "kind": "button",
@@ -6508,6 +6751,7 @@
               }
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "command": "grid.freeze-panes",
@@ -6531,6 +6775,7 @@
                   "label": "Freeze First Column"
                 }
               ],
+              "icon": "freeze-panes",
               "id": "w-f",
               "keytip": "F",
               "kind": "menu",
@@ -6538,6 +6783,8 @@
               "line": "tall"
             },
             {
+              "captioned": true,
+              "icon": "window-split",
               "id": "TabView.GroupWindow.WindowSplitToggle",
               "keytip": "S",
               "kind": "toggle",
@@ -6549,6 +6796,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "window-hide",
               "id": "TabView.GroupWindow.WindowHide",
               "keytip": "H",
               "kind": "button",
@@ -6560,6 +6809,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "window-unhide",
               "id": "TabView.GroupWindow.WindowUnhide",
               "keytip": "U",
               "kind": "button",
@@ -6571,6 +6822,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "side-by-side",
               "id": "TabView.GroupWindow.ViewSideBySide",
               "keytip": "B",
               "kind": "toggle",
@@ -6582,6 +6835,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "scroll-together",
               "id": "TabView.GroupWindow.WindowSideBySideSynchronousScrolling",
               "keytip": "V S",
               "kind": "toggle",
@@ -6593,6 +6848,8 @@
               }
             },
             {
+              "captioned": true,
+              "icon": "window-reset",
               "id": "TabView.GroupWindow.WindowResetPosition",
               "keytip": "T",
               "kind": "button",
@@ -6609,6 +6866,7 @@
               "label": "Macros"
             },
             {
+              "captioned": true,
               "children": [
                 {
                   "id": "TabView.GroupMacros.MenuMacros.PlayMacro",
@@ -6621,6 +6879,8 @@
                   }
                 },
                 {
+                  "captioned": true,
+                  "icon": "macro-record",
                   "id": "TabView.GroupMacros.MenuMacros.MacroRecord",
                   "keytip": "R",
                   "kind": "button",
@@ -6641,6 +6901,7 @@
                   }
                 }
               ],
+              "icon": "macros",
               "id": "TabView.GroupMacros.MenuMacros",
               "keytip": "M",
               "kind": "menu",
@@ -6716,7 +6977,9 @@
               "label": "Help"
             },
             {
+              "captioned": true,
               "command": "shell.help",
+              "icon": "help",
               "id": "HelpTab.GroupHelpAndSupport.Help",
               "keytip": "H",
               "kind": "button",

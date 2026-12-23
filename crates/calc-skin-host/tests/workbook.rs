@@ -6731,6 +6731,96 @@ fn dc_sei2d__shapes_and_charts_are_deleted_and_moved_together() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__shapes_text_boxes_lines_and_pictures_are_inserted_and_changed() {
+    use calc_skin::{DrawingEdit, FormatColor, NewDrawing};
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/layers.xlsx"));
+    let frame = |x: f64| ObjectFrame::Absolute { x, y: 40.0, width: 96.0, height: 48.0 };
+    let connection = port(&host);
+    let batch = std::cell::Cell::new(0);
+    let run = |change| {
+        batch.set(batch.get() + 1);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(batch.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    let insert = |drawing, x| run(ModelChange::InsertDrawing { sheet, drawing, frame: frame(x) });
+    let change = |names: &[&str], change| {
+        let names = names.iter().map(|name| (*name).to_owned()).collect();
+        run(ModelChange::ChangeDrawings { sheet, names, change })
+    };
+    let drawings = || {
+        let mut drawings = read_objects(&port(&host), sheet).drawings;
+        drawings.sort_by_key(|drawing| drawing.layer);
+        drawings
+    };
+    let held: Vec<String> = drawings().into_iter().map(|drawing| drawing.name).collect();
+    let top = read_objects(&port(&host), sheet).drawings.iter().map(|drawing| drawing.layer).max().unwrap();
+
+    insert(NewDrawing::Shape { geometry: "ellipse".into(), caption: "Oval".into() }, 10.0).unwrap();
+    insert(NewDrawing::TextBox, 120.0).unwrap();
+    insert(NewDrawing::Line { start_arrow: false, end_arrow: true, flip_horizontal: true, flip_vertical: false }, 230.0).unwrap();
+    let dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    insert(NewDrawing::Picture { data_url: dot.into(), description: Some("dot.png".into()) }, 340.0).unwrap();
+    for wrong in [
+        NewDrawing::Shape { geometry: "blob".into(), caption: "Blob".into() },
+        NewDrawing::Picture { data_url: "data:text/plain;base64,QQ==".into(), description: None },
+        NewDrawing::Picture { data_url: "http://example.com/a.png".into(), description: None },
+    ] {
+        assert!(matches!(insert(wrong, 1.0), Err(Refusal::Excel { .. })));
+    }
+    let new: Vec<_> = drawings().split_off(held.len());
+    let names: Vec<String> = new.iter().map(|drawing| drawing.name.clone()).collect();
+    let [oval, text, arrow, picture] = [0, 1, 2, 3].map(|index| names[index].as_str());
+    assert!(new.iter().all(|drawing| drawing.layer > top));
+    assert_eq!(new.iter().map(|drawing| drawing.kind).collect::<Vec<_>>(), [DrawingKind::Shape, DrawingKind::TextBox, DrawingKind::Connector, DrawingKind::Picture]);
+    assert!(oval.starts_with("Oval ") && text.starts_with("TextBox ") && arrow.starts_with("Straight Arrow ") && picture.starts_with("Picture "), "{names:?}");
+    assert!(new[2].flip_horizontal && new[0].appearance.is_some() && new[3].picture.as_ref().unwrap().data_url.as_deref() == Some(dot));
+
+    // The two selected ones keep their order, wherever they go.
+    let order = || drawings().into_iter().map(|drawing| drawing.name).collect::<Vec<_>>();
+    change(&[oval, text], DrawingEdit::BringForward).unwrap();
+    assert_eq!(order()[held.len()..], [arrow, oval, text, picture]);
+    change(&[text, oval], DrawingEdit::BringToFront).unwrap();
+    assert_eq!(order()[held.len()..], [arrow, picture, oval, text]);
+    change(&[oval, text], DrawingEdit::SendToBack).unwrap();
+    assert_eq!(order()[..2], [oval, text]);
+    change(&[text, oval], DrawingEdit::BringToFront).unwrap();
+    change(&[picture], DrawingEdit::SendBackward).unwrap();
+    assert_eq!(order()[held.len()..], [picture, arrow, oval, text]);
+
+    let find = |name: &str| drawings().into_iter().find(|drawing| drawing.name == name).unwrap();
+    change(&[oval], DrawingEdit::Turn(-90)).unwrap();
+    assert_eq!(find(oval).rotation, 270 * 60_000);
+    change(&[oval], DrawingEdit::Turn(90)).unwrap();
+    change(&[oval], DrawingEdit::FlipVertical).unwrap();
+    assert!(find(oval).flip_vertical && find(oval).rotation == 0);
+    change(&[text], DrawingEdit::Text("Plan\nand facts".into())).unwrap();
+    assert_eq!(find(text).text, Some(vec!["Plan".into(), "and facts".into()]));
+    let before = find(oval).appearance;
+    change(&[oval, arrow, picture], DrawingEdit::Fill(Some(FormatColor::Theme { index: 5, tint: 13_107 }))).unwrap();
+    change(&[oval, arrow], DrawingEdit::Outline(Some(FormatColor::Rgb([255, 0, 0])))).unwrap();
+    change(&[oval], DrawingEdit::OutlineWidth(12)).unwrap();
+    assert_ne!(find(oval).appearance, before);
+    assert!(change(&[oval, "Nothing"], DrawingEdit::Fill(None)).is_err());
+
+    change(&[oval, text], DrawingEdit::Group).unwrap();
+    let group = drawings().pop().unwrap();
+    assert_eq!((group.kind, group.children.len()), (DrawingKind::Group, 2));
+    let saved = |host: &SkinHost| {
+        let mut saved = Vec::new();
+        host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+        let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let shapes = again.host().shapes(again.host().sheets()[0].id()).to_vec();
+        shapes.into_iter().map(|shape| (shape.name, shape.children.len())).collect::<Vec<_>>()
+    };
+    assert_eq!(saved(&host).last(), Some(&(group.name.clone(), 2)));
+    change(&[&group.name], DrawingEdit::Ungroup).unwrap();
+    assert_eq!(saved(&host)[held.len()..].iter().map(|(name, _)| name).collect::<Vec<_>>(), [picture, arrow, oval, text]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__a_typed_formula_gets_the_closing_parentheses_it_lacks() {
     let (host, sheet) = workbook();
     let operator = port(&host);

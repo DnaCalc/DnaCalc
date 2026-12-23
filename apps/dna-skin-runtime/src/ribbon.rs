@@ -888,7 +888,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!(tips.len(), 638);
+        assert_eq!(tips.len(), 642);
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();
@@ -1063,8 +1063,9 @@ mod tests {
         assert_eq!(palette.len(), 33 + 17 + 10 + 14 + 12 + 11 + 14 + 13 + 16);
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
-            "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:table-style.default", "dna:cell-style.normal", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
-            "dna:page.portrait", "dna:page.landscape", "dna:use-name", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:studio.open",
+            "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:table-style.default", "dna:cell-style.normal", "dna:shapes.all", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
+            "dna:page.portrait", "dna:page.landscape", "dna:arrange.rotate-right", "dna:arrange.rotate-left", "dna:arrange.flip-vertical",
+            "dna:arrange.flip-horizontal", "dna:use-name", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:studio.open",
         ]);
         // A tab set is a section, so its tabs begin the path here.
         let sets: Vec<_> = published["contextual"].iter().filter_map(|path| path.split_once('/').map(|(_, path)| path.to_owned())).collect();
@@ -1080,6 +1081,12 @@ mod tests {
         let (elements, own): (Vec<_>, Vec<_>) =
             own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartLayouts/AddChartElementMenu/"));
         assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 4 + 5);
+        // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights and four
+        // turns. Picture Format has the outline and the turns.
+        let (shapes, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabDrawingToolsFormat/"));
+        assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 4);
+        let (pictures, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPictureToolsFormat/"));
+        assert_eq!(pictures.len(), 11 + 9 + 4);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
         assert_eq!(own.len(), 7 * 10 + 9 + 3);
         // Check boxes on a contextual tab stand three high.

@@ -1,9 +1,11 @@
 //! The Classic worksheet object menu is an interaction with the current selection.
 
-use calc_skin::{SourceRef, WorkbookId};
+use calc_skin::{DrawingKind, SourceRef, WorkbookId};
 use dna_kit::charts::ActiveChart;
 use dna_kit::{InputMode, Invocation, Session, ViewCommand, commands::CommandId};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
+
+use super::object_draw::{ActiveDrawing, takes_text};
 
 const COMPONENT: &str = "worksheet-object-menu";
 const OPEN: &str = "grid.open-object-menu";
@@ -18,12 +20,33 @@ const CHART: [(&str, &str); 4] = [
     ("classic.chart-titles", "Edit Titles..."),
 ];
 
+/// The entries for shapes and pictures, in Excel's order.
+const DRAWING: [(&str, &str); 6] = [
+    ("grid.edit-shape-text", "Edit Text"),
+    ("grid.delete-objects", "Delete"),
+    ("grid.group-objects", "Group"),
+    ("grid.ungroup-objects", "Ungroup"),
+    ("grid.bring-to-front", "Bring to Front"),
+    ("grid.send-to-back", "Send to Back"),
+];
+
 fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     let chart = session.local::<ActiveChart>().0.with(Option::is_some);
+    let kinds = session.selection_targets();
+    let drawings = !kinds.is_empty() && kinds.iter().all(|kind| kind == "shape" || kind == "picture");
+    let count = session.selection().and_then(|selection| Some(selection.target.object_names()?.1.len())).unwrap_or(0);
+    let alone = session.mounted::<ActiveDrawing>().0.get();
+    let fits = move |command: &str| match command {
+        "grid.edit-shape-text" => alone.as_deref().is_some_and(takes_text),
+        "grid.group-objects" => count > 1,
+        "grid.ungroup-objects" => alone.as_deref().is_some_and(|object| object.kind == DrawingKind::Group),
+        _ => true,
+    };
+    let drawn = DRAWING.into_iter().filter(|(command, _)| drawings && fits(command));
     let offered = |(command, _): &(&'static str, &'static str)| {
         session.command_state(&CommandId::new(*command)).is_some_and(|state| state.enabled)
     };
-    CHART.into_iter().filter(|_| chart).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
+    CHART.into_iter().filter(|_| chart).chain(drawn).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
 }
 
 /// Runs an entry of the open menu, which closes it.
@@ -121,6 +144,7 @@ fn open_selected(session: Session) -> Result<(), String> {
         "data-worksheet-control",
         "data-worksheet-picture",
         "data-worksheet-chart",
+        "data-worksheet-shape",
     ]
     .into_iter()
     .find_map(|attribute| element.get_attribute(attribute))

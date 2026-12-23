@@ -10,7 +10,7 @@ use crate::commands::{CommandId, Invocation};
 use crate::view::PartContext;
 use crate::Live;
 use crate::dialogs::colors;
-use crate::functions;
+use crate::{functions, shapes};
 use crate::style_gallery::{self, Gallery};
 use calc_skin::{BorderLine, StyleChoices, ThemeSwatch, ViewToolbar, query};
 use calc_skin::grid::{Key, Sheet};
@@ -420,6 +420,9 @@ fn bar_view(
             }
         });
         on_cleanup(stop);
+    }
+    if kind == BarKind::Group && all.with_value(|tree| shapes::holds(tree)) {
+        all.update_value(|tree| *tree = shapes::with_shapes(tree));
     }
     let functions = kind == BarKind::Group && all.with_value(|tree| functions::holds(tree));
     let recent = session.local::<functions::Recent>().0;
@@ -849,6 +852,9 @@ fn picture(node: &CommandNode) -> Option<AnyView> {
     if let Some(blend) = blend(name) {
         return Some(view! { <span class="dna-bar-swatch" style:background=blend aria-hidden="true"></span> }.into_any());
     }
+    if let Some(inside) = shapes::picture(name) {
+        return Some(view! { <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg> }.into_any());
+    }
     crate::icons::picture(name).map(|inside| view! {
         <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg>
     }.into_any())
@@ -1202,7 +1208,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let children = StoredValue::new(node.children.clone());
             let menu_label = node.label.clone();
             let palette = is_palette(&node);
-            let gallery = Gallery::of(&node).map(Gallery::name);
+            let gallery = Gallery::of(&node).map(Gallery::name).or_else(|| shapes::fills(&node).then_some("shapes"));
             let in_group = |line: NodeLine| bar.kind.grouped() && !in_menu && node.line == Some(line);
             let corner = in_group(NodeLine::Corner);
             let pictured = if corner {
@@ -1215,7 +1221,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 pictured => pictured,
             };
             // A toolbar shows only the picture, except on a ribbon's tall button and where the node asks for its label, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || style_gallery::is_sample(icon)));
+            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {

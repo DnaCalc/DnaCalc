@@ -1583,6 +1583,10 @@ pub enum ModelChange {
     DeleteObjects { sheet: Sheet, names: Vec<String> },
     /// Moves and resizes charts, pictures and shapes: each gets a new frame. New in 1.39.
     PlaceObjects { sheet: Sheet, places: Vec<(String, crate::ObjectFrame)> },
+    /// Insert > Shapes, Text Box and Pictures: a new object in front of the others. New in 1.40.
+    InsertDrawing { sheet: Sheet, drawing: NewDrawing, frame: crate::ObjectFrame },
+    /// Arrange and the Shape Format tab: changes the pictures and shapes of these names. New in 1.40.
+    ChangeDrawings { sheet: Sheet, names: Vec<String>, change: DrawingEdit },
     /// Insert > Charts: a new chart over the selected cells (the current region of a single cell), in the middle of
     /// `shown`, the cells the window shows. New in 1.32.
     InsertChart {
@@ -1979,6 +1983,47 @@ pub enum ChartChoice {
     Scatter,
     /// Columns, with the last series as a line on a secondary axis.
     Combo,
+}
+
+/// A new object of a worksheet's drawing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NewDrawing {
+    /// A shape by the name DrawingML gives its outline, such as `rect` or `ellipse`, and what it is called: "Oval" and
+    /// a number.
+    Shape { geometry: String, caption: String },
+    TextBox,
+    /// From the frame's first corner to its last one, or mirrored in it.
+    Line {
+        start_arrow: bool,
+        end_arrow: bool,
+        flip_horizontal: bool,
+        flip_vertical: bool,
+    },
+    /// A picture as a `data:` address with its type and its bytes in base64.
+    Picture { data_url: String, description: Option<String> },
+}
+
+/// What Arrange and the Shape Format tab do to selected pictures and shapes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DrawingEdit {
+    BringForward,
+    BringToFront,
+    SendBackward,
+    SendToBack,
+    /// Turned clockwise by so many degrees.
+    Turn(i16),
+    FlipHorizontal,
+    FlipVertical,
+    Group,
+    Ungroup,
+    /// The text of one shape or text box, one line for each paragraph.
+    Text(String),
+    /// The color inside, or none.
+    Fill(Option<crate::FormatColor>),
+    /// The color of the outline or the line, or none.
+    Outline(Option<crate::FormatColor>),
+    /// The width of the outline or the line, in quarters of a point.
+    OutlineWidth(u16),
 }
 
 /// What the Chart Design tab does to a chart.

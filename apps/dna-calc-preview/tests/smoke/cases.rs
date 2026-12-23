@@ -24249,10 +24249,47 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Shapes, a text box and a picture are drawn, written in, colored, grouped and put behind each other",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertIllustrations.ShapesInsertGallery", "TabInsert.GroupInsertIllustrations.ShapesInsertGallery.ellipse"]),
+            Action::Wait(Check::TextContains("[data-dnacalc=object-pen]", "Oval")),
+            Action::Drag("[data-cell=B3]", "[data-cell=D8]"),
+            Action::Wait(Check::Rendered("[data-worksheet-shape^='Oval'][data-object-selected=true]", true)),
+            Action::Wait(Check::Absent("[data-dnacalc=draw-surface]")),
+            Action::Ribbon("shape-format", &["TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker", "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker.red"]),
+            Action::Wait(Check::Js("the oval is red", "document.querySelector(\"[data-worksheet-shape^='Oval']\").innerHTML.toUpperCase().includes('FF0000')")),
+            Action::Ribbon("shape-format", &["TabSetDrawingTools.TabDrawingToolsFormat.GroupShapes.TextBoxInsertExcel"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=draw-surface]", true)),
+            Action::Drag("[data-cell=C6]", "[data-cell=F10]"),
+            Action::Wait(Check::Focused("shape-text")),
+            Action::Keys("shape-text", "Plan\u{e007}for spring"),
+            Action::Keys("shape-text", "\u{e00c}"),
+            Action::Wait(Check::Js("the text is drawn", "document.querySelector(\"[data-worksheet-shape^='TextBox']\").textContent.replaceAll(/\\s+/g, '').includes('Planforspring')")),
+            Action::Wait(Check::Js("the text box is in front", "(() => { const shapes = [...document.querySelectorAll('[data-worksheet-shape]')].map((shape) => shape.dataset.worksheetShape); return shapes.length === 2 && shapes[1].startsWith('TextBox'); })()")),
+            Action::Ribbon("shape-format", &["TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectSendBackwardMenu", "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectSendBackwardMenu.ObjectSendToBack"]),
+            Action::Wait(Check::Js("the oval is in front", "[...document.querySelectorAll('[data-worksheet-shape]')].pop().dataset.worksheetShape.startsWith('Oval')")),
+            Action::KeyChord("\u{e009}", "a"),
+            Action::Ribbon("shape-format", &["TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectAlignMenu", "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectAlignMenu.ObjectsAlignLeft"]),
+            Action::Wait(Check::Js("their left edges meet", "(() => { const [one, two] = [...document.querySelectorAll('[data-worksheet-shape]')].map((shape) => shape.getBoundingClientRect().left); return Math.abs(one - two) < 1; })()")),
+            Action::Ribbon("shape-format", &["TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectsGroupMenu", "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectsGroupMenu.ObjectsGroup"]),
+            Action::Wait(Check::Js("one group is selected", "(() => { const shapes = [...document.querySelectorAll('[data-worksheet-shape]')]; return shapes.length === 1 && shapes[0].dataset.worksheetShape.startsWith('Group') && shapes[0].dataset.objectSelected === 'true'; })()")),
+            Action::Click("[data-cell=A12]"),
+            Action::Upload("insert-picture", "crates/calc-doc/tests/fixtures/drawing/pictures/card.png"),
+            Action::Wait(Check::Rendered("[data-worksheet-picture][data-object-selected=true]", true)),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=picture-format]", true)),
+            Action::Ribbon("n", &["TabInsert.GroupInsertIllustrations.ShapesInsertGallery", "TabInsert.GroupInsertIllustrations.ShapesInsertGallery.arrow"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=draw-surface]", true)),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=draw-surface]")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 640;
+const DIALOG_CASES: usize = 641;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28824,4 +28861,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-consolidate", 637),
     dialog_single_case("classic-table-design", 638),
     dialog_single_case("classic-chart-design", 639),
+    dialog_single_case("classic-shapes", 640),
 ];

@@ -246,6 +246,11 @@
     pointer-events: auto;
     touch-action: none;
 }
+/* What takes the pointer while a shape is drawn, and the text of a shape while it is written. */
+.dna-draw-surface { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; touch-action: none; }
+.dna-draw-line { position: absolute; pointer-events: none; }
+.dna-draw-line > svg { position: absolute; inline-size: 100%; block-size: 100%; overflow: visible; stroke: var(--dna-accent-ink); }
+.dna-shape-text { position: absolute; box-sizing: border-box; margin: 0; padding: 0.3rem 0.6rem; border: 1px dashed var(--dna-accent-ink); background: var(--dna-paper); color: var(--dna-ink); font-family: inherit; resize: none; pointer-events: auto; }
 .dna-object-outline { position: absolute; outline: 1px dashed var(--dna-accent-ink); pointer-events: none; }
 /* A click takes hold of a shape only where it is painted: elsewhere in its box the cells below answer. */
 .dna-workbook .dna-sheet-object.dna-sheet-shape { background: transparent; pointer-events: none; line-height: normal; }
@@ -1530,6 +1535,11 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-bar-menu[data-palette] { grid-template-columns: repeat(8, max-content); gap: 0.1rem; min-inline-size: 0; }
 /* Excel's ten standard colors in one row. */
 .dna-ribbon .dna-bar-menu[data-palette] { grid-template-columns: repeat(10, max-content); }
+/* The shapes by their pictures, under headings. */
+.dna-ribbon .dna-bar-menu[data-gallery=shapes] { display: grid; grid-template-columns: repeat(12, max-content); gap: 0; max-block-size: min(32rem, 70vh); overflow: auto; }
+.dna-ribbon .dna-bar-menu[data-gallery=shapes] > .dna-bar-separator { grid-column: 1 / -1; font-size: 0.8rem; }
+.dna-ribbon .dna-bar-menu[data-gallery=shapes] > .dna-bar-entry > .dna-bar-item { padding: 0.25rem; }
+.dna-ribbon .dna-bar-menu[data-gallery=shapes] > .dna-bar-entry > .dna-bar-item > .dna-bar-icon { position: static; inline-size: 1.25rem; block-size: 1.25rem; vertical-align: middle; }
 .dna-bar-menu[data-palette] > .dna-bar-separator { grid-column: 1 / -1; font-size: 0.8rem; }
 .dna-bar-menu[data-palette] > .dna-bar-entry:not(:has(> .dna-bar-item > .dna-bar-swatch)) { grid-column: 1 / -1; }
 /* A menu of many entries, as the functions of a category, scrolls. */

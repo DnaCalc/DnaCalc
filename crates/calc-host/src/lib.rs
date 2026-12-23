@@ -171,6 +171,8 @@ pub use name_calculation::{NameCalculation, NameCalculationProgress, NameCalcula
 pub use names::{NameDiagnosticEvaluation, NameEdit, NameInvocationView, lambda_parameters};
 pub mod chart;
 mod chart_design;
+mod drawing_edit;
+pub use drawing_edit::{DrawingChange, NewObject};
 pub use chart_design::{ChartDesign, ObjectsChange, label_places, primary_axis};
 mod chart_source;
 mod command;
