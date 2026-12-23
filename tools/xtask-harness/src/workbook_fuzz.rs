@@ -9,7 +9,8 @@ use std::process::{Command, ExitCode};
 
 pub const USAGE: &str = "cargo xtask workbook-fuzz [--cover] run [--seconds <S>] [--jobs <N>] [--seed <N>] \
 [--out <dir>] [--corpus <dir>]... | check <case.json>... [--property <name>] | shrink <case.json> \
-[--property <name>] [--out <case.json>]";
+[--property <name>] [--out <case.json>] | questions --corpus <dir>... --out <dir> \
+[--count <N>] | files [--target all|xlsx|xlsb|xls|vba] [--seconds <S>] [--out <dir>]";
 
 /// LLVM's own coverage pass, with a one-byte counter for each edge.
 const COUNTERS: &str = "-Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=3 \
@@ -25,6 +26,10 @@ fn host() -> Option<String> {
 }
 
 pub fn run(args: &[String]) -> ExitCode {
+    // The readers need no optimised build, and a nightly step runs them.
+    if args.first().is_some_and(|verb| verb == "files") {
+        return workbook_cases::readers::run(&args[1..]);
+    }
     let (cover, args) = match args.split_first() {
         Some((first, rest)) if first == "--cover" => (true, rest),
         _ => (false, args),

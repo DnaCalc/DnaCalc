@@ -1,0 +1,38 @@
+{
+  "case": "opened-manual-insert",
+  "description": "after step 2 [\"insert-cols\",\"My Sheet\",5,1]: value of My Sheet!G10: nothing, not n:0000000000000000",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "opened-manual-insert",
+    "detail": "after step 2 [\"insert-cols\",\"My Sheet\",5,1]: value of My Sheet!G10: nothing, not n:0000000000000000",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 65
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "insert-cols",
+      "My Sheet",
+      5,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "E10": "=C4:E9"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

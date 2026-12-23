@@ -353,6 +353,10 @@ pub(crate) enum Step {
     },
     CalculateFull,
     CalculateRebuild,
+    /// Undo and Redo as a user presses them. Only the workbook fuzzer's cases have them: Excel's object model
+    /// keeps no history of its own calls, so no reading can.
+    Undo,
+    Redo,
     /// `Application.Iteration`, `MaxIterations` and `MaxChange`: one property each.
     Iteration {
         on: bool,
@@ -394,6 +398,7 @@ pub(crate) fn kind_of(op: &str) -> &'static str {
         | "calculate-rebuild" => "calc-control",
         "iteration" | "max-iterations" | "max-change" => "iteration",
         "data-table" => "data-table",
+        "undo" | "redo" => "history",
         "table-resize" => "table",
         "wait-async" | "wait" => "async",
         _ => "unknown",
@@ -651,6 +656,14 @@ pub(crate) fn read_step(op: &str, args: &[Value]) -> Result<Step, String> {
                     }
                 },
             }
+        }
+        "undo" => {
+            arity(0)?;
+            Step::Undo
+        }
+        "redo" => {
+            arity(0)?;
+            Step::Redo
         }
         "calculate" => {
             arity(0)?;
@@ -1720,6 +1733,8 @@ pub(crate) fn apply(
             };
             send(session, SkinIntent::SetCalcMode(mode), drive)
         }
+        Step::Undo => send(session, SkinIntent::Undo, drive),
+        Step::Redo => send(session, SkinIntent::Redo, drive),
         // Application.Calculate.
         Step::Calculate => send(session, SkinIntent::Recalculate, drive),
         // Worksheet.Calculate.
