@@ -1893,7 +1893,7 @@ pub enum ModelPropertyDiff {
         before: Option<u32>,
         after: Option<u32>,
     },
-    /// Format Cells gives this area a number format. New in 1.30.
+    /// Format Cells gives this area a number format. New in 1.31.
     NumberFormat { area: Area, code: String },
     Scope { source: SourceRef, property: ModelProperty },
 }

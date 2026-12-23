@@ -23337,28 +23337,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
-<<<<<<< HEAD
-    // dc-zjsg.6.
-    Case {
-        name: "Classic draws combined charts and the looks their file gives them",
-        actions: &[
-            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/chart-looks.xlsx"),
-            Action::Wait(Check::Text("[class~='dna-book-title']", "chart-looks.xlsx")),
-            Action::Wait(Check::Js("the first charts are there",
-                "[...document.querySelectorAll('[data-worksheet-chart] img')].filter(image => image.naturalWidth > 0).length > 0")),
-        ],
-        checks: &[
-            Check::Js("both plots of a column and line chart, no notice, and no chart left out", "(() => { \
-                const drawn = [...document.querySelectorAll('[data-worksheet-chart] img')].map(image => atob(image.src.split(',')[1])); \
-                return drawn[0].includes('data-plot=\"1\"') && drawn.every(svg => !svg.includes('chart-notice')); })()"),
-            Check::Absent("[data-dnacalc=refusal]"),
-        ],
-    },
-];
-
-/// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 607;
-=======
     Case {
         name: "Classic's Insert and Delete menus change a table's rows and columns, only inside the table",
         actions: &[
@@ -23456,11 +23434,26 @@ const DIALOG_CASES: usize = 607;
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-zjsg.6.
+    Case {
+        name: "Classic draws combined charts and the looks their file gives them",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/chart-looks.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "chart-looks.xlsx")),
+            Action::Wait(Check::Js("the first charts are there",
+                "[...document.querySelectorAll('[data-worksheet-chart] img')].filter(image => image.naturalWidth > 0).length > 0")),
+        ],
+        checks: &[
+            Check::Js("both plots of a column and line chart, no notice, and no chart left out", "(() => { \
+                const drawn = [...document.querySelectorAll('[data-worksheet-chart] img')].map(image => atob(image.src.split(',')[1])); \
+                return drawn[0].includes('data-plot=\"1\"') && drawn.every(svg => !svg.includes('chart-notice')); })()"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 609;
->>>>>>> 3823050677762d9121752f2a15a052107daf6b50
+const DIALOG_CASES: usize = 610;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27998,11 +27991,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("view-context-menus", 603),
     dialog_single_case("typed-apostrophe", 604),
     dialog_single_case("percent-delete", 605),
-<<<<<<< HEAD
-    dialog_single_case("classic-chart-looks", 606),
-=======
     dialog_single_case("classic-table-shifts", 606),
     dialog_single_case("classic-border-pen", 607),
     dialog_single_case("classic-functions", 608),
->>>>>>> 3823050677762d9121752f2a15a052107daf6b50
+    dialog_single_case("classic-chart-looks", 609),
 ];
