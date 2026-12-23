@@ -931,6 +931,16 @@ impl ContractState {
             self.replace(node);
         }
     }
+    /// Whether what an evaluation read of a topic is still its value. The latest admitted sequence counts
+    /// when it is of the lease the read asked for, else nothing (0): a read of another incarnation that saw
+    /// a value goes stale when a newer incarnation is admitted.
+    pub fn external_read_stands(&self, read: &calc_fml::RtdRead) -> bool {
+        self.external_versions
+            .get(&read.topic)
+            .filter(|(lease, _)| *lease == read.lease)
+            .map_or(0, |(_, sequence)| *sequence)
+            == read.sequence
+    }
     pub fn snapshot(&self) -> RequirementCut {
         self.requirements.clone()
     }
@@ -1498,16 +1508,7 @@ pub(crate) fn certificate_valid_at(
             .is_some_and(|pin| pin.version != state.linked_input_version)
         || stamp.reads.bindings != state.contract.bindings
         || stamp.reads.external_inputs.iter().any(|read| {
-            // The engine's sequence for the lease the read asked for: the latest admitted one
-            // when that is this lease, else nothing (0). A read of another incarnation that saw
-            // a value therefore goes stale when a newer incarnation is admitted.
-            state
-                .contract
-                .external_versions
-                .get(&read.topic)
-                .filter(|(lease, _)| *lease == read.lease)
-                .map_or(0, |(_, sequence)| *sequence)
-                != read.sequence
+            !state.contract.external_read_stands(read)
                 && !provisional(read)
         })
         || !name_bindings_valid(inputs, &stamp.reads.names)
