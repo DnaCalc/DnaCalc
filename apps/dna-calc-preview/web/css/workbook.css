@@ -1770,3 +1770,6 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-quick-access .dna-bar-measure > * { flex: none; }
 .dna-quick-access .dna-bar { border: 0; padding: 0; background: none; flex: 0 1 auto; inline-size: var(--dna-bar-natural, auto); min-width: 0; }
 .dna-quick-access[data-position=below] { flex: 1 0 100%; }
+
+/* A cell's checkbox for a screen reader. The cell's background shows it. */
+.dna-cell-checkbox { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; pointer-events: none; }

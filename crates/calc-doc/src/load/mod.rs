@@ -29,6 +29,7 @@
 
 pub(crate) mod address;
 pub(crate) mod chart;
+pub(crate) mod checkboxes;
 mod chartex;
 mod drawing;
 pub(crate) mod conditional;
@@ -2627,7 +2628,15 @@ pub fn load_preserving_sheet_ids(
         None => Vec::new(),
     };
     let styles = match workbook_part_of(package, &workbook, STYLES)? {
-        Some(part) => styles::read_styles(package, &part)?,
+        Some(part) => {
+            // Bags that can't be read leave the cells their TRUE and FALSE, as in an Excel without checkboxes.
+            let complements = workbook_part_of(package, &workbook, checkboxes::RELATIONSHIP)
+                .ok()
+                .flatten()
+                .and_then(|part| checkboxes::read(package, &part).ok())
+                .unwrap_or_default();
+            styles::read_styles(package, &part, &complements)?
+        }
         None => StyleTable::default(),
     };
     let cell_formats = u32::try_from(styles.cell_formats.len()).unwrap_or(u32::MAX);

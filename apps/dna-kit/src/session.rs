@@ -2828,6 +2828,10 @@ impl Session {
                     .zip(self.peek(Client::active));
                 let Some((text, at)) = typed else { return false; };
                 if context.mode == InputMode::Ready {
+                    if text == " " && crate::checkboxes::ticked(self, at).is_some() {
+                        let _ = self.command(crate::checkboxes::TOGGLE);
+                        return true;
+                    }
                     self.begin_edit(at, Some(text.to_owned()));
                     return true;
                 }

@@ -3,7 +3,7 @@
 //! Sizes, places and colours are measured in Excel 16.0.20625's window at 100% (dc-971p.74): an icon grows with the
 //! cell's font and stands at the left, at the height the cell's vertical alignment gives; a data bar leaves one pixel
 //! at the left and the top, and fades to its colour lightened by 85%. The drawings are our own.
-use calc_skin::{CellIcon, DataBar, VerticalAlignment};
+use calc_skin::{CellIcon, DataBar, HorizontalAlignment, VerticalAlignment};
 
 /// The side of an icon at 100%, its distance from the cell's left edge and from the grid line under it, by the
 /// font's size in points.
@@ -182,9 +182,39 @@ fn drawing(set: &str, index: usize) -> Option<String> {
 
 /// The icon as a background image: only numbers, letters and the fixed drawings above go into the address.
 pub(crate) fn image(icon: &CellIcon) -> Option<String> {
-    let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'>{}</svg>",
-        drawing(&icon.set, usize::from(icon.index))?);
-    Some(format!("url(\"data:image/svg+xml,{}\")", svg.replace('#', "%23").replace('<', "%3C").replace('>', "%3E")))
+    Some(url(&drawing(&icon.set, usize::from(icon.index))?))
+}
+
+fn url(drawing: &str) -> String {
+    let svg = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'>{drawing}</svg>");
+    format!("url(\"data:image/svg+xml,{}\")", svg.replace('#', "%23").replace('<', "%3C").replace('>', "%3E"))
+}
+
+/// A cell's checkbox in `ink`, the color of the cell's text: an open box, or a full one with a tick in it.
+pub(crate) fn checkbox(ticked: bool, ink: &str) -> String {
+    let fill = if ticked { ink } else { "none" };
+    let mut drawing = format!("<rect x='1.5' y='1.5' width='13' height='13' rx='2.5' fill='{fill}' stroke='{ink}' stroke-width='1.2'/>");
+    if ticked {
+        drawing.push_str("<path d='M4.5 8.3L7 10.8L11.6 5.6' fill='none' stroke='#ffffff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/>");
+    }
+    url(&drawing)
+}
+
+/// Where a checkbox stands in a cell of `width` by `height` with a font of `points`: where the cell's alignment would put
+/// its text, and as large as an icon. `horizontal` is the resolved one, not General.
+pub(crate) fn checkbox_place(
+    points: f64,
+    (horizontal, vertical): (HorizontalAlignment, VerticalAlignment),
+    (width, height): (f64, f64),
+    scale: f64,
+) -> (f64, f64, f64) {
+    let (left, top, side) = place(points, vertical, height, scale);
+    let x = match horizontal {
+        HorizontalAlignment::Left | HorizontalAlignment::Fill | HorizontalAlignment::Justify => left + scale,
+        HorizontalAlignment::Right => width - 1. - side - left - scale,
+        _ => (width - 1. - side) / 2.,
+    };
+    (x.round(), top, side)
 }
 
 /// Where the icon stands in a cell of `height` with a font of `points`: always at the left, also when it stands

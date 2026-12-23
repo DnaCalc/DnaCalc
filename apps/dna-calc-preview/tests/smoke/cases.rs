@@ -25226,10 +25226,37 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Insert > Checkbox gives cells checkboxes, which Space and a click tick and Delete clears and removes",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e015}"),
+            Action::KeyChord("\u{e008}", "\u{e015}"),
+            Action::Ribbon("n", &["TabInsert.GroupCellControls.InsertInCellCheckbox"]),
+            Action::Wait(Check::Js("three open boxes", "document.querySelectorAll('[data-cell] [role=checkbox][aria-checked=false]').length === 3")),
+            Action::Keys("grid", " "),
+            Action::Wait(Check::Js("Space ticks the selection", "document.querySelectorAll('[data-cell] [role=checkbox][aria-checked=true]').length === 3")),
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Rendered("[data-cell=A2] [role=checkbox][aria-checked=false]", true)),
+            Action::Wait(Check::Rendered("[data-cell=A2][aria-selected=true]", true)),
+            Action::Click("[data-cell=A3]"),
+            Action::Wait(Check::Rendered("[data-cell=A3] [role=checkbox][aria-checked=false]", true)),
+            Action::Click("[data-cell=A3]"),
+            Action::Wait(Check::Rendered("[data-cell=A3] [role=checkbox][aria-checked=true]", true)),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Rendered("[data-cell=A3] [role=checkbox][aria-checked=false]", true)),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Absent("[data-cell=A3] [role=checkbox]")),
+            Action::Keys("grid", " "),
+            Action::Wait(Check::Rendered("[data-dna-editor]", true)),
+            Action::Keys("grid", "\u{e00c}"),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Rendered("[data-cell=A1] [role=checkbox][aria-checked=true]", true)],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 663;
+const DIALOG_CASES: usize = 664;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29823,5 +29850,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-customize-toolbar", 659),
     dialog_single_case("classic-customize-ribbon", 660),
     dialog_single_case("classic-ribbon-settings-file", 661),
-    dialog_single_case("classic-navigation", 662),
+    dialog_single_case("classic-navigation-pane", 662),
+    dialog_single_case("classic-cell-checkbox", 663),
 ];

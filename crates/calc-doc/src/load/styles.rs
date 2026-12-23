@@ -155,6 +155,7 @@ fn cell_format(element: &XmlElement) -> CellFormat {
         xf_id: number(element, "xfId"),
         quote_prefix: on("quotePrefix"),
         pivot_button: on("pivotButton"),
+        checkbox: false,
         apply_number_format: on("applyNumberFormat"),
         apply_font: on("applyFont"),
         apply_fill: on("applyFill"),
@@ -207,8 +208,8 @@ fn differential(open: &mut [Option<Open>]) -> Option<&mut DifferentialFormat> {
     })
 }
 
-/// Reads the styles part `part`.
-pub(crate) fn read_styles(package: &Package, part: &str) -> Result<StyleTable, LoadError> {
+/// Reads the styles part `part`, whose formats name `complements`.
+pub(crate) fn read_styles(package: &Package, part: &str, complements: &super::checkboxes::Complements) -> Result<StyleTable, LoadError> {
     let xml = read_xml(package, part)?;
     let mut events = Events::new(&xml);
     events.root(
@@ -348,6 +349,13 @@ pub(crate) fn read_styles(package: &Package, part: &str) -> Result<StyleTable, L
                     }
                     (_, "protection", Some(Open::Format(format, _))) => {
                         format.protection = Some(protection(&element));
+                    }
+                    (_, "extLst" | "ext", Some(Open::Format(..))) => {}
+                    (Some("ext"), "xfComplement", Some(Open::Format(format, _))) => {
+                        match number(&element, "i") {
+                            Some(index) if complements.is_checkbox(index) => format.checkbox = true,
+                            _ => table.unmodelled.push(path_of(&path, &local)),
+                        }
                     }
                     (_, _, Some(Open::Differential(format))) => match local.as_str() {
                         "numFmt" => format.number_format = number_format(&element),

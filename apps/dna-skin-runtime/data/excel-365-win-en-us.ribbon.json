@@ -2626,6 +2626,10 @@
    "args": "combo",
    "image": "chart-combo"
   },
+  "InsertInCellCheckbox": {
+   "kind": "button",
+   "command": "grid.insert-checkboxes"
+  },
   "SparklineLineInsert": {
    "kind": "button",
    "command": "classic.line-sparklines",

@@ -357,6 +357,11 @@ impl Sheet<'_> {
                 });
             }
         }
+        if let Some((cell, ticked)) = cell.and_then(|cell| Some((cell, cell.mark.as_ref()?.checkbox?))) {
+            let (x, y, side) = crate::checkboxes::place(cell, (width_px, height_px), self.normal, self.scale);
+            let ink = (self.color)(cell.font_color.unwrap_or_default());
+            layers.push(Layer { rank: 1, rect: Rect { x, y, w: side, h: side }, paint: cell_icons::checkbox(ticked, &ink) });
+        }
         // A fill covers the grid lines on all four sides of its cell.
         let filled = |cell: Option<&WorkbookCell>| cell.and_then(WorkbookCell::display_fill).map(|rgb| (self.color)(rgb));
         let art = cell.filter(|cell| cell.conditional_fill.is_none()).and_then(|cell| cell.fill_art.as_deref());

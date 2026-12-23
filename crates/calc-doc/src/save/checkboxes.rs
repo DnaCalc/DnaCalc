@@ -1,0 +1,136 @@
+//! Checkboxes in cells: the workbook's feature property bags, which a cell format names by an index.
+//!
+//! A cell format with a checkbox points at a bag of the type `XFComplement`, that at one of the type `XFControls`,
+//! and that at one of the type `Checkbox` (MS-XLSX 2.3.9). [`crate::load::checkboxes`] reads them.
+
+use super::{SaveRefusal, reader::Reader, text::RawTag};
+use crate::load::checkboxes::{COMPLEMENTS, Complements, MAPPED, NAMESPACE};
+use crate::xml::{XmlEvent, XmlPart};
+
+pub(super) const CONTENT_TYPE: &str = "application/vnd.ms-excel.featurepropertybag+xml";
+/// The extension of an `xf` that names its complement (MS-XLSX 2.4.102).
+const EXTENSION: &str = "{C7286773-470A-42A8-94C5-96B5CB345126}";
+
+/// The bags of a workbook that has none yet. Its one complement, 0, is a checkbox.
+pub(super) fn new_part() -> Vec<u8> {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<FeaturePropertyBags xmlns=\"{NAMESPACE}\">{}\
+         <bag type=\"{COMPLEMENTS}\"><a k=\"{MAPPED}\"><bagId>2</bagId></a></bag></FeaturePropertyBags>",
+        bags("", 0)
+    )
+    .into_bytes()
+}
+
+/// A checkbox, the controls that hold it and the complement that holds those, as the bags from `first` on.
+fn bags(prefix: &str, first: usize) -> String {
+    format!(
+        "<{prefix}bag type=\"Checkbox\"/>\
+         <{prefix}bag type=\"XFControls\"><{prefix}bagId k=\"CellControl\">{first}</{prefix}bagId></{prefix}bag>\
+         <{prefix}bag type=\"XFComplement\"><{prefix}bagId k=\"XFControls\">{}</{prefix}bagId></{prefix}bag>",
+        first + 1
+    )
+}
+
+/// The part `xml`, whose bags are `held`, with a checkbox complement added, and that complement's index.
+pub(super) fn with_checkbox(xml: &XmlPart, held: &Complements) -> Result<(Vec<u8>, u32), SaveRefusal> {
+    let mut reader = Reader::new(xml);
+    let (_, root) = reader.root("FeaturePropertyBags")?;
+    let tag = RawTag::parse(&xml.bytes()[root.0..root.1]);
+    if tag.is_empty() {
+        return Err(reader.invalid("the feature property bags are empty"));
+    }
+    let prefix = String::from_utf8_lossy(tag.prefix()).into_owned();
+    let mut depth = 0;
+    // Where the list of complements ends, and where the document element does.
+    let (mut list_end, mut in_mapper, mut in_list) = (None, false, false);
+    let root_end = loop {
+        match reader.expect()? {
+            (XmlEvent::Start(element), _) => {
+                depth += 1;
+                let local = element.name.local.as_str();
+                match depth {
+                    1 => in_mapper = local == "bag" && element.attribute("type") == Some(COMPLEMENTS),
+                    2 => in_list = in_mapper && local == "a" && element.attribute("k") == Some(MAPPED),
+                    _ => {}
+                }
+            }
+            (XmlEvent::End(_), span) => {
+                if depth == 0 {
+                    break span.0;
+                }
+                if depth == 2 && in_list {
+                    list_end = Some(span.0);
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    };
+    let complement = held.bags + 2;
+    let mut added = bags(&prefix, held.bags);
+    let bytes = xml.bytes();
+    let mut out = Vec::with_capacity(bytes.len() + 512);
+    let id = format!("<{prefix}bagId>{complement}</{prefix}bagId>");
+    let from = match list_end {
+        Some(end) if bytes[end..].starts_with(b"</") => {
+            out.extend_from_slice(&bytes[..end]);
+            out.extend_from_slice(id.as_bytes());
+            end
+        }
+        Some(_) => return Err(reader.invalid("the list of format complements is empty")),
+        None => {
+            added.push_str(&format!(
+                "<{prefix}bag type=\"{COMPLEMENTS}\"><{prefix}a k=\"{MAPPED}\">{id}</{prefix}a></{prefix}bag>"
+            ));
+            0
+        }
+    };
+    out.extend_from_slice(&bytes[from..root_end]);
+    out.extend_from_slice(added.as_bytes());
+    out.extend_from_slice(&bytes[root_end..]);
+    Ok((out, held.checkboxes.len() as u32))
+}
+
+/// The `ext` element of an `xf` that names the complement `index`, with the prefix `prefix` for its own namespace.
+pub(super) fn extension(prefix: &str, index: u32) -> String {
+    format!(
+        "<{prefix}ext xmlns:xfpb=\"{NAMESPACE}\" uri=\"{EXTENSION}\"><xfpb:xfComplement i=\"{index}\"/></{prefix}ext>"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn part(bytes: Vec<u8>) -> XmlPart {
+        XmlPart::new("xl/featurePropertyBag/featurePropertyBag.xml".into(), bytes, Default::default())
+    }
+
+    #[test]
+    fn a_workbook_with_other_bags_gets_a_checkbox_after_them() {
+        let held = format!(
+            "<x:FeaturePropertyBags xmlns:x=\"{NAMESPACE}\"><x:bag type=\"Other\"/><x:bag type=\"XFComplement\"/>\
+             <x:bag type=\"{COMPLEMENTS}\"><x:a k=\"{MAPPED}\"><x:bagId>1</x:bagId></x:a></x:bag></x:FeaturePropertyBags>"
+        );
+        let bags = Complements { bags: 3, checkboxes: vec![false] };
+        let (bytes, index) = with_checkbox(&part(held.into_bytes()), &bags).unwrap();
+        assert_eq!(index, 1);
+        let written = String::from_utf8(bytes).unwrap();
+        assert!(written.contains("<x:bagId>1</x:bagId><x:bagId>5</x:bagId></x:a>"), "{written}");
+        assert!(written.ends_with(
+            "<x:bag type=\"Checkbox\"/><x:bag type=\"XFControls\"><x:bagId k=\"CellControl\">3</x:bagId></x:bag>\
+             <x:bag type=\"XFComplement\"><x:bagId k=\"XFControls\">4</x:bagId></x:bag></x:FeaturePropertyBags>"
+        ), "{written}");
+    }
+
+    #[test]
+    fn a_workbook_whose_bags_name_no_format_gets_the_list_too() {
+        let held = format!("<FeaturePropertyBags xmlns=\"{NAMESPACE}\"><bag type=\"Other\"/></FeaturePropertyBags>");
+        let (bytes, index) = with_checkbox(&part(held.into_bytes()), &Complements { bags: 1, checkboxes: Vec::new() }).unwrap();
+        assert_eq!(index, 0);
+        let written = String::from_utf8(bytes).unwrap();
+        assert!(written.ends_with(&format!(
+            "<bag type=\"{COMPLEMENTS}\"><a k=\"{MAPPED}\"><bagId>3</bagId></a></bag></FeaturePropertyBags>"
+        )), "{written}");
+    }
+}

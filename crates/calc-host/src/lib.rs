@@ -154,6 +154,8 @@ mod apply_names;
 pub use apply_names::{name_of_cell, prepare_apply_names};
 mod data_table;
 pub use data_table::prepare_data_table;
+mod checkboxes;
+pub use checkboxes::{CheckboxChange, prepare_checkboxes, prepare_delete_checkboxes};
 mod fill_across;
 pub use fill_across::{across, prepare_fill_across};
 pub use subtotals::Subtotals;
