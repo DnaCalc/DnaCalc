@@ -32,7 +32,7 @@ impl WorkerAddins<'_> {
         self.page.vba.functions(&self.page.base).and_then(&mut *self.page.publish)
     }
 
-    fn held(kind: AddinKind, policy: MacroPolicy, approved: bool) -> Option<AddinLoaded> {
+    fn held(kind: AddinKind, content: Option<&[u8]>, policy: MacroPolicy, approved: bool) -> Option<AddinLoaded> {
         if policy.level() == MacroSecurity::Off {
             return Some(AddinLoaded::Failed(
                 "Macro security is Off. Open Macros, choose Guarded, then load the add-in.".into(),
@@ -43,6 +43,10 @@ impl WorkerAddins<'_> {
                 "This add-in runs code that DNA Calc has not checked. Its functions can read the cells of your \
                  workbook, and its commands can change it when you run them. It reaches neither your files nor the \
                  network."
+            }
+            _ if content.is_some_and(OfficeAddins::has_pages) => {
+                "This add-in runs JavaScript that DNA Calc has not checked. Its task pane and buttons can read and \
+                 change your whole workbook while they are open. It reaches neither your files nor the network."
             }
             _ => {
                 "This add-in runs JavaScript that DNA Calc has not checked. It sees the values its functions are \
@@ -58,6 +62,7 @@ impl WorkerAddins<'_> {
         if script.is_none() && xll.is_none() {
             return None;
         }
+        self.host.unload_provider(&addin.id);
         let mut notes: Vec<String> = self.publish().err().into_iter().collect();
         notes.extend(xll.into_iter().flat_map(|xll| xll.close()));
         Some(notes)
@@ -74,7 +79,7 @@ impl AddinProvider for WorkerAddins<'_> {
         if !matches!(kind, AddinKind::Office | AddinKind::Xll) {
             return self.page.load(load);
         }
-        if let Some(why) = Self::held(kind, load.policy, load.approved) {
+        if let Some(why) = Self::held(kind, load.content.as_ref().map(|bytes| &bytes[..]), load.policy, load.approved) {
             return why;
         }
         let Some(bytes) = load.content else {
@@ -83,7 +88,9 @@ impl AddinProvider for WorkerAddins<'_> {
         let (id, beside) = (&load.addin.id, functions(self.office, self.xll));
         let loaded = match kind {
             AddinKind::Xll => self.xll.load(id, &load.addin.place, bytes, beside),
-            _ => self.office.load(id, bytes, beside).map(|(names, notes)| (AddinFeatures::of(names, false), notes)),
+            _ => self.office.load(id, bytes, beside).map(|gives| {
+                (AddinFeatures::of(gives.functions, false).with_commands(gives.commands), gives.notes)
+            }),
         };
         let (features, notes) = match loaded {
             Ok(loaded) => loaded,
@@ -99,10 +106,14 @@ impl AddinProvider for WorkerAddins<'_> {
     }
 
     fn run(&mut self, addin: &AddinSummary, command: &str, workbook: WorkbookId) -> Result<(), String> {
-        let xll = self.xll.get(&addin.id).ok_or("The add-in is not loaded.")?;
         if self.host.workbook() != workbook {
             return Err("The workbook it was asked for is closed.".into());
         }
+        if addin.kind == AddinKind::Office {
+            let pane = self.office.pane(&addin.id, command).ok_or("The add-in is not loaded.")?;
+            return self.host.open_office_pane(pane);
+        }
+        let xll = self.xll.get(&addin.id).ok_or("The add-in is not loaded.")?;
         self.macros.run(self.host, command, |workbook| xll.run(command, workbook.as_ref()))
     }
 

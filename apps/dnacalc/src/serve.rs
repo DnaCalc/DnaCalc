@@ -4,7 +4,6 @@
 use crate::application_addins::{ApplicationAddins, load_vba, vba_path};
 use calc_host_vba::VbaAddins;
 use calc_skin_host::AddinDesk;
-use crate::office_connection::OfficeConnection;
 use crate::office_page::{self, OfficePage};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use calc_addin_host::Document;
@@ -484,10 +483,16 @@ fn regional_options(locale: Option<&str>) -> Result<calc_host::HostOptions, Stri
     })
 }
 
+/// An Office add-in's channel, and that of the workbook it works on.
+struct OfficeChannel {
+    parent: u32,
+    connection: calc_skin_host::OfficeConnection,
+}
+
 enum Entry {
     /// A skin channel and the runtime workbook it is attached to.
     Skin(calc_skin_host::WireSession, u64),
-    Office(OfficeConnection),
+    Office(OfficeChannel),
 }
 
 impl Entry {
@@ -887,7 +892,7 @@ impl Owner {
         }
         let office = conn.channels.get_mut(&open.workbook)
             .and_then(|entry| entry.with_workbook(&self.runtime, |runtime, session| {
-                OfficeConnection::new(open.workbook, runtime, session, self.policy.level())
+                OfficeChannel { parent: open.workbook, connection: calc_skin_host::OfficeConnection::new(runtime, session, self.policy.level()) }
             }))
             .ok_or("The page has no workbook on that channel")?;
         conn.channels.insert(channel, Entry::Office(office));
@@ -901,18 +906,18 @@ impl Owner {
         };
         if text == "bye" {
             if let Some(parent) = conn.channels.get_mut(&office.parent) {
-                parent.with_workbook(&self.runtime, |_, session| office.detach(session));
+                parent.with_workbook(&self.runtime, |_, session| office.connection.detach(session));
             }
             return Ok(());
         }
         let parent = office.parent;
         let mut posts = Packets::new();
         let reply = if let Some(entry) = conn.channels.get_mut(&parent) {
-            let reply = entry.with_workbook(&self.runtime, |_, session| office.answer(text, Some(session)));
+            let reply = entry.with_workbook(&self.runtime, |_, session| office.connection.answer(text, Some(session)));
             entry.workbook_posts(&mut posts)?;
-            reply.unwrap_or_else(|| office.answer(text, None))
+            reply.unwrap_or_else(|| office.connection.answer(text, None))
         } else {
-            office.answer(text, None)
+            office.connection.answer(text, None)
         };
         conn.channels.insert(channel, Entry::Office(office));
         self.send(id, channel, vec![(reply, None)]);
@@ -1095,7 +1100,7 @@ impl Owner {
                 if let Entry::Office(office) = entry {
                     let current = conn.channels.get(&office.parent)
                         .and_then(|entry| entry.workbook_incarnation(&self.runtime));
-                    for event in office.drain_events(current) {
+                    for event in office.connection.drain_events(current) {
                         let _ = conn.out.send(Out::Post(channel, event, None));
                     }
                 }
