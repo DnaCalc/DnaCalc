@@ -9520,11 +9520,9 @@ fn dc_sei2d__table_design_changes_the_table_at_the_active_cell() {
     design(TableEdit::Resize(Area(at(1, 1), at(4, 3)))).unwrap();
     assert_eq!(facts()[0].area, Area(at(1, 1), at(4, 3)));
 
-    // A formula that names the table would have to change with it, which is not done yet.
-    assert!(design(TableEdit::ConvertToRange).is_err());
-    operator.commit(batch(next(), vec![enter(at(1, 5), "0")])).unwrap();
     design(TableEdit::ConvertToRange).unwrap();
     assert!(facts().is_empty());
+    assert_eq!(formula(), "=SUM($B$2:$B$4)");
     assert_eq!(texts(2), ["East", "4"]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!(facts()[0].name, "Orders");
