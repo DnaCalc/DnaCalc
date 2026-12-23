@@ -173,7 +173,7 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
     let at = list.request.at;
     let change = match value {
         RawValue::Text(text) if list.choices.typed => {
-            ModelChange::Enter { at, text: String::from_utf16_lossy(&text) }
+            ModelChange::Enter { at, text: String::from_utf16_lossy(&text), over: false }
         }
         value => ModelChange::EnterLiteral { at, areas: vec![Area(at, at)], value },
     };

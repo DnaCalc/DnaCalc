@@ -206,6 +206,45 @@ impl super::LoadedWorkbook {
         }
         Ok(())
     }
+
+    /// Whether the sheet has a note whose box stays open on it (`x:Visible` in the box's client data). A note made or
+    /// edited here keeps the state of its box, and a new one is closed.
+    pub fn shows_notes(&self, sheet: calc_doc_model::value::SheetId) -> Result<bool, String> {
+        let Some(source) = self.sheet(sheet) else {
+            return Ok(false);
+        };
+        let notes = self.model().definitions().review_notes(sheet);
+        let Some(rels) = self.package.relationships_of(Some(source.part().name())) else {
+            return Ok(false);
+        };
+        if notes.iter().all(|note| note.compatibility || note.source.as_ref().is_some_and(|source| source.threaded())) {
+            return Ok(false);
+        }
+        for part in rels.items().iter().filter(|r| r.kind.ends_with("/vmlDrawing")).filter_map(|r| r.resolved.as_deref()) {
+            let xml = self.package.read_xml(part).map_err(|e| e.to_string())?;
+            if vml_shows_note(&xml)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
+/// Whether a legacy VML drawing holds a note's box that stays open.
+fn vml_shows_note(xml: &crate::xml::XmlPart) -> Result<bool, String> {
+    const EXCEL: &str = "urn:schemas-microsoft-com:office:excel";
+    let mut events = Events::new(xml);
+    let mut note = false;
+    while let Some(event) = events.next().map_err(|e| e.to_string())? {
+        if let XmlEvent::Start(e) = event {
+            if e.name.is(EXCEL, "ClientData") {
+                note = e.attribute("ObjectType") == Some("Note");
+            } else if note && e.name.is(EXCEL, "Visible") {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// The number of form-control shapes in a legacy VML drawing (`x:ClientData ObjectType` one of the form controls);
@@ -234,6 +273,20 @@ mod tests {
     use calc_doc_model::value::IdAllocator;
 
     use crate::load::COUNTED_READERS;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_971p_57__a_note_box_that_stays_open_is_found() {
+        let drawing = |object: &str, state: &str| {
+            let text = format!(
+                r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:x="urn:schemas-microsoft-com:office:excel"><v:shape id="a"><x:ClientData ObjectType="{object}"><x:Row>0</x:Row>{state}</x:ClientData></v:shape></xml>"#
+            );
+            super::vml_shows_note(&crate::xml::XmlPart::from_bytes("xl/drawings/vmlDrawing1.vml", text.into_bytes())).unwrap()
+        };
+        assert!(drawing("Note", "<x:Visible/>"));
+        assert!(!drawing("Note", ""));
+        assert!(!drawing("Checkbox", "<x:Visible/>"));
+    }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

@@ -63,12 +63,16 @@ pub fn formula_bar(session: Session) -> impl IntoView {
                 let size = size.get();
                 size.expanded.then(|| format!("{}px", size.pixels))
             }
-            prop:value=move || session.entry()
+            prop:value=move || session.entry() + bar.suffix().unwrap_or_default()
             prop:readOnly=move || session.summary().is_some_and(|book| book.capabilities.read_only)
             on:input=move |event| {
                 let field: leptos::web_sys::HtmlTextAreaElement = event_target(&event);
                 bar.update_caret();
-                session.edit_text(field.value());
+                if untrack(|| bar.suffix()).is_some() {
+                    session.edit_completed_text(field.value());
+                } else {
+                    session.edit_text(field.value());
+                }
             }
             on:keyup=move |_| bar.update_caret()
             on:click=move |_| bar.update_caret()

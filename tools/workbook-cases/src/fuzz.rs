@@ -1,0 +1,226 @@
+//! The workbook fuzzer (docs/design/workbook-fuzzer.md): it makes workbooks and edits, checks what must
+//! hold of every workbook, and shrinks what fails to a case small enough to read.
+//!
+//! `run` starts worker processes, because a stack overflow or an endless loop ends a process and must be a
+//! finding like any other. Each worker makes, checks and shrinks on its own, and they share what they
+//! keep through the output folder:
+//!
+//! | Path | What |
+//! |---|---|
+//! | `corpus/*.json` | cases that showed new behaviour, read again by the next run |
+//! | `arms/<worker>.txt` | what each way of making a case has given |
+//! | `findings/*.json` | one shrunk case for each finding, a scenario with a `fuzz` member that says what fails |
+//! | `status-<worker>.json` | counts, written every few seconds |
+
+mod case;
+mod cover;
+mod cuts;
+mod make;
+mod properties;
+mod run;
+mod search;
+
+use case::Case;
+use properties::{Property, check, quiet_panics};
+use serde_json::Value;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+pub const USAGE: &str = "usage: workbook-fuzz run [--seconds <S>] [--jobs <N>] [--seed <N>] [--out <dir>] [--corpus <dir>]...
+       workbook-fuzz check <case.json>... [--property <name>]
+       workbook-fuzz shrink <case.json> [--property <name>] [--out <case.json>]";
+
+/// The command line: positional arguments and `--name value` pairs.
+struct Arguments {
+    plain: Vec<String>,
+    named: Vec<(String, String)>,
+}
+
+impl Arguments {
+    fn read(args: &[String]) -> Result<Self, String> {
+        let mut out = Arguments {
+            plain: Vec::new(),
+            named: Vec::new(),
+        };
+        let mut rest = args.iter();
+        while let Some(arg) = rest.next() {
+            match arg.strip_prefix("--") {
+                Some(name) => {
+                    let value = rest.next().ok_or_else(|| format!("{arg} needs a value"))?;
+                    out.named.push((name.to_owned(), value.clone()));
+                }
+                None => out.plain.push(arg.clone()),
+            }
+        }
+        Ok(out)
+    }
+
+    fn all(&self, name: &str) -> impl Iterator<Item = &str> {
+        self.named
+            .iter()
+            .filter(move |(held, _)| held == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    fn number(&self, name: &str, otherwise: u64) -> Result<u64, String> {
+        self.all(name).last().map_or(Ok(otherwise), |value| {
+            value
+                .parse()
+                .map_err(|_| format!("--{name} needs a whole number"))
+        })
+    }
+
+    fn property(&self) -> Result<Option<Property>, String> {
+        self.all("property")
+            .last()
+            .map(|name| Property::named(name).ok_or_else(|| format!("{name:?} is no property")))
+            .transpose()
+    }
+}
+
+fn read_case(path: &str) -> Result<Case, String> {
+    let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}"))?;
+    let document: Value =
+        serde_json::from_str(&text).map_err(|error| format!("{path}: {error}"))?;
+    Case::read(&document).ok_or_else(|| format!("{path} is no case the fuzzer can hold"))
+}
+
+/// Runs a command; `Ok(false)` when a property does not hold.
+fn command(args: &[String]) -> Result<bool, String> {
+    let Some((verb, rest)) = args.split_first() else {
+        return Err("no command".to_owned());
+    };
+    let given = Arguments::read(rest)?;
+    match verb.as_str() {
+        "run" => search::run(&search::Plan {
+            seconds: given.number("seconds", 60)?,
+            jobs: given.number(
+                "jobs",
+                std::thread::available_parallelism().map_or(2, |n| n.get() as u64),
+            )?,
+            seed: given.number("seed", 1)?,
+            out: PathBuf::from(given.all("out").last().unwrap_or("target/workbook-fuzz")),
+            corpus: given.all("corpus").map(PathBuf::from).collect(),
+        }),
+        "worker" => search::work(&search::Worker {
+            index: given.number("index", 0)?,
+            seconds: given.number("seconds", 60)?,
+            seed: given.number("seed", 1)?,
+            out: PathBuf::from(given.all("out").last().ok_or("a worker needs --out")?),
+            corpus: given.all("corpus").map(PathBuf::from).collect(),
+        }),
+        "check" => {
+            quiet_panics();
+            let properties = given
+                .property()?
+                .map_or(Property::ALL.to_vec(), |property| vec![property]);
+            let mut holds = true;
+            for path in &given.plain {
+                let checked = check(&read_case(path)?, &properties);
+                for (name, why) in &checked.refused_entries {
+                    println!("{path}: {name} was not entered: {why}");
+                }
+                for failure in &checked.failures {
+                    println!(
+                        "{path}: {}: {}\n    {}",
+                        failure.property.name(),
+                        failure.kind,
+                        failure.detail
+                    );
+                }
+                holds &= checked.failures.is_empty();
+                println!(
+                    "{path}: {} comparisons, {} left out",
+                    checked.compared, checked.skipped
+                );
+            }
+            Ok(holds)
+        }
+        "shrink" => {
+            quiet_panics();
+            let [path] = given.plain.as_slice() else {
+                return Err("shrink takes one case".to_owned());
+            };
+            let case = read_case(path)?;
+            let (small, failure) = if let Some(property) = given.property()? {
+                let failure = check(&case, &[property])
+                    .failures
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| format!("{} holds for this case", property.name()))?;
+                search::shrink(case, failure)
+            } else {
+                let program = std::env::current_exe().map_err(|error| error.to_string())?;
+                search::shrink_outside(&program, &std::env::temp_dir(), case)
+                    .ok_or("this case ends no process; name a --property that it breaks")?
+            };
+            let text = search::document(&small, &failure, 0, "");
+            match given.all("out").last() {
+                Some(out) => {
+                    std::fs::write(out, text).map_err(|error| format!("{out}: {error}"))?
+                }
+                None => print!("{text}"),
+            }
+            Ok(false)
+        }
+        other => Err(format!("{other:?} is no command")),
+    }
+}
+
+pub fn main(args: &[String]) -> ExitCode {
+    match command(args) {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::from(1),
+        Err(why) => {
+            eprintln!("workbook-fuzz: {why}\n{USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+/// The committed cases (`cases/`): each failed once. A case holds, or `known.tsv` names the bead of what
+/// it still shows.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn committed_cases_hold_or_have_a_bead() {
+        let known = search::known();
+        let mut trouble = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/cases"))
+            .expect("the folder of cases")
+        {
+            let path = entry.expect("a file of the folder").path();
+            let text = std::fs::read_to_string(&path).expect("a readable file");
+            let document: Value = serde_json::from_str(&text).expect("a case is JSON");
+            let named = document["fuzz"]["property"]
+                .as_str()
+                .and_then(Property::named);
+            let property = named.unwrap_or_else(|| panic!("{} names no property", path.display()));
+            let case =
+                Case::read(&document).unwrap_or_else(|| panic!("{} is no case", path.display()));
+            for failure in check(&case, &[property]).failures {
+                let signature = search::signature(&case, &failure);
+                match search::known_as(&known, &signature) {
+                    Some((held, _)) => drop(seen.insert(held.to_owned())),
+                    None => trouble.push(format!(
+                        "{}: {signature}\n    {}",
+                        path.display(),
+                        failure.detail
+                    )),
+                }
+            }
+        }
+        for (signature, bead) in known
+            .iter()
+            .filter(|(signature, _)| !seen.contains(signature.as_str()))
+        {
+            println!(
+                "no case shows this any more; when {bead} is closed, take the line out of known.tsv: {signature}"
+            );
+        }
+        assert!(trouble.is_empty(), "\n{}", trouble.join("\n"));
+    }
+}

@@ -438,7 +438,7 @@ pub struct WorksheetPrint {
     /// Saved whole-row and whole-column bands, even when no page repeats them.
     #[serde(default)]
     pub print_titles: String,
-    /// Text of legacy notes in the printed areas, in the plan's page order.
+    /// Text of legacy notes in the printed areas, in the plan's page order and broken into the lines of the page.
     #[serde(default)]
     pub notes: Vec<String>,
     /// One image per visible chart, clipped to each printed region by the view.
@@ -451,6 +451,9 @@ pub struct WorksheetPrint {
     /// shapes, text boxes, connectors and groups with an appearance.
     #[serde(default)]
     pub pictures: Vec<crate::DrawingObject>,
+    /// The form controls that print, which lie over the drawings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<crate::FormControlObject>,
     pub settings: crate::print::PageSettings,
     pub geometry: WorksheetGeometry,
     pub cells: CellWindow,
@@ -1207,6 +1210,10 @@ pub enum ModelChange {
     Enter {
         at: Key,
         text: String,
+        /// Typed over the cell, not begun with F2 or in the formula bar: a percent cell then adds a percent sign to
+        /// a number without one, as Excel does. New in 1.29.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        over: bool,
     },
     /// One field of plain text from another program. Read as if typed, but a leading apostrophe is part of the
     /// text, and `1/2` is a day in every cell. New in 1.24.
@@ -1225,6 +1232,9 @@ pub enum ModelChange {
         at: Key,
         areas: Vec<Area>,
         text: String,
+        /// As in `Enter`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        over: bool,
     },
     /// Confirm an unchanged value copied into a worksheet draft, retaining its exact type.
     EnterLiteral { at: Key, areas: Vec<Area>, value: RawValue },

@@ -170,7 +170,7 @@ impl Authoring {
             }));
         }
         changes.extend([
-            Change::Model(ModelChange::Enter { at: slot, text }),
+            Change::Model(ModelChange::Enter { at: slot, text, over: false }),
             Change::Presentation(PresentationChange::Bind {
                 anchor: id,
                 source: source.clone(),

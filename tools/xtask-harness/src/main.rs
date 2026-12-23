@@ -64,8 +64,12 @@
 //! `cargo xtask scenario [--case <name>]... [--root <dir>] [--out <dir>] [--record]` replays the
 //! engine corpus's step scripts (`crates/calc-host/tests/fixtures/engine`) in DNA Calc through
 //! calc-host's session, compares the whole workbook after the open and after every step with the
-//! committed Excel readings, and prints the counts per case and per step kind (`scenario.rs`,
-//! dc-h97ny).
+//! committed Excel readings, and prints the counts per case and per step kind
+//! (`tools/workbook-cases`, dc-h97ny).
+//!
+//! `cargo xtask workbook-fuzz [--cover] run [--seconds <s>] [--jobs <n>] [--seed <n>] [--out <dir>]`
+//! makes random workbooks and edits and checks what must hold of every workbook, without Excel
+//! (`workbook_fuzz.rs`, docs/design/workbook-fuzzer.md).
 //!
 //! `cargo xtask bench <dir> [--runs <n>] [--out <dir>] [--cache <dir>] [--edit
 //! <workbook>=<sheet>!<cell>]... [--excel] [--no-dna] [--timeout <s>]` times DNA Calc's open, full
@@ -120,17 +124,15 @@ use xtask::cargo;
 #[cfg(not(target_arch = "wasm32"))]
 use xtask::check;
 #[cfg(not(target_arch = "wasm32"))]
+mod capture_select;
+#[cfg(not(target_arch = "wasm32"))]
 mod ci;
 #[cfg(not(target_arch = "wasm32"))]
 mod ci_audit;
 #[cfg(not(target_arch = "wasm32"))]
-mod compare;
-#[cfg(not(target_arch = "wasm32"))]
-mod capture_select;
-#[cfg(not(target_arch = "wasm32"))]
 mod classify;
 #[cfg(not(target_arch = "wasm32"))]
-mod formula_shapes;
+mod compare;
 #[cfg(not(target_arch = "wasm32"))]
 mod compare_inventory;
 #[cfg(not(target_arch = "wasm32"))]
@@ -140,6 +142,8 @@ mod compare_saved;
 mod compare_site;
 #[cfg(not(target_arch = "wasm32"))]
 mod compare_triage;
+#[cfg(not(target_arch = "wasm32"))]
+mod formula_shapes;
 #[cfg(not(target_arch = "wasm32"))]
 mod linked_workbooks;
 #[cfg(not(target_arch = "wasm32"))]
@@ -153,9 +157,6 @@ mod contract_reference;
 /// `cargo xtask skin-reference`: the four document schemas and the published catalogue (dc-ceqxn).
 mod skin_reference;
 
-/// `cargo xtask office-controls`: Excel's built-in controls from Microsoft's published list (dc-xsjc1).
-#[cfg(not(target_arch = "wasm32"))]
-mod office_controls;
 #[cfg(not(target_arch = "wasm32"))]
 mod corpus;
 #[cfg(not(target_arch = "wasm32"))]
@@ -168,6 +169,9 @@ mod evidence;
 mod evidence_labels;
 #[cfg(not(target_arch = "wasm32"))]
 mod legacy;
+/// `cargo xtask office-controls`: Excel's built-in controls from Microsoft's published list (dc-xsjc1).
+#[cfg(not(target_arch = "wasm32"))]
+mod office_controls;
 #[cfg(not(target_arch = "wasm32"))]
 use xtask::licence;
 #[cfg(not(target_arch = "wasm32"))]
@@ -187,20 +191,19 @@ mod platform;
 use xtask::rust_source;
 #[cfg(not(target_arch = "wasm32"))]
 mod package;
-// The scenario command reads the engine cases from the file system (dc-h97ny).
-#[cfg(not(target_arch = "wasm32"))]
-mod scenario;
 #[cfg(not(target_arch = "wasm32"))]
 mod site;
 #[cfg(not(target_arch = "wasm32"))]
 mod sweep;
 #[cfg(not(target_arch = "wasm32"))]
-mod verdict;
-#[cfg(not(target_arch = "wasm32"))]
 mod vba_case;
+#[cfg(not(target_arch = "wasm32"))]
+mod verdict;
 // The witness command reads Excel through calc-oracle-excel, like the capture command.
 #[cfg(not(target_arch = "wasm32"))]
 mod witness;
+#[cfg(not(target_arch = "wasm32"))]
+mod workbook_fuzz;
 // `cells ask`: a list of formulas put to Excel and to this build (dc-gev3i).
 #[cfg(not(target_arch = "wasm32"))]
 mod cell_ask;
@@ -209,9 +212,9 @@ mod cell_ask;
 mod cell_service;
 // `cells work`: one function from questions to a landed repair (dc-zqans).
 #[cfg(not(target_arch = "wasm32"))]
-mod cell_work;
-#[cfg(not(target_arch = "wasm32"))]
 mod cell_never;
+#[cfg(not(target_arch = "wasm32"))]
+mod cell_work;
 // Cell-context witnesses: layouts judged in a real sheet (dc-483v).
 #[cfg(not(target_arch = "wasm32"))]
 mod cell_context;
@@ -258,7 +261,9 @@ fn main() -> ExitCode {
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "corpus" => corpus::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
-        Some((command, rest)) if command == "scenario" => scenario::run(rest),
+        Some((command, rest)) if command == "scenario" => workbook_cases::scenario::run(rest),
+        #[cfg(not(target_arch = "wasm32"))]
+        Some((command, rest)) if command == "workbook-fuzz" => workbook_fuzz::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "classify" => classify::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
@@ -297,7 +302,9 @@ fn main() -> ExitCode {
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(corpus::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
-            usages.push(scenario::USAGE);
+            usages.push(workbook_cases::scenario::USAGE);
+            #[cfg(not(target_arch = "wasm32"))]
+            usages.push(workbook_fuzz::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(classify::USAGE);
             #[cfg(not(target_arch = "wasm32"))]

@@ -69,7 +69,7 @@ struct Connection {
 /// What a case's stand-ins share: the time since the open in milliseconds, the asynchronous
 /// calls that are out and the RTD server's connections.
 #[derive(Debug, Default)]
-pub(super) struct AddIns {
+pub(crate) struct AddIns {
     now: Cell<u64>,
     next_request: Cell<u64>,
     /// Request identity to when the call answers and what it answers.
@@ -234,12 +234,7 @@ impl UserFunction for RtdValue {
 struct Connector(Rc<AddIns>);
 
 impl RtdConnector for Connector {
-    fn connect(
-        &self,
-        topic: &TopicKey,
-        _: CellKey,
-        _: bool,
-    ) -> Result<RtdConnection, String> {
+    fn connect(&self, topic: &TopicKey, _: CellKey, _: bool) -> Result<RtdConnection, String> {
         let addins = &self.0;
         let mut connections = addins.connections.borrow_mut();
         let held = connections.entry(topic.clone()).or_insert_with(|| {
@@ -373,7 +368,9 @@ impl AddIns {
             match session.update_rtd(topic, lease, 2, CalcValue::number(X5_SECOND)) {
                 RtdDisposition::Accepted => admitted = true,
                 other => {
-                    return Err(format!("the RTD server's update was not admitted: {other:?}"));
+                    return Err(format!(
+                        "the RTD server's update was not admitted: {other:?}"
+                    ));
                 }
             }
         }

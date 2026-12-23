@@ -42,7 +42,7 @@ fn enter(host: &SkinHost, person: &Connection, id: u32, cells: &[(u32, u32, &str
     person.commit(Batch {
         id: id.to_string(), workbook: None, base: None, expects: Vec::new(), selection_seq: None, label: None,
         changes: cells.iter().map(|(row, column, text)| {
-            Change::Model(ModelChange::Enter { at: Key(sheet.0, sheet.1, *row, *column), text: (*text).into() })
+            Change::Model(ModelChange::Enter { at: Key(sheet.0, sheet.1, *row, *column), text: (*text).into(), over: false })
         }).collect(),
     }).unwrap();
     while host.advance() {}
