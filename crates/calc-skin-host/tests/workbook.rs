@@ -6852,6 +6852,26 @@ fn dc_sei2d__chart_design_changes_a_new_chart_and_one_the_file_holds() {
             edit(ChartEdit::Kind(kind)).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
             assert_eq!(now().kind, Some(kind));
         }
+
+        // A kind and an axis for each series, written and read back.
+        let look = |kind, secondary| SeriesLook { kind, secondary };
+        for looks in [
+            [look(SeriesKind::Area, false), look(SeriesKind::ColumnStacked, true)],
+            [look(SeriesKind::Column, true), look(SeriesKind::Column, false)],
+            [look(SeriesKind::Line, false), look(SeriesKind::Column, false)],
+        ] {
+            edit(ChartEdit::Series(looks.to_vec())).unwrap_or_else(|refused| panic!("{looks:?}: {refused:?}"));
+            assert_eq!(now().series.iter().map(|series| series.look.unwrap()).collect::<Vec<_>>(), looks);
+            let mut saved = Vec::new();
+            host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+            let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+            let there = Sheet::of(again.host().sheets()[0].id());
+            let again = SkinHost::new(again);
+            while again.advance() {}
+            assert_eq!(facts(&again, there).series, now().series, "{looks:?}");
+        }
+        assert!(edit(ChartEdit::Series(vec![look(SeriesKind::Line, true); 2])).is_err(), "one series stays on the primary axis");
+        assert!(edit(ChartEdit::Series(vec![look(SeriesKind::Line, false)])).is_err());
         edit(ChartEdit::Kind(ChartChoice::Column)).unwrap();
 
         let lines = |minor, shown| ChartEdit::Gridlines { axis: ChartSide::Vertical, minor, shown };

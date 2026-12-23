@@ -4,12 +4,17 @@ use crate::charts::ActiveChart;
 use crate::commands::{ChartState, StateBinding};
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session, ViewCommand};
-use calc_skin::{ChartChoice, ChartDestination, ChartEdit, ChartFacts, ModelChange};
+use calc_skin::{ChartChoice, ChartDestination, ChartEdit, ChartFacts, ModelChange, SeriesKind, SeriesLook};
 use leptos::prelude::GetUntracked;
 
 /// The chart the dialog opened on. The dialog does not show it.
 const NAME: FieldId = "chart.name";
 const KIND: FieldId = "chart.kind";
+const SERIES: FieldId = "chart.series";
+const SERIES_KIND: FieldId = "chart.series-kind";
+const SECONDARY: FieldId = "chart.secondary";
+/// Never shown: the series and how each is drawn.
+const LOOKS: FieldId = "chart.looks";
 const RANGE: FieldId = "chart.range";
 const TITLE: FieldId = "chart.title";
 const HORIZONTAL: FieldId = "chart.horizontal-title";
@@ -87,7 +92,7 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, sp
         },
         end: Family::no_end,
         enabled: Family::always,
-        shown: |_, field| field != NAME,
+        shown: |_, field| field != NAME && field != LOOKS,
         changed: Family::unlinked,
         press: Family::unlinked,
         custom: Family::no_custom,
@@ -108,15 +113,111 @@ fn one_tab(id: &'static str, title: &'static str, mut fields: Vec<Field>) -> Spe
     Spec { id, title, accept: "OK", tabs: vec![Tab { id, label: title, fields }] }
 }
 
+/// The kinds a series of a combination can have, by Excel's names.
+const SERIES_KINDS: [(SeriesKind, &str); 9] = [
+    (SeriesKind::Column, "Clustered Column"),
+    (SeriesKind::ColumnStacked, "Stacked Column"),
+    (SeriesKind::ColumnPercent, "100% Stacked Column"),
+    (SeriesKind::Line, "Line"),
+    (SeriesKind::LineStacked, "Stacked Line"),
+    (SeriesKind::LinePercent, "100% Stacked Line"),
+    (SeriesKind::Area, "Area"),
+    (SeriesKind::AreaStacked, "Stacked Area"),
+    (SeriesKind::AreaPercent, "100% Stacked Area"),
+];
+const COMBO: &str = "combo";
+
+/// All Charts for one kind, and Combo for a kind and an axis per series. OK takes the tab on show.
+fn kind_spec(_: &Target) -> Spec {
+    let mut spec = one_tab("chart-kind", "Change Chart Type", vec![Field::new(KIND, "&Chart type:", Kind::List(kind_choices(), 10))]);
+    spec.tabs[0].label = "All Charts";
+    spec.tabs.push(Tab {
+        id: COMBO,
+        label: "Combo",
+        fields: vec![
+            Field::new(SERIES, "Choose the chart type and axis for your data &series:", Kind::List(Vec::new(), 6)),
+            Field::new(SERIES_KIND, "Chart &type:", Kind::DropDown(SERIES_KINDS.iter().map(|(_, label)| Choice::new(*label, *label)).collect())),
+            Field::new(SECONDARY, "Secondary &axis", Kind::Check),
+            Field::new(LOOKS, "", Kind::Edit { max_length: 0 }),
+        ],
+    });
+    spec
+}
+
+fn combining(state: &State) -> bool {
+    state.spec.tabs.get(state.tab).is_some_and(|tab| tab.id == COMBO)
+}
+
+fn looks(state: &State) -> Vec<(String, SeriesLook)> {
+    serde_json::from_str(state.text(LOOKS)).unwrap_or_default()
+}
+
+/// The series as the dialog opens: as they are where all can be in a combination, else columns and, for the last
+/// of several, a line, as the first combination of Insert > Charts has them.
+fn opening(facts: &ChartFacts) -> Vec<(String, SeriesLook)> {
+    let known = facts.series.iter().all(|series| series.look.is_some());
+    let last = facts.series.len().saturating_sub(1);
+    facts.series.iter().enumerate().map(|(at, series)| {
+        let kind = if at == last && at > 0 { SeriesKind::Line } else { SeriesKind::Column };
+        (series.name.clone(), series.look.filter(|_| known).unwrap_or(SeriesLook { kind, secondary: false }))
+    }).collect()
+}
+
+fn show_series(state: &mut State, looks: &[(String, SeriesLook)], at: usize) {
+    let name = |look: &SeriesLook| SERIES_KINDS.iter().find(|(kind, _)| *kind == look.kind).map_or("", |(_, label)| *label);
+    let rows = looks.iter().enumerate().map(|(row, (series, look))| {
+        let axis = if look.secondary { ", secondary axis" } else { "" };
+        Choice::new(row.to_string(), format!("{}: {}{axis}", series.replace('&', "&&"), name(look)))
+    }).collect();
+    state.set_text(LOOKS, serde_json::to_string(looks).unwrap_or_default());
+    state.set_choices(SERIES, rows);
+    if let Some((_, look)) = looks.get(at) {
+        state.set_choice(SERIES, at.to_string());
+        state.set_choice(SERIES_KIND, name(look));
+        state.set_flag(SECONDARY, look.secondary);
+    }
+}
+
 pub static FAMILIES: [Family; 4] = [
     Family {
         commit: |state, target| {
-            let kind = KINDS.iter().find(|(_, label)| state.choice(KIND) == Some(*label)).ok_or("Choose a chart type.")?.0;
-            Ok(edit(state, target, "Change Chart Type", ChartEdit::Kind(kind)))
+            let kind = KINDS.iter().find(|(_, label)| state.choice(KIND) == Some(*label)).map(|(kind, _)| *kind).ok_or("Choose a chart type.");
+            if combining(state) {
+                let looks = looks(state).into_iter().map(|(_, look)| look).collect::<Vec<_>>();
+                if looks.iter().all(|look| look.secondary) {
+                    return Err("At least one series must be on the primary axis.".into());
+                }
+                return Ok(edit(state, target, "Change Chart Type", ChartEdit::Series(looks)));
+            }
+            Ok(edit(state, target, "Change Chart Type", ChartEdit::Kind(kind?)))
         },
-        ..family("chart-kind", "classic.chart-kind", "Change Chart Type", |_| one_tab("chart-kind", "Change Chart Type", vec![
-            Field::new(KIND, "&Chart type:", Kind::List(kind_choices(), 10)),
-        ]))
+        poll: |session, target, state| {
+            let plain = family("chart-kind", "classic.chart-kind", "Change Chart Type", kind_spec);
+            let ready = (plain.poll)(session, target, state);
+            if ready == Live::Ready(()) && let Ok(facts) = facts(session) {
+                show_series(state, &opening(&facts), 0);
+                state.tab = usize::from(facts.kind.is_none_or(|kind| kind == ChartChoice::Combo));
+            }
+            ready
+        },
+        enabled: |state, field| match field {
+            SERIES_KIND | SECONDARY => state.choice(SERIES).is_some(),
+            _ => true,
+        },
+        changed: |state, field| {
+            let (Some(at), mut looks) = (state.choice(SERIES).and_then(|at| at.parse::<usize>().ok()), looks(state)) else { return };
+            let Some((_, look)) = looks.get_mut(at) else { return };
+            match field {
+                SERIES_KIND => if let Some((kind, _)) = SERIES_KINDS.iter().find(|(_, label)| state.choice(SERIES_KIND) == Some(*label)) {
+                    look.kind = *kind;
+                },
+                SECONDARY => look.secondary = state.flag(SECONDARY) == Some(true),
+                SERIES => {}
+                _ => return,
+            }
+            show_series(state, &looks, at);
+        },
+        ..family("chart-kind", "classic.chart-kind", "Change Chart Type", kind_spec)
     },
     Family {
         commit: |state, target| {
