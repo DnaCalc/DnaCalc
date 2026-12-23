@@ -215,7 +215,7 @@ pub mod validation;
 pub use chart::{ChartCorner, ChartKind, ChartPlace, ChartView, PlotView, SeriesView};
 pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch, dispatch_slice};
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
-pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination};
+pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination, keep_locks};
 pub use shown::{shown_formula, shown_formula_text};
 pub use entry_format::{shows_percent, EntryRoute, TypedEntry};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};

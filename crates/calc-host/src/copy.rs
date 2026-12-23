@@ -1685,6 +1685,40 @@ fn copy_edits_from(
     Ok(edits)
 }
 
+/// `edits`, a person's paste on a protected sheet, with each cell kept as locked and as hidden as it is: the paste
+/// brings the rest of the format (docs/research/protection-2026-12-22, "Format cells" ticked).
+pub fn keep_locks(host: &HostState, mut edits: Vec<CellEdit>) -> Vec<CellEdit> {
+    let given = edits.iter().rposition(|edit| matches!(edit, CellEdit::Styles(_)));
+    let mut table = match given.map(|index| &edits[index]) {
+        Some(CellEdit::Styles(table)) => (**table).clone(),
+        _ => (**host.styles()).clone(),
+    };
+    let before = table.cell_formats.len();
+    for edit in &mut edits {
+        let CellEdit::SetFormat { at, format } = edit else { continue };
+        let format_at = |id: u32| table.cell_formats.get(id as usize).cloned().unwrap_or_default();
+        let (own, mut pasted) = (format_at(host.cell_style(*at)), format_at(format.unwrap_or(0)));
+        if own.protection == pasted.protection {
+            continue;
+        }
+        pasted.protection = own.protection;
+        pasted.apply_protection = own.apply_protection;
+        let id = table.cell_formats.iter().position(|xf| *xf == pasted).unwrap_or_else(|| {
+            table.cell_formats.push(pasted);
+            table.cell_formats.len() - 1
+        });
+        *format = Some(id as u32);
+    }
+    if table.cell_formats.len() != before {
+        let styles = CellEdit::Styles(Arc::new(table));
+        match given {
+            Some(index) => edits[index] = styles,
+            None => edits.insert(0, styles),
+        }
+    }
+    edits
+}
+
 /// The cell format that is `dest` with the number format of `source` (and, for all-except-borders, the source's
 /// font, fill, alignment and protection too), added to `table` when it is not there yet.
 fn splice_format(
