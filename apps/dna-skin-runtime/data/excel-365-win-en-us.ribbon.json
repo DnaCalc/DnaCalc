@@ -4210,6 +4210,15 @@
    "command": "grid.insert-chart",
    "args": "radar-filled",
    "image": "chart-radar-filled"
+  },
+  "CircularReferences": {
+   "kind": "menu"
+  },
+  "dna:circular-reference": {
+   "kind": "button",
+   "label": "No Circular References",
+   "command": "classic.circular-reference",
+   "args": ""
   }
  },
  "images": {
@@ -6054,6 +6063,22 @@
       {
        "key": "m-h",
        "ref": "ShowFormulas"
+      },
+      {
+       "key": "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu",
+       "ref": "ErrorCheckingMenu",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu.CircularReferences",
+         "ref": "CircularReferences",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu.CircularReferences.Cell",
+           "ref": "dna:circular-reference"
+          }
+         ]
+        }
+       ]
       },
       {
        "key": "m-v",

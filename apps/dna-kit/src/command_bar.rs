@@ -157,6 +157,7 @@ enum Reader {
     Tables(Watch<query::TableStylesAt>),
     Cells(Watch<query::CellStylesAt>),
     Names(Watch<query::Inventory>, Key),
+    Circular(Watch<query::CalcState>),
 }
 
 impl Reader {
@@ -165,6 +166,7 @@ impl Reader {
             Gallery::Tables => Self::Tables(session.watch(query::TableStylesAt { at })),
             Gallery::Cells => Self::Cells(session.watch(query::CellStylesAt { at })),
             Gallery::Names => Self::Names(crate::dialogs::paste_name::watch(session), at),
+            Gallery::Circular => Self::Circular(session.watch(query::CalcState)),
         }
     }
 
@@ -175,6 +177,12 @@ impl Reader {
             Self::Names(watch, at) => {
                 return match session.read(watch) {
                     Live::Ready(answer) => Some((Gallery::Names, crate::dialogs::paste_name::choices(answer.body, Sheet(at.0, at.1)))),
+                    _ => None,
+                };
+            }
+            Self::Circular(watch) => {
+                return match session.read(watch) {
+                    Live::Ready(answer) => Some((Gallery::Circular, crate::circular::choices(session, answer.body.circular))),
                     _ => None,
                 };
             }
@@ -190,6 +198,7 @@ impl Reader {
             Self::Tables(watch) => session.unwatch(watch),
             Self::Cells(watch) => session.unwatch(watch),
             Self::Names(watch, _) => session.unwatch(watch),
+            Self::Circular(watch) => session.unwatch(watch),
         }
     }
 }

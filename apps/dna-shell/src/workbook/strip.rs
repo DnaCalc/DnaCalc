@@ -8,6 +8,7 @@
 
 use super::status_bar;
 pub use super::status_bar::{Figure, SelectionFigures};
+use calc_skin::grid::Key;
 use calc_skin::query::{self, Census};
 use calc_skin::{SourceRef, ViewId};
 use dna_kit::commands::{Args, Invocation};
@@ -458,6 +459,16 @@ fn flags(session: Session) -> impl IntoView {
     }
 }
 
+/// The state of calculation in words. As Excel does, it names the cell of a circular reference on the active sheet, and
+/// says only that there is one when it is on another.
+fn status_word(status: &query::CalcStatus, active: Option<Key>) -> String {
+    match status.circular.filter(|_| status.activity == query::CalcActivity::Done) {
+        Some(at) if active.is_some_and(|active| (active.0, active.1) == (at.0, at.1)) => format!("Circular References: {}", super::a1(at)),
+        Some(_) => "Circular References".into(),
+        None => status.word().into(),
+    }
+}
+
 fn calculation(session: Session) -> impl IntoView {
     let read = session.following::<query::CalcState>();
     let status = Memo::new(move |_| match read.at(Some(query::CalcState)) {
@@ -467,7 +478,7 @@ fn calculation(session: Session) -> impl IntoView {
     view! {
         <span data-dnacalc="calculation" data-running=move || status.get().map(|status| {
             (status.activity == query::CalcActivity::Pending && status.mode != query::CalcMode::Manual).to_string()
-        })>{move || status.get().map(|status| status.word())}</span>
+        })>{move || status.get().map(|status| status_word(&status, session.active()))}</span>
     }
 }
 
