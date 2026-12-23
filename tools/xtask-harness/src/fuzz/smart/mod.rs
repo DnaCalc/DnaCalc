@@ -196,6 +196,7 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         eprintln!("this build does not count what our code reaches, so cases are chosen by their answers alone");
     }
     let store = Store::open(options.folder.clone())?;
+    let _lock = store.alone()?;
     let hints = super::hints::load_default_hints()?;
     let known = queue::read_order(root)?;
     let designed = make::designed(root)?;
