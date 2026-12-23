@@ -294,7 +294,7 @@ fn index_of_a_column_array_gives_a_one_element_row() {
 
 /// Excel 16.0.20625. INDEX of a value with a row or column number of 0 is an array the function
 /// makes, so a value parameter lifts over it and the formula is a dynamic array (sweep280 whole r16
-/// bx1: `=EDATE(INDEX(1,0,0),0)` #VALUE!, the dynamic answer); a root `@` is dropped and the
+/// bx1: `=EDATE(INDEX(1,0,0),0)` #VALUE!, the dynamic answer); under a root `@` the
 /// formula is legacy (cfr2 fx-fn-pxt-1: `=@EDATE(INDEX(1,0,0),0)` 1, the first element). The
 /// functions that read their argument themselves and run once per element lift over it too
 /// (sweep280 whole r16 bx1: `=N(INDEX(5,0,0))`, `=ISEVEN(INDEX(4,0,0))` and
@@ -341,7 +341,8 @@ fn index_of_a_value_with_a_zero_number_is_an_array() {
     ] {
         assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
     }
-    assert_eq!(form("@EDATE(INDEX(1,0,0),0)", &[]).0, "EDATE(INDEX(1,0,0),0)");
+    // The file keeps this one's `@` (Excel 16.0.20625, asked on 2026-12-23).
+    assert_eq!(form("@EDATE(INDEX(1,0,0),0)", &[]).0, "_xlfn.SINGLE(EDATE(INDEX(1,0,0),0))");
 }
 
 /// Excel 20625 (dc-mlhgn, Touchstone). A fractional INDEX selector
@@ -355,7 +356,12 @@ fn index_fractional_selectors_can_spill() {
         ("ISFORMULA(INDEX(A5:B6,0.1,0.2))", true),
         ("INDEX(A5:A6,0.5)", true),
         ("INDEX(A5:B6,1E-5,1)", true),
-        ("INDEX(A5:B6,1.5,1.9)", false),
+        // One cell, and an array formula all the same (Excel 16.0.20625: `=INDEX(S!A1:B6,2.9,1)`, asked on
+        // 2026-12-23).
+        ("INDEX(A5:B6,1.5,1.9)", true),
+        ("INDEX(A5:B6,2.9,1)", true),
+        ("INDEX(A5:A6,-1)", true),
+        ("INDEX(A5:A6,2)", false),
     ] {
         assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
     }
@@ -577,7 +583,7 @@ fn xlookup_returns_a_row_or_column_from_a_rectangle() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn array_form_review__stored_as_excel_stores_them() {
-    let open: [(&str, &[&str]); 4] = [
+    let open: [(&str, &[&str]); 3] = [
         (
             "dc-lugja",
             &[
@@ -594,14 +600,12 @@ fn array_form_review__stored_as_excel_stores_them() {
                 "XLOOKUP(2,Tab[Key],Tab[Val],\"none\")",
                 "XLOOKUP(2,ColA,ColB)",
                 "XLOOKUP(2,S!A:A,S!B:B)*2",
-                "SUM(XLOOKUP(2,S!A:A,S!B:B),1)",
                 "VLOOKUP(One,S!A:B,2,0)",
                 "INDEX(S!A1,0,0)",
                 "Tab[[#Totals],[Val]]",
                 "Tab[[#Headers],[Val]]",
                 "Tab[[#Headers],[Val]]&\"x\"",
                 "CHOOSE(One,1,2)",
-                "OFFSET(S!A1,1,1,1,1)",
                 "LET(x,One,x*2)",
                 "@One",
                 "IFERROR(XLOOKUP(2,Tab[Key],Tab[Val]),\"\")",
@@ -620,9 +624,6 @@ fn array_form_review__stored_as_excel_stores_them() {
                 "KCat&\"a\"",
                 "InfN*2",
                 "InfN",
-                "PHONETIC(S!A1:A3)",
-                "FORECAST.ETS(S!A1,S!B1:B3,S!A1:A3)",
-                "GETPIVOTDATA(\"x\",S!A1)",
             ],
         ),
         (
@@ -630,44 +631,13 @@ fn array_form_review__stored_as_excel_stores_them() {
             &[
                 "INDEX(S!B:B,MATCH(2,S!A:A,0))",
                 "INDEX(Tab[Val],MATCH(2,Tab[Key],0))",
-                "INDEX(S!A1:B6,(2),2)",
                 "INDEX(S!A1:B6,+2,2)",
                 "INDEX(S!A1:B6,0.0,2)",
                 "INDEX(S!A1:B6,-0,2)",
                 "INDEX(S!A1:B6,00,1)",
                 "INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),2)",
                 "INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),MATCH(2,S!A1:B1,0))",
-                "SUM(INDEX(S!B1:B6,MATCH(2,S!A1:A6,0)))",
                 "IFERROR(INDEX(S!B:B,MATCH(2,S!A:A,0)),\"\")",
-            ],
-        ),
-        (
-            "dc-i2k9s",
-            &[
-                "SUM(SORT(S!A1:A3))",
-                "SUM(BYROW(S!A1:B3,SUM))",
-                "SUM(UNIQUE(S!A1:A3))",
-                "SUM(FILTER(S!A1:A3,Tab[Key]))",
-                "SUM(TAKE(S!A1:A3,2))",
-                "SUM(DROP(S!A1:A3,1))",
-                "SUM(VSTACK(S!A1:A3,S!B1:B3))",
-                "SUM(TOCOL(S!A1:B3))",
-                "SUM(CHOOSECOLS(S!A1:B3,1))",
-                "SUM(SORTBY(S!A1:A3,S!B1:B3))",
-                "MAX(SORT(S!A1:A3))",
-                "ROWS(UNIQUE(S!A1:A3))",
-                "COUNTA(UNIQUE(S!A1:A3))",
-                "INDEX(SORT(S!A1:A3),1,1)",
-                "TEXTJOIN(\",\",TRUE,SORT(S!A1:A3))",
-                "SUM(BYCOL(S!A1:B3,SUM))",
-                "SUM(BYROW(S!A1:B3,LAMBDA(r,SUM(r))))",
-                "SUM(MAP(S!A1:A3,ABS))",
-                "SUM(SCAN(0,S!A1:A3,SUM))",
-                "SUM(MMULT(S!A1:B2,S!A1:B2))",
-                "SUM(LINEST(S!B1:B3,S!A1:A3))",
-                "SUM(INDEX(S!A1:B6,0,1))",
-                "SUM(XLOOKUP(2,S!A1:A6,S!B1:C6))",
-                "SUM(FREQUENCY(S!A1:A3,S!B1:B3))",
             ],
         ),
     ];
@@ -727,7 +697,8 @@ fn a_parameter_spelt_like_a_cell_keeps_its_prefix() {
         ("LET(q1,2,LET(q2,3,q1*q2))", "_xlfn.LET(_xlpm.q1,2,_xlfn.LET(_xlpm.q2,3,_xlpm.q1*_xlpm.q2))", false),
         ("LET(q1,2,q1)+q1", "_xlfn.LET(_xlpm.q1,2,_xlpm.q1)+q1", false),
         ("LET(q1,2,S!q1+q1)", "_xlfn.LET(_xlpm.q1,2,S!q1+_xlpm.q1)", false),
-        ("LAMBDA(x1,[y1],x1+y1)", "_xlfn.LAMBDA(_xlpm.x1,_xlop.y1,_xlpm.x1+_xlpm.y1)", false),
+        // An array formula, though it is never called (Excel 16.0.20625: `=LAMBDA(x,x+1)`, asked on 2026-12-23).
+        ("LAMBDA(x1,[y1],x1+y1)", "_xlfn.LAMBDA(_xlpm.x1,_xlop.y1,_xlpm.x1+_xlpm.y1)", true),
         ("MAP(S!A1:A3,LAMBDA(x1,x1*2))", "_xlfn.MAP(S!A1:A3,_xlfn.LAMBDA(_xlpm.x1,_xlpm.x1*2))", true),
         ("LET(f1,LAMBDA(x,x+1),f1(2))", "_xlfn.LET(_xlpm.f1,_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1),_xlpm.f1(2))", true),
     ] {

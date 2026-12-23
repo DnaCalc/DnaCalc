@@ -1,5 +1,5 @@
 //! The walk over a formula's syntax that says what Excel makes of it before it calculates. It answers
-//! two questions ([`Question`]), which Excel answers differently:
+//! two questions ([`Question`]) by one decision:
 //!
 //! - whether Excel stores the formula as a dynamic array, with the edits that turn the text a user
 //!   typed into the text a file holds (calc-doc `save::file_form`, which documents both);
@@ -16,6 +16,10 @@
 //! though a range reaches it whole (TEXTSPLIT's delimiters, CHOOSEROWS' row numbers, EXPAND's
 //! pad_with) makes one with a range and not with an array, and an array given to a parameter that
 //! takes only a reference (SUMIF's range) makes one.
+//!
+//! What is stored differs from what is read whole in two places, each measured (dc-i2k9s): INDEX of a
+//! value with a 0 (`=EDATE(INDEX(1,0,0),0)` is stored as an array formula) and XLOOKUP over array constants
+//! of one row or column (stored as an ordinary one).
 //!
 //! Three kinds of call take an array whole below a place that takes one (ROWS's, SORT's, passed
 //! down through operators and value parameters, not into LET), and make an array formula anywhere else:
@@ -92,10 +96,13 @@ pub fn walk<'d>(
         links,
         edits: Vec::new(),
         dynamic: false,
+        intersected: false,
         array_place: false,
         implied: Vec::new(),
         scopes: Vec::new(),
     };
+    walk.intersected = expression.kind() == SyntaxKind::PrefixExpr
+        && first_token(expression).is_some_and(|token| token.kind() == TokenKind::At);
     let shape = walk.operand(expression, 0)?;
     Ok(Walked {
         edits: walk.edits,
@@ -163,6 +170,8 @@ struct Shape {
     /// It is a LET name, a LAMBDA parameter, or a call of LET or of a LAMBDA, which may give an array
     /// or a reference.
     named: bool,
+    /// It is a LAMBDA parameter, whose `@` is always written.
+    given: bool,
     /// It is a call of a function that may return a reference (INDEX, IF, TAKE, SWITCH).
     returned: bool,
     /// It is more than one value that a formula works out by itself below a place that takes an array
@@ -230,6 +239,8 @@ struct Walk<'n, 'd> {
     /// Edits of the `=`-prefixed source, as (start, end, replacement) in UTF-16 code units.
     edits: Vec<(usize, usize, String)>,
     dynamic: bool,
+    /// The whole formula stands under an `@`.
+    intersected: bool,
     /// The expression walked is below a place that takes an array, through operators and parameters
     /// that take one value only: what is worked out there for each element needs no array formula.
     array_place: bool,
@@ -291,15 +302,18 @@ fn arguments(list: &SyntaxNode) -> Vec<&SyntaxNode> {
 }
 
 impl Walk<'_, '_> {
-    /// Whether the walk asks which formulas are array formulas.
+    /// Whether the walk asks which formulas read an array held in a cell whole. Excel decides that as it
+    /// decides what to store, but for INDEX and XLOOKUP over a value (see [`Walk::call`]), and there too
+    /// under an `@` before the whole formula: `=@EDATE(INDEX(1,0,0),0)` is stored as an ordinary formula
+    /// that keeps its `@` (Excel 16.0.20625).
     fn reads(&self) -> bool {
-        self.question == Question::ReadsWhole
+        self.question == Question::ReadsWhole || self.intersected
     }
 
     /// The shape of a LAMBDA's parameter. It may be given an array, whatever the LAMBDA is called with
     /// and also where it is never called.
     fn lambda_parameter(&self) -> Shape {
-        Shape { multi: self.reads(), named: self.reads(), array_result: self.reads(), ..Shape::default() }
+        Shape { multi: true, named: true, array_result: true, given: true, ..Shape::default() }
     }
 
     /// The LET name or LAMBDA parameter in scope that `name` is, written with its file prefix or not.
@@ -343,7 +357,7 @@ impl Walk<'_, '_> {
         };
         let shape = self.walk(taken, depth + 1)?;
         let (at, end) = (at.span(), taken.span().end());
-        if shape.multi && taken.kind() != SyntaxKind::GroupingExpr {
+        if shape.multi && !shape.given && taken.kind() != SyntaxKind::GroupingExpr {
             self.implied.push((at, end));
         } else {
             self.edits.extend(intersection_edits(at, end));
@@ -476,7 +490,7 @@ impl Walk<'_, '_> {
         let multi = |multi| Ok(Shape { multi, ..Shape::default() });
         match node.kind() {
             SyntaxKind::NumberLiteralExpr | SyntaxKind::StringLiteralExpr | SyntaxKind::ErrorLiteralExpr => {
-                let number = (self.reads() && node.kind() == SyntaxKind::NumberLiteralExpr)
+                let number = (node.kind() == SyntaxKind::NumberLiteralExpr)
                     .then(|| node.text().trim().parse::<f64>().ok())
                     .flatten();
                 let position = number.filter(|n| *n >= 1.0 && n.fract() == 0.0);
@@ -513,15 +527,14 @@ impl Walk<'_, '_> {
                     && let Some(parameter) = self.parameter(token.text())
                 {
                     self.prefix_parameter(token);
-                    return Ok(Shape { named: self.reads(), ..parameter });
+                    return Ok(Shape { named: true, ..parameter });
                 }
                 if self.names_function(node) {
                     self.insert(token.span().start, calc_catalogue::FUNCTION_VALUE_PREFIX);
                     return multi(false);
                 }
                 // A function's value in a compiled formula's text (`_xleta.SUM`).
-                if self.reads()
-                    && token
+                if token
                         .text()
                         .get(..calc_catalogue::FUNCTION_VALUE_PREFIX.len())
                         .is_some_and(|prefix| prefix.eq_ignore_ascii_case(calc_catalogue::FUNCTION_VALUE_PREFIX))
@@ -660,8 +673,7 @@ impl Walk<'_, '_> {
                         }
                     }
                 }
-                self.dynamic |= !self.reads();
-                Ok(Shape { multi: true, named: self.reads(), array_result: self.reads(), ..Shape::default() })
+                Ok(Shape { multi: true, named: true, array_result: true, ..Shape::default() })
             }
             SyntaxKind::CallExpr => self.call(node, depth),
             // A trim reference (dc-h9u) as Excel 16.0.20527 saves it: `C1:.C20` as
@@ -725,8 +737,7 @@ impl Walk<'_, '_> {
             for argument in &arguments {
                 self.walk_at(argument, depth + 1, false)?;
             }
-            self.dynamic |= !self.reads();
-            return Ok(Shape { multi: true, named: self.reads(), array_result: self.reads(), ..Shape::default() });
+            return Ok(Shape { multi: true, named: true, array_result: true, ..Shape::default() });
         }
         let prefixed = has_prefix(text);
         let mut plain = text;
@@ -776,8 +787,7 @@ impl Walk<'_, '_> {
             shapes.push(shape);
         }
         // `@x` in a compiled formula's text (`_xlfn.SINGLE(x)`).
-        if self.reads()
-            && calc_catalogue::unheld::operator_file_spelling(calc_catalogue::unheld::IMPLICIT_INTERSECTION_ID)
+        if calc_catalogue::unheld::operator_file_spelling(calc_catalogue::unheld::IMPLICIT_INTERSECTION_ID)
                 .is_some_and(|spelling| spelling.eq_ignore_ascii_case(text))
         {
             return Ok(Shape::default());
@@ -785,7 +795,7 @@ impl Walk<'_, '_> {
         let Some(entry) = entry else {
             // A function of the catalogue whose file form is not measured (PHONETIC, FORECAST.ETS):
             // it gives one value, or runs over an array at a parameter that takes one.
-            if let Some(d) = own.filter(|_| self.reads()) {
+            if let Some(d) = own {
                 let runs = shapes.iter().enumerate().any(|(position, shape)| {
                     shape.multi
                         && !shape.worked_below
@@ -826,18 +836,7 @@ impl Walk<'_, '_> {
         // and `=LET(k,2,INDEX(T,k,1))` #REF!, T being one value there).
         let literal_index = rule == FileShapeRule::IndexNumbers
             && arguments.len() >= 2
-            && if self.reads() {
-                shapes.iter().skip(1).take(2).all(|shape| shape.position.is_some())
-            } else {
-                arguments.iter().skip(1).take(2).all(|argument| {
-                    argument.kind() == SyntaxKind::NumberLiteralExpr
-                        && argument
-                            .text()
-                            .trim()
-                            .parse::<f64>()
-                            .is_ok_and(|n| n >= 1.0)
-                })
-            };
+            && shapes.iter().skip(1).take(2).all(|shape| shape.position.is_some());
         // Excel 20625 (dc-mlhgn): INDEX(matrix, 1) returns a whole row
         // from a value array, even under T. A range uses reference
         // selection instead. Keep two positive integer selectors scalar.
@@ -845,7 +844,6 @@ impl Walk<'_, '_> {
             && (shapes[0].array_result || (shapes[0].constant_array && shapes[0].vector == VectorShape::UnknownOrMatrix))
         {
             multi = true;
-            self.dynamic |= !self.reads();
         }
         // INDEX with a row number alone over an array of more than one row gives that row, an
         // array also when the array has one column: a value parameter runs over its one element
@@ -926,8 +924,7 @@ impl Walk<'_, '_> {
                 from > 0
                     && position >= from
                     && (shape.constant_array
-                        || self.reads()
-                            && shape.array_result
+                        || shape.array_result
                             && declaration.parameter(position).is_some_and(|parameter| !parameter.lifts_arrays || !shape.returned))
             });
             // The CUBE functions run once per cell of a range or an array at these arguments and
@@ -938,17 +935,11 @@ impl Walk<'_, '_> {
                 .is_some_and(|parameter| parameter.kernel_lifts);
             // An array given to a parameter that takes only a reference (SUMIF's range) gives an error
             // for each element.
-            let refused = self.reads()
-                && (shape.constant_array || shape.array_result)
+            let refused = (shape.constant_array || shape.array_result)
                 && declaration
                     .and_then(|declaration| declaration.parameter(position))
                     .is_some_and(|parameter| parameter.class == calc_catalogue::ParameterClass::Reference);
             if !(lifts_range || lifts_constant || lifts_after_ref1 || lifts_in_kernel || refused) {
-                continue;
-            }
-            if !self.reads() {
-                multi = true;
-                self.dynamic = true;
                 continue;
             }
             // The formula is an array formula where a place that takes one value is given more: a
@@ -1039,25 +1030,25 @@ impl Walk<'_, '_> {
             || (grouped_index && !(literal_index && arguments.len() >= 3));
         // A legacy formula takes the first of ROW's and COLUMN's numbers except below a place that
         // takes an array.
-        if self.reads() && multi && declaration.is_some_and(|d| d.traits().intersect_legacy_result) {
+        if multi && declaration.is_some_and(|d| d.traits().intersect_legacy_result) {
             self.dynamic |= !self.array_place;
         }
         // One cell where the height and width are written as 1, or not given over one cell (Excel
         // 16.0.20625, eval1 q17: `OFFSET(A1,1,0,1,1)+1`, `OFFSET(A1:A2,1,0,1,1)+1` and
         // `OFFSET(A1,1,0,(1),1)+1` make no array formula, `OFFSET(A1,1,0,,1)+1` and
         // `OFFSET(A1,1,0,0+1,1)+1` do).
-        if self.reads() && rule == FileShapeRule::OffsetSize {
+        if rule == FileShapeRule::OffsetSize {
             let one = |size: usize| shapes.get(size).map_or(!shapes[0].multi, |shape| shape.position == Some(1.0));
             multi = shapes.iter().skip(1).any(|shape| shape.multi) || !(one(3) && one(4));
         }
         let one_element = one_row && !multi;
         // Whether Excel reads the call as a reference (IF, CHOOSE, INDEX, OFFSET, INDIRECT), not as a
         // value, as it reads one of TAKE, DROP, XLOOKUP, SWITCH or IFS, which may return one.
-        let read_as_value = self.reads() && declaration.is_some_and(|d| !d.result().is_reference_operand());
+        let read_as_value = declaration.is_some_and(|d| !d.result().is_reference_operand());
         // IF, CHOOSE and INDEX give an array where they are handed one.
         let hands_on = shapes.iter().any(|shape| shape.constant_array || shape.array_result);
         let array_result = index_array
-            || (if self.reads() { multi && (gives_value || read_as_value || hands_on) } else { base && gives_value });
+            || multi && (gives_value || read_as_value || hands_on);
         // IF and CHOOSE give one of their branches as the operand it is, so the call is a value
         // where a branch it may give is one (cfr2 fx-fn-e5f-4: `=DELTA(INDEX(IF(1,2),0,0),2)` and
         // `=DELTA(INDEX(CHOOSE(1,2),0,0),2)` #VALUE!, `=DELTA(INDEX(IF(1,A1),0,0),2)` 1).
@@ -1072,7 +1063,7 @@ impl Walk<'_, '_> {
             array_result,
             one_element,
             value: gives_value || chosen_value || read_as_value,
-            returned: self.reads() && !gives_value,
+            returned: !gives_value,
             worked_below: worked_below && !others,
             ..Shape::default()
         })
@@ -1156,6 +1147,6 @@ impl Walk<'_, '_> {
             // A LAMBDA's value is a function, which only a call (an InvokeExpr) applies.
             return Ok(Shape::default());
         }
-        Ok(Shape { named: self.reads(), ..shape })
+        Ok(Shape { named: true, given: false, ..shape })
     }
 }
