@@ -38,7 +38,6 @@ mod native_addin_fixture;
 mod vba_addin_fixture;
 mod diff;
 mod office_addins;
-mod office_connection;
 mod office_page;
 mod portability;
 mod print;

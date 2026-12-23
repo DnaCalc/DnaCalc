@@ -72,7 +72,11 @@ fn outline(color: Option<&str>, paint: &calc_doc_model::ChartPaint) -> Vec<u8> {
 
 /// The major or minor gridlines of an axis; `namespace` is the declaration they need where they are spliced in.
 pub(super) fn gridlines(minor: bool, color: Option<&str>, paint: &calc_doc_model::ChartPaint, namespace: &str) -> Vec<u8> {
-    let name = if minor { "minorGridlines" } else { "majorGridlines" };
+    lines(if minor { "minorGridlines" } else { "majorGridlines" }, color, paint, namespace)
+}
+
+/// The lines of this name in a plot or an axis.
+fn lines(name: &str, color: Option<&str>, paint: &calc_doc_model::ChartPaint, namespace: &str) -> Vec<u8> {
     let look = outline(color, paint);
     if look.is_empty() {
         return format!("<c:{name}{namespace}/>").into_bytes();
@@ -80,6 +84,25 @@ pub(super) fn gridlines(minor: bool, color: Option<&str>, paint: &calc_doc_model
     let mut bytes = format!("<c:{name}{namespace}>").into_bytes();
     bytes.extend(look);
     bytes.extend(format!("</c:{name}>").into_bytes());
+    bytes
+}
+
+/// The table under a plot; `namespace` as for [`gridlines`].
+pub(super) fn data_table(table: &calc_doc_model::ChartDataTable, namespace: &str) -> Vec<u8> {
+    let mut bytes = format!("<c:dTable{namespace}>").into_bytes();
+    for (name, on) in [
+        ("showHorzBorder", table.horizontal),
+        ("showVertBorder", table.vertical),
+        ("showOutline", table.outline),
+        ("showKeys", table.keys),
+    ] {
+        bytes.extend(format!("<c:{name} val=\"{}\"/>", u8::from(on)).into_bytes());
+    }
+    bytes.extend(outline(None, &table.paint));
+    if table.text != Default::default() {
+        bytes.extend(font::fresh(&table.text));
+    }
+    bytes.extend(b"</c:dTable>");
     bytes
 }
 
@@ -454,7 +477,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             bytes.extend(fresh_number("showNegBubbles", "0"));
         }
         if p.high_low_lines && stock {
-            bytes.extend(b"<c:hiLowLines/>");
+            bytes.extend(lines("hiLowLines", None, &p.high_low_paint, ""));
         }
         if p.up_down_bars && stock {
             bytes.extend(b"<c:upDownBars><c:gapWidth val=\"150\"/><c:upBars/><c:downBars/></c:upDownBars>");
@@ -570,6 +593,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             }
         }
         bytes.extend(format!("</c:{}>", a.kind).as_bytes());
+    }
+    if let Some(table) = &chart.data_table {
+        bytes.extend(data_table(table, ""));
     }
     bytes.extend(colour::fresh_fill(chart.plot_fill.as_deref(), &chart.plot_border));
     bytes.extend(b"</c:plotArea>");
@@ -757,6 +783,7 @@ fn empty(part: String) -> Chart {
         area_fill: None,
         area_paint: Default::default(),
         plot_paint: Default::default(),
+        data_table: None,
         plot_fill: None,
         area_border: Default::default(),
         plot_border: Default::default(),

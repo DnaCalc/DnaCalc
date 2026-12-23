@@ -42,6 +42,8 @@ pub enum ChartDesign {
         /// Whether it is drawn.
         shown: bool,
     },
+    /// The table of the values under the plot: none, or one with or without legend keys.
+    DataTable(Option<bool>),
     /// Shows or hides the gridlines that start at a primary axis.
     Gridlines {
         /// The axis that stands upright, whose gridlines are horizontal.
@@ -110,8 +112,11 @@ pub fn primary_axis(chart: &Chart, vertical: bool) -> Option<&calc_doc_model::Ch
     on(true).or_else(|| on(false))
 }
 
-/// Labels at a place the plot does not offer go to its own place. Excel does not open a file that names another.
+/// A kind without a data table loses it. Labels at a place the plot does not offer go to its own place. Excel does not open a file that names another.
 fn fit_labels(chart: &mut Chart) {
+    if !calc_doc_model::ChartDataTable::offered(&chart.plots) {
+        chart.data_table = None;
+    }
     for plot in &mut chart.plots {
         let places = label_places(&plot.kind, plot.grouping.as_deref());
         if plot.kind.starts_with("cx:") {
@@ -356,6 +361,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             (looks.area_fill, looks.area_border) = (view.area_paint.fill.clone(), border(&view.area_paint));
             (looks.plot_fill, looks.plot_border) = (view.plot_paint.fill.clone(), border(&view.plot_paint));
             (looks.text_style, looks.element_text) = (view.text_style, view.element_text);
+            looks.data_table = view.data_table;
         }
         if was_modern {
             // Its texts and its outline are in the style part of its kind, and a new chart states its own.
@@ -389,6 +395,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             looks: calc_doc_model::ChartLooks { titled: automatic, ..Default::default() },
             element_text: if element_text.contains_key("title") { element_text } else { fresh.element_text.clone() },
             text_style: if new_modern { Default::default() } else { looks.text_style },
+            data_table: looks.data_table,
             area_fill: looks.area_fill,
             area_border: looks.area_border,
             plot_fill: looks.plot_fill.filter(|_| !new_modern),
@@ -574,6 +581,16 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                 }
             }
             replaced(host, sheet, part, changed)
+        }
+        ChartDesign::DataTable(keys) => {
+            if !calc_doc_model::ChartDataTable::offered(&held.plots) {
+                return Err("This kind of chart has no data table.".into());
+            }
+            let table = keys.map(|keys| match &held.data_table {
+                Some(table) => calc_doc_model::ChartDataTable { keys, ..table.clone() },
+                None => chart::data_table_look(keys),
+            });
+            replaced(host, sheet, part, Chart { data_table: table, ..held.clone() })
         }
         ChartDesign::Legend(None) => chart::prepare_properties(host, sheet, revision, part, None, false, Some(false)),
         ChartDesign::Legend(Some(place)) => chart::prepare_legend(host, sheet, revision, part, place),

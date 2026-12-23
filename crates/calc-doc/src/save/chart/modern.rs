@@ -594,8 +594,7 @@ pub(super) fn companions(chart: &Chart) -> Result<[Companion; 2], SaveRefusal> {
             "dataPoint" if tiles => format!("{POINT}<a:ln w=\"19050\"><a:solidFill><a:schemeClr val=\"lt1\"/></a:solidFill></a:ln>"),
             "dataPoint" => POINT.into(),
             "dataPointLine" => format!("<a:ln w=\"28575\" cap=\"rnd\">{POINT}</a:ln>"),
-            "gridlineMajor" | "categoryAxis" | "seriesLine" => PALE.into(),
-            "gridlineMinor" => PALE.replace("15000", "5000").replace("85000", "95000"),
+            "gridlineMajor" | "gridlineMinor" | "categoryAxis" | "seriesLine" => PALE.into(),
             _ => String::new(),
         };
         let shape = if shape.is_empty() { shape } else { format!("<cs:spPr>{shape}</cs:spPr>") };

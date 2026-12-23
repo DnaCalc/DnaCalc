@@ -382,7 +382,7 @@ Office.js splits cleanly into two complementary runtimes (`dc-17spk.5` and `dc-1
 
 ### 5.1 Interaction 1: Office Add-ins runtime — binding, clean-room library, and manifests (`dc-17spk.5`)
 
-- **Clean-room MIT client library (licence rule):** DNA Calc implements its own Office.js-compatible client library (`apps/dna-calc/web/office-js/`). **Do not ship or bundle Microsoft's `office.js`** unless its licence is explicitly checked and cleared; our clean-room library speaks our JSON batch protocol directly while matching Office.js's public API surface (`Office.onReady`, `Excel.run`, `RequestContext`, `OfficeExtension.Error`, `Office.context.ui.displayDialogAsync`, `Office.actions.associate`).
+- **Clean-room MIT client library (licence rule):** DNA Calc implements its own Office.js-compatible client library (`crates/calc-office-js/client/`). **Do not ship or bundle Microsoft's `office.js`** unless its licence is explicitly checked and cleared; our clean-room library speaks our JSON batch protocol directly while matching Office.js's public API surface (`Office.onReady`, `Excel.run`, `RequestContext`, `OfficeExtension.Error`, `Office.context.ui.displayDialogAsync`, `Office.actions.associate`).
 - **Manifest loading and hosting:** Load both classic Office Add-in XML manifests (`OfficeApp` `<TaskPaneApp>` / `<VersionOverrides>`) and unified Microsoft 365 JSON manifests (`manifest.json`), extracting:
   - Task pane entry URLs (hosted in a dedicated WebView2 child view on Windows, WebKitGTK panel on Linux, or sandboxed `<iframe>` in browser wasm — cross-platform by construction).
   - Ribbon command actions (`FunctionFile` / action commands bound via `Office.actions.associate`, wired into the app ribbon).

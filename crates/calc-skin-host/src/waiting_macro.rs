@@ -577,7 +577,7 @@ impl Connection {
         matches!(message, Message::WorkbookRequest(
             R::Hello { .. } | R::AnswerSurface { .. } | R::GrantFile { .. } | R::SurfaceInput { .. } | R::Ask { .. } | R::Watch { .. }
                 | R::Unwatch(_) | R::AcknowledgeTiles { .. } | R::ResetTiles | R::ReportScroll { .. }
-                | R::AskScroll { .. } | R::FormulaQuery(_)
+                | R::AskScroll { .. } | R::FormulaQuery(_) | R::PaneContent { .. }
         ))
     }
 

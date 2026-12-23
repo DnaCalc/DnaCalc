@@ -117,6 +117,14 @@ impl Default for FontDesign {
     }
 }
 
+/// The saved PictureSizeMode, PictureAlignment and PictureTiling of an Image, a Frame or a form.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PictureFit {
+    pub size_mode: Option<u8>,
+    pub alignment: Option<u8>,
+    pub tiled: bool,
+}
+
 /// One saved control.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ControlDesign {
@@ -166,6 +174,17 @@ pub struct ControlDesign {
     /// A ComboBox whose text part only takes list items (fmStyleDropDownList).
     pub drop_list: bool,
     pub column_heads: bool,
+    /// The saved `VariousPropertyBits` (MS-OFORMS 2.5.96.1), if any differ from the default.
+    pub various: Option<u32>,
+    /// Points of each column with a width of its own.
+    pub column_widths: Vec<Option<f64>>,
+    pub list_width: f32,
+    pub take_focus_on_click: bool,
+    /// The picture file that the control shows.
+    pub picture: Option<Vec<u8>>,
+    /// The saved `PicturePosition` (MS-OFORMS 2.4.6).
+    pub picture_position: Option<u32>,
+    pub picture_fit: PictureFit,
     pub font: FontDesign,
     /// For a ScrollBar or SpinButton.
     pub min: i32,
@@ -243,6 +262,13 @@ impl ControlDesign {
             multi_select: 0,
             drop_list: false,
             column_heads: false,
+            various: None,
+            column_widths: Vec::new(),
+            list_width: 0.0,
+            take_focus_on_click: true,
+            picture: None,
+            picture_position: None,
+            picture_fit: PictureFit::default(),
             font: FontDesign::default(),
             min: 0,
             max: 32767,
@@ -266,6 +292,8 @@ pub struct FormDesign {
     pub start_up_position: i16,
     pub back_color: u32,
     pub fore_color: u32,
+    pub picture: Option<Vec<u8>>,
+    pub picture_fit: PictureFit,
     pub font: FontDesign,
     /// Controls in site order; a Frame's children follow the frame.
     pub controls: Vec<ControlDesign>,
@@ -282,6 +310,8 @@ impl Default for FormDesign {
             start_up_position: 1,
             back_color: 0x8000_000F,
             fore_color: 0x8000_0012,
+            picture: None,
+            picture_fit: PictureFit::default(),
             font: FontDesign::default(),
             controls: Vec::new(),
         }

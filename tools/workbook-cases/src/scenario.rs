@@ -1885,15 +1885,16 @@ pub(crate) fn apply(
         } => {
             let part = table_part(session.host(), table)?;
             let tables = session.host().model().definitions().tables();
-            let columns = tables
-                .iter()
-                .find(|held| held.part == part)
-                .map(|held| &held.columns);
-            let place = columns.and_then(|columns| columns.iter().position(|name| name == column));
-            let place = place.ok_or_else(|| format!("table {table} has no column {column:?}"))?;
+            let held = tables.iter().find(|held| held.part == part);
+            let column_at = held.and_then(|held| {
+                let place = held.columns.iter().position(|name| name == column)?;
+                Some(held.area.first().column() + place as u32)
+            });
+            let column_at =
+                column_at.ok_or_else(|| format!("table {table} has no column {column:?}"))?;
             let change = TableChange::CalculatedColumn {
                 part,
-                column: place as u32 + 1,
+                column: column_at,
                 formula: Some(formula.clone()),
             };
             change_table(session, change, drive)

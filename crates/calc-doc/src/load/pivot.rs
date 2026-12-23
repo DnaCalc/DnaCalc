@@ -18,6 +18,7 @@ fn decoded(value: &str, events: &Events<'_>) -> Result<String, LoadError> {
         .map_err(|_| events.invalid("A pivot string has an unpaired UTF-16 code unit"))
 }
 const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+const X15: &str = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 const FILL_DOWN_URI: &str = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
 fn attrs(e: &XmlElement) -> BTreeMap<String, String> {
     e.attributes
@@ -953,10 +954,18 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                     *step += 1;
                 }
                 if filter_path.starts_with(&["filters", "filter"]) {
-                    let known = e.name.namespace.as_deref() == Some(M)
+                    let extended = filter_path == ["filters", "filter", "extLst", "ext"]
+                        && e.name.namespace.as_deref() == Some(X15)
+                        && e.name.local == "pivotFilter"
+                        && e.attributes.iter().all(|a| a.name.local == "useWholeDay");
+                    if extended {
+                        reading.whole_days = matches!(e.attribute("useWholeDay"), Some("1" | "true"));
+                    }
+                    let known = extended || e.name.namespace.as_deref() == Some(M)
                         && matches!(
                             (filter_path.as_slice(), e.name.local.as_str()),
-                            (["filters", "filter"], "autoFilter")
+                            (["filters", "filter"], "autoFilter" | "extLst")
+                                | (["filters", "filter", "extLst"], "ext")
                                 | (["filters", "filter", "autoFilter"], "filterColumn")
                                 | (
                                     ["filters", "filter", "autoFilter", "filterColumn"],
@@ -1034,6 +1043,7 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                             attributes: attrs(&e),
                             items: Vec::new(),
                             sort_measure: None,
+                            date_texts: BTreeMap::new(),
                         }),
                         (["pivotFields", "pivotField", "items"], "item") => {
                             if e.attribute("f")
@@ -1361,6 +1371,8 @@ struct SavedFilter {
     top: Option<(String, bool, bool)>,
     /// `type`, `val` and `maxVal` of a filter by a period of dates.
     period: Option<(String, Option<i64>, Option<i64>)>,
+    /// `useWholeDay` of its extension.
+    whole_days: bool,
     /// It holds something else that is not understood.
     odd: bool,
 }
@@ -1400,7 +1412,7 @@ impl SavedFilter {
             let test = test(name)?;
             let (operand, upper) = (self.texts.0?, self.texts.1);
             return (!has_measure && test.is_range() == upper.is_some())
-                .then_some(PivotFilterKind::Label(PivotCondition { test, operand, upper }));
+                .then_some(PivotFilterKind::Label(PivotCondition { test, operand, upper, whole_days: false }));
         }
         let dated = self.kind.strip_prefix("date");
         let test = match dated {
@@ -1420,7 +1432,7 @@ impl SavedFilter {
             _ => return None,
         };
         (has_measure == dated.is_none() && number(operand) && upper.is_none_or(number)).then(|| {
-            let condition = PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) };
+            let condition = PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned), whole_days: self.whole_days };
             if dated.is_some() { PivotFilterKind::Date(condition) } else { PivotFilterKind::Value(condition) }
         })
     }

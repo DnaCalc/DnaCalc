@@ -1,4 +1,5 @@
-/* The add-in realm receives a single port from the local page. */
+/* The add-in's page receives a single port: the page that made it leaves it in __dnaOfficePort, or the local page
+   posts it. */
 (function () {
   'use strict';
   var next = 1, pending = new Map(), port, role;
@@ -6,12 +7,16 @@
   var ready;
   window.__dnaOfficeReady = new Promise(function (resolve) { ready = resolve; });
 
-  function attach(event) {
+  function receive(event) {
     if (event.source !== window.parent || event.origin !== location.origin ||
         event.data?.type !== 'dnacalc-office-frame' || event.ports.length !== 1) { return; }
-    window.removeEventListener('message', attach);
-    role = event.data.role;
-    port = event.ports[0];
+    window.removeEventListener('message', receive);
+    attach(event.ports[0], event.data.role);
+  }
+
+  function attach(given, as) {
+    port = given;
+    role = as;
     port.onmessage = function ({data}) {
       if (data.dialog) { receiveDialog(data.dialog); return; }
       if (data.parentMessage) {
@@ -42,9 +47,13 @@
       else { request.resolve(data.reply); }
     };
     ready();
-    port.postMessage({ready: true});
+    // A command may be called once the add-in's scripts have run.
+    var tell = function () { port.postMessage({ready: true}); };
+    if (document.readyState === 'complete') { tell(); }
+    else { window.addEventListener('load', tell, {once: true}); }
   }
-  window.addEventListener('message', attach);
+  if (window.__dnaOfficePort) { attach(window.__dnaOfficePort, 'office'); }
+  else { window.addEventListener('message', receive); }
   window.__dnaOfficeTransport = async function (request) {
     await window.__dnaOfficeReady;
     if (role !== 'office') { throw new Error('Workbook requests are unavailable in dialogs'); }

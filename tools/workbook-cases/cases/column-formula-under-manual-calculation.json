@@ -1,0 +1,47 @@
+{
+  "case": "column-formula-under-manual-calculation",
+  "description": "after step 2 [\"table-column-formula\",\"Stock\",\"Total\",\"E2+F2\"]: S!G2 =E2+F2 shows None, stale, never calculated (AwaitingRecalc)",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/step/table-column-formula",
+    "case": "column-formula-under-manual-calculation",
+    "detail": "after step 2 [\"table-column-formula\",\"Stock\",\"Total\",\"E2+F2\"]: S!G2 =E2+F2 shows None, stale, never calculated (AwaitingRecalc)",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "settled",
+    "seed": 44,
+    "signature": "settled | no value under manual calculation | calc-mode table-column-formula | "
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "table-column-formula",
+      "Stock",
+      "Total",
+      "E2+F2"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "G1": "Total"
+        },
+        "name": "S",
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -527,13 +527,16 @@ impl Control {
                     _ => 0,
                 };
                 let text = text_of(value)?;
-                let columns = (self.state.borrow().column_count.max(1)) as usize;
                 let mut list = self.list.borrow_mut();
                 let Some(cells) = (row >= 0).then(|| list.rows.get_mut(row as usize)).flatten() else {
                     return Err(fault(381));
                 };
-                if column < 0 || column as usize >= columns.max(cells.len()) {
+                if column < 0 {
                     return Err(fault(381));
+                }
+                // AddItem's rows have ten columns to write to, whatever ColumnCount is (Excel 16.0).
+                if column as usize >= cells.len().max(10) {
+                    return Err(fault(380));
                 }
                 if cells.len() <= column as usize {
                     cells.resize(column as usize + 1, String::new());

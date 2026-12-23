@@ -280,8 +280,8 @@ fn date_passes(cache: &PivotCache, field: usize, index: u32, kind: &PivotFilterK
 
 /// Whether an item with this date passes the date filter `kind`; `None` for a blank or a text, which has no date.
 ///
-/// Excel 16.0.20625 compares with serial numbers (23 December 2026, dc-2y7n7). It would count whole days only where the
-/// file says so in `useWholeDay` (MS-XLSX 2.6.95), which is not read.
+/// Excel 16.0.20625 compares with serial numbers, or with whole days where the filter says so. No test keeps an item
+/// without a date, Does Not Equal and Not Between neither (23 December 2026, dc-2y7n7).
 fn date_fits(serial: Option<f64>, kind: &PivotFilterKind) -> Result<bool, &'static str> {
     let number = |text: &str| {
         text.trim().parse::<f64>().ok().filter(|number| number.is_finite()).ok_or("Invalid date-filter day")
@@ -290,14 +290,9 @@ fn date_fits(serial: Option<f64>, kind: &PivotFilterKind) -> Result<bool, &'stat
         PivotFilterKind::Date(condition) => {
             let low = number(&condition.operand)?;
             let high = condition.upper.as_deref().map(number).transpose()?.unwrap_or(low);
-            let Some(serial) = serial else {
-                return match condition.test {
-                    PivotTest::NotEqual | PivotTest::NotBetween => {
-                        Err("Whether Excel shows an item without a date with this date filter is not known")
-                    }
-                    _ => Ok(false),
-                };
-            };
+            let Some(serial) = serial else { return Ok(false) };
+            let day = |serial: f64| if condition.whole_days { serial.floor() } else { serial };
+            let (serial, low, high) = (day(serial), day(low), day(high));
             compared(condition.test, serial, low, high).ok_or("This date filter is not modelled")
         }
         PivotFilterKind::Period { period, days } => {
@@ -527,7 +522,7 @@ mod tests {
             (Greater, "(", None, "2 9 10 100 5 text (blank)"),
             (NotEqual, "(blank)", None, "2 9 10 100 5 text"),
         ] {
-            let condition = PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) };
+            let condition = PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned), whole_days: false };
             let names: Vec<_> = items.iter()
                 .filter(|(label, number)| label_fits(label, *number, &condition).unwrap())
                 .map(|(label, _)| *label).collect();
