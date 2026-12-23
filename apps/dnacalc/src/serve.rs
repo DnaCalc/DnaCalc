@@ -596,7 +596,7 @@ struct Owner {
     /// The channel whose sheets the add-ins' C API was last given.
     bound: Option<(u64, u32)>,
     /// The page that draws a macro's UserForms.
-    forms: Rc<userforms::BrowserForms>,
+    forms: userforms::BrowserForms,
     /// Where the doors for agents are, without the secret of each.
     agents: String,
 }
@@ -640,7 +640,7 @@ impl Owner {
         agents: String,
     ) {
         let forms = userforms::BrowserForms::new(form_inputs);
-        calc_host_vba::userforms::set_form_presenter(Some(Rc::new(userforms::Presenter(forms.clone()))));
+        calc_host_vba::userforms::set_form_presenter(Some(Rc::new(forms.presenter())));
         let mut owner = Owner {
             runtime,
             conns: BTreeMap::new(),
