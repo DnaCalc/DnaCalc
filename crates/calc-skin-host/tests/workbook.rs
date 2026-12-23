@@ -207,6 +207,39 @@ fn defined_name_facts_project_the_bound_cells_and_spill_anchor() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_named_value_that_formulas_read_is_an_input_candidate() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let cell = |row| Key(sheet.0, sheet.1, row, 6);
+    let name = |name: &str, row: u32| Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: name.into(), formula: format!("=Sheet1!$F${row}"), comment: None },
+    });
+    let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let mut edit = batch(1, vec![
+        enter(cell(20), "120"),
+        enter(cell(21), "7"),
+        name("Unit_price", 20),
+        name("Unread", 21),
+        name("Revenue", 22),
+        enter(cell(22), "=Unit_price*2"),
+        enter(cell(23), "=Revenue+1"),
+    ]);
+    edit.base = Some(stamp.model);
+    connection.commit(edit).unwrap();
+    while host.advance() {}
+    let query = query::InputCandidates { scope: SourceRef::Sheet(sheet) };
+    let answer = query::InputCandidates::decode(connection.ask(query.request(), BUDGET).unwrap()).unwrap();
+    let named: Vec<_> = answer.body.into_iter()
+        .filter(|candidate| candidate.signal == calc_skin::InputSignal::NamedValue)
+        .map(|candidate| (candidate.at, candidate.label))
+        .collect();
+    // Not the value that nothing reads, and not the formula.
+    assert_eq!(named, [(cell(20), Some("Unit price".to_owned()))]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn formula_name_links_respect_utf16_spans_and_lexical_shadowing() {
     let (host, sheet) = workbook();
     let connection = port(&host);

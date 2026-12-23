@@ -1818,6 +1818,8 @@ pub struct AxisFit {
     pub intervals: f64,
     /// Whether the maximum has room past the highest value (a twentieth of the values' range); a radar's has none.
     pub pad_maximum: bool,
+    /// The room both ends have for the largest bubble, as a share of the values' range.
+    pub bubble_room: Option<f64>,
 }
 
 impl AxisFit {
@@ -1841,6 +1843,19 @@ impl AxisFit {
         AxisFit {
             intervals,
             pad_maximum: *kind != ChartKind::Radar,
+            bubble_room: None,
+        }
+    }
+
+    /// The fit of an axis of a bubble plot. Excel 16.0.20625 (24 pairs of axes of 23 December 2026, dc-zjsg.6): both
+    /// axes have the same room at each end, 15 % to 16.7 % of the range at a bubble scale of 100 % and in proportion
+    /// at 50, 200 and 300 %. The horizontal axis of the default chart, 360 points wide, aims at 8.4 to 9.7 intervals.
+    fn for_bubbles(size: Option<(f64, f64)>, font: f64, bubble_scale: f64, across: bool) -> AxisFit {
+        let fit = AxisFit::for_plot(&ChartKind::Line, size, font);
+        AxisFit {
+            intervals: if across { 9.0 } else { fit.intervals },
+            bubble_room: Some(0.16 * bubble_scale / 100.),
+            ..fit
         }
     }
 }
@@ -1859,6 +1874,16 @@ pub fn fitted_axis(low: f64, high: f64, fit: AxisFit) -> (f64, f64, f64) {
     let room = if fit.pad_maximum { range / 20.0 } else { 0.0 };
     let (bottom, top) = if low == 0.0 && high == 0.0 {
         (0.0, 1.0)
+    } else if let Some(share) = fit.bubble_room {
+        // Values on one side of zero start at zero as other values do, unless the bubbles reach past it.
+        let from_zero = |near: f64, far: f64| range == 0.0 || near < far * 5.0 / 6.0;
+        if low >= 0.0 && from_zero(low, high) {
+            ((low - high * share).min(0.0), high * (1.0 + share))
+        } else if high <= 0.0 && from_zero(-high, -low) {
+            (low * (1.0 + share), (high - low * share).max(0.0))
+        } else {
+            (low - range * share, high + range * share)
+        }
     } else if low >= 0.0 && range > 0.0 && low >= high * 5.0 / 6.0 {
         (low - range / 2.0, high + room)
     } else if high <= 0.0 && range > 0.0 && high <= low * 5.0 / 6.0 {
@@ -2471,6 +2496,7 @@ pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, 
             let shares = sharing().any(|p| p.percent);
             let fit = AxisFit::for_plot(kind, chart.size, font);
             AxisFit {
+                bubble_room: None,
                 pad_maximum: *kind != ChartKind::Radar && !shares,
                 intervals: if shares && *kind == ChartKind::Bar { 8. } else { fit.intervals },
             }
@@ -2494,9 +2520,7 @@ fn axis_font(chart: &ChartView, axis: u32) -> f64 {
 pub fn scatter_scale(chart: &ChartView, plots: &[&PlotView], axis: &ChartAxis) -> Result<ChartScale, String> {
     let log = axis.log_base.is_some();
     if let [plot] = plots && plot.kind == ChartKind::Bubble && !log {
-        let (_, (low, high)) = bubble_ranges(chart, plot);
-        let fit = AxisFit::for_plot(&ChartKind::Line, chart.size, axis_font(chart, axis.id));
-        return fitted_scale(low, high, Some(axis), Some(fit));
+        return bubble_scale(chart, plot, axis, false);
     }
     if log || plots.iter().any(|plot| plot.kind != ChartKind::Scatter) {
         let (low, high) = plots
@@ -2805,22 +2829,15 @@ pub fn scatter_ranges(plot: &PlotView) -> ((f64, f64), (f64, f64)) {
     ((xl, xh), (yl, yh))
 }
 
-/// The X and Y extents of a bubble plot, with zero and with room for its largest bubble at every end. In Excel 16.0.20625
-/// Y values from 1 to 9 had an axis from -2 to 12, and those from 1 to 4 one to 5 (dc-zjsg.6, new-charts-2-in-excel.png). The largest bubble is
-/// 29.5 % of the plot's smaller side across; the chart's proportions stand for the plot's.
-pub fn bubble_ranges(chart: &ChartView, plot: &PlotView) -> ((f64, f64), (f64, f64)) {
-    let points = || plot.series.iter()
+/// The scale of a bubble plot's horizontal (`across`) or vertical axis, with room for its largest bubble.
+pub fn bubble_scale(chart: &ChartView, plot: &PlotView, axis: &ChartAxis, across: bool) -> Result<ChartScale, String> {
+    let (low, high) = plot.series.iter()
         .flat_map(|series| scatter_x_values(series).into_iter().zip(&series.values).filter_map(|(x, y)| x.zip(*y)))
-        .filter(|(x, y)| x.is_finite() && y.is_finite());
-    let (width, height) = chart.size.filter(|(width, height)| *width > 0. && *height > 0.).unwrap_or((1., 1.));
-    let smaller = width.min(height);
-    let grown = |values: &mut dyn Iterator<Item = f64>, side: f64| {
-        let Some((low, high)) = values.map(|v| (v, v)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { return (0., 0.) };
-        let radius = (0.1475 * plot.bubble_scale / 100. * smaller / side).min(0.4);
-        let room = (high - low) * radius / (1. - 2. * radius);
-        ((low - room).min(0.), (high + room).max(0.))
-    };
-    (grown(&mut points().map(|p| p.0), width), grown(&mut points().map(|p| p.1), height))
+        .filter(|(x, y)| x.is_finite() && y.is_finite())
+        .map(|(x, y)| if across { (x, x) } else { (y, y) })
+        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        .unwrap_or((0., 0.));
+    fitted_scale(low, high, Some(axis), Some(AxisFit::for_bubbles(chart.size, axis_font(chart, axis.id), plot.bubble_scale, across)))
 }
 
 /// Convert supported 2-D plots without replacing their series identities or source references.
@@ -4585,6 +4602,41 @@ pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>)
         });
     }
     out
+}
+
+#[cfg(test)]
+mod bubble_axis_tests {
+    use super::{AxisFit, fitted_axis};
+
+    /// Excel 16.0.20625, 23 December 2026: three bubbles of size 1 with X = Y in the default chart, at the bubble
+    /// scales 50, 100, 200 and 300. X and Y are alike unless both are given.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__the_axes_of_a_bubble_chart_have_the_room_excel_gives_them() {
+        type Axis = (f64, f64, f64);
+        let same = |axis: Axis| [axis, axis];
+        let table: [((f64, f64), [[Axis; 2]; 4]); 6] = [
+            ((10., 30.), [same((0., 35., 5.)), same((0., 35., 5.)), same((0., 40., 5.)), [(-10., 50., 10.), (-5., 45., 5.)]]),
+            ((-5., 5.), [same((-6., 6., 2.)), same((-8., 8., 2.)), same((-10., 10., 2.)), [(-10., 10., 5.), (-10., 10., 2.)]]),
+            ((90., 100.), [same((88., 102., 2.)), same((88., 102., 2.)), same((86., 104., 2.)), [(85., 105., 5.), (84., 106., 2.)]]),
+            ((1., 3.), [same((0., 3.5, 0.5)), same((0., 3.5, 0.5)), same((0., 4., 0.5)), [(-1., 5., 1.), (-0.5, 4.5, 0.5)]]),
+            ((0., 100.), [same((-20., 120., 20.)), same((-20., 120., 20.)), same((-40., 140., 20.)), [(-50., 150., 50.), (-60., 160., 20.)]]),
+            ((100., 900.), [
+                [(0., 1000., 200.), (0., 1000., 100.)],
+                same((-200., 1200., 200.)),
+                same((-200., 1200., 200.)),
+                same((-400., 1400., 200.)),
+            ]),
+        ];
+        for ((low, high), scales) in table {
+            for (scale, axes) in [50., 100., 200., 300.].into_iter().zip(scales) {
+                for (across, expected) in [true, false].into_iter().zip(axes) {
+                    let fit = AxisFit::for_bubbles(Some((360., 216.)), 10., scale, across);
+                    assert_eq!(fitted_axis(low, high, fit), expected, "{low} to {high} at {scale}, across: {across}");
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]

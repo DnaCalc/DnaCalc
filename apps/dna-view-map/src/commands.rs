@@ -81,6 +81,7 @@ pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
         .when("writable"),
         ViewCommand::new(&id, "map.define", "Add a box for a name", &[], move |invocation| {
             let name: String = args(invocation)?;
+            state.editing.set(None);
             state.line.set(format!("{name} = "));
             add::focus(state);
             Ok(())
