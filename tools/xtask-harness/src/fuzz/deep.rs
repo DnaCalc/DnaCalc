@@ -187,7 +187,7 @@ const MAX_DUPLICATE_DRAWS: usize = 2_000;
 
 /// Functions whose answer is not a function of their arguments, or that read the sheet they sit
 /// on: a grid answer cannot be compared with ours (dc-4pn60 (3); smart-fuzzer-plan 4.3).
-fn deep_skip_reason(function: &str) -> Option<&'static str> {
+pub(crate) fn deep_skip_reason(function: &str) -> Option<&'static str> {
     match function {
         "RAND" | "RANDBETWEEN" | "RANDARRAY" | "NOW" | "TODAY" => Some("volatile"),
         // ROWS, COLUMNS, AREAS and ISREF read only the shape or kind of their argument.
@@ -459,7 +459,7 @@ impl RecipeRows {
 }
 
 /// A recipe argument in the fuzzer's JSON argument form (`json_arg_to_touchstone`).
-fn recipe_arg_to_json(arg: &calc_verdict::generator::Argument) -> Value {
+pub(super) fn recipe_arg_to_json(arg: &calc_verdict::generator::Argument) -> Value {
     use calc_verdict::generator::Argument;
     match arg {
         Argument::Number(bits) => Value::String(format!("0x{bits:016x}")),
@@ -1170,7 +1170,7 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
     }
     let client =
         connect_client(opts.endpoint.as_deref()).map_err(|e| format!("error:connect {e}"))?;
-    let mut cfg = FuzzConfig::default_for(&opts.function);
+    let mut cfg = FuzzConfig::default();
     cfg.live_invocation =
         cached_probe(&client, &opts.out_dir).map_err(|e| format!("error:probe {e}"))?;
     Ok((spec, client, cfg))
@@ -2065,7 +2065,7 @@ fn write_visit(
             opts.seed_label().replace('/', "_"),
             opts.skip
         ));
-        let cfg = FuzzConfig::default_for(&opts.function);
+        let cfg = FuzzConfig::default();
         let rows: Vec<&DiscrepancyRow> = confirmed.iter().collect();
         let text = encode_witness_set_json_from(
             &opts.function,
