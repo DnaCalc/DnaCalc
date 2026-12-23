@@ -107,11 +107,11 @@ fn held_format(styles: &StyleTable, style: &CellStyle) -> DifferentialFormat {
     let Some(format) = styles.cell_style_formats.get(style.xf_id as usize) else { return DifferentialFormat::default() };
     let record = |id: Option<u32>| id.unwrap_or(0) as usize;
     DifferentialFormat {
-        font: styles.fonts.get(record(format.font_id)).cloned(),
-        fill: styles.fills.get(record(format.fill_id))
+        font: styles.fonts.get(record(format.font_id)).filter(|_| format.apply_font).cloned(),
+        fill: styles.fills.get(record(format.fill_id)).filter(|_| format.apply_fill)
             .filter(|fill| fill.pattern_type.as_deref() == Some("solid"))
             .map(|fill| calc_doc_model::Fill { bg_color: fill.fg_color.clone(), ..fill.clone() }),
-        border: styles.borders.get(record(format.border_id)).cloned().filter(|border| *border != Border::default()),
+        border: styles.borders.get(record(format.border_id)).filter(|_| format.apply_border).cloned().filter(|border| *border != Border::default()),
         ..Default::default()
     }
 }

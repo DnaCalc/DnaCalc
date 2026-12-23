@@ -418,6 +418,7 @@ impl WorkbookAutomation {
                     change: crate::StyleChange::Add {
                         name: name.clone(),
                         based_on,
+                        parts: None,
                     },
                 }),
             );

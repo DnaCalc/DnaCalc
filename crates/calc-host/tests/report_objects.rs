@@ -8,6 +8,7 @@
 use calc_doc_model::{ShapeColour, ShapeConnection, ShapeFill, ShapeKind, ShapeLine};
 use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
+    CellInput,
     HostOptions, HostSession, MemorySource, OpenPolicy, Points, SavePolicy, ShapeChange,
     ShapeOrder, SkinIntent, TableChange, WorkbookCommand,
 };
@@ -446,23 +447,19 @@ fn dc_piw0_1__rename_add_row_and_rename_column() {
     assert_eq!((table.display_name.as_str(), table.area), ("Sales", grown));
     assert_eq!(table.columns, ["Region", "Q1 total"]);
 
-    // A formula that uses the table's name: Excel rewrites it on rename; here it is refused and
-    // nothing changes.
+    // A formula that uses the table's name follows it, as in Excel, also in a table that came from a file.
+    let mut book = reloaded;
+    let sheet = book.host().sheets()[0].id();
     enter(&mut book, sheet, "D1", "=COUNT(Sales[Q1 total])");
-    let before = book.host().revision().get();
-    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Table {
-        revision: before,
-        change: TableChange::Rename {
-            part,
-            name: "Other".into(),
-        },
-    }));
-    assert!(!receipt.accepted());
-    assert_eq!(book.host().revision().get(), before);
-    assert_eq!(
-        book.host().model().definitions().tables()[0].display_name,
-        "Sales"
-    );
+    command(&mut book, |b| WorkbookCommand::Table {
+        revision: b.host().revision().get(),
+        change: TableChange::Rename { part: part.clone(), name: "Other".into() },
+    });
+    let reloaded = reopened(&mut book);
+    let host = reloaded.host();
+    assert_eq!(host.model().definitions().tables()[0].display_name, "Other");
+    let Some(CellInput::Formula(formula)) = host.model().cell(at(sheet, "D1")) else { panic!("a formula") };
+    assert_eq!(formula.text().to_string_lossy(), "COUNT(Other[Q1 total])");
 }
 
 /// dc-piw0.2: `ChartObjects.Add` without `SetSourceData` saves an empty chart, as Excel does

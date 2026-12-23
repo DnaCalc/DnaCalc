@@ -3,11 +3,14 @@
 pub mod arrange;
 mod assistant;
 pub mod border_pen;
+pub mod shapes;
+pub mod charts;
 pub mod sparklines;
 pub mod command_bar;
 pub mod dialog;
 pub mod dialogs;
 pub mod icons;
+mod circular;
 mod style_gallery;
 pub mod dock;
 #[cfg(target_arch = "wasm32")]
@@ -16,9 +19,11 @@ pub mod files;
 pub mod fill_lists;
 pub mod workbook_open;
 pub mod worksheet_menu;
+pub mod focus_cell;
 pub mod formula_bar;
 pub mod live_tree;
 mod functions;
+pub mod name_box;
 pub mod name_manager;
 pub mod named_line;
 pub mod note_display;
