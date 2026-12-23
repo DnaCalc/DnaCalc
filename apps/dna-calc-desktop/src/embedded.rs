@@ -57,6 +57,7 @@ mod tests {
                 "dna-calc-preview-web_bg.wasm",
                 "form-carrier.js",
                 "calcforms.js",
+                "own-forms.js",
                 "userform.js",
                 "worker.js",
                 "dna-calc-preview-worker-web.js",
