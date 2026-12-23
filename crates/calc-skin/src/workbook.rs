@@ -2944,6 +2944,8 @@ pub enum Operation {
     CancelCalculation,
     /// Formulas > Calculation Options. New in 1.30.
     SetCalculation(CalculationMode),
+    /// Data > Refresh All: every PivotTable reads its source again. New in 1.59.
+    RefreshAll { workbook: WorkbookId },
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },
     /// Show or hide the sheet view's row and column headings. New in 1.24.
     ToggleHeadings { workbook: WorkbookId, sheet: Sheet },

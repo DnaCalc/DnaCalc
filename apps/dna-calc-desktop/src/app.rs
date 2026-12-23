@@ -1166,7 +1166,7 @@ Open the download page now?"
             weak.upgrade().is_none_or(|app| app.may_close())
         })));
     }
-    let timer = ThreadTimer::start(TICK_ID, TICK_MS);
+    let timer = ThreadTimer::start(TICK_ID, TICK_MS)?;
     // The loop ends when the page asks (the probe), when the person closes the window, or when a
     // COM client's Application.Quit is not cancelled (dc-4ov5z).
     run_message_loop(

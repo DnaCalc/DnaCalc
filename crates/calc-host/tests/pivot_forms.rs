@@ -451,6 +451,35 @@ fn dc_2y7n7__a_pivot_table_that_shares_its_source_takes_another_alone() {
     }
 }
 
+#[test]
+/// Native-only: opens an Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__today_moves_with_a_refresh_of_the_other_table_on_the_same_data() {
+    // Saved on 23 December 2026 with P1 filtered on Today, and opened the next day (Excel 16.0.20625).
+    let mut book = open(include_bytes!("fixtures/pivot/filters/dates/5-two-tables.xlsx"));
+    book.set_clock(Some(46380.003));
+    let id = |name: &str| drawn(&book, name).1.cache_id;
+    assert_eq!(id("P1"), id("P2"));
+    let today = |book: &HostSession| {
+        let area = drawn(book, "P1").1.area;
+        cell(book, CellKey::new(area.first().sheet(), area.last().row() - 1, area.first().column()).unwrap())
+    };
+    assert_eq!(today(&book), "46379", "opening the file changes nothing");
+    // A sort of the other table.
+    let second = drawn(&book, "P2").1;
+    let sheet = second.area.first().sheet();
+    let own = |arrow: &calc_host::PivotArrow| second.area.contains(arrow.at);
+    let arrow = calc_host::pivot_arrows(book.host(), sheet).into_iter().find(own).unwrap();
+    let sort = calc_host::PivotSort::Sorted { descending: true, by: None };
+    let edits = calc_host::prepare_pivot_sort(book.host(), arrow.at, arrow.fields[0], sort).unwrap().unwrap();
+    commit(&mut book, edits);
+    assert_eq!(today(&book), "46379", "a sort of the other table leaves it");
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotRefresh {
+        sheet, revision: book.host().revision().get(), part: second.part,
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(today(&book), "46380", "a refresh of the other table brings it to the new day");
+}
+
 fn lay_named(book: &mut HostSession, name: &str, rows: &[i32], columns: &[i32]) {
     let table = book.host().model().definitions().pivots().tables().find(|table| table.name == name).unwrap().clone();
     let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotSetLayout {
