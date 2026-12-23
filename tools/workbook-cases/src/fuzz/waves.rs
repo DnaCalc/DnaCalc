@@ -2,10 +2,10 @@
 //! did. The model was read out of the code by hand; that every recorded step is one it allows, and leaves the
 //! tables as it says, is what ties its proofs to the engine (dc-v3ikr.19).
 //!
-//! Each action of the model is an arm of [`Model::step`]. Three things the engine does are not in the model and
+//! Each action of the model is an arm of [`Model::step`]. Four things the engine does are not in the model and
 //! are allowed here: a result carried over before the first formula is taken, a formula whose own spill changed
-//! its size being calculated again, and a repair (or, at the limit of waves, a refusal) of results after the work
-//! was spent.
+//! its size being calculated again, a repair (or, at the limit of waves, a refusal) of results after the work
+//! was spent, and whole rounds of waves left out when a wave would begin as an earlier one did (dc-v3ikr.34).
 
 use calc_host::{ScheduleRecord, ScheduleStep};
 use serde_json::json;
@@ -35,6 +35,10 @@ struct Model {
     evaluated: BTreeSet<u32>,
     rewave: BTreeSet<u32>,
     waves: u32,
+    /// The formulas each wave had to calculate again, by the waves before it.
+    roots: BTreeMap<u32, BTreeSet<u32>>,
+    /// Waves were left out just now.
+    skipped: bool,
     current: Option<u32>,
     /// Formulas that are to be staged without an evaluation.
     owed: BTreeSet<u32>,
@@ -96,7 +100,7 @@ fn trace(begin: &ScheduleRecord, rest: &[ScheduleRecord], most: usize) -> Option
     if begin.outside.is_some()
         || matches!(rest.first()?.step, Stage(_))
         || rest.iter().any(|r| {
-            r.outside.is_some() || matches!(r.step, Stuck(_) | Refuse(_) | Reject(_) | Repair)
+            r.outside.is_some() || matches!(r.step, Stuck(_) | Skip(_) | Refuse(_) | Reject(_) | Repair)
         })
         || rest
             .iter()
@@ -186,6 +190,7 @@ impl Model {
     fn step(&mut self, record: &ScheduleRecord) -> Result<(), &'static str> {
         use ScheduleStep::*;
         let between = self.current.is_none() && self.owed.is_empty();
+        let skipped = std::mem::take(&mut self.skipped);
         match &record.step {
             Begin => self.order(&record.left)?,
             Take(node) => {
@@ -288,15 +293,28 @@ impl Model {
             }
             Wave => {
                 self.wave_ends(between)?;
+                let roots = std::mem::take(&mut self.rewave);
+                self.roots.insert(self.waves, roots.clone());
                 self.waves += 1;
                 rule(self.waves <= MAX_WAVES, "more waves than the limit")?;
-                let roots = std::mem::take(&mut self.rewave);
                 self.evaluated.retain(|node| !record.left.contains(node));
                 self.order(&record.left)?;
                 rule(
                     roots.iter().all(|root| record.left.contains(root)),
                     "a formula to calculate again is not in the next wave",
                 )?;
+            }
+            Skip(waves) => {
+                self.wave_ends(between)?;
+                rule(
+                    self.roots
+                        .iter()
+                        .any(|(at, roots)| *roots == self.rewave && waves % (self.waves - at) == 0),
+                    "waves left out that are no rounds of the ones before",
+                )?;
+                self.waves += waves;
+                rule(self.waves <= MAX_WAVES, "more waves than the limit")?;
+                self.skipped = true;
             }
             Refuse(roots) => {
                 self.owed = roots.iter().copied().collect();
@@ -320,6 +338,14 @@ impl Model {
                     between && self.left.is_empty(),
                     "a result rejected while others run",
                 )?;
+                if skipped {
+                    // What a repair after the last wave would calculate again is refused.
+                    let refused: BTreeSet<u32> = nodes.iter().copied().collect();
+                    rule(
+                        std::mem::take(&mut self.rewave) == refused,
+                        "other formulas rejected than were left",
+                    )?;
+                }
                 self.owed = nodes.iter().copied().collect();
                 rule(
                     self.owed.is_subset(&self.evaluated),
@@ -438,10 +464,14 @@ mod tests {
 
     /// The recalculation of formulas that find out what they read only by reading it.
     fn recorded() -> Vec<ScheduleRecord> {
-        let cells = json!({
+        record(json!({
             "A1": "=INDIRECT(\"A2\")+1", "A2": "=INDIRECT(\"A3\")+1", "A3": "=INDIRECT(\"B1\")+1",
             "B1": 5, "C1": "=SEQUENCE(B1)", "D1": "=SUM(INDIRECT(\"C1:C9\"))+INDIRECT(\"A1\")"
-        });
+        }))
+    }
+
+    /// The recalculations of a sheet with `cells`, of an entry in `B1` and of the whole workbook.
+    fn record(cells: serde_json::Value) -> Vec<ScheduleRecord> {
         let case = json!({
             "format": "dnacalc-engine-scenario/1", "case": "waits", "description": "", "shape": [],
             "workbook": {"sheets": [{"name": "S", "cells": cells}]},
@@ -466,6 +496,21 @@ mod tests {
             "no formula waited, so the test shows little"
         );
         assert!(!traces(&records, 7).is_empty());
+    }
+
+    /// `C1` spills over the cells the MAP in `C5` reads, and that MAP over the cells `C1` reads: they never
+    /// settle, and each of the 33 waves calculated `A4` beside them again (dc-v3ikr.34).
+    #[test]
+    fn waves_that_only_repeat_are_left_out() {
+        let records = record(json!({
+            "A4": "=SUM(C1:C20)", "C1": "=C2:C$5>1", "C5": "=MAP($C$3:$C8,LAMBDA(v,v+G1))"
+        }));
+        assert_eq!(follow(&records).verdict, Ok(()));
+        let most = records
+            .split(|record| record.step == ScheduleStep::Begin)
+            .map(|steps| steps.iter().filter(|r| r.step == ScheduleStep::Wave).count())
+            .max();
+        assert!(most.is_some_and(|waves| waves <= 3), "{most:?} waves");
     }
 
     #[test]

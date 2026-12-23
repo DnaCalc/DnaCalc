@@ -25,6 +25,8 @@ pub enum ScheduleStep {
     Stage(u32),
     /// The next wave's order is set.
     Wave,
+    /// So many waves are counted as run, for the wave to begin starts as an earlier one did.
+    Skip(u32),
     /// Too many waves: these formulas are refused, each staged next.
     Refuse(Vec<u32>),
     /// The reads of these results do not come to hold: they are refused, each staged once more.

@@ -424,19 +424,10 @@ impl WorkbookAutomation {
     }
 
     fn error_text(value: &CalcValue) -> Result<String, AutoError> {
-        match auto_value(value)? {
-            AutoValue::Error(code) => Ok(match code {
-                2000 => "#NULL!",
-                2007 => "#DIV/0!",
-                2015 => "#VALUE!",
-                2023 => "#REF!",
-                2029 => "#NAME?",
-                2036 => "#NUM!",
-                _ => "#N/A",
-            }
-            .to_owned()),
-            _ => Err(AutoError::not_modelled("Range.Text error", OWNER)),
-        }
+        value
+            .as_error()
+            .map(|code| code.excel_spelling().to_owned())
+            .ok_or_else(|| AutoError::not_modelled("Range.Text error", OWNER))
     }
 
     /// An argument as the text a user would type: text as it is, numbers by their shortest

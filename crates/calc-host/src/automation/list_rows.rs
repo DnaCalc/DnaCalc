@@ -1,9 +1,10 @@
-//! `Range.RemoveDuplicates`, `Range.Subtotal`, `Range.RemoveSubtotal` and `Range.TextToColumns`: the Data tab's commands
-//! of the same names, prepared by [`crate::duplicates`], [`crate::subtotals`] and [`crate::split_text`]. Arguments and
+//! `Range.RemoveDuplicates`, `Range.Subtotal`, `Range.RemoveSubtotal`, `Range.TextToColumns` and
+//! `Sheets.FillAcrossSheets`: the ribbon's commands of the same names, prepared by [`crate::duplicates`],
+//! [`crate::subtotals`], [`crate::split_text`] and [`crate::fill_across`]. Arguments and
 //! defaults are those of Excel's type library and Microsoft's pages on the members. Columns count from 1 here.
 use super::*;
 use crate::{SessionCommand, Subtotals};
-use calc_session_types::{DateOrder, SplitColumn, SubtotalFunction, TextSplit};
+use calc_session_types::{DateOrder, FillAcross, SplitColumn, SubtotalFunction, TextSplit};
 
 const XL_GUESS: i64 = 0;
 const XL_YES: i64 = 1;
@@ -15,6 +16,9 @@ const XL_FIXED_WIDTH: i64 = 2;
 const XL_DOUBLE_QUOTE: i64 = 1;
 const XL_SINGLE_QUOTE: i64 = 2;
 const XL_NO_QUALIFIER: i64 = -4142;
+const XL_ALL: i64 = -4104;
+const XL_CONTENTS: i64 = 2;
+const XL_FORMATS: i64 = -4122;
 
 fn refused(reason: String) -> AutoError {
     AutoError::excel(1004, reason)
@@ -107,6 +111,7 @@ impl WorkbookAutomation {
         handlers.on("Range", "Subtotal", InvokeKind::Method, Self::range_subtotal);
         handlers.on("Range", "RemoveSubtotal", InvokeKind::Method, Self::range_remove_subtotal);
         handlers.on("Range", "TextToColumns", InvokeKind::Method, Self::range_text_to_columns);
+        handlers.on("Sheets", "FillAcrossSheets", InvokeKind::Method, Self::sheets_fill_across);
     }
 
     /// Commits what `plan` prepares for the range; nothing when there is nothing to change.
@@ -129,6 +134,35 @@ impl WorkbookAutomation {
             Err(_) if unchanged.get() => Ok(()),
             done => done.map(|_| ()),
         }
+    }
+
+    /// The range must be on a worksheet of the collection.
+    fn sheets_fill_across(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.is_empty() || call.args.len() > 2 {
+            return Err(geometry::bad_count());
+        }
+        let wrong = || refused("FillAcrossSheets method of Sheets class failed".into());
+        let AutoValue::Object(range) = call.arg(0) else { return Err(geometry::type_mismatch()) };
+        let what = match choice(call.arg(1), XL_ALL)? {
+            XL_ALL => FillAcross::All,
+            XL_CONTENTS => FillAcross::Contents,
+            XL_FORMATS => FillAcross::Formats,
+            _ => return Err(wrong()),
+        };
+        let sheets: Vec<_> = {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let listed = self.listed(target, &meta);
+            listed.iter().map(|sheet| sheet.id()).filter(|sheet| !meta.chart_sheets.contains(sheet)).collect()
+        };
+        self.change_list(range, call, |session, area| {
+            let locked = |sheet: &SheetId| *sheet != area.sheet() && session.host().sheet_contents_protected(*sheet);
+            if !sheets.contains(&area.sheet()) || sheets.iter().any(locked) {
+                return Err(wrong());
+            }
+            crate::prepare_fill_across(session.host(), &[area], &sheets, what).map_err(refused)
+        })?;
+        Ok(AutoValue::Empty)
     }
 
     fn range_remove_duplicates(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

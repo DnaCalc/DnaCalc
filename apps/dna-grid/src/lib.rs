@@ -57,6 +57,7 @@ mod outline;
 mod paging;
 mod pivot_detail;
 mod point_edge;
+mod comments_pane;
 mod point_marks;
 mod preferences;
 pub mod printing;
@@ -1921,6 +1922,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(object_draw::commands(view, session));
     commands.extend(object_arrange::commands(view, session));
     commands.extend(reviews::commands(view, session));
+    commands.push(comments_pane::command(view, session));
     commands.push(reviews::show_all(view, session));
     commands.push(reviews::show_one(view, session));
     commands.extend(invalid_circles::commands(view, session));

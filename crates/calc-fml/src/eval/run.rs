@@ -376,6 +376,9 @@ enum LazyNext {
 
 #[derive(Debug)]
 struct PendingLazy {
+    /// The operand stack's length when the call started. What lies above it while an argument is
+    /// evaluated is that argument's, so a call resumed inside one still waits at this depth.
+    depth: usize,
     values: Vec<Option<CalcValue>>,
     wanted: Option<usize>,
     cursor: BlockCursor,
@@ -1404,7 +1407,7 @@ impl Run<'_, '_> {
                 }
             }
             let resume = ResumePoint {
-                depth: self.stack.len(),
+                depth: cursor.lazy.as_ref().map_or(self.stack.len(), |call| call.depth),
                 user_calls: self
                     .user_function_effects
                     .as_ref()
@@ -3141,6 +3144,7 @@ impl Run<'_, '_> {
     ) -> Result<bool, EvalFault> {
         let call = pending.get_or_insert_with(|| {
             Box::new(PendingLazy {
+                depth: self.stack.len(),
                 values: vec![None; argc],
                 wanted: Some(0),
                 cursor: BlockCursor::default(),

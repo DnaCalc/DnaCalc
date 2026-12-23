@@ -72,7 +72,8 @@ pub(crate) fn prepare_merge(
     merges.retain(|existing| !rects.iter().any(|rect| meets(*existing, *rect)));
     let definitions = host.model().definitions();
     for rect in &rects {
-        if definitions.arrays_meeting(*rect).next().is_some() {
+        // A dynamic array may be merged over, which blocks its spill (dc-7f5dt).
+        if definitions.arrays_meeting(*rect).any(|array| array.kind() == calc_doc_model::ArrayKind::Legacy) {
             return Err("Cannot merge part of an array formula".into());
         }
         if definitions
