@@ -85,7 +85,11 @@ impl View for Surface {
         if self.id == APP {
             let _ = draft(session);
             let _ = preview_state(session);
-            let candidates = session.watch(query::InputCandidates { scope: SourceRef::Workbook });
+            let sources = DraftSources {
+                inputs: session.watch(query::InputCandidates { scope: SourceRef::Workbook }),
+                outputs: session.watch(query::OutputCandidates { scope: SourceRef::Workbook }),
+                structure: session.watch(query::StructureOf { scope: SourceRef::Workbook }),
+            };
             let mut commands = vec![
                 ViewCommand::global(TRY_APP_PAGE, "Try on an App page", &[], move |invocation| {
                     state.try_page(invocation)
@@ -120,9 +124,9 @@ impl View for Surface {
                 ViewCommand::new(
                     &id,
                     "app.draft-from-file",
-                    "Draft App from file",
+                    "Draft App from workbook",
                     &[],
-                    move |_| state.draft(candidates),
+                    move |_| state.draft(sources),
                 )
                 .when("writable"),
                 ViewCommand::new(
@@ -469,9 +473,9 @@ impl State {
         self.submit(stamp, label, changes)
     }
 
-    fn draft(self, watch: Watch<query::InputCandidates>) -> Result<(), String> {
+    fn draft(self, sources: DraftSources) -> Result<(), String> {
         let stamp = self.unauthored()?;
-        let answer = match self.session.read(watch) {
+        let answer = match self.session.read(sources.inputs) {
             Live::Ready(answer) if answer.stamp.workbook == stamp.workbook
                 && answer.coverage == Coverage::Complete => answer,
             Live::Refused(Refusal::OverBudget { .. }) => {
@@ -486,10 +490,28 @@ impl State {
         draft(self.session).set(Some(Draft {
             stamp,
             candidates: answer.body,
+            results: self.named_results(sources)?,
         }));
         self.session
             .command("view.forms")
             .map_err(|_| "Forms maker is unavailable.".into())
+    }
+
+    /// The results that nothing else reads and that have a workbook name.
+    fn named_results(self, sources: DraftSources) -> Result<Vec<(Key, String)>, String> {
+        let (outputs, structure) = match (self.session.read(sources.outputs), self.session.read(sources.structure)) {
+            (Live::Ready(outputs), Live::Ready(structure)) => (outputs, structure),
+            // The inputs are a page of their own.
+            (Live::Refused(_), _) | (_, Live::Refused(_)) => return Ok(Vec::new()),
+            _ => return Err("Reading worksheet results…".into()),
+        };
+        let (calc_skin::Evidence::Observed { body: structure, .. } | calc_skin::Evidence::Derived { body: structure, .. }) = structure.body else {
+            return Ok(Vec::new());
+        };
+        Ok(outputs.body.into_iter().filter_map(|at| {
+            let port = structure.ports.iter().find(|port| port.area == Area(at, at))?;
+            Some((at, port.name.replace('_', " ")))
+        }).collect())
     }
 
     fn keep_draft(self) -> Result<(), String> {
@@ -501,22 +523,17 @@ impl State {
         };
         let mut changes = Vec::new();
         let mut children = Vec::new();
-        for (i, (candidate, anchor)) in draft
-            .candidates
-            .into_iter()
-            .zip(unused_anchors(&part.body))
-            .enumerate()
-        {
-            let at = candidate.at;
+        let cells = draft.candidates.into_iter().map(|candidate| ("input", candidate.at, candidate.label))
+            .chain(draft.results.into_iter().map(|(at, name)| ("value", at, Some(name))));
+        for (i, ((component, at, label), anchor)) in cells.zip(unused_anchors(&part.body)).enumerate() {
             let address = qualified(self.session, at)
                 .ok_or_else(|| "A draft source is unavailable".to_owned())?;
-            let label = candidate
-                .label
+            let label = label
                 .filter(|label| !label.trim().is_empty())
                 .unwrap_or_else(|| address.clone());
             children.push(bound_part(
                 format!("cell-{i}"),
-                "input",
+                component,
                 "value",
                 Bound { anchor, address },
                 label,
@@ -890,6 +907,15 @@ fn source_address(session: Session, source: &SourceRef) -> Option<String> {
 struct Draft {
     stamp: Stamp,
     candidates: Vec<InputCandidate>,
+    results: Vec<(Key, String)>,
+}
+
+/// What a workbook says about its own inputs and results.
+#[derive(Clone, Copy)]
+struct DraftSources {
+    inputs: Watch<query::InputCandidates>,
+    outputs: Watch<query::OutputCandidates>,
+    structure: Watch<query::StructureOf>,
 }
 
 #[derive(Clone, Copy)]
@@ -930,7 +956,7 @@ fn create_button(session: Session) -> impl IntoView {
             if session.command("view.forms").is_ok() {
                 let _ = session.command("forms.create");
             }
-        }>"Create App page"</button> }
+        }>"Start with an empty page"</button> }
 }
 
 /// The way back to another view, in a window that has no Classic to go to.
@@ -1032,10 +1058,10 @@ fn operator(session: Session, state: State) -> AnyView {
                                 <p>"An App shows the inputs and results you choose as a simple page, for people who do not need the worksheets."</p>
                             })}
                             {(message == NO_APP && !session.context().read_only).then(|| view! {
+                                {button(session, "app.draft-from-file", "Draft from this workbook")}
                                 {create_button(session)}
-                                {button(session, "app.draft-from-file", "Draft from file · Edit page…")}
                             })}
-                            {button(session, "view.forms", "Open Forms maker")}
+                            {(message != NO_APP).then(|| button(session, "view.forms", "Open Forms maker"))}
                             {button(session, "view.classic", "Open Classic")}
                             {way_back(session)}
                         </section>
@@ -1158,7 +1184,8 @@ fn reader_tools(session: Session) -> impl IntoView {
 fn draft_review(session: Session, draft: Draft) -> AnyView {
     view! {
         <section class="dna-page-card" data-dnacalc="app-draft">
-            <h2>"Draft from file"</h2>
+            <h2>"A first page from this workbook"</h2>
+            <h3>"Inputs"</h3>
             <ul>
                 {draft.candidates.into_iter().map(|candidate| {
                     let address = qualified(session, candidate.at);
@@ -1168,11 +1195,20 @@ fn draft_review(session: Session, draft: Draft) -> AnyView {
                         InputSignal::LinkedFormControl => "Linked Form Control",
                         InputSignal::NamedValue => "Named, and read by formulas",
                     };
-                    view! { <li><strong>{address}</strong>" · "{reason}</li> }
+                    let label = candidate.label.filter(|label| !label.trim().is_empty());
+                    view! { <li>{label.map(|label| view! { <strong>{label}</strong>" · " })}{address}" · "{reason}</li> }
                 }).collect_view()}
             </ul>
-            {button(session, "forms.keep-draft", "Keep draft")}
-            {button(session, "forms.discard-draft", "Discard draft")}
+            {(!draft.results.is_empty()).then(|| view! {
+                <h3>"Results"</h3>
+                <ul>
+                    {draft.results.into_iter().map(|(at, name)| view! {
+                        <li><strong>{name}</strong>" · "{qualified(session, at)}</li>
+                    }).collect_view()}
+                </ul>
+            })}
+            {button(session, "forms.keep-draft", "Make this page")}
+            {button(session, "forms.discard-draft", "Cancel")}
         </section>
     }.into_any()
 }

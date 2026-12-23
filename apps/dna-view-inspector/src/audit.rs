@@ -304,26 +304,27 @@ fn issues(session: Session) -> impl IntoView {
                 let rows = issues.roots.iter().take(100).map(|root| {
                     let item = &errors[&root.at];
                     let origin = if item.origin == ErrorOrigin::Literal {
-                        "Literal"
+                        "Typed in"
                     } else if item.exact_root == Some(root.at) {
-                        "Evaluated root"
+                        "Starts here"
                     } else {
-                        "Root candidate"
+                        "May start here"
                     };
                     view! { <tr><th scope="row">{reveal(session, root.at)}</th><td>{item.code.clone()}</td><td>{origin}</td><td>{root.affected}</td></tr> }.into_any()
                 }).chain(errors.values().filter(|item| item.origin == ErrorOrigin::Unresolved).take(100).map(|item| {
-                    view! { <tr><th scope="row">{reveal(session, item.at)}</th><td>{item.code.clone()}</td><td>"Unresolved"</td><td>"—"</td></tr> }.into_any()
+                    view! { <tr><th scope="row">{reveal(session, item.at)}</th><td>{item.code.clone()}</td><td>"Start not found"</td><td>"—"</td></tr> }.into_any()
                 })).collect_view();
                 let proven = session.active().and_then(|at| {
                     let root = errors.get(&at)?.exact_root?;
                     (root != at).then_some(root)
                 });
                 view! {
-                    <p data-inspector="issues-count">{format!("{count} {} · {} roots and candidates · {unresolved} unresolved",
-                        if count == 1 { "error" } else { "errors" }, issues.roots.len())}</p>
+                    <p data-inspector="issues-count">{format!("{count} {}{}",
+                        if count == 1 { "error" } else { "errors" },
+                        if unresolved > 0 { format!(" · {unresolved} with no start found") } else { String::new() })}</p>
                     {limit.map(status)}
                     {proven.map(|root| view! {
-                        <p data-inspector="proven-error-root">"Error root " {reveal(session, root)}</p>
+                        <p data-inspector="proven-error-root">"The error starts in " {reveal(session, root)}</p>
                     })}
                     {(issues.roots.len() > 100 || unresolved > 100).then(|| view! { <p>"Showing up to 100 per origin group."</p> })}
                     {(count > 0).then(|| view! {
@@ -345,8 +346,8 @@ pub(crate) fn dependencies(session: Session, direction: DependencyDirection) -> 
     view! {
         <div class="dna-inspector-card">
             <h2>{match direction {
-                DependencyDirection::Precedents => "Upstream dependencies",
-                DependencyDirection::Dependents => "Downstream dependencies",
+                DependencyDirection::Precedents => "What it reads",
+                DependencyDirection::Dependents => "What reads it",
             }}</h2>
             {move || {
                 let Some(source) = session.selection().map(|selection| selection.target) else {
@@ -401,6 +402,10 @@ pub(crate) fn target_label(session: Session, target: &DependencyTarget) -> Strin
     }
 }
 
+fn counted(count: usize, one: &str, many: &str) -> String {
+    format!("{count} {}", if count == 1 { one } else { many })
+}
+
 fn graph_view(
     session: Session,
     scope: crate::dependency_tree::Scope,
@@ -410,6 +415,17 @@ fn graph_view(
 ) -> AnyView {
     const NODES: usize = 200;
     const EDGES: usize = 400;
+    if graph.edges.is_empty() && graph.unbound.is_empty() {
+        let nothing = match scope.direction {
+            DependencyDirection::Precedents => "No other cells were found for it to read.",
+            DependencyDirection::Dependents => "No formula reads it.",
+        };
+        return view! {
+            <p>{nothing}</p>
+            {limit.map(status)}
+            {button(session, "inspector.back", "Previous cell")}
+        }.into_any();
+    }
     let labels: Vec<_> = graph
         .nodes
         .iter()
@@ -436,9 +452,9 @@ fn graph_view(
         .into_iter()
         .map(|group| {
             let title = format!(
-                "{} · {} references",
+                "{} · {}",
                 sheet_label(session, group.sheet),
-                group.members.len()
+                counted(group.members.len(), "place", "places")
             );
             let members = group
                 .members
@@ -450,11 +466,11 @@ fn graph_view(
         })
         .collect_view();
     view! {
-        <p>"Dependency explanation; execution not recorded"</p>
-        <p>{format!("{} references · {} edges", graph.nodes.len(), graph.edges.len())}</p>
+        <p>{format!("{} · {}, as the formulas are written",
+            counted(graph.nodes.len(), "place", "places"), counted(graph.edges.len(), "link", "links"))}</p>
         {limit.map(status)}
         {(labels.len() < graph.nodes.len() || edges.len() < graph.edges.len()).then(|| view! {
-            <p>{format!("Showing {} references and {} edges at this depth.", labels.len(), edges.len())}</p>
+            <p>{format!("Showing {} places and {} links.", labels.len(), edges.len())}</p>
         })}
         {(!graph.unbound.is_empty()).then(|| view! { <p>{format!("{} cells await binding.", graph.unbound.len())}</p> })}
         <ul class="dna-inspector-names">{named_formulas}</ul>
@@ -480,7 +496,6 @@ fn graph_view(
                     <small>{format!("{:?}", edge.kind)}</small>{operands}</li> }
             }).collect_view()}
         </ol>
-        {graph.edges.is_empty().then(|| view! { <p>"No bound edges at this depth."</p> })}
         {button(session, "inspector.back", "Previous cell")}
     }.into_any()
 }
@@ -703,7 +718,7 @@ fn dependency_waves(session: Session) -> impl IntoView {
                     Err(message) => return status(message),
                 };
                 if graph.nodes.len() > 200 || graph.edges.len() > 400 {
-                    return status("The selected cell's graph exceeds 200 references or 400 edges.".into());
+                    return status("The selected cell's graph exceeds 200 places or 400 links.".into());
                 }
                 let (waves, held) = frontiers(&graph);
                 view! {
@@ -712,7 +727,7 @@ fn dependency_waves(session: Session) -> impl IntoView {
                     <ol>{waves.into_iter().map(|wave| view! {
                         <li>
                             <details>
-                                <summary>{format!("{} references", wave.len())}</summary>
+                                <summary>{counted(wave.len(), "place", "places")}</summary>
                                 <ul>{wave.into_iter().map(|node| view! {
                                     <li>{target_label(session, &graph.nodes[node])}</li>
                                 }).collect_view()}</ul>

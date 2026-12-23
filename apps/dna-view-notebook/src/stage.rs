@@ -234,7 +234,10 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
     view! {
         <article class="dna-notebook-cell" class:dna-notebook-selected=selected
             role="listitem" aria-current=move || selected().to_string() data-notebook-cell=serial
-            data-notebook-output-name=move || item.get().and_then(|item| item.output_name)>
+            data-notebook-output-name=move || item.get().and_then(|item| item.output_name)
+            on:click=move |event| if on_plain_part(&event) && !untrack(selected) {
+                invoke(state.session, "notebook.focus", id);
+            }>
             <header>
                 <button type="button" data-command="notebook.focus"
                     on:click=move |_| invoke(state.session, "notebook.focus", id)>
@@ -300,6 +303,13 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
         </article>
         {super::author::form(state, super::author::Place::After(id))}
     }
+}
+
+/// A press on the card itself chooses it. Its buttons, links and fields do their own work.
+fn on_plain_part(event: &leptos::ev::MouseEvent) -> bool {
+    use leptos::wasm_bindgen::JsCast;
+    event.target().and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
+        .is_some_and(|target| matches!(target.closest("a, button, input, label, select, summary, textarea, [data-dna-editor]"), Ok(None)))
 }
 
 /// Ctrl+A on a cell would mark the words of the whole window. In a field it marks the field's text.

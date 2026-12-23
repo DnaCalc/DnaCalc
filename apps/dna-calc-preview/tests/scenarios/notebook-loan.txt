@@ -19,7 +19,7 @@ type "Payment = PMT(Interest/12, Term*12, -Loan)"
 press Enter
 expect "#NAME?"
 press Enter
-expect focus "Enter an Excel formula"
+expect focus "Formula"
 press Ctrl+A
 type "=PMT(Interest/12, Years*12, -Loan)"
 press Ctrl+Enter

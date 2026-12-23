@@ -9,12 +9,12 @@ click "Precedents"
 click "Calculation"
 say A total: what it reads, one step at a time.
 click "Overview"
-click "Name Box"
+click [data-dnacalc=name-box]
 type "Summary!B3\n"
 click "Precedents"
 click "Dependents"
 say An input: what changes when it changes.
-click "Name Box"
+click [data-dnacalc=name-box]
 type "Inputs!B3\n"
 click "Dependents"
 say Change it here and see it move.
