@@ -4,7 +4,7 @@ use crate::fonts::Fonts;
 use crate::list::{Color, Item, Rect};
 use crate::objects::art;
 pub use calc_skin::GradientShape;
-use calc_skin::{CellMark, DataBar, FillArt, FillPattern as P, VerticalAlignment};
+use calc_skin::{CellMark, DataBar, FillArt, FillPattern as P, HorizontalAlignment, VerticalAlignment};
 
 // The icons and sparklines are SVG already. The grid's own files draw them, so that paper and screen cannot part.
 #[path = "../../../apps/dna-grid/src/cell_icons.rs"]
@@ -28,13 +28,16 @@ fn css([red, green, blue]: Color) -> String {
 pub(crate) struct Spot {
     pub cell: Rect,
     pub points: f64,
+    pub horizontal: HorizontalAlignment,
+    /// The color of the cell's text.
+    pub ink: Color,
     pub vertical: VerticalAlignment,
     pub pixel: f64,
 }
 
 /// The bar, icon and sparkline of `mark`, in painting order.
 pub(crate) fn paint(mark: &CellMark, spot: &Spot, fonts: &Fonts, color: &dyn Fn(Color) -> Color, out: &mut Vec<Item>) {
-    let Spot { cell, points, vertical, pixel } = *spot;
+    let Spot { cell, points, horizontal, ink, vertical, pixel } = *spot;
     let (width, height) = (f64::from(cell.w), f64::from(cell.h));
     if let Some(line) = &mark.sparkline
         && let Some(svg) = sparkline::image(line, (width, height), pixel, &|rgb| css(color(rgb))).as_deref().and_then(svg)
@@ -49,6 +52,11 @@ pub(crate) fn paint(mark: &CellMark, spot: &Spot, fonts: &Fonts, color: &dyn Fn(
         let place = Rect { x: cell.x + x as f32, y: cell.y + y as f32, w: side as f32, h: side as f32 };
         // Icons keep their colours: black and white is for the ink of the sheet's own cells and drawings.
         out.extend(art(fonts, &svg, place, None, cell, color([255, 0, 0]) != [255, 0, 0]));
+    }
+    if let Some(svg) = mark.checkbox.map(|ticked| cell_icons::checkbox(ticked, &css(color(ink)))).as_deref().and_then(svg) {
+        let (x, y, side) = cell_icons::checkbox_place(points, (horizontal, vertical), (width, height), pixel);
+        let place = Rect { x: cell.x + x as f32, y: cell.y + y as f32, w: side as f32, h: side as f32 };
+        out.extend(art(fonts, &svg, place, None, cell, false));
     }
 }
 

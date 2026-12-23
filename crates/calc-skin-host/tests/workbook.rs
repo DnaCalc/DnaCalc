@@ -10918,3 +10918,114 @@ fn run_at(host: &SkinHost, operator: &impl WorkbookPort, sheet: Sheet, number: u
     while host.advance() {}
     done.map(|_| ())
 }
+
+/// Insert > Checkbox: the cell keeps an ordinary TRUE or FALSE, its format shows it as a checkbox, and the file has both.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__checkboxes_are_inserted_ticked_deleted_and_saved() {
+    use calc_skin::CheckboxChange::{Insert, Tick, Untick};
+    let (host, sheet) = workbook();
+    let number = std::cell::Cell::new(0);
+    let commit = |host: &SkinHost, change| {
+        number.set(number.get() + 1);
+        let operator = port(host);
+        let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = operator.commit(revised(number.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let cells = |host: &SkinHost| {
+        let shown = ask(&port(host), query::Cells { interest: Interest::Area(Area(at(11, 5), at(14, 5))) }).cells;
+        shown.into_iter().map(|cell| (cell.at.2, cell.input, cell.mark.and_then(|mark| mark.checkbox))).collect::<Vec<_>>()
+    };
+    let boxes = Area(at(11, 5), at(14, 5));
+    for (row, text) in [(12, "TRUE"), (13, "7")] {
+        let Change::Model(typed) = enter(at(row, 5), text) else { unreachable!() };
+        commit(&host, typed).unwrap();
+    }
+    commit(&host, ModelChange::Checkboxes { areas: vec![boxes], change: Insert }).unwrap();
+    let row = |row, input: &str, checkbox| (row, input.to_owned(), checkbox);
+    // A value that is neither TRUE nor FALSE stays and shows as it is.
+    let inserted = [row(11, "FALSE", Some(false)), row(12, "TRUE", Some(true)), row(13, "7", None), row(14, "FALSE", Some(false))];
+    assert_eq!(cells(&host), inserted);
+    commit(&host, ModelChange::Checkboxes { areas: vec![boxes], change: Tick }).unwrap();
+    assert_eq!(cells(&host), [row(11, "TRUE", Some(true)), row(12, "TRUE", Some(true)), row(13, "7", None), row(14, "TRUE", Some(true))]);
+    port(&host).run(Operation::Undo).unwrap();
+    assert_eq!(cells(&host), inserted);
+    // Another format keeps the checkbox.
+    commit(&host, ModelChange::FormatCells { areas: vec![boxes], format: Box::new(CellFormatting { bold: Some(true), ..Default::default() }) }).unwrap();
+    assert_eq!(cells(&host), inserted);
+
+    let reopen = |host: &SkinHost| {
+        let mut bytes = Vec::new();
+        host.save_as("Boxes.xlsx", calc_host::SpreadsheetFormat::Xlsx, |saved| { bytes = saved.to_vec(); Ok(()) }).unwrap();
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+    };
+    let host = reopen(&host);
+    assert_eq!(cells(&host), inserted);
+    // The file's own bags serve another checkbox too, and a second save keeps one set of them.
+    commit(&host, ModelChange::Checkboxes { areas: vec![Area(at(14, 6), at(14, 6))], change: Insert }).unwrap();
+    let host = reopen(&host);
+    let beside = ask(&port(&host), query::Cells { interest: Interest::Area(Area(at(14, 6), at(14, 6))) }).cells;
+    assert_eq!(beside[0].mark.as_ref().unwrap().checkbox, Some(false));
+
+    // Delete clears what is ticked; the next one takes the checkboxes away.
+    let two = Area(at(11, 5), at(12, 5));
+    commit(&host, ModelChange::ClearContents { areas: vec![two] }).unwrap();
+    assert_eq!(cells(&host)[..2], [row(11, "FALSE", Some(false)), row(12, "FALSE", Some(false))]);
+    commit(&host, ModelChange::ClearContents { areas: vec![two] }).unwrap();
+    let left = |host: &SkinHost| cells(host).into_iter().filter(|(_, input, checkbox)| !input.is_empty() || checkbox.is_some()).collect::<Vec<_>>();
+    assert_eq!(left(&host), inserted[2..]);
+    let host = reopen(&host);
+    assert_eq!(left(&host), inserted[2..]);
+    // Where no cell has a checkbox there is nothing to tick.
+    commit(&host, ModelChange::Checkboxes { areas: vec![two], change: Untick }).unwrap();
+    assert_eq!(left(&host), inserted[2..]);
+}
+
+/// Review > Notes > Convert to Comments, for notes the file holds and one from this session.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__notes_become_comments_and_stay_so_in_the_file() {
+    let (host, sheet) = workbook();
+    let change = |host: &SkinHost, id, change| {
+        let operator = port(host);
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, change))
+    };
+    let note = |column, author: &str, text: &str| ModelChange::ReviewCell {
+        at: Key(sheet.0, sheet.1, 2, column),
+        change: ReviewChange::NewNote { author: author.into(), text: text.into() },
+    };
+    let reopen = |host: &SkinHost| {
+        let mut bytes = Vec::new();
+        host.save_as("Notes.xlsx", calc_host::SpreadsheetFormat::Xlsx, |saved| { bytes = saved.to_vec(); Ok(()) }).unwrap();
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+    };
+    let shown = |host: &SkinHost| (2..5).map(|column| {
+        let at = Key(sheet.0, sheet.1, 2, column);
+        let review = ask(&port(host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells.into_iter().next()?.review?;
+        Some((review.threaded, review.messages.iter().map(|message| (message.author.clone(), message.text.clone())).collect::<Vec<_>>()))
+    }).collect::<Vec<_>>();
+    assert!(matches!(change(&host, 1, ModelChange::ConvertNotes { sheet }), Err(Refusal::Excel { .. })));
+    change(&host, 2, note(2, "Lee", "First")).unwrap();
+    change(&host, 3, note(3, "Ann", "Second")).unwrap();
+    let host = reopen(&host);
+    change(&host, 1, note(4, "Lee", "Third")).unwrap();
+    let as_notes = shown(&host);
+    let said = |threaded, author: &str, text: &str| Some((threaded, vec![(author.to_owned(), text.to_owned())]));
+    assert_eq!(as_notes, [said(false, "Lee", "First"), said(false, "Ann", "Second"), said(false, "Lee", "Third")]);
+    change(&host, 2, ModelChange::ConvertNotes { sheet }).unwrap();
+    let as_comments = [said(true, "Lee", "First"), said(true, "Ann", "Second"), said(true, "Lee", "Third")];
+    assert_eq!(shown(&host), as_comments);
+    port(&host).run(Operation::Undo).unwrap();
+    assert_eq!(shown(&host), as_notes);
+    port(&host).run(Operation::Redo).unwrap();
+    let host = reopen(&host);
+    assert_eq!(shown(&host), as_comments);
+    // A comment takes a reply, which a note does not.
+    let reply = ReviewChange::Comment { author: "Ann".into(), text: "Yes".into(), timestamp: "2026-12-23T10:00:00.00".into(), reply: true };
+    change(&host, 1, ModelChange::ReviewCell { at: Key(sheet.0, sheet.1, 2, 2), change: reply }).unwrap();
+    assert_eq!(shown(&host)[0].as_ref().unwrap().1.len(), 2);
+}

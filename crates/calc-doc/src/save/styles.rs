@@ -70,6 +70,34 @@ impl Node {
             attrs: Vec::new(),
         }
     }
+    /// The `ext` element that makes a cell format a checkbox: the complement `index`.
+    fn checkbox(prefix: &str, index: u32) -> Self {
+        let raw = super::checkboxes::extension(prefix, index).into_bytes();
+        let tag_end = raw.iter().position(|byte| *byte == b'>').map_or(0, |at| at + 1);
+        let close_start = raw.windows(2).rposition(|pair| pair == b"</").unwrap_or(raw.len());
+        Self {
+            local: "ext".into(),
+            main: true,
+            raw,
+            tag_end,
+            close_start,
+            children: Vec::new(),
+            added: Vec::new(),
+            attrs: Vec::new(),
+        }
+    }
+    /// Without the extension that names a complement; `None` when nothing else is in this `extLst`.
+    fn without_complement(mut self) -> Option<Self> {
+        let names = |node: &Node| node.children.iter().any(|c| c.2.as_ref().is_some_and(|n| n.local == "xfComplement"));
+        for child in &mut self.children {
+            if child.2.as_ref().is_some_and(names) {
+                child.2 = None;
+            }
+        }
+        // What a save adds to an `extLst` is its own complement alone.
+        self.added.clear();
+        self.children.iter().any(|c| c.2.is_some()).then_some(self)
+    }
     fn prefix(&self) -> String {
         String::from_utf8_lossy(RawTag::parse(&self.raw[..self.tag_end]).prefix()).into_owned()
     }
@@ -461,6 +489,26 @@ fn xf(mut node: Node, before: &CellFormat, after: &CellFormat) -> Node {
     node
 }
 
+/// [`xf`], with the cell format's checkbox: `complement` is the one that a new checkbox names.
+fn cell_xf(node: Node, before: &CellFormat, after: &CellFormat, complement: Option<u32>) -> Node {
+    let mut node = xf(node, before, after);
+    if before.checkbox != after.checkbox {
+        let list = node.child("extLst").cloned();
+        let list = match complement.filter(|_| after.checkbox) {
+            Some(index) => {
+                let mut list = list
+                    .and_then(Node::without_complement)
+                    .unwrap_or_else(|| Node::new(&node.prefix(), "extLst"));
+                list.added.push(Node::checkbox(&list.prefix(), index));
+                Some(list)
+            }
+            None => list.and_then(Node::without_complement),
+        };
+        node.set_child("extLst", list);
+    }
+    node
+}
+
 fn append<T: Default + PartialEq>(
     root: &mut Node,
     local: &str,
@@ -510,6 +558,7 @@ pub(super) fn rewrite(
     xml: &XmlPart,
     before: &StyleTable,
     after: &StyleTable,
+    complement: Option<u32>,
 ) -> Result<Vec<u8>, SaveRefusal> {
     let mut reader = Reader::new(xml);
     let (element, span) = reader.root("styleSheet")?;
@@ -682,7 +731,7 @@ pub(super) fn rewrite(
                     node.set_child("alignment", Some(alignment.clone()));
                 }
             }
-            xf(node, before, after)
+            cell_xf(node, before, after, complement)
         },
     )
     .map_err(error)?;
@@ -804,7 +853,7 @@ mod tests {
             source.as_bytes().to_vec(),
             Default::default(),
         );
-        let bytes = rewrite(&xml, &before, &after).unwrap();
+        let bytes = rewrite(&xml, &before, &after, None).unwrap();
         let written = String::from_utf8(bytes.clone()).unwrap();
         assert!(written.contains(
             r#"<s:font v:keep="font"><s:name val="Example" v:keep="name"/><s:b val="0" v:keep="bold"/><s:color indexed="8" v:keep="color"/><s:vAlign val="superscript"/></s:font>"#
@@ -838,7 +887,7 @@ mod tests {
         while events.next_event().unwrap().is_some() {}
         let mut invalid = after;
         invalid.fonts[0].name = Some("Replaced".into());
-        assert!(rewrite(&xml, &before, &invalid).is_err());
+        assert!(rewrite(&xml, &before, &invalid, None).is_err());
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -868,7 +917,7 @@ mod tests {
             after.sources.cell_formats.insert(font_id, 0);
         }
         let xml = XmlPart::new("xl/styles.xml".into(), source.as_bytes().to_vec(), Default::default());
-        let written = String::from_utf8(rewrite(&xml, &before, &after).unwrap()).unwrap();
+        let written = String::from_utf8(rewrite(&xml, &before, &after, None).unwrap()).unwrap();
         // The source font is as stored; the derived ones state the new value (keeping the vendor attribute) or drop the child.
         assert!(written.contains(r#"<s:font><s:sz val="11"/><s:vertAlign val="superscript" v:keep="va"/></s:font>"#), "{written}");
         assert!(written.contains(r#"<s:vertAlign val="subscript" v:keep="va"/>"#), "{written}");
@@ -923,7 +972,7 @@ mod tests {
             source.into_bytes(),
             Default::default(),
         );
-        let bytes = rewrite(&xml, &before, &after).unwrap();
+        let bytes = rewrite(&xml, &before, &after, None).unwrap();
         let written = String::from_utf8(bytes.clone()).unwrap();
         assert!(written.contains(r#"<border><left style="double"/><top style="thick"/><diagonal style="thin"/><vertical/><horizontal/></border>"#),"{written}");
         assert!(written.contains(r#"<xf borderId="1"><alignment wrapText="1"/><protection locked="0" hidden="1" v:keep="yes"/><extLst><v:keep/></extLst></xf>"#),"{written}");

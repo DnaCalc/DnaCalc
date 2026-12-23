@@ -1473,6 +1473,11 @@
    "command": "grid.toggle-headings",
    "state": "headings"
   },
+  "NavigationPaneExcelFeature": {
+   "kind": "toggle",
+   "command": "grid.navigation",
+   "state": "navigation-pane"
+  },
   "WatchWindow": {
    "kind": "toggle",
    "command": "grid.watch-window",
@@ -2621,6 +2626,10 @@
    "args": "combo",
    "image": "chart-combo"
   },
+  "InsertInCellCheckbox": {
+   "kind": "button",
+   "command": "grid.insert-checkboxes"
+  },
   "SparklineLineInsert": {
    "kind": "button",
    "command": "classic.line-sparklines",
@@ -2656,6 +2665,10 @@
   "PreviousCommentLegacy": {
    "kind": "button",
    "command": "grid.previous-note"
+  },
+  "ConvertComments": {
+   "kind": "button",
+   "command": "classic.convert-notes"
   },
   "NextCommentLegacy": {
    "kind": "button",
@@ -3673,7 +3686,8 @@
    "kind": "button",
    "command": "classic.chart-kind",
    "state": "chart",
-   "image": "chart-column"
+   "image": "chart-column",
+   "captioned": true
   },
   "dna:chart-axes.horizontal": {
    "kind": "toggle",

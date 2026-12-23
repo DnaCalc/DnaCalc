@@ -8,11 +8,17 @@ pub struct NoteDisplay {
     pub all: RwSignal<bool>,
     /// The view that shows the Comments pane.
     pub comments: RwSignal<Option<calc_skin::ViewId>>,
+    /// The view that shows the Navigation pane.
+    pub navigation: RwSignal<Option<calc_skin::ViewId>>,
 }
 
 impl NoteDisplay {
     pub fn comments_beside(&self, view: &calc_skin::ViewId) -> bool {
         self.comments.with(|owner| owner.as_ref() == Some(view))
+    }
+
+    pub fn navigation_beside(&self, view: &calc_skin::ViewId) -> bool {
+        self.navigation.with(|owner| owner.as_ref() == Some(view))
     }
 }
 

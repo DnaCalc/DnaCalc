@@ -1661,6 +1661,12 @@ impl EngineState {
         self.results.publish(node, at, result.without_stamp(), None);
         // The shown value is a held cache like any other: a formula entered later reads it (dc-7fpkr).
         self.entered.remove(&node);
+        // The cells an array here filled are no part of the value shown now. Left, a circular reference would keep
+        // them, and a save would find values beside a formula that fills one cell (dc-v3ikr.47).
+        if let Some(spill) = self.spills.remove(at) {
+            self.released_spills.insert(at, spill);
+        }
+        self.cached_arrays.remove(at);
         true
     }
 

@@ -453,7 +453,7 @@ pub enum SurfaceMessage {
     Open(SurfaceRequest),
     /// The surface changed. `revision` is its new revision.
     Update { id: SurfaceId, incarnation: u64, revision: u64, patch: SurfacePatch },
-    /// The provider of a pane posts to the page the pane shows (new in 1.55): JSON text for that page alone.
+    /// The provider of a pane posts to the page the pane shows (new in 1.56): JSON text for that page alone.
     Posted { id: SurfaceId, incarnation: u64, text: String },
     /// The surface is over without the view's answer, or after it.
     Cancel { id: SurfaceId, incarnation: u64, revision: u64, reason: SurfaceEnd },
@@ -559,7 +559,7 @@ pub enum SurfaceInput {
     Form { control: String, event: String, value: Option<SurfaceValue>, sequence: u64 },
     Invoke { action: ActionToken, how: Invocation },
     Pane(PaneOutcome),
-    /// The page a pane shows posts to its provider (new in 1.55): JSON text. It is taken at any revision of the
+    /// The page a pane shows posts to its provider (new in 1.56): JSON text. It is taken at any revision of the
     /// pane.
     Posted(String),
     /// The person closed the surface.

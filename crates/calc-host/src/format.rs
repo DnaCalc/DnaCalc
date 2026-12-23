@@ -276,6 +276,8 @@ pub struct FormatPatch {
     pub hidden: Option<bool>,
     /// Whether the cell's text was entered with an apostrophe (`Range.PrefixCharacter`). An entry sets it, no dialog.
     pub quote_prefix: Option<bool>,
+    /// Whether the cell shows its TRUE or FALSE as a checkbox (Insert > Checkbox).
+    pub checkbox: Option<bool>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 /// Changes to a cell fill. A colour set on a cell without a pattern makes the fill solid, as in Excel.
@@ -662,6 +664,7 @@ pub fn patched_style(
             xf_id: Some(style),
             // The apostrophe belongs to the entry, not to the look.
             quote_prefix: original.quote_prefix,
+            checkbox: original.checkbox,
             pivot_button: false,
             ..base
         };
@@ -688,6 +691,9 @@ pub fn patched_style(
     }
     if let Some(quoted) = patch.quote_prefix {
         xf.quote_prefix = quoted;
+    }
+    if let Some(checkbox) = patch.checkbox {
+        xf.checkbox = checkbox;
     }
     let mut a = xf
         .alignment

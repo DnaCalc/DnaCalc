@@ -584,6 +584,7 @@ impl State {
                 }
                 Change::Model(ModelChange::ClearContents { areas }
                     | ModelChange::Clear { areas, .. }
+                    | ModelChange::Checkboxes { areas, .. }
                     | ModelChange::EnterSelection { areas, .. }
                     | ModelChange::EnterLiteral { areas, .. }) => {
                     for area in areas {

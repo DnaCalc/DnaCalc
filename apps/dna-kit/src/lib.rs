@@ -5,6 +5,7 @@ mod assistant;
 pub mod border_pen;
 pub mod shapes;
 pub mod charts;
+pub mod checkboxes;
 pub mod sparklines;
 pub mod command_bar;
 pub mod dialog;

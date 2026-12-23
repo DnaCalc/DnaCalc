@@ -629,7 +629,8 @@ pub(crate) fn questions(folders: &[PathBuf], count: usize, out: &Path) -> Result
         let Ok(case) = read_case(&path.to_string_lossy()) else {
             continue;
         };
-        let unasked = |step: &Vec<Value>| step[0].as_str().is_some_and(crate::scenario::only_fuzzed);
+        let unasked =
+            |step: &Vec<Value>| step[0].as_str().is_some_and(crate::scenario::only_fuzzed);
         if case.cell_count() > LARGEST_CASE || case.steps.iter().any(unasked) {
             continue;
         }

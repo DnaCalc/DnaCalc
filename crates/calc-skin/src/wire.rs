@@ -129,7 +129,7 @@ pub enum WorkbookRequest {
     /// New in 1.45.
     OfferAddin { name: String },
     /// Ask for the files of the page an open pane shows (`surfaces`). The reply is [`WorkbookReply::PaneContent`].
-    /// New in 1.55.
+    /// New in 1.56.
     PaneContent { id: crate::SurfaceId, incarnation: u64 },
 }
 

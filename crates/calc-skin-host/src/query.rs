@@ -1356,7 +1356,7 @@ fn show_cell_with(
     }
     let conditional_ink = look.and_then(|look| look.font_color.as_ref()).and_then(channels);
     let font_color = conditional_ink.or(section_color).or(font_color);
-    let mark = look.and_then(|look| {
+    let mut mark = look.and_then(|look| {
         let bar = look.bar.as_ref().and_then(|bar| {
             Some(calc_skin::DataBar {
                 fraction: bar.fraction as f32,
@@ -1380,9 +1380,18 @@ fn show_cell_with(
                 bar,
                 icon,
                 sparkline: None,
+                checkbox: None,
             })
         })
     });
+    // A value that is neither TRUE nor FALSE shows as it is.
+    if host.style_checkbox(style)
+        && let Some(ticked) = match value { RawValue::Logical(value) => Some(value), RawValue::Blank => Some(false), _ => None }
+    {
+        let mark = mark.get_or_insert_with(Default::default);
+        mark.checkbox = Some(ticked);
+        mark.hides_text = true;
+    }
     let conditional_fill = look.and_then(|look| look.fill.as_ref()).and_then(channels);
     let general_number = matches!(value, RawValue::Number { .. })
         && number_format.is_none_or(|code| code.eq_ignore_ascii_case("general"));

@@ -155,6 +155,8 @@ mod apply_names;
 pub use apply_names::{name_of_cell, prepare_apply_names};
 mod data_table;
 pub use data_table::prepare_data_table;
+mod checkboxes;
+pub use checkboxes::{CheckboxChange, prepare_checkboxes, prepare_delete_checkboxes};
 mod fill_across;
 pub use fill_across::{across, prepare_fill_across};
 pub use subtotals::Subtotals;
@@ -362,7 +364,7 @@ pub use sparkline_styles::{SPARKLINE_COLORS, SparklineStyle, sparkline_style_of,
 pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineSources, SparklineView};
 mod review;
 pub use calc_doc_model::NoteStylePatch;
-pub use review::{ReviewAction, note_frame};
+pub use review::{ReviewAction, note_frame, prepare_convert_notes};
 
 mod copy_metadata;
 

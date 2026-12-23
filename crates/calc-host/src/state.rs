@@ -1593,6 +1593,16 @@ impl HostState {
         self.styles().cell_formats.get(style as usize).is_some_and(|format| format.quote_prefix)
     }
 
+    /// Whether the cell at `at` shows its TRUE or FALSE as a checkbox.
+    pub fn checkbox(&self, at: CellKey) -> bool {
+        self.style_checkbox(self.cell_style(at))
+    }
+
+    /// Whether the cell format `style` has a checkbox.
+    pub fn style_checkbox(&self, style: u32) -> bool {
+        self.styles().cell_formats.get(style as usize).is_some_and(|format| format.checkbox)
+    }
+
     /// The same format resolution for an uncommitted Format Cells preview table.
     pub fn style_number_format<'a>(
         &'a self,

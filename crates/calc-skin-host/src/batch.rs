@@ -728,7 +728,7 @@ fn grouped_sheet(change: &Change) -> Option<SheetId> {
         | ModelChange::FlashFill { selected: area }
         | ModelChange::ExtendFill { to: area, .. }
         | ModelChange::ExtendFillWithChoice { to: area, .. } => one(&[*area]),
-        ModelChange::FormatCells { areas, .. } | ModelChange::MergeAcross { areas } | ModelChange::Clear { areas, .. } => one(areas),
+        ModelChange::FormatCells { areas, .. } | ModelChange::MergeAcross { areas } | ModelChange::Clear { areas, .. } | ModelChange::Checkboxes { areas, .. } => one(areas),
         ModelChange::GroupBands { sheet, .. }
         | ModelChange::OutlineDetail { sheet, .. }
         | ModelChange::OutlineLevel { sheet, .. }
@@ -865,6 +865,8 @@ fn prepare_one(
     let mut checked_copy = false;
     let mut names = Vec::new();
     let mut scenario_changes = Vec::new();
+    // Whether the ranges the request clears have checkboxes, whose edits are then in `edits`.
+    let mut checkboxes = None;
     let mut structure = None;
     let mut page_setup = None;
     // What a person typed (Enter, Enter Selection, a page's input), for the formats Excel gives the cells.
@@ -1417,6 +1419,18 @@ fn prepare_one(
                     edits.extend(replacements);
                 }
                 ModelChange::ClearContents { areas: targets } => {
+                    // Whether a checkbox of the selection is ticked decides for all its areas, on every worksheet.
+                    if checkboxes.is_none() {
+                        let cleared = request.changes.iter().filter_map(|change| match change {
+                            Change::Model(ModelChange::ClearContents { areas }) => Some(areas),
+                            _ => None,
+                        });
+                        let cleared = cleared.flatten().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+                        let prepared = calc_host::prepare_delete_checkboxes(state.session().host(), &cleared)
+                            .map_err(|reason| Refusal::Excel { reason })?;
+                        checkboxes = Some(prepared.is_some());
+                        edits.extend(prepared.into_iter().flatten());
+                    }
                     for target in targets {
                         let area = grid_area(*target)?;
                         editability(&state.session(), area, false)?;
@@ -1427,7 +1441,10 @@ fn prepare_one(
                                 warnings.push("Other formulas read the cells being cleared.".into());
                             }
                         }
-                        edits.push(CellEdit::Clear { area });
+                        if checkboxes != Some(true) {
+                            edits.push(CellEdit::Clear { area });
+                        }
+                        ranges_with_metadata.extend((checkboxes == Some(true)).then_some(area));
                         areas.push(area);
                     }
                 }
@@ -2438,6 +2455,37 @@ fn prepare_one(
                     edits.extend(prepared);
                     areas.extend(touched.iter().copied());
                     ranges_with_metadata.extend(touched);
+                }
+                ModelChange::ConvertNotes { sheet } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Convert notes as one workbook change"));
+                    }
+                    let held = state.session(); let host = held.host();
+                    let sheet = crate::query::checked_sheet(host, *sheet)?;
+                    allowed(host, GridArea::full_sheet(sheet), calc_host::ProtectedEdit::Objects)?;
+                    edits.extend(calc_host::prepare_convert_notes(host, sheet).map_err(|reason| Refusal::Excel { reason })?);
+                    let notes = host.model().definitions().review_notes(sheet);
+                    ranges_with_metadata.extend(notes.iter().map(|note| GridArea::cell(note.at)));
+                }
+                ModelChange::Checkboxes { areas: selected, change } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change checkboxes as one workbook change"));
+                    }
+                    let selected = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+                    for &area in &selected {
+                        editability(&state.session(), area, false)?;
+                    }
+                    let change = match change {
+                        calc_skin::CheckboxChange::Insert => calc_host::CheckboxChange::Insert,
+                        calc_skin::CheckboxChange::Tick => calc_host::CheckboxChange::Set(true),
+                        calc_skin::CheckboxChange::Untick => calc_host::CheckboxChange::Set(false),
+                    };
+                    edits.extend(calc_host::prepare_checkboxes(state.session().host(), &selected, change)
+                        .map_err(|reason| Refusal::Excel { reason })?);
+                    areas.extend(selected.iter().copied());
+                    ranges_with_metadata.extend(selected);
                 }
                 ModelChange::MergeAcross { areas: selected } => {
                     require_current_model(request, base.model)?;
