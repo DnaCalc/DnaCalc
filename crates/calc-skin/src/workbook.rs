@@ -2021,6 +2021,8 @@ pub enum ModelChange {
     Clear { areas: Vec<Area>, what: ClearWhat },
     /// Insert > Checkbox, and what Space and a click do to the checkboxes of a range. New in 1.53.
     Checkboxes { areas: Vec<Area>, change: CheckboxChange },
+    /// Convert to Comments: every note of the worksheet becomes a comment. New in 1.53.
+    ConvertNotes { sheet: Sheet },
     /// Merge Across: each row of each area becomes one merged cell holding its first value.
     MergeAcross {
         areas: Vec<Area>,
