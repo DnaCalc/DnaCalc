@@ -2349,7 +2349,7 @@ pub(crate) const ONECALC_CASES: &[Case] = &[
                 "the RAND() step is marked not evaluated and has no value",
                 "(function(){var s=Array.prototype.filter.call(document.querySelectorAll('[data-skin0=step]'),function(li){return li.querySelector('.fx-step-text').textContent==='RAND()';});return s.length===1&&s[0].getAttribute('data-skipped')==='true'&&s[0].querySelector('[data-skin0=step-value]').textContent==='—';})()",
             ),
-            Check::Js("the steps say they are the pass that gave the answer", "document.querySelector('[data-skin0=steps-note]').textContent.indexOf('It is the evaluation that gave the result shown')>=0"),
+            Check::Js("the steps say they are the pass that gave the answer", "document.querySelector('[data-skin0=steps-note]').textContent.indexOf('Together they give the result shown')>=0"),
         ],
     },
     Case {

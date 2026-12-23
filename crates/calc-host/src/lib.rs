@@ -171,7 +171,8 @@ pub use format::{
 pub use format_edges::{EdgeChange, EdgeLine, EdgeWeight, EdgesPatch, decompose as decompose_edge};
 pub use model_clock::{ClockBalance, ModelClock, ModelClockTick};
 pub use name_calculation::{NameCalculation, NameCalculationProgress, NameCalculationResult};
-pub use names::{NameDiagnosticEvaluation, NameEdit, NameInvocationView, lambda_parameters};
+pub use calc_engine::{FormulaInspection, InspectionRefusal};
+pub use names::{inspection_reason, NameDiagnosticEvaluation, NameEdit, NameInvocationView, lambda_parameters};
 pub mod chart;
 mod chart_design;
 mod drawing_edit;
