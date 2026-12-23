@@ -1,0 +1,18 @@
+[package]
+name = "ui-fuzz"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "The UI fuzzer beneath the screen: random messages to the workbook host, checked by the rules every view keeps."
+
+[package.metadata.dnacalc]
+portability = "native-only"
+
+[dependencies]
+calc-host = { path = "../../crates/calc-host" }
+calc-skin = { path = "../../crates/calc-skin" }
+calc-skin-host = { path = "../../crates/calc-skin-host" }
+smart-fuzz = { path = "../smart-fuzz" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"

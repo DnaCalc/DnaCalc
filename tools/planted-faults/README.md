@@ -24,6 +24,9 @@ Without names it takes all of its kind. Each workbook fault gives one of three o
 A miss in a short run says little about a fault that took hours to find the first time. Compare changes to the
 fuzzer over several seeds, with the same seconds and workers.
 
+`--commit` measures the fuzzer of another commit than the one checked out, and `--patches` takes the patches from another
+folder. Together they compare the fuzzer before and after a change with faults that whoever changed it has not seen.
+
 The engine scenarios named `fuzz-*` were made from faults since repaired, so the copy leaves them out. Any other start
 case that shows the fault by itself is set aside for its runs. `known.tsv` is empty in the copy.
 
