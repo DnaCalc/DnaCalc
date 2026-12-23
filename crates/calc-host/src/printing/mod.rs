@@ -167,11 +167,13 @@ fn device_metrics(m: &GridMetrics, geometry: &Geometry, scale: f64, last_row: u3
         cols: Sizes::new(round(col_default), columns),
     }
 }
-fn page_limit(scale: f64) -> String {
+fn page_limit(limits: PrintLimits, scale: f64) -> String {
+    let what = if limits.drawn_at_once { "Preview" } else { "The sheet" };
+    let pages = limits.pages;
     if scale == 0.1 {
-        fail("Preview exceeds 200 pages even at the minimum 10% scale. Reduce the print area.")
+        fail(&format!("{what} exceeds {pages} pages even at the minimum 10% scale. Reduce the print area."))
     } else {
-        fail("Preview exceeds 200 pages. Reduce the print area or scaling.")
+        fail(&format!("{what} exceeds {pages} pages. Reduce the print area or scaling."))
     }
 }
 
@@ -187,12 +189,13 @@ fn slices(
     breaks: &BTreeSet<u32>,
     titles_everywhere: bool,
     scale: f64,
+    limits: PrintLimits,
 ) -> Result<Vec<Slice>, String> {
     let mut start = first;
     let mut out = Vec::new();
     while start <= last {
-        if out.len() >= MAX_PRINT_PAGES {
-            return Err(page_limit(scale));
+        if out.len() >= limits.pages {
+            return Err(page_limit(limits, scale));
         }
         let visible = if rows {
             m.visible_row(start, true, last)
@@ -368,6 +371,18 @@ pub fn paginate(
     title_rows: Option<(u32, u32)>,
     title_columns: Option<(u32, u32)>,
 ) -> Result<PrintPlan, String> {
+    paginate_within(settings, geometry, areas, title_rows, title_columns, PrintLimits::PREVIEW)
+}
+
+/// [`paginate`] with the limits of what the plan is for.
+pub fn paginate_within(
+    settings: &PageSettings,
+    geometry: &Geometry,
+    areas: &[Area],
+    title_rows: Option<(u32, u32)>,
+    title_columns: Option<(u32, u32)>,
+    limits: PrintLimits,
+) -> Result<PrintPlan, String> {
     let m = sheet_metrics(Some(geometry.bands()));
     let (paper_width, paper_height) = paper(settings)?;
     let margins = [
@@ -523,6 +538,7 @@ pub fn paginate(
                 &rb,
                 false,
                 scale,
+                limits,
             )?,
             slices(
                 &m,
@@ -535,6 +551,7 @@ pub fn paginate(
                 &cb,
                 false,
                 scale,
+                limits,
             )?,
         ))
     };
@@ -543,10 +560,8 @@ pub fn paginate(
         let cb = BTreeSet::new();
         let wide = settings.number("pageSetup", "fitToWidth", 1.);
         let tall = settings.number("pageSetup", "fitToHeight", 1.);
-        if wide > MAX_PRINT_PAGES as f64 || tall > MAX_PRINT_PAGES as f64 {
-            return Err(fail(
-                "Fit targets above 200 pages exceed the browser preview limit",
-            ));
+        if wide > limits.pages as f64 || tall > limits.pages as f64 {
+            return Err(fail(&format!("Fit targets above {} pages exceed the limit for printing", limits.pages)));
         }
         (10..=100)
             .rev()
@@ -585,6 +600,7 @@ pub fn paginate(
                                 &cb,
                                 true,
                                 s,
+                                limits,
                             )
                             .is_ok_and(|c| c.len() as f64 <= wide))
                             && (tall == 0.
@@ -599,6 +615,7 @@ pub fn paginate(
                                     &rb,
                                     true,
                                     s,
+                                    limits,
                                 )
                                 .is_ok_and(|r| r.len() as f64 <= tall))
                     })
@@ -650,8 +667,8 @@ pub fn paginate(
             positions.sort_by_key(|(r, c, _, _)| (*c, *r));
         }
         for (_, _, r, c) in positions {
-            if pages.len() >= MAX_PRINT_PAGES {
-                return Err(page_limit(scale));
+            if pages.len() >= limits.pages {
+                return Err(page_limit(limits, scale));
             }
             let make = |top, left, bottom, right| {
                 Area(
@@ -676,13 +693,13 @@ pub fn paginate(
                 let mut x = hw;
                 for (left, right) in &xs {
                     let w = length(&m, false, *left, *right);
-                    if w > 16_384. || h > 16_384. || w * h > 16_000_000. {
+                    if limits.drawn_at_once && (w > 16_384. || h > 16_384. || w * h > 16_000_000.) {
                         return Err(fail(
                             "A print drawing exceeds browser canvas limits; reduce the print area or increase the scale",
                         ));
                     }
                     drawing_pixels += w * h;
-                    if drawing_pixels > 32_000_000. {
+                    if limits.drawn_at_once && drawing_pixels > 32_000_000. {
                         return Err(fail(
                             "Print drawings exceed the browser preview budget; print a smaller area",
                         ));
