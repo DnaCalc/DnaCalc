@@ -8,7 +8,9 @@
 //! the application's [`FormPresenter`](crate::forms::FormPresenter) and brings their input.
 
 mod drawing;
+mod message_link;
 
+use crate::dialog::{self, DialogQuestion, DialogReply, Served};
 use crate::events::{ModuleKind, ProjectModule};
 use crate::forms::{ControlDesign, ControlKind, DECLARED_LINE, FormDesign, FormView, FormWindow};
 use calcforms_calcvba_adapter::office::{self, PersistedControl, PersistedPage, WorkbookForm};
@@ -26,10 +28,11 @@ use std::{
 pub use calcforms_calcvba_adapter::session::FormInput;
 pub use calcforms_calcvba_adapter::surface::SharedShaper;
 pub use drawing::{LetterWidths, PageLetters};
+pub use message_link::{LETTERS_MARK, MessageLink};
 
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.
-const LIFETIME_MODULE: &str = "CalcFormsWorkbookLifetime";
+pub(crate) const LIFETIME_MODULE: &str = "CalcFormsWorkbookLifetime";
 /// What one input to a form, or the work of its modeless windows between macros, may run.
 const TURN_BLOCKS: u64 = 50_000_000;
 
@@ -40,6 +43,8 @@ thread_local! {
     /// Whether a form drew since the last `Pump.Changed`, which comes just after its `Render`.
     static DRAWN: Cell<bool> = const { Cell::new(false) };
     static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
+    /// Modeless forms wait for the host to serve them ([`take_due`]).
+    static DUE: Cell<bool> = const { Cell::new(false) };
     static FOR_ALL: Cell<bool> = const { Cell::new(false) };
     static ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
     static NEXT_WINDOW: Cell<i32> = const { Cell::new(1) };
@@ -316,12 +321,24 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
             let view = view(whole(0)).ok_or("the form's window has closed")?;
             // The person's next step gets a budget of its own, as an event does.
             context.remaining_blocks = context.remaining_blocks.max(TURN_BLOCKS);
-            let input = if view.visible() { view.next_input()? } else { None };
+            let input = if !view.visible() {
+                None
+            } else if view.holds_thread() {
+                view.next_input()?
+            } else {
+                input_after_pause(&*view)?
+            };
             Ok(Variant::from_string(input.unwrap_or_else(|| FormInput::Close.turn())))
         }
         "waitinginput" => match view(whole(0)) {
             Some(view) if !view.visible() => Ok(Variant::from_string(FormInput::Close.turn())),
-            Some(view) => Ok(Variant::from_string(view.try_input()?.unwrap_or_default())),
+            Some(view) => {
+                let input = view.try_input()?;
+                if input.is_some() {
+                    context.remaining_blocks = context.remaining_blocks.max(TURN_BLOCKS);
+                }
+                Ok(Variant::from_string(input.unwrap_or_default()))
+            }
             None => nothing(),
         },
         "answer" => {
@@ -340,6 +357,26 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
             Ok(Variant::empty())
         }
         _ => Err(format!("CalcForms.Pump has no {member}")),
+    }
+}
+
+/// The input of a window that cannot hold the thread: the run is parked at this call until there is some.
+fn input_after_pause(view: &dyn FormView) -> Result<Option<String>, String> {
+    loop {
+        let mut input = Ok(None);
+        let served = dialog::serve(|| {
+            input = view.try_input();
+            matches!(input, Ok(None)).then_some(DialogQuestion::FormInput)
+        });
+        match served {
+            Some(Served::Withdrawn) => return input,
+            // It may have been another form's.
+            Some(Served::Reply(DialogReply::FormInput)) => {}
+            Some(Served::Later) => return Err("The form waits for the person".into()),
+            Some(Served::Reply(_) | Served::CannotWait) | None => {
+                return Err("A modal form cannot wait for the person here".into());
+            }
+        }
     }
 }
 
@@ -385,9 +422,20 @@ pub(crate) fn attach(session: Weak<calcvba_host::OwnedSession>) {
 }
 
 /// The end of a macro, or its `DoEvents`: the modeless forms it showed activate, take their
-/// waiting input when `take_input` says so, and draw themselves.
+/// waiting input when `take_input` says so, and draw themselves. Where the person's input and
+/// answers come between two calls, the forms' code must be able to pause, so the host serves the
+/// forms by [`crate::events::EventProject::serve_forms`] when this has ended.
 pub(crate) fn settle(take_input: bool) -> Result<(), TypedFault> {
+    if WINDOWS.with(|windows| windows.borrow().iter().any(|window| !window.view.holds_thread())) {
+        DUE.set(true);
+        return Ok(());
+    }
     call_projects("CalcFormsHostSettle", &[Variant::from_bool(take_input)])
+}
+
+/// Whether forms wait to be served since the last call.
+pub fn take_due() -> bool {
+    DUE.take()
 }
 
 /// The outermost run failed: the modeless forms it showed go away without their events.
