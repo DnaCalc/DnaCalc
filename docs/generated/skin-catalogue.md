@@ -174,6 +174,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `calc.manual` | Manual | Calculates the workbook only when asked. |  | !editing | calculation:manual |  | CalculationOptionsManuallly |  |
 | `calc.partial` | Partial | Calculates the workbook after every change, except its data tables. |  | !editing | calculation:partial |  | CalculationOptionsAutomaticallyExceptDataTables |  |
 | `calc.refresh-all` | Refresh All | Has every PivotTable of the workbook read its source again. |  | writable && !editing |  | Ctrl+Alt+F5 (shell) | RefreshAll, RefreshAllMenu |  |
+| `calc.refresh-pivot` | Refresh PivotTable | Refreshes the PivotTable at the active cell, or the one named in the arguments with the revision it was read at. | `{}` | writable && !editing |  | Alt+F5 (shell) | Refresh |  |
 | `classic.add-ins` | Add-ins | Opens the Add-ins dialog, which lists the program's add-ins, loads and unloads them, and adds one from a file. |  | block:grid && mode:ready |  |  | AddInManager, ComAddInsDialog |  |
 | `classic.add-print-area` | Add to Print Area | Adds the selection to the print area of the active sheet. |  | block:grid && mode:ready && writable |  |  | PrintAreaAddToPrintArea |  |
 | `classic.add-watch` | Add Watch | Opens Add Watch, which gives cells to Watch Window to follow. |  | block:grid && mode:ready && writable |  |  |  |  |
@@ -848,7 +849,6 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `inspector.precedents` | Precedents | Shows the Inspector's Precedents tab: what the inspected cell reads. Opens the panel when it is not on show. |  |  |  |  |  |  |
 | `inspector.print-report` | Print report | Prints the report text given as the argument. | `{}` |  |  |  |  |  |
 | `inspector.record` | Record signal | Starts recording the watched signal; with none chosen it takes the active cell. |  |  |  |  |  |  |
-| `inspector.refresh-pivot` | Refresh PivotTable | Refreshes the PivotTable at the active cell, or the one named in the arguments with the revision it was read at. | `{}` | writable && !editing |  | Alt+F5 (view) | Refresh |  |
 | `inspector.repair` | Preview single-cell repair | Proposes replacing the formula of the inspected cell: the arguments give the cell, the formula it has, the new one and the revision. The change waits for review. | `{}` | !editing && writable |  |  |  |  |
 | `inspector.repair-run` | Preview matching formula repairs | Proposes the same formula replacement for the run of matching formulas given in the arguments. The change waits for review. | `{}` | !editing && writable |  |  |  |  |
 | `inspector.replay` | Replay signal | Shows the recorded sample at the position given as the argument; with no position it returns to the present. | `{}` |  |  |  |  |  |

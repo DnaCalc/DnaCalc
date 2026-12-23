@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "ce37455b66427df5",
+      "revision": "72eb33be64b99d19",
       "tabs": [
         {
           "command": "file.page",
@@ -5749,7 +5749,7 @@
                   "label": "Refresh All"
                 },
                 {
-                  "command": "inspector.refresh-pivot",
+                  "command": "calc.refresh-pivot",
                   "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.Refresh",
                   "keytip": "R",
                   "kind": "button",
