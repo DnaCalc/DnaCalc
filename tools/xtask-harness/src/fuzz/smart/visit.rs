@@ -210,7 +210,11 @@ impl Visitor<'_, '_> {
         self.stop = Some(Stop::Costly);
         // Finding the question takes two more misses, which the hour may not have left.
         if self.excel.misses() + 2 > super::MISSES {
-            self.visit.note = "a sheet kept Excel busy; which case did is for a later run".to_owned();
+            self.visit.note = "a sheet kept Excel busy; which case did is for a later visit".to_owned();
+            let cases: Vec<Case> = part.iter().map(|c| c.case.clone()).collect();
+            if let Err(why) = self.setting.store.suspect(&self.setting.spec.function, &cases) {
+                self.stop = Some(Stop::Store(why));
+            }
             return;
         }
         if !self.excel.quick() {
@@ -237,6 +241,25 @@ impl Visitor<'_, '_> {
             return;
         }
         self.visit.note = "a sheet kept Excel busy, none of its cases did alone".to_owned();
+    }
+
+    /// Finds the case of an earlier sheet that kept Excel busy, if the hour has room for two more misses.
+    fn look_into_suspects(&mut self) {
+        let (store, function) = (self.setting.store, &self.setting.spec.function);
+        if self.excel.misses() + 2 > super::MISSES {
+            return;
+        }
+        let suspects = store.suspects(function).into_iter().filter(|case| held_back(case).is_none());
+        let part: Vec<Candidate> = suspects.map(|case| Candidate { case, arm: "suspect".to_owned(), new: 0, seconds: 0.0 }).collect();
+        if !part.is_empty() {
+            self.find_costly(&part);
+            match &self.stop {
+                Some(Stop::Costly) if self.records.is_empty() => self.stop = None,
+                Some(Stop::Service(_)) => return,
+                _ => {}
+            }
+        }
+        store.clear_suspects(function);
     }
 
     fn record(&mut self, from: &Candidate, case: &Case, property: &str, excel: Value, ours: Value, verdict: Verdict) {
@@ -442,6 +465,7 @@ pub fn visit(setting: &Setting, excel: &mut dyn Excel, arms: &mut Arms) -> (Visi
         records: Vec::new(),
         stop: None,
     };
+    visitor.look_into_suspects();
     let recalled = visitor.recall();
     let mut differences = visitor.sort(recalled, arms, 0.0);
     let mut quiet = 0;
@@ -710,8 +734,16 @@ mod tests {
         // Within the same hour a second hang costs one miss: it is left for a later run.
         excel.hangs = |n| n.first().is_some_and(|x| *x > 0.0);
         let (visit, stop) = go("EXP", &store, &mut excel, 1);
-        assert!(matches!(stop, Some(Stop::Costly)) && visit.note.contains("later run"), "{visit:?}");
+        assert!(matches!(stop, Some(Stop::Costly)) && visit.note.contains("later visit"), "{visit:?}");
         assert_eq!((excel.misses, store.findings().len()), (super::super::MISSES, 1));
+        assert_eq!(store.suspected(), ["EXP"]);
+
+        // Once the hour is over the next visit begins with that sheet.
+        excel.misses = 0;
+        let (visit, stop) = go("EXP", &store, &mut excel, 2);
+        assert!(matches!(stop, Some(Stop::Costly)) && visit.asked == 0, "{visit:?}");
+        assert_eq!((excel.misses, store.findings().len()), (2, 2));
+        assert!(store.suspected().is_empty());
         std::fs::remove_dir_all(&store.folder).unwrap();
     }
 }

@@ -45,6 +45,13 @@ const EXCEL_LOOP_BOUNDS: &[(&str, usize, f64)] = &[
     ("MUNIT", 0, 65.0),
 ];
 
+/// The number Excel takes from an argument: a number, a logical, or a text that spells one.
+fn number_of(value: &Value) -> Option<f64> {
+    let typed = || value.as_str().and_then(|text| text.trim().parse::<f64>().ok());
+    let logical = || value.as_bool().map(|flag| f64::from(u8::from(flag)));
+    parse_hex_bits(value).map(f64::from_bits).or_else(typed).or_else(logical)
+}
+
 /// POISSON and POISSON.DIST cumulative with a negative mean (lane fzb1, 2026-12-12, Excel
 /// 16.0.20625): Excel sums the series without the mean check, quickly for small terms
 /// (POISSON.DIST(0.1, -0.125, TRUE) is 1.133 in 0.2 s) and past the worker's deadline for
@@ -54,14 +61,10 @@ fn poisson_hang_risk(function: &str, args: &[Value]) -> bool {
     if !matches!(function, "POISSON" | "POISSON.DIST") {
         return false;
     }
-    let number = |i: usize| {
-        args.get(i)
-            .and_then(parse_hex_bits)
-            .map(f64::from_bits)
-    };
+    let number = |i: usize| args.get(i).and_then(number_of);
     let cumulative = match args.get(2) {
-        Some(Value::Bool(b)) => *b,
-        Some(v) => parse_hex_bits(v).is_some_and(|bits| f64::from_bits(bits) != 0.0),
+        Some(Value::String(text)) if text.eq_ignore_ascii_case("true") => true,
+        Some(v) => number_of(v).is_some_and(|number| number != 0.0),
         None => false,
     };
     match (number(0), number(1)) {
@@ -79,25 +82,22 @@ fn poisson_hang_risk(function: &str, args: &[Value]) -> bool {
 /// loops past the worker's deadline: GAMMA.DIST(1.25e-49, a, 0.00207, TRUE) at a = 1e175 and
 /// 7.86e186 (both a * st(1/a) = 1 - 2^-53), where a = 1e3 .. 1e160 answer at once (#NUM! from 1e20 to
 /// 1e120, 0 at 1e140 and 1e160, as ours). The fuzzer's seed 1212721 met this at row 1,119 of round 0.
-/// Provisional bound below the 1e250 cut: a cumulative row with shape at or above 1e130 and
+/// The function fuzzer met one more at a shape of 1.48e125 (2026-12-23: x 1.08e-12, scale 1.08e137).
+/// Provisional bound below the 1e250 cut: a cumulative row with shape at or above 1e120 and
 /// x / beta below 1.1 is held.
 fn gamma_hang_risk(function: &str, args: &[Value]) -> bool {
     if !matches!(function, "GAMMA.DIST" | "GAMMADIST") {
         return false;
     }
-    let number = |i: usize| {
-        args.get(i)
-            .and_then(parse_hex_bits)
-            .map(f64::from_bits)
-    };
+    let number = |i: usize| args.get(i).and_then(number_of);
     let cumulative = match args.get(3) {
-        Some(Value::Bool(b)) => *b,
-        Some(v) => parse_hex_bits(v).is_some_and(|bits| f64::from_bits(bits) != 0.0),
+        Some(Value::String(text)) if text.eq_ignore_ascii_case("true") => true,
+        Some(v) => number_of(v).is_some_and(|number| number != 0.0),
         None => false,
     };
     match (number(0), number(1), number(2)) {
         (Some(x), Some(shape), Some(scale)) => {
-            cumulative && shape >= 1e130 && scale > 0.0 && x >= 0.0 && x / scale < 1.1
+            cumulative && shape >= 1e120 && scale > 0.0 && x >= 0.0 && x / scale < 1.1
         }
         _ => false,
     }
@@ -151,12 +151,7 @@ pub fn week_start(function: &str, args: &[Value]) -> WeekStart {
         match arg.get("range").unwrap_or(arg) {
             Value::Array(items) => items.iter().for_each(|item| takes(item, out)),
             Value::Null => out.push(false),
-            Value::Bool(flag) => out.push(!flag),
-            value => {
-                let typed = || value.as_str().and_then(|text| text.trim().parse::<f64>().ok());
-                let number = parse_hex_bits(value).map(f64::from_bits).or_else(typed);
-                out.push(number.is_some_and(|number| !(1.0..22.0).contains(&number)));
-            }
+            value => out.push(number_of(value).is_some_and(|number| !(1.0..22.0).contains(&number))),
         }
     }
     let mut found = Vec::new();
@@ -179,16 +174,15 @@ pub fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
         match value {
             Value::Array(items) => items.iter().any(big),
             Value::Object(map) => map.values().any(big),
-            _ => parse_hex_bits(value)
-                .is_some_and(|bits| f64::from_bits(bits).abs() >= EXCEL_HANG_MAGNITUDE),
+            _ => number_of(value).is_some_and(|number| number.abs() >= EXCEL_HANG_MAGNITUDE),
         }
     }
     let looped = EXCEL_LOOP_BOUNDS.iter().any(|&(name, index, bound)| {
         name == function
             && args
                 .get(index)
-                .and_then(parse_hex_bits)
-                .is_some_and(|bits| f64::from_bits(bits).abs() >= bound)
+                .and_then(number_of)
+                .is_some_and(|number| number.abs() >= bound)
     });
     looped || (EXCEL_HANG_PRONE.contains(&function) && args.iter().any(big))
 }
@@ -263,6 +257,19 @@ mod tests {
         assert_eq!(of(json!({"range": [[number(1.0)], [number(-1.0)]]})), WeekStart::Mixed);
         assert_eq!(week_start("WEEKNUM", &[json!(true)]), WeekStart::Free);
         assert_eq!(week_start("WEEKDAY", &[json!(true), number(99.0)]), WeekStart::Free);
+    }
+
+    #[test]
+    fn a_number_given_as_text_is_held_as_the_number_is() {
+        let number = crate::fuzz::rng::hex_f64;
+        for (x, mean) in [(number(1e10), number(-2e6)), (json!("1e10"), json!("-2000000"))] {
+            assert!(excel_hang_risk("POISSON.DIST", &[x.clone(), mean.clone(), json!(true)]));
+            assert!(excel_hang_risk("POISSON.DIST", &[x.clone(), mean.clone(), json!("TRUE")]));
+            assert!(!excel_hang_risk("POISSON.DIST", &[x, mean, json!(false)]));
+        }
+        let shape = [number(1.08e-12), number(1.48e125), number(1.08e137), number(-7.3e-64)];
+        assert!(excel_hang_risk("GAMMA.DIST", &shape));
+        assert!(excel_hang_risk("VDB", &[number(1.0), number(0.0), json!("1e16")]));
     }
 
     #[test]

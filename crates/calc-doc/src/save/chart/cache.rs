@@ -24,6 +24,7 @@ pub(crate) fn filled(chart: &Chart, source: &CacheSource<'_>) -> Chart {
                 (&mut series.name, None),
                 (&mut series.categories, layouts.as_ref()),
                 (&mut series.values, layouts.as_ref()),
+                (&mut series.bubble_sizes, layouts.as_ref()),
             ] {
                 if let Some(data) = data
                     && let Some(cache) = cache_of(source, data, visibility)
@@ -31,9 +32,46 @@ pub(crate) fn filled(chart: &Chart, source: &CacheSource<'_>) -> Chart {
                     data.cache = cache;
                 }
             }
+            if plot.kind.starts_with("cx:")
+                && let Some(mut levels) = category_levels(source, series, layouts.as_ref())
+                && let Some(leaves) = levels.pop()
+            {
+                series.categories.as_mut().expect("it has levels").cache = leaves;
+                levels.reverse();
+                series.outer_levels = levels;
+            }
         }
     }
     chart
+}
+
+/// The names of a hierarchy, a level each, the outermost first: the columns of a categories reference beside values in
+/// one column, or its rows over values in one row. `None` where the categories are one line.
+fn category_levels(
+    source: &CacheSource<'_>,
+    series: &calc_doc_model::ChartSeries,
+    layouts: Option<&AxisLayouts>,
+) -> Option<Vec<Vec<Option<String>>>> {
+    let formula = |data: &Option<ChartData>| data.as_ref().and_then(|data| reference(source.model, data.formula.as_deref()?));
+    let (sheet, top, left, bottom, right) = formula(&series.categories)?;
+    let (_, first, start, last, end) = formula(&series.values)?;
+    if top == bottom || left == right {
+        return None;
+    }
+    let read = |cells: &mut dyn Iterator<Item = (u32, u32)>| {
+        cells
+            .filter_map(|(row, column)| CellKey::new(sheet, row, column).ok())
+            .filter(|at| layouts.is_none_or(|layouts| layouts.cell_visible(*at)))
+            .map(|at| point(source, at, false))
+            .collect::<Vec<_>>()
+    };
+    if start == end && last - first == bottom - top {
+        Some((left..=right).map(|column| read(&mut (top..=bottom).map(|row| (row, column)))).collect())
+    } else if first == last && end - start == right - left {
+        Some((top..=bottom).map(|row| read(&mut (left..=right).map(|column| (row, column)))).collect())
+    } else {
+        None
+    }
 }
 
 fn cache_of(

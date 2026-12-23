@@ -29,6 +29,49 @@ struct Open {
     y: i32,
 }
 
+/// Whether the search finds this label, small letters and capitals alike: anywhere in it, or with a wildcard the whole
+/// of it (Excel, dc-2y7n7). `*` stands for any text, `?` for one character, and `~` before them for the sign itself.
+fn found(label: &str, search: &str) -> bool {
+    #[derive(PartialEq)]
+    enum Part {
+        Any,
+        One,
+        Sign(char),
+    }
+    let mut parts = Vec::new();
+    let search = search.to_lowercase();
+    let mut signs = search.chars().peekable();
+    while let Some(sign) = signs.next() {
+        parts.push(match sign {
+            '*' => Part::Any,
+            '?' => Part::One,
+            '~' => Part::Sign(signs.next_if(|next| matches!(next, '*' | '?' | '~')).unwrap_or('~')),
+            sign => Part::Sign(sign),
+        });
+    }
+    let label = label.to_lowercase();
+    if parts.iter().all(|part| matches!(part, Part::Sign(_))) {
+        let plain: String = parts.iter().map(|part| if let Part::Sign(sign) = part { *sign } else { ' ' }).collect();
+        return label.contains(&plain);
+    }
+    // Which beginnings of the label the parts so far can stand for.
+    let label: Vec<char> = label.chars().collect();
+    let mut ends = vec![false; label.len() + 1];
+    ends[0] = true;
+    for part in parts {
+        let mut next = vec![false; ends.len()];
+        for at in 0..ends.len() {
+            next[at] = match part {
+                Part::Any => ends[at] || at > 0 && next[at - 1],
+                Part::One => at > 0 && ends[at - 1],
+                Part::Sign(sign) => at > 0 && ends[at - 1] && label[at - 1] == sign,
+            };
+        }
+        ends = next;
+    }
+    ends[label.len()]
+}
+
 /// The list as the person has it now.
 #[derive(Clone, Default)]
 struct Draft {
@@ -49,7 +92,7 @@ impl Draft {
     }
 
     fn listed(&self, index: usize) -> bool {
-        !self.searching() || self.label(index).to_lowercase().contains(&self.search.to_lowercase())
+        !self.searching() || found(self.label(index), &self.search)
     }
 
     fn chosen(&self, index: usize) -> bool {
@@ -619,4 +662,29 @@ fn colors(session: Session, request: Request, choices: &ColumnFilterChoices, sor
         {part(&choices.fonts, CellFilter::Font, font, "Automatic")}
         {custom}
     }.into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::found;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_search_looks_anywhere_and_a_wildcard_for_the_whole_value() {
+        for (label, search, finds) in [
+            ("Grape", "AP", true),
+            ("apple", "a*e", true),
+            ("grape", "a*e", false),
+            ("grape", "*a*e", true),
+            ("nut", "n?t", true),
+            ("nuts", "n?t", false),
+            ("what?", "~?", true),
+            ("what", "~?", false),
+            ("a*b", "a~*b", true),
+            ("acb", "a~*b", false),
+            ("~5", "~5", true),
+        ] {
+            assert_eq!(found(label, search), finds, "{label} by {search}");
+        }
+    }
 }
