@@ -1,5 +1,5 @@
 // A form of the CalcForms library in the page. The workbook's runtime decides everything and sends
-// the form as a list of drawing steps (calc-vba, calcforms/drawing.rs); this draws them on a canvas
+// the form as a list of drawing steps (crates/calc-form-drawing); this draws them on a canvas
 // and sends back the mouse and the keys. Positions are in points.
 (function () {
   "use strict";
@@ -400,5 +400,5 @@
     }
   }
 
-  window.__dnacalcCalcForms = { letterWidths: letterWidths, open: open };
+  window.__dnacalcCalcForms = { letterWidths: letterWidths, open: open, draw: draw };
 })();

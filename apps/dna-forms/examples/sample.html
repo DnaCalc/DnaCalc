@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Own forms</title>
+<style>
+:root { --dna-bg: #F4F7F8; --dna-paper: #FFFFFF; --dna-ink: #17282E; --dna-ink-2: #48606A; --dna-line: #D5DFE3; --dna-accent: #318995; }
+body { margin: 20px; background: #cfd8dc; }
+</style>
+<link rel="stylesheet" href="own-forms.css">
+<script type="module">
+import "./calcforms.js";
+import "./own-forms.js";
+import start from "./sample.js";
+performance.mark("start");
+start({ module_or_path: "./sample_bg.wasm" });
+</script>
