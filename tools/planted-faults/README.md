@@ -67,3 +67,22 @@ faults are there. That one depends on the timing of threads and is not proven. W
 - `span-of-one-sheet-kept`, `deleted-sheet-and-cell-unread`, `part-of-an-array-not-filled` and `resized-table-waits` were
   found by asking Excel. They are expected misses: every route through DNA Calc agrees on the wrong answer.
 - `released-reader-not-waited-for` and `threads-skip-released-formulas` took a run of hours the first time.
+
+**Function fuzzer, 23 December 2026**, commit 0a5685d32, up to 10 visits: 7 of 10 found, 6 of them in the first visit.
+
+| Fault | Result |
+|---|---|
+| days-past-years-miss-february | visit 1, `=DATEDIF(2,43160,"YD")` |
+| equal-values-rank-in-the-middle | visit 1, `=PERCENTRANK.INC(B1:B2,0)` of 0 and 0 |
+| largest-to-fifteen-digits | visit 1, DMAX of 999999999999999.6 and 1000000000000000.3 |
+| left-out-significance-is-zero | visit 1, `=CEILING.MATH(1,)` |
+| no-days-from-a-holiday | visit 1, `=WORKDAY(1,"0",{-637})` |
+| no-fraction-format-with-a-point | visit 1, `=TEXT(,"./Z2,_-")` |
+| sharp-season-not-found | visit 10, FORECAST.ETS.SEASONALITY of 21 values |
+| left-out-data-counts-as-none | never reached |
+| narrow-range-loses-its-digits | never reached |
+| sum-range-past-the-last-column | never reached |
+
+The three misses are there: a case written by hand gets another answer from each of the builds. No visit left out the
+data or the bins of FREQUENCY, tried narrow ranges among hundreds of millions of trials in BINOM.DIST.RANGE, or put a sum
+range at the sheet's last column. More visits did not help with these; they need another way of making cases.
