@@ -4455,7 +4455,7 @@ pub struct Bin {
 }
 
 /// The bins Excel's histogram counts `values` into (dc-zjsg.6): bins of `cx:binSize`, or `cx:binCount` of them over
-/// the range, else Scott's normal reference rule (width 3.49 s / n^(1/3), s the sample standard deviation) from the
+/// the range, else Scott's normal reference rule (width 3.5 s / n^(1/3) at two digits, s the sample standard deviation) from the
 /// smallest value; with an underflow value a first bin for the values at or below it (below it, left-closed) and
 /// with an overflow value a last bin for those above it (at or above).
 pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>) -> Vec<Bin> {
@@ -4497,10 +4497,11 @@ pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>)
         } else {
             0.0
         };
-        let w = 3.49 * s / n.cbrt();
-        // Its first two digits, rounded up: 6.55 is 6.6 and 16.49 is 17 (Excel 16.0.20625, dc-zjsg.6).
+        let w = 3.5 * s / n.cbrt();
+        // Its first two digits, rounded: 16.54 is 17 and 4.919 is 4.9. Values without a spread get 5 (Excel 16.0.20625,
+        // dc-zjsg.6).
         let unit = 10f64.powf(w.log10().floor() - 1.0);
-        if w > 0.0 { (w / unit - 1e-9).ceil() * unit } else { 1.0 }
+        if w > 0.0 { (w / unit).round() * unit } else { 5.0 }
     });
     let bins =
         match number(&binning.count).filter(|c| *c >= 1.0 && number(&binning.size).is_none()) {
@@ -4600,24 +4601,34 @@ mod histogram_tests {
         assert!(bins[0].underflow && bins[3].overflow);
     }
 
-    /// Scott's rule on 1..=10: width 3.49 * 3.0277 / 10^(1/3) = 4.905, rounded up to 5 at two digits: the bins [1, 6] and (6, 11].
+    /// Excel 16.0.20625 (dc-zjsg.6): values, the width of their bins and how many values each holds.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn automatic_bins_follow_scotts_rule() {
-        let values: Vec<f64> = (1..=10).map(f64::from).collect();
-        let bins = histogram_bins(&values, None);
-        assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), [6, 4]);
-        assert!((bins[0].high - bins[0].low - 5.0).abs() < 1e-9);
-        // Excel 16.0.20625 (dc-zjsg.6): the edges come from the rounded width.
-        for (values, edges, held) in [
-            (vec![1., 2., 2., 3., 9.], [1., 7.6, 14.2], [4, 1]),
-            (vec![1., 2., 2., 3., 20.], [1., 18., 35.], [4, 1]),
-            (vec![5., 7., 1., 3.], [1., 6.7, 12.4], [3, 1]),
-        ] {
+        let count = |from: i32, to: i32| (from..=to).map(f64::from).collect::<Vec<_>>();
+        let cases: [(Vec<f64>, f64, &[usize]); 15] = [
+            (count(1, 10), 4.9, &[5, 5]),
+            (count(1, 20), 7.6, &[8, 8, 4]),
+            (count(1, 100), 22., &[23, 22, 22, 22, 11]),
+            (count(1, 10).iter().map(|x| x / 10.).collect(), 0.49, &[5, 5]),
+            (count(-5, 5), 5.2, &[6, 5]),
+            (count(1, 12).iter().map(|x| x * x).collect(), 74., &[8, 4]),
+            (count(1, 30).iter().map(|x| x * x * x).collect(), 9200., &[20, 6, 4]),
+            (count(0, 14).iter().map(|x| 2. + x * x / 1000.).collect(), 0.092, &[10, 4, 1]),
+            (vec![1., 2.], 2., &[2]),
+            (vec![0., 100.], 200., &[2]),
+            (vec![3., 3., 3.], 5., &[3]),
+            (vec![7.], 5., &[1]),
+            (vec![1., 2., 2., 3., 9.], 6.6, &[4, 1]),
+            (vec![1., 2., 2., 3., 20.], 17., &[4, 1]),
+            (vec![5., 7., 1., 3.], 5.7, &[3, 1]),
+        ];
+        for (values, width, held) in cases {
             let bins = histogram_bins(&values, None);
-            assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), held);
-            for (bin, edge) in bins.iter().zip(edges.windows(2)) {
-                assert!((bin.low - edge[0]).abs() < 1e-9 && (bin.high - edge[1]).abs() < 1e-9, "{bin:?} {edge:?}");
+            assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), held, "{values:?}");
+            for (at, bin) in bins.iter().enumerate() {
+                let low = values.iter().copied().fold(f64::INFINITY, f64::min) + at as f64 * width;
+                assert!((bin.low - low).abs() < 1e-9 * width && (bin.high - low - width).abs() < 1e-9 * width, "{bin:?}");
             }
         }
     }
