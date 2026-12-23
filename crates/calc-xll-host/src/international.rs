@@ -30,6 +30,19 @@ fn regional(kind: u32) -> Result<String, String> {
     Ok(String::from_utf16_lossy(&buffer[..count as usize - 1]))
 }
 
+/// The name of the current user's regional format, such as `en-ZA`.
+#[cfg(windows)]
+pub fn windows_region() -> Result<String, String> {
+    const LOCALE_SNAME: u32 = 0x5c;
+    regional(LOCALE_SNAME)
+}
+
+/// The current user's decimal, thousands and list separators, including Windows overrides.
+#[cfg(windows)]
+pub fn windows_separators() -> Result<[String; 3], String> {
+    Ok([regional(0x0e)?, regional(0x0f)?, regional(0x0c)?])
+}
+
 /// The current user's short date pattern, including a Windows override.
 #[cfg(windows)]
 pub fn windows_short_date() -> Result<String, String> {
