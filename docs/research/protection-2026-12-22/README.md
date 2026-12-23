@@ -204,5 +204,40 @@ changes" can be shown but not changed or deleted; one without it can be shown, c
 typed as `'5` keeps the apostrophe when it gets the style Good or Normal, another number format or bold, and when it is copied. Clear Formats takes the
 apostrophe away and leaves the text "5".
 
-Not answered yet: the value list and the Text, Number and color filters from the arrow, right-click > Filter, Format Painter on the protected
-sheet, a person's clicks in a PivotTable, Scenario Manager's own list with a hidden scenario, and parts 7 and 8.
+## The filter arrow's lists, right-click, Format Painter, keys and PivotTable arrows (dc-5m6h8, parts 1, 4, 6 and 7)
+
+Excel 16.0.20625, 2026-12-23, region en-ZA (list separator comma, decimal point), English. By keys sent to Excel's own window: `commands3.tsv`. The sheet has A1:C6 with a filter, all cells locked.
+
+**"Use AutoFilter" ticked: everything in the arrow's menu works as on an unprotected sheet.** Tried: typing in Search and Enter; clearing (Select All) and ticking one
+value; Number Filters > Above Average; the dialogs of Number Filters > Equals and Text Filters > Begins With open; Filter by Color.
+
+**Right-click > Filter > Filter by Selected Cell's Value**
+
+- With "Use AutoFilter" ticked it filters, and **on a range without a filter it switches one on**. Data > Filter stays grey there.
+- With nothing ticked nothing happens and nothing is said. Filter and Sort are not grey in the menu.
+- Grey in the menu on a locked cell with nothing else ticked: Paste Special, Insert, Delete, Clear Contents, Quick Analysis, Get Data, Format Cells, Pick From Drop-down List, Define
+  Name, Link. New Note is not in the menu. Left: Cut, Copy, Paste (its button is grey), Translate, New Comment, Link to this Range.
+
+**Format Painter** from a bold, filled, locked cell on the same sheet
+
+| "Format cells" | onto an unlocked cell | onto a locked cell |
+|---|---|---|
+| not ticked | nothing, no message | the "protected sheet" message |
+| ticked | the format comes, and **the cell is locked afterwards** | the format comes |
+
+This differs from Paste, which leaves the cell unlocked.
+
+**Keys with "Select locked cells" off**, B2, D4, B6 and F2 unlocked, from B2
+
+- Right, Tab, Up and Shift+Enter go by rows: B2, F2, D4, B6, B2. For Up and Shift+Enter that is the order by columns backwards.
+- Down, Enter, Left and Shift+Tab: B2, B6, D4, F2, B2. Down and Enter go by columns; Left and Shift+Tab go by rows backwards.
+- They wrap round without a stop. `Range.Select` still selects a locked cell from code, where `Application.Goto` fails.
+
+**PivotTable arrows**
+
+- "Use PivotTable" ticked: the row labels' arrow opens its list and a choice filters the table; the report filter's list opens. `ShowDetail` on a value (the double-click)
+  makes the sheet with the rows.
+- Not ticked: neither arrow does anything, without a message, and `ShowDetail` fails.
+
+Not answered: dragging a selection over locked cells and dragging a tab (posted mouse moves drag nothing in Excel, also when nothing is protected), the Name Box, Scenario Manager's own
+list with a hidden scenario, and part 8's button texts.
