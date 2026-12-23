@@ -23085,10 +23085,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 .filter(cell => getComputedStyle(cell).backgroundImage.includes('data:image/svg')).length === 7"),
         ],
     },
+    // dc-971p.57.
+    Case {
+        name: "Classic prints the form controls of a sheet",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "form-controls.xlsx")),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Rendered("[data-print-page] [data-print-control]", true)),
+        ],
+        checks: &[
+            Check::Js("every control is drawn, with a size, inside its page", "(() => { \
+                const all = [...document.querySelectorAll('[data-print-page] [data-print-control]')]; \
+                return all.length > 3 && all.every(control => { \
+                    const box = control.getBoundingClientRect(); \
+                    return box.width > 0 && box.height > 0 && control.childElementCount > 0; }); })()"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 601;
+const DIALOG_CASES: usize = 602;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27621,4 +27639,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("start-check", 598),
     dialog_single_case("classic-style-galleries", 599),
     dialog_single_case("classic-print-sparklines", 600),
+    dialog_single_case("classic-print-controls", 601),
 ];

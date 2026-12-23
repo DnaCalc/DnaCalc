@@ -805,7 +805,7 @@ fn region(
     let first = region.area.0;
     let last = region.area.1;
     // Use worksheet coordinates for each fragment before page scaling.
-    let drawings = (!doc.charts.is_empty() || !doc.pictures.is_empty()).then(|| {
+    let drawings = (!doc.charts.is_empty() || !doc.pictures.is_empty() || !doc.controls.is_empty()).then(|| {
         let left = |x| px(x - layout.col_start(first.3));
         let top = |y| px(y - layout.row_start(first.2));
         let charts = doc.charts.iter().enumerate().filter_map(|(index, (frame, image))| {
@@ -864,9 +864,17 @@ fn region(
         let mut drawn: Vec<_> = charts.chain(pictures).collect();
         drawn.sort_by_key(|&(layer, _)| layer);
         let drawn = drawn.into_iter().map(|(_, object)| object).collect_view();
+        let controls = doc.controls.iter().filter_map(|control| {
+            let rect = control.frame?.rect(&layout, 1.);
+            rect.intersects(&layout, region).then(|| view! {
+                <div data-print-control=control.name.clone() style:position="absolute"
+                    style:left=left(rect.x) style:top=top(rect.y) style:width=px(rect.width) style:height=px(rect.height)
+                    use:styled=super::objects::control_face(control, rect.width, rect.height, 1.) />
+            })
+        }).collect_view();
         view! { <div style:position="absolute" style:left="0" style:top="0" style:overflow="hidden"
             style:width=px(region.width) style:height=px(region.height)
-            style:filter=monochrome.then_some("grayscale(1)")>{drawn}</div> }
+            style:filter=monochrome.then_some("grayscale(1)")>{drawn}{controls}</div> }
     });
     let rows = (first.2..=last.2)
         .filter(|&r| layout.height(r) > 0.)

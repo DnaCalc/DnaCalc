@@ -19,27 +19,6 @@ pub(crate) struct PrintRegions<'a> {
 }
 
 impl PrintRegions<'_> {
-    /// Draft and normal output both need the locations, never the linked
-    /// control values. Unknown locations stay in scope.
-    pub(crate) fn check_controls(
-        &self,
-        host: &HostState,
-        sheet: Sheet,
-        meter: &mut QueryWork,
-    ) -> Result<(), Refusal> {
-        let id = sheet.id();
-        let definitions = host.model().definitions();
-        for control in definitions.controls(id) {
-            meter.work(0, 1, 0)?;
-            if !control.hidden && (!self.explicit || host.frame_place(id, &control.anchor, None)
-                .is_none_or(|place| self.intersects(place, 0)))
-            {
-                return Err(crate::unavailable("dc-971p.57", "Printing worksheet controls"));
-            }
-        }
-        Ok(())
-    }
-
     fn intersects(&self, place: ChartPlace, rotation: i64) -> bool {
         let degrees = rotation as f64 / 60_000.;
         let bounds = frame(place).rect(self.layout, 1.).unturned(degrees).turned_extent(degrees);
@@ -138,38 +117,7 @@ pub(crate) fn worksheet_objects(
         drawings.push(object);
     }
 
-    // Print preview has already checked these objects against all page regions.
-    if print.is_some() {
-        return Ok(WorksheetObjects {
-            charts, hidden_charts: Vec::new(), drawings, sparklines: Vec::new(),
-            controls: Vec::new(), hidden_controls: Vec::new(), unread_charts, unread_drawings,
-        });
-    }
-    let sparkline_count = definitions.sparklines(id).iter().map(|group| group.sparklines.len()).sum::<usize>();
-    meter.work(0, (sparkline_count + definitions.controls(id).len()) as u64, 0)?;
-    let mut sparklines = Vec::new();
-    for (group, views) in host.sparklines(id) {
-        let kind = group.kind.as_deref().unwrap_or("line");
-        let color = group
-            .colour("colorSeries")
-            .and_then(|color| host.sparkline_colour(color))
-            .map(|color| match color {
-                LookColor::Rgb(rgb) => ObjectColor::Rgb(rgb),
-                LookColor::Indexed(index) => ObjectColor::Indexed(index),
-            });
-        for line in views {
-            meter.work((line.values.len() + line.dates.len()) as u64, 0, 0)?;
-            sparklines.push(SparklineObject {
-                at: Key::of(line.cell),
-                kind: kind.into(),
-                marker_points: group.markers,
-                color: color.clone(),
-                values: bits(line.values),
-                dates: bits(line.dates),
-            });
-        }
-    }
-
+    meter.work(0, definitions.controls(id).len() as u64, 0)?;
     let links: BTreeMap<_, _> = host
         .form_control_links(id)
         .map(|(control, at)| (control.id, Key::of(at)))
@@ -177,6 +125,12 @@ pub(crate) fn worksheet_objects(
     let controls = host
         .displayed_form_controls(id)
         .into_iter()
+        .filter(|display| {
+            let control = &display.view.control;
+            print.is_none_or(|regions| {
+                control.prints && host.frame_place(id, &control.anchor, None).is_none_or(|place| regions.intersects(place, 0))
+            })
+        })
         .map(|display| {
             let view = display.view;
             let control = view.control;
@@ -206,6 +160,38 @@ pub(crate) fn worksheet_objects(
             })
         })
         .collect::<Result<_, Refusal>>()?;
+    // The sparklines print with their cells.
+    if print.is_some() {
+        return Ok(WorksheetObjects {
+            charts, hidden_charts: Vec::new(), drawings, sparklines: Vec::new(),
+            controls, hidden_controls: Vec::new(), unread_charts, unread_drawings,
+        });
+    }
+    let sparkline_count = definitions.sparklines(id).iter().map(|group| group.sparklines.len()).sum::<usize>();
+    meter.work(0, sparkline_count as u64, 0)?;
+    let mut sparklines = Vec::new();
+    for (group, views) in host.sparklines(id) {
+        let kind = group.kind.as_deref().unwrap_or("line");
+        let color = group
+            .colour("colorSeries")
+            .and_then(|color| host.sparkline_colour(color))
+            .map(|color| match color {
+                LookColor::Rgb(rgb) => ObjectColor::Rgb(rgb),
+                LookColor::Indexed(index) => ObjectColor::Indexed(index),
+            });
+        for line in views {
+            meter.work((line.values.len() + line.dates.len()) as u64, 0, 0)?;
+            sparklines.push(SparklineObject {
+                at: Key::of(line.cell),
+                kind: kind.into(),
+                marker_points: group.markers,
+                color: color.clone(),
+                values: bits(line.values),
+                dates: bits(line.dates),
+            });
+        }
+    }
+
     let hidden_controls = definitions.controls(id).iter().enumerate()
         .filter(|(_, control)| control.hidden)
         .map(|(index, control)| (index, control.id, control.name.clone()))
