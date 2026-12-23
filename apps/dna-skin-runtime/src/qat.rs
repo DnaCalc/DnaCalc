@@ -68,6 +68,19 @@ impl Default for Qat {
     }
 }
 
+/// What the toolbar's own menu lists, in Excel's order and by its names. Excel's list has AutoSave, Email, Quick
+/// Print, Spelling and Touch/Mouse Mode too, which are not commands here.
+pub const LISTED: [(&str, &str); 8] = [
+    ("file.new", "New"),
+    ("file.open", "Open"),
+    ("file.save", "Save"),
+    ("file.print", "Print Preview and Print"),
+    ("edit.undo", "Undo"),
+    ("edit.redo", "Redo"),
+    ("classic.sort-ascending", "Sort Ascending"),
+    ("classic.sort-descending", "Sort Descending"),
+];
+
 /// One thing a window shows on the toolbar.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QatSlot {

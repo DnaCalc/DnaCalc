@@ -34,6 +34,7 @@ mod status_bar;
 pub mod strip;
 mod studio;
 mod system_clipboard;
+mod toolbar_menu;
 mod view_menu;
 mod view_requests;
 
@@ -1190,8 +1191,10 @@ pub fn workbook(
                     let profile = chrome.views.with_value(|views| views.iter()
                         .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile))?;
                     let tabs = dna_kit::command_bar::profile_tabs(&profile)?;
+                    let of = profile.clone();
                     Some(view! {
-                        <div class="dna-book-bars dna-deck-ribbon">
+                        <div class="dna-book-bars dna-deck-ribbon"
+                            on:contextmenu=move |event| toolbar_menu::open(session, false, &of, Some(chrome.deck_folded.get_untracked()), &event)>
                             {dna_kit::command_bar::ribbon_with(session, format!("{}/ribbon", session.view().0), tabs,
                                 dna_kit::command_bar::profile_contextual(&profile),
                                 dna_kit::command_bar::profile_steps(&profile),
@@ -1206,6 +1209,7 @@ pub fn workbook(
             {file_page::view(session, stage_node)}
             {dna_kit::workbook_open::mount(session)}
             {dna_kit::command_bar::view_menu(session)}
+            {toolbar_menu::mount(session)}
             {dna_kit::dialog::mount(session)}
             {chrome.macros.mount(session)}
             {dna_kit::dialog::mount_prompts(session)}

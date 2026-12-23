@@ -25037,10 +25037,51 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-gfmgq: the person's toolbar, from its own menu, a right click on the ribbon, and the dialog.
+    Case {
+        name: "The Quick Access Toolbar takes commands from its menu, from a right click on the ribbon and from its dialog",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Click("[data-dnacalc=quick-access] [data-node=toolbar]"),
+            Action::Wait(Check::Rendered("[data-node='toolbar.list.file.print']", true)),
+            Action::Wait(Check::Js("Save is ticked and Print is not", "document.querySelector('[data-node=\"toolbar.list.file.save\"]').getAttribute('aria-checked') === 'true' && document.querySelector('[data-node=\"toolbar.list.file.print\"]').getAttribute('aria-checked') === 'false'")),
+            Action::Click("[data-node='toolbar.list.file.print']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=quick-access] [data-node='file.print']", true)),
+            Action::Click("[data-ribbon-tab=n]"),
+            Action::Wait(Check::Rendered("[data-node='TabInsert.GroupInsertTablesExcel.TableInsertExcel']", true)),
+            Action::ContextClick("[data-node='TabInsert.GroupInsertTablesExcel.TableInsertExcel']", false),
+            Action::Wait(Check::Rendered("[data-node='toolbar.add']", true)),
+            Action::Click("[data-node='toolbar.add']"),
+            Action::Wait(Check::Js("the ribbon's command is on the toolbar", "document.querySelectorAll('[data-dnacalc=quick-access] .dna-bar:not(.dna-bar-measure) [data-command=\"classic.create-table\"]').length >= 1")),
+            Action::ContextClick("[data-dnacalc=quick-access] [data-node='file.print']", false),
+            Action::Wait(Check::Rendered("[data-node='toolbar.remove']", true)),
+            Action::Click("[data-node='toolbar.remove']"),
+            Action::Wait(Check::Absent("[data-dnacalc=quick-access] [data-node='file.print']")),
+            Action::Click("[data-dnacalc=quick-access] [data-node=toolbar]"),
+            Action::Wait(Check::Rendered("[data-node='toolbar.more']", true)),
+            Action::Click("[data-node='toolbar.more']"),
+            Action::Wait(Check::Rendered("[data-dialog='customize-toolbar'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='toolbar.from']", "Home Tab"),
+            Action::Choose("[data-field='toolbar.commands']", "Bold"),
+            Action::Click("[data-field='toolbar.add']"),
+            Action::Click("[data-field='toolbar.up']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='customize-toolbar']")),
+            Action::Wait(Check::Js("Bold stands before Table", "(() => { const at = [...document.querySelectorAll('[data-dnacalc=quick-access] [data-command]')].map((one) => one.dataset.command); return at.indexOf('grid.bold') >= 0 && at.indexOf('grid.bold') < at.indexOf('classic.create-table'); })()")),
+            Action::Click("[data-dnacalc=quick-access] [data-node=toolbar]"),
+            Action::Wait(Check::Rendered("[data-node='toolbar.more']", true)),
+            Action::Click("[data-node='toolbar.more']"),
+            Action::Wait(Check::Rendered("[data-dialog='customize-toolbar'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='toolbar.reset']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dnacalc=quick-access] [data-command='grid.bold']")),
+        ],
+        checks: &[Check::Rendered("[data-dnacalc=quick-access] [data-command='file.save']", true), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 658;
+const DIALOG_CASES: usize = 659;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29630,4 +29671,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-data-table", 655),
     dialog_single_case("classic-watch-window", 656),
     dialog_single_case("classic-object-clipboard", 657),
+    dialog_single_case("classic-customize-toolbar", 658),
 ];

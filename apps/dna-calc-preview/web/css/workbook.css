@@ -1023,6 +1023,19 @@
     color: var(--dna-ink);
     border-block-end-color: var(--dna-tab-color);
 }
+/* Customize the Quick Access Toolbar: the commands, what moves them, the toolbar and its order. */
+@media (min-width: 46rem) {
+  [data-dialog=customize-toolbar] .dna-dialog-fields { display: grid; grid-template-columns: 15rem auto 15rem auto; gap: 0.4rem 0.75rem; align-items: start; }
+  [data-dialog=customize-toolbar] .dna-dialog-fields > :is(:nth-child(2), :nth-child(5)) { grid-row: 2 / 7; }
+  [data-dialog=customize-toolbar] .dna-dialog-fields > :is(:nth-child(1), :nth-child(2)) { grid-column: 1; }
+  [data-dialog=customize-toolbar] .dna-dialog-fields > :is(:nth-child(3), :nth-child(4)) { grid-column: 2; }
+  [data-dialog=customize-toolbar] .dna-dialog-fields > :nth-child(5) { grid-column: 3; }
+  [data-dialog=customize-toolbar] .dna-dialog-fields > :is(:nth-child(6), :nth-child(7), :nth-child(8)) { grid-column: 4; }
+  [data-dialog=customize-toolbar] .dna-dialog-fields > :is(:nth-child(3), :nth-child(6)) { grid-row: 3; }
+  [data-dialog=customize-toolbar] .dna-dialog-fields > :is(:nth-child(4), :nth-child(7)) { grid-row: 4; }
+  [data-dialog=customize-toolbar] .dna-dialog-fields > :nth-child(8) { grid-row: 5; }
+  [data-dialog=customize-toolbar] .dna-dialog-fields > :nth-child(9) { grid-column: 1 / -1; }
+}
 .dna-dialog-palette { display: grid; gap: 0.4rem; justify-items: start; }
 .dna-dialog-palette p { margin: 0; font-weight: 600; }
 .dna-dialog-palette label { display: flex; align-items: center; gap: 0.4rem; }
