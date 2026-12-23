@@ -3640,13 +3640,15 @@ fn dc_coi23__default_width_reaches_every_column_without_its_own_and_is_saved() {
     assert_eq!([width(&reopened, sheet, 1), width(&reopened, sheet, 2), width(&reopened, sheet, 900)], [145.0, own, 145.0]);
 }
 
-// A stored format code keeps "." and "," whatever the region: only what it writes is regional.
+// A stored format code keeps "." and "," whatever the region: only what it writes is regional. A cell under
+// en-ZA shows an ordinary space between thousands, U+0020, as TEXT and typed entries have it (Excel 16.0.20625,
+// docs/research/locale-regions-2026-12-23, regions.tsv: the entry "1 234.5" shows "1 234.50").
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn stored_number_formats_read_the_same_under_every_region() {
     for (culture, shown) in [
         ("en-US", ["45234.57", "45,234.57", "4523456.70%"]),
-        ("en-ZA", ["45234,57", "45\u{a0}234,57", "4523456,70%"]),
+        ("en-ZA", ["45234,57", "45 234,57", "4523456,70%"]),
         ("de-DE", ["45234,57", "45.234,57", "4523456,70%"]),
     ] {
         let locale = calc_host::FormatProfile::for_culture(culture);
