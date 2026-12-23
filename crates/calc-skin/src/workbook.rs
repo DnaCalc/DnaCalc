@@ -362,7 +362,7 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
-    /// The comments of one worksheet with their replies, row by row. New in 1.44.
+    /// The comments of one worksheet with their replies, row by row. New in 1.45.
     Comments { sheet: Sheet },
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
@@ -1545,7 +1545,7 @@ pub enum ModelChange {
         direction: FillDirection,
     },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
-    /// New in 1.44.
+    /// New in 1.45.
     FillAcross {
         areas: Vec<Area>,
         sheets: Vec<Sheet>,
