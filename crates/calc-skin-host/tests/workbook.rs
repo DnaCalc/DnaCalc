@@ -10739,6 +10739,13 @@ fn dc_sei2d__charts_shapes_and_pictures_are_copied_pasted_duplicated_and_moved_t
     let left = facts(&host, sheet).0[0].0.clone();
     run(ModelChange::MoveChart { sheet, name: left, to: ChartDestination::NewSheet("Chart1".into()) }).unwrap();
 
+    // F11 draws the current region of a cell on a chart sheet of its own.
+    let held = (sheets(&host).len(), facts(&host, sheet));
+    run(ModelChange::InsertChartSheet { selected: Area(at(sheet, 2, 1), at(sheet, 2, 1)), chart: ChartChoice::Column }).unwrap();
+    let tabs = sheets(&host);
+    assert_eq!((tabs.len(), tabs[1].clone()), (held.0 + 1, ("Chart2".to_owned(), true)));
+    assert_eq!(facts(&host, sheet), held.1);
+
     let expected = (sheets(&host), facts(&host, sheet), facts(&host, other));
     let mut saved = Vec::new();
     host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
@@ -10750,7 +10757,7 @@ fn dc_sei2d__charts_shapes_and_pictures_are_copied_pasted_duplicated_and_moved_t
         let (charts, drawings): (Vec<(String, (u32, u32, i64), Option<(Sheet, u32, u32)>)>, Vec<_>) = facts;
         (charts.into_iter().map(|(name, corner, cells)| (name, corner, cells.map(|(_, first, last)| (first, last)))).collect::<Vec<_>>(), drawings)
     };
-    assert_eq!((sheets(&again), numbered(facts(&again, ids[1])), numbered(facts(&again, ids[2]))), (expected.0, numbered(expected.1), numbered(expected.2)));
+    assert_eq!((sheets(&again), numbered(facts(&again, ids[2])), numbered(facts(&again, ids[3]))), (expected.0, numbered(expected.1), numbered(expected.2)));
 }
 
 fn run_at(host: &SkinHost, operator: &impl WorkbookPort, sheet: Sheet, number: u64, change: ModelChange) -> Result<(), Refusal> {

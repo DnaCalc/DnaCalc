@@ -215,14 +215,38 @@ impl HostSession {
                 Ok((*to, moved(host, *to)?))
             }
             ChartDestination::NewSheet(name) => {
-                let change = crate::SheetChange::AddChart { name: name.clone() };
-                let (id, insert) = self.prepare_sheet_insert(change, name.clone(), Some(sheet)).map_err(|error| error.to_string())?;
-                let (staged, _) = crate::command::with_inserted_sheet(host, &insert).map_err(|error| error.to_string())?;
+                let (id, insert, staged) = self.with_new_chart_sheet(sheet, name)?;
                 let mut edits = vec![insert];
                 edits.extend(moved(&staged, id)?);
                 Ok((id, edits))
             }
         }
+    }
+
+    /// Plan F11: a chart of the cells `selected` on a chart sheet of its own, before their sheet, with that sheet's name.
+    pub fn prepare_new_chart_sheet(&self, selected: calc_value::GridArea, kind: &str) -> Result<(SheetId, String, Vec<CellEdit>), String> {
+        let sheet = selected.sheet();
+        let title = self.next_chart_sheet_name();
+        let (id, insert, host) = self.with_new_chart_sheet(sheet, &title)?;
+        let create = chart::prepare_insert(&host, selected, kind, selected)?;
+        let model = self.for_staged_edits(host.model().clone()).preview_edits(&create).map_err(|error| error.to_string())?;
+        let staged = self.for_staged_edits(model);
+        let host = staged.host();
+        let chart = host.model().definitions().charts(sheet).last().ok_or("The chart was not made.")?;
+        let (left, top, width, height) = host.frame_rectangle(sheet, chart);
+        let mut edits = vec![insert];
+        edits.extend(chart::prepare_move(host, sheet, host.revision().get(), &chart.part, id, [left, top, width, height])?);
+        // The chart never lies on the worksheet.
+        edits.retain(|edit| !matches!(edit, CellEdit::Charts { sheet: on, .. } if *on == sheet));
+        Ok((id, title, edits))
+    }
+
+    /// The insertion of a chart sheet before `sheet`, and the workbook with it.
+    fn with_new_chart_sheet(&self, sheet: SheetId, name: &str) -> Result<(SheetId, CellEdit, HostState), String> {
+        let change = crate::SheetChange::AddChart { name: name.to_owned() };
+        let (id, insert) = self.prepare_sheet_insert(change, name.to_owned(), Some(sheet)).map_err(|error| error.to_string())?;
+        let (staged, _) = crate::command::with_inserted_sheet(self.host(), &insert).map_err(|error| error.to_string())?;
+        Ok((id, insert, staged))
     }
 
     /// The name Excel gives the next chart sheet: `Chart` and the first free number.

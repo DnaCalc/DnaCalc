@@ -60,6 +60,14 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
             insert(session, ChartChoice::Column)
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.insert-chart-sheet", "Create Chart on a New Sheet", &["F11"], move |_| {
+            let areas = selected_areas(session);
+            let [selected] = areas[..] else { return Err("Select one range of cells for the chart.".into()) };
+            let stamp = session.stamp().ok_or("Select the cells for the chart.")?;
+            session.submit(model_batch(stamp, "Insert Chart Sheet", ModelChange::InsertChartSheet { selected, chart: ChartChoice::Column }));
+            Ok(())
+        })
+        .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.chart-switch-rows", "Switch Row/Column", &[], move |_| {
             design(session, "Switch Row/Column", |_| ChartEdit::SwitchRowColumn)
         })

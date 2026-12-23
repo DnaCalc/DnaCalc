@@ -1949,6 +1949,20 @@ fn prepare_one(
                     edits.extend(state.session().prepare_drawing_change(id, names, &change)
                         .map_err(|reason| Refusal::Excel { reason })?);
                 }
+                ModelChange::InsertChartSheet { selected, chart } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Insert a chart as one workbook change"));
+                    }
+                    let selected = grid_area(*selected)?;
+                    crate::query::checked_sheet(state.session().host(), Sheet::of(selected.sheet()))?;
+                    let (id, name, planned) = state.session()
+                        .prepare_new_chart_sheet(selected, &crate::chart_design::kind_name(*chart))
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    inserted = Some((Sheet::of(id), name));
+                    show = Some(id);
+                    edits.extend(planned);
+                }
                 ModelChange::InsertChart { selected, chart, shown } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -3257,6 +3271,7 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
             | ModelChange::CopySheet { .. }
             | ModelChange::ShowPivotDetail { .. }
             | ModelChange::MoveChart { to: calc_skin::ChartDestination::NewSheet(_), .. }
+            | ModelChange::InsertChartSheet { .. }
             | ModelChange::RenameSheet { .. }
             | ModelChange::MoveSheet { .. }
             | ModelChange::DeleteSheet { .. }
