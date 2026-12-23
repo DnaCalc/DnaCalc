@@ -234,16 +234,22 @@ pub(crate) fn place(
     (left.round().max(1.), top.round(), size.round())
 }
 
-/// One rectangle of a data bar (left, top, width, height) and its paint.
-pub(crate) type Piece = ((f64, f64, f64, f64), String);
+/// What fills a rectangle of a data bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Paint {
+    Plain([u8; 3]),
+    /// From one colour at the left to another at the right.
+    Fade([u8; 3], [u8; 3]),
+    /// The axis: a dashed line.
+    Axis([u8; 3]),
+}
+
+/// One rectangle of a data bar (left, top, width, height) and what fills it.
+pub(crate) type Piece = ((f64, f64, f64, f64), Paint);
 
 /// A data bar in a cell of `width` by `height`, the uppermost piece first: the axis line, the fill, and the border
 /// that shows around it.
-pub(crate) fn bar(
-    bar: &DataBar,
-    (width, height): (f64, f64),
-    color: &dyn Fn([u8; 3]) -> String,
-) -> Vec<Piece> {
+pub(crate) fn bar(bar: &DataBar, (width, height): (f64, f64)) -> Vec<Piece> {
     // The bar leaves one pixel at the left and one before the grid line.
     let room = width - 3.;
     let mut pieces = Vec::new();
@@ -269,10 +275,9 @@ pub(crate) fn bar(
         }
     };
     if let Some((line, rgb)) = line.zip(bar.axis_rgb) {
-        let ink = color(rgb);
         pieces.push((
             (mirrored(line, 1.), 0., 1., height - 1.),
-            format!("repeating-linear-gradient({ink} 0 2px,transparent 2px 3px,{ink} 3px 4px)"),
+            Paint::Axis(rgb),
         ));
     }
     let wide = right - left;
@@ -280,20 +285,15 @@ pub(crate) fn bar(
         return pieces;
     }
     let (x, tall) = (mirrored(left, wide), height - 4.);
-    let from = color(bar.rgb);
     let paint = if bar.gradient {
-        let to = color(
-            bar.rgb
-                .map(|channel| channel + (f64::from(255 - channel) * 0.85).round() as u8),
-        );
-        let turn = if bar.negative == bar.right_to_left {
-            90
+        let light = bar.rgb.map(|channel| channel + (f64::from(255 - channel) * 0.85).round() as u8);
+        if bar.negative == bar.right_to_left {
+            Paint::Fade(bar.rgb, light)
         } else {
-            270
-        };
-        format!("linear-gradient({turn}deg,{from},{to})")
+            Paint::Fade(light, bar.rgb)
+        }
     } else {
-        format!("linear-gradient({from} 0 0)")
+        Paint::Plain(bar.rgb)
     };
     if let Some(border) = bar.border {
         if wide > 2. {
@@ -301,7 +301,7 @@ pub(crate) fn bar(
         }
         pieces.push((
             (x, 1., wide, tall),
-            format!("linear-gradient({} 0 0)", color(border)),
+            Paint::Plain(border),
         ));
     } else {
         pieces.push(((x, 1., wide, tall), paint));
@@ -337,7 +337,6 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn data_bars_stand_where_excel_draws_them() {
         // Excel's window, a column of 96 pixels: values from -50 to 100.
-        let rgb = |[r, g, b]: [u8; 3]| format!("rgb({r},{g},{b})");
         let blue = [0x63, 0x7B, 0xC6];
         let place = |value: f32, axis: Option<f32>, back: bool| {
             let whole = if axis == Some(0.5) { 200. } else { 150. };
@@ -355,14 +354,14 @@ mod tests {
                 right_to_left: back,
                 ..DataBar::default()
             };
-            let pieces = bar(&look, (96., 32.), &rgb);
+            let pieces = bar(&look, (96., 32.));
             let line = pieces
                 .iter()
-                .find(|(_, paint)| paint.starts_with("repeating"))
+                .find(|(_, paint)| matches!(paint, Paint::Axis(_)))
                 .map(|(at, _)| at.0);
             let fill = pieces
                 .iter()
-                .find(|(_, paint)| paint.starts_with("linear"))
+                .find(|(_, paint)| !matches!(paint, Paint::Axis(_)))
                 .map(|(at, _)| (at.0, at.2));
             (line, fill)
         };
@@ -389,15 +388,15 @@ mod tests {
             ..DataBar::default()
         };
         assert_eq!(
-            bar(&lined, (96., 32.), &rgb),
+            bar(&lined, (96., 32.)),
             [
                 (
                     (2., 2., 91., 26.),
-                    "linear-gradient(90deg,rgb(99,123,198),rgb(232,235,246))".to_owned()
+                    Paint::Fade(blue, [232, 235, 246])
                 ),
                 (
                     (1., 1., 93., 28.),
-                    "linear-gradient(rgb(0,0,0) 0 0)".to_owned()
+                    Paint::Plain([0; 3])
                 ),
             ]
         );

@@ -6,7 +6,8 @@
 
 use super::characters::Characters;
 use super::list::{Bounds, List};
-use super::list::Font;
+use super::list::{Drawing, Font};
+use super::pictures::Pictures;
 use calc_glyphs::Blend;
 use leptos::wasm_bindgen::{JsCast, JsValue};
 use leptos::web_sys::{
@@ -30,12 +31,30 @@ const TEXT: &str = "layout(location=0)in vec4 box;layout(location=1)in vec4 colo
 uniform vec2 size;out vec2 uv;flat out vec4 v;
 void main(){vec2 k=vec2(gl_VertexID&1,gl_VertexID>>1);vec2 p=(box.xy+box.zw*k)/size*2.-1.;uv=from+box.zw*k;v=colour;gl_Position=vec4(p.x,-p.y,0,1);}";
 const TEXT_INK: &str = "uniform sampler2D atlas;uniform bool colour;in vec2 uv;flat in vec4 v;out vec4 o;
-void main(){vec4 s=texelFetch(atlas,ivec2(uv),0);if(s.rgb==vec3(0))discard;o=colour?v:s;}";
+void main(){vec4 s=texelFetch(atlas,ivec2(uv),0);if(s==vec4(0))discard;o=colour?v:s;}";
 
 /// The side of the picture that holds every character once.
 const ATLAS: i32 = 2048;
 /// The texture units, in the order of the names in [`Painter::program`].
 const NAMES: [&str; 5] = ["plain", "tables", "steps", "atlas", "colours"];
+
+/// Where the next picture goes in an atlas: along the shelf, the shelf's top, and how high the shelf is.
+#[derive(Clone, Copy, Default)]
+struct Shelf(i32, i32, i32);
+
+impl Shelf {
+    fn room(&mut self, width: i32, height: i32) -> Option<(i32, i32)> {
+        if self.0 + width > ATLAS {
+            *self = Self(0, self.1 + self.2, 0);
+        }
+        if self.1 + height > ATLAS || width > ATLAS {
+            return None;
+        }
+        let at = (self.0, self.1);
+        *self = Self(self.0 + width, self.1, self.2.max(height));
+        Some(at)
+    }
+}
 
 /// Where a character stands in the atlas, and its box from the pen.
 #[derive(Clone, Copy)]
@@ -55,10 +74,15 @@ pub(super) struct Painter {
     mix: WebGlProgram,
     boxes: (WebGlProgram, WebGlVertexArrayObject, Option<WebGlUniformLocation>),
     text: (WebGlProgram, WebGlVertexArrayObject, Option<WebGlUniformLocation>, Option<WebGlUniformLocation>),
+    /// The text program's atlas: the characters' or the drawings'.
+    from: Option<WebGlUniformLocation>,
     atlas: WebGlTexture,
     places: BTreeMap<Font, BTreeMap<char, Place>>,
-    /// Where the next character goes: along the shelf, the shelf's top, and how high the shelf is.
-    shelf: (i32, i32, i32),
+    shelf: Shelf,
+    /// The atlas of the drawings, once there is one, with their places in it.
+    drawings: Option<WebGlTexture>,
+    drawn: BTreeMap<Drawing, (i32, i32)>,
+    drawn_shelf: Shelf,
     /// The pictures boxes, steps and colours are drawn in, and their size.
     targets: Option<([WebGlFramebuffer; 3], [WebGlTexture; 3], (i32, i32))>,
     contrast: Option<u16>,
@@ -105,9 +129,13 @@ impl Painter {
         Some(Self {
             boxes: (boxes.clone(), box_array, size(&boxes)),
             text: (text.clone(), text_array, size(&text), gl.get_uniform_location(&text, "colour")),
+            from: gl.get_uniform_location(&text, "atlas"),
             mix, atlas, canvas, gl,
             places: BTreeMap::new(),
-            shelf: (0, 0, 0),
+            shelf: Shelf::default(),
+            drawings: None,
+            drawn: BTreeMap::new(),
+            drawn_shelf: Shelf::default(),
             targets: None,
             contrast: None,
             instances: Vec::new(),
@@ -197,24 +225,62 @@ impl Painter {
             glyph.levels.iter().flat_map(|&[r, g, b]| [r * 21, g * 21, b * 21, 0]).collect::<Vec<u8>>(),
         ))?;
         if place.width > 0 {
-            if self.shelf.0 + place.width > ATLAS {
-                self.shelf = (0, self.shelf.1 + self.shelf.2, 0);
-            }
-            if self.shelf.1 + place.height > ATLAS || place.width > ATLAS {
-                return None;
-            }
-            (place.x, place.y) = (self.shelf.0, self.shelf.1);
+            (place.x, place.y) = self.shelf.room(place.width, place.height)?;
             self.upload(3, (place.x, place.y), (place.width, place.height), &pixels)?;
-            self.shelf = (self.shelf.0 + place.width, self.shelf.1, self.shelf.2.max(place.height));
         }
         self.places.entry(font.clone()).or_default().insert(character, place);
         Some(place)
     }
 
-    /// Forgets which characters the atlas holds.
+    /// Forgets which characters and drawings the two atlases hold.
     pub fn forget(&mut self) {
         self.places.clear();
-        self.shelf = (0, 0, 0);
+        self.shelf = Shelf::default();
+        self.drawn.clear();
+        self.drawn_shelf = Shelf::default();
+    }
+
+    /// Where the drawing stands in its atlas; put there the first time. `None` for one that is not known yet.
+    fn drawing(&mut self, drawing: &Drawing, pictures: &Pictures) -> Option<(i32, i32)> {
+        if let Some(at) = self.drawn.get(drawing) {
+            return Some(*at);
+        }
+        let pixels = pictures.pixels(drawing)?;
+        if self.drawings.is_none() {
+            self.drawings = Self::texture(&self.gl, 5, ATLAS, ATLAS);
+        }
+        let at = self.drawn_shelf.room(drawing.width, drawing.height)?;
+        self.upload(5, at, (drawing.width, drawing.height), &pixels)?;
+        self.drawn.insert(drawing.clone(), at);
+        Some(at)
+    }
+
+    /// The list's drawings as instances of the text program. One that the atlas has no room for, even alone, is left out.
+    fn draw(&mut self, list: &List, pictures: &Pictures) -> Vec<u8> {
+        let mut instances = Vec::new();
+        for again in [false, true] {
+            let mut full = false;
+            for picture in &list.pictures {
+                let Some((x, y)) = self.drawing(&picture.drawing, pictures) else {
+                    full |= pictures.pixels(&picture.drawing).is_some();
+                    continue;
+                };
+                let Some(at) = picture.at.within(picture.clip) else { continue };
+                short(&mut instances, [at.0, at.1, at.2 - at.0, at.3 - at.1]);
+                instances.extend([0; 4]);
+                for value in [x + at.0 - picture.at.0, y + at.1 - picture.at.1] {
+                    instances.extend((value as i16).to_le_bytes());
+                }
+            }
+            if !full || again {
+                break;
+            }
+            // Full of drawings that may not be shown any more: it starts again with those of this list.
+            instances.clear();
+            self.drawn.clear();
+            self.drawn_shelf = Shelf::default();
+        }
+        instances
     }
 
     /// Fills [`Self::instances`] with the list's characters. `None` when the atlas has no room for one.
@@ -239,7 +305,7 @@ impl Painter {
     }
 
     /// Paints `list` on `canvas`. `None` when the graphics chip gave up; the page then shows its table.
-    pub fn paint(&mut self, list: &List, characters: &Characters, canvas: &HtmlCanvasElement) -> Option<()> {
+    pub fn paint(&mut self, list: &List, characters: &Characters, pictures: &Pictures, canvas: &HtmlCanvasElement) -> Option<()> {
         if list.width <= 0 || list.height <= 0 || self.gl.is_context_lost() {
             return None;
         }
@@ -258,10 +324,12 @@ impl Painter {
             // Full of characters that may not be shown any more: it starts again with those of this list.
             self.gl.active_texture(Gl::TEXTURE0 + 3);
             self.gl.bind_texture(Gl::TEXTURE_2D, Some(&self.atlas));
-            self.forget();
+            self.places.clear();
+            self.shelf = Shelf::default();
             self.set(list, characters)?;
         }
         let text = std::mem::take(&mut self.instances);
+        let drawings = self.draw(list, pictures);
         let boxes = |fills: &mut dyn Iterator<Item = (Bounds, Option<[u8; 3]>)>| {
             let mut boxes = Vec::new();
             for (Bounds(left, top, right, bottom), colour) in fills {
@@ -271,7 +339,7 @@ impl Painter {
             }
             boxes
         };
-        let under = boxes(&mut list.fills.iter().chain(&list.buttons).map(|fill| (fill.at, fill.colour)));
+        let under = boxes(&mut list.fills.iter().map(|fill| (fill.at, fill.colour)));
         let gl = &self.gl;
         let ([plain, steps, colours], _, _) = self.targets.as_ref()?;
         let whole = (list.width as f32, list.height as f32);
@@ -282,7 +350,27 @@ impl Painter {
         gl.uniform2f(self.boxes.2.as_ref(), whole.0, whole.1);
         gl.bind_vertex_array(Some(&self.boxes.1));
         gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, &under, Gl::STREAM_DRAW);
-        gl.draw_arrays_instanced(Gl::TRIANGLE_STRIP, 0, 4, (list.fills.len() + list.buttons.len()) as i32);
+        gl.draw_arrays_instanced(Gl::TRIANGLE_STRIP, 0, 4, list.fills.len() as i32);
+        if !drawings.is_empty() {
+            gl.use_program(Some(&self.text.0));
+            gl.uniform2f(self.text.2.as_ref(), whole.0, whole.1);
+            gl.uniform1i(self.from.as_ref(), 5);
+            gl.uniform1i(self.text.3.as_ref(), 0);
+            gl.bind_vertex_array(Some(&self.text.1));
+            gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, &drawings, Gl::STREAM_DRAW);
+            gl.enable(Gl::BLEND);
+            gl.blend_func(Gl::ONE, Gl::ONE_MINUS_SRC_ALPHA);
+            gl.draw_arrays_instanced(Gl::TRIANGLE_STRIP, 0, 4, (drawings.len() / 16) as i32);
+            gl.disable(Gl::BLEND);
+            gl.uniform1i(self.from.as_ref(), 3);
+        }
+        if !list.buttons.is_empty() {
+            let over = boxes(&mut list.buttons.iter().map(|fill| (fill.at, fill.colour)));
+            gl.use_program(Some(&self.boxes.0));
+            gl.bind_vertex_array(Some(&self.boxes.1));
+            gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, &over, Gl::STREAM_DRAW);
+            gl.draw_arrays_instanced(Gl::TRIANGLE_STRIP, 0, 4, list.buttons.len() as i32);
+        }
         let count = (text.len() / 16) as i32;
         gl.use_program(Some(&self.text.0));
         gl.uniform2f(self.text.2.as_ref(), whole.0, whole.1);
