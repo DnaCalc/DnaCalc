@@ -167,7 +167,7 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
         }
         None => {
             let last = old.last();
-            let made = calc_doc_model::ChartSeries {
+            let mut made = calc_doc_model::ChartSeries {
                 index,
                 unique_id: own.then_some(unique),
                 smooth: last.is_some_and(|last| last.smooth),
@@ -175,6 +175,12 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
                 labels: last.and_then(|last| last.labels.clone()),
                 ..series
             };
+            // It is drawn as the series before it.
+            let mut plain = last.cloned().unwrap_or_default();
+            chart::interface_points(&plot.kind, &mut plain);
+            if last.is_some_and(|last| (&last.marker, &last.paint) == (&plain.marker, &plain.paint)) {
+                chart::interface_points(&plot.kind, &mut made);
+            }
             index += 1;
             unique += 1;
             made
@@ -255,6 +261,10 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             // A new part says colors as RGB, and each series' own color goes by its place.
             series.paint = calc_doc_model::ChartPaint { no_line: series.paint.no_line, ..Default::default() };
             series.fill = series.fill.take().filter(|fill| fill.len() == 6 && fill.bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+        if before == SourceShape::Bubbles && series.paint.alpha.is_some() {
+            // Only bubbles let through what lies behind them.
+            (series.paint.fill, series.paint.alpha) = (None, None);
         }
         if was_modern {
             series.labels = None;

@@ -39,8 +39,9 @@ pub struct JsInvocation {
 ///
 /// The callable adapter owns worksheet policy, reference reads, and registration. Backends own
 /// guest execution, its limits, and conversion between guest values and prepared worksheet values.
-/// The async and streaming owners can extend this seam with backend jobs and invocation tokens
-/// (dc-26wtr.6 and dc-26wtr.7) and use the existing CalcFml continuation contract.
+/// An engine that runs a script's jobs between calls also takes functions that return a Promise: it starts
+/// them with `invoke_async` and hands their results over later in `take_settled`. The other engines keep the
+/// defaults, and streaming functions still need an extension (dc-26wtr.7).
 pub trait JsEngine: fmt::Debug {
     fn load_module(&mut self, id: &str, source: &str) -> Result<(), JsHostError>;
     fn register_functions(&mut self, metadata: &FunctionsMetadata) -> Result<(), JsHostError>;
@@ -50,6 +51,41 @@ pub trait JsEngine: fmt::Debug {
         arguments: &[JsArgument],
         invocation: &JsInvocation,
     ) -> Result<CalcValue, JsHostError>;
+    /// Whether [`Self::invoke_async`] can wait for a Promise.
+    fn waits_for_promises(&self) -> bool {
+        false
+    }
+    /// Call a function whose Promise may settle after this returns. `request` names the call from then on.
+    fn invoke_async(
+        &mut self,
+        spec: &FunctionSpec,
+        arguments: &[JsArgument],
+        invocation: &JsInvocation,
+        _request: u64,
+    ) -> Result<JsStart, JsHostError> {
+        self.invoke_sync(spec, arguments, invocation).map(JsStart::Value)
+    }
+    /// The Promises that settled since the last time, each once.
+    fn take_settled(&mut self) -> Vec<JsSettled> {
+        Vec::new()
+    }
+    /// Nobody waits for this request any more: its result is dropped, and a cancelable function is told.
+    fn cancel(&mut self, _request: u64) {}
+}
+
+/// What a function gave at once.
+#[derive(Debug, PartialEq)]
+pub enum JsStart {
+    Value(CalcValue),
+    /// A Promise that has not settled.
+    Pending,
+}
+
+/// The end of a call that [`JsEngine::invoke_async`] left pending.
+#[derive(Debug, PartialEq)]
+pub struct JsSettled {
+    pub request: u64,
+    pub result: Result<CalcValue, JsHostError>,
 }
 
 /// Registration and execution failures. Worksheet errors themselves are returned as values.

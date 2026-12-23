@@ -3,9 +3,10 @@ use crate::function::PageFunction;
 use crate::wire::{In, Out};
 use crate::{AddinLink, Serve};
 use calc_fml::{CallableProvider, CallableTable};
-use calc_xll_values::{RegistrationDocs, SheetMap, XllSignature};
+use calc_value::{CalcValue, WorksheetErrorCode};
+use calc_xll_values::{RegistrationDocs, SheetMap, XllSignature, normalize_return};
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// One loaded add-in. Its functions stay callable until [`PageXll::close`]; after that they are `#NAME?`.
@@ -30,6 +31,8 @@ pub(crate) struct State {
     /// Why calls of the add-in were refused outside a formula.
     pub refusals: Vec<String>,
     pub closed: bool,
+    /// The asynchronous calls that have not returned.
+    pub waiting: BTreeSet<u64>,
 }
 
 pub(crate) struct Registration {
@@ -42,6 +45,12 @@ pub(crate) struct Registration {
     pub macro_type: i32,
     pub docs: RegistrationDocs,
     pub uses: Cell<u32>,
+}
+
+impl std::fmt::Debug for Addin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Addin").field("file", &self.file).finish_non_exhaustive()
+    }
 }
 
 impl Registration {
@@ -129,6 +138,26 @@ impl PageXll {
         }
         notes.extend(self.addin.state.borrow().refusals.iter().cloned());
         notes
+    }
+
+    /// The asynchronous calls that ended since the last time, by the request their formulas wait for. One
+    /// without a usable value is `#VALUE!`, and so are those of an add-in that was stopped. A call that no
+    /// formula waits for any more is not among them.
+    pub fn take_settled(&self) -> Vec<(u64, CalcValue)> {
+        let settled = self.addin.link.take_settled();
+        let mut state = self.addin.state.borrow_mut();
+        let failed = || CalcValue::error(WorksheetErrorCode::Value);
+        let mut results = Vec::new();
+        for (request, reply) in settled {
+            if state.waiting.remove(&request) {
+                let value = reply.and_then(|reply| In(&reply).operand(&state.sheets, None)?.value);
+                results.push((request, value.map_or_else(|_| failed(), normalize_return)));
+            }
+        }
+        if self.addin.link.ended() {
+            results.extend(std::mem::take(&mut state.waiting).into_iter().map(|request| (request, failed())));
+        }
+        results
     }
 
     /// Run its `xlAutoClose` and withdraw its functions. Returns what went wrong; it is closed either way.

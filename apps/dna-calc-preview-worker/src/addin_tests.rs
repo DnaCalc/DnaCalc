@@ -2,7 +2,7 @@
 
 use crate::{Hosted, build};
 use calc_doc::{SaveFormat, SavePolicy, SourceModule, SourceModuleKind, SpreadsheetFormat};
-use calc_host::value::CellKey;
+use calc_host::value::{CalcValue, CellKey};
 use calc_host::{ProjectedValue, ProjectionRequest, SkinIntent, project};
 use calc_skin::query::{AddinsOf, Query};
 use calc_skin::{
@@ -95,10 +95,14 @@ impl Page {
         self.session(|session| {
             let at = CellKey::new(session.host().sheets()[0].id(), row, 1).unwrap();
             let page = project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+            let text = |value: &CalcValue| match value.as_error() {
+                Some(code) => code.excel_spelling().into(),
+                None => value.as_number().map_or_else(|| format!("{value:?}"), |number| number.to_string()),
+            };
             match page.cells()[0].value() {
-                ProjectedValue::Calculated { value, .. } => {
-                    value.as_number().map_or_else(|| format!("{value:?}"), |number| number.to_string())
-                }
+                ProjectedValue::Calculated { value, .. } => text(value),
+                // It waits for an asynchronous function.
+                ProjectedValue::Stale(stale) => stale.displayed_value().as_ref().map_or_else(String::new, text),
                 other => panic!("{other:?}"),
             }
         })
@@ -117,7 +121,7 @@ const TWICE: &str = "Public Function Twice(x As Double) As Double\n Twice = 2 * 
 fn a_page_loads_an_xlam_calculates_with_it_and_unloads_it() {
     let page = Page::open();
     page.enter(1, "=Twice(21)");
-    assert!(page.shown(1).contains("Name"), "{}", page.shown(1));
+    assert!(page.shown(1).contains("#NAME?"), "{}", page.shown(1));
 
     page.level(MacroSecurity::Guarded);
     page.offer("Tools.xlam", xlam(TWICE)).unwrap();
@@ -126,7 +130,7 @@ fn a_page_loads_an_xlam_calculates_with_it_and_unloads_it() {
     let held = page.list().addins.remove(0);
     assert_eq!((held.state, held.label.as_str(), held.kind), (AddinState::Held, "Tools", AddinKind::Vba));
     assert!(held.approval.is_some() && held.features.functions.is_empty(), "nothing of it ran: {held:?}");
-    assert!(page.shown(1).contains("Name"));
+    assert!(page.shown(1).contains("#NAME?"));
 
     page.ask(AddinCommand::Load { id: held.id.clone(), approved: true }).unwrap();
     page.hosted.serve_addins();
@@ -140,7 +144,7 @@ fn a_page_loads_an_xlam_calculates_with_it_and_unloads_it() {
     assert_eq!(page.state(0), AddinState::Unloading);
     page.hosted.serve_addins();
     assert_eq!(page.state(0), AddinState::NotLoaded);
-    assert!(page.shown(1).contains("Name") && page.shown(2).contains("Name"), "{} {}", page.shown(1), page.shown(2));
+    assert!(page.shown(1).contains("#NAME?") && page.shown(2).contains("#NAME?"), "{} {}", page.shown(1), page.shown(2));
 
     // The page need not send the file again, but the person approves it again.
     page.ask(AddinCommand::Load { id: held.id.clone(), approved: false }).unwrap();
@@ -252,7 +256,8 @@ fn a_watching_page_hears_each_step() {
 #[cfg(not(target_arch = "wasm32"))]
 mod office {
     use super::*;
-    use calc_js_host::{ExecLimits, QuickJs};
+    use calc_js_host::{ExecLimits, FunctionSpec, FunctionsMetadata, JsArgument, JsEngine, JsHostError, JsInvocation, JsSettled, JsStart, QuickJs};
+    use std::cell::RefCell;
 
     /// The probe add-in of `dnacalc serve`, its folder zipped: a manifest, a script and its metadata.
     const PROBE: &[u8] = include_bytes!("../../dna-calc-preview/tests/fixtures/office-probe.zip");
@@ -289,10 +294,10 @@ mod office {
 
         page.ask(AddinCommand::Unload { id: vba }).unwrap();
         page.hosted.serve_addins();
-        assert!(page.shown(1) == "42" && page.shown(2).contains("Name"));
+        assert!(page.shown(1) == "42" && page.shown(2).contains("#NAME?"));
         page.ask(AddinCommand::Unload { id: office }).unwrap();
         page.hosted.serve_addins();
-        assert!(page.shown(1).contains("Name"), "{}", page.shown(1));
+        assert!(page.shown(1).contains("#NAME?"), "{}", page.shown(1));
     }
 
     #[test]
@@ -301,6 +306,91 @@ mod office {
         assert_eq!(page.list().way(AddinKind::Xll), Some(&AddinWay::Send));
         assert!(page.offer("Fast.xll", b"MZ".to_vec()).unwrap_err().contains("Windows program file"));
         assert!(page.list().addins.is_empty());
+    }
+
+    /// An engine whose one function answers only when the test says so.
+    #[derive(Debug)]
+    struct Later;
+
+    thread_local! {
+        static CALLS: RefCell<Vec<(u64, f64)>> = const { RefCell::new(Vec::new()) };
+        static CANCELLED: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
+        static SETTLED: RefCell<Vec<JsSettled>> = const { RefCell::new(Vec::new()) };
+    }
+
+    impl JsEngine for Later {
+        fn load_module(&mut self, _: &str, _: &str) -> Result<(), JsHostError> {
+            Ok(())
+        }
+        fn register_functions(&mut self, _: &FunctionsMetadata) -> Result<(), JsHostError> {
+            Ok(())
+        }
+        fn invoke_sync(&mut self, _: &FunctionSpec, _: &[JsArgument], _: &JsInvocation) -> Result<CalcValue, JsHostError> {
+            panic!("the page's engine waits for Promises");
+        }
+        fn waits_for_promises(&self) -> bool {
+            true
+        }
+        fn invoke_async(&mut self, _: &FunctionSpec, args: &[JsArgument], _: &JsInvocation, request: u64) -> Result<JsStart, JsHostError> {
+            let JsArgument::Value(value) = &args[0] else { panic!("one argument") };
+            let number = value.as_number().unwrap();
+            if number < 0. {
+                return Ok(JsStart::Value(CalcValue::number(number)));
+            }
+            CALLS.with_borrow_mut(|calls| calls.push((request, number)));
+            Ok(JsStart::Pending)
+        }
+        fn take_settled(&mut self) -> Vec<JsSettled> {
+            SETTLED.take()
+        }
+        fn cancel(&mut self, request: u64) {
+            CANCELLED.with_borrow_mut(|cancelled| cancelled.push(request));
+        }
+    }
+
+    #[test]
+    fn a_promise_is_calculated_when_it_settles() {
+        const ONE: &str = r#"{"functions":[{"id":"WAIT","name":"WAIT","parameters":[{"name":"a"}],"result":{}}]}"#;
+        let page = Page::open();
+        page.hosted.run_worker_addins(|| Box::new(Later), |_| Err("no Worker here".into()));
+        let id = page.load("Slow.zip", &zip(&[("Slow.js", ""), ("Slow.json", ONE)]));
+        assert_eq!(page.state(0), AddinState::Loaded, "{:?}", page.list());
+        let settle = |result| {
+            let (request, _) = CALLS.with_borrow_mut(Vec::pop).expect("a call waits");
+            SETTLED.with_borrow_mut(|settled| settled.push(JsSettled { request, result }));
+            page.hosted.deliver_addin_results();
+        };
+        page.enter(1, "=SLOW.WAIT(4)");
+        page.enter(2, "=A1+100");
+        page.enter(3, "=SLOW.WAIT(-3)");
+        assert_eq!([1, 2].map(|row| page.shown(row)), ["#BUSY!", "#BUSY!"]);
+        assert_eq!(CALLS.with_borrow(|calls| calls.last().unwrap().1), 4.);
+        CALLS.with_borrow_mut(|calls| drop(calls.drain(..calls.len() - 1)));
+        settle(Ok(CalcValue::number(40.)));
+        assert_eq!([1, 2, 3].map(|row| page.shown(row)), ["40", "140", "-3"]);
+
+        // A new argument: the old value stays until the new one is there.
+        CANCELLED.take();
+        page.enter(1, "=SLOW.WAIT(7)");
+        assert_eq!([1, 2].map(|row| page.shown(row)), ["40", "140"]);
+        // Changed again before it answered: the first call is cancelled, and its answer is never shown.
+        let (late, _) = CALLS.with_borrow(|calls| *calls.last().unwrap());
+        page.enter(1, "=SLOW.WAIT(8)");
+        assert_eq!(CANCELLED.take(), [late]);
+        SETTLED.with_borrow_mut(|settled| settled.push(JsSettled { request: late, result: Ok(CalcValue::number(70.)) }));
+        page.hosted.deliver_addin_results();
+        assert_eq!(page.shown(1), "40");
+        settle(Ok(CalcValue::number(80.)));
+        assert_eq!([1, 2].map(|row| page.shown(row)), ["80", "180"]);
+
+        // A rejected Promise is #VALUE!, and unloading the add-in ends a call that waits.
+        page.enter(1, "=SLOW.WAIT(9)");
+        settle(Err(JsHostError::Execution("boom".into())));
+        assert!(page.shown(1).contains("#VALUE!"), "{}", page.shown(1));
+        page.enter(1, "=SLOW.WAIT(10)");
+        page.ask(AddinCommand::Unload { id }).unwrap();
+        page.hosted.serve_addins();
+        assert!(page.shown(1).contains("#NAME?"), "{}", page.shown(1));
     }
 
     #[test]

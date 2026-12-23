@@ -23698,6 +23698,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDetailsShow.SparklineToggleHighPoint"]),
             Action::Wait(Check::Js("the high point is drawn", "document.querySelector(\"[data-node$='SparklineToggleHighPoint']\")?.getAttribute('aria-pressed') === 'true' \
                 && getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage !== window.before")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorStyleGallery"]),
+            Action::Wait(Check::Js("the 36 styles by their pictures, the inserted one marked", "document.querySelectorAll('.dna-style-sparkline').length === 36 \
+                && [...document.querySelectorAll('.dna-style-sparkline')].findIndex(style => style.dataset.chosen) === 0")),
+            Action::Click("[data-node$='SparklineColorStyleGallery.style.28']"),
+            Action::Wait(Check::Js("the line is black with a blue high point", "/000000[^]*0070C0/i.test(decodeURIComponent(getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage))")),
             Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker", "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.green"]),
             Action::Wait(Check::Js("the line is green", "/00B050/i.test(decodeURIComponent(getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage))")),
             Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineHorizontalAxisToggle"]),

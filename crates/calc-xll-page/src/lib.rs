@@ -6,7 +6,8 @@
 //! it registers. How a request reaches the Worker is the application's business ([`AddinLink`]).
 //!
 //! The C API's meaning is `calc-xll-values`, shared with the native host. What a page cannot do yet is
-//! refused by name: asynchronous functions, commands, events, `xlfCall`, `xlSet` and RTD.
+//! refused by name: commands, events, `xlfCall`, `xlSet` and RTD. The result of an asynchronous function comes
+//! when the add-in calls `xlAsyncReturn`, also while the host does something else ([`PageXll::take_settled`]).
 
 mod callbacks;
 mod function;
@@ -15,7 +16,7 @@ mod wire;
 
 pub use host::PageXll;
 
-/// The script the add-in's Worker evaluates: `(bytes, ask) => ({ request })`.
+/// The script the add-in's Worker evaluates: `(bytes, ask, settle) => ({ request })`.
 pub const GUEST: &str = match core::str::from_utf8(include_bytes!("guest.js")) {
     Ok(text) => text,
     Err(_) => panic!("guest.js is not UTF-8"),
@@ -29,6 +30,14 @@ pub type Serve<'a> = &'a mut dyn FnMut(&[u8]) -> Vec<u8>;
 pub trait AddinLink {
     /// `Err` says why there is no answer: the add-in failed, or it ran too long and was stopped.
     fn request(&self, request: &[u8], serve: Serve<'_>) -> Result<Vec<u8>, String>;
+    /// What the add-in has given to `settle` since the last time: the call's number and its value's bytes.
+    fn take_settled(&self) -> Vec<(u64, Result<Vec<u8>, String>)> {
+        Vec::new()
+    }
+    /// Whether the add-in has ended, so that it settles nothing any more.
+    fn ended(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(test)]

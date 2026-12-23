@@ -7,17 +7,20 @@
 // codes with the result's first, then one value per argument; the reply is a value. A name is u32 length and
 // UTF-16 units. `ask` carries one Excel12 call to the host: i32 function, u8 whether it wants the result, u32
 // count, values; the answer is i32 status, u8 whether a value follows, the value.
+// An asynchronous function has the result code `>` and an argument `X`, a number value: its request. The reply
+// says nothing; the function's value goes to `settle` with that number when the add-in calls xlAsyncReturn.
 //
 // Values: 0 number f64, 1 boolean u8, 2 nil, 3 text as a name, 4 error i32 (the C API's number), 5 array
 // (u32 rows, u32 columns, cells), 6 missing, 7 reference (u32 sheet, u32 count, then first row, last row, first
 // column and last column of each area, from 0), 8 integer i32, 9 sheet identity u32, 10 one area on the
 // calling sheet.
-(bytes, ask) => {
+(bytes, ask, settle) => {
     "use strict";
-    const NUM = 1, STR = 2, BOOL = 4, REF = 8, ERR = 16, MULTI = 64, MISSING = 128, NIL = 256, SREF = 1024, INT = 2048;
+    const NUM = 1, STR = 2, BOOL = 4, REF = 8, ERR = 16, MULTI = 64, MISSING = 128, NIL = 256, SREF = 1024, INT = 2048,
+        BIG_DATA = STR | INT;
     const XL_FREE = 0x1000, DLL_FREE = 0x4000, KIND = 0xfff;
-    const SUCCESS = 0, INV_COUNT = 4, INV_XLOPER = 8, FAILED = 32;
-    const FN_FREE = 0x4000, FN_GET_INST_PTR = 16403;
+    const SUCCESS = 0, INV_COUNT = 4, INV_XLOPER = 8, FAILED = 32, INV_ASYNC = 256;
+    const FN_FREE = 0x4000, FN_GET_INST_PTR = 16403, FN_ASYNC_RETURN = 16400;
     const MAX_TEXT = 32767, MAX_CELLS = 1048576;
     let wasm, view;
     // Growing the memory detaches the old buffer.
@@ -183,6 +186,36 @@
     let fault = null;
     // xlAutoFree12 is running: Excel ends when it calls anything but xlFree.
     let freeing = false;
+    // How many entries into the add-in are running. Between them the host does not listen, and an add-in whose
+    // runtime works on its own then can only return asynchronous results.
+    let entered = 0;
+    // The asynchronous calls that have not returned.
+    const waiting = new Set();
+    // One result, or an array of handles with an array of results.
+    const asyncReturn = (handle, value) => {
+        const many = p => {
+            const d = at();
+            if ((d.getUint32(p + 24, true) & KIND) !== MULTI) return null;
+            const cells = d.getUint32(p, true), n = d.getInt32(p + 4, true) * d.getInt32(p + 8, true);
+            return Array.from({ length: n }, (_, i) => cells + 32 * i);
+        };
+        const handles = many(handle) ?? [handle], values = many(handle) ? many(value) : [value];
+        if (!values || values.length !== handles.length) return INV_XLOPER;
+        if (handles.some(p => (at().getUint32(p + 24, true) & KIND) !== BIG_DATA)) return INV_ASYNC;
+        handles.forEach((p, i) => {
+            const request = at().getUint32(p, true), out = new Out();
+            // A second result for one handle, or one that comes too late, is taken and dropped, as in Excel.
+            if (!waiting.delete(request)) return;
+            try { readOper(out, values[i], { left: MAX_CELLS }); } catch (_) { out.n = 0; out.u8(4); out.i32(15); }
+            settle(request, out.done());
+        });
+        if (at().getUint32(value + 24, true) & DLL_FREE) {
+            if (!wasm.xlAutoFree12) throw new Error("a result with xlbitDLLFree needs an xlAutoFree12");
+            freeing = true;
+            try { enter("xlAutoFree12", [value]); } finally { freeing = false; }
+        }
+        return SUCCESS;
+    };
     const excel12 = (fn, count, opers, result) => {
         try {
             if (count < 0 || count > 255) return INV_COUNT;
@@ -194,6 +227,13 @@
             }
             if (fn === FN_FREE) { args.forEach(freeOperand); return SUCCESS; }
             if (freeing) throw new Error("xlAutoFree12 called the host");
+            if (fn === FN_ASYNC_RETURN) {
+                if (count !== 2) return INV_COUNT;
+                const status = asyncReturn(args[0], args[1]);
+                if (result) at().setUint32(result + 24, NIL, true);
+                return status;
+            }
+            if (!entered) return FAILED;
             if (fn === FN_GET_INST_PTR) throw new Error("a page has no instance handle");
             const out = new Out();
             out.i32(fn); out.u8(result ? 1 : 0); out.u32(count);
@@ -249,10 +289,15 @@
     let broken = null;
     const enter = (name, args) => {
         if (broken) throw broken;
+        ++entered;
         try { return wasm[name](...args); } catch (e) {
             broken = new Error("the add-in stopped working: " + (e && e.message));
+            const out = new Out();
+            out.u8(4); out.i32(15);
+            for (const request of waiting) settle(request, out.done());
+            waiting.clear();
             throw broken;
-        }
+        } finally { --entered; }
     };
     const finishResult = (out, p) => {
         if (!p) { readOper(out, 0, { left: 1 }); return; }
@@ -287,6 +332,12 @@
                     for (let i = 0; i < rows * columns; ++i) { s.u8(); d.setFloat64(p + 8 + 8 * i, s.f64(), true); }
                 });
             }
+            case "X": {
+                s.u8();
+                const request = s.f64();
+                waiting.add(request);
+                return cell(32, (d, p) => { d.setUint32(p, request, true); d.setUint32(p + 4, 4, true); d.setUint32(p + 24, BIG_DATA, true); });
+            }
             default: return cell(32, (d, p) => { new Uint8Array(wasm.memory.buffer, p, 32).fill(0); writeOper(s, p, blocks); });
         }
     };
@@ -294,6 +345,7 @@
         const d = at();
         const number = n => Number.isFinite(n) ? (out.u8(0), out.f64(n)) : (out.u8(4), out.i32(36));
         switch (code) {
+            case ">": return;
             case "B": return number(r);
             case "A": out.u8(1); return out.u8(r & 0xffff ? 1 : 0);
             case "H": return number(r & 0xffff);

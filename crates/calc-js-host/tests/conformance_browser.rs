@@ -4,7 +4,9 @@
 //! `BrowserWorker::warm`, then runs the shared synchronous body from `suite`.
 #![cfg(all(target_arch = "wasm32", feature = "engine-browser"))]
 
-use calc_js_host::{BrowserWorker, ExecLimits, JsEngine};
+use calc_js_host::{BrowserWorker, ExecLimits, FunctionsMetadata, JsArgument, JsEngine, JsHostError, JsInvocation, JsSettled, JsStart};
+use calc_value::{CalcValue, WorksheetErrorCode};
+use std::time::Duration;
 
 wasm_bindgen_test::wasm_bindgen_test_configure!(run_in_dedicated_worker);
 
@@ -47,3 +49,91 @@ browser_cases!(
     metadata_admits_underscores_in_associations_names_and_namespaces,
     invocation_addresses_quote_sheet_names_as_excel_references,
 );
+
+/// A Worker with one function, `RUN(what)`, whose Promise `script` makes.
+async fn waiting_worker(script: &str) -> (BrowserWorker, impl Fn(&mut BrowserWorker, &str, u64) -> Result<JsStart, JsHostError>) {
+    let mut worker = BrowserWorker::start(ExecLimits { time: Duration::from_millis(500), ..Default::default() }).await.unwrap();
+    let json = r#"{"functions":[{"id":"RUN","name":"RUN","parameters":[{"name":"what"}],"result":{},"options":{"cancelable":true}}]}"#;
+    let metadata = FunctionsMetadata::parse("Probe", json).unwrap();
+    worker.load_module("probe", script).unwrap();
+    worker.register_functions(&metadata).unwrap();
+    let spec = metadata.functions[0].clone();
+    (worker, move |worker: &mut BrowserWorker, what: &str, request| {
+        let argument = JsArgument::Value(CalcValue::text(calc_value::ExcelText::from_interop_assignment(what)));
+        worker.invoke_async(&spec, &[argument], &JsInvocation::default(), request)
+    })
+}
+
+/// What settles until `count` calls have, in their order.
+async fn settled(worker: &mut BrowserWorker, count: usize) -> Vec<JsSettled> {
+    let mut all = Vec::new();
+    for _ in 0..200 {
+        all.extend(worker.take_settled());
+        if all.len() >= count {
+            break;
+        }
+        pause(10).await;
+    }
+    all
+}
+
+async fn pause(ms: i32) {
+    let wait = js_sys::Function::new_with_args("done", &format!("setTimeout(done, {ms})"));
+    let promise = js_sys::Promise::new(&mut |done, _| drop(wait.call1(&wasm_bindgen::JsValue::NULL, &done)));
+    wasm_bindgen_futures::JsFuture::from(promise).await.unwrap();
+}
+
+const SLOW: &str = "let ended = 'none';
+    const later = (ms, value) => new Promise(done => setTimeout(done, ms, value));
+    CustomFunctions.associate('RUN', async (what, invocation) => {
+        invocation.onCanceled = () => { ended = what; };
+        switch (what) {
+            case 'ended': return ended;
+            case 'na': await later(5); throw new CustomFunctions.Error(CustomFunctions.ErrorCode.notAvailable);
+            case 'fail': await later(5); throw new Error('no such row');
+            case 'long': return await later(5, 'x'.repeat(30000));
+            case 'spin': for (;;);
+        }
+        return await later(Number(what), Number(what));
+    });";
+
+#[wasm_bindgen_test::wasm_bindgen_test]
+async fn promises_settle_while_other_calls_run() {
+    let (mut worker, start) = waiting_worker(SLOW).await;
+    for (request, what) in [(1, "80"), (2, "20"), (3, "na"), (4, "fail"), (5, "long")] {
+        assert_eq!(start(&mut worker, what, request).unwrap(), JsStart::Pending);
+    }
+    assert_eq!(worker.take_settled(), []);
+    let mut all = settled(&mut worker, 5).await;
+    assert_eq!(all.last().unwrap().request, 1);
+    all.sort_by_key(|call| call.request);
+    assert_eq!(all[0].result, Ok(CalcValue::number(80.)));
+    assert_eq!(all[1].result, Ok(CalcValue::number(20.)));
+    assert_eq!(all[2].result, Ok(CalcValue::error(WorksheetErrorCode::NA)));
+    assert!(matches!(&all[3].result, Err(JsHostError::Execution(why)) if why.contains("no such row")), "{:?}", all[3]);
+    assert!(all[4].result.is_ok(), "{:?}", all[4]);
+}
+
+#[wasm_bindgen_test::wasm_bindgen_test]
+async fn a_cancelled_promise_is_told_and_never_settles() {
+    let (mut worker, start) = waiting_worker(SLOW).await;
+    start(&mut worker, "30", 1).unwrap();
+    worker.cancel(1);
+    start(&mut worker, "ended", 2).unwrap();
+    pause(100).await;
+    let all = settled(&mut worker, 1).await;
+    let text = CalcValue::text(calc_value::ExcelText::from_interop_assignment("30"));
+    assert_eq!(all, [JsSettled { request: 2, result: Ok(text) }]);
+}
+
+#[wasm_bindgen_test::wasm_bindgen_test]
+async fn a_worker_stopped_at_its_deadline_ends_the_calls_that_wait() {
+    let (mut worker, start) = waiting_worker(SLOW).await;
+    start(&mut worker, "5000", 1).unwrap();
+    assert_eq!(start(&mut worker, "spin", 2), Err(JsHostError::Timeout));
+    let all = settled(&mut worker, 1).await;
+    assert!(matches!(&all[..], [JsSettled { request: 1, result: Err(_) }]), "{all:?}");
+    pause(300).await;
+    start(&mut worker, "1", 3).unwrap();
+    assert_eq!(settled(&mut worker, 1).await, [JsSettled { request: 3, result: Ok(CalcValue::number(1.)) }]);
+}

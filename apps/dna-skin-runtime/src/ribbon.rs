@@ -1073,7 +1073,7 @@ mod tests {
         let (own, theirs): (Vec<_>, Vec<_>) =
             placed(&|section| matches!(section, Section::Contextual(_))).into_iter().partition(|path| path.contains("/dna:"));
         assert_eq!(theirs, sets);
-        // The table styles stand in the place of the first; then seven menus of ten colors, nine weights, and the three
+        // The table styles stand in the place of the first; then the place of the sparkline styles, seven menus of ten colors, nine weights, and the three
         // headings of the Axis menu.
         let (tables, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabTableToolsDesignExcel/"));
         assert_eq!(tables, ["TabTableToolsDesignExcel/GroupTableStylesExcel/TableStylesGalleryExcel/dna:table-style.default"]);
@@ -1089,7 +1089,7 @@ mod tests {
         let (pictures, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPictureToolsFormat/"));
         assert_eq!(pictures.len(), 11 + 9 + 8 + 4);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
-        assert_eq!(own.len(), 7 * 10 + 9 + 3);
+        assert_eq!(own.len(), 1 + 7 * 10 + 9 + 3);
         // Check boxes on a contextual tab stand three high.
         let options: Vec<_> = resolved.nodes("TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStyleOptions").into_iter().filter_map(|node| node.line).collect();
         let column = [NodeLine::FirstOfThree, NodeLine::SecondOfThree, NodeLine::ThirdOfThree];

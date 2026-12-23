@@ -1642,13 +1642,15 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-bar-menu[data-gallery] { gap: 0.15rem; min-inline-size: 0; max-block-size: min(34rem, 70vh); overflow-y: auto; }
 .dna-bar-menu[data-gallery=tables] { grid-template-columns: repeat(7, max-content); }
 .dna-bar-menu[data-gallery=cells] { grid-template-columns: repeat(6, 7.4rem); }
+.dna-bar-menu[data-gallery=sparklines] { grid-template-columns: repeat(6, max-content); }
 .dna-bar-menu[data-gallery] > .dna-bar-separator { grid-column: 1 / -1; font-size: 0.8rem; font-weight: 600; }
-.dna-bar-menu[data-gallery]:not([data-gallery=shapes]) > .dna-bar-entry:not(:has(.dna-style-table, .dna-style-cell)) { grid-column: 1 / -1; }
-.dna-ribbon .dna-bar-menu[data-gallery] .dna-bar-item:has(> .dna-style-table, > .dna-style-cell) { padding: 0.15rem; min-inline-size: 0; }
+.dna-bar-menu[data-gallery]:not([data-gallery=shapes]) > .dna-bar-entry:not(:has(.dna-style-table, .dna-style-cell, .dna-style-sparkline)) { grid-column: 1 / -1; }
+.dna-ribbon .dna-bar-menu[data-gallery] .dna-bar-item:has(> .dna-style-table, > .dna-style-cell, > .dna-style-sparkline) { padding: 0.15rem; min-inline-size: 0; }
 .dna-ribbon .dna-bar-menu[data-gallery=cells] .dna-bar-item:has(> .dna-style-cell) { flex: 1; inline-size: 100%; box-sizing: border-box; }
 .dna-style-table { inline-size: 3.6rem; block-size: 2.5rem; background: #fff; shape-rendering: crispEdges; }
 .dna-style-cell { display: block; font-size: 0.8rem; overflow: hidden; padding: 0.15rem 0.3rem; background: #fff; color: #000; text-align: start; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
-.dna-style-table[data-chosen], .dna-style-cell[data-chosen] { outline: 2px solid var(--dna-accent-ink); }
+.dna-style-sparkline { inline-size: 3.6rem; block-size: 2.5rem; background: #fff; }
+.dna-style-sparkline[data-chosen], .dna-style-table[data-chosen], .dna-style-cell[data-chosen] { outline: 2px solid var(--dna-accent-ink); }
 .dna-bar-line { display: block; block-size: 7px; inline-size: 80px; margin: 0.2rem 0.3rem; }
 .dna-bar-menu .dna-bar-entry { display: flex; }
 .dna-bar-menu .dna-bar-entry[hidden] { display: none; }

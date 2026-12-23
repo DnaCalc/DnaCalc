@@ -532,7 +532,7 @@ impl HostState {
             let read = painted(paint);
             let no_line = border.none || read.no_line && *border == Default::default();
             PaintView {
-                opacity: read.opacity.filter(|_| fill.is_none()),
+                opacity: read.opacity.filter(|_| fill.is_none() || *fill == paint.fill),
                 no_fill: read.no_fill && fill.is_none(),
                 gradient: read.gradient.filter(|_| fill.is_none()),
                 fill: resolved(fill).or(read.fill),
@@ -3600,6 +3600,22 @@ fn modern_looks(plot: &mut calc_doc_model::ChartPlot, kind: &str) {
 }
 
 /// The labels a plot of `kind`, by its name in the file, has at first: names in a treemap or sunburst, values in others.
+/// How the interface marks the points of a scatter and fills the bubbles (Excel 16.0.20625, 23 December 2026).
+pub(crate) fn interface_points(kind: &str, series: &mut calc_doc_model::ChartSeries) {
+    match kind {
+        "scatterChart" => {
+            series.marker = Some(calc_doc_model::ChartMarker { symbol: Some("circle".into()), size: Some(5), ..Default::default() });
+        }
+        // The seventh color is no theme color of its own, and stays automatic.
+        "bubbleChart" if series.index < 6 && series.fill.is_none() => {
+            series.paint = calc_doc_model::ChartPaint {
+                fill: Some(format!("accent{}+alpha=75000", series.index + 1)), alpha: Some(75_000), no_line: true, ..Default::default()
+            };
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn plain_labels(kind: &str) -> calc_doc_model::ChartLabels {
     let (position, value) = match kind {
         "cx:waterfall" => (Some("outEnd"), true),
@@ -3882,6 +3898,12 @@ pub(crate) fn assemble(
                 (series.line.width, series.paint.width) = (Some(INTERFACE_LINE), Some(INTERFACE_LINE));
                 series.marker = Some(calc_doc_model::ChartMarker { symbol: Some("none".into()), ..Default::default() });
             }
+        }
+    }
+    if !macro_made {
+        for plot in &mut plots {
+            let kind = plot.kind.clone();
+            plot.series.iter_mut().for_each(|series| interface_points(&kind, series));
         }
     }
     let mut element_text = std::collections::BTreeMap::new();

@@ -241,6 +241,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelProperty", variant: "WatchedCells", minor: 48, feature: None },
     Added { family: "ModelChange", variant: "Watch", minor: 48, feature: None },
     Added { family: "WorkbookQuery", variant: "WatchedCells", minor: 48, feature: None },
+    Added { family: "SparklineEdit", variant: "Style", minor: 50, feature: None },
+    Added { family: "WorkbookQuery", variant: "SparklineStyles", minor: 50, feature: None },
     Added { family: "ChartDestination", variant: "*", minor: 51, feature: None },
     Added { family: "ModelChange", variant: "PasteObjects", minor: 51, feature: None },
     Added { family: "ModelChange", variant: "DuplicateObjects", minor: 51, feature: None },

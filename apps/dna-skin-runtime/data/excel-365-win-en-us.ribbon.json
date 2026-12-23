@@ -2972,6 +2972,15 @@
    "kind": "button",
    "command": "grid.sparkline-clear-groups"
   },
+  "SparklineColorStyleGallery": {
+   "kind": "menu"
+  },
+  "dna:sparkline-style.first": {
+   "kind": "button",
+   "label": "Accent 1, Darker 50%",
+   "command": "grid.sparkline-style",
+   "args": "1"
+  },
   "SparklineColorPicker": {
    "kind": "menu"
   },
@@ -7288,6 +7297,16 @@
        "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle",
        "ref": "GroupSparklineStyle",
        "children": [
+        {
+         "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorStyleGallery",
+         "ref": "SparklineColorStyleGallery",
+         "children": [
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorStyleGallery.first",
+           "ref": "dna:sparkline-style.first"
+          }
+         ]
+        },
         {
          "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker",
          "ref": "SparklineColorPicker",

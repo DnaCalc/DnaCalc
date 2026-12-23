@@ -1285,6 +1285,8 @@ fn plot_series(
         added.extend(data_xml("tx", s.name.as_ref()));
         if s.fill.is_some() || s.line != ChartBorder::default() {
             added.extend(colour::fresh_series(s.fill.as_deref(), &s.line));
+        } else if after.kind == "bubbleChart" {
+            added.extend(colour::see_through(s));
         }
         let numbers = matches!(after.kind.as_str(), "scatterChart" | "bubbleChart");
         let [look, smooth] = series_looks(&after.kind, s);
@@ -2265,10 +2267,11 @@ fn valid_plot_type(old: &ChartPlot, new: &ChartPlot) -> bool {
 fn series_looks(kind: &str, series: &ChartSeries) -> [Vec<u8>; 2] {
     let flag = |name: &str, on: bool| fresh_number(name, if on { "1" } else { "0" });
     let marker = || {
-        let symbol = series.marker.as_ref().and_then(|marker| marker.symbol.as_deref());
-        symbol.map_or_else(Vec::new, |symbol| {
-            format!("<c:marker xmlns:c=\"{C}\"><c:symbol val=\"{symbol}\"/></c:marker>").into_bytes()
-        })
+        let Some((marker, symbol)) = series.marker.as_ref().and_then(|marker| Some((marker, marker.symbol.as_deref()?))) else {
+            return Vec::new();
+        };
+        let size = marker.size.map_or_else(String::new, |size| format!("<c:size val=\"{size}\"/>"));
+        format!("<c:marker xmlns:c=\"{C}\"><c:symbol val=\"{symbol}\"/>{size}</c:marker>").into_bytes()
     };
     match kind {
         "barChart" => [flag("invertIfNegative", series.invert), Vec::new()],

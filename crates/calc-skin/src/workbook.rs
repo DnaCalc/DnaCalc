@@ -375,6 +375,8 @@ pub enum WorkbookQuery {
     Statistics { sheet: Sheet },
     /// Where the sparkline at `at` and its group take their data; nothing for another cell. New in 1.37.
     SparklineSources { at: Key },
+    /// The styles that the sparkline at a cell can have. New in 1.50.
+    SparklineStyles { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// The add-ins of the program. New in 1.45.
@@ -580,7 +582,8 @@ pub struct StyleChoice {
     pub label: String,
     /// The heading it stands under.
     pub heading: String,
-    /// How it looks: a cell style as one cell, a table style as its header and four rows.
+    /// How it looks: a cell style as one cell, a table style as its header and four rows, a sparkline
+    /// style as the inks of the line, the negative points, the axis, the markers and the first, last, high and low point.
     pub samples: Vec<StyleSample>,
 }
 
@@ -1043,6 +1046,8 @@ pub enum SparklineEdit {
     Dates(String),
     /// Some changes as one.
     Several(Vec<SparklineEdit>),
+    /// The colors of a style of the Sparkline Style gallery, by its place from 1 to 36. New in 1.50.
+    Style(u8),
 }
 
 /// What the Sparkline dialogs show of a cell's sparkline: references as a person types them on its sheet. Those of the

@@ -630,7 +630,7 @@ pub(crate) fn invalidated(
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
         WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
-        WorkbookQuery::ReviewedCells | WorkbookQuery::Comments { .. } | WorkbookQuery::SparklineSources { .. } => authored,
+        WorkbookQuery::ReviewedCells | WorkbookQuery::Comments { .. } | WorkbookQuery::SparklineSources { .. } | WorkbookQuery::SparklineStyles { .. } => authored,
         WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
         WorkbookQuery::Statistics { .. } => authored,
         WorkbookQuery::WatchedCells => authored || recalculated || rtd_changed,
@@ -1739,6 +1739,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::SparklineSources { at } => {
             meter.work(1, 0, 0)?;
             query::SparklineSourcesAt::encode(&crate::sparklines::sources(host, cell(*at)?))?
+        }
+        WorkbookQuery::SparklineStyles { at } => {
+            meter.work(1, 0, 0)?;
+            query::SparklineStylesAt::encode(&crate::style_gallery::sparklines(host, cell(*at)?))?
         }
         WorkbookQuery::TableStyles { at } => {
             meter.work(1, 0, 0)?;

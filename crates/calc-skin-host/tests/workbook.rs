@@ -7400,6 +7400,27 @@ fn dc_zjsg_7__the_selected_sparklines_change_group_and_clear() {
     let refused = edit(&[one(2, 6)], SparklineEdit::Color { point: None, color: FormatColor::Automatic });
     assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
 
+    // The style gallery: the eight colors of the group and nothing else, in the workbook's own theme.
+    let styles = |row, column| ask(&operator, query::SparklineStylesAt { at: at(row, column) });
+    let offered = styles(2, 6);
+    assert_eq!((offered.styles.len(), offered.chosen), (36, None));
+    assert_eq!((offered.styles[0].label.as_str(), offered.styles[35].label.as_str()), ("Accent 1, Darker 50%", "Colorful #6"));
+    edit(&[one(2, 6)], SparklineEdit::Style(34)).unwrap();
+    let line = shown(3, 6).unwrap();
+    assert_eq!((line.series, line.high, line.weight), ([0x00, 0xb0, 0x50], Some([0x00, 0xb0, 0x50]), 2.25));
+    for style in 1..=36_u8 {
+        edit(&[one(2, 6)], SparklineEdit::Style(style)).unwrap();
+        let now = styles(2, 6);
+        assert_eq!(now.chosen, Some(style.to_string()));
+        let line = shown(2, 6).unwrap();
+        let sample = &now.styles[usize::from(style) - 1].samples;
+        assert_eq!((Some(line.series), line.high), (sample[0].ink, sample[6].ink), "style {style}");
+    }
+    for unknown in [0, 37] {
+        assert!(edit(&[one(2, 6)], SparklineEdit::Style(unknown)).is_err());
+    }
+    edit(&[one(2, 6)], SparklineEdit::Color { point: Some(SparklinePoint::High), color: FormatColor::Rgb([255, 0, 0]) }).unwrap();
+
     // Edit Data: the references as the dialogs show them, one sparkline's data, the whole group elsewhere.
     let sources = |row, column| ask(&operator, query::SparklineSourcesAt { at: at(row, column) });
     assert_eq!(sources(4, 4), None);

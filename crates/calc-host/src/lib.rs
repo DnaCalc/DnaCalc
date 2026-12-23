@@ -348,6 +348,7 @@ pub use tables::TableChange;
 pub mod shape_colour;
 mod shapes;
 pub use calc_doc_model::preset_geometry;
+mod sparkline_styles;
 mod sparklines;
 pub use calc_doc_model::{
     ChartAnchor, ChartErrorBars, ChartTrendline, CustomGeometry, DrawingNode, FormControl,
@@ -356,6 +357,7 @@ pub use calc_doc_model::{
     ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
 pub use shapes::{Points, ShapeChange, ShapeOrder};
+pub use sparkline_styles::{SPARKLINE_COLORS, SparklineStyle, sparkline_style_of, sparkline_styles};
 pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineSources, SparklineView};
 mod review;
 pub use calc_doc_model::NoteStylePatch;
