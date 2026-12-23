@@ -2314,7 +2314,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::TextContains("[data-inspector='saved-formula']", "2401300"),
             Check::TextContains(
                 "[data-inspector-tab='Precedents']",
-                "Dependency explanation; execution not recorded",
+                "as the formulas are written",
             ),
         ],
     },

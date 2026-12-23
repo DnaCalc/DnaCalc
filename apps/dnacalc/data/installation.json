@@ -34,7 +34,7 @@
     {"id":"app.commit-input","args":{},"label":"Apply this input","enabled_when":"view:app && writable"},
     {"id":"app.discard-inputs","args":null,"label":"Discard input drafts","enabled_when":"view:app"},
     {"id":"app.discard-preview","args":null,"label":"Discard the App preview","enabled_when":"view:app"},
-    {"id":"app.draft-from-file","args":null,"label":"Draft App from file","enabled_when":"view:app && writable"},
+    {"id":"app.draft-from-file","args":null,"label":"Draft App from workbook","enabled_when":"view:app && writable"},
     {"id":"app.draft-input","args":{},"label":"Draft an input","enabled_when":"view:app && writable"},
     {"id":"app.keep-preview","args":null,"label":"Keep the App page for file","enabled_when":"view:app && !editing && writable"},
     {"id":"app.pin-baseline","args":null,"label":"Pin current as baseline","enabled_when":"view:app"},

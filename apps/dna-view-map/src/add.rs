@@ -6,6 +6,7 @@ use super::*;
 use calc_skin::{Batch, Budget, Change, ModelChange, NameChange, NameScope, PlacementKind, Refusal};
 use dna_kit::Seam;
 use dna_kit::named_line::{Line, definition, line};
+use std::collections::VecDeque;
 
 const LOOKUP: Budget = Budget { millis: 5_000, ..SURVEY };
 
@@ -29,18 +30,85 @@ fn one_cell(source: &SourceRef) -> Option<Key> {
     }
 }
 
+/// A line as it was sent, with the box it changes.
+#[derive(Clone)]
+pub(super) struct Typed {
+    text: String,
+    line: Line,
+    editing: Option<(Key, Option<String>)>,
+}
+
+#[derive(Clone)]
+pub(super) struct Entering {
+    typed: Typed,
+    submitted: bool,
+}
+
+/// Enters a line. One that follows before the last is done waits for its turn, so nothing typed fast is lost.
 pub(super) fn add(session: Session, state: MapState, text: &str) -> Result<(), String> {
-    if !matches!(session.seam(), Seam::Idle) {
+    let busy = state.entering.with_untracked(Option::is_some);
+    if matches!(session.seam(), Seam::Review { .. }) || !busy && !matches!(session.seam(), Seam::Idle) {
         return Err("Finish the change in progress first.".into());
     }
-    let line = Line::read(text)?;
+    let typed = Typed { text: text.into(), line: Line::read(text)?, editing: state.editing.get_untracked() };
     let sheet = backing(session, state).ok_or("The workbook has no visible worksheet for the box.")?;
+    // The field is ready for the next line.
+    state.line.set(String::new());
+    state.editing.set(None);
+    if busy {
+        state.waiting.update(|waiting| waiting.push_back(typed));
+    } else {
+        enter(session, state, sheet, typed);
+    }
+    Ok(())
+}
+
+/// Starts the next line when one is done, and gives back a line that the workbook refused.
+fn follow(session: Session, state: MapState) {
+    Effect::new(move |_| {
+        if !matches!(session.seam(), Seam::Idle) {
+            return;
+        }
+        match state.entering.get() {
+            Some(entering) if entering.submitted => give_back(state),
+            Some(_) => {}
+            None => if let Some(typed) = state.waiting.try_update(VecDeque::pop_front).flatten()
+                && let Some(sheet) = backing(session, state)
+            {
+                enter(session, state, sheet, typed);
+            },
+        }
+    });
+}
+
+/// Puts a refused line back in the field, unless another is being typed there.
+fn give_back(state: MapState) {
+    let Some(Entering { typed, .. }) = state.entering.get_untracked() else { return };
+    if state.line.with_untracked(String::is_empty) {
+        state.line.set(typed.text);
+        state.editing.set(typed.editing);
+    }
+    state.entering.set(None);
+}
+
+fn refuse(session: Session, state: MapState, reason: Refusal) {
+    session.refuse(reason);
+    give_back(state);
+}
+
+fn enter(session: Session, state: MapState, sheet: Sheet, typed: Typed) {
+    let line = typed.line.clone();
+    let editing = typed.editing.clone();
+    state.entering.set(Some(Entering { typed, submitted: false }));
+    if let Some((at, Some(name))) = editing && !name.eq_ignore_ascii_case(&line.name) {
+        return rename(session, state, at, name, line);
+    }
     let known = query::DefinedName { scope: NameScope::Workbook, name: line.name.clone() };
     session.ask_once_with_budget(known, LOOKUP, move |answer| match answer {
         // The name is in use: the line changes its cell.
         Ok(answer) => match answer.body.source.as_ref().and_then(one_cell) {
             Some(at) => change(session, state, at, line, answer.stamp.model),
-            None => session.refuse(Refusal::Invalid {
+            None => refuse(session, state, Refusal::Invalid {
                 reason: format!("{} already names something other than one cell. Use another name.", line.name),
             }),
         },
@@ -56,7 +124,23 @@ pub(super) fn add(session: Session, state: MapState, text: &str) -> Result<(), S
             });
         }
     });
-    Ok(())
+}
+
+/// Gives a box another name. The formulas that read it follow, and so does the label beside it.
+fn rename(session: Session, state: MapState, at: Key, name: String, line: Line) {
+    describe(session, state, at, move |_, input, left, model| {
+        let mut changes = vec![Change::Model(ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::Rename { name: name.clone(), to: line.name.clone() },
+        })];
+        if let Some((label, _)) = left.filter(|(_, text)| text.replace(' ', "_") == name) {
+            changes.push(Change::Model(ModelChange::Enter { at: label, text: format!("'{}", line.label), over: false }));
+        }
+        if line.entry != input {
+            changes.push(Change::Model(ModelChange::Enter { at, text: line.entry, over: false }));
+        }
+        send(session, state, at, format!("Rename {name} to {}", line.name), model, changes);
+    });
 }
 
 fn change(session: Session, state: MapState, at: Key, line: Line, model: calc_skin::Revision) {
@@ -79,12 +163,12 @@ fn create(session: Session, state: MapState, sheet: Sheet, line: Line) {
             }
             send(session, state, at, format!("Add {}", line.label), answer.stamp.model, changes);
         }
-        Err(reason) => session.refuse(reason),
+        Err(reason) => refuse(session, state, reason),
     });
 }
 
 /// Asks for the workbook name of one cell, and for what the cell and its left neighbor hold.
-fn describe(session: Session, at: Key, then: impl FnOnce(Option<String>, String, Option<(Key, String)>, calc_skin::Revision) + 'static) {
+fn describe(session: Session, state: MapState, at: Key, then: impl FnOnce(Option<String>, String, Option<(Key, String)>, calc_skin::Revision) + 'static) {
     let of = query::StructureOf { scope: SourceRef::Workbook };
     session.ask_once_with_budget(of, LOOKUP, move |answer| {
         let name = answer.ok().and_then(|answer| evidence(answer.body)).and_then(|structure| {
@@ -99,7 +183,7 @@ fn describe(session: Session, at: Key, then: impl FnOnce(Option<String>, String,
                 let input = |at: Key| answer.body.cells.iter().find(|cell| cell.at == at).map(|cell| cell.input.clone()).unwrap_or_default();
                 then(name, input(at), left.map(|left| (left, input(left))), answer.stamp.model);
             }
-            Err(reason) => session.refuse(reason),
+            Err(reason) => refuse(session, state, reason),
         });
     });
 }
@@ -107,7 +191,8 @@ fn describe(session: Session, at: Key, then: impl FnOnce(Option<String>, String,
 /// Puts the selected box into the line, ready to be changed.
 pub(super) fn edit(session: Session, state: MapState) -> Result<(), String> {
     let at = session.active().ok_or("Select a box first.")?;
-    describe(session, at, move |name, input, _, _| {
+    describe(session, state, at, move |name, input, _, _| {
+        state.editing.set(Some((at, name.clone())));
         let name = name.unwrap_or_else(|| {
             format!("{}!{}", calc_skin::address::quoted_sheet(&sheet_name(session, Sheet(at.0, at.1))), a1(at))
         });
@@ -123,7 +208,7 @@ pub(super) fn remove(session: Session, state: MapState) -> Result<(), String> {
         return Err("Finish the change in progress first.".into());
     }
     let at = session.active().ok_or("Select a box first.")?;
-    describe(session, at, move |name, _, left, model| {
+    describe(session, state, at, move |name, _, left, model| {
         let mut areas = vec![Area(at, at)];
         let mut changes = Vec::new();
         if let Some(name) = &name {
@@ -188,33 +273,58 @@ fn send(session: Session, state: MapState, at: Key, label: String, base: calc_sk
         changes,
     };
     session.submit_then(batch, move || {
-        // The field is ready for the next line.
-        state.line.set(String::new());
+        state.entering.set(None);
         session.select_cell(at);
         // The boxes are drawn anew, so a key pressed on one needs a place to go.
         if !typing(state) {
             leave(state);
         }
     });
+    if state.entering.with_untracked(Option::is_some) {
+        state.entering.update(|entering| if let Some(entering) = entering {
+            entering.submitted = true;
+        });
+    }
 }
 
 /// The line under the map's toolbar where boxes are typed.
 pub(super) fn form(session: Session, state: MapState) -> impl IntoView {
+    follow(session, state);
     view! {
         <form class="dna-map-add" data-map-add on:submit=move |event| {
             event.prevent_default();
             invoke(session, "map.add", state.line.get_untracked());
-        } on:keydown=move |event| if event.key() == "Escape" && !event.is_composing() {
-            event.prevent_default();
-            event.stop_propagation();
-            state.line.set(String::new());
-            leave(state);
+        } on:keydown=move |event| {
+            if event.is_composing() {
+                return;
+            }
+            if event.key() == "Escape" {
+                event.prevent_default();
+                event.stop_propagation();
+                state.line.set(String::new());
+                state.editing.set(None);
+                leave(state);
+            } else if state.line.with_untracked(String::is_empty) && (event.ctrl_key() || event.meta_key()) && !event.alt_key() {
+                // Nothing is typed, so there is only the workbook to undo.
+                let command = match (event.key().to_ascii_lowercase().as_str(), event.shift_key()) {
+                    ("z", false) => "edit.undo",
+                    ("y", false) | ("z", true) => "edit.redo",
+                    _ => return,
+                };
+                event.prevent_default();
+                event.stop_propagation();
+                let _ = session.command(command);
+            }
         }>
             <input type="text" node_ref=state.field aria-label="Add a box: name = value or formula"
                 placeholder="Revenue = Price * Units" autocomplete="off" spellcheck="false"
                 prop:value=move || state.line.get()
                 on:input=move |event| state.line.set(event_target_value(&event))/>
-            <button type="submit" data-command="map.add">"Add box"</button>
+            <button type="submit" data-command="map.add">{move || match state.editing.get() {
+                Some((_, Some(name))) => format!("Change {name}"),
+                Some((_, None)) => "Change box".into(),
+                None => "Add box".into(),
+            }}</button>
         </form>
     }
 }

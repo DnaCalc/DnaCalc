@@ -93,6 +93,7 @@ pub(super) fn rail(session: Session, inventory: Watch<query::Inventory>, page: &
                                 InputSignal::ValidationList => "Validation list",
                                 InputSignal::UnlockedOnProtectedSheet => "Unlocked on protected sheet",
                                 InputSignal::LinkedFormControl => "Linked Form Control",
+                                InputSignal::NamedValue => "Named, and read by formulas",
                             };
                             let source = Source { at: candidate.at, label: candidate.label, output: false };
                             pick_cell(session, source, Some(reason), on_page)

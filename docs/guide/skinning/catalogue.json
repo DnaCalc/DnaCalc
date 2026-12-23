@@ -35,7 +35,7 @@
     {"args":{},"does":"Enters the draft of the page input named in the argument into its cell.","enabled_when":"view:app && writable","id":"app.commit-input","label":"Apply this input"},
     {"args":null,"does":"Drops the drafted inputs of the page.","enabled_when":"view:app","id":"app.discard-inputs","label":"Discard input drafts"},
     {"args":null,"does":"Drops the App page that is tried on. The workbook is not changed.","enabled_when":"view:app","id":"app.discard-preview","label":"Discard the App preview"},
-    {"args":null,"does":"Reads the workbook for cells that are certainly inputs and opens the Forms maker with a draft page made from them.","enabled_when":"view:app && writable","id":"app.draft-from-file","label":"Draft App from file"},
+    {"args":null,"does":"Reads the workbook for cells that are certainly inputs and opens the Forms maker with a draft page made from them.","enabled_when":"view:app && writable","id":"app.draft-from-file","label":"Draft App from workbook"},
     {"args":{},"does":"Holds a value typed into a page input as a draft. The arguments name the input and the text.","enabled_when":"view:app && writable","id":"app.draft-input","label":"Draft an input"},
     {"args":null,"does":"Saves the App page that is tried on into the workbook.","enabled_when":"view:app && !editing && writable","id":"app.keep-preview","label":"Keep the App page for file"},
     {"args":null,"does":"Keeps the current values of the page's outputs and charts as the baseline they are compared with.","enabled_when":"view:app","id":"app.pin-baseline","label":"Pin current as baseline"},
@@ -847,7 +847,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.43",
+  "contract": "1.44",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},
