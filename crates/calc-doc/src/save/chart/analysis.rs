@@ -137,10 +137,10 @@ pub(super) fn patch_series(
 
 /// A plot's drop lines, high-low lines and up/down bars: their records, and whether it has each.
 fn plot_lines(plot: &ChartPlot) -> [(&'static str, bool, Vec<u8>); 3] {
-    let empty = |name: &str| format!("<c:{name} xmlns:c=\"{C}\"/>").into_bytes();
+    let lines = |name: &str, paint: &ChartPaint| super::create::lines(name, None, paint, &format!(" xmlns:c=\"{C}\""));
     [
-        ("dropLines", plot.drop_lines, empty("dropLines")),
-        ("hiLowLines", plot.high_low_lines, empty("hiLowLines")),
+        ("dropLines", plot.drop_lines, lines("dropLines", &plot.drop_paint)),
+        ("hiLowLines", plot.high_low_lines, lines("hiLowLines", &plot.high_low_paint)),
         (
             "upDownBars",
             plot.up_down_bars,

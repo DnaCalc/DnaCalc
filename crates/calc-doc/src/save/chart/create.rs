@@ -72,7 +72,11 @@ fn outline(color: Option<&str>, paint: &calc_doc_model::ChartPaint) -> Vec<u8> {
 
 /// The major or minor gridlines of an axis; `namespace` is the declaration they need where they are spliced in.
 pub(super) fn gridlines(minor: bool, color: Option<&str>, paint: &calc_doc_model::ChartPaint, namespace: &str) -> Vec<u8> {
-    let name = if minor { "minorGridlines" } else { "majorGridlines" };
+    lines(if minor { "minorGridlines" } else { "majorGridlines" }, color, paint, namespace)
+}
+
+/// The lines of this name in a plot or an axis.
+pub(super) fn lines(name: &str, color: Option<&str>, paint: &calc_doc_model::ChartPaint, namespace: &str) -> Vec<u8> {
     let look = outline(color, paint);
     if look.is_empty() {
         return format!("<c:{name}{namespace}/>").into_bytes();

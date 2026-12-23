@@ -7,8 +7,10 @@
 //!
 //! ```text
 //! ~/nightly-build/DnaCalc      the clone
+//! ~/nightly-build/CalcVBA      the clone for step 5
 //! ~/nightly-build/nights.tsv   one line a night
-//! ~/nightly-build/logs/        <date>.check.log, .repair.md, .repair.patch, .publish.log
+//! ~/nightly-build/logs/        <date>.check.log, .repair.md, .repair.patch, .publish.log,
+//!                              .calcvba.log
 //! ```
 //!
 //! 1. Pull master, build the workspace and run every test (`check --all`).
@@ -21,6 +23,10 @@
 //!    and compared with what was packed. `site publish --checked` puts the previous release back
 //!    when the live site differs.
 //!
+//! 5. Last, whatever DNA Calc's result, CalcVBA's master is tested in ~/nightly-build/CalcVBA:
+//!    natively and as WebAssembly in Node (its GitHub checks are off). That result has a column
+//!    of its own and holds nothing back. No repair is tried.
+//!
 //! A red night files nothing here: the morning loose-ends run reads the line (AGENTS.md, "Red
 //! master").
 use crate::cargo::{self, Workspace};
@@ -31,9 +37,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
-pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish]";
-const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished";
+pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish] | --calcvba\n       (--calcvba only tests CalcVBA and puts the result in the newest night)";
+const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished\tcalcvba";
 const FREE_GB: u64 = 30;
+/// CalcVBA's build output was 18 GB with debug information, which this build leaves out.
+const CALCVBA_FREE_GB: u64 = 25;
+/// The tests that cannot pass as WebAssembly in Node, one name a line, in CalcVBA's repository.
+const CALCVBA_KNOWN: &str = "scripts/run-wasm-known-failures.txt";
 /// More failures than this is not small breakage.
 const REPAIR_LIMIT: usize = 20;
 
@@ -51,6 +61,8 @@ pub struct Night {
     pub repaired: String,
     /// The release dnacalc.com serves since this night, why there is none, or `-`.
     pub published: String,
+    /// CalcVBA's own tests that night: `passed <commit>: ...`, `failed <commit>: ...` or `-`.
+    pub calcvba: String,
 }
 
 impl Night {
@@ -69,11 +81,12 @@ impl Night {
             clean(&self.note),
             clean(&self.repaired),
             clean(&self.published),
+            clean(&self.calcvba),
         ]
         .join("\t")
     }
 
-    /// Lines written before 22 December 2026 have seven columns.
+    /// Lines written before 22 December 2026 have seven columns, before the 24th nine.
     fn parse(line: &str) -> Option<Self> {
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() < 7 || !f[0].starts_with("20") {
@@ -90,6 +103,7 @@ impl Night {
             note: f[6].into(),
             repaired: rest(7),
             published: rest(8),
+            calcvba: rest(9),
         })
     }
 }
@@ -351,6 +365,107 @@ needs.",
     }
 }
 
+/// Tests CalcVBA's master and says how it went.
+fn calcvba(dir: &Path, log: &Path) -> Result<String, String> {
+    let root = dir.join("CalcVBA");
+    if !root.join(".git").exists() {
+        return Ok("-".into());
+    }
+    let free = free_gb()?;
+    if free < CALCVBA_FREE_GB {
+        return Ok(format!("did not run: only {free} GB free, {CALCVBA_FREE_GB} needed"));
+    }
+    git(&root, &["pull", "--ff-only", "-q"])?;
+    let sha = git(&root, &["rev-parse", "HEAD"])?;
+    let run = |args: &str| {
+        // The shell only lifts the stack limit, which deep recursion under Node needs.
+        let mut command = Command::new("timeout");
+        command
+            .args(["2h", "bash", "-c", "ulimit -s unlimited; exec cargo test $0"])
+            .arg(args)
+            // This process runs under DNA Calc's toolchain; CalcVBA uses the machine's own.
+            .env_remove("RUSTUP_TOOLCHAIN")
+            .env_remove("CARGO")
+            .env("CARGO_INCREMENTAL", "0")
+            .env("CARGO_PROFILE_DEV_DEBUG", "0")
+            .env("CARGO_PROFILE_TEST_DEBUG", "0")
+            .env(
+                "CARGO_TARGET_WASM32_WASIP1_RUNNER",
+                format!("node --stack-size=3900 {}/scripts/run-wasm.mjs", root.display()),
+            )
+            .env(
+                "CARGO_TARGET_WASM32_WASIP1_RUSTFLAGS",
+                "-Clink-arg=--export-table -Clink-arg=--growable-table",
+            );
+        check::run_logged(&root, &mut command, log)
+    };
+    let native = run("--workspace --no-fail-fast")?;
+    let wasm = [
+        run("-p calcvba-differential --test it --target wasm32-wasip1")?,
+        run("-p calcvba-jit -p calcvba-host --tests --target wasm32-wasip1 --no-fail-fast")?,
+    ];
+    let known = fs::read_to_string(root.join(CALCVBA_KNOWN)).unwrap_or_default();
+    let _ = fs::remove_dir_all(root.join("target"));
+    Ok(calcvba_result(short(&sha), &native, &wasm, &known))
+}
+
+type Ran = (Option<i32>, String);
+
+fn calcvba_result(commit: &str, native: &Ran, wasm: &[Ran], known: &str) -> String {
+    let known: Vec<&str> = known
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    let mut wrong = Vec::new();
+    let failed: Vec<&str> = native
+        .1
+        .lines()
+        .filter_map(|l| l.strip_prefix("test ")?.strip_suffix(" ... FAILED"))
+        .collect();
+    if failed.is_empty() && native.0 != Some(0) {
+        wrong.push("the native tests did not build or stopped".to_owned());
+    }
+    wrong.extend(failed.iter().map(|name| (*name).to_owned()));
+
+    let (mut passed, mut now_pass) = (0, known.clone());
+    for (code, text) in wasm {
+        // run-wasm.mjs ends each test program with `<n> tests: <n> passed, ...`.
+        let sums: Vec<u64> = text
+            .lines()
+            .filter_map(|l| l.split_once(" tests: ")?.1.split_once(" passed, ")?.0.parse().ok())
+            .collect();
+        let failed: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("FAILED ")).collect();
+        if sums.is_empty() || (*code != Some(0) && failed.is_empty()) {
+            wrong.push("the WebAssembly tests did not build or stopped".to_owned());
+            now_pass.clear();
+        }
+        passed += sums.iter().sum::<u64>();
+        now_pass.retain(|name| !failed.contains(name));
+        wrong.extend(
+            failed
+                .iter()
+                .filter(|name| !known.contains(name))
+                .map(|name| format!("WebAssembly {name}")),
+        );
+    }
+    let mut out = if wrong.is_empty() {
+        let native = test_output::summarize(&native.1).counts.passed;
+        format!("passed {commit}: {native} native and {passed} WebAssembly tests")
+    } else {
+        let more = wrong.len().saturating_sub(4);
+        wrong.truncate(4);
+        if more > 0 {
+            wrong.push(format!("and {more} more"));
+        }
+        format!("failed {commit}: {}", wrong.join(", "))
+    };
+    if !now_pass.is_empty() {
+        out += &format!("; passes now, take it off the list: {}", now_pass.join(", "));
+    }
+    out
+}
+
 fn names(report: &Report) -> String {
     if report.failures.is_empty() {
         return report.errors.join(", ");
@@ -388,6 +503,13 @@ fn start(raw: &[String]) -> Result<(), String> {
     if lock.try_lock().is_err() {
         return Err("a nightly build is already running".into());
     }
+    if raw.iter().any(|a| a == "--calcvba") {
+        let mut night = read_nights(&nights)?.pop().ok_or("no night is recorded")?;
+        let log = dir.join("logs").join(format!("{}.calcvba.log", night.date));
+        night.calcvba = calcvba(&dir, &log)?;
+        println!("NIGHTLY calcvba {}", night.calcvba);
+        return record(&nights, &night, false);
+    }
     let date = cargo::output(Command::new("date").arg("+%F"))?;
     let mut run = Run {
         night: Night {
@@ -395,6 +517,7 @@ fn start(raw: &[String]) -> Result<(), String> {
             commit: short(&git(&root, &["rev-parse", "HEAD"])?).into(),
             repaired: "-".into(),
             published: "-".into(),
+            calcvba: "-".into(),
             ..Default::default()
         },
         root,
@@ -411,13 +534,16 @@ fn start(raw: &[String]) -> Result<(), String> {
     }
     // Build output is 16 to 45 GB and the host has little room.
     let _ = fs::remove_dir_all(run.root.join("target"));
+    run.night.calcvba = calcvba(&run.dir, &run.log("calcvba.log"))
+        .unwrap_or_else(|e| format!("did not run: {e}"));
+    record(&nights, &run.night, false)?;
     result
 }
 
 pub fn run(raw: &[String]) -> ExitCode {
     if raw
         .iter()
-        .any(|a| !["--no-repair", "--no-publish"].contains(&a.as_str()))
+        .any(|a| !["--no-repair", "--no-publish", "--calcvba"].contains(&a.as_str()))
     {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
@@ -447,12 +573,38 @@ mod tests {
             note: "a\ttab and\na newline".into(),
             repaired: "-".into(),
             published: "20261222T210000Z-6972ab670000".into(),
+            calcvba: "passed 47d356512: 5444 native and 1324 WebAssembly tests".into(),
         };
         let read = Night::parse(&night.line()).unwrap();
         assert_eq!(read.note, "a tab and a newline");
         assert_eq!(read.published, night.published);
+        assert_eq!(read.calcvba, night.calcvba);
         let old = Night::parse("2026-12-20\td1a8e99ee\tred\t1\t0\t14\t-").unwrap();
         assert_eq!((old.repaired.as_str(), old.published.as_str()), ("-", "-"));
         assert!(Night::parse(HEADER).is_none());
+    }
+
+    #[test]
+    fn calcvba_failures_are_held_against_the_known_ones() {
+        let native = (Some(0), "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n".to_owned());
+        let first = (Some(1), "FAILED a::known\n5 tests: 4 passed, 1 failed, 0 ignored\n".to_owned());
+        let second = (Some(0), "2 tests: 2 passed, 0 failed, 0 ignored\n".to_owned());
+        let wasm = [first, second];
+        let say = |native: &Ran, wasm: &[Ran], known| calcvba_result("abc", native, wasm, known);
+        assert_eq!(
+            say(&native, &wasm, "# why\na::known\n"),
+            "passed abc: 3 native and 6 WebAssembly tests"
+        );
+        assert_eq!(say(&native, &wasm, ""), "failed abc: WebAssembly a::known");
+        assert!(say(&native, &wasm, "a::known\nb::fixed").ends_with("off the list: b::fixed"));
+        let red = (Some(101), "test x::y ... FAILED\n".to_owned());
+        assert_eq!(say(&red, &wasm, "a::known"), "failed abc: x::y");
+        let broken = (Some(101), "error: could not compile\n".to_owned());
+        assert!(say(&broken, &wasm, "a::known").contains("native tests did not build"));
+        let none = [broken];
+        assert_eq!(
+            say(&native, &none, "a::known"),
+            "failed abc: the WebAssembly tests did not build or stopped"
+        );
     }
 }
