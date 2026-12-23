@@ -26,14 +26,6 @@ pub(super) fn saka_weekday_name(index: usize, short: bool, devanagari: bool) -> 
     if devanagari { DEVANAGARI[index] } else if short { LATIN_SHORT[index] } else { LATIN[index] }
 }
 
-#[derive(Clone, Copy)]
-struct LocaleNames {
-    months_short: [&'static str; 12],
-    months_long: [&'static str; 12],
-    weekdays_short: [&'static str; 7],
-    weekdays_long: [&'static str; 7],
-}
-
 /// Which list of names a tagged format reads (in the order of format/tagged_names.rs).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Field {
@@ -113,7 +105,7 @@ pub(super) fn packed_calendar_month(
     use super::tagged_calendar_names::{HOST, HOST_WITHOUT_THIRTEENTH, LISTS};
     let hebrew = calendar == 8;
     let first_letter = |name: String| if letter { name.chars().take(1).collect() } else { name };
-    let host = |month| first_letter(month_name(profile, month, field == Field::MonthsShort, true, None));
+    let host = |month| first_letter(month_name(profile, month, field == Field::MonthsShort, None));
     match packed_calendar_lists(calendar, lcid)[field as usize] {
         HOST => Ok(host(month.min(12))),
         HOST_WITHOUT_THIRTEENTH => match month {
@@ -139,7 +131,7 @@ pub(super) fn packed_calendar_month(
 pub(super) fn packed_calendar_weekday(profile: &FormatProfile, calendar: u8, lcid: Option<u32>, field: Field, weekday: usize) -> String {
     use super::tagged_calendar_names::{HOST, HOST_WITHOUT_THIRTEENTH, LISTS};
     match packed_calendar_lists(calendar, lcid)[field as usize] {
-        HOST | HOST_WITHOUT_THIRTEENTH => weekday_name(profile, weekday, field == Field::WeekdaysShort, true, None),
+        HOST | HOST_WITHOUT_THIRTEENTH => weekday_name(profile, weekday, field == Field::WeekdaysShort, None),
         list => LISTS[usize::from(list)][weekday].to_owned(),
     }
 }
@@ -193,23 +185,17 @@ pub(crate) fn month_name(
     profile: &FormatProfile,
     month: i64,
     abbreviated: bool,
-    tagged: bool,
     lcid: Option<u32>,
 ) -> String {
     let Ok(index) = usize::try_from(month - 1) else {
         return String::new();
     };
     let field = if abbreviated { Field::MonthsShort } else { Field::MonthsLong };
-    if let Some(names) = tagged_names(lcid, field).or_else(|| host_tagged_names(profile, tagged, field)) {
-        return names.get(index).copied().unwrap_or("").to_owned();
+    match tagged_names(lcid, field) {
+        Some(names) => names.get(index).copied().unwrap_or(""),
+        None => region_name(profile.id, field, index),
     }
-    let names = locale_names(profile.id);
-    let name = if abbreviated {
-        names.months_short.get(index).copied().unwrap_or("")
-    } else {
-        names.months_long.get(index).copied().unwrap_or("")
-    };
-    name.to_owned()
+    .to_owned()
 }
 
 /// Whether a names key writes the same names as another (format/tagged_names.rs): a packed calendar with
@@ -300,706 +286,43 @@ fn first_unit_changed(name: &str, change: i32) -> Result<String, super::Failure>
     Ok(std::iter::once(changed).chain(chars).collect())
 }
 
-/// The names a locale tag writes when Excel writes no names for its locale: the host's, as Excel's
-/// own lists for the host's locale give them (format/tagged_names.rs), not the host's ordinary
-/// names. Fn1 and fn3 measured it under German, Japanese and Russian hosts: Mrz for March (not
-/// Mär), 1 to 12 for mmm (not 1月) and Январь, янв (not январь, янв.), each the table's list for
-/// 0x0407, 0x0411 and 0x0419; under en-ZA the table's lists are the host's.
-fn host_tagged_names(profile: &FormatProfile, tagged: bool, field: Field) -> Option<&'static [&'static str]> {
-    tagged.then(|| tagged_names(profile.id.excel_lcid().map(u32::from), field)).flatten()
+/// The names of the profile's region, written without a tag and under a tag whose locale Excel has no names
+/// for: Excel's own lists for that locale (format/tagged_names.rs), a short name without its final point.
+/// Fn1 and fn3 measured German, Japanese and Russian hosts (Mrz, 1 to 12 for mmm, янв);
+/// docs/research/locale-regions-2026-12-23 fr-FR's "déc", which `[$-40C]mmm` writes "déc.".
+fn region_name(id: LocaleId, field: Field, index: usize) -> &'static str {
+    use LocaleId::{EnAu, EnGb, EnIe, EnIn, EnNz, EnZa};
+    let name = region_names(id, field).get(index).copied().unwrap_or("");
+    match field {
+        // Windows' names, not Excel's list, whose September is Sep: en-ZA's Sept is measured (the calendar tests
+        // of tests/f2_text.rs), the others follow Windows.
+        Field::MonthsShort if index == 8 && matches!(id, EnAu | EnGb | EnIe | EnIn | EnNz | EnZa) => "Sept",
+        Field::MonthsShort if matches!(index, 5 | 6) && id == EnAu => ["June", "July"][index - 5],
+        Field::MonthsShort | Field::WeekdaysShort => name.trim_end_matches('.'),
+        _ => name,
+    }
+}
+
+fn region_names(id: LocaleId, field: Field) -> &'static [&'static str] {
+    let own = |lcid: u16| tagged_names(Some(u32::from(lcid)), field);
+    id.excel_lcid().and_then(own).or_else(|| own(0x0409)).unwrap_or(&[])
+}
+
+/// The region's month names, as a typed date has them.
+pub(crate) fn region_months(id: LocaleId) -> &'static [&'static str] {
+    region_names(id, Field::MonthsLong)
 }
 
 pub(crate) fn weekday_name(
     profile: &FormatProfile,
     index: usize,
     abbreviated: bool,
-    tagged: bool,
     lcid: Option<u32>,
 ) -> String {
     let field = if abbreviated { Field::WeekdaysShort } else { Field::WeekdaysLong };
-    if let Some(names) = tagged_names(lcid, field).or_else(|| host_tagged_names(profile, tagged, field)) {
-        return names.get(index).copied().unwrap_or("").to_owned();
+    match tagged_names(lcid, field) {
+        Some(names) => names.get(index).copied().unwrap_or(""),
+        None => region_name(profile.id, field, index),
     }
-    let names = locale_names(profile.id);
-    let name = if abbreviated {
-        names.weekdays_short.get(index).copied().unwrap_or("")
-    } else {
-        names.weekdays_long.get(index).copied().unwrap_or("")
-    };
-    name.to_owned()
+    .to_owned()
 }
-
-/// The region's month names, as a typed date has them.
-pub(crate) fn region_months(id: LocaleId) -> &'static [&'static str; 12] {
-    &locale_names(id).months_long
-}
-
-fn locale_names(id: LocaleId) -> &'static LocaleNames {
-    match id {
-        LocaleId::EnUs => &EN_US,
-        LocaleId::EnGb => &EN_GB,
-        LocaleId::EnIe => &EN_IE,
-        LocaleId::EnAu => &EN_AU,
-        LocaleId::EnNz => &EN_NZ,
-        LocaleId::EnZa => &EN_ZA,
-        LocaleId::EnIn => &EN_IN,
-        LocaleId::EnCa => &EN_CA,
-        LocaleId::EnPh => &EN_PH,
-        LocaleId::DeDe => &DE_DE,
-        LocaleId::RuRu => &RU_RU,
-        LocaleId::FiFi => &FI_FI,
-        LocaleId::EtEe => &ET_EE,
-        LocaleId::LvLv => &LV_LV,
-        LocaleId::LtLt => &LT_LT,
-        LocaleId::SkSk => &SK_SK,
-        LocaleId::CsCz => &CS_CZ,
-        LocaleId::NbNo => &NB_NO,
-        LocaleId::NnNo => &NN_NO,
-        LocaleId::FrFr => &FR_FR,
-        LocaleId::EsEs => &ES_ES,
-        LocaleId::PtPt => &PT_PT,
-        LocaleId::ItIt => &IT_IT,
-        LocaleId::NlNl => &NL_NL,
-        LocaleId::PlPl => &PL_PL,
-        LocaleId::PtBr => &PT_BR,
-        LocaleId::JaJp => &JA_JP,
-        LocaleId::KoKr => &KO_KR,
-        LocaleId::ZhCn => &ZH_CN,
-        LocaleId::HuHu => &HU_HU,
-        LocaleId::CurrentExcelHost => &EN_US,
-    }
-}
-
-const EN_US: LocaleNames = LocaleNames {
-    months_short: [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ],
-    months_long: [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ],
-    weekdays_short: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
-    weekdays_long: [
-        "Sunday",
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-    ],
-};
-
-const EN_GB: LocaleNames = LocaleNames {
-    months_short: [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sept", "Oct", "Nov", "Dec",
-    ],
-    ..EN_US
-};
-
-const EN_IE: LocaleNames = LocaleNames { ..EN_GB };
-
-const EN_AU: LocaleNames = LocaleNames {
-    months_short: [
-        "Jan", "Feb", "Mar", "Apr", "May", "June", "July", "Aug", "Sept", "Oct", "Nov", "Dec",
-    ],
-    ..EN_US
-};
-
-const EN_NZ: LocaleNames = LocaleNames { ..EN_GB };
-const EN_ZA: LocaleNames = LocaleNames { ..EN_GB };
-const EN_IN: LocaleNames = LocaleNames { ..EN_GB };
-
-const EN_CA: LocaleNames = LocaleNames {
-    months_short: EN_US.months_short,
-    ..EN_US
-};
-
-const EN_PH: LocaleNames = LocaleNames { ..EN_US };
-
-const DE_DE: LocaleNames = LocaleNames {
-    months_short: [
-        "Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez",
-    ],
-    months_long: [
-        "Januar",
-        "Februar",
-        "März",
-        "April",
-        "Mai",
-        "Juni",
-        "Juli",
-        "August",
-        "September",
-        "Oktober",
-        "November",
-        "Dezember",
-    ],
-    weekdays_short: ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"],
-    weekdays_long: [
-        "Sonntag",
-        "Montag",
-        "Dienstag",
-        "Mittwoch",
-        "Donnerstag",
-        "Freitag",
-        "Samstag",
-    ],
-};
-
-const RU_RU: LocaleNames = LocaleNames {
-    months_short: [
-        "янв.",
-        "февр.",
-        "март",
-        "апр.",
-        "май",
-        "июнь",
-        "июль",
-        "авг.",
-        "сент.",
-        "окт.",
-        "нояб.",
-        "дек.",
-    ],
-    months_long: [
-        "январь",
-        "февраль",
-        "март",
-        "апрель",
-        "май",
-        "июнь",
-        "июль",
-        "август",
-        "сентябрь",
-        "октябрь",
-        "ноябрь",
-        "декабрь",
-    ],
-    weekdays_short: ["вс", "пн", "вт", "ср", "чт", "пт", "сб"],
-    weekdays_long: [
-        "воскресенье",
-        "понедельник",
-        "вторник",
-        "среда",
-        "четверг",
-        "пятница",
-        "суббота",
-    ],
-};
-
-const FI_FI: LocaleNames = LocaleNames {
-    months_short: [
-        "tammi", "helmi", "maalis", "huhti", "touko", "kesä", "heinä", "elo", "syys", "loka",
-        "marras", "joulu",
-    ],
-    months_long: [
-        "tammikuu",
-        "helmikuu",
-        "maaliskuu",
-        "huhtikuu",
-        "toukokuu",
-        "kesäkuu",
-        "heinäkuu",
-        "elokuu",
-        "syyskuu",
-        "lokakuu",
-        "marraskuu",
-        "joulukuu",
-    ],
-    weekdays_short: ["su", "ma", "ti", "ke", "to", "pe", "la"],
-    weekdays_long: [
-        "sunnuntai",
-        "maanantai",
-        "tiistai",
-        "keskiviikko",
-        "torstai",
-        "perjantai",
-        "lauantai",
-    ],
-};
-
-const ET_EE: LocaleNames = LocaleNames {
-    months_short: [
-        "jaanuar",
-        "veebruar",
-        "märts",
-        "aprill",
-        "mai",
-        "juuni",
-        "juuli",
-        "august",
-        "september",
-        "oktoober",
-        "november",
-        "detsember",
-    ],
-    months_long: [
-        "jaanuar",
-        "veebruar",
-        "märts",
-        "aprill",
-        "mai",
-        "juuni",
-        "juuli",
-        "august",
-        "september",
-        "oktoober",
-        "november",
-        "detsember",
-    ],
-    weekdays_short: ["P", "E", "T", "K", "N", "R", "L"],
-    weekdays_long: [
-        "pühapäev",
-        "esmaspäev",
-        "teisipäev",
-        "kolmapäev",
-        "neljapäev",
-        "reede",
-        "laupäev",
-    ],
-};
-
-const LV_LV: LocaleNames = LocaleNames {
-    months_short: [
-        "janv.", "febr.", "marts", "apr.", "maijs", "jūn.", "jūl.", "aug.", "sept.", "okt.",
-        "nov.", "dec.",
-    ],
-    months_long: [
-        "janvāris",
-        "februāris",
-        "marts",
-        "aprīlis",
-        "maijs",
-        "jūnijs",
-        "jūlijs",
-        "augusts",
-        "septembris",
-        "oktobris",
-        "novembris",
-        "decembris",
-    ],
-    weekdays_short: [
-        "Svētd.", "Pirmd.", "Otrd.", "Trešd.", "Ceturtd.", "Piektd.", "Sestd.",
-    ],
-    weekdays_long: [
-        "Svētdiena",
-        "Pirmdiena",
-        "Otrdiena",
-        "Trešdiena",
-        "Ceturtdiena",
-        "Piektdiena",
-        "Sestdiena",
-    ],
-};
-
-const LT_LT: LocaleNames = LocaleNames {
-    months_short: [
-        "01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12",
-    ],
-    months_long: [
-        "sausis",
-        "vasaris",
-        "kovas",
-        "balandis",
-        "gegužė",
-        "birželis",
-        "liepa",
-        "rugpjūtis",
-        "rugsėjis",
-        "spalis",
-        "lapkritis",
-        "gruodis",
-    ],
-    weekdays_short: ["sk", "pr", "an", "tr", "kt", "pn", "št"],
-    weekdays_long: [
-        "sekmadienis",
-        "pirmadienis",
-        "antradienis",
-        "trečiadienis",
-        "ketvirtadienis",
-        "penktadienis",
-        "šeštadienis",
-    ],
-};
-
-const SK_SK: LocaleNames = LocaleNames {
-    months_short: [
-        "jan", "feb", "mar", "apr", "máj", "jún", "júl", "aug", "sep", "okt", "nov", "dec",
-    ],
-    months_long: [
-        "január",
-        "február",
-        "marec",
-        "apríl",
-        "máj",
-        "jún",
-        "júl",
-        "august",
-        "september",
-        "október",
-        "november",
-        "december",
-    ],
-    weekdays_short: ["ne", "po", "ut", "st", "št", "pi", "so"],
-    weekdays_long: [
-        "nedeľa", "pondelok", "utorok", "streda", "štvrtok", "piatok", "sobota",
-    ],
-};
-
-const CS_CZ: LocaleNames = LocaleNames {
-    months_short: [
-        "led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro",
-    ],
-    months_long: [
-        "leden",
-        "únor",
-        "březen",
-        "duben",
-        "květen",
-        "červen",
-        "červenec",
-        "srpen",
-        "září",
-        "říjen",
-        "listopad",
-        "prosinec",
-    ],
-    weekdays_short: ["ne", "po", "út", "st", "čt", "pá", "so"],
-    weekdays_long: [
-        "neděle",
-        "pondělí",
-        "úterý",
-        "středa",
-        "čtvrtek",
-        "pátek",
-        "sobota",
-    ],
-};
-
-const NB_NO: LocaleNames = LocaleNames {
-    months_short: [
-        "jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "des",
-    ],
-    months_long: [
-        "januar",
-        "februar",
-        "mars",
-        "april",
-        "mai",
-        "juni",
-        "juli",
-        "august",
-        "september",
-        "oktober",
-        "november",
-        "desember",
-    ],
-    weekdays_short: ["søn.", "man.", "tir.", "ons.", "tor.", "fre.", "lør."],
-    weekdays_long: [
-        "søndag", "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag",
-    ],
-};
-
-const NN_NO: LocaleNames = LocaleNames {
-    months_short: NB_NO.months_short,
-    months_long: NB_NO.months_long,
-    weekdays_short: ["søn", "mån", "tys", "ons", "tor", "fre", "lau"],
-    weekdays_long: [
-        "søndag", "måndag", "tysdag", "onsdag", "torsdag", "fredag", "laurdag",
-    ],
-};
-
-const FR_FR: LocaleNames = LocaleNames {
-    months_short: [
-        "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
-        "déc.",
-    ],
-    months_long: [
-        "janvier",
-        "février",
-        "mars",
-        "avril",
-        "mai",
-        "juin",
-        "juillet",
-        "août",
-        "septembre",
-        "octobre",
-        "novembre",
-        "décembre",
-    ],
-    weekdays_short: ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."],
-    weekdays_long: [
-        "dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi",
-    ],
-};
-
-const ES_ES: LocaleNames = LocaleNames {
-    months_short: [
-        "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
-    ],
-    months_long: [
-        "enero",
-        "febrero",
-        "marzo",
-        "abril",
-        "mayo",
-        "junio",
-        "julio",
-        "agosto",
-        "septiembre",
-        "octubre",
-        "noviembre",
-        "diciembre",
-    ],
-    weekdays_short: ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"],
-    weekdays_long: [
-        "domingo",
-        "lunes",
-        "martes",
-        "miércoles",
-        "jueves",
-        "viernes",
-        "sábado",
-    ],
-};
-
-const PT_PT: LocaleNames = LocaleNames {
-    months_short: [
-        "jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.",
-        "dez.",
-    ],
-    months_long: [
-        "janeiro",
-        "fevereiro",
-        "março",
-        "abril",
-        "maio",
-        "junho",
-        "julho",
-        "agosto",
-        "setembro",
-        "outubro",
-        "novembro",
-        "dezembro",
-    ],
-    weekdays_short: [
-        "domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado",
-    ],
-    weekdays_long: [
-        "domingo",
-        "segunda-feira",
-        "terça-feira",
-        "quarta-feira",
-        "quinta-feira",
-        "sexta-feira",
-        "sábado",
-    ],
-};
-
-const IT_IT: LocaleNames = LocaleNames {
-    months_short: [
-        "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic",
-    ],
-    months_long: [
-        "gennaio",
-        "febbraio",
-        "marzo",
-        "aprile",
-        "maggio",
-        "giugno",
-        "luglio",
-        "agosto",
-        "settembre",
-        "ottobre",
-        "novembre",
-        "dicembre",
-    ],
-    weekdays_short: ["dom", "lun", "mar", "mer", "gio", "ven", "sab"],
-    weekdays_long: [
-        "domenica",
-        "lunedì",
-        "martedì",
-        "mercoledì",
-        "giovedì",
-        "venerdì",
-        "sabato",
-    ],
-};
-
-const NL_NL: LocaleNames = LocaleNames {
-    months_short: [
-        "jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec",
-    ],
-    months_long: [
-        "januari",
-        "februari",
-        "maart",
-        "april",
-        "mei",
-        "juni",
-        "juli",
-        "augustus",
-        "september",
-        "oktober",
-        "november",
-        "december",
-    ],
-    weekdays_short: ["zo", "ma", "di", "wo", "do", "vr", "za"],
-    weekdays_long: [
-        "zondag",
-        "maandag",
-        "dinsdag",
-        "woensdag",
-        "donderdag",
-        "vrijdag",
-        "zaterdag",
-    ],
-};
-
-const PL_PL: LocaleNames = LocaleNames {
-    months_short: [
-        "sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru",
-    ],
-    months_long: [
-        "styczeń",
-        "luty",
-        "marzec",
-        "kwiecień",
-        "maj",
-        "czerwiec",
-        "lipiec",
-        "sierpień",
-        "wrzesień",
-        "październik",
-        "listopad",
-        "grudzień",
-    ],
-    weekdays_short: ["niedz.", "pon.", "wt.", "śr.", "czw.", "pt.", "sob."],
-    weekdays_long: [
-        "niedziela",
-        "poniedziałek",
-        "wtorek",
-        "środa",
-        "czwartek",
-        "piątek",
-        "sobota",
-    ],
-};
-
-const PT_BR: LocaleNames = LocaleNames {
-    months_short: PT_PT.months_short,
-    months_long: PT_PT.months_long,
-    weekdays_short: ["dom.", "seg.", "ter.", "qua.", "qui.", "sex.", "sáb."],
-    weekdays_long: PT_PT.weekdays_long,
-};
-
-const JA_JP: LocaleNames = LocaleNames {
-    months_short: [
-        "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
-    ],
-    months_long: [
-        "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
-    ],
-    weekdays_short: ["日", "月", "火", "水", "木", "金", "土"],
-    weekdays_long: [
-        "日曜日",
-        "月曜日",
-        "火曜日",
-        "水曜日",
-        "木曜日",
-        "金曜日",
-        "土曜日",
-    ],
-};
-
-const KO_KR: LocaleNames = LocaleNames {
-    months_short: [
-        "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월",
-    ],
-    months_long: [
-        "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월",
-    ],
-    weekdays_short: ["일", "월", "화", "수", "목", "금", "토"],
-    weekdays_long: [
-        "일요일",
-        "월요일",
-        "화요일",
-        "수요일",
-        "목요일",
-        "금요일",
-        "토요일",
-    ],
-};
-
-const ZH_CN: LocaleNames = LocaleNames {
-    months_short: [
-        "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
-    ],
-    months_long: [
-        "一月",
-        "二月",
-        "三月",
-        "四月",
-        "五月",
-        "六月",
-        "七月",
-        "八月",
-        "九月",
-        "十月",
-        "十一月",
-        "十二月",
-    ],
-    weekdays_short: ["周日", "周一", "周二", "周三", "周四", "周五", "周六"],
-    weekdays_long: [
-        "星期日",
-        "星期一",
-        "星期二",
-        "星期三",
-        "星期四",
-        "星期五",
-        "星期六",
-    ],
-};
-
-const HU_HU: LocaleNames = LocaleNames {
-    months_short: [
-        "jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.",
-        "dec.",
-    ],
-    months_long: [
-        "január",
-        "február",
-        "március",
-        "április",
-        "május",
-        "június",
-        "július",
-        "augusztus",
-        "szeptember",
-        "október",
-        "november",
-        "december",
-    ],
-    weekdays_short: ["V", "H", "K", "Sze", "Cs", "P", "Szo"],
-    weekdays_long: [
-        "vasárnap",
-        "hétfő",
-        "kedd",
-        "szerda",
-        "csütörtök",
-        "péntek",
-        "szombat",
-    ],
-};

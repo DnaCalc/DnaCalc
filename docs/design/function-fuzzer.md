@@ -46,7 +46,7 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    source file or family) forward in the queue and gives them its values. The queue also counts use, changed code, time since
    the last visit and behaviour not yet settled.
 5. **Excel is asked sheets of up to 128 cases**, behind all other work, and never a case with a record of
-   stopping it (`cell_never.rs`). When a sheet keeps Excel busy its cases are asked alone until the one is found; it is
+   stopping it (`cell_never.rs`, `fuzz/known.rs`). When a sheet keeps Excel busy its cases are asked alone until the one is found; it is
    recorded as a finding, and the run ends after two such.
 6. **A new kind of difference is made simple** by cutting it down against Excel, 64 cuts at a time, and asked once more
    in a workbook of its own. Only then is it a finding.

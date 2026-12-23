@@ -101,7 +101,7 @@ fn functions(hints: &super::hints::HintBank) -> Vec<String> {
     let all = super::spec_gen::all_catalogue_call_functions();
     all.into_iter()
         .filter(|function| {
-            super::deep::deep_skip_reason(function).is_none()
+            super::known::skip_reason(function).is_none()
                 && !crate::cell_ask::OUTSIDE.contains(&function.as_str())
                 && DomainSpec::for_function_with_hints(function, hints)
                     .is_ok_and(|spec| spec.merged.sweep_static_skip_reason().is_none())

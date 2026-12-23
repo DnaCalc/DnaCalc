@@ -4,7 +4,7 @@
 use super::case::{Case, rows};
 use super::blocks;
 use super::ordinary;
-use crate::fuzz::deep::recipe_arg_to_json;
+use crate::fuzz::known::recipe_arg_to_json;
 use crate::fuzz::deep_shapes::{self, FAMILIES};
 use crate::fuzz::domain::{DomainSpec, mutate_case};
 use crate::fuzz::rng::{Rng, compact_to_f64, f64_to_compact, hex_f64, is_value2_exact, parse_hex_bits, step_ulps};

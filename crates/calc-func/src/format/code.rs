@@ -824,7 +824,7 @@ fn section_kind(section: &[char], decimal: char, group: Option<char>) -> Result<
                     at += 1;
                 }
             }
-            _ if matches!(lower(at), Some('y' | 'b' | 'e' | 'd' | 'm' | 'h' | 's')) => {
+            _ if matches!(lower(at), Some('y' | 'b' | 'e' | 'd' | 'm' | 'h' | 's' | super::region_codes::MONTH | super::region_codes::MINUTE)) => {
                 date(&mut kind)?;
                 // A run of one letter is one field (`dddd`).
                 let letter = lower(at);
