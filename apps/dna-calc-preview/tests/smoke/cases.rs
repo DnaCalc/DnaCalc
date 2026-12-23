@@ -23639,7 +23639,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("two arrows", "document.querySelectorAll('[data-dnacalc=trace-arrow]').length === 2")),
             Action::Ribbon("m", &["m-a", "TabFormulas.GroupFormulaAuditing.TraceRemoveArrowsMenu.TracePrecedentsRemoveArrows"]),
             Action::Wait(Check::Js("one arrow is left", "document.querySelectorAll('[data-dnacalc=trace-arrow]').length === 1")),
-            Action::Ribbon("m", &["m-a", "m-a.TraceDependentRemoveArrows"]),
+            Action::Ribbon("m", &["m-a", "TabFormulas.GroupFormulaAuditing.TraceRemoveArrowsMenu.TraceDependentRemoveArrows"]),
         ],
         checks: &[Check::Absent("trace-arrow"), Check::Absent("[data-dnacalc=refusal]")],
     },
