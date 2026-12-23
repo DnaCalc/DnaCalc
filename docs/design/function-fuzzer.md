@@ -32,6 +32,7 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    |---|---|
    | `ordinary` | What people have in workbooks, by the meaning of each argument: money, rates, dates, series with a season, words, criteria |
    | `region`, `shape` | The regions, hint files and designed shapes of the older fuzzers |
+   | `designed` | The rows of the designed batches, `tools/xtask-harness/fuzz/batches`, where earlier faults were |
    | `change` | A kept case with one thing changed |
    | `border` | Two neighbouring numbers between which our code goes another way, found by halving |
    | `constant` | Numbers written in the function's own source, and their neighbours |
@@ -75,6 +76,5 @@ lists them in `crates/calc-func/function-leftovers.tsv` under the family's bead.
   900 seconds keeps to that. A run starts only when the service answers a simple question within a minute.
 - Culture and separators are recorded with each answer, and kept answers of other settings are left aside.
 - Excel takes the Windows region when it starts. A run names the culture it expects (`--culture`), and answers of
-  a worker whose culture, separators or other international settings differ from the first answer's are set aside, not
-  counted as differences.
+  a worker whose culture or separators differ from the first answer's are set aside, not counted as differences.
 - Excel is asked through its documented interfaces only.

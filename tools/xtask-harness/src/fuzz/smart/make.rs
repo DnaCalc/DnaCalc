@@ -3,16 +3,39 @@
 
 use super::case::{Case, rows};
 use super::ordinary;
+use crate::fuzz::deep::recipe_arg_to_json;
 use crate::fuzz::deep_shapes::{self, FAMILIES};
 use crate::fuzz::domain::{DomainSpec, mutate_case};
 use crate::fuzz::rng::{Rng, compact_to_f64, f64_to_compact, hex_f64, is_value2_exact, parse_hex_bits, step_ulps};
+use calc_verdict::generator::Batch;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 /// Values that showed a fault somewhere, by the meaning of the argument they stood in.
 pub type Taught = BTreeMap<String, Vec<Value>>;
 
+/// The designed batches (`fuzz/batches/*.gen`): small grids and neighbourhoods where faults were found before.
+pub fn designed(root: &Path) -> Result<Vec<Batch>, String> {
+    let folder = root.join("tools/xtask-harness/fuzz/batches");
+    let files = std::fs::read_dir(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    let mut paths: Vec<_> = files.flatten().map(|file| file.path()).filter(|p| p.extension().is_some_and(|e| e == "gen")).collect();
+    paths.sort();
+    let mut out = Vec::new();
+    for path in paths {
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        out.extend(calc_verdict::generator::parse(&text)?);
+    }
+    Ok(out)
+}
+
+/// The place of `function` among a batch's calls.
+fn call_of(batch: &Batch, function: &str) -> Option<usize> {
+    batch.calls.iter().position(|call| call.function.eq_ignore_ascii_case(function))
+}
+
 pub struct Maker<'a> {
+    pub designed: &'a [Batch],
     pub spec: &'a DomainSpec,
     /// Numbers written in the function's own source file.
     pub constants: Vec<f64>,
@@ -90,6 +113,8 @@ impl Maker<'_> {
         out.extend(self.spec.regions.iter().map(|r| format!("region/{}/{function}", r.name)));
         let families = FAMILIES.iter().filter(|(family, _)| deep_shapes::family_has(family, function));
         out.extend(families.map(|(family, _)| format!("shape/{family}/{function}")));
+        let designed = self.designed.iter().filter(|batch| call_of(batch, function).is_some());
+        out.extend(designed.map(|batch| format!("designed/{}/{function}", batch.name.replace('/', "-"))));
         if self.spec.max_arity > 0 {
             out.push(format!("border/kept/{function}"));
             if !self.constants.is_empty() {
@@ -114,6 +139,15 @@ impl Maker<'_> {
                 spec.generate(region.kind, rng)
             }
             "shape" => deep_shapes::generate(detail, &spec.function, rng),
+            "designed" => {
+                let batch = self.designed.iter().find(|b| b.name.replace('/', "-") == detail)?;
+                let (row, mut args) = (rng.next_u64() % batch.len().max(1), Vec::new());
+                let taken = batch.visit(row..row + 1, call_of(batch, &spec.function)?, |_, given| {
+                    args = given.iter().map(recipe_arg_to_json).collect();
+                    Ok(())
+                });
+                taken.ok().map(|_| args)?
+            }
             "constant" => self.with_constant(kept, rng)?,
             "related" => self.with_taught(kept, rng)?,
             _ => self.changed(kept?, rng),
@@ -231,6 +265,21 @@ mod tests {
     fn a_source_file_gives_its_numbers() {
         let source = "const A: f64 = 0.000_001; // 77.5\nif x > 1.5e-7*y && n < 200 { z[3] = f64::from_bits(0x4005bf0a8b145769) }\nfor i in 0..50 {}\n#[cfg(test)] 99.5";
         assert_eq!(constants(source), [1.5e-7, 1e-6, std::f64::consts::E, 200.0]);
+    }
+
+    #[test]
+    fn a_designed_batch_gives_its_rows_to_each_function_it_calls() {
+        let designed = designed(&crate::corpus::repository_root()).unwrap();
+        let spec = DomainSpec::for_function("ROUNDUP").unwrap();
+        let taught = Taught::new();
+        let maker = Maker { spec: &spec, designed: &designed, constants: Vec::new(), taught: &taught };
+        let arm = "designed/round-typed-grid/ROUNDUP";
+        assert!(maker.arms().iter().any(|a| a == arm));
+        let mut rng = Rng::from_seed(1);
+        for _ in 0..50 {
+            let case = maker.make(arm, None, &mut rng).unwrap();
+            assert!(case.args.len() == 2 && case.ordinary(), "{}", case.shown());
+        }
     }
 
     #[test]

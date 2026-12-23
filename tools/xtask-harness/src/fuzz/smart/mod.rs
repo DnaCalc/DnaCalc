@@ -139,6 +139,7 @@ fn a_seed() -> u64 {
 fn explore(root: &Path, options: &Options) -> Result<(), String> {
     let hints = super::hints::load_default_hints()?;
     let known = queue::read_order(root)?;
+    let designed = make::designed(root)?;
     let context = excel::invocation(&excel::usual_settings());
     let taught = Taught::new();
     println!("{} places are counted", cover::places());
@@ -147,7 +148,7 @@ fn explore(root: &Path, options: &Options) -> Result<(), String> {
     for function in &functions {
         let spec = DomainSpec::for_function_with_hints(function, &hints)?;
         let source = source(root, known.get(function).map_or("", |k| &k.source));
-        let maker = Maker { spec: &spec, constants: make::constants(&source), taught: &taught };
+        let maker = Maker { spec: &spec, designed: &designed, constants: make::constants(&source), taught: &taught };
         let constants = maker.constants.len();
         let mut explorer = explore::Explorer::new(maker, &context, options.seed.unwrap_or(1));
         let (mut arms, started) = (Arms::default(), Instant::now());
@@ -189,6 +190,7 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
     let store = Store::open(options.folder.clone())?;
     let hints = super::hints::load_default_hints()?;
     let known = queue::read_order(root)?;
+    let designed = make::designed(root)?;
     let all = if options.functions.is_empty() { functions(&hints) } else { options.functions.clone() };
     let client = super::oracle::connect_client(options.endpoint.as_deref())?;
     let holds: Vec<PathBuf> = std::iter::once(store.folder.join("PAUSE")).chain(options.reserved.clone()).collect();
@@ -213,6 +215,7 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         let setting = Setting {
             spec: &spec,
             source: &source(root, known.get(&function).map_or("", |k| &k.source)),
+            designed: &designed,
             taught: &taught(&store.findings(), &hints),
             store: &store,
             engine: &engine,
@@ -254,10 +257,7 @@ fn recheck(options: &Options) -> Result<(), String> {
     let store = Store::open(options.folder.clone())?;
     let (mut open, mut repaired) = (0, 0);
     for record in store.findings() {
-        let settings = serde_json::json!({"calculation_settings": {"user_culture": record.settings["culture"],
-            "international_decimal_separator": record.settings["decimal"],
-            "international_thousands_separator": record.settings["thousands"]}});
-        let ours = excel::ours_alone(&record.cells, &record.formula, &settings);
+        let ours = excel::ours_alone(&record.cells, &record.formula, &record.settings);
         if excel::judge(&record.excel, &ours) == excel::Verdict::Same {
             repaired += 1;
             continue;

@@ -1,7 +1,7 @@
 //! Asking Excel and our own code the same sheet, and what counts as a difference.
 
 use super::case::{BAND, Case};
-use crate::cell_ask::{case as single_case, provenance};
+use crate::cell_ask::{case as single_case, other_settings, provenance};
 use crate::cell_context::{evaluate_probes, on_a_deep_stack, recorded_clock, recorded_locale, spill_unread};
 use crate::cell_service::{Failure, PROBES, Question, Reading, ask, ask_sheet};
 use calc_verdict::{Severity, WitnessInvocation};
@@ -122,19 +122,11 @@ pub trait Excel {
 
 pub struct Live {
     client: Client,
+    /// The settings of the first answer. Answers of an Excel with others are left aside ([`other_settings`]).
     settings: Value,
-    /// The settings of the first answer. Excel takes the Windows region when it starts, so one that was started
-    /// again while someone tried another region answers by other rules than its neighbours.
-    environment: Value,
     /// While one of these files is there, nothing is asked.
     holds: Vec<PathBuf>,
     spent: f64,
-}
-
-/// What of a worker's environment can change an answer.
-fn rules(environment: &Value) -> Value {
-    let keys = ["file_version", "user_culture", "decimal_separator", "thousands_separator", "international"];
-    keys.iter().map(|key| ((*key).to_owned(), environment[*key].clone())).collect::<Map<String, Value>>().into()
 }
 
 impl Live {
@@ -149,7 +141,7 @@ impl Live {
         if given != culture {
             return Err(format!("Excel answers with the culture {given}, not {culture}; see --culture"));
         }
-        Ok(Self { client, settings, environment: rules(&reading.environment), holds, spent: 0.0 })
+        Ok(Self { client, settings, holds, spent: 0.0 })
     }
 
     fn held(&self) -> Result<(), Failure> {
@@ -168,7 +160,7 @@ impl Excel for Live {
         let reply = ask_sheet(&self.client, &cells, &formulas, WAIT);
         self.spent += started.elapsed().as_secs_f64();
         let (answers, environment) = reply?;
-        if rules(&environment) != self.environment {
+        if other_settings(&environment, &self.settings).is_some() {
             return Ok(vec![Err("an Excel with other settings answered".to_owned()); cases.len()]);
         }
         let readable = |answer: Value| {
@@ -182,10 +174,11 @@ impl Excel for Live {
         let started = Instant::now();
         let reading = ask(&self.client, &[Question { cells, formula }], WAIT).remove(0);
         self.spent += started.elapsed().as_secs_f64();
-        if reading.as_ref().is_ok_and(|reading| rules(&reading.environment) != self.environment) {
-            return Err(Failure::Unread("an Excel with other settings answered".to_owned()));
+        let reading = reading?;
+        match other_settings(&reading.environment, &self.settings) {
+            Some(other) => Err(other),
+            None => Ok(reading),
         }
-        reading
     }
 
     fn settings(&self) -> &Value {

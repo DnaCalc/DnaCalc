@@ -37,6 +37,7 @@ impl Default for Limits {
 pub struct Setting<'a> {
     pub spec: &'a DomainSpec,
     pub source: &'a str,
+    pub designed: &'a [calc_verdict::generator::Batch],
     pub taught: &'a Taught,
     pub store: &'a Store,
     pub engine: &'a str,
@@ -74,11 +75,14 @@ struct Visitor<'a, 'e> {
     stop: Option<Stop>,
 }
 
-/// The excel settings a kept answer carries.
-fn stamp(settings: &Value) -> Value {
-    let of = |key: &str| settings["calculation_settings"][key].clone();
-    json!({"excel_build": settings["excel_build"], "culture": of("user_culture"),
-        "decimal": of("international_decimal_separator"), "thousands": of("international_thousands_separator"), "clock": of("calculation_clock")})
+/// A short name for the settings an answer was given under, whatever the time and the Excel build.
+fn name_of(settings: &Value) -> String {
+    let mut rules = settings["calculation_settings"].clone();
+    if let Some(rules) = rules.as_object_mut() {
+        rules.retain(|key, _| !key.starts_with("calculation_clock"));
+    }
+    let culture = rules["user_culture"].as_str().unwrap_or_default().to_owned();
+    format!("{culture} {:016x}", hash64(rules.to_string().as_bytes()))
 }
 
 /// Why a case is not sent, or None.
@@ -172,9 +176,9 @@ impl Visitor<'_, '_> {
         if !self.signatures.insert(signature.clone()) {
             return;
         }
-        let settings = stamp(self.excel.settings());
-        let text = |key: &str| settings[key].as_str().map(str::to_owned);
-        let separators = [text("decimal"), text("thousands")].map(Option::unwrap_or_default).join(" and ");
+        let settings = self.excel.settings().clone();
+        let text = |key: &str| settings["calculation_settings"][key].as_str().map(str::to_owned);
+        let separators = ["international_decimal_separator", "international_thousands_separator"].map(|key| text(key).unwrap_or_default());
         self.records.push(Record {
             finding: Finding {
                 format: smart_fuzz::finding::FORMAT.to_owned(),
@@ -187,9 +191,9 @@ impl Visitor<'_, '_> {
                 seed: self.setting.seed,
                 arm: from.arm.clone(),
                 bead: None,
-                excel_build: text("excel_build").filter(|build| !build.is_empty()),
-                locale: text("culture"),
-                separators: Some(separators),
+                excel_build: settings["excel_build"].as_str().filter(|build| !build.is_empty()).map(str::to_owned),
+                locale: text("user_culture"),
+                separators: Some(separators.join(" and ")),
             },
             function: case.function.clone(),
             call: case.clone(),
@@ -205,15 +209,11 @@ impl Visitor<'_, '_> {
 
     /// Judges the kept answers with today's code. Those that still agree settle what they show.
     fn recall(&mut self) -> Vec<Answered> {
-        let settings = json!(self.excel.settings()["calculation_settings"]);
+        let settings = name_of(self.excel.settings());
         let kept = std::mem::take(&mut self.kept);
         let mut changed = Vec::new();
-        // An answer read with other separators says nothing about these.
-        let (same, other): (Vec<Kept>, Vec<Kept>) = kept.into_iter().partition(|k| {
-            k.settings["culture"] == settings["user_culture"]
-                && k.settings["decimal"] == settings["international_decimal_separator"]
-                && k.settings["thousands"] == settings["international_thousands_separator"]
-        });
+        // An answer given under other settings says nothing about these.
+        let (same, other): (Vec<Kept>, Vec<Kept>) = kept.into_iter().partition(|k| k.settings == settings);
         self.kept = other;
         for part in same.chunks(MOST) {
             let cases: Vec<Case> = part.iter().map(|k| k.case.clone()).collect();
@@ -251,7 +251,7 @@ impl Visitor<'_, '_> {
                     self.visit.agreed += 1;
                     let case = &answer.candidate.case;
                     if self.explorer.settle(case) > 0 {
-                        let settings = stamp(self.excel.settings());
+                        let settings = name_of(self.excel.settings());
                         self.kept.push(Kept { case: case.clone(), excel: excel.clone(), settings });
                     }
                     continue;
@@ -338,7 +338,7 @@ pub fn visit(setting: &Setting, excel: &mut dyn Excel, arms: &mut Arms) -> (Visi
     let (started, spent) = (Instant::now(), excel.spent());
     let function = setting.spec.function.clone();
     let context = invocation(excel.settings());
-    let maker = Maker { spec: setting.spec, constants: super::make::constants(setting.source), taught: setting.taught };
+    let maker = Maker { spec: setting.spec, designed: setting.designed, constants: super::make::constants(setting.source), taught: setting.taught };
     let records: Vec<Record> = setting.store.findings().into_iter().filter(|r| r.function == function).collect();
     // The finding's own sort and route, so that a visit does not take it up again.
     let known = records.iter().map(|r| {
@@ -520,7 +520,7 @@ mod tests {
         let spec = DomainSpec::for_function(function).unwrap();
         let taught = Taught::new();
         let limits = Limits { looks: 300, round: 48, rounds: 4, ..Limits::default() };
-        let setting = Setting { spec: &spec, source: "x > 1000.0", taught: &taught, store, engine: "test", seed, limits };
+        let setting = Setting { spec: &spec, source: "x > 1000.0", designed: &[], taught: &taught, store, engine: "test", seed, limits };
         visit(&setting, excel, &mut store.arms())
     }
 

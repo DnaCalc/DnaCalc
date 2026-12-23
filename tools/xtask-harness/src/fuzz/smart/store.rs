@@ -18,8 +18,8 @@ use std::path::PathBuf;
 pub struct Kept {
     pub case: Case,
     pub excel: Value,
-    /// The Excel build, culture and separators of the answer.
-    pub settings: Value,
+    /// The name of the settings Excel had.
+    pub settings: String,
 }
 
 /// A finding with all it takes to judge it again.
@@ -33,6 +33,7 @@ pub struct Record {
     pub formula: String,
     pub excel: Value,
     pub ours: Value,
+    /// Excel's settings, as an answered set records them.
     pub settings: Value,
     /// Whether people type such numbers.
     pub ordinary: bool,
@@ -160,14 +161,9 @@ pub fn as_set(name: &str, records: &[&Record]) -> (Value, Value) {
         case["answer"] = record.excel.clone();
         answers.push(case);
     }
-    let settings = records.first().map_or(Value::Null, |record| record.settings.clone());
-    let provenance = json!({"calculation_settings": {"user_culture": settings["culture"],
-        "international_decimal_separator": settings["decimal"], "international_thousands_separator": settings["thousands"],
-        "calculation_clock": settings["clock"], "calculation_clock_after": settings["clock"]},
-        "excel_build": settings["excel_build"]});
     let set = |cases: Vec<Value>| json!({"format": FORMAT, "family": "functions", "layouts": layouts, "cases": cases});
     let mut answered = set(answers);
-    answered["capture_provenance"] = provenance;
+    answered["capture_provenance"] = records.first().map_or(Value::Null, |record| record.settings.clone());
     (set(questions), answered)
 }
 

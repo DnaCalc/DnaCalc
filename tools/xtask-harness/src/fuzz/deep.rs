@@ -459,7 +459,7 @@ impl RecipeRows {
 }
 
 /// A recipe argument in the fuzzer's JSON argument form (`json_arg_to_touchstone`).
-fn recipe_arg_to_json(arg: &calc_verdict::generator::Argument) -> Value {
+pub(super) fn recipe_arg_to_json(arg: &calc_verdict::generator::Argument) -> Value {
     use calc_verdict::generator::Argument;
     match arg {
         Argument::Number(bits) => Value::String(format!("0x{bits:016x}")),
