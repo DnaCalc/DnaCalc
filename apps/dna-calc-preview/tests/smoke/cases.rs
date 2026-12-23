@@ -23040,7 +23040,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-node='h-t.style.TableStyleMedium3']"),
             Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
             // One cell stands for the region around it.
-            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$2")),
+            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$1:$A$3")),
             Action::Keys("[data-field='create-table.range']", "\u{e007}"),
             Action::Wait(Check::Js("the header is filled and bold and every other row striped", "(() => { \
                 const look = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)); \
