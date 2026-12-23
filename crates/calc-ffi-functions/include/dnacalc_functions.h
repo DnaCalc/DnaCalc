@@ -12,6 +12,14 @@
 #define DNACALC_FUNCTIONS_H
 #include <stddef.h>
 #include <stdint.h>
+/* 32-bit Windows programs call the library, and it calls them, by stdcall, the convention of Windows and of VBA's
+ * Declare. Everywhere else a processor has one convention and this says nothing. */
+#if defined(_WIN32) && !defined(_WIN64)
+#define DNA_API __stdcall
+#else
+#define DNA_API
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -75,25 +83,29 @@ typedef struct dna_settings {
     uint32_t utf16;        /* 1: answers have DNA_TEXT16, and a place in a formula counts 16-bit units, as .NET does */
 } dna_settings;
 
-uint32_t dna_version(void); /* 1 */
-int32_t dna_engine_new(const dna_settings *settings, dna_engine **engine);
-void dna_engine_free(dna_engine *engine);
-const char *dna_last_error(const dna_engine *engine); /* valid until the next call on the engine */
-void dna_free(const dna_table *answer);
+uint32_t DNA_API dna_version(void); /* 1 */
+int32_t DNA_API dna_engine_new(const dna_settings *settings, dna_engine **engine);
+void DNA_API dna_engine_free(dna_engine *engine);
+const char *DNA_API dna_last_error(const dna_engine *engine); /* valid until the next call on the engine */
+void DNA_API dna_free(const dna_table *answer);
 
 /* Call a worksheet function by its name. The answer is a table of one cell, or of the shape of an array answer.
  * Arrays work as in a formula: PMT with an array of rates answers an array of payments. There is no formula and no
  * sheet: LET, LAMBDA and its helpers, INDIRECT, SHEET, and ROW without an argument need dnacalc_formulas.h, and
  * functions of a program are defined and used there too. */
-int32_t dna_call(dna_engine *engine, const char *function, const dna_value *arguments, uint32_t count,
+int32_t DNA_API dna_call(dna_engine *engine, const char *function, const dna_value *arguments, uint32_t count,
                  const dna_table **answer);
 
 /* Every worksheet function, one in each row: name, signature, description, fewest and most arguments,
  * whether it is volatile, whether DNA Calc can calculate it. */
-int32_t dna_functions(dna_engine *engine, const dna_table **answer);
+int32_t DNA_API dna_functions(dna_engine *engine, const dna_table **answer);
 /* The parameters of one function, one in each row: name, whether it is optional, whether it repeats,
  * whether it takes only cells. */
-int32_t dna_parameters(dna_engine *engine, const char *function, const dna_table **answer);
+int32_t DNA_API dna_parameters(dna_engine *engine, const char *function, const dna_table **answer);
+
+/* For VBA, which reads no memory at an address. dna_copy moves size bytes; dna_copy_error gives the error in UTF-16. */
+void DNA_API dna_copy(void *to, const void *from, size_t size);
+uint32_t DNA_API dna_copy_error(const dna_engine *engine, uint16_t *text, uint32_t size); /* its whole length */
 
 #ifdef __cplusplus
 }

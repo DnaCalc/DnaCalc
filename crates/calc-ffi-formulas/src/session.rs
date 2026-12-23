@@ -15,7 +15,10 @@ struct Defined(RefCell<Vec<(String, Rc<dyn UserFunction>)>>);
 impl Part for Defined {}
 
 fn defined(engine: &Engine) -> Rc<Defined> {
-    engine.part(|| Ok(Defined::default())).ok().expect("it is made without fail")
+    engine
+        .part(|| Ok(Defined::default()))
+        .ok()
+        .expect("it is made without fail")
 }
 
 /// An empty session with the engine's settings, whose cells are empty until they are set.
@@ -47,24 +50,38 @@ pub fn add_functions(engine: &Engine, table: &mut CallableTable) -> Done<()> {
 }
 
 pub fn function_names(engine: &Engine) -> Vec<String> {
-    defined(engine).0.borrow().iter().map(|(name, _)| name.clone()).collect()
+    defined(engine)
+        .0
+        .borrow()
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect()
 }
 
 pub fn define(engine: &Engine, name: &str, function: Rc<dyn UserFunction>) -> Done<()> {
-    CallableTable::new().register(name, function.clone()).map_err(refused)?;
+    CallableTable::new()
+        .register(name, function.clone())
+        .map_err(refused)?;
     let defined = defined(engine);
     let mut functions = defined.0.borrow_mut();
     functions.retain(|(other, _)| !other.eq_ignore_ascii_case(name));
     functions.push((name.to_owned(), function));
     drop(functions);
-    engine.parts().iter().try_for_each(|part| part.functions_changed(engine))
+    engine
+        .parts()
+        .iter()
+        .try_for_each(|part| part.functions_changed(engine))
 }
 
 /// Put values in a session's cells, row by row from `first`.
 pub fn set(session: &mut Session, first: CellKey, columns: u32, cells: &[Value]) -> Done<()> {
     for (index, cell) in cells.iter().enumerate() {
         let index = index as u32;
-        let at = CellKey::new(first.sheet(), first.row() + index / columns, first.column() + index % columns);
+        let at = CellKey::new(
+            first.sheet(),
+            first.row() + index / columns,
+            first.column() + index % columns,
+        );
         let at = at.map_err(|_| bad("the cells do not fit on a sheet"))?;
         // SAFETY: the caller of the C function vouches for its values.
         let value = unsafe { cell.cell() }.map_err(bad)?;
@@ -88,12 +105,16 @@ pub fn answer(session: &Session, calculation: &Calculation) -> Done<CalcValue> {
     if let Some(value) = &calculation.result {
         return Ok(value.clone());
     }
-    let Some(first) = calculation.diagnostics.first() else { return Err(Fault(FAILED, "no value and no reason".into())) };
+    let Some(first) = calculation.diagnostics.first() else {
+        return Err(Fault(FAILED, "no value and no reason".into()));
+    };
     let waits = match first {
         Diagnostic::Compile(error) => display::compile_owner(error).is_some(),
         Diagnostic::Eval(fault) => display::eval_owner(fault).is_some(),
         _ => false,
     };
-    Err(Fault(if waits { NOT_MODELLED } else { REFUSED }, display::diagnostic(session, first)))
+    Err(Fault(
+        if waits { NOT_MODELLED } else { REFUSED },
+        display::diagnostic(session, first),
+    ))
 }
-

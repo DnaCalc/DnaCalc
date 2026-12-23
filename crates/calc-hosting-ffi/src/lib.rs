@@ -6,11 +6,13 @@
 mod value;
 
 use calc_fml::{CallableTable, FormatProfile};
-use calc_host::automation::{Actor, AutomationHost, CallerContext, FileOrigin, Grant, HostRuntime, WorkbookAutomation};
+use calc_host::automation::{
+    Actor, AutomationHost, CallerContext, FileOrigin, Grant, HostRuntime, WorkbookAutomation,
+};
 use calc_host::value::{ArrayShape, CalcArray, CalcValue, CellKey, GridArea, ReferenceLike};
 use calc_host::{
-    FormulaPolicy, HostOptions, HostProgress, HostSession, MemorySource, OpenPolicy, ProjectedValue, ProjectionRequest,
-    ReferenceTarget, SavePolicy, SessionCommand, project_values,
+    FormulaPolicy, HostOptions, HostProgress, HostSession, MemorySource, OpenPolicy,
+    ProjectedValue, ProjectionRequest, ReferenceTarget, SavePolicy, SessionCommand, project_values,
 };
 use calc_host_vba::{ApplicationOptions, Outcome, Placement, ProjectGrant, WorkbookEvents};
 use calc_macro_security::MacroSecurity;
@@ -19,7 +21,8 @@ use calc_object_model::profile::ApplicationHost;
 use calc_object_model::{AutoError, AutoValue, ObjectModel, ObjectRef};
 use dnacalc_formulas::functions::value::{Builder, Table, Value};
 use dnacalc_formulas::functions::{
-    BAD_ARGUMENT, Done, Engine, Fault, NOT_MODELLED, Part, REFUSED, bad, give, on, refused, system_clock, text, values,
+    BAD_ARGUMENT, Done, Engine, Fault, NOT_MODELLED, Part, REFUSED, bad, give, on, refused,
+    system_clock, text, values,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -34,10 +37,13 @@ fn model_fault(error: AutoError) -> Fault {
         AutoError::NotModelled { .. } | AutoError::NotAvailableHere { .. } => NOT_MODELLED,
         _ => REFUSED,
     };
-    Fault(status, format!("{} ({})", error.description(), error.number()))
+    Fault(
+        status,
+        format!("{} ({})", error.description(), error.number()),
+    )
 }
 
-type Reader = unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_void) -> i32;
+type Reader = unsafe extern "system" fn(*mut c_void, *const c_char, *mut c_void) -> i32;
 
 /// The application an engine is: the runtime, which its first workbook makes, and the open workbooks.
 struct Application {
@@ -81,15 +87,26 @@ impl ApplicationHost for Surroundings {
     }
     fn run(&self, name: &str, arguments: &[AutoValue]) -> Result<AutoValue, AutoError> {
         if !arguments.is_empty() {
-            return Err(AutoError::not_modelled("Application.Run with arguments from a program", "dc-gxib3"));
+            return Err(AutoError::not_modelled(
+                "Application.Run with arguments from a program",
+                "dc-gxib3",
+            ));
         }
-        let (Some(book), Some(model)) = (self.book.borrow().upgrade(), self.model.borrow().upgrade()) else {
+        let (Some(book), Some(model)) =
+            (self.book.borrow().upgrade(), self.model.borrow().upgrade())
+        else {
             return Err(AutoError::Disconnected);
         };
-        let ran = model.with_lent_session(|session| book.run_procedure(session, name, &[])).ok_or(AutoError::Disconnected)?;
+        let ran = model
+            .with_lent_session(|session| book.run_procedure(session, name, &[]))
+            .ok_or(AutoError::Disconnected)?;
         match ran.outcome {
             Outcome::Success(_) => Ok(AutoValue::Empty),
-            Outcome::RuntimeError { number, description, .. } => Err(AutoError::excel(number, description)),
+            Outcome::RuntimeError {
+                number,
+                description,
+                ..
+            } => Err(AutoError::excel(number, description)),
             Outcome::NotCallable(why) | Outcome::Failed(why) => Err(AutoError::excel(1004, why)),
             other => Err(AutoError::not_modelled(format!("{other:?}"), "dc-gxib3")),
         }
@@ -119,8 +136,16 @@ impl AutomationHost for Surroundings {
 
 struct Sink(Option<Vec<u8>>);
 
-fn functions_for(engine: &Engine, project: &WorkbookEvents, with_project: bool) -> Done<CallableTable> {
-    let mut table = if with_project { project.functions() } else { CallableTable::new() };
+fn functions_for(
+    engine: &Engine,
+    project: &WorkbookEvents,
+    with_project: bool,
+) -> Done<CallableTable> {
+    let mut table = if with_project {
+        project.functions()
+    } else {
+        CallableTable::new()
+    };
     dnacalc_formulas::session::add_functions(engine, &mut table)?;
     Ok(table)
 }
@@ -141,24 +166,36 @@ impl Application {
         let mut held = self.runtime.borrow_mut();
         held.get_or_insert_with(|| {
             let runtime = HostRuntime::new();
-            runtime.set_regional_options(&HostOptions { locale: Some(locale), ..HostOptions::default() });
+            runtime.set_regional_options(&HostOptions {
+                locale: Some(locale),
+                ..HostOptions::default()
+            });
             let loader = self.reader.get().map(|(read, user)| {
                 Rc::new(move |path: &str| {
                     let path = CString::new(path).map_err(|why| why.to_string())?;
                     let mut sink = Sink(None);
                     // SAFETY: the caller of dna_read_files_with vouches for the callback and its data.
                     let status = unsafe { read(user, path.as_ptr(), (&raw mut sink).cast()) };
-                    sink.0.filter(|_| status == 0).ok_or_else(|| "the program gave no such file".to_owned())
+                    sink.0
+                        .filter(|_| status == 0)
+                        .ok_or_else(|| "the program gave no such file".to_owned())
                 }) as Rc<dyn Fn(&str) -> Result<Vec<u8>, String>>
             });
-            calc_host_vba::install_application_in(&runtime, ApplicationOptions {
-                max_steps: VBA_STEPS,
-                backend: None,
-                loader,
-                saver: None,
-                grant: self.level.get().vba_policy().map(|policy| ProjectGrant::trust_all("dnacalc.h", policy)),
-                context: Default::default(),
-            });
+            calc_host_vba::install_application_in(
+                &runtime,
+                ApplicationOptions {
+                    max_steps: VBA_STEPS,
+                    backend: None,
+                    loader,
+                    saver: None,
+                    grant: self
+                        .level
+                        .get()
+                        .vba_policy()
+                        .map(|policy| ProjectGrant::trust_all("dnacalc.h", policy)),
+                    context: Default::default(),
+                },
+            );
             runtime
         })
         .clone()
@@ -168,9 +205,13 @@ impl Application {
         let locale = FormatProfile::for_culture(&engine.locale).expect("the engine checked it");
         let runtime = self.runtime(locale);
         let level = self.level.get();
-        let options = HostOptions { locale: Some(locale), ..HostOptions::default() };
+        let options = HostOptions {
+            locale: Some(locale),
+            ..HostOptions::default()
+        };
         let source = Arc::new(MemorySource::new(bytes).named(name));
-        let mut session = HostSession::open(source, &OpenPolicy::default(), options).map_err(refused)?;
+        let mut session =
+            HostSession::open(source, &OpenPolicy::default(), options).map_err(refused)?;
         session.set_clock(Some(engine.now.unwrap_or_else(system_clock)));
         session.set_formula_policy(FormulaPolicy::from_level(level));
         if let Some(seed) = engine.seed {
@@ -182,7 +223,12 @@ impl Application {
         let placement = Placement::in_runtime(&runtime, id);
         let own = match level.vba_policy() {
             Some(policy) => calc_host_vba::prepare_file_project(
-                &placement, &ProjectGrant::trust_all("dnacalc.h", policy), session.borrow().host(), name, VBA_STEPS, None,
+                &placement,
+                &ProjectGrant::trust_all("dnacalc.h", policy),
+                session.borrow().host(),
+                name,
+                VBA_STEPS,
+                None,
             )
             .map_err(refused)?,
             None => None,
@@ -190,21 +236,40 @@ impl Application {
         let has_project = own.is_some();
         let project = match own {
             Some(own) => own,
-            None => calc_host_vba::prepare_plain_workbook(&placement, session.borrow().host(), name, VBA_STEPS, None)
-                .map_err(refused)?,
+            None => calc_host_vba::prepare_plain_workbook(
+                &placement,
+                session.borrow().host(),
+                name,
+                VBA_STEPS,
+                None,
+            )
+            .map_err(refused)?,
         };
         let functions = functions_for(engine, &project, has_project)?;
         if has_project {
-            project.clone().install_with_registry(&mut session.borrow_mut(), functions);
+            project
+                .clone()
+                .install_with_registry(&mut session.borrow_mut(), functions);
         } else {
             session.borrow_mut().set_user_functions(functions);
         }
         project.adopt_shared(session.clone(), true);
         session.borrow_mut().notify_workbook_open();
-        let application = Rc::new(Surroundings { book: RefCell::new(Rc::downgrade(&project)), model: Default::default(), events: Cell::new(true) });
+        let application = Rc::new(Surroundings {
+            book: RefCell::new(Rc::downgrade(&project)),
+            model: Default::default(),
+            events: Cell::new(true),
+        });
         // The program is a caller of its own: it wrote the call, whatever the workbook's macros may do.
-        let context = CallerContext::new(Actor::Face, Grant::new(MacroSecurity::Unguarded, FileOrigin::Local));
-        let model = Rc::new(WorkbookAutomation::with_caller(application.clone(), &runtime, context));
+        let context = CallerContext::new(
+            Actor::Face,
+            Grant::new(MacroSecurity::Unguarded, FileOrigin::Local),
+        );
+        let model = Rc::new(WorkbookAutomation::with_caller(
+            application.clone(),
+            &runtime,
+            context,
+        ));
         *application.model.borrow_mut() = Rc::downgrade(&model);
         Ok(Box::new(Book {
             engine,
@@ -229,8 +294,12 @@ impl Application {
 impl Book {
     fn area(&self, session: &HostSession, address: &str) -> Done<GridArea> {
         let host = session.host();
-        let sheet = host.loaded().active_sheet().or_else(|| host.sheets().first().map(|sheet| sheet.id()));
-        let at = CellKey::new(sheet.ok_or_else(|| bad("the workbook has no sheet"))?, 1, 1).expect("A1");
+        let sheet = host
+            .loaded()
+            .active_sheet()
+            .or_else(|| host.sheets().first().map(|sheet| sheet.id()));
+        let at =
+            CellKey::new(sheet.ok_or_else(|| bad("the workbook has no sheet"))?, 1, 1).expect("A1");
         match host.resolve_reference_text(at, address) {
             ReferenceTarget::Area(area) => Ok(area),
             _ => Err(bad(format!("{address:?} names no cells of this workbook"))),
@@ -243,7 +312,12 @@ impl Book {
             match session.advance_calculation() {
                 HostProgress::Failed(why) => return Err(refused(why)),
                 HostProgress::Manual | HostProgress::Cancelled | HostProgress::Current => break,
-                HostProgress::Waiting { .. } => return Err(Fault(NOT_MODELLED, "the calculation waits for data from outside".into())),
+                HostProgress::Waiting { .. } => {
+                    return Err(Fault(
+                        NOT_MODELLED,
+                        "the calculation waits for data from outside".into(),
+                    ));
+                }
                 _ => {}
             }
         }
@@ -252,12 +326,24 @@ impl Book {
 
     fn member(&self, object: u64, member: &str, how: &str, args: Vec<AutoValue>) -> Done<Table> {
         let model = self.model.as_ref();
-        application(self.engine_ref())?.runtime.borrow().as_ref().expect("it has a workbook").activate_workbook(self.id);
+        application(self.engine_ref())?
+            .runtime
+            .borrow()
+            .as_ref()
+            .expect("it has a workbook")
+            .activate_workbook(self.id);
         let mut session = self.session.borrow_mut();
-        let answer = self.model.with_event_session(&mut session, false, || -> Done<AutoValue> {
-            let target = if object == 0 { model.application() } else { self.object(object)? };
-            Ok(AddinObjects::member(model, &target, member, how, args).map_err(model_fault)?)
-        })?;
+        let answer =
+            self.model
+                .with_event_session(&mut session, false, || -> Done<AutoValue> {
+                    let target = if object == 0 {
+                        model.application()
+                    } else {
+                        self.object(object)?
+                    };
+                    Ok(AddinObjects::member(model, &target, member, how, args)
+                        .map_err(model_fault)?)
+                })?;
         value::table_of(answer, &mut |object| {
             let number = self.last_object.get() + 1;
             self.last_object.set(number);
@@ -268,7 +354,11 @@ impl Book {
     }
 
     fn object(&self, number: u64) -> Done<ObjectRef> {
-        self.objects.borrow().get(&number).cloned().ok_or_else(|| bad("the object was released"))
+        self.objects
+            .borrow()
+            .get(&number)
+            .cloned()
+            .ok_or_else(|| bad("the object was released"))
     }
 
     fn engine_ref(&self) -> &Engine {
@@ -278,7 +368,9 @@ impl Book {
 }
 
 unsafe fn on_book(book: *const Book, call: impl FnOnce(&Book) -> Done<()>) -> i32 {
-    let Some(book) = (unsafe { book.as_ref() }) else { return BAD_ARGUMENT };
+    let Some(book) = (unsafe { book.as_ref() }) else {
+        return BAD_ARGUMENT;
+    };
     unsafe { on(book.engine, |_| call(book)) }
 }
 
@@ -291,7 +383,7 @@ fn before_books(engine: &Engine) -> Done<Rc<Application>> {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_allow_macros(engine: *mut Engine, level: u32) -> i32 {
+pub unsafe extern "system" fn dna_allow_macros(engine: *mut Engine, level: u32) -> i32 {
     unsafe {
         on(engine, |engine| {
             before_books(engine)?.level.set(match level {
@@ -306,24 +398,38 @@ pub unsafe extern "C" fn dna_allow_macros(engine: *mut Engine, level: u32) -> i3
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_read_files_with(engine: *mut Engine, reader: Option<Reader>, user: *mut c_void) -> i32 {
+pub unsafe extern "system" fn dna_read_files_with(
+    engine: *mut Engine,
+    reader: Option<Reader>,
+    user: *mut c_void,
+) -> i32 {
     unsafe {
         on(engine, |engine| {
-            before_books(engine)?.reader.set(reader.map(|reader| (reader, user)));
+            before_books(engine)?
+                .reader
+                .set(reader.map(|reader| (reader, user)));
             Ok(())
         })
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_give_file(sink: *mut c_void, bytes: *const c_void, length: usize) {
+pub unsafe extern "system" fn dna_give_file(
+    sink: *mut c_void,
+    bytes: *const c_void,
+    length: usize,
+) {
     if let Some(sink) = unsafe { sink.cast::<Sink>().as_mut() } {
-        sink.0 = Some(if length == 0 { Vec::new() } else { unsafe { std::slice::from_raw_parts(bytes.cast(), length) }.to_vec() });
+        sink.0 = Some(if length == 0 {
+            Vec::new()
+        } else {
+            unsafe { std::slice::from_raw_parts(bytes.cast(), length) }.to_vec()
+        });
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_book_new(engine: *mut Engine, book: *mut *mut Book) -> i32 {
+pub unsafe extern "system" fn dna_book_new(engine: *mut Engine, book: *mut *mut Book) -> i32 {
     unsafe {
         on(engine, |engine| {
             let books = application(engine)?;
@@ -335,7 +441,11 @@ pub unsafe extern "C" fn dna_book_new(engine: *mut Engine, book: *mut *mut Book)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_book_open(engine: *mut Engine, path: *const c_char, book: *mut *mut Book) -> i32 {
+pub unsafe extern "system" fn dna_book_open(
+    engine: *mut Engine,
+    path: *const c_char,
+    book: *mut *mut Book,
+) -> i32 {
     unsafe {
         on(engine, |engine| {
             let path = text(path)?;
@@ -348,7 +458,7 @@ pub unsafe extern "C" fn dna_book_open(engine: *mut Engine, path: *const c_char,
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_book_open_bytes(
+pub unsafe extern "system" fn dna_book_open_bytes(
     engine: *mut Engine,
     name: *const c_char,
     bytes: *const u8,
@@ -361,7 +471,11 @@ pub unsafe extern "C" fn dna_book_open_bytes(
                 return Err(bad("the workbook's bytes are null"));
             }
             let books = application(engine)?;
-            *book = books.keep(books.open(engine, text(name)?, std::slice::from_raw_parts(bytes, length).to_vec())?);
+            *book = books.keep(books.open(
+                engine,
+                text(name)?,
+                std::slice::from_raw_parts(bytes, length).to_vec(),
+            )?);
             Ok(())
         })
     }
@@ -371,12 +485,14 @@ fn saved(book: &Book) -> Done<Vec<u8>> {
     let mut session = book.session.borrow_mut();
     Book::settle(&mut session)?;
     let mut bytes = Vec::new();
-    session.save(&SavePolicy::default(), &mut bytes).map_err(refused)?;
+    session
+        .save(&SavePolicy::default(), &mut bytes)
+        .map_err(refused)?;
     Ok(bytes)
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_book_save(book: *mut Book, path: *const c_char) -> i32 {
+pub unsafe extern "system" fn dna_book_save(book: *mut Book, path: *const c_char) -> i32 {
     unsafe {
         on_book(book, |book| {
             let path = text(path)?;
@@ -386,7 +502,11 @@ pub unsafe extern "C" fn dna_book_save(book: *mut Book, path: *const c_char) -> 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_book_save_bytes(book: *mut Book, bytes: *mut *const u8, length: *mut usize) -> i32 {
+pub unsafe extern "system" fn dna_book_save_bytes(
+    book: *mut Book,
+    bytes: *mut *const u8,
+    length: *mut usize,
+) -> i32 {
     unsafe {
         on_book(book, |book| {
             *book.saved.borrow_mut() = saved(book)?;
@@ -398,11 +518,16 @@ pub unsafe extern "C" fn dna_book_save_bytes(book: *mut Book, bytes: *mut *const
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_book_close(book: *mut Book) {
+pub unsafe extern "system" fn dna_book_close(book: *mut Book) {
     unsafe {
         on_book(book, |held| {
             let books = application(held.engine_ref())?;
-            books.runtime.borrow().as_ref().expect("it has a workbook").detach_workbook(held.id);
+            books
+                .runtime
+                .borrow()
+                .as_ref()
+                .expect("it has a workbook")
+                .detach_workbook(held.id);
             let gone = books.books.borrow_mut().remove(&(book as usize));
             drop(gone);
             Ok(())
@@ -411,19 +536,31 @@ pub unsafe extern "C" fn dna_book_close(book: *mut Book) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_enter(book: *mut Book, address: *const c_char, entry: *const c_char) -> i32 {
+pub unsafe extern "system" fn dna_enter(
+    book: *mut Book,
+    address: *const c_char,
+    entry: *const c_char,
+) -> i32 {
     unsafe {
         on_book(book, |book| {
             let mut session = book.session.borrow_mut();
             let at = book.area(&session, text(address)?)?.first();
-            let receipt = session.execute(SessionCommand::EnterCell { at, text: text(entry)?.to_owned() });
+            let receipt = session.execute(SessionCommand::EnterCell {
+                at,
+                text: text(entry)?.to_owned(),
+            });
             receipt.error.map_or(Ok(()), |why| Err(refused(why)))
         })
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_set(book: *mut Book, address: *const c_char, cells: *const Value, count: u32) -> i32 {
+pub unsafe extern "system" fn dna_set(
+    book: *mut Book,
+    address: *const c_char,
+    cells: *const Value,
+    count: u32,
+) -> i32 {
     unsafe {
         on_book(book, |book| {
             let mut session = book.session.borrow_mut();
@@ -431,13 +568,29 @@ pub unsafe extern "C" fn dna_set(book: *mut Book, address: *const c_char, cells:
             let rows = (area.last().row() - area.first().row() + 1) as usize;
             let cols = (area.last().column() - area.first().column() + 1) as usize;
             if rows * cols != count as usize || cells.is_null() {
-                return Err(bad(format!("{rows} rows of {cols} cells take {} values, and {count} were given", rows * cols)));
+                return Err(bad(format!(
+                    "{rows} rows of {cols} cells take {} values, and {count} were given",
+                    rows * cols
+                )));
             }
             let given = std::slice::from_raw_parts(cells, count as usize);
-            let given = given.iter().map(|cell| cell.calc()).collect::<Result<Vec<_>, _>>().map_err(bad)?;
-            let given = CalcValue::array(CalcArray::new(ArrayShape { rows, cols }, given).expect("the count was checked"));
+            let given = given
+                .iter()
+                .map(|cell| cell.calc())
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(bad)?;
+            let given = CalcValue::array(
+                CalcArray::new(ArrayShape { rows, cols }, given).expect("the count was checked"),
+            );
             let model = &book.model;
-            model.with_event_session(&mut session, false, || model.xl_set(&ReferenceLike::from_areas(vec![area]).expect("one area"), Some(&given))).map_err(model_fault)?;
+            model
+                .with_event_session(&mut session, false, || {
+                    model.xl_set(
+                        &ReferenceLike::from_areas(vec![area]).expect("one area"),
+                        Some(&given),
+                    )
+                })
+                .map_err(model_fault)?;
             Ok(())
         })
     }
@@ -448,7 +601,10 @@ fn projected(book: &Book, address: &str) -> Done<(u32, u32, Vec<ProjectedValue>)
     Book::settle(&mut session)?;
     let area = book.area(&session, address)?;
     let (first, last) = (area.first(), area.last());
-    let (rows, columns) = (last.row() - first.row() + 1, last.column() - first.column() + 1);
+    let (rows, columns) = (
+        last.row() - first.row() + 1,
+        last.column() - first.column() + 1,
+    );
     if u64::from(rows) * u64::from(columns) > 16_000_000 {
         return Err(bad(format!("{address} is too large to read at once")));
     }
@@ -459,12 +615,18 @@ fn projected(book: &Book, address: &str) -> Done<(u32, u32, Vec<ProjectedValue>)
         }
     }
     let request = ProjectionRequest { cells };
-    let values = project_values(session.host(), &request).map_err(refused)?.collect();
+    let values = project_values(session.host(), &request)
+        .map_err(refused)?
+        .collect();
     Ok((rows, columns, values))
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_get(book: *mut Book, address: *const c_char, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_get(
+    book: *mut Book,
+    address: *const c_char,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe {
         on_book(book, |book| {
             let (rows, columns, values) = projected(book, text(address)?)?;
@@ -478,7 +640,8 @@ pub unsafe extern "C" fn dna_get(book: *mut Book, address: *const c_char, answer
                     ProjectedValue::Stale(_) => value::OUT_OF_DATE,
                 };
                 let shown = value.shown();
-                made.push(shown.as_deref().unwrap_or(&CalcValue::empty()), state).map_err(|why| Fault(NOT_MODELLED, why))?;
+                made.push(shown.as_deref().unwrap_or(&CalcValue::empty()), state)
+                    .map_err(|why| Fault(NOT_MODELLED, why))?;
             }
             give(answer, made.table(rows, columns))
         })
@@ -486,7 +649,11 @@ pub unsafe extern "C" fn dna_get(book: *mut Book, address: *const c_char, answer
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_why(book: *mut Book, address: *const c_char, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_why(
+    book: *mut Book,
+    address: *const c_char,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe {
         on_book(book, |book| {
             let (rows, columns, values) = projected(book, text(address)?)?;
@@ -494,7 +661,9 @@ pub unsafe extern "C" fn dna_why(book: *mut Book, address: *const c_char, answer
             for value in &values {
                 match value {
                     ProjectedValue::NotModeled { refusal, .. } => made.text(&refusal.to_string()),
-                    _ => made.push(&CalcValue::empty(), value::ENTERED).map_err(bad)?,
+                    _ => made
+                        .push(&CalcValue::empty(), value::ENTERED)
+                        .map_err(bad)?,
                 }
             }
             give(answer, made.table(rows, columns))
@@ -503,7 +672,7 @@ pub unsafe extern "C" fn dna_why(book: *mut Book, address: *const c_char, answer
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_calculate(book: *mut Book, everything: i32) -> i32 {
+pub unsafe extern "system" fn dna_calculate(book: *mut Book, everything: i32) -> i32 {
     unsafe {
         on_book(book, |book| {
             let mut session = book.session.borrow_mut();
@@ -511,9 +680,15 @@ pub unsafe extern "C" fn dna_calculate(book: *mut Book, everything: i32) -> i32 
             if book.engine_ref().now.is_none() {
                 session.set_clock(Some(system_clock()));
             }
-            let selection =
-                if everything != 0 { calc_host::EvalSelection::ForceAll } else { calc_host::EvalSelection::DirtyAndVolatile };
-            let receipt = session.execute(SessionCommand::Calculate { scope: calc_host::CalcScope::Workbook, selection });
+            let selection = if everything != 0 {
+                calc_host::EvalSelection::ForceAll
+            } else {
+                calc_host::EvalSelection::DirtyAndVolatile
+            };
+            let receipt = session.execute(SessionCommand::Calculate {
+                scope: calc_host::CalcScope::Workbook,
+                selection,
+            });
             if let Some(why) = receipt.error {
                 return Err(refused(why));
             }
@@ -523,7 +698,11 @@ pub unsafe extern "C" fn dna_calculate(book: *mut Book, everything: i32) -> i32 
 }
 
 /// Look at the formula in one cell: its text as Excel shows it, open for its parts.
-fn formula(book: &Book, address: &str, look: impl FnOnce(&str, calc_host::FormulaInspection<'_>) -> Done<Table>) -> Done<Table> {
+fn formula(
+    book: &Book,
+    address: &str,
+    look: impl FnOnce(&str, calc_host::FormulaInspection<'_>) -> Done<Table>,
+) -> Done<Table> {
     let mut session = book.session.borrow_mut();
     Book::settle(&mut session)?;
     let at = book.area(&session, address)?.first();
@@ -531,7 +710,11 @@ fn formula(book: &Book, address: &str, look: impl FnOnce(&str, calc_host::Formul
     let Some(calc_doc_model::CellInput::Formula(held)) = host.model().cell(at) else {
         return Err(bad(format!("{address} has no formula")));
     };
-    let shown = calc_host::shown_formula_text(host.model(), at, &format!("={}", held.text().to_string_lossy()));
+    let shown = calc_host::shown_formula_text(
+        host.model(),
+        at,
+        &format!("={}", held.text().to_string_lossy()),
+    );
     look(&shown, host.inspect_formula(at).map_err(refused)?)
 }
 
@@ -540,7 +723,11 @@ fn inspection_fault(why: calc_host::InspectionRefusal) -> Fault {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_book_formula(book: *mut Book, cell: *const c_char, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_book_formula(
+    book: *mut Book,
+    cell: *const c_char,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe {
         on_book(book, |book| {
             let shown = formula(book, text(cell)?, |shown, _| {
@@ -554,7 +741,11 @@ pub unsafe extern "C" fn dna_book_formula(book: *mut Book, cell: *const c_char, 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_book_steps(book: *mut Book, cell: *const c_char, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_book_steps(
+    book: *mut Book,
+    cell: *const c_char,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe {
         on_book(book, |book| {
             let steps = formula(book, text(cell)?, |shown, open| {
@@ -567,11 +758,18 @@ pub unsafe extern "C" fn dna_book_steps(book: *mut Book, cell: *const c_char, an
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_book_part(book: *mut Book, cell: *const c_char, start: u32, length: u32, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_book_part(
+    book: *mut Book,
+    cell: *const c_char,
+    start: u32,
+    length: u32,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe {
         on_book(book, |book| {
             let part = formula(book, text(cell)?, |shown, open| {
-                let mut evaluate = |text: &str| open.evaluate(text).map_err(|why| inspection_fault(why).1);
+                let mut evaluate =
+                    |text: &str| open.evaluate(text).map_err(|why| inspection_fault(why).1);
                 dnacalc_formulas::part(shown, start, length, &mut evaluate)
             })?;
             give(answer, part)
@@ -580,7 +778,7 @@ pub unsafe extern "C" fn dna_book_part(book: *mut Book, cell: *const c_char, sta
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_member(
+pub unsafe extern "system" fn dna_member(
     book: *mut Book,
     object: u64,
     member: *const c_char,
@@ -597,7 +795,9 @@ pub unsafe extern "C" fn dna_member(
                 2 => "call",
                 _ => return Err(bad("how is DNA_GET, DNA_PUT or DNA_CALL")),
             };
-            let given = values(arguments, count)?.iter().map(|given| value::auto(given, &|number| book.object(number).ok()));
+            let given = values(arguments, count)?
+                .iter()
+                .map(|given| value::auto(given, &|number| book.object(number).ok()));
             let given = given.collect::<Result<Vec<_>, _>>().map_err(bad)?;
             let table = book.member(object, text(member)?, how, given)?;
             if !answer.is_null() {
@@ -609,19 +809,32 @@ pub unsafe extern "C" fn dna_member(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_class(book: *mut Book, object: u64, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_class(
+    book: *mut Book,
+    object: u64,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe {
         on_book(book, |book| {
-            let object = if object == 0 { book.model.application() } else { book.object(object)? };
+            let object = if object == 0 {
+                book.model.application()
+            } else {
+                book.object(object)?
+            };
             let mut made = Builder::default();
-            made.text(calc_object_model::Descriptor::get().ty(object.interface).name.trim_start_matches('_'));
+            made.text(
+                calc_object_model::Descriptor::get()
+                    .ty(object.interface)
+                    .name
+                    .trim_start_matches('_'),
+            );
             give(answer, made.table(1, 1))
         })
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_release(book: *mut Book, object: u64) {
+pub unsafe extern "system" fn dna_release(book: *mut Book, object: u64) {
     unsafe {
         on_book(book, |book| {
             if let Some(object) = book.objects.borrow_mut().remove(&object) {

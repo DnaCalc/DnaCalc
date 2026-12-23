@@ -44,46 +44,46 @@ static unsafe partial class Native
     });
 
     // dnacalc_functions.h
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_engine_new(Settings* settings, out nint engine);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial void dna_engine_free(nint engine);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial byte* dna_last_error(nint engine);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial void dna_free(Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_call(nint engine, string function, Value* arguments, uint count, out Table* answer);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_functions(nint engine, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_parameters(nint engine, string function, out Table* answer);
+    [LibraryImport(Lib)] public static partial int dna_engine_new(Settings* settings, out nint engine);
+    [LibraryImport(Lib)] public static partial void dna_engine_free(nint engine);
+    [LibraryImport(Lib)] public static partial byte* dna_last_error(nint engine);
+    [LibraryImport(Lib)] public static partial void dna_free(Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_call(nint engine, string function, Value* arguments, uint count, out Table* answer);
+    [LibraryImport(Lib)] public static partial int dna_functions(nint engine, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_parameters(nint engine, string function, out Table* answer);
     // dnacalc_formulas.h
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_new(nint engine, string text, out nint formula);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial void dna_formula_free(nint formula);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_text(nint formula, string text);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_place(nint formula, string address);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_set(nint formula, string address, Value* cells, uint count);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_name(nint formula, string name, string meaning);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_value(nint formula, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_shown(nint formula, string format, out Table* answer);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_problems(nint formula, out Table* answer);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_steps(nint formula, out Table* answer);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_part(nint formula, uint start, uint length, out Table* answer);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_formula_reads(nint formula, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_complete(nint engine, string text, uint caret, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_call_at(nint engine, string text, uint caret, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_highlight(nint engine, string text, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_define(nint engine, string name, delegate* unmanaged[Cdecl]<nint, nint, Value*, uint, void> function, nint user);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial void dna_answer(nint call, Value* value);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_new(nint engine, string text, out nint formula);
+    [LibraryImport(Lib)] public static partial void dna_formula_free(nint formula);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_text(nint formula, string text);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_place(nint formula, string address);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_set(nint formula, string address, Value* cells, uint count);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_name(nint formula, string name, string meaning);
+    [LibraryImport(Lib)] public static partial int dna_formula_value(nint formula, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_shown(nint formula, string format, out Table* answer);
+    [LibraryImport(Lib)] public static partial int dna_formula_problems(nint formula, out Table* answer);
+    [LibraryImport(Lib)] public static partial int dna_formula_steps(nint formula, out Table* answer);
+    [LibraryImport(Lib)] public static partial int dna_formula_part(nint formula, uint start, uint length, out Table* answer);
+    [LibraryImport(Lib)] public static partial int dna_formula_reads(nint formula, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_complete(nint engine, string text, uint caret, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_call_at(nint engine, string text, uint caret, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_highlight(nint engine, string text, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_define(nint engine, string name, delegate* unmanaged[Stdcall]<nint, nint, Value*, uint, void> function, nint user);
+    [LibraryImport(Lib)] public static partial void dna_answer(nint call, Value* value);
     // dnacalc.h
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_allow_macros(nint engine, uint level);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_book_new(nint engine, out nint book);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_book_open(nint engine, string path, out nint book);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_book_save(nint book, string path);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial void dna_book_close(nint book);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_enter(nint book, string address, string text);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_set(nint book, string address, Value* cells, uint count);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_get(nint book, string address, out Table* answer);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_calculate(nint book, int everything);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_book_formula(nint book, string cell, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_book_steps(nint book, string cell, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_member(nint book, ulong target, string member, int how, Value* arguments, uint count, out Table* answer);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial int dna_class(nint book, ulong target, out Table* answer);
-    [LibraryImport(Lib), UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])] public static partial void dna_release(nint book, ulong target);
+    [LibraryImport(Lib)] public static partial int dna_allow_macros(nint engine, uint level);
+    [LibraryImport(Lib)] public static partial int dna_book_new(nint engine, out nint book);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_book_open(nint engine, string path, out nint book);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_book_save(nint book, string path);
+    [LibraryImport(Lib)] public static partial void dna_book_close(nint book);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_enter(nint book, string address, string text);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_set(nint book, string address, Value* cells, uint count);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_get(nint book, string address, out Table* answer);
+    [LibraryImport(Lib)] public static partial int dna_calculate(nint book, int everything);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_book_formula(nint book, string cell, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_book_steps(nint book, string cell, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_member(nint book, ulong target, string member, int how, Value* arguments, uint count, out Table* answer);
+    [LibraryImport(Lib)] public static partial int dna_class(nint book, ulong target, out Table* answer);
+    [LibraryImport(Lib)] public static partial void dna_release(nint book, ulong target);
 }
 
 /// <summary>A call that DNA Calc refused. An error in a cell is a value, an <see cref="ExcelError"/>.</summary>

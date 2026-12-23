@@ -17,7 +17,7 @@ static dna_value number(double x) { dna_value v = {0}; v.kind = DNA_NUMBER; v.as
 static dna_value text(const char *s) { dna_value v = {0}; v.kind = DNA_TEXT; v.length = (uint32_t)strlen(s); v.as.text = s; return v; }
 
 /* =RATE_FOR(score): our own function, as a cell uses it */
-static void rate_for(void *user, dna_call_context *call, const dna_value *arguments, uint32_t count) {
+static void DNA_API rate_for(void *user, dna_call_context *call, const dna_value *arguments, uint32_t count) {
     const double *table = user;
     if (count != 1 || arguments[0].kind != DNA_NUMBER) return; /* #VALUE! */
     dna_value rate = number(table[arguments[0].as.number >= 700]);

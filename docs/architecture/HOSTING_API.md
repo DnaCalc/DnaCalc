@@ -2,7 +2,37 @@
 
 Status: design, 2026-12-01. Owner direction of the same day; plan by lane hapi1 (Gemini Neon xhigh,
 read-only review at `88492dd96`, `~/codex-runs/hapi1/plan.md` on dna-firehorse), reviewed and amended
-by the coordinator (section 10). Nothing here is built yet. Epic dc-oiypi.
+by the coordinator (section 10). Epic dc-oiypi. Built since 2026-12-24: the three C libraries of
+section 0, which decides where it differs from the plan below.
+
+## 0. The three C libraries (owner, 2026-12-24)
+
+| Library | Crate | What it is |
+|---|---|---|
+| `dnacalc_functions` | `crates/calc-ffi-functions` | worksheet functions, straight on `calc-func`: no formula parser, no text formulas |
+| `dnacalc_formulas` | `crates/calc-ffi-formulas` | one formula: value, steps, errors, editor help; contains the first |
+| `dnacalc` | `crates/calc-hosting-ffi` | workbooks, files, macros, the object model by name; contains the second |
+
+The headers are the contract: `include/*.h` in each crate. Everything begins with `dna_`, which the
+owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, `dotnet/`,
+`powershell/`, `vba/`. `generate.py` writes the function names of the wrappers from the catalogue.
+
+- **Text** inside DNA Calc is UTF-16. A setting chooses UTF-16 or UTF-8 at the border; names, addresses
+  and formulas come in as UTF-8.
+- **C# values** follow Excel-DNA (`ExcelError`, `ExcelEmpty`, `object[,]` from 0). `DnaCalc.Excel` gives
+  the object model with the names of Microsoft.Office.Interop.Excel and COM's values, without COM.
+- **Windows** has 32-bit and 64-bit builds from one source, and answers must be the same bits: 32-bit
+  x86 uses the processor's x87 as 64-bit does. The calling convention is `extern "system"`, which is
+  stdcall on 32-bit Windows because VBA's `Declare` needs it. 32-bit has smaller limits for large
+  arrays, no VBA JIT and no native add-ins.
+- **VBA** reaches the library through `Declare` (`vba/DnaCalc.bas`), in Excel's VBA, in CalcVBA and in a
+  program that CalcVBA compiles. The module stays within what CalcVBA's `Exe` target compiles: no
+  `LSet` of records and no ByRef elements. `dna_copy` and `dna_copy_error` exist for it.
+- **VBA through a reference** is not built. Plan: `dnacalc.dll` becomes the in-process COM server of
+  `calc-com-host`, with its type library, rather than the C# library through .NET's COM host, which
+  needs the .NET runtime on the machine and generates no type library.
+- **PowerShell** (`powershell/DnaCalc`) needs PowerShell 7.6 and stands on the C# wrapper.
+- Publishing to PyPI, NuGet, PowerShell Gallery or a GitHub release waits for the owner's yes.
 
 ## 1. Two binding interfaces
 

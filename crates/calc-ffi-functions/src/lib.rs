@@ -12,7 +12,7 @@ use calc_value::{CalcValue, WorksheetErrorCode};
 use direct::Cells;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::thread::ThreadId;
@@ -109,7 +109,11 @@ impl Engine {
         let epoch = if self.date_1904 { 1462. } else { 0. };
         CalcEnvironment {
             compatibility_version: 1,
-            date_system: if self.date_1904 { DateSystem::System1904 } else { DateSystem::System1900 },
+            date_system: if self.date_1904 {
+                DateSystem::System1904
+            } else {
+                DateSystem::System1900
+            },
             profile: FormatProfile::for_culture(&self.locale),
             now: Some(self.now.unwrap_or_else(|| system_clock() - epoch)),
         }
@@ -129,22 +133,41 @@ impl Engine {
         let mut given = Vec::with_capacity(arguments.len());
         for (position, argument) in arguments.iter().enumerate() {
             let only_cells = direct::reads_cells(target, position);
-            let kind = if argument.kind == ARRAY && (only_cells || has_blanks(argument)?) { RANGE } else { argument.kind };
+            let kind = if argument.kind == ARRAY && (only_cells || has_blanks(argument)?) {
+                RANGE
+            } else {
+                argument.kind
+            };
             given.push(match kind {
                 EMPTY => cells.add(1, vec![CalcValue::empty()]).expect("one cell"),
                 RANGE => {
                     // SAFETY: the caller of dna_call vouches for its arguments.
                     let (table, values) = unsafe { argument.table() }.map_err(bad)?;
-                    let values = values.iter().map(|value| unsafe { value.cell() }).collect::<Result<_, _>>().map_err(bad)?;
-                    cells.add(table.columns, values).ok_or_else(|| bad("a range is larger than a sheet"))?
+                    let values = values
+                        .iter()
+                        .map(|value| unsafe { value.cell() })
+                        .collect::<Result<_, _>>()
+                        .map_err(bad)?;
+                    cells
+                        .add(table.columns, values)
+                        .ok_or_else(|| bad("a range is larger than a sheet"))?
                 }
                 // SAFETY: as above.
-                _ => unsafe { argument.calc() }.map_err(|why| bad(format!("argument {}: {why}", position + 1)))?,
+                _ => unsafe { argument.calc() }
+                    .map_err(|why| bad(format!("argument {}: {why}", position + 1)))?,
             });
         }
         let environment = self.environment();
-        let call = direct::Call { target, cells: &cells, environment: &environment, random: &mut self.random(), asked: 0 };
-        let value = call.run(given).map_err(|fault| why(&name, target, &fault))?;
+        let call = direct::Call {
+            target,
+            cells: &cells,
+            environment: &environment,
+            random: &mut self.random(),
+            asked: 0,
+        };
+        let value = call
+            .run(given)
+            .map_err(|fault| why(&name, target, &fault))?;
         Builder::of(&value).map_err(|why| Fault(NOT_MODELLED, why))
     }
 }
@@ -154,13 +177,35 @@ fn why(name: &str, target: calc_func::FunctionCallTarget<'_>, fault: &FunctionFa
     match fault {
         FunctionFault::ArityMismatch { supplied, .. } => {
             let (least, most) = (target.arity().min, target.arity().max);
-            let takes = if least == most { format!("{least}") } else { format!("{least} to {most}") };
-            let groups = if target.arity().accepts(*supplied) { ", the last of them in whole groups" } else { "" };
-            Fault(REFUSED, format!("{name} takes {takes} arguments{groups}, and {supplied} were given"))
+            let takes = if least == most {
+                format!("{least}")
+            } else {
+                format!("{least} to {most}")
+            };
+            let groups = if target.arity().accepts(*supplied) {
+                ", the last of them in whole groups"
+            } else {
+                ""
+            };
+            Fault(
+                REFUSED,
+                format!("{name} takes {takes} arguments{groups}, and {supplied} were given"),
+            )
         }
-        FunctionFault::ReferenceRequired { index, .. } => Fault(REFUSED, format!("{name} takes only cells as argument {}", index + 1)),
-        FunctionFault::NotHeld { .. } | FunctionFault::Binding { .. } => Fault(NOT_MODELLED, format!("{name} is not calculated by a call: use a formula")),
-        _ => Fault(NOT_MODELLED, format!("{name} gives no value for these arguments; it may need a formula or a workbook")),
+        FunctionFault::ReferenceRequired { index, .. } => Fault(
+            REFUSED,
+            format!("{name} takes only cells as argument {}", index + 1),
+        ),
+        FunctionFault::NotHeld { .. } | FunctionFault::Binding { .. } => Fault(
+            NOT_MODELLED,
+            format!("{name} is not calculated by a call: use a formula"),
+        ),
+        _ => Fault(
+            NOT_MODELLED,
+            format!(
+                "{name} gives no value for these arguments; it may need a formula or a workbook"
+            ),
+        ),
     }
 }
 
@@ -180,7 +225,9 @@ pub unsafe fn text<'a>(text: *const c_char) -> Done<&'a str> {
     if text.is_null() {
         return Err(bad("a text is null"));
     }
-    unsafe { CStr::from_ptr(text) }.to_str().map_err(|_| bad("a text is not UTF-8"))
+    unsafe { CStr::from_ptr(text) }
+        .to_str()
+        .map_err(|_| bad("a text is not UTF-8"))
 }
 
 pub unsafe fn values<'a>(values: *const Value, count: u32) -> Done<&'a [Value]> {
@@ -203,7 +250,9 @@ pub unsafe fn give(answer: *mut *const Table, table: Table) -> Done<()> {
 
 /// Run one call on `engine`: on its own thread, with no panic leaving the library.
 pub unsafe fn on(engine: *const Engine, call: impl FnOnce(&Engine) -> Done<()>) -> i32 {
-    let Some(engine) = (unsafe { engine.as_ref() }) else { return BAD_ARGUMENT };
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return BAD_ARGUMENT;
+    };
     if engine.thread != std::thread::current().id() {
         return WRONG_THREAD;
     }
@@ -213,24 +262,31 @@ pub unsafe fn on(engine: *const Engine, call: impl FnOnce(&Engine) -> Done<()>) 
     let done = done.unwrap_or_else(|panic| {
         let why = panic.downcast_ref::<String>().cloned();
         let why = why.or_else(|| panic.downcast_ref::<&str>().map(|why| (*why).to_owned()));
-        Err(Fault(FAILED, format!("a fault in DNA Calc: {}", why.unwrap_or_default())))
+        Err(Fault(
+            FAILED,
+            format!("a fault in DNA Calc: {}", why.unwrap_or_default()),
+        ))
     });
     match done {
         Ok(()) => OK,
         Err(Fault(status, why)) => {
-            *engine.error.borrow_mut() = CString::new(why.replace('\0', " ")).expect("no zero is left");
+            *engine.error.borrow_mut() =
+                CString::new(why.replace('\0', " ")).expect("no zero is left");
             status
         }
     }
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn dna_version() -> u32 {
+pub extern "system" fn dna_version() -> u32 {
     1
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_engine_new(settings: *const Settings, engine: *mut *mut Engine) -> i32 {
+pub unsafe extern "system" fn dna_engine_new(
+    settings: *const Settings,
+    engine: *mut *mut Engine,
+) -> i32 {
     if engine.is_null() {
         return BAD_ARGUMENT;
     }
@@ -243,10 +299,15 @@ pub unsafe extern "C" fn dna_engine_new(settings: *const Settings, engine: *mut 
         if !(SETTINGS_1..=size_of::<Settings>()).contains(&size) {
             return BAD_ARGUMENT;
         }
-        unsafe { std::ptr::copy_nonoverlapping(settings.cast::<u8>(), held.as_mut_ptr().cast(), size) };
+        unsafe {
+            std::ptr::copy_nonoverlapping(settings.cast::<u8>(), held.as_mut_ptr().cast(), size)
+        };
         Some(unsafe { held.assume_init_ref() })
     };
-    let locale = match given.filter(|given| !given.locale.is_null()).map(|given| unsafe { text(given.locale) }) {
+    let locale = match given
+        .filter(|given| !given.locale.is_null())
+        .map(|given| unsafe { text(given.locale) })
+    {
         Some(Ok(locale)) => locale,
         Some(Err(_)) => return BAD_ARGUMENT,
         None => "en-US",
@@ -271,7 +332,7 @@ pub unsafe extern "C" fn dna_engine_new(settings: *const Settings, engine: *mut 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_engine_free(engine: *mut Engine) {
+pub unsafe extern "system" fn dna_engine_free(engine: *mut Engine) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         if !engine.is_null() {
             let parts = std::mem::take(&mut *unsafe { &*engine }.parts.borrow_mut());
@@ -282,43 +343,58 @@ pub unsafe extern "C" fn dna_engine_free(engine: *mut Engine) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_last_error(engine: *const Engine) -> *const c_char {
-    unsafe { engine.as_ref() }.map_or(c"no engine".as_ptr(), |engine| engine.error.borrow().as_ptr())
+pub unsafe extern "system" fn dna_last_error(engine: *const Engine) -> *const c_char {
+    unsafe { engine.as_ref() }.map_or(c"no engine".as_ptr(), |engine| {
+        engine.error.borrow().as_ptr()
+    })
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_free(answer: *const Table) {
+pub unsafe extern "system" fn dna_free(answer: *const Table) {
     if !answer.is_null() {
         drop(unsafe { Box::from_raw(answer.cast_mut()) });
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_call(
+pub unsafe extern "system" fn dna_call(
     engine: *mut Engine,
     function: *const c_char,
     arguments: *const Value,
     count: u32,
     answer: *mut *const Table,
 ) -> i32 {
-    unsafe { on(engine, |engine| give(answer, engine.call(text(function)?, values(arguments, count)?)?)) }
+    unsafe {
+        on(engine, |engine| {
+            give(
+                answer,
+                engine.call(text(function)?, values(arguments, count)?)?,
+            )
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_functions(engine: *mut Engine, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_functions(engine: *mut Engine, answer: *mut *const Table) -> i32 {
     unsafe {
         on(engine, |_| {
             let mut rows = Builder::default();
             let catalogue = calc_func::catalogue();
             let named = |name: &str| catalogue.resolve_surface(Notation::Call, name).is_ok();
-            for target in catalogue.entries().filter(|target| target.notation() == Notation::Call && named(target.spelling())) {
+            for target in catalogue
+                .entries()
+                .filter(|target| target.notation() == Notation::Call && named(target.spelling()))
+            {
                 rows.text(target.spelling());
                 rows.text(&target.signature_help().display);
                 rows.text(calc_func::help::description(target).unwrap_or_default());
                 rows.number(target.arity().min as u32);
                 rows.number(target.arity().max as u32);
                 rows.logical(target.traits().volatile);
-                rows.logical(matches!(target.implementation(), calc_func::Implementation::Held | calc_func::Implementation::Binding));
+                rows.logical(matches!(
+                    target.implementation(),
+                    calc_func::Implementation::Held | calc_func::Implementation::Binding
+                ));
             }
             give(answer, rows.list(7))
         })
@@ -326,7 +402,11 @@ pub unsafe extern "C" fn dna_functions(engine: *mut Engine, answer: *mut *const 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_parameters(engine: *mut Engine, function: *const c_char, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_parameters(
+    engine: *mut Engine,
+    function: *const c_char,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe {
         on(engine, |_| {
             let name = text(function)?;
@@ -343,4 +423,34 @@ pub unsafe extern "C" fn dna_parameters(engine: *mut Engine, function: *const c_
             give(answer, rows.list(4))
         })
     }
+}
+
+// For VBA, which reads no memory at an address.
+
+/// Copy `size` bytes. The two places can overlap.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn dna_copy(to: *mut c_void, from: *const c_void, size: usize) {
+    if size != 0 {
+        unsafe { std::ptr::copy(from.cast::<u8>(), to.cast::<u8>(), size) };
+    }
+}
+
+/// The length of `dna_last_error` in UTF-16 units, of which up to `size` are copied.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn dna_copy_error(
+    engine: *const Engine,
+    text: *mut u16,
+    size: u32,
+) -> u32 {
+    let Some(engine) = (unsafe { engine.as_ref() }) else {
+        return 0;
+    };
+    let units: Vec<u16> = engine
+        .error
+        .borrow()
+        .to_string_lossy()
+        .encode_utf16()
+        .collect();
+    unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(), text, units.len().min(size as usize)) };
+    units.len() as u32
 }

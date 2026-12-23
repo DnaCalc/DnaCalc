@@ -19,7 +19,7 @@ class Settings(c.Structure):
     _fields_ = [("size", U), ("date_1904", U), ("locale", S), ("now", D), ("seed", L), ("utf16", U)]
 
 
-FUNCTION = c.CFUNCTYPE(None, P, P, c.POINTER(Value), U)
+FUNCTION = getattr(c, "WINFUNCTYPE", c.CFUNCTYPE)(None, P, P, c.POINTER(Value), U)
 
 #: What each library adds to the one before it.
 FUNCTIONS = {
@@ -47,7 +47,7 @@ def load():
     named = os.environ.get("DNACALC_LIBRARY")
     for path in [named] if named else ["libdnacalc.so", "libdnacalc_formulas.so", "libdnacalc_functions.so"]:
         try:
-            return c.CDLL(path)
+            return getattr(c, "WinDLL", c.CDLL)(path)
         except OSError as why:
             missing = why
     raise missing

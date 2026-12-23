@@ -83,15 +83,32 @@ pub struct Builder {
 
 impl Builder {
     pub fn add(&mut self, kind: u16, state: u16, payload: Payload) {
-        self.cells.push(Value { kind, state, length: 0, payload });
+        self.cells.push(Value {
+            kind,
+            state,
+            length: 0,
+            payload,
+        });
     }
 
     pub fn number(&mut self, number: impl Into<f64>) {
-        self.add(NUMBER, 0, Payload { number: number.into() });
+        self.add(
+            NUMBER,
+            0,
+            Payload {
+                number: number.into(),
+            },
+        );
     }
 
     pub fn logical(&mut self, value: bool) {
-        self.add(BOOL, 0, Payload { integer: value.into() });
+        self.add(
+            BOOL,
+            0,
+            Payload {
+                integer: value.into(),
+            },
+        );
     }
 
     pub fn text(&mut self, text: &str) {
@@ -103,19 +120,37 @@ impl Builder {
             let start = self.text16.len() as i64;
             self.text16.extend_from_slice(units);
             self.text16.push(0);
-            self.cells.push(Value { kind: TEXT16, state, length: units.len() as u32, payload: Payload { integer: start } });
+            self.cells.push(Value {
+                kind: TEXT16,
+                state,
+                length: units.len() as u32,
+                payload: Payload { integer: start },
+            });
             return;
         }
         let start = self.text.len();
         encode(units, &mut self.text);
         let length = (self.text.len() - start) as u32;
         self.text.push(0);
-        self.cells.push(Value { kind: TEXT, state, length, payload: Payload { integer: start as i64 } });
+        self.cells.push(Value {
+            kind: TEXT,
+            state,
+            length,
+            payload: Payload {
+                integer: start as i64,
+            },
+        });
     }
 
     pub fn array(&mut self, inner: Table, state: u16) {
         self.arrays.push(Box::new(inner));
-        self.add(ARRAY, state, Payload { integer: self.arrays.len() as i64 - 1 });
+        self.add(
+            ARRAY,
+            state,
+            Payload {
+                integer: self.arrays.len() as i64 - 1,
+            },
+        );
     }
 
     pub fn push(&mut self, value: &CalcValue, state: u16) -> Result<(), String> {
@@ -127,8 +162,15 @@ impl Builder {
             CoreRef::Logical(value) => self.add(BOOL, state, integer(value.into())),
             CoreRef::Text(text) => self.units(text.utf16_code_units(), state),
             CoreRef::Error(code) => {
-                let number = ERRORS.iter().find(|(_, other)| *other == code).map(|(number, _)| *number);
-                self.add(ERROR, state, integer(number.ok_or("an error without a number")?));
+                let number = ERRORS
+                    .iter()
+                    .find(|(_, other)| *other == code)
+                    .map(|(number, _)| *number);
+                self.add(
+                    ERROR,
+                    state,
+                    integer(number.ok_or("an error without a number")?),
+                );
             }
             CoreRef::Array(array) => {
                 let inner = Self::of_array(array, state)?;
@@ -168,14 +210,29 @@ impl Builder {
             // SAFETY: a cell of these kinds was given a place in `text` or `arrays`.
             unsafe {
                 match cell.kind {
-                    TEXT => cell.payload.text = self.text.as_ptr().add(cell.payload.integer as usize),
-                    TEXT16 => cell.payload.text16 = self.text16.as_ptr().add(cell.payload.integer as usize),
-                    ARRAY => cell.payload.array = &raw const *self.arrays[cell.payload.integer as usize],
+                    TEXT => {
+                        cell.payload.text = self.text.as_ptr().add(cell.payload.integer as usize)
+                    }
+                    TEXT16 => {
+                        cell.payload.text16 =
+                            self.text16.as_ptr().add(cell.payload.integer as usize)
+                    }
+                    ARRAY => {
+                        cell.payload.array = &raw const *self.arrays[cell.payload.integer as usize]
+                    }
                     _ => {}
                 }
             }
         }
-        Table { rows, columns, cells: self.cells.as_ptr(), held: self.cells, text: self.text, text16: self.text16, arrays: self.arrays }
+        Table {
+            rows,
+            columns,
+            cells: self.cells.as_ptr(),
+            held: self.cells,
+            text: self.text,
+            text16: self.text16,
+            arrays: self.arrays,
+        }
     }
 }
 
@@ -192,7 +249,10 @@ impl Value {
             return Err("a text is null".into());
         }
         if self.kind == TEXT16 {
-            return Ok(ExcelText::from_utf16_code_units(unsafe { std::slice::from_raw_parts(self.payload.text16, self.length as usize) }.to_vec()));
+            return Ok(ExcelText::from_utf16_code_units(
+                unsafe { std::slice::from_raw_parts(self.payload.text16, self.length as usize) }
+                    .to_vec(),
+            ));
         }
         decode(unsafe { std::slice::from_raw_parts(self.payload.text, self.length as usize) })
     }
@@ -206,7 +266,9 @@ impl Value {
         if table.cells.is_null() || table.rows == 0 || table.columns == 0 {
             return Err("an array has no cells".into());
         }
-        Ok((table, unsafe { std::slice::from_raw_parts(table.cells, table.rows as usize * table.columns as usize) }))
+        Ok((table, unsafe {
+            std::slice::from_raw_parts(table.cells, table.rows as usize * table.columns as usize)
+        }))
     }
 
     /// # Safety
@@ -216,20 +278,35 @@ impl Value {
             Ok(match self.kind {
                 EMPTY => CalcValue::empty(),
                 MISSING => CalcValue::missing(),
-                NUMBER | DATE if self.payload.number.is_finite() => CalcValue::number(self.payload.number),
-                NUMBER | DATE => return Err("Excel has no number that is infinite or not a number".into()),
+                NUMBER | DATE if self.payload.number.is_finite() => {
+                    CalcValue::number(self.payload.number)
+                }
+                NUMBER | DATE => {
+                    return Err("Excel has no number that is infinite or not a number".into());
+                }
                 BOOL => CalcValue::logical(self.payload.integer != 0),
                 TEXT | TEXT16 => CalcValue::text(self.excel_text()?),
                 ERROR => {
                     let number = self.payload.integer;
-                    let code = ERRORS.iter().find(|(other, _)| *other == number).map(|(_, code)| *code);
+                    let code = ERRORS
+                        .iter()
+                        .find(|(other, _)| *other == number)
+                        .map(|(_, code)| *code);
                     CalcValue::error(code.ok_or_else(|| format!("{number} is no Excel error"))?)
                 }
                 ARRAY => {
                     let (table, cells) = self.table()?;
-                    let shape = ArrayShape { rows: table.rows as usize, cols: table.columns as usize };
-                    let cells = cells.iter().map(|cell| cell.cell()).collect::<Result<Vec<_>, _>>()?;
-                    CalcValue::array(CalcArray::new(shape, cells).expect("the cells fill the shape"))
+                    let shape = ArrayShape {
+                        rows: table.rows as usize,
+                        cols: table.columns as usize,
+                    };
+                    let cells = cells
+                        .iter()
+                        .map(|cell| cell.cell())
+                        .collect::<Result<Vec<_>, _>>()?;
+                    CalcValue::array(
+                        CalcArray::new(shape, cells).expect("the cells fill the shape"),
+                    )
                 }
                 kind => return Err(format!("a value of kind {kind} cannot be used here")),
             })
@@ -239,7 +316,11 @@ impl Value {
     /// # Safety
     /// As for [`Value::calc`].
     pub unsafe fn cell(&self) -> Result<CalcValue, String> {
-        if self.kind == ARRAY { Err("an array inside an array".into()) } else { unsafe { self.calc() } }
+        if self.kind == ARRAY {
+            Err("an array inside an array".into())
+        } else {
+            unsafe { self.calc() }
+        }
     }
 }
 
@@ -249,7 +330,11 @@ fn encode(units: &[u16], out: &mut Vec<u8>) {
             Ok(character) => out.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes()),
             Err(alone) => {
                 let unit = alone.unpaired_surrogate();
-                out.extend([0xE0 | (unit >> 12) as u8, 0x80 | (unit >> 6 & 0x3F) as u8, 0x80 | (unit & 0x3F) as u8]);
+                out.extend([
+                    0xE0 | (unit >> 12) as u8,
+                    0x80 | (unit >> 6 & 0x3F) as u8,
+                    0x80 | (unit & 0x3F) as u8,
+                ]);
             }
         }
     }
@@ -266,7 +351,11 @@ fn decode(bytes: &[u8]) -> Result<ExcelText, String> {
             }
             Err(stop) => stop.valid_up_to(),
         };
-        units.extend(std::str::from_utf8(&rest[..good]).expect("it was just checked").encode_utf16());
+        units.extend(
+            std::str::from_utf8(&rest[..good])
+                .expect("it was just checked")
+                .encode_utf16(),
+        );
         match rest[good..] {
             [0xED, second @ 0xA0..=0xBF, third @ 0x80..=0xBF, ..] => {
                 units.push(0xD000 | u16::from(second & 0x3F) << 6 | u16::from(third & 0x3F));

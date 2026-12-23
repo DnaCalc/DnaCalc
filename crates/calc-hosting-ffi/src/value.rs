@@ -1,7 +1,9 @@
 //! Values of Excel's object model across the C boundary, beside the worksheet values that all three libraries have.
 
 use calc_object_model::{AutoArray, AutoValue, ObjectRef};
-use dnacalc_functions::value::{ARRAY, BOOL, Builder, DATE, EMPTY, ERROR, MISSING, NUMBER, Payload, TEXT, TEXT16, Table, Value};
+use dnacalc_functions::value::{
+    ARRAY, BOOL, Builder, DATE, EMPTY, ERROR, MISSING, NUMBER, Payload, TEXT, TEXT16, Table, Value,
+};
 
 pub const ENTERED: u16 = 0;
 pub const CALCULATED: u16 = 1;
@@ -13,7 +15,11 @@ const INTEGER: u16 = 7;
 const CURRENCY: u16 = 9;
 const OBJECT: u16 = 10;
 
-fn push(to: &mut Builder, value: AutoValue, hold: &mut dyn FnMut(ObjectRef) -> u64) -> Result<(), String> {
+fn push(
+    to: &mut Builder,
+    value: AutoValue,
+    hold: &mut dyn FnMut(ObjectRef) -> u64,
+) -> Result<(), String> {
     let integer = |integer: i64| Payload { integer };
     let number = |number: f64| Payload { number };
     match value {
@@ -28,12 +34,22 @@ fn push(to: &mut Builder, value: AutoValue, hold: &mut dyn FnMut(ObjectRef) -> u
         AutoValue::Date(value) => to.add(DATE, 0, number(value)),
         AutoValue::Error(value) => to.add(ERROR, 0, integer(value.into())),
         AutoValue::Text(text) => to.units(text.utf16_code_units(), 0),
-        AutoValue::Object(object) => to.add(OBJECT, 0, Payload { object: hold(object) }),
+        AutoValue::Object(object) => to.add(
+            OBJECT,
+            0,
+            Payload {
+                object: hold(object),
+            },
+        ),
         AutoValue::Array(array) => {
             let inner = cells(*array, hold)?;
             to.array(inner, 0);
         }
-        other => return Err(format!("this value cannot be given to a program: {other:?}")),
+        other => {
+            return Err(format!(
+                "this value cannot be given to a program: {other:?}"
+            ));
+        }
     }
     Ok(())
 }
@@ -59,7 +75,10 @@ pub fn table_of(value: AutoValue, hold: &mut dyn FnMut(ObjectRef) -> u64) -> Res
 
 /// # Safety
 /// The text or array the caller's value names is there for the length of the call.
-pub unsafe fn auto(value: &Value, object: &dyn Fn(u64) -> Option<ObjectRef>) -> Result<AutoValue, String> {
+pub unsafe fn auto(
+    value: &Value,
+    object: &dyn Fn(u64) -> Option<ObjectRef>,
+) -> Result<AutoValue, String> {
     unsafe {
         Ok(match value.kind {
             EMPTY => AutoValue::Empty,
@@ -67,15 +86,31 @@ pub unsafe fn auto(value: &Value, object: &dyn Fn(u64) -> Option<ObjectRef>) -> 
             NUMBER => AutoValue::R8(value.payload.number),
             BOOL => AutoValue::Bool(value.payload.integer != 0),
             ERROR => AutoValue::Error(value.payload.integer as i32),
-            INTEGER => AutoValue::I4(value.payload.integer.try_into().map_err(|_| "a whole number is too large")?),
+            INTEGER => AutoValue::I4(
+                value
+                    .payload
+                    .integer
+                    .try_into()
+                    .map_err(|_| "a whole number is too large")?,
+            ),
             DATE => AutoValue::Date(value.payload.number),
             CURRENCY => AutoValue::Currency(value.payload.integer),
             TEXT | TEXT16 => AutoValue::Text(value.excel_text()?),
-            OBJECT => AutoValue::Object(object(value.payload.object).ok_or("an object was released")?),
+            OBJECT => {
+                AutoValue::Object(object(value.payload.object).ok_or("an object was released")?)
+            }
             ARRAY => {
                 let (table, cells) = value.table()?;
-                let cells = cells.iter().map(|cell| auto(cell, object)).collect::<Result<Vec<_>, _>>()?;
-                AutoValue::Array(Box::new(AutoArray::matrix(table.rows, table.columns, (1, 1), cells)))
+                let cells = cells
+                    .iter()
+                    .map(|cell| auto(cell, object))
+                    .collect::<Result<Vec<_>, _>>()?;
+                AutoValue::Array(Box::new(AutoArray::matrix(
+                    table.rows,
+                    table.columns,
+                    (1, 1),
+                    cells,
+                )))
             }
             kind => return Err(format!("a value of kind {kind} cannot be used here")),
         })

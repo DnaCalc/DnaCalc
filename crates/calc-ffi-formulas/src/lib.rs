@@ -13,8 +13,10 @@ use calc_formula_kernel::parts::{self, PartEvaluator};
 use calc_formula_kernel::result::formatted_text;
 use calc_func::locale::DateSystem;
 use calc_value::{CalcArray, CalcValue, ExcelText};
-use functions::value::{Builder, Payload, MISSING, Table, Value};
-use functions::{Done, Engine, Fault, NOT_MODELLED, Part, bad, give, on, refused, text, value_error, values};
+use functions::value::{Builder, MISSING, Payload, Table, Value};
+use functions::{
+    Done, Engine, Fault, NOT_MODELLED, Part, bad, give, on, refused, text, value_error, values,
+};
 use session::answer;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -33,7 +35,10 @@ struct Formulas(RefCell<BTreeMap<usize, Box<Formula>>>);
 impl Part for Formulas {
     fn functions_changed(&self, engine: &Engine) -> Done<()> {
         for formula in self.0.borrow().values() {
-            formula.session.borrow_mut().set_user_functions(session::functions(engine));
+            formula
+                .session
+                .borrow_mut()
+                .set_user_functions(session::functions(engine));
         }
         Ok(())
     }
@@ -48,7 +53,9 @@ impl Places {
         if dnacalc_functions::value::UTF16.get() {
             return Self((0..=text.encode_utf16().count()).collect());
         }
-        let starts = text.char_indices().flat_map(|(at, one)| std::iter::repeat_n(at, one.len_utf16()));
+        let starts = text
+            .char_indices()
+            .flat_map(|(at, one)| std::iter::repeat_n(at, one.len_utf16()));
         Self(starts.chain([text.len()]).collect())
     }
 
@@ -60,7 +67,9 @@ impl Places {
     }
 
     fn unit(&self, byte: u32) -> usize {
-        self.0.partition_point(|at| *at < byte as usize).min(self.0.len() - 1)
+        self.0
+            .partition_point(|at| *at < byte as usize)
+            .min(self.0.len() - 1)
     }
 
     fn push(&self, rows: &mut Builder, start: usize, length: usize) {
@@ -95,15 +104,29 @@ impl PartEvaluator for Recorded<'_> {
 pub fn steps(text: &str, nodes: RecordedNodes) -> Done<Table> {
     let kept = nodes.clone();
     let mut none = |_: &str| Err(String::new());
-    let trace = parts::trace(&mut Recorded { pass: Some(nodes), evaluate: &mut none, last: None }, text);
+    let trace = parts::trace(
+        &mut Recorded {
+            pass: Some(nodes),
+            evaluate: &mut none,
+            last: None,
+        },
+        text,
+    );
     let places = Places::of(text);
     let mut rows = Builder::default();
     for step in trace.steps {
         places.push(&mut rows, step.start, step.len);
         rows.number(step.depth as u32);
-        let ran = kept.nodes.iter().find(|node| node.span.start == step.start && node.span.len == step.len && node.value.is_some());
-        match ran.and_then(|node| node.value.as_ref()).filter(|_| !step.skipped) {
-            Some(value) => rows.push(value, 0).map_err(|why| Fault(NOT_MODELLED, why))?,
+        let ran = kept.nodes.iter().find(|node| {
+            node.span.start == step.start && node.span.len == step.len && node.value.is_some()
+        });
+        match ran
+            .and_then(|node| node.value.as_ref())
+            .filter(|_| !step.skipped)
+        {
+            Some(value) => rows
+                .push(value, 0)
+                .map_err(|why| Fault(NOT_MODELLED, why))?,
             None => rows.add(MISSING, 0, Payload { integer: 0 }),
         }
     }
@@ -111,15 +134,29 @@ pub fn steps(text: &str, nodes: RecordedNodes) -> Done<Table> {
 }
 
 /// The value of the part of `text` at `start`, a place in bytes.
-pub fn part(text: &str, start: u32, length: u32, evaluate: &mut dyn FnMut(&str) -> Result<CalcValue, String>) -> Done<Table> {
+pub fn part(
+    text: &str,
+    start: u32,
+    length: u32,
+    evaluate: &mut dyn FnMut(&str) -> Result<CalcValue, String>,
+) -> Done<Table> {
     let places = Places::of(text);
-    let (from, to) = (places.unit(start), places.unit(start.saturating_add(length)));
-    let mut evaluator = Recorded { pass: None, evaluate, last: None };
+    let (from, to) = (
+        places.unit(start),
+        places.unit(start.saturating_add(length)),
+    );
+    let mut evaluator = Recorded {
+        pass: None,
+        evaluate,
+        last: None,
+    };
     let done = parts::evaluate_part(&mut evaluator, text, from, to - from);
     // The words of a part need its value written as formula text, which a value such as a long array may not have.
     match evaluator.last {
         Some(value) => Builder::of(&value).map_err(|why| Fault(NOT_MODELLED, why)),
-        None => Err(refused(done.err().unwrap_or_else(|| "the part has no value".into()))),
+        None => Err(refused(
+            done.err().unwrap_or_else(|| "the part has no value".into()),
+        )),
     }
 }
 
@@ -140,15 +177,24 @@ impl Formula {
         let value = self.value()?;
         let engine = self.engine();
         let profile = FormatProfile::for_culture(&engine.locale).expect("the engine checked it");
-        let dates = if engine.date_1904 { DateSystem::System1904 } else { DateSystem::System1900 };
+        let dates = if engine.date_1904 {
+            DateSystem::System1904
+        } else {
+            DateSystem::System1900
+        };
         let one = |value: &CalcValue| -> Done<CalcValue> {
-            let shown = formatted_text(value, &profile, format, dates).map_err(|why| Fault(NOT_MODELLED, why))?;
-            Ok(CalcValue::text(ExcelText::from_utf16_code_units(shown.encode_utf16().collect())))
+            let shown = formatted_text(value, &profile, format, dates)
+                .map_err(|why| Fault(NOT_MODELLED, why))?;
+            Ok(CalcValue::text(ExcelText::from_utf16_code_units(
+                shown.encode_utf16().collect(),
+            )))
         };
         let shown = match value.as_array() {
             Some(array) => {
                 let cells = array.iter_row_major().map(one).collect::<Done<Vec<_>>>()?;
-                CalcValue::array(CalcArray::new(array.shape(), cells).expect("the shape is the same"))
+                CalcValue::array(
+                    CalcArray::new(array.shape(), cells).expect("the shape is the same"),
+                )
             }
             None => one(&value)?,
         };
@@ -179,40 +225,70 @@ impl Formula {
 
     fn set(&self, address: &str, cells: &[Value]) -> Done<()> {
         let mut session = self.session.borrow_mut();
-        let bare = address.rsplit_once('!').map(|(sheet, _)| sheet.trim_start_matches('=').to_owned());
+        let bare = address
+            .rsplit_once('!')
+            .map(|(sheet, _)| sheet.trim_start_matches('=').to_owned());
         if let Some(sheet) = bare {
-            let name = sheet.strip_prefix('\'').and_then(|name| name.strip_suffix('\'')).map(|name| name.replace("''", "'"));
+            let name = sheet
+                .strip_prefix('\'')
+                .and_then(|name| name.strip_suffix('\''))
+                .map(|name| name.replace("''", "'"));
             let name = name.unwrap_or(sheet);
-            if !session.sheets().any(|(other, _)| other.to_lowercase() == name.to_lowercase()) {
-                session.add_sheet(&name).map_err(|why| bad(display::sheet_error(&why)))?;
+            if !session
+                .sheets()
+                .any(|(other, _)| other.to_lowercase() == name.to_lowercase())
+            {
+                session
+                    .add_sheet(&name)
+                    .map_err(|why| bad(display::sheet_error(&why)))?;
             }
         }
         let (first, last) = match address.rsplit_once(':') {
             Some((first, last)) => {
-                let sheet = first.rsplit_once('!').map_or(String::new(), |(sheet, _)| format!("{sheet}!"));
+                let sheet = first
+                    .rsplit_once('!')
+                    .map_or(String::new(), |(sheet, _)| format!("{sheet}!"));
                 (first.to_owned(), format!("{sheet}{last}"))
             }
             None => (address.to_owned(), address.to_owned()),
         };
-        let cell = |session: &Session, address: &str| session.cell(address).map_err(|why| bad(display::input_error(session, &why)));
+        let cell = |session: &Session, address: &str| {
+            session
+                .cell(address)
+                .map_err(|why| bad(display::input_error(session, &why)))
+        };
         let (first, last) = (cell(&session, &first)?, cell(&session, &last)?);
-        let shape = (last.row().checked_sub(first.row()), last.column().checked_sub(first.column()));
-        let (Some(rows), Some(columns)) = shape else { return Err(bad(format!("{address:?} does not begin at its first cell"))) };
+        let shape = (
+            last.row().checked_sub(first.row()),
+            last.column().checked_sub(first.column()),
+        );
+        let (Some(rows), Some(columns)) = shape else {
+            return Err(bad(format!("{address:?} does not begin at its first cell")));
+        };
         let (rows, columns) = (rows + 1, columns + 1);
         if u64::from(rows) * u64::from(columns) != cells.len() as u64 {
-            return Err(bad(format!("{address} has {rows} rows of {columns} cells, and {} values were given", cells.len())));
+            return Err(bad(format!(
+                "{address} has {rows} rows of {columns} cells, and {} values were given",
+                cells.len()
+            )));
         }
         session::set(&mut session, first, columns, cells)
     }
 }
 
 unsafe fn on_formula(formula: *const Formula, call: impl FnOnce(&Formula) -> Done<()>) -> i32 {
-    let Some(formula) = (unsafe { formula.as_ref() }) else { return functions::BAD_ARGUMENT };
+    let Some(formula) = (unsafe { formula.as_ref() }) else {
+        return functions::BAD_ARGUMENT;
+    };
     unsafe { on(formula.engine, |_| call(formula)) }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_new(engine: *mut Engine, formula: *const c_char, made: *mut *mut Formula) -> i32 {
+pub unsafe extern "system" fn dna_formula_new(
+    engine: *mut Engine,
+    formula: *const c_char,
+    made: *mut *mut Formula,
+) -> i32 {
     unsafe {
         on(engine, |owner| {
             if made.is_null() {
@@ -220,11 +296,20 @@ pub unsafe extern "C" fn dna_formula_new(engine: *mut Engine, formula: *const c_
             }
             let mut session = session::session(owner);
             // Out of the way of the cells that the program sets.
-            session.set_formula_cell("XFD1048576").expect("it is a cell");
+            session
+                .set_formula_cell("XFD1048576")
+                .expect("it is a cell");
             session.set_formula(text(formula)?);
-            let new = Box::new(Formula { engine, session: RefCell::new(session) });
+            let new = Box::new(Formula {
+                engine,
+                session: RefCell::new(session),
+            });
             let at = &*new as *const Formula as usize;
-            owner.part(|| Ok(Formulas::default()))?.0.borrow_mut().insert(at, new);
+            owner
+                .part(|| Ok(Formulas::default()))?
+                .0
+                .borrow_mut()
+                .insert(at, new);
             *made = at as *mut Formula;
             Ok(())
         })
@@ -232,7 +317,7 @@ pub unsafe extern "C" fn dna_formula_new(engine: *mut Engine, formula: *const c_
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_free(formula: *mut Formula) {
+pub unsafe extern "system" fn dna_formula_free(formula: *mut Formula) {
     unsafe {
         on_formula(formula, |held| {
             let formulas = held.engine().part(|| Ok(Formulas::default()))?;
@@ -244,7 +329,7 @@ pub unsafe extern "C" fn dna_formula_free(formula: *mut Formula) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_text(formula: *mut Formula, new: *const c_char) -> i32 {
+pub unsafe extern "system" fn dna_formula_text(formula: *mut Formula, new: *const c_char) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
             formula.session.borrow_mut().set_formula(text(new)?);
@@ -254,48 +339,92 @@ pub unsafe extern "C" fn dna_formula_text(formula: *mut Formula, new: *const c_c
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_place(formula: *mut Formula, address: *const c_char) -> i32 {
+pub unsafe extern "system" fn dna_formula_place(
+    formula: *mut Formula,
+    address: *const c_char,
+) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
             let mut session = formula.session.borrow_mut();
             let done = session.set_formula_cell(text(address)?);
-            done.map(|_| ()).map_err(|why| bad(display::input_error(&session, &why)))
+            done.map(|_| ())
+                .map_err(|why| bad(display::input_error(&session, &why)))
         })
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_set(formula: *mut Formula, address: *const c_char, cells: *const Value, count: u32) -> i32 {
-    unsafe { on_formula(formula, |formula| formula.set(text(address)?, values(cells, count)?)) }
+pub unsafe extern "system" fn dna_formula_set(
+    formula: *mut Formula,
+    address: *const c_char,
+    cells: *const Value,
+    count: u32,
+) -> i32 {
+    unsafe {
+        on_formula(formula, |formula| {
+            formula.set(text(address)?, values(cells, count)?)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_name(formula: *mut Formula, name: *const c_char, meaning: *const c_char) -> i32 {
+pub unsafe extern "system" fn dna_formula_name(
+    formula: *mut Formula,
+    name: *const c_char,
+    meaning: *const c_char,
+) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
-            formula.session.borrow_mut().define_name(text(name)?, text(meaning)?);
+            formula
+                .session
+                .borrow_mut()
+                .define_name(text(name)?, text(meaning)?);
             Ok(())
         })
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_value(formula: *mut Formula, answer: *mut *const Table) -> i32 {
-    unsafe { on_formula(formula, |formula| give(answer, Builder::of(&formula.value()?).map_err(|why| Fault(NOT_MODELLED, why))?)) }
+pub unsafe extern "system" fn dna_formula_value(
+    formula: *mut Formula,
+    answer: *mut *const Table,
+) -> i32 {
+    unsafe {
+        on_formula(formula, |formula| {
+            give(
+                answer,
+                Builder::of(&formula.value()?).map_err(|why| Fault(NOT_MODELLED, why))?,
+            )
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_shown(formula: *mut Formula, format: *const c_char, answer: *mut *const Table) -> i32 {
-    unsafe { on_formula(formula, |formula| give(answer, formula.shown(text(format)?)?)) }
+pub unsafe extern "system" fn dna_formula_shown(
+    formula: *mut Formula,
+    format: *const c_char,
+    answer: *mut *const Table,
+) -> i32 {
+    unsafe {
+        on_formula(formula, |formula| {
+            give(answer, formula.shown(text(format)?)?)
+        })
+    }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_problems(formula: *mut Formula, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_formula_problems(
+    formula: *mut Formula,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe { on_formula(formula, |formula| give(answer, formula.problems())) }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_steps(formula: *mut Formula, table: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_formula_steps(
+    formula: *mut Formula,
+    table: *mut *const Table,
+) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
             let mut session = formula.session.borrow_mut();
@@ -309,7 +438,12 @@ pub unsafe extern "C" fn dna_formula_steps(formula: *mut Formula, table: *mut *c
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_part(formula: *mut Formula, start: u32, length: u32, table: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_formula_part(
+    formula: *mut Formula,
+    start: u32,
+    length: u32,
+    table: *mut *const Table,
+) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
             let mut session = formula.session.borrow_mut();
@@ -325,7 +459,10 @@ pub unsafe extern "C" fn dna_formula_part(formula: *mut Formula, start: u32, len
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_formula_reads(formula: *mut Formula, table: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_formula_reads(
+    formula: *mut Formula,
+    table: *mut *const Table,
+) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
             let mut session = formula.session.borrow_mut();
@@ -346,21 +483,36 @@ pub unsafe extern "C" fn dna_formula_reads(formula: *mut Formula, table: *mut *c
 }
 
 fn scope(engine: &Engine) -> assist::Scope {
-    assist::Scope { functions: session::function_names(engine), ..Default::default() }
+    assist::Scope {
+        functions: session::function_names(engine),
+        ..Default::default()
+    }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_complete(engine: *mut Engine, formula: *const c_char, caret: u32, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_complete(
+    engine: *mut Engine,
+    formula: *const c_char,
+    caret: u32,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe {
         on(engine, |engine| {
             let formula = text(formula)?;
             let places = Places::of(formula);
             let mut rows = Builder::default();
-            if let Some(completion) = assist::complete_in(formula, places.unit(caret), &scope(engine)) {
+            if let Some(completion) =
+                assist::complete_in(formula, places.unit(caret), &scope(engine))
+            {
                 for proposal in &completion.proposals {
                     rows.text(proposal.label());
                     rows.text(proposal.kind_name());
-                    rows.text(proposal.target.and_then(calc_func::help::description).unwrap_or_default());
+                    rows.text(
+                        proposal
+                            .target
+                            .and_then(calc_func::help::description)
+                            .unwrap_or_default(),
+                    );
                     places.push(&mut rows, completion.replace.start, completion.replace.len);
                 }
             }
@@ -370,16 +522,32 @@ pub unsafe extern "C" fn dna_complete(engine: *mut Engine, formula: *const c_cha
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_call_at(engine: *mut Engine, formula: *const c_char, caret: u32, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_call_at(
+    engine: *mut Engine,
+    formula: *const c_char,
+    caret: u32,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe {
         on(engine, |engine| {
             let formula = text(formula)?;
             let places = Places::of(formula);
             let mut rows = Builder::default();
-            if let Some(call) = assist::call_in(&parse_formula(formula), places.unit(caret), &scope(engine)) {
+            if let Some(call) =
+                assist::call_in(&parse_formula(formula), places.unit(caret), &scope(engine))
+            {
                 rows.text(&call.callee);
-                rows.text(&call.target.map(|target| target.signature_help().display).unwrap_or_default());
-                rows.text(call.target.and_then(calc_func::help::description).unwrap_or_default());
+                rows.text(
+                    &call
+                        .target
+                        .map(|target| target.signature_help().display)
+                        .unwrap_or_default(),
+                );
+                rows.text(
+                    call.target
+                        .and_then(calc_func::help::description)
+                        .unwrap_or_default(),
+                );
                 rows.number(call.active_argument as u32);
             }
             give(answer, rows.list(4))
@@ -388,7 +556,11 @@ pub unsafe extern "C" fn dna_call_at(engine: *mut Engine, formula: *const c_char
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_highlight(engine: *mut Engine, formula: *const c_char, answer: *mut *const Table) -> i32 {
+pub unsafe extern "system" fn dna_highlight(
+    engine: *mut Engine,
+    formula: *const c_char,
+    answer: *mut *const Table,
+) -> i32 {
     unsafe {
         on(engine, |_| {
             let formula = text(formula)?;
@@ -403,7 +575,7 @@ pub unsafe extern "C" fn dna_highlight(engine: *mut Engine, formula: *const c_ch
     }
 }
 
-type Function = unsafe extern "C" fn(*mut c_void, *mut CallContext, *const Value, u32);
+type Function = unsafe extern "system" fn(*mut c_void, *mut CallContext, *const Value, u32);
 
 /// A function of the embedding program.
 struct Callback {
@@ -437,17 +609,33 @@ impl calc_func::UserFunction for Callback {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_define(engine: *mut Engine, name: *const c_char, function: Option<Function>, user: *mut c_void) -> i32 {
+pub unsafe extern "system" fn dna_define(
+    engine: *mut Engine,
+    name: *const c_char,
+    function: Option<Function>,
+    user: *mut c_void,
+) -> i32 {
     unsafe {
         on(engine, |engine| {
-            let (name, call) = (text(name)?, function.ok_or_else(|| bad("the function is null"))?);
-            session::define(engine, name, Rc::new(Callback { name: name.to_owned(), call, user }))
+            let (name, call) = (
+                text(name)?,
+                function.ok_or_else(|| bad("the function is null"))?,
+            );
+            session::define(
+                engine,
+                name,
+                Rc::new(Callback {
+                    name: name.to_owned(),
+                    call,
+                    user,
+                }),
+            )
         })
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn dna_answer(call: *mut CallContext, value: *const Value) {
+pub unsafe extern "system" fn dna_answer(call: *mut CallContext, value: *const Value) {
     if let (Some(call), Some(value)) = unsafe { (call.as_mut(), value.as_ref()) } {
         call.answer = unsafe { value.calc() }.ok();
     }

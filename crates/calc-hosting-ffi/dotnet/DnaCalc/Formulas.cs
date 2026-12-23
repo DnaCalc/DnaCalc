@@ -30,7 +30,7 @@ public unsafe class Formulas(string locale = "en-US", DateTime? now = null, ulon
         Check(Native.dna_define(Handle, name, &Called, GCHandle.ToIntPtr(held)));
     }
 
-    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvCdecl)])]
+    [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
     static void Called(nint user, nint call, Value* arguments, uint count)
     {
         try
