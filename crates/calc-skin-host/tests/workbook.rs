@@ -563,7 +563,7 @@ fn new_sheet_placement_is_typed_and_does_not_create_the_sheet() {
     let (host, original) = workbook();
     let port = port(&host);
     let proposal = query::NewSheetPlacement {
-        name: "Analysis".into(),
+        name: "Notebook".into(),
         kind: PlacementKind::Array,
         shape: Some(PlacementShape { rows: 5, columns: 7 }),
     };
@@ -1944,11 +1944,11 @@ fn the_view_part_answer_decodes_to_its_query_type() {
 fn a_first_entry_on_a_new_sheet_keeps_its_apostrophe() {
     let (host, _) = workbook();
     let connection = port(&host);
-    let placement = query::NewSheetPlacement { name: "Analysis".into(), kind: PlacementKind::Scalar, shape: None };
+    let placement = query::NewSheetPlacement { name: "Notebook".into(), kind: PlacementKind::Scalar, shape: None };
     let placed = query::NewSheetPlacement::decode(connection.ask(placement.request(), BUDGET).unwrap()).unwrap();
     let (at, label) = (placed.body.at, placed.body.label.unwrap());
     let mut edit = batch(1, vec![
-        Change::Model(ModelChange::InsertWorksheet { name: "Analysis".into(), sheet: Sheet(at.0, at.1), hidden: false }),
+        Change::Model(ModelChange::InsertWorksheet { name: "Notebook".into(), sheet: Sheet(at.0, at.1), hidden: false }),
         enter(label, "'2026"),
         enter(at, "12"),
     ]);

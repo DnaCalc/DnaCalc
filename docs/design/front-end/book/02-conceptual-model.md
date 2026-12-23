@@ -25,7 +25,7 @@ Humans typing into the Bridge Name Box / Go To (`Ctrl+G` / `F5`), formulas refer
 | Target Kind (`calc-skin`) | Canonical Address Syntax (`D-22`) | Semantics & Display Rules |
 |---|---|---|
 | **Cell / Range** (`SourceRef::Cells`) | `Monthly!H13`, `Inputs!C5:D16`, `B2:B4,D2:D4` | Exact A1 (or R1C1) sheet coordinates; multi-area selections retain their single `ActiveCell`; edits mutate workbook content `[P19-FABLE-0120, P19-GPT-0027]`. |
-| **Dynamic Spill** (`SourceRef::Spill`) | `Analysis!A10#`, `Monthly!C21#` |Anchored at the top-left formula cell and dynamically tracks its live spilled extent `[P19-FABLE-0120, P19-GPT-0030]`. |
+| **Dynamic Spill** (`SourceRef::Spill`) | `Notebook!A10#`, `Monthly!C21#` |Anchored at the top-left formula cell and dynamically tracks its live spilled extent `[P19-FABLE-0120, P19-GPT-0030]`. |
 | **Defined Name** (`SourceRef::Name`) | `ServicesShare`, `Store.Stock`, `Monthly!LocalRate` | Real workbook- or sheet-scoped Excel name; UI badges scope (`Workbook` vs `Monthly`) without polluting formula text; dots are valid Excel name characters, never a custom engine namespace `[P19-FABLE-0120, P19-GPT-0029, P19-GPT-0033]`. |
 | **Excel Table** (`SourceRef::Table`) | `Orders`, `Orders[Amount]`, `Orders[#Headers]`, `Orders[@Date]` | Native `ListObject` structured reference; view-only sorting/filtering never mutates source row order `[P19-FABLE-0120, P19-GPT-0030]`. |
 | **Sheet Object** (`SourceRef::Object`) | `obj:Loan/Balance` (or `Loan!"Balance"` in Excel contexts) | Actual embedded chart, shape, picture, Form Control (`Model!"Slider 1"`), or PivotTable (`Report!"PivotTable1"`); copying a view reference is distinct from duplicating the workbook object `[P19-FABLE-0120, P19-GPT-0031, D-22]`. |
