@@ -76,7 +76,30 @@ A broken rule is cut down to a few steps and written to `<dir>/findings`; `cargo
 again. The run ends with exit code 1 when it found something without a bead. A fault that has a bead gets a line in
 `tools/ui-fuzz/known.tsv`, and its repair takes the line out.
 
-Not checked yet: the selection after a refusal (rule 5), late and repeated replies (rule 7), objects such as charts and
+### In the page
+
+`cargo xtask app fuzz classic-preview [--bundle <dir>] [--seconds <s>] [--seed <n>] [--out <dir>] [--replay <case.json>]`
+does random things with a real mouse and keyboard in the page in Chrome: clicks, keys, typing, the wheel, zoom, frozen
+panes, hidden and filtered rows, dialogs, and scrolling while a slow formula is calculated. About one step a second; the
+program is `tools/xtask-harness/src/app_fuzz.rs`. It asks where things stand and what the picture looks like, not how
+the grid draws, so it outlives a change of the drawing.
+
+| Rule | What is compared |
+|---|---|
+| A click selects the cell under it | The middle of a random visible cell |
+| The selection box fits its cells | Its corners and those of the first and last selected cell, two pixels apart at most |
+| The editor stands on its cell | Their upper left corners |
+| What changes nothing leaves the picture | The grid before and after F2 and Escape, scrolling away and back, zooming away and back |
+| The picture is the one a fresh drawing gives | The grid before and after `dnacalcGrid.redraw()`, where the grid offers it |
+| Scrolling goes on during a calculation | The sheet moves within two seconds after the wheel |
+| A dialog left with Escape | It is closed, the workbook is unchanged and the keyboard is back in the grid |
+| The page does not fail | No panic and no fault on the page's record |
+
+A grid without a table in the page describes itself: `dnacalcGrid.report()` gives `cells` (row, column and the four edges
+in page pixels), `range`, `boxes` and `settled`. A finding is a folder with the few steps it takes and, for pictures, the
+expected one and the one seen. The scrolling rule needs a machine that is not busy with something else.
+
+Not checked beneath the page yet: the selection after a refusal (rule 5), late and repeated replies (rule 7), objects such as charts and
 shapes, notes, and everything marked "Page".
 
 ## Sorting what a fuzzer finds
