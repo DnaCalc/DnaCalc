@@ -225,7 +225,7 @@ fn format_cells_keeps_an_entry_it_cannot_accept_and_refuses_a_changed_workbook()
         expects: Vec::new(),
         selection_seq: None,
         label: None,
-        changes: vec![calc_skin::Change::Model(calc_skin::ModelChange::Enter { at: page.at(5, 5), text: "7".into() })],
+        changes: vec![calc_skin::Change::Model(calc_skin::ModelChange::Enter { at: page.at(5, 5), text: "7".into(), over: false })],
     };
     other.workbook = session.stamp().map(|stamp| stamp.workbook);
     writer.commit(other).unwrap();

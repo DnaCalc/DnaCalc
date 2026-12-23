@@ -1698,6 +1698,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     edited_text(host, at, input)
                 },
                 formula,
+                percent: host.number_format(at).is_some_and(calc_host::shows_percent),
                 precedents: precedents.into_iter().map(Area::of).collect(),
                 authored,
                 as_saved,

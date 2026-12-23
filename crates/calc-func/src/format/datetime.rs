@@ -279,9 +279,7 @@ pub(crate) fn shown_parts(section: &str) -> (bool, bool) {
     use DateTimeTokenKind as Kind;
     let (_, body) = calendar_prefix(section);
     let (mut date, mut time) = (false, false);
-    let mut parts = tokenize_datetime_format(body, None, '.', None).parts;
-    classify_minute_tokens(&mut parts);
-    for part in parts {
+    for part in clock_fields(tokenize_datetime_format(body, None, '.', None).parts) {
         let DateTimePart::Token { kind, .. } = part else { continue };
         match kind {
             Kind::Hour | Kind::Minute | Kind::Second | Kind::ElapsedHour | Kind::ElapsedMinute | Kind::ElapsedSecond

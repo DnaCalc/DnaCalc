@@ -23106,7 +23106,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 602;
+const DIALOG_CASES: usize = 603;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27639,5 +27639,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("start-check", 598),
     dialog_single_case("classic-style-galleries", 599),
     dialog_single_case("classic-print-sparklines", 600),
-    dialog_single_case("classic-print-controls", 601),
+    dialog_single_case("percent-entry", 601),
+    dialog_single_case("classic-print-controls", 602),
 ];
