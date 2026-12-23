@@ -88,7 +88,8 @@ fn page_look(client: &JsValue) -> Look {
     look
 }
 
-type KeyFilter = Callback<(KeyInput, Option<String>), bool>;
+/// Asked about each key before the controls: the key and the control with the focus.
+pub type KeyFilter = Callback<(KeyInput, Option<String>), bool>;
 
 /// The form on the page: the runtime's side and the page's.
 struct Live {
@@ -182,7 +183,7 @@ pub fn FormView(
     #[prop(into)] form: Signal<Form>,
     #[prop(optional)] handle: Handle,
     on_event: Callback<Event>,
-    #[prop(optional, into)] on_key: Option<Callback<(KeyInput, Option<String>), bool>>,
+    #[prop(optional, into)] on_key: Option<KeyFilter>,
     #[prop(optional, into)] hole: Option<Hole>,
 ) -> impl IntoView {
     let (client, canvas, layer) =
@@ -217,7 +218,7 @@ pub fn FormView(
                 }
                 Err(message) => failure.set(Some(message)),
             }
-            if form.is_disposed() {
+            if failure.is_disposed() {
                 return;
             }
         }

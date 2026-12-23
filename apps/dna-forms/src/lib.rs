@@ -11,4 +11,4 @@ mod view;
 
 pub use form::{Control, Event, FONT_SIZE, Form, Kind, Look, Place, Value};
 pub use runtime::{ready, text_size, warm};
-pub use view::{FormView, Handle};
+pub use view::{FormView, Handle, Hole, KeyFilter};
