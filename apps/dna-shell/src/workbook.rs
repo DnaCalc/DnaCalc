@@ -5,11 +5,11 @@
 //! Bridge, Stage, Sheet Tabs and Strip from the session, registers the commands that belong to
 //! no view, and hands every key press to the session's keymap.
 
-use calc_skin::grid::{Key, Sheet};
+use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query;
-use calc_skin::{CalculationMode, ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
+use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, Stamp, ViewId, address};
 use dna_kit::session::ViewCause;
-use dna_kit::commands::{CommandId, CommandSpec, Layer, StateBinding, When};
+use dna_kit::commands::{Args, CommandId, CommandSpec, Layer, StateBinding, When};
 use dna_kit::{
     DockSide, Focus, Invocation, KeyInput, Live, Registry, Seam, Session, Slot, View, Watch,
 };
@@ -396,6 +396,25 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         session.operate(Operation::RefreshAll { workbook }, None);
         Ok(())
     });
+    let refresh = CommandSpec { args: Args::Any, ..spec("calc.refresh-pivot", "Refresh PivotTable", "writable && !editing") };
+    session.register(refresh, move |invocation| {
+        let (at, expected): (Key, Stamp) = if invocation.args.is_null() {
+            let at = session.active().ok_or("Choose a cell in a PivotTable.")?;
+            (at, session.stamp().ok_or("Open the workbook first.")?)
+        } else {
+            serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a PivotTable to refresh.")?
+        };
+        session.submit(Batch {
+            id: String::new(),
+            workbook: Some(expected.workbook),
+            base: Some(expected.model),
+            expects: vec![SourceRef::Cells { sheet: Sheet(at.0, at.1), areas: vec![Area(at, at)] }],
+            selection_seq: None,
+            label: Some("Refresh PivotTable".into()),
+            changes: vec![Change::Model(ModelChange::RefreshPivot { at, expected })],
+        });
+        Ok(())
+    });
     for (id, label, mode) in [
         ("calc.automatic", "Automatic", CalculationMode::Automatic),
         ("calc.partial", "Partial", CalculationMode::ExceptTables),
@@ -510,6 +529,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
     }
     session.bind(Layer::Shell, When::ALWAYS, "F9", CommandId::new("calc.calculate"));
     session.bind(Layer::Shell, When::ALWAYS, "Ctrl+Alt+F5", CommandId::new("calc.refresh-all"));
+    session.bind(Layer::Shell, When::ALWAYS, "Alt+F5", CommandId::new("calc.refresh-pivot"));
     for (chord, command) in [
         ("Shift+F9", "calc.calculate-sheet"),
         ("Ctrl+Alt+F9", "calc.calculate-full"),
