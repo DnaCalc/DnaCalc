@@ -1,12 +1,13 @@
 //! A bounded schematic over the same Excel addresses as the Classic worksheet.
 
+mod add;
 mod board;
 mod commands;
 mod detail;
 mod model;
 
 use calc_skin::grid::{Area, Key, Sheet};
-use calc_skin::query::Census;
+use calc_skin::query::{self, Census};
 use calc_skin::{Budget, Evidence, Selection, SourceRef, Target, ViewId, WorkbookId};
 use dna_kit::{Fit, Live, Located, MountedView, Registry, Session, View, ViewCommand, ViewSpec};
 use leptos::prelude::*;
@@ -108,6 +109,9 @@ struct MapState {
     companion: RwSignal<bool>,
     node_page: RwSignal<usize>,
     wire_page: RwSignal<usize>,
+    /// What is typed in the line that adds a box.
+    line: RwSignal<String>,
+    field: NodeRef<leptos::html::Input>,
 }
 
 impl Default for MapState {
@@ -121,6 +125,8 @@ impl Default for MapState {
             companion: RwSignal::new(false),
             node_page: RwSignal::new(0),
             wire_page: RwSignal::new(0),
+            line: RwSignal::new(String::new()),
+            field: NodeRef::new(),
         }
     }
 }

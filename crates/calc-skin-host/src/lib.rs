@@ -1918,6 +1918,9 @@ impl WorkbookPort for Connection {
             }
             let answer = query::answer(&state, &slot.query, slot.budget);
             let same = prior.is_some_and(|previous| previous.workbook == stamp.workbook)
+                // A page sends the view revision of this answer back with its next edit.
+                && !(matches!(slot.query, WorkbookQuery::ViewPart)
+                    && prior.is_some_and(|previous| previous.view != stamp.view))
                 && match (slot.answer.as_ref(), &answer) {
                     (Some(Ok(old)), Ok(new)) => {
                         old.coverage == new.coverage && old.body == new.body

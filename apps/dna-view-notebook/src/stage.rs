@@ -5,6 +5,7 @@ use dna_formula_ui::formula_field::{FormulaAssist, TextBinding};
 
 pub(super) fn mount(state: State) -> impl IntoView {
     let readings = FormulaReadings::new(state);
+    state.follow_shown();
     let declaration = Memo::new(move |_| state.snapshot().map(|snapshot| snapshot.doc));
     let chain = Memo::new(move |_| state.snapshot().ok().map(|snapshot| snapshot.chain));
     let items = move || {
@@ -16,7 +17,7 @@ pub(super) fn mount(state: State) -> impl IntoView {
     };
     view! {
         <section class="dna-notebook" data-dnacalc="notebook" aria-label="Notebook" tabindex="0">
-            {super::author::mount(state)}
+            {super::author::form(state, super::author::Place::Top)}
             {super::names::lambda_form(state)}
             {super::blocks::inserter(state)}
             {move || match declaration.get() {
@@ -62,6 +63,7 @@ fn first_visit(state: State) -> impl IntoView {
                 {button(state.session, "notebook.draft", "Draft from workbook structure")}
                 {button(state.session, "notebook.blank", "Blank notebook")}
                 {button(state.session, "notebook.new-formula", "New formula")}
+                {button(state.session, "notebook.prose-below", "Add Markdown")}
                 {button(state.session, "notebook.new-function", "New function")}
                 {button(state.session, "notebook.inserter", "Insert block")}
             </div>
@@ -133,6 +135,7 @@ fn place(session: Session, area: Area) -> String {
 
 #[derive(Clone, Copy)]
 struct FormulaReadings {
+    /// The cells of the cards, and the cell to the left of each.
     cells: Memo<Option<BTreeMap<Key, WorkbookCell>>>,
     names: Memo<BTreeMap<Key, query::FormulaNamesOf>>,
 }
@@ -154,12 +157,20 @@ impl FormulaReadings {
             }
             keys.into_iter().collect::<Vec<_>>()
         });
+        let labels = Memo::new(move |_| {
+            let Ok(snapshot) = state.snapshot() else { return Vec::new() };
+            snapshot.chain.cells.iter()
+                .filter(|item| matches!(item.kind, Kind::Formula | Kind::Table { name: None }))
+                .filter_map(|item| left_of(snapshot.source(item.id).and_then(first_cell)?))
+                .collect::<Vec<_>>()
+        });
         let cell_watch = state.session.following::<query::Cells>();
         let name_watch = state.session.following::<query::FormulaNames>();
         let cells = Memo::new(move |_| {
-            let request = keys.with(|keys| (!keys.is_empty()).then(|| query::Cells {
-                interest: Interest::Areas(keys.iter().map(|at| Area(*at, *at)).collect()),
-            }));
+            let wanted: std::collections::BTreeSet<Key> = keys.get().into_iter().chain(labels.get()).collect();
+            let request = (!wanted.is_empty()).then(|| query::Cells {
+                interest: Interest::Areas(wanted.iter().map(|at| Area(*at, *at)).collect()),
+            });
             match cell_watch.at(request) {
                 Live::Ready(answer) => Some(answer.body.cells.into_iter().map(|cell| (cell.at, cell)).collect()),
                 _ => None,
@@ -174,6 +185,20 @@ impl FormulaReadings {
         });
         Self { cells, names }
     }
+
+    /// The words in the cell to the left, as a worksheet labels its rows.
+    fn label(self, at: Key) -> Option<String> {
+        let left = left_of(at)?;
+        self.cells.with(|cells| {
+            let cell = cells.as_ref()?.get(&left)?;
+            let text = matches!(cell.shown.value, calc_skin::RawValue::Text(_)) && !cell.input.starts_with('=');
+            (text && !cell.text.trim().is_empty()).then(|| cell.text.clone())
+        })
+    }
+}
+
+fn left_of(at: Key) -> Option<Key> {
+    (at.3 > 1).then_some(Key(at.0, at.1, at.2, at.3 - 1))
 }
 
 fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl IntoView {
@@ -183,6 +208,17 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
             .ok()
             .and_then(|snapshot| snapshot.chain.cells.into_iter().find(|item| item.id == id))
     });
+    let markdown = Memo::new(move |_| match item.get().map(|item| item.kind) {
+        Some(Kind::Prose { markdown }) => markdown,
+        _ => String::new(),
+    });
+    // Saved text is drawn in place: only another kind of cell is built anew.
+    let shape = Memo::new(move |_| item.get().map(|mut item| {
+        if let Kind::Prose { markdown } = &mut item.kind {
+            markdown.clear();
+        }
+        item
+    }));
     let source = Memo::new(move |_| {
         state
             .snapshot()
@@ -221,6 +257,15 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                         _ => "Formula",
                     }}
                 </button>
+                {move || {
+                    let item = item.get()?;
+                    let label = item.output_name.or_else(|| match item.kind {
+                        Kind::Formula | Kind::Table { name: None } => readings.label(source.get().as_ref().and_then(first_cell)?),
+                        Kind::Table { name } => name,
+                        _ => None,
+                    })?;
+                    Some(view! { <strong class="dna-notebook-label">{label}</strong> })
+                }}
                 <Show when=move || source.get().is_some()>
                     <span>{move || {
                         if item.get().is_some_and(|item| item.owns_cell()) { "Owned" } else { "Referenced" }
@@ -231,12 +276,8 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                     </button>
                 </Show>
             </header>
-            {move || {
-                item.get().filter(|item| item.owns_cell() && matches!(item.kind, Kind::Formula))
-                    .map(|item| super::names::output_name_form(state, id, item.output_name))
-            }}
-            {move || match item.get() {
-                Some(Item { kind: Kind::Prose { markdown }, .. }) => prose(state, id, markdown).into_any(),
+            {move || match shape.get() {
+                Some(Item { kind: Kind::Prose { .. }, .. }) => prose(state, id, markdown).into_any(),
                 Some(Item { kind: Kind::Function { name, .. }, .. }) =>
                     super::names::live_function(state.session, name).into_any(),
                 Some(Item { kind: Kind::Control { label, address, control }, .. }) =>
@@ -244,7 +285,8 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                 Some(Item { kind: Kind::Chart { address, requires }, .. }) =>
                     super::blocks::chart(state, id, address, requires, readings.cells).into_any(),
                 Some(Item { kind: Kind::CodeSlot, .. }) => view! {
-                    <button type="button" data-command="notebook.edit" on:click=move |_| {
+                    {super::author::form(state, super::author::Place::Slot(id))}
+                    <button type="button" class="dna-notebook-empty" class:dna-notebook-hidden=move || state.author.place(state) == Some(super::author::Place::Slot(id)) data-command="notebook.edit" on:click=move |_| {
                         invoke(state.session, "notebook.focus", id);
                         let _ = state.session.command("notebook.edit");
                     }>"Enter formula"</button>
@@ -260,7 +302,12 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                 }
                 None => ().into_any(),
             }}
+            {move || {
+                item.get().filter(|item| item.owns_cell() && matches!(item.kind, Kind::Formula))
+                    .map(|item| super::names::output_name_form(state, id, item.output_name))
+            }}
         </article>
+        {super::author::form(state, super::author::Place::After(id))}
     }
 }
 
@@ -287,10 +334,14 @@ fn formula(
     };
     let editing = Memo::new(move |_| input().is_some());
     let held = move || at.and_then(|at| session.held_edit(at));
+    // A typed value is its own result, so it is shown once.
+    let plain = Memo::new(move |_| {
+        held().is_none() && cell.with(|cell| cell.as_ref().is_some_and(|cell| !cell.input.is_empty() && !cell.input.starts_with('=')))
+    });
     view! {
         <div class="dna-notebook-input">
             <Show when=move || editing.get() fallback=move || view! {
-                <pre data-notebook-formula><code>{move || {
+                <pre data-notebook-formula hidden=move || plain.get()><code>{move || {
                     if let Some(edit) = held() {
                         return formula_text(session, &edit.text, &[], line_numbers);
                     }
@@ -495,7 +546,7 @@ fn rows(state: State, id: AnchorId, source: SourceRef) -> impl IntoView {
         let session = state.session;
         view! {
             <div class="dna-notebook-frame" data-notebook-rows=page.matched_rows>
-                <div class="dna-notebook-tools">
+                <div class="dna-notebook-tools" class:dna-notebook-hidden={page.matched_rows <= 20}>
                     <span>{status}</span>
                     <span>"View only"</span>
                     <button type="button" data-command="notebook.rows-page" disabled={page.offset == 0}
@@ -540,53 +591,107 @@ fn rows(state: State, id: AnchorId, source: SourceRef) -> impl IntoView {
     }
 }
 
-fn prose(state: State, id: AnchorId, markdown: String) -> impl IntoView {
-    let editor = RwSignal::new(markdown.clone());
-    let editing = move || {
+/// What a key does in an open Markdown cell, as in Jupyter.
+fn prose_key(event: &leptos::ev::KeyboardEvent) -> Option<commands::AfterText> {
+    use commands::AfterText;
+    if event.is_composing() {
+        return None;
+    }
+    match (event.key().as_str(), event.shift_key(), event.ctrl_key() || event.meta_key(), event.alt_key()) {
+        ("Enter", true, false, false) => Some(AfterText::Next),
+        ("Enter", false, true, false) => Some(AfterText::Stay),
+        ("Enter", false, false, true) => Some(AfterText::Insert),
+        // Escape leaves the text as written: a paragraph is never lost to a key. Cancel drops it.
+        ("Escape", false, false, false) => Some(AfterText::Stay),
+        _ => None,
+    }
+}
+
+fn prose(state: State, id: AnchorId, markdown: Memo<String>) -> impl IntoView {
+    let session = state.session;
+    let editing = Memo::new(move |_| {
         state.prose_editor.get().is_some_and(|(book, item)| {
-            item == id
-                && state
-                    .session
-                    .stamp()
-                    .is_some_and(|stamp| stamp.workbook == book)
+            item == id && session.stamp().is_some_and(|stamp| stamp.workbook == book)
         })
-    };
-    let rendered = markdown
-        .lines()
-        .map(|line| {
-            let parts = |text: &str| chips(state.session, text);
-            if let Some(title) = line.strip_prefix("#### ") {
-                view! { <h4>{parts(title)}</h4> }.into_any()
-            } else if let Some(title) = line.strip_prefix("### ") {
-                view! { <h3>{parts(title)}</h3> }.into_any()
-            } else if let Some(title) = line.strip_prefix("## ") {
-                view! { <h2>{parts(title)}</h2> }.into_any()
-            } else if let Some(title) = line.strip_prefix("# ") {
-                view! { <h1>{parts(title)}</h1> }.into_any()
-            } else if line.is_empty() {
-                ().into_any()
-            } else {
-                view! { <p>{parts(line)}</p> }.into_any()
-            }
-        })
-        .collect_view();
+    });
     view! {
         <section class="dna-notebook-prose">
-            <div hidden=editing>{rendered}</div>
-            <form hidden=move || !editing() on:submit=move |event| {
-                event.prevent_default();
-                invoke(state.session, "notebook.save-prose", (id, editor.get_untracked()));
+            <Show when=move || editing.get() fallback=move || view! {
+                <div data-notebook-prose on:dblclick=move |_| {
+                    invoke(session, "notebook.focus", id);
+                    let _ = session.command("notebook.edit");
+                }>
+                    {move || markdown.with(|text| if text.trim().is_empty() {
+                        view! {
+                            <button type="button" class="dna-notebook-empty" data-command="notebook.edit" on:click=move |_| {
+                                invoke(session, "notebook.focus", id);
+                                let _ = session.command("notebook.edit");
+                            }>"Write some text…"</button>
+                        }.into_any()
+                    } else {
+                        super::markdown::rendered(session, text).into_any()
+                    })}
+                </div>
             }>
-                <textarea aria-label="Markdown" prop:value=move || editor.get()
-                    on:input=move |event| editor.set(event_target_value(&event))/>
-                <button type="submit" data-command="notebook.save-prose">"Save Markdown"</button>
-                {button(state.session, "notebook.cancel-prose", "Cancel")}
-            </form>
+                {move || prose_editor(state, id, markdown)}
+            </Show>
         </section>
     }
 }
 
-fn chips(session: Session, text: &str) -> Vec<AnyView> {
+fn prose_editor(state: State, id: AnchorId, markdown: Memo<String>) -> impl IntoView {
+    let session = state.session;
+    let text = state.prose_text;
+    let field = NodeRef::<leptos::html::Textarea>::new();
+    let save = move |after: commands::AfterText| {
+        invoke(session, "notebook.save-prose", (id, text.get_untracked(), after));
+    };
+    Effect::new(move |_| {
+        if let Some(field) = field.get() {
+            let _ = field.focus();
+            let end = field.value().encode_utf16().count() as u32;
+            let _ = field.set_selection_range(end, end);
+        }
+    });
+    view! {
+        <form on:submit=move |event| {
+            event.prevent_default();
+            save(commands::AfterText::Stay);
+        } on:focusout=move |event| {
+            // Pressing elsewhere keeps the words. The cell stays open, so nothing moves under the pointer.
+            use leptos::wasm_bindgen::JsCast;
+            let within = event.related_target()
+                .and_then(|next| next.dyn_into::<leptos::web_sys::Element>().ok())
+                .is_some_and(|next| next.closest("form").ok().flatten().is_some_and(|form| {
+                    form.query_selector("[data-notebook-markdown]").ok().flatten().is_some()
+                }));
+            // A save by key closes the field itself.
+            let open = state.prose_editor.get_untracked().is_some_and(|(_, open)| open == id)
+                && matches!(untrack(|| session.seam()), dna_kit::Seam::Idle);
+            if open && !within && text.with_untracked(|text| markdown.with_untracked(|saved| text != saved)) {
+                save(commands::AfterText::Open);
+            }
+        }>
+            <textarea aria-label="Markdown" data-notebook-markdown node_ref=field prop:value=move || text.get()
+                rows=move || text.with(|text| text.split('\n').count().max(3)).to_string()
+                on:input=move |event| text.set(event_target_value(&event))
+                on:keydown=move |event| if let Some(after) = prose_key(&event) {
+                    event.prevent_default();
+                    event.stop_propagation();
+                    save(after);
+                }/>
+            <p class="dna-notebook-hint">
+                "# Heading · **bold** · *italic* · - list · {=Sheet1!B3} shows a cell’s value"
+            </p>
+            <div class="dna-notebook-tools">
+                <button type="submit" data-command="notebook.save-prose" title="Ctrl+Enter or Escape, or Shift+Enter for the next cell">"Done"</button>
+                {button(session, "notebook.cancel-prose", "Cancel")}
+            </div>
+        </form>
+    }
+}
+
+pub(super) fn chips(session: Session, text: &str) -> Vec<AnyView> {
     dna_kit::page::live_values(text, |address| chip(session, address).into_any())
 }
 
@@ -669,4 +774,15 @@ pub(super) fn reveal(id: AnchorId) {
     }
     #[cfg(not(target_arch = "wasm32"))]
     let _ = id;
+}
+
+/// Gives the keyboard back to the Notebook, so its keys move between cells again.
+pub(super) fn focus_chain() {
+    #[cfg(target_arch = "wasm32")]
+    if let Ok(Some(element)) = leptos::prelude::document().query_selector("[data-dnacalc='notebook']") {
+        use leptos::wasm_bindgen::JsCast;
+        if let Ok(element) = element.dyn_into::<leptos::web_sys::HtmlElement>() {
+            let _ = element.focus();
+        }
+    }
 }
