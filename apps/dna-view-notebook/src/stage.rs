@@ -287,6 +287,11 @@ fn formula(
     };
     let editing = Memo::new(move |_| input().is_some());
     let held = move || at.and_then(|at| session.held_edit(at));
+    let structure = Memo::new(move |_| {
+        state.tree.get().is_some_and(|(workbook, item)| {
+            item == id && session.stamp().is_some_and(|stamp| stamp.workbook == workbook)
+        })
+    });
     view! {
         <div class="dna-notebook-input">
             <Show when=move || editing.get() fallback=move || view! {
@@ -336,14 +341,13 @@ fn formula(
         </div>
         <Show when=move || cell.get().is_some_and(|cell| cell.input.starts_with('='))>
             <button type="button" data-command="notebook.tree"
+                aria-expanded=move || structure.get().to_string()
+                title="Show each part of the formula with its value"
                 on:click=move |_| invoke(session, "notebook.tree", id)>
                 "Expression structure"
             </button>
         </Show>
-        <Show when=move || {
-            state.tree.get().is_some_and(|(workbook, item)| item == id &&
-                session.stamp().is_some_and(|stamp| stamp.workbook == workbook))
-        }>
+        <Show when=move || structure.get()>
             {at.map(|at| dna_kit::live_tree::live_tree(session, at))}
         </Show>
     }

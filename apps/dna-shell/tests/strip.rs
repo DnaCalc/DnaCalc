@@ -274,7 +274,7 @@ fn dc_e65oi__the_shell_reads_a_views_declared_layout_and_never_its_name() {
     let session = page.session;
     assert_eq!(session.context().blocks, ["grid", "chart-sheet", "print-preview"]);
     assert_eq!(session.layout().strip, dna_kit::StripContents::Excel);
-    assert!(!session.layout().contributions.is_empty());
+    assert!(session.layout().ribbon);
 
     // The same declaration under another name gets Excel's strip, the tab actions and the worksheet condition.
     show(&page, "custom.ledger");

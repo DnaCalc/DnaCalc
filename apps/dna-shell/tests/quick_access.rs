@@ -208,16 +208,16 @@ fn dc_sun2w__a_workbooks_own_places_go_with_it_and_a_providers_with_the_provider
 
 /// Native-only: mounts views on the real workbook service.
 #[test]
-fn dc_sun2w__a_view_without_the_windows_ribbon_has_no_toolbar_and_no_digits() {
+fn dc_sun2w__every_built_in_view_has_the_one_toolbar() {
     let store = Store::default();
     let page = open(&store);
     let session = page.session;
     page.settle();
-    assert_eq!(shown(session).len(), 3);
+    let classic = shown(session);
+    assert_eq!(classic, ["1:file.save", "2:edit.undo", "3:edit.redo"]);
     session.request_view(calc_skin::ViewId("notebook".into()), dna_kit::session::ViewCause::Person).unwrap();
     page.settle();
-    assert_eq!(shown(session), Vec::<String>::new());
-    assert!(qat::at_tip(session, "1").is_none());
+    assert_eq!(shown(session), classic);
 }
 
 /// Past the ninth command the keys are two: Alt, 0, 9 runs the tenth, as Excel shows it (dc-sun2w's answers).

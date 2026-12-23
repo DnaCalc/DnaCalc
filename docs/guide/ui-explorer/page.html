@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>DNA Calc UI explorer</title>
+<meta name="claude:search" content="An interactive map of the DNA Calc spreadsheet interface. Pick any part of a real screen picture and see its name, what it is for, how it is declared, the command it runs and the message it sends to the calculation host. It also lists the levels of the UI model and every command with all the ways to reach it.">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101c21);--soft:light-dark(#eaf1f3,#192a31);--ink:light-dark(#17282e,#e2ecef);--dim:light-dark(#48606a,#a5bac1);--line:light-dark(#cbd8dd,#30444c);--bar:#193f49;--barink:#dfeef2;--link:light-dark(#1b5f6b,#7cc5d0);
+--region:light-dark(#1b7f8c,#58c0cc);--block:light-dark(#8a4b9e,#cf9be0);--place:light-dark(#c25a00,#ffb301)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--place);outline-offset:1px}
+a{color:var(--link)}
+code,pre{font:13px/1.45 "JetBrains Mono",ui-monospace,monospace}
+code{overflow-wrap:anywhere}
+pre{margin:6px 0 0;padding:10px 12px;background:var(--soft);border-radius:6px;overflow-x:auto;max-height:300px}
+header{background:var(--bar);color:var(--barink);display:flex;flex-wrap:wrap;align-items:center;gap:4px 28px;padding:0 20px}
+h1{font-size:20px;line-height:1.1;margin:14px 0}
+header nav{display:flex;flex-wrap:wrap}
+header nav button{background:none;border:0;border-bottom:3px solid transparent;padding:12px 14px;min-height:48px;color:var(--barink)}
+header nav button[aria-current=page]{border-color:#ffb301;font-weight:600}
+h2{font-size:24px;line-height:1.15;margin:0 0 6px}
+h3{font-size:16px;margin:0 0 4px}
+p{margin:0 0 10px;max-width:70ch}
+.dim{color:var(--dim)}
+.small{font-size:13px}
+#screens{display:grid;grid-template-columns:190px minmax(0,1fr) 420px;align-items:start}
+#scenes{padding:16px 8px 24px 16px;position:sticky;top:0;max-height:100vh;overflow:auto}
+#scenes h3{font-size:13px;color:var(--dim);font-weight:500;margin:14px 8px 2px}
+#scenes h3:first-child{margin-top:0}
+#scenes button{display:block;width:100%;text-align:start;background:none;border:0;border-radius:6px;padding:7px 8px}
+#scenes button:hover{background:var(--soft)}
+#scenes button[aria-current=true]{background:var(--bar);color:var(--barink)}
+#pick{display:none;width:100%;min-height:44px;font-size:16px;margin-bottom:10px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:0 10px}
+#canvas{padding:16px 12px 40px}
+.tools{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-bottom:10px}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:6px 12px;min-height:36px}
+.seg button[aria-pressed=true]{background:var(--bar);color:var(--barink);border-color:var(--bar)}
+.seg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-inline-end:7px;background:var(--c)}
+#shot{position:relative;aspect-ratio:1280/760;border:1px solid var(--line);background:#f4f7f8}
+#shot img{position:absolute;inset:0;width:100%;height:100%}
+#shot button{position:absolute;padding:0;background:none;border:0;border-radius:2px;outline-offset:0}
+.region{--c:var(--region)}.block,.view,.arrangement{--c:var(--block)}.place{--c:var(--place)}
+#shot.show button{box-shadow:inset 0 0 0 1.5px var(--c)}
+#shot button:hover,#shot button:focus-visible{box-shadow:inset 0 0 0 2px var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);outline:0}
+#shot button[aria-pressed=true]{box-shadow:0 0 0 3px var(--c),0 0 0 5px #fff;background:none;z-index:9999!important}
+#tip{min-height:24px;margin-top:8px}
+#detail{padding:16px 20px 40px 12px;position:sticky;top:0;max-height:100vh;overflow:auto}
+.crumbs{display:flex;align-items:center;flex-wrap:wrap;gap:2px 4px;font-size:13px;margin-bottom:8px}
+.crumbs button{background:none;border:0;padding:3px 0;color:var(--link);text-decoration:underline;text-underline-offset:3px}
+.steps{list-style:none;margin:14px 0 0;padding:0}
+.steps>li{display:grid;grid-template-columns:88px minmax(0,1fr);gap:0 14px;padding:0 0 18px;position:relative}
+.steps>li::before{content:"";position:absolute;inset-inline-start:94px;top:8px;bottom:-8px;width:2px;background:var(--line)}
+.steps>li:last-child::before{display:none}
+.steps>li>b{font-weight:500;font-size:13px;color:var(--dim);padding-top:2px}
+.steps>li>div{position:relative;padding-inline-start:12px}
+.steps>li>div::before{content:"";position:absolute;inset-inline-start:-12px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--c,var(--line));box-shadow:0 0 0 3px var(--bg)}
+.steps li.here>div{background:var(--soft);border-radius:8px;padding:8px 12px 10px}
+.steps li.here>div::before{top:14px}
+.steps p{margin:2px 0 4px}
+details{margin-top:4px}summary{cursor:pointer;color:var(--link);font-size:13px;padding:3px 0}
+.keys kbd{font:12px/1 "JetBrains Mono",monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:3px 6px;margin-inline-end:4px;display:inline-block}
+.wire{margin:4px 0 0;padding:0;list-style:none;font-size:14px}
+.wire li{padding:2px 0}
+.wire span{display:inline-block;width:98px;color:var(--dim);font-size:13px}
+.page{max-width:1180px;margin:0 auto;padding:26px 20px 60px}
+.levels{display:grid;gap:0;margin:18px 0 34px}
+.levels>div{display:grid;grid-template-columns:150px minmax(0,1fr) 200px;gap:4px 22px;padding:14px 16px;border-top:1px solid var(--line)}
+.levels>div:nth-child(-n+4){background:color-mix(in srgb,var(--region) 9%,var(--bg))}
+.levels>div:nth-child(5),.levels>div:nth-child(6){background:color-mix(in srgb,var(--place) 11%,var(--bg))}
+.levels>div:nth-child(n+7){background:color-mix(in srgb,var(--block) 9%,var(--bg))}
+.levels strong{font-size:19px;line-height:1.2}
+.levels p{margin:0}
+.levels .n{font-weight:600;font-variant-numeric:tabular-nums}
+.link{background:none;border:0;padding:0;color:var(--link);text-decoration:underline;text-underline-offset:3px;text-align:start}
+table{border-collapse:collapse;width:100%;margin:10px 0 34px}
+th,td{text-align:start;vertical-align:top;padding:8px 14px 8px 0;border-top:1px solid var(--line)}
+th{font-weight:500;color:var(--dim);font-size:13px;border:0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 40px}
+.two li{margin-bottom:8px}
+ul{padding-inline-start:20px}
+#commands .page{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:30px;align-items:start}
+#find{width:100%;min-height:44px;font-size:16px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
+#list button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;width:100%;text-align:start;background:none;border:0;border-top:1px solid var(--line);padding:7px 8px}
+#list button:hover{background:var(--soft)}
+#list button[aria-current=true]{background:var(--bar);color:var(--barink)}
+#list button[aria-current=true] .dim{color:inherit}
+#list{max-height:70vh;overflow:auto;margin-top:8px}
+.ways{list-style:none;padding:0;margin:6px 0}.ways li{display:grid;grid-template-columns:150px minmax(0,1fr);gap:12px;padding:6px 0;border-top:1px solid var(--line)}
+footer{padding:0 20px 30px}
+@media(max-width:1180px){#screens{grid-template-columns:minmax(0,1fr)}#scenes{padding:12px 16px 0;position:static}#scenes>div{display:none}#pick{display:block}#detail{position:static;max-height:none;padding:0 16px 40px}#canvas{padding:0 16px 16px}
+}
+@media(max-width:800px){#commands .page,.two{grid-template-columns:minmax(0,1fr)}.levels>div{grid-template-columns:minmax(0,1fr)}#list{max-height:40vh}header{padding:0 12px}#shot button{min-height:0}
+.stack thead{display:none}.stack tr{display:block;padding:8px 0;border-top:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0}}
+</style></head><body>
+<header><h1>DNA Calc UI explorer</h1><nav aria-label="Pages"><button data-go="classic">Screens</button><button data-go="model">The model</button><button data-go="commands">Commands</button></nav></header>
+<main id="screens" hidden>
+ <nav id="scenes" aria-label="Screens"><label for="pick" hidden>Screen</label><select id="pick"></select><div></div></nav>
+ <section id="canvas"><div class="tools"><div class="seg" id="levels" role="group" aria-label="Which parts to pick"></div></div>
+ <div id="shot"></div><p id="tip" class="dim">Pick any part of the picture.</p></section>
+ <aside id="detail" aria-live="polite"></aside>
+</main>
+<main id="model" hidden><div class="page"></div></main>
+<main id="commands" hidden><div class="page"><section><h2>Every command</h2><p class="dim">A button, a key, a menu entry, the search box and an agent all run the same command.</p><label for="find" class="small dim">Search by name, id or what it does</label><input id="find" type="search" autocomplete="off"><div id="list"></div></section><section id="command"></section></div></main>
+<footer class="dim small" id="foot">Loading the captured screens…</footer>
+<script>{
+const $=(s,r=document)=>r.querySelector(s),all=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const json=v=>`<pre tabindex="0">${esc(JSON.stringify(v,null,1).replace(/\[\s+([\d,\s.-]+?)\s+\]/g,(m,n)=>'['+n.replace(/\s+/g,' ')+']'))}</pre>`;
+const fold=(name,body)=>`<details><summary>${name}</summary>${body}</details>`;
+let D,parts,commands,scene,chosen,show='all';
+const src=at=>{if(!at)return'';const [path,line]=at.split(':');return `<a class="small" href="https://github.com/DnaCalc/DnaCalc/blob/${D.commit}/${path}${line?'#L'+line:''}"><code>${esc(path.replace(/^(apps|crates)\/([^/]+)\/src\//,'$2/').replace(/.*starters\//,''))}${line?':'+line:''}</code></a>`};
+const VIEWS={classic:['Classic','The worksheet as in Excel, with the ribbon.'],inspector:['Inspector','Explains one cell and the workbook around it.'],notebook:['Notebook','Text, formulas and results in reading order.'],map:['Model map','Formulas as boxes and arrows.'],app:['App','The workbook as a small application.'],forms:['Forms maker','Where App pages are made.'],'custom.retro':['Retro','A Custom view: menus and toolbars, as in Excel 2003.'],'custom.agentic':['Agentic','A Custom view: the grid with a chat and few controls.']};
+const viewCode={classic:'apps/dna-view-classic/src/lib.rs',inspector:'apps/dna-view-inspector/src/lib.rs',notebook:'apps/dna-view-notebook/src/lib.rs',map:'apps/dna-view-map/src/lib.rs',app:'apps/dna-view-app/src/lib.rs',forms:'apps/dna-view-app/src/lib.rs','custom.retro':'docs/guide/skinning/examples/starters/retro.dnaview.json','custom.agentic':'docs/guide/skinning/examples/starters/agentic.dnaview.json'};
+const levelOf=e=>e.part?parts[e.part].level:'place';
+const nameOf=e=>e.part?(e.label?`${parts[e.part].name}: ${e.label}`:parts[e.part].name):e.label;
+const step=(level,cls,title,body,here)=>`<li class="${cls}${here?' here':''}"><b>${level}</b><div><h3>${title}</h3>${body}</div></li>`;
+
+// What went over the wire, in the page's words.
+function wire(record,did){
+  if(!record)return null;
+  const sent=record.messages.filter(m=>m.from==='page');
+  const main=sent.filter(m=>['Commit','Run'].includes(m.name)),ask=sent.filter(m=>!['Commit','Run','Preview'].includes(m.name));
+  const list=record.messages.map(m=>`<li><span>${m.from==='page'?'Page asks':'Host answers'}</span><code>${esc(m.name)}</code>${m.uses.length?' '+[...new Set(m.uses.map(u=>u.id))].map(u=>`<code>${esc(u)}</code>`).join(', '):''}</li>`).join('');
+  const words=(main.length?main:ask).flatMap(m=>m.uses).map(u=>D.contractWords[u.group]?.[u.id]&&[u.id,D.contractWords[u.group][u.id]]).filter(Boolean);
+  const said=[...new Map(words)].map(([id,w])=>`<p><code>${esc(id)}</code> ${esc(w.does||'')} ${src(w.at)}</p>`).join('');
+  if(!sent.length)return step('Message','',record.opened?`Opens “${esc(record.opened)}”`:'Nothing is sent',`<p>${did}. ${record.opened?'The page draws the dialog. The workbook hears of it only when you press OK.':'This changes only what the window shows.'}</p>`);
+  const title=main.length?main.map(m=>`${m.name} · ${m.uses.map(u=>u.id).join(', ')}`).join(' and '):ask.map(m=>m.name).filter((n,i,a)=>a.indexOf(n)===i).join(', ');
+  return step('Message','block',esc(title),`<p>${did}, recorded from the running application:</p><ul class="wire">${list}</ul>${said}${record.opened?`<p>It opens “${esc(record.opened)}”.</p>`:''}${fold('The message itself',json((main[0]??ask[0]??sent[0]).body))}`)
+   +step('Host','block',main.length?(main[0].name==='Commit'?'One change, one undo step':'One operation'):'An answer, no change',`<p>${main.length?(main[0].name==='Commit'?'The host checks the whole batch, writes it as one step of the workbook’s one undo history, recalculates what depends on it, and sends the changed cells to every view.':'The host runs it on the workbook and sends every view what changed.'):'The host reads the workbook and answers. The workbook stays as it is.'}</p>${src(D.concepts.serve)} ${src(D.concepts.host)}`);
+}
+function keysOf(c){return (c.chords??[]).map(k=>k.chord).filter((k,i,a)=>a.indexOf(k)===i)}
+function commandStep(c,here){
+  const keys=keysOf(c);
+  return step('Command','place',esc(c.label),`<p><code>${esc(c.id)}</code></p><p>${esc(c.does)}</p>${keys.length?`<p class="keys">${keys.map(k=>`<kbd>${esc(k)}</kbd>`).join('')}</p>`:''}${c.enabled_when?`<p class="small dim">Available when <code>${esc(c.enabled_when)}</code></p>`:''}${c.idMso?`<p class="small dim">In Office: <code>${esc(c.idMso.join(', '))}</code></p>`:''}${src(c.at)}`,here);
+}
+const sentBy=c=>wire(D.sent[c.id],`Pressing it on ${D.sent[c.id]?.in??''} with B4 selected`)??step('Message','','Not recorded','<p class="dim">The capture presses the Home tab’s buttons only. It leaves out what opens files or prints, and what is not on that tab.</p>');
+
+function ladder(e){
+  const path=e.in.map(id=>parts[id]),me=e.part&&parts[e.part],lv=levelOf(e),v=VIEWS[scene.view],out=[];
+  const region=me?.level==='region'?me:path.find(p=>p.level==='region');
+  const float=[me,...path].find(p=>p&&p.region==='overlay');
+  const block=me?.level==='block'?me:path.find(p=>p.level==='block');
+  const viewPart=me?.level==='view'?me:path.find(p=>p.level==='view');
+  out.push(step('Arrangement','','Default',`<p class="dim">Which views this window offers. ${src(D.concepts.arrangement)}</p>`,me?.id==='window'));
+  const inStage=region?.id==='stage'||region?.id==='companion';
+  if(viewPart)out.push(step('View','block',viewPart.name.replace(/ view$/,''),`<p>${esc(viewPart.what)}</p>${src(viewPart.at)}`,me===viewPart));
+  else if(region?.id==='title-bar'||['sheet-tabs','status-bar','dock-right','dock-bottom'].includes(region?.id))out.push(step('View','','Any view',`<p class="dim">This part belongs to the window. It is the same for every built-in view.</p>`));
+  else out.push(step('View','block',v[0],`<p class="dim">${v[1]} ${src(viewCode[scene.view])}</p>`));
+  if(float)out.push(step('Region','region','Over the window',`<p class="dim">Code name: <code>Overlay</code>. It stands above everything until it is closed.${region?' What opened it is in the region below.':''}</p>`));
+  if(region&&!(float&&!e.in.includes(region.id)))out.push(step('Region','region',esc(region.name),`<p>${me===region?esc(region.what):''}</p><p class="small dim">Code name: <code>${esc(region.code)}</code>${region.region?` · in a view file: <code>${esc(region.region)}</code>`:''}</p>${src(region.at)}`,me===region));
+  const spec=p=>p?.block&&D.blocks[p.block];
+  if(block){
+    const s=spec(block),outer=path.filter(p=>p!==block&&p.level==='block');
+    out.push(step('Block','block',esc(me===block?nameOf(e):block.name),`<p>${esc(block.what)}</p>${outer.length?`<p class="small dim">Inside: ${outer.map(p=>esc(p.name)).join(' ‹ ')}</p>`:''}<p class="small dim">${s?`Published block <code>${esc(s.id)}</code>, may stand in ${s.regions.map(r=>`<code>${esc(r)}</code>`).join(' ')}`:`Code name: <code>${esc(block.code)}</code>. Not a block that a view file can place by itself.`}</p>${src(block.at)}${s?fold('How a view file writes it',json(s.example))+fold('What it can be given',json(s.props_schema)):''}`,me===block));
+  }else if(region&&spec(region)&&me===region){const s=spec(region);out.push(step('Block','block',esc(s.label),`<p class="small dim">Published block <code>${esc(s.id)}</code></p>${fold('How a view file writes it',json(s.example))}`))}
+  if(!e.part){
+    const known=D.ribbon[e.node]??D.retro[e.node]??D.retro[e.node?.split('/').pop()],node=known?.node??{id:e.node,kind:e.kind,label:e.label,command:e.command};
+    out.push(step('Place','place',esc(e.label),`<p>${known?.path.length?esc([...known.path].join(' › ')):`One spot where the command can be started.`}</p>${e.unbuilt?'<p><strong>Not built yet.</strong> The place is there because Excel has it.</p>':''}${e.opens||(!e.command&&e.kind!=='tab')?'<p>It opens a menu. The menu’s entries are places too.</p>':''}${e.node?`<p class="small dim">Id <code>${esc(e.node)}</code></p>`:''}${fold('How it is declared',json(node))}`,true));
+    const c=commands[e.command];
+    if(c&&!e.opens){out.push(commandStep(c));out.push(sentBy(c))}
+    else if(e.kind==='tab')out.push(step('Message','','Nothing is sent','<p>Changing tabs is the window’s own business.</p>'));
+  }else if(me.gesture&&D.gestures[me.gesture]){
+    const g=D.gestures[me.gesture];out.push(wire(g,esc(g.does)));
+  }
+  const ways=e.command&&!e.opens&&commands[e.command]?waysTo(e.command):[];
+  const inside=e.part?scene.found.filter(o=>o!==e&&o.in.includes(e.part)&&(e.box[0]<=o.box[0]+2&&o.box[0]+o.box[2]<=e.box[0]+e.box[2]+2)):[];
+  const crumbs=[...path].reverse().filter((p,i,a)=>a.indexOf(p)===i&&p!==me);
+  return `<div class="crumbs">${crumbs.map(p=>`<button data-part="${p.id}">${esc(p.name)}</button>`).join('<span>›</span>')}</div><h2>${esc(nameOf(e))}</h2><p>${me?esc(me.what):esc(commands[e.command]?.does??(e.unbuilt?'Excel has this here. DNA Calc does not do it yet.':'Opens a menu.'))}</p>`
+   +(ways.length?`<p><strong>${ways.length} ${ways.length===1?'way':'ways'} to reach this command.</strong> <button class="link" data-command="${esc(e.command)}">See all of them</button></p>`:'')
+   +(inside.length?`<p class="small">Holds ${[['region','region'],['block','block'],['place','place']].map(([l,w])=>[inside.filter(o=>levelOf(o)===l).length,w]).filter(([n])=>n).map(([n,w])=>`${n} ${w}${n>1?'s':''}`).join(', ')} on this screen.</p>`:'')
+   +`<ol class="steps">${out.filter(Boolean).join('')}</ol>`;
+}
+function waysTo(id){
+  const c=commands[id],ways=keysOf(c).map(k=>['Key',`<span class="keys"><kbd>${esc(k)}</kbd></span>`]);
+  const tree=(set,name)=>{for(const p of Object.values(set))if(p.node.command===id)ways.push([name,esc([...p.path,p.node.label].join(' › '))])};
+  tree(D.ribbon,'Classic’s ribbon');
+  const seen=new Set;
+  for(const s of D.scenes)for(const [i,e] of s.found.entries())if(e.command===id&&!e.opens&&!e.in.includes('ribbon')&&!(s.view==='custom.retro'&&!e.in.includes('title-bar'))){
+    const where=parts[e.in[0]]?.name??'Window';if(seen.has(where))continue;seen.add(where);
+    ways.push([where,`<button class="link" data-scene="${s.id}" data-at="${i}">${esc(e.label)}, on ${esc(s.name)}</button>`]);}
+  tree(D.retro,'Retro starter');
+  if(id!=='shell.search')ways.push(['Search',`<span class="keys"><kbd>Alt+Q</kbd></span> and its name`]);
+  return ways;
+}
+function select(i){
+  chosen=i;const e=scene.found[i];
+  all('#shot button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.at==i));
+  $('#detail').innerHTML=ladder(e);$('#detail').scrollTop=0;
+}
+function draw(){
+  const rank=e=>[e.part,...e.in].some(id=>['open-menu','context-menu','dialog','file-page','print-preview'].includes(id))?1e4:0;
+  const list=scene.found.map((e,i)=>({e,i,l:levelOf(e)})).filter(({l})=>show==='all'||l===show||(show==='block'&&l==='view'));
+  const size=e=>e.box[2]*e.box[3];list.sort((a,b)=>rank(a.e)-rank(b.e)||size(b.e)-size(a.e)||b.e.in.length*0-0);
+  $('#shot').className=show==='all'?'':'show';
+  $('#shot').innerHTML=`<img src="img/${scene.id}.jpg" alt="${esc(scene.name)} in DNA Calc">`+list.map(({e,i,l},z)=>`<button class="${l}" data-at="${i}" aria-label="${esc(nameOf(e))}" aria-pressed="${i===chosen}" style="z-index:${z};left:${e.box[0]/12.8}%;top:${e.box[1]/7.6}%;width:${e.box[2]/12.8}%;height:${e.box[3]/7.6}%"></button>`).join('');
+  $('#levels').innerHTML=[['all','Everything'],['region','Regions'],['block','Blocks'],['place','Places']].map(([id,n])=>`<button data-show="${id}" class="${id}" aria-pressed="${show===id}">${id==='all'?'':'<i></i>'}${n}</button>`).join('');
+  $('#tip').textContent='Pick any part of the picture.';
+}
+function open(id,at){
+  scene=D.scenes.find(s=>s.id===id)??D.scenes[0];
+  all('#scenes button').forEach(b=>b.setAttribute('aria-current',b.dataset.scene===scene.id));$('#pick').value=scene.id;
+  const first={classic:'grid.bold','view-menu':'arrange.open',print:null}[scene.id];
+  let i=at??scene.found.findIndex(e=>first?e.command===first&&!e.opens:false);
+  if(i<0)i=scene.found.findIndex(e=>e.part&&['open-menu','context-menu','dialog','file-page','print-preview','inspector-panel','companion'].includes(e.part));
+  if(i<0)i=scene.found.findIndex(e=>e.part&&parts[e.part].level==='view');
+  if(i<0)i=scene.found.findIndex(e=>['menu-bar','ribbon','grid'].includes(e.part));
+  chosen=Math.max(i,0);draw();select(chosen);
+}
+function model(){
+  const n=(v,w)=>`<span class="n">${v}</span> ${w}`,C=D.counts,places=Object.keys(D.ribbon).length;
+  const find=(s,f)=>{const sc=D.scenes.find(x=>x.id===s),i=sc?.found.findIndex(f)??-1;return i<0?'':`<button class="link" data-scene="${s}" data-at="${i}">Show one</button>`};
+  const rows=[
+   ['Arrangement','Which views a window offers, in what order, which opens first, and which tools stand beside them. A person changes it under Manage views.','dna.arrangement/1','1 per window',find('view-menu',e=>e.command==='arrange.open'),'arrangement'],
+   ['View','One way to work with the whole workbook. Built-in views are Rust. A Custom view is a file that places blocks.','dna.view/1',n(6,'built in, and 4 starters'),find('map',e=>e.part==='map'),'view'],
+   ['Region','A place in the window that holds blocks: title bar, command bar, formula bar row, work area, side panels, sheet tabs, status bar.','chrome, stage, dock …',n(Object.keys(D.regions).length,'that a view file can fill'),find('classic',e=>e.part==='command-bar'),'region'],
+   ['Block','A reusable part that fills a region: the grid, the ribbon, the formula bar, a chart, an input.','block, component',n(Object.keys(D.blocks).length,'published'),find('classic',e=>e.part==='ribbon'),'block'],
+   ['Place','One spot where a person can start a command: a ribbon button, a menu entry, a toolbar button, a key.','CommandNode',n(places,'on the ribbon'),find('classic',e=>e.command==='edit.undo'),'place'],
+   ['Command','One named thing the application can do, with the condition for it and the state it shows.','grid.bold',n(D.commands.length,'commands'),`<button class="link" data-go="commands">See them all</button>`,'command'],
+   ['Message','What the page asks of the host. An edit is always one Commit that holds a batch of changes.','WorkbookRequest',n(C.change,'kinds of change')+', '+n(C.operation,'operations')+', '+n(C.query,'questions'),find('classic',e=>e.command==='grid.bold'),'message'],
+   ['Host and engine','The workbook, its one selection, its one undo history, and calculation. The page never calculates the workbook.','HostSession','1 per workbook','','host']];
+  const names=D.parts.filter(p=>p.level==='region').concat(D.parts.filter(p=>['qat','view-menu','dialog'].includes(p.id)));
+  $('#model .page').innerHTML=`<h2>Eight levels, from the window to the engine</h2><p>Each level uses only the one below it. The first four say what is on the screen, the next two what a person can do, and the last two what happens to the workbook.</p>
+  <div class="levels">${rows.map(([name,what,code,count,link,c])=>`<div><strong>${name}</strong><p>${what}<br><span class="small dim"><code>${code}</code> ${src(D.concepts[c])}</span></p><p class="small">${count}<br>${link}</p></div>`).join('')}</div>
+  <div class="two"><section><h2>Two things lie across the levels</h2><ul><li><strong>A look</strong> (<code>dna.skin/1</code>, “skin” in the code) sets colors, spacing, keys and panel places. It adds no command and no block.</li><li><strong>An App page</strong> (<code>dna.page/1</code>) is a tree of blocks bound to cells. The App view shows pages, and a side panel can show one.</li></ul></section>
+  <section><h2>Rules that keep it clear</h2><ul><li>One place per command on a view’s own bars. The Quick Access Toolbar and the keys are shortcuts to it.</li><li>Save, Undo and Redo are in the title bar, because they act on the workbook and not on a view.</li><li>The view menu changes what you see and never the workbook.</li><li>Every edit is one batch and one undo step, whichever view it comes from.</li></ul></section></div>
+  <h2 style="margin-top:28px">Names for the parts of the window</h2><table class="stack"><thead><tr><th>Say this</th><th>In the code</th><th>What it is for</th></tr></thead><tbody>${names.map(p=>`<tr><td><strong>${esc(p.name)}</strong></td><td style="white-space:nowrap"><code>${esc(p.code)}</code></td><td>${esc(p.what)} ${src(p.at)}</td></tr>`).join('')}</tbody></table>
+  <h2>What still overlaps</h2><ul><li><strong>A view’s own tools.</strong> Notebook, Model map and Inspector draw buttons inside the work area as well as the short command bar above it. ${find('map',e=>e.part==='map-tools')}</li><li><strong>The word “page”</strong> means an App page, the File page, and a panel that shows a page.</li><li><strong>“Skin” and “look”.</strong> The file format says skin, and earlier plans use skin for a whole view.</li><li><strong>“Tool” and “panel”.</strong> Both open at the side. A tool keeps its own place, and a panel can move between the right and the bottom.</li></ul>`;
+}
+let current='edit.undo';
+function listCommands(){
+  const q=$('#find').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits=D.commands.filter(c=>{const t=`${c.label} ${c.id} ${c.does} ${c.idMso??''} ${keysOf(c)}`.toLowerCase();return q.every(w=>t.includes(w))});
+  $('#list').innerHTML=hits.slice(0,150).map(c=>`<button data-command="${esc(c.id)}" aria-current="${c.id===current}"><span>${esc(c.label)}</span><span class="dim small">${esc(keysOf(c)[0]??'')}</span><code class="dim">${esc(c.id)}</code></button>`).join('')+(hits.length>150?`<p class="dim small" style="padding:10px 8px">${hits.length-150} more. Type to narrow the list.</p>`:hits.length?'':'<p class="dim" style="padding:10px 8px">No command matches.</p>');
+}
+function command(id){
+  current=id;const c=commands[id],ways=waysTo(id);
+  $('#command').innerHTML=`<h2>${esc(c.label)}</h2><p>${esc(c.does)}</p><h3>${ways.length} ${ways.length===1?'way':'ways'} to reach it</h3><ul class="ways">${ways.map(([a,b])=>`<li><span class="dim">${esc(a)}</span><span>${b}</span></li>`).join('')}</ul><ol class="steps">${commandStep(c)}${sentBy(c)}</ol>`;
+  all('#list button').forEach(b=>b.setAttribute('aria-current',b.dataset.command===id));
+}
+function route(){
+  const h=location.hash.slice(1),page=h==='model'||h==='commands'?h:'screens';
+  for(const id of ['screens','model','commands'])$('#'+id).hidden=id!==page;
+  all('header nav button').forEach((b,i)=>b.toggleAttribute('aria-current',false)||(['screens','model','commands'][i]===page&&b.setAttribute('aria-current','page')));
+  if(page==='screens'&&(!scene||(h&&h!==scene.id)))open(h||'classic');
+  if(page==='commands')command(current);
+}
+const go=h=>{if(location.hash!=='#'+h)location.hash=h;else route()};
+document.addEventListener('click',ev=>{
+  const b=ev.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.show){show=d.show;draw();select(chosen)}
+  else if(d.scene){open(d.scene,d.at===undefined?undefined:+d.at);go(d.scene);if(d.at!==undefined)scrollTo(0,0)}
+  else if(d.at!==undefined)select(+d.at);
+  else if(d.part){const i=scene.found.findIndex(e=>e.part===d.part);if(i>=0){if(show!=='all'){show='all';draw()}select(i)}}
+  else if(d.command){current=d.command;if(!$('#commands').hidden)command(current);else{$('#find').value='';listCommands();go('commands')}}
+  else if(d.go)go(d.go==='classic'?(scene?.id??'classic'):d.go);
+});
+const tell=ev=>{const b=ev.target.closest?.('#shot button');if(b){const e=scene.found[b.dataset.at];$('#tip').textContent=`${{region:'Region',block:'Block',view:'View',place:'Place',arrangement:'Window'}[levelOf(e)]}: ${nameOf(e)}`}};
+$('#shot').addEventListener('pointerover',tell);$('#shot').addEventListener('focusin',tell);
+$('#pick').addEventListener('change',()=>{open($('#pick').value);go($('#pick').value)});
+$('#find').addEventListener('input',listCommands);addEventListener('hashchange',route);
+fetch('data.json').then(r=>r.json()).then(data=>{
+  D=data;parts=Object.fromEntries(D.parts.map(p=>[p.id,p]));commands=Object.fromEntries(D.commands.map(c=>[c.id,c]));
+  const groups=Object.entries(Object.groupBy?Object.groupBy(D.scenes,s=>s.group):D.scenes.reduce((g,s)=>((g[s.group]??=[]).push(s),g),{}));
+  $('#scenes>div').innerHTML=groups.map(([g,list])=>`<h3>${esc(g)}</h3>${list.map(s=>`<button data-scene="${s.id}">${esc(s.name)}</button>`).join('')}`).join('');
+  $('#pick').innerHTML=groups.map(([g,list])=>`<optgroup label="${esc(g)}">${list.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')}</optgroup>`).join('');
+  $('#foot').textContent=`Taken from the running application on ${D.made}, source ${D.commit}. The workbook is the skinning guide’s Loan example.`;
+  model();listCommands();route();
+}).catch(error=>{$('#foot').textContent='The captured screens could not be loaded: '+error.message});
+}</script></body></html>

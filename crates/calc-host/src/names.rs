@@ -85,6 +85,20 @@ pub fn lambda_parameters(formula: &str) -> Option<Vec<String>> {
         .collect()
 }
 
+/// Why a part of a formula shows no value, in words for the person at the sheet.
+pub fn inspection_reason(refusal: &calc_engine::InspectionRefusal) -> &'static str {
+    use calc_engine::{InspectionRefusal, NotModeled};
+    match refusal {
+        InspectionRefusal::UserFunction => {
+            "Not shown: it calls a function from VBA, an add-in or a live feed, which is not run again here."
+        }
+        InspectionRefusal::NotModeled(NotModeled::Evaluation(
+            calc_fml::EvalFault::MissingInput { .. },
+        )) => "Not shown: it reads a cell that is not calculated yet.",
+        InspectionRefusal::NotModeled(_) => "Not shown: DNA Calc cannot work out this part on its own.",
+    }
+}
+
 /// Use the workbook's file spelling and keep explicit intersection in a dynamic expression.
 fn authored_dynamic_formula(
     host: &HostState,
@@ -473,36 +487,35 @@ impl HostState {
             .map_err(|e| e.to_string())
     }
 
+    /// The formula of the cell `at`, open for a look at its parts: the formula bar's F9 on a part and the
+    /// list of a formula's parts.
+    pub fn inspect_formula(
+        &self,
+        at: CellKey,
+    ) -> Result<calc_engine::FormulaInspection<'_>, String> {
+        if self.model.sheet_by_id(at.sheet()).is_none() {
+            return Err("The worksheet is no longer in the workbook.".into());
+        }
+        calc_engine::FormulaInspection::new(
+            &self.engine,
+            &self.model,
+            self.user_function_bindings(),
+            at,
+        )
+        .map_err(|_| "The workbook changed. Try again.".into())
+    }
+
     /// The value of formula text typed for a cell (`text` without its `=`) as the cell `anchor` would
-    /// read it, over the published values and the registered functions: the formula bar's F9 on a
-    /// part and its evaluation trace. Nothing is written; a cell being edited still has its old
-    /// content.
+    /// read it, over the values the sheet shows. Nothing is written; a cell being edited still has its
+    /// old content.
     pub fn evaluate_formula_text(
         &self,
         text: &str,
         anchor: CellKey,
     ) -> Result<calc_value::CalcValue, String> {
-        if self.model.sheet_by_id(anchor.sheet()).is_none() {
-            return Err("The evaluation worksheet is unavailable".into());
-        }
-        let text = authored_dynamic_formula(self, text, NameScope::Sheet(anchor.sheet()))?;
-        let formula = calc_engine::DetachedFormula::compile_dynamic_with_bindings(
-            &self.model,
-            &text,
-            anchor,
-            &self.user_function_bindings(),
-        )
-        .map_err(|e| e.to_string())?;
-        formula
-            .evaluate(&self.engine, &self.model, anchor)
-            .map_err(|e| match e {
-                // A typed refusal says what the engine does not do yet and which work owns it.
-                calc_engine::NotModeled::Evaluation(calc_fml::EvalFault::NotModelled {
-                    construct,
-                    owner,
-                }) => format!("Not evaluated here: {construct} ({owner})"),
-                other => other.to_string(),
-            })
+        self.inspect_formula(anchor)?
+            .evaluate(&format!("={text}"))
+            .map_err(|refusal| inspection_reason(&refusal).to_owned())
     }
 
     /// Inspect the condition matches from the cell's existing plan and current values.

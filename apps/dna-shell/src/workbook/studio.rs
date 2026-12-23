@@ -702,15 +702,6 @@ impl Studio {
         }
     }
 
-    pub(super) fn page_button(self, session: Session) -> impl IntoView {
-        let available = Memo::new(move |_| !session.skin_pages().is_empty());
-        view! {
-            <Show when=move || available.get()>
-                {command_button(session, PAGES, "Workbook pages")}
-            </Show>
-        }
-    }
-
     pub(super) fn page_drawer(self, session: Session) -> impl IntoView {
         let open = Memo::new(move |_| {
             self.pages.get().filter(|(workbook, _)| {
