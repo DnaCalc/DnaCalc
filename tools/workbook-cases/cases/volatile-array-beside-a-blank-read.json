@@ -1,0 +1,36 @@
+{
+  "case": "volatile-array-beside-a-blank-read",
+  "description": "after step 1 [\"set\",\"S!H9\",1]: S!E2 =SUM(B1:B2) shows Some(\"n:3ff0000000000000\"), stale, of an earlier calculation (AwaitingRecalc)",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "volatile-array-beside-a-blank-read",
+    "detail": "S!E2 stays out of date",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "settled",
+    "seed": 81,
+    "signature": "settled | out of date | set | =INDIRECT(N) =MATCH(N,R,N)"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "set",
+      "S!H9",
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A2": "=INDIRECT(\"zz\")",
+          "B2": 1,
+          "E2": "=SUM(B1:B2)"
+        }
+      }
+    ]
+  }
+}

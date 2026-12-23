@@ -18,6 +18,9 @@ pub struct WorksheetObjects {
     pub hidden_controls: Vec<(usize, u32, String)>,
     pub unread_charts: usize,
     pub unread_drawings: usize,
+    /// The zoom in percent of a chart sheet that is shown at its own size. Without it a chart sheet fits its window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart_zoom: Option<u16>,
 }
 
 /// Worksheet geometry in pixels at 100% zoom.

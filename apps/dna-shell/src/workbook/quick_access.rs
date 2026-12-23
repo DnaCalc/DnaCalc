@@ -141,7 +141,7 @@ pub(super) fn bar(session: Session, position: QatPosition, shows: Memo<bool>) ->
             };
             view! {
                 <div class="dna-quick-access" data-dnacalc="quick-access" data-position=place>
-                    {command_bar(session, "quick-access".into(), BarKind::Group, "Quick Access Toolbar".into(), nodes)}
+                    {command_bar(session, "quick-access".into(), BarKind::Quick, "Quick Access Toolbar".into(), nodes)}
                 </div>
             }
         })

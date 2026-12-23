@@ -21,7 +21,7 @@ use dna_skin_runtime::ribbon::context::{self, ContextTabs};
 use dna_skin_runtime::ribbon::fit;
 use dna_skin_runtime::nodes::{self, Appearance, CommandNode, MenuNav, NavKey, NavOutcome, NodeKind, NodeLine};
 use leptos::leptos_dom::helpers::{request_animation_frame, window_event_listener};
-use leptos::{prelude::*, wasm_bindgen::JsCast, web_sys};
+use leptos::{prelude::*, wasm_bindgen::{JsCast, closure::Closure}, web_sys};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -34,6 +34,9 @@ pub enum BarKind {
     Toolbar,
     /// A toolbar that keeps every entry: a ribbon group is as wide as what it holds and never folds.
     Group,
+    /// The Quick Access Toolbar: drawn as a group, and what does not fit beside its neighbours goes under one
+    /// More menu, as in a toolbar.
+    Quick,
     /// One menu that stands open at a point of the window, for a right click. It is gone when it closes.
     Context,
 }
@@ -42,13 +45,23 @@ impl BarKind {
     fn component(self) -> &'static str {
         match self {
             Self::Menu | Self::ViewMenu => "menu-bar",
-            Self::Toolbar | Self::Group => "toolbar",
+            Self::Toolbar | Self::Group | Self::Quick => "toolbar",
             Self::Context => "context-menu",
         }
     }
 
     fn menus(self) -> bool {
         matches!(self, Self::Menu | Self::ViewMenu | Self::Context)
+    }
+
+    /// Drawn as the controls of a ribbon group.
+    fn grouped(self) -> bool {
+        matches!(self, Self::Group | Self::Quick)
+    }
+
+    /// Moves what does not fit under More.
+    fn folds(self) -> bool {
+        matches!(self, Self::Toolbar | Self::Quick)
     }
 }
 
@@ -404,7 +417,7 @@ fn bar_view(
     let shown = Memo::new(move |_| {
         all.with_value(|tree| match kind {
             BarKind::Group if functions => recent.with(|recent| functions::with_functions(tree, recent)),
-            BarKind::Toolbar => nodes::overflow(&mount, tree, fit.get()),
+            BarKind::Toolbar | BarKind::Quick => nodes::overflow(&mount, tree, fit.get()),
             BarKind::Group => styles.with(|styles| styles.iter().fold(
                 theme.with(|theme| with_theme(tree, theme)),
                 |tree, (gallery, styles)| style_gallery::with_styles(&tree, *gallery, styles),
@@ -657,16 +670,25 @@ fn bar_view(
         }
     });
     on_cleanup(move || away.remove());
-    if kind == BarKind::Toolbar {
+    if kind.folds() {
         let refit = move || {
             let (Some(bar), Some(row)) = (root.get_untracked(), measure.get_untracked()) else { return };
-            let available = bar.client_width();
             let entries = row.children();
             let widths: Vec<i32> = (0..entries.length())
                 .filter_map(|index| entries.item(index))
                 .filter_map(|entry| entry.dyn_into::<web_sys::HtmlElement>().ok())
                 .map(|entry| entry.offset_width())
                 .collect();
+            if kind == BarKind::Quick {
+                // The bar asks for the room of all its entries and gives way when its row is too narrow for
+                // them; the width it is left with is the room it has.
+                let all = format!("{}px", widths.iter().sum::<i32>());
+                let style = web_sys::HtmlElement::style(&bar);
+                if style.get_property_value("--dna-bar-natural").ok().as_deref() != Some(all.as_str()) {
+                    let _ = style.set_property("--dna-bar-natural", &all);
+                }
+            }
+            let available = bar.client_width();
             let fits = if widths.iter().sum::<i32>() <= available {
                 usize::MAX
             } else {
@@ -691,6 +713,29 @@ fn bar_view(
         });
         let resized = window_event_listener(leptos::ev::resize, move |_| refit());
         on_cleanup(move || resized.remove());
+        if kind == BarKind::Quick {
+            // Its neighbours change too: a longer workbook name leaves it less room without any resize.
+            let watching = StoredValue::new_local(None::<(web_sys::ResizeObserver, Closure<dyn FnMut()>)>);
+            Effect::new(move |_| {
+                if let Some(bar) = root.get()
+                    && watching.with_value(Option::is_none)
+                {
+                    // The next frame: a change of size made while sizes are being reported is a fault of the page.
+                    let callback = Closure::<dyn FnMut()>::new(move || request_animation_frame(refit));
+                    if let Ok(watch) = web_sys::ResizeObserver::new(callback.as_ref().unchecked_ref()) {
+                        watch.observe(&bar);
+                        watching.set_value(Some((watch, callback)));
+                    }
+                }
+            });
+            on_cleanup(move || {
+                watching.with_value(|watching| {
+                    if let Some((watch, _)) = watching {
+                        watch.disconnect();
+                    }
+                })
+            });
+        }
     }
 
     let role = if kind.menus() { "menubar" } else { "toolbar" };
@@ -698,13 +743,13 @@ fn bar_view(
         <div class="dna-bar" role=role aria-label=label data-dnacalc=kind.component() data-bar=id
             data-dna-key-component=kind.component() node_ref=root
             on:keydown=on_key on:focusin=on_focus_in>
-            {(kind == BarKind::Toolbar).then(|| view! {
+            {kind.folds().then(|| view! {
                 // The whole toolbar at its natural width, out of sight, to measure what fits.
                 <div class="dna-bar-measure" aria-hidden="true" node_ref=measure>
                     {all.with_value(|tree| tree.iter().map(measured).collect_view())}
                 </div>
             })}
-            {move || if kind == BarKind::Group { group_blocks(bar, shown.get()) } else { level(bar, shown.get(), false) }}
+            {move || if kind.grouped() { group_blocks(bar, shown.get()) } else { level(bar, shown.get(), false) }}
         </div>
     }
     .into_any()
@@ -1121,7 +1166,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let menu_label = node.label.clone();
             let palette = is_palette(&node);
             let gallery = Gallery::of(&node).map(Gallery::name);
-            let in_group = |line: NodeLine| bar.kind == BarKind::Group && !in_menu && node.line == Some(line);
+            let in_group = |line: NodeLine| bar.kind.grouped() && !in_menu && node.line == Some(line);
             let corner = in_group(NodeLine::Corner);
             let pictured = if corner {
                 Some(view! { <span aria-hidden="true">"↘"</span> }.into_any())
@@ -1157,7 +1202,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 if tall {
                     let (first, second) = tall_lines(face(&label));
                     view! { <span>{first.to_owned()}</span>{second.map(|second| view! { <span>{second.to_owned()}</span> })} }.into_any()
-                } else if bar.kind == BarKind::Group && !in_menu {
+                } else if bar.kind.grouped() && !in_menu {
                     caption(face(&label), mnemonic)
                 } else {
                     caption(&label, mnemonic)

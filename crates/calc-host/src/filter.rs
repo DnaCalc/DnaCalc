@@ -203,20 +203,7 @@ pub(crate) fn cell_marks(
             ));
         }
     }
-    if kind != MarkKind::Icon
-        && definitions.tables().iter().any(|table| {
-            table
-                .style
-                .name
-                .as_ref()
-                .is_some_and(|name| !name.is_empty())
-                && cells.iter().any(|at| table.area.contains(*at))
-        })
-    {
-        return Err(refusal(
-            "by color on styled tables needs the table's effective colors and is not modelled",
-        ));
-    }
+    // The colors of a table's style do not count as a cell's own (Excel 16.0.20625, dc-q4i5y).
     let bounds = cells
         .iter()
         .try_fold(None, |bounds: Option<GridArea>, &at| {
@@ -762,14 +749,6 @@ pub(crate) fn apply(
                 CellKey::new(filter.area.sheet(), filter.area.last().row(), *col).unwrap(),
             )
             .unwrap();
-            if host.model().definitions().tables().iter().any(|table| {
-                table.area.intersection(area).is_some()
-                    && table.style.name.as_ref().is_some_and(|s| !s.is_empty())
-            }) {
-                return Err(refusal(
-                    "colour filtering on styled tables needs the table's effective colours and is not modelled",
-                ));
-            }
             if host.loaded().sheet(area.sheet()).is_some_and(|sheet| {
                 (sheet.review().conditional_extensions
                     && sheet

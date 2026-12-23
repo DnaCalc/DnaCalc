@@ -1,0 +1,153 @@
+//! An entered formula's references as Excel writes them. Excel holds references by their coordinates and writes a
+//! formula anew when it is entered: cells in capitals, a range from its first corner, a sheet by its own name.
+
+use super::notation;
+use super::transform::{format_sheet_qualifier, format_sheet_span_qualifier, ordered_ends, unquoted};
+use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, Token, TokenKind};
+use std::collections::BTreeMap;
+
+/// The formula `text`, with its `=`, with each reference as Excel writes it, `None` when nothing changes.
+/// `sheet` gives the own spelling of the sheet a name finds. Measured on Excel 16.0.20625:
+/// `=SUM($4:$3)` is `=SUM($3:$4)` and `=SUM(D6:$C6)` is `=SUM($C6:D6)` (engine cases fuzz-4a8097d00f3c02ef and
+/// fuzz-7cbde36a4900cfea, dc-v3ikr.6), `='my sheet'!A2` is `='My Sheet'!A2` and `=S1!A2` is `='S1'!A2` (case
+/// sheet-names, dc-u1bk0), `=SUM('Data:Data'!A1)` is `=SUM(Data!A1)` (dc-v3ikr.24), and `=sum( a1 : a2 )` has
+/// `A1:A2` (dc-piw0.10 Q16).
+pub fn written_references(text: &str, sheet: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let tree = crate::parse_formula(text);
+    if !tree.diagnostics().is_empty() {
+        return None;
+    }
+    let mut edits: BTreeMap<usize, (usize, String)> = BTreeMap::new();
+    let mut write = |token: &Token, new: String| {
+        if new != token.text() {
+            edits.insert(token.span().start, (token.span().end(), new));
+        }
+    };
+    let mut pending = vec![tree.root()];
+    let mut parents_first = Vec::new();
+    while let Some(node) = pending.pop() {
+        parents_first.push(node);
+        pending.extend(node.child_nodes());
+    }
+    // A range's edit of its ends replaces the edit that each end makes alone.
+    for node in parents_first.into_iter().rev() {
+        match node.kind() {
+            SyntaxKind::IdentifierExpr => {
+                if let [SyntaxChild::Token(token)] = node.children()
+                    && notation::a1_cell(token.text())
+                {
+                    write(token, token.text().to_ascii_uppercase());
+                }
+            }
+            SyntaxKind::RangeExpr | SyntaxKind::TrimRangeExpr => {
+                let ends: Vec<_> = node.child_nodes().collect();
+                if let [first, last] = ends[..]
+                    && let (Some(first), Some(last)) = (end_token(first), end_token(last))
+                    && let Some((low, high)) = ordered_ends(first.text(), last.text())
+                {
+                    write(first, low.to_ascii_uppercase());
+                    write(last, high.to_ascii_uppercase());
+                }
+            }
+            SyntaxKind::QualifiedReferenceExpr => {
+                if let Some(SyntaxChild::Token(token)) = node.children().first()
+                    && is_sheet_token(token)
+                    && let Some(new) = qualifier(&unquoted(token.text()), sheet)
+                {
+                    write(token, new);
+                }
+            }
+            SyntaxKind::SheetSpan3DReferenceExpr => {
+                let tokens: Vec<_> = node
+                    .children()
+                    .iter()
+                    .filter_map(|child| match child {
+                        SyntaxChild::Token(token) if token.kind() != TokenKind::Bang => Some(token),
+                        _ => None,
+                    })
+                    .collect();
+                if let [first, colon, last] = tokens[..]
+                    && is_sheet_token(first)
+                    && is_sheet_token(last)
+                    && let Some(new) = span(&unquoted(first.text()), &unquoted(last.text()), sheet)
+                {
+                    write(first, new);
+                    write(colon, String::new());
+                    write(last, String::new());
+                }
+            }
+            _ => {}
+        }
+    }
+    if edits.is_empty() {
+        return None;
+    }
+    let mut units: Vec<u16> = text.encode_utf16().collect();
+    for (start, (end, new)) in edits.into_iter().rev() {
+        units.splice(start..end, new.encode_utf16());
+    }
+    String::from_utf16(&units).ok()
+}
+
+/// The token that spells one end of a range, after its qualifier when it has one.
+fn end_token(end: &SyntaxNode) -> Option<&Token> {
+    let end = match end.kind() {
+        SyntaxKind::QualifiedReferenceExpr => end.child_nodes().last()?,
+        _ => end,
+    };
+    match end.children() {
+        [SyntaxChild::Token(token)] => Some(token),
+        _ => None,
+    }
+}
+
+fn is_sheet_token(token: &Token) -> bool {
+    matches!(token.kind(), TokenKind::Identifier | TokenKind::QuotedIdentifier)
+}
+
+/// The qualifier that names the sheet or the run of sheets `name`.
+fn qualifier(name: &str, sheet: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    match name.split_once(':') {
+        Some((first, last)) => span(first, last, sheet),
+        None => sheet(name).map(|name| format_sheet_qualifier(&name)),
+    }
+}
+
+/// A run of sheets.
+fn span(first: &str, last: &str, sheet: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    let (first, last) = (sheet(first)?, sheet(last)?);
+    Some(format_sheet_span_qualifier(&first, &last))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::written_references;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn references_are_written_as_excel_writes_them() {
+        let sheet = |name: &str| {
+            ["Data", "My Sheet", "S1", "R"].into_iter().find(|sheet| sheet.eq_ignore_ascii_case(name)).map(str::to_owned)
+        };
+        for (typed, written) in [
+            ("=SUM($4:$3)", "=SUM($3:$4)"),
+            ("=SUM(D6:$C6)", "=SUM($C6:D6)"),
+            ("=H14:H$13", "=H$13:H14"),
+            ("=SUM(d$9:$c3)", "=SUM($C3:D$9)"),
+            ("=SUM($d:b)", "=SUM(B:$D)"),
+            ("=SUM(Data!C7:Data!C3)", "=SUM(Data!C3:Data!C7)"),
+            ("=S1!a2+1", "='S1'!A2+1"),
+            ("='my sheet'!A2*2", "='My Sheet'!A2*2"),
+            ("='data'!C7:C3", "=Data!C3:C7"),
+            ("=SUM('Data:Data'!C$12:$C$14)", "=SUM(Data!C$12:$C$14)"),
+            ("=SUM(data:DATA!A1)", "=SUM(Data!A1)"),
+            ("=SUM('data:my sheet'!A1)", "=SUM('Data:My Sheet'!A1)"),
+            ("=r!$A$1*2", "='R'!$A$1*2"),
+        ] {
+            assert_eq!(written_references(typed, &sheet).as_deref(), Some(written), "{typed}");
+        }
+        for kept in ["=SUM(A1:B2)", "=Data!Rate", "=Other!A1", "=\"b1:a1\"", "=LOG10(3)", "=A$2:$A2", "=[1]data!A1"] {
+            assert_eq!(written_references(kept, &sheet), None, "{kept}");
+        }
+    }
+}

@@ -1167,7 +1167,7 @@ fn binary_changes(
             }
             let value = match new {
                 Some(CellInput::Formula(formula)) => {
-                    let form = file_form::file_form_with_links(
+                    let form = file_form::held_file_form(
                         &formula,
                         model.definitions().names(),
                         &model.definitions().external_file_names(),

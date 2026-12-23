@@ -1,0 +1,253 @@
+# How Excel 16.0.20625 stores and shows formulas entered through Range.Formula2, asked on 2026-12-23 for the second reading of calc-fml/src/array_form.rs.
+# Sheet S: A1 =SEQUENCE(6); B1:B6 10..60; C1:C6 100..600; table Tab at E1:G4 with a totals row, columns Key 1..3, Val 10,15,20, Oth 14,21,28.
+# Names: One =S!$A$1, Rng and ZIP5 and XYZ7 and Inf =S!$A$1:$A$3, RngB =S!$B$1:$B$3, ColA =S!$A:$A, ColB =S!$B:$B, KNum =5, KExpr =1+1, KStr ="q", KCat ="q"&"r", InfN =Inf.
+# Link 1 is Book2.xlsx. Columns: formula entered, text stored, stored as an array formula, what the cell shows, our file text and array flag at b2cca219f where either differs.
+LET(XFE1,2,XFE1+1)	_xlfn.LET(_xlpm.XFE1,2,_xlpm.XFE1+1)	false	3	_xlfn.LET(_xlpm.XFE1,2,XFE1+1)	false
+LET(ZIP5,2,ZIP5+1)	_xlfn.LET(_xlpm.ZIP5,2,_xlpm.ZIP5+1)	false	3	_xlfn.LET(_xlpm.ZIP5,2,ZIP5+1)	false
+LET(tax2026,2,tax2026+1)	_xlfn.LET(_xlpm.tax2026,2,_xlpm.tax2026+1)	false	3	_xlfn.LET(_xlpm.tax2026,2,tax2026+1)	false
+LAMBDA(ABCD1,ABCD1+1)(2)	_xlfn.LAMBDA(_xlpm.ABCD1,_xlpm.ABCD1+1)(2)	true	3		
+ZIP5*2	ZIP5*2	true	2	ZIP5*2	false
+SUM(ZIP5*2)	SUM(ZIP5*2)	true	12	SUM(ZIP5*2)	false
+ZIP5	ZIP5	true	1	ZIP5	false
+XYZ7+1	XYZ7+1	true	2	XYZ7+1	false
+One	One	false	1	One	true
+One*2	One*2	false	2	One*2	true
+SUM(One*2)	SUM(One*2)	false	2	SUM(One*2)	true
+ABS(One)	ABS(One)	false	1	ABS(One)	true
+IF(One>1,1,2)	IF(One>1,1,2)	false	2	IF(One>1,1,2)	true
+Rng*2	Rng*2	true	2		
+KNum*2	KNum*2	false	10		
+KExpr*2	KExpr*2	true	4		
+KExpr	KExpr	true	2		
+KStr&"a"	KStr&"a"	false	qa		
+KCat&"a"	KCat&"a"	true	qra	KCat&"a"	false
+InfN*2	InfN*2	true	2	InfN*2	false
+InfN	InfN	true	1	InfN	false
+XLOOKUP(2,S!A:A,S!B:B)	_xlfn.XLOOKUP(2,S!A:A,S!B:B)	false	20	_xlfn.XLOOKUP(2,S!A:A,S!B:B)	true
+XLOOKUP(2,S!$A:$A,S!$B:$B)	_xlfn.XLOOKUP(2,S!$A:$A,S!$B:$B)	false	20	_xlfn.XLOOKUP(2,S!$A:$A,S!$B:$B)	true
+XLOOKUP(2,S!A1:A6,S!B1:B6)	_xlfn.XLOOKUP(2,S!A1:A6,S!B1:B6)	false	20		
+XLOOKUP(2,S!A1:A6,S!B:B)	_xlfn.XLOOKUP(2,S!A1:A6,S!B:B)	false	#VALUE!	_xlfn.XLOOKUP(2,S!A1:A6,S!B:B)	true
+XLOOKUP(2,S!A1:A6,S!B1:C6)	_xlfn.XLOOKUP(2,S!A1:A6,S!B1:C6)	true	20		
+XLOOKUP(2,S!1:1,S!2:2)	_xlfn.XLOOKUP(2,S!1:1,S!2:2)	false	#N/A	_xlfn.XLOOKUP(2,S!1:1,S!2:2)	true
+XLOOKUP(2,Tab[Key],Tab[Val])	_xlfn.XLOOKUP(2,Tab[Key],Tab[Val])	false	15	_xlfn.XLOOKUP(2,Tab[Key],Tab[Val])	true
+XLOOKUP(2,Tab[Key],Tab[Val],"none")	_xlfn.XLOOKUP(2,Tab[Key],Tab[Val],"none")	false	15	_xlfn.XLOOKUP(2,Tab[Key],Tab[Val],"none")	true
+XLOOKUP(2,Tab[Key],Tab[[Val]:[Oth]])	_xlfn.XLOOKUP(2,Tab[Key],Tab[[Val]:[Oth]])	true	15		
+XLOOKUP(2,Rng,RngB)	_xlfn.XLOOKUP(2,Rng,RngB)	false	20		
+XLOOKUP(2,ColA,ColB)	_xlfn.XLOOKUP(2,ColA,ColB)	false	20	_xlfn.XLOOKUP(2,ColA,ColB)	true
+XLOOKUP(2,(S!A1:A6),(S!B1:B6))	_xlfn.XLOOKUP(2,(S!A1:A6),(S!B1:B6))	false	20		
+XLOOKUP(2,S!A1:A1,S!B1:B1)	_xlfn.XLOOKUP(2,S!A1:A1,S!B1:B1)	true	#N/A		
+XLOOKUP(2,S!A1:A6,S!B1:B6)*2	_xlfn.XLOOKUP(2,S!A1:A6,S!B1:B6)*2	false	40		
+XLOOKUP(2,S!A:A,S!B:B)*2	_xlfn.XLOOKUP(2,S!A:A,S!B:B)*2	false	40	_xlfn.XLOOKUP(2,S!A:A,S!B:B)*2	true
+SUM(XLOOKUP(2,S!A:A,S!B:B),1)	SUM(_xlfn.XLOOKUP(2,S!A:A,S!B:B),1)	false	21	SUM(_xlfn.XLOOKUP(2,S!A:A,S!B:B),1)	true
+XLOOKUP(2,S!A1:INDEX(S!A:A,6),S!B1:B6)	_xlfn.XLOOKUP(2,S!A1:INDEX(S!A:A,6),S!B1:B6)	true	20		
+XLOOKUP(2,OFFSET(S!A1,0,0,6),S!B1:B6)	_xlfn.XLOOKUP(2,OFFSET(S!A1,0,0,6),S!B1:B6)	true	20		
+VLOOKUP(2,S!A:B,2,0)	VLOOKUP(2,S!A:B,2,0)	false	20		
+VLOOKUP(One,S!A:B,2,0)	VLOOKUP(One,S!A:B,2,0)	false	10	VLOOKUP(One,S!A:B,2,0)	true
+INDEX(S!B:B,MATCH(2,S!A:A,0))	INDEX(S!B:B,MATCH(2,S!A:A,0))	false	20	INDEX(S!B:B,MATCH(2,S!A:A,0))	true
+INDEX(Tab[Val],MATCH(2,Tab[Key],0))	INDEX(Tab[Val],MATCH(2,Tab[Key],0))	false	15	INDEX(Tab[Val],MATCH(2,Tab[Key],0))	true
+INDEX(S!A1:A6,2)	INDEX(S!A1:A6,2)	false	2		
+INDEX(S!A1:B6,2,2)	INDEX(S!A1:B6,2,2)	false	20		
+INDEX(S!A1:B6,One,2)	INDEX(S!A1:B6,One,2)	true	10		
+INDEX(S!A1:B6,(2),2)	INDEX(S!A1:B6,(2),2)	false	20	INDEX(S!A1:B6,(2),2)	true
+INDEX(S!A1:B6,+2,2)	INDEX(S!A1:B6,2,2)	false	20	INDEX(S!A1:B6,+2,2)	true
+INDEX(S!A1:B6,2,)	INDEX(S!A1:B6,2,)	true	2		
+INDEX(S!A1:B6,,2)	INDEX(S!A1:B6,,2)	true	10		
+INDEX(S!A1:B6,0.0,2)	INDEX(S!A1:B6,0,2)	true	10	INDEX(S!A1:B6,0.0,2)	true
+INDEX(S!A1:B6,-0,2)	INDEX(S!A1:B6,0,2)	true	10	INDEX(S!A1:B6,-0,2)	true
+INDEX(S!A1:B6,2,2,1)	INDEX(S!A1:B6,2,2,1)	false	20		
+INDEX(S!A1,0,0)	INDEX(S!A1,0,0)	false	1	INDEX(S!A1,0,0)	true
+INDEX(S!A1:B6,00,1)	INDEX(S!A1:B6,0,1)	true	1	INDEX(S!A1:B6,00,1)	true
+S!A1:A1	S!A1:A1	true	1		
+S!A1:A1*2	S!A1:A1*2	true	2		
+S!A1:A3 S!A2:C2	S!A1:A3 S!A2:C2	true	2		
+(S!A1:A3 S!A2:C2)*2	(S!A1:A3 S!A2:C2)*2	true	4		
+S!A1:(S!A3)	S!A1:(S!A3)	true	1		
+Tab[[#Totals],[Val]]	Tab[[#Totals],[Val]]	false	0	Tab[[#Totals],[Val]]	true
+Tab[[#Headers],[Val]]	Tab[[#Headers],[Val]]	false	Val	Tab[[#Headers],[Val]]	true
+Tab[[#Headers],[Val]]&"x"	Tab[[#Headers],[Val]]&"x"	false	Valx	Tab[[#Headers],[Val]]&"x"	true
+SUM(Tab[Val])	SUM(Tab[Val])	false	45		
+SUM(Tab[Val]*2)	SUM(Tab[Val]*2)	true	90		
+CHOOSE(One,1,2)	CHOOSE(One,1,2)	false	1	CHOOSE(One,1,2)	true
+CHOOSE(1,S!A1,S!B1)	CHOOSE(1,S!A1,S!B1)	false	1		
+IF(S!A1,S!A1:A3,0)	IF(S!A1,S!A1:A3,0)	true	1		
+IF(S!A1,S!A1,S!B1)	IF(S!A1,S!A1,S!B1)	false	1		
+OFFSET(S!A1,1,1)	OFFSET(S!A1,1,1)	false	20		
+OFFSET(S!A1,1,1,1,1)	OFFSET(S!A1,1,1,1,1)	false	20	OFFSET(S!A1,1,1,1,1)	true
+OFFSET(S!A1,1,1)*2	OFFSET(S!A1,1,1)*2	false	40		
+INDIRECT("S!A1")	INDIRECT("S!A1")	true	1		
+INDIRECT("S!A1")*2	INDIRECT("S!A1")*2	true	2		
+ROW()	ROW()	false	742		
+ROW(S!A1)	ROW(S!A1)	false	1		
+ROW()*2	ROW()*2	false	1524		
+COLUMN(S!A1)+1	COLUMN(S!A1)+1	false	2		
+ROW(S!A1:A3)	ROW(S!A1:A3)	true	1		
+SUM(IF(S!A1:A3>1,1,0))	SUM(IF(S!A1:A3>1,1,0))	true	2		
+SUMPRODUCT(S!A1:A3*S!B1:B3)	SUMPRODUCT(S!A1:A3*S!B1:B3)	true	140		
+SUMPRODUCT((S!A1:A3>1)*1,S!B1:B3)	SUMPRODUCT((S!A1:A3>1)*1,S!B1:B3)	true	50		
+SUMPRODUCT(IF(S!A1:A3>1,1,0))	SUMPRODUCT(IF(S!A1:A3>1,1,0))	true	2		
+MAX(IFERROR(S!A1:A3,0))	MAX(IFERROR(S!A1:A3,0))	true	3		
+AND(S!A1:A3>1)	AND(S!A1:A3>1)	true	FALSE		
+MMULT(S!A1:B2,S!A1:B2)	MMULT(S!A1:B2,S!A1:B2)	true	21		
+SUM(N(S!A1:A3))	SUM(N(S!A1:A3))	false	1		
+N(S!A1:A3)	N(S!A1:A3)	false	1		
+T(S!A1:A3)	T(S!A1:A3)	false			
+ISBLANK(S!A1:A3)	ISBLANK(S!A1:A3)	true	FALSE		
+SUM(ISBLANK(S!A1:A3)*1)	SUM(ISBLANK(S!A1:A3)*1)	true	0		
+CELL("row",S!A1:A3)	CELL("row",S!A1:A3)	true	1		
+HYPERLINK("x",S!A1:A3)	HYPERLINK("x",S!A1:A3)	true	1		
+ISFORMULA(S!A1:A3)	_xlfn.ISFORMULA(S!A1:A3)	true	TRUE		
+FORMULATEXT(S!A1:A3)	_xlfn.FORMULATEXT(S!A1:A3)	true	=SEQUENCE(6)		
+AGGREGATE(9,0,S!A1:A3)	_xlfn.AGGREGATE(9,0,S!A1:A3)	false	6		
+AGGREGATE(14,6,S!A1:A3/S!B1:B3,1)	_xlfn.AGGREGATE(14,6,S!A1:A3/S!B1:B3,1)	true	0.1		
+LOOKUP(2,1/(S!A1:A3>1),S!B1:B3)	LOOKUP(2,1/(S!A1:A3>1),S!B1:B3)	true	30		
+MATCH(1,(S!A1:A3=1)*(S!B1:B3=10),0)	MATCH(1,(S!A1:A3=1)*(S!B1:B3=10),0)	true	1		
+INDEX(S!B1:B3,MATCH(1,(S!A1:A3=1)*(S!B1:B3=10),0))	INDEX(S!B1:B3,MATCH(1,(S!A1:A3=1)*(S!B1:B3=10),0))	true	10		
+TEXTJOIN(",",TRUE,S!A1:A3)	_xlfn.TEXTJOIN(",",TRUE,S!A1:A3)	false	1,2,3		
+CONCAT(S!A1:A3&"x")	_xlfn.CONCAT(S!A1:A3&"x")	true	1x2x3x		
+S!A1#	_xlfn.ANCHORARRAY(S!A1)	true	1		
+SUM(S!A1#)	SUM(_xlfn.ANCHORARRAY(S!A1))	false	21		
+SORT(S!A1:A3)	_xlfn._xlws.SORT(S!A1:A3)	true	1		
+SUM(SORT(S!A1:A3))	SUM(_xlfn._xlws.SORT(S!A1:A3))	false	6	SUM(_xlfn._xlws.SORT(S!A1:A3))	true
+RAND()	RAND()	false			
+TODAY()	TODAY()	false			
+NOTAFUNC(1)	NOTAFUNC(1)	true	#NAME?		
+NOTAFUNC(1)+1	NOTAFUNC(1)+1	true	#NAME?		
+SUM(NOTAFUNC(1))	SUM(NOTAFUNC(1))	false	#NAME?		
+JIS("a")	JIS("a")	true	#NAME?		
+PHONETIC(S!A1:A3)	PHONETIC(S!A1:A3)	false	#N/A	PHONETIC(S!A1:A3)	true
+FORECAST.ETS(S!A1,S!B1:B3,S!A1:A3)	_xlfn.FORECAST.ETS(S!A1,S!B1:B3,S!A1:A3)	false	10	_xlfn.FORECAST.ETS(S!A1,S!B1:B3,S!A1:A3)	true
+GETPIVOTDATA("x",S!A1)	GETPIVOTDATA("x",S!A1)	false	#REF!	GETPIVOTDATA("x",S!A1)	true
+FALSE*S!A1	FALSE*S!A1	false	0		
+TRUE()	TRUE()	false	TRUE		
+PI()	PI()	false	3.141593		
+S!A1%	S!A1%	false	0.01		
+-S!A1:A3	-S!A1:A3	true	-1		
+LET(x,S!A1:A3,SUM(x))	_xlfn.LET(_xlpm.x,S!A1:A3,SUM(_xlpm.x))	false	6		
+LET(x,S!A1,x*2)	_xlfn.LET(_xlpm.x,S!A1,_xlpm.x*2)	false	2		
+LET(x,S!A1:A3,x)	_xlfn.LET(_xlpm.x,S!A1:A3,_xlpm.x)	true	1		
+LET(x,One,x*2)	_xlfn.LET(_xlpm.x,One,_xlpm.x*2)	false	2	_xlfn.LET(_xlpm.x,One,_xlpm.x*2)	true
+MAP(S!A1:A3,LAMBDA(v,v*2))	_xlfn.MAP(S!A1:A3,_xlfn.LAMBDA(_xlpm.v,_xlpm.v*2))	true	2		
+SUM(MAP(S!A1:A3,LAMBDA(v,v*2)))	SUM(_xlfn.MAP(S!A1:A3,_xlfn.LAMBDA(_xlpm.v,_xlpm.v*2)))	true	12		
+LAMBDA(v,v*2)(3)	_xlfn.LAMBDA(_xlpm.v,_xlpm.v*2)(3)	true	6		
+REDUCE(0,S!A1:A3,LAMBDA(a,v,a+v))	_xlfn.REDUCE(0,S!A1:A3,_xlfn.LAMBDA(_xlpm.a,_xlpm.v,_xlpm.a+_xlpm.v))	true	6		
+BYROW(S!A1:B3,SUM)	_xlfn.BYROW(S!A1:B3,_xleta.SUM)	true	11		
+SUM(BYROW(S!A1:B3,SUM))	SUM(_xlfn.BYROW(S!A1:B3,_xleta.SUM))	false	66	SUM(_xlfn.BYROW(S!A1:B3,_xleta.SUM))	true
+@S!A1:A3	S!A1:A3	false	#VALUE!		
+@(S!A1:A3*1)	_xlfn.SINGLE((S!A1:A3*1))	true	1		
+@(Rng*1)	_xlfn.SINGLE((Rng*1))	true	1	(Rng*1)	false
+@(ZIP5*1)	_xlfn.SINGLE((ZIP5*1))	true	1	(ZIP5*1)	false
+@(Tab[Val]*1)	_xlfn.SINGLE((Tab[Val]*1))	true	10	(Tab[Val]*1)	false
+@(S!A1#*1)	_xlfn.SINGLE((_xlfn.ANCHORARRAY(S!A1)*1))	true	1	(_xlfn.ANCHORARRAY(S!A1)*1)	false
+@S!A1#	_xlfn.ANCHORARRAY(S!A1)	false	#VALUE!		
+@(S!A1:.A6*1)	_xlfn.SINGLE((_xlfn._TRO_TRAILING(S!A1:A6)*1))	true	1	(_xlfn._TRO_TRAILING(S!A1:A6)*1)	false
+@(S!A1:.A6)	_xlfn.SINGLE((_xlfn._TRO_TRAILING(S!A1:A6)))	false	#VALUE!	(_xlfn._TRO_TRAILING(S!A1:A6))	false
+@(INDEX(S!A1:B6,0,1)*1)	_xlfn.SINGLE((INDEX(S!A1:B6,0,1)*1))	true	1		
+@(IF(TRUE,S!A1:A3)*1)	_xlfn.SINGLE((IF(TRUE,S!A1:A3)*1))	true	1		
+@(OFFSET(S!A1,0,0,3)*1)	_xlfn.SINGLE((OFFSET(S!A1,0,0,3)*1))	true	1	(OFFSET(S!A1,0,0,3)*1)	false
+@(INDIRECT("S!A1:A3")*1)	_xlfn.SINGLE((INDIRECT("S!A1:A3")*1))	true	1	(INDIRECT("S!A1:A3")*1)	false
+@(LET(x,S!A1:A3,x)*1)	_xlfn.SINGLE((_xlfn.LET(_xlpm.x,S!A1:A3,_xlpm.x)*1))	true	1		
+@(LET(x,S!A1:A3,x*1))	_xlfn.SINGLE((_xlfn.LET(_xlpm.x,S!A1:A3,_xlpm.x*1)))	true	1		
+@((S!A1:A3)*1)	_xlfn.SINGLE(((S!A1:A3)*1))	true	1		
+@(-S!A1:A3)	_xlfn.SINGLE((-S!A1:A3))	true	-1		
+@(S!A1:A3%)	_xlfn.SINGLE((S!A1:A3%))	true	0.01		
+@ABS(S!A1:A3)	_xlfn.SINGLE(ABS(S!A1:A3))	true	1		
+@ABS(Rng)	_xlfn.SINGLE(ABS(Rng))	true	1	ABS(Rng)	false
+@ABS(Tab[Val])	_xlfn.SINGLE(ABS(Tab[Val]))	true	10	ABS(Tab[Val])	false
+@ABS(S!A1#)	_xlfn.SINGLE(ABS(_xlfn.ANCHORARRAY(S!A1)))	true	1	ABS(_xlfn.ANCHORARRAY(S!A1))	false
+@INDEX(S!A1:B6,0,1)	INDEX(S!A1:B6,0,1)	false	#VALUE!	_xlfn.SINGLE(INDEX(S!A1:B6,0,1))	true
+@Rng	Rng	false	#VALUE!		
+@One	_xlfn.SINGLE(One)	false	1	One	false
+@SUM(S!A1:A3)	_xlfn.SINGLE(SUM(S!A1:A3))	false	6	SUM(S!A1:A3)	false
+@SORT(S!A1:A3)	_xlfn._xlws.SORT(S!A1:A3)	false	1	_xlfn.SINGLE(_xlfn._xlws.SORT(S!A1:A3))	true
+@NOTAFUNC(1)	NOTAFUNC(1)	false	#NAME?		
+@{1;2}	{1;2}	false	1		
+@SUM(S!A1:A3*2)	_xlfn.SINGLE(SUM(S!A1:A3*2))	true	12		
+@SUM(Rng*2)	_xlfn.SINGLE(SUM(Rng*2))	true	12	SUM(Rng*2)	false
+1+@S!A1:A3	1+S!A1:A3	false	#VALUE!	1+_xlfn.SINGLE(S!A1:A3)	false
+SUM(@S!A1:A3)	SUM(_xlfn.SINGLE(S!A1:A3))	false	#VALUE!		
+SUM(FILTER(S!A1:A3,S!B1:B3>10))	SUM(_xlfn._xlws.FILTER(S!A1:A3,S!B1:B3>10))	true	5		
+SUM(UNIQUE(S!A1:A3))	SUM(_xlfn.UNIQUE(S!A1:A3))	false	6	SUM(_xlfn.UNIQUE(S!A1:A3))	true
+SUM(FILTER(S!A1:A3,Tab[Key]))	SUM(_xlfn._xlws.FILTER(S!A1:A3,Tab[Key]))	false	6	SUM(_xlfn._xlws.FILTER(S!A1:A3,Tab[Key]))	true
+SUM(SEQUENCE(3))	SUM(_xlfn.SEQUENCE(3))	false	6		
+SUM(SEQUENCE(S!A1))	SUM(_xlfn.SEQUENCE(S!A1))	false	1		
+SUM(TAKE(S!A1:A3,2))	SUM(_xlfn.TAKE(S!A1:A3,2))	false	3	SUM(_xlfn.TAKE(S!A1:A3,2))	true
+SUM(DROP(S!A1:A3,1))	SUM(_xlfn.DROP(S!A1:A3,1))	false	5	SUM(_xlfn.DROP(S!A1:A3,1))	true
+SUM(VSTACK(S!A1:A3,S!B1:B3))	SUM(_xlfn.VSTACK(S!A1:A3,S!B1:B3))	false	66	SUM(_xlfn.VSTACK(S!A1:A3,S!B1:B3))	true
+SUM(TOCOL(S!A1:B3))	SUM(_xlfn.TOCOL(S!A1:B3))	false	66	SUM(_xlfn.TOCOL(S!A1:B3))	true
+SUM(CHOOSECOLS(S!A1:B3,1))	SUM(_xlfn.CHOOSECOLS(S!A1:B3,1))	false	6	SUM(_xlfn.CHOOSECOLS(S!A1:B3,1))	true
+SUM(SORTBY(S!A1:A3,S!B1:B3))	SUM(_xlfn.SORTBY(S!A1:A3,S!B1:B3))	false	6	SUM(_xlfn.SORTBY(S!A1:A3,S!B1:B3))	true
+MAX(SORT(S!A1:A3))	MAX(_xlfn._xlws.SORT(S!A1:A3))	false	3	MAX(_xlfn._xlws.SORT(S!A1:A3))	true
+ROWS(UNIQUE(S!A1:A3))	ROWS(_xlfn.UNIQUE(S!A1:A3))	false	3	ROWS(_xlfn.UNIQUE(S!A1:A3))	true
+COUNTA(UNIQUE(S!A1:A3))	COUNTA(_xlfn.UNIQUE(S!A1:A3))	false	3	COUNTA(_xlfn.UNIQUE(S!A1:A3))	true
+INDEX(SORT(S!A1:A3),1)	INDEX(_xlfn._xlws.SORT(S!A1:A3),1)	true	1		
+INDEX(SORT(S!A1:A3),1,1)	INDEX(_xlfn._xlws.SORT(S!A1:A3),1,1)	false	1	INDEX(_xlfn._xlws.SORT(S!A1:A3),1,1)	true
+TEXTJOIN(",",TRUE,SORT(S!A1:A3))	_xlfn.TEXTJOIN(",",TRUE,_xlfn._xlws.SORT(S!A1:A3))	false	1,2,3	_xlfn.TEXTJOIN(",",TRUE,_xlfn._xlws.SORT(S!A1:A3))	true
+SUM(BYCOL(S!A1:B3,SUM))	SUM(_xlfn.BYCOL(S!A1:B3,_xleta.SUM))	false	66	SUM(_xlfn.BYCOL(S!A1:B3,_xleta.SUM))	true
+SUM(BYROW(S!A1:B3,LAMBDA(r,SUM(r))))	SUM(_xlfn.BYROW(S!A1:B3,_xlfn.LAMBDA(_xlpm.r,SUM(_xlpm.r))))	false	66	SUM(_xlfn.BYROW(S!A1:B3,_xlfn.LAMBDA(_xlpm.r,SUM(_xlpm.r))))	true
+SUM(MAP(S!A1:A3,ABS))	SUM(_xlfn.MAP(S!A1:A3,_xleta.ABS))	false	6	SUM(_xlfn.MAP(S!A1:A3,_xleta.ABS))	true
+SUM(SCAN(0,S!A1:A3,SUM))	SUM(_xlfn.SCAN(0,S!A1:A3,_xleta.SUM))	false	10	SUM(_xlfn.SCAN(0,S!A1:A3,_xleta.SUM))	true
+SUM(TRANSPOSE(S!A1:A3))	SUM(TRANSPOSE(S!A1:A3))	true	6		
+SUM(MMULT(S!A1:B2,S!A1:B2))	SUM(MMULT(S!A1:B2,S!A1:B2))	false	693	SUM(MMULT(S!A1:B2,S!A1:B2))	true
+SUM(LINEST(S!B1:B3,S!A1:A3))	SUM(LINEST(S!B1:B3,S!A1:A3))	false	10	SUM(LINEST(S!B1:B3,S!A1:A3))	true
+SUM(OFFSET(S!A1,0,0,3))	SUM(OFFSET(S!A1,0,0,3))	false	6		
+SUM(OFFSET(S!A1,0,0,3,1))	SUM(OFFSET(S!A1,0,0,3,1))	false	6		
+SUM(INDIRECT("S!A1:A3"))	SUM(INDIRECT("S!A1:A3"))	false	6		
+SUM(INDEX(S!A1:B6,0,1))	SUM(INDEX(S!A1:B6,0,1))	false	21	SUM(INDEX(S!A1:B6,0,1))	true
+SUM(TEXTSPLIT("1,2",","))	SUM(_xlfn.TEXTSPLIT("1,2",","))	false	0		
+SUM(RANDARRAY(2))	SUM(_xlfn.RANDARRAY(2))	false			
+SUM(XLOOKUP(2,S!A1:A6,S!B1:C6))	SUM(_xlfn.XLOOKUP(2,S!A1:A6,S!B1:C6))	false	220	SUM(_xlfn.XLOOKUP(2,S!A1:A6,S!B1:C6))	true
+SUM(FREQUENCY(S!A1:A3,S!B1:B3))	SUM(FREQUENCY(S!A1:A3,S!B1:B3))	false	3	SUM(FREQUENCY(S!A1:A3,S!B1:B3))	true
+INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),2)	INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),2)	false	20	INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),2)	true
+INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),MATCH(2,S!A1:B1,0))	INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),MATCH(2,S!A1:B1,0))	false	#N/A	INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),MATCH(2,S!A1:B1,0))	true
+INDEX(S!B1:B6,S!A1)	INDEX(S!B1:B6,S!A1)	true	10		
+INDEX(S!A1:B6,S!A1,S!A2)	INDEX(S!A1:B6,S!A1,S!A2)	true	10		
+INDEX(S!B1:B6,S!A1+1)	INDEX(S!B1:B6,S!A1+1)	true	20		
+INDEX(S!B1:B6,ROW())	INDEX(S!B1:B6,ROW())	true	#REF!		
+INDEX(S!B1:B6,XMATCH(2,S!A1:A6))	INDEX(S!B1:B6,_xlfn.XMATCH(2,S!A1:A6))	true	20		
+INDEX(S!B1:B6,ROWS(S!A1:A2))	INDEX(S!B1:B6,ROWS(S!A1:A2))	true	20		
+INDEX(S!B1:B6,MATCH(2,S!A1:A6,0)+1)	INDEX(S!B1:B6,MATCH(2,S!A1:A6,0)+1)	true	30		
+INDEX(S!B1:B6,IF(S!A1,1,2))	INDEX(S!B1:B6,IF(S!A1,1,2))	true	10		
+SUM(INDEX(S!B1:B6,MATCH(2,S!A1:A6,0)))	SUM(INDEX(S!B1:B6,MATCH(2,S!A1:A6,0)))	false	20	SUM(INDEX(S!B1:B6,MATCH(2,S!A1:A6,0)))	true
+IFERROR(INDEX(S!B:B,MATCH(2,S!A:A,0)),"")	IFERROR(INDEX(S!B:B,MATCH(2,S!A:A,0)),"")	false	20	IFERROR(INDEX(S!B:B,MATCH(2,S!A:A,0)),"")	true
+IFERROR(XLOOKUP(2,Tab[Key],Tab[Val]),"")	IFERROR(_xlfn.XLOOKUP(2,Tab[Key],Tab[Val]),"")	false	15	IFERROR(_xlfn.XLOOKUP(2,Tab[Key],Tab[Val]),"")	true
+IFERROR(VLOOKUP(One,S!A:B,2,0),"")	IFERROR(VLOOKUP(One,S!A:B,2,0),"")	false	10	IFERROR(VLOOKUP(One,S!A:B,2,0),"")	true
+One+S!A1	One+S!A1	false	2	One+S!A1	true
+One&"x"	One&"x"	false	1x	One&"x"	true
+S!A1*(1+One)	S!A1*(1+One)	false	2	S!A1*(1+One)	true
+SUMIF(S!A1:A3,One,S!B1:B3)	SUMIF(S!A1:A3,One,S!B1:B3)	false	10	SUMIF(S!A1:A3,One,S!B1:B3)	true
+ROUND(S!A1*One,2)	ROUND(S!A1*One,2)	false	1	ROUND(S!A1*One,2)	true
+PMT(One,2,3)	PMT(One,2,3)	false		PMT(One,2,3)	true
+LET(q1,2,q1+1)	_xlfn.LET(_xlpm.q1,2,_xlpm.q1+1)	false	3	_xlfn.LET(_xlpm.q1,2,q1+1)	false
+LET(a_1,2,a_1+1)	_xlfn.LET(_xlpm.a_1,2,_xlpm.a_1+1)	false	3		
+LET(net1,LAMBDA(x,x+1),net1(4))	_xlfn.LET(_xlpm.net1,_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1),_xlpm.net1(4))	true	5		
+LAMBDA(x1,x1+1)(2)	_xlfn.LAMBDA(_xlpm.x1,_xlpm.x1+1)(2)	true	3	_xlfn.LAMBDA(_xlpm.x1,x1+1)(2)	true
+@TestName	TestName	false	#NAME?		
+@Tab[Val]	Tab[Val]	false	#VALUE!		
+@INDIRECT("S!A1:A3")	INDIRECT("S!A1:A3")	false	#VALUE!		
+@OFFSET(S!A1,0,0,3)	OFFSET(S!A1,0,0,3)	false	#VALUE!		
+@FILTER(S!A1:A3,S!B1:B3>10)	_xlfn.SINGLE(_xlfn._xlws.FILTER(S!A1:A3,S!B1:B3>10))	true	2		
+@XLOOKUP(2,S!A1:A6,S!B1:C6)	_xlfn.XLOOKUP(2,S!A1:A6,S!B1:C6)	false	20	_xlfn.SINGLE(_xlfn.XLOOKUP(2,S!A1:A6,S!B1:C6))	true
+@INDEX(S!A1:B6,2,2)	_xlfn.SINGLE(INDEX(S!A1:B6,2,2))	false	20	INDEX(S!A1:B6,2,2)	false
+@S!A1	_xlfn.SINGLE(S!A1)	false	1	S!A1	false
+@TODAY()	_xlfn.SINGLE(TODAY())	false		TODAY()	false
+@ABS(S!A1)	_xlfn.SINGLE(ABS(S!A1))	false	1	ABS(S!A1)	false
+@LEN(Rng)	_xlfn.SINGLE(LEN(Rng))	true	1	LEN(Rng)	false
+@IF(TRUE,Rng,0)	IF(TRUE,Rng,0)	false	#VALUE!		
+@(Rng)	_xlfn.SINGLE((Rng))	false	#VALUE!	(Rng)	false
+@(Rng+S!A1:A3)	_xlfn.SINGLE((Rng+S!A1:A3))	true	2		
+@VLOOKUP(Rng,S!A:B,2,0)	_xlfn.SINGLE(VLOOKUP(Rng,S!A:B,2,0))	true	10	VLOOKUP(Rng,S!A:B,2,0)	false
+'[Book2.xlsx]A1'!B2	[1]A1!B2	false	7		
+'[Book2.xlsx]R1C1'!B2	[1]R1C1!B2	false	7		
+'[Book2.xlsx]RC'!B2	[1]RC!B2	false	7		
+'[Book2.xlsx]C'!B2	[1]C!B2	false	7		
+'[Book2.xlsx]R2'!B2	[1]R2!B2	false	7		
+'[Book2.xlsx]Q1'!B2	[1]Q1!B2	false	7		
+'[Book2.xlsx]FY2026'!B2	[1]FY2026!B2	false	7		
+'[Book2.xlsx]ABCD1'!B2	[1]ABCD1!B2	false	7		
+'[Book2.xlsx]2020'!B2	'[1]2020'!B2	false	7		
+'[Book2.xlsx]TRUE'!B2	[1]TRUE!B2	false	7		
+'[Book2.xlsx]My.Sheet'!B2	[1]My.Sheet!B2	false	7		
+'[Book2.xlsx]Été'!B2	[1]Été!B2	false	7		
+'[Book2.xlsx]My Sheet'!B2	'[1]My Sheet'!B2	false	7		
+'[Book2.xlsx]Data'!B2	[1]Data!B2	false	7		
+SUM('[Book2.xlsx]Q1'!B2:B3)	SUM([1]Q1!B2:B3)	false	7		

@@ -132,8 +132,13 @@ impl Case {
 
     /// The case alone: the cells of its sheet and its formula.
     pub fn alone(&self) -> Result<(Map<String, Value>, String), String> {
+        self.alone_at(1)
+    }
+
+    /// The same with its cells from row `top` on: another question to the service, the same one to Excel.
+    pub fn alone_at(&self, top: usize) -> Result<(Map<String, Value>, String), String> {
         let mut cells = Map::new();
-        let formula = self.place("", 1, &mut cells)?;
+        let formula = self.place("", top, &mut cells)?;
         Ok((cells, formula))
     }
 
