@@ -490,7 +490,6 @@ impl HostState {
         if tables.next().is_some()
             || (!column_layout && !row_layout && !crossed_layout && !rows_layout)
             || !(table.page_fields.is_empty() || rows_layout && table.page_fields.len() == 1)
-            || !table.filters.is_empty()
             || !table.unsupported.is_empty()
         {
             return None;

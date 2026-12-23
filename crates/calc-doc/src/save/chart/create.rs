@@ -679,7 +679,8 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
     if modern {
         bytes = modern::alternatives(chart, &String::from_utf8_lossy(&bytes), (width, height)).into_bytes();
     }
-    Ok([open.as_bytes(), &bytes, format!("<xdr:clientData/></xdr:{tag}>").as_bytes()].concat())
+    let prints = if chart.prints { "" } else { " fPrintsWithSheet=\"0\"" };
+    Ok([open.as_bytes(), &bytes, format!("<xdr:clientData{prints}/></xdr:{tag}>").as_bytes()].concat())
 }
 
 /// Whether a chart sheet would be saved without a chart. Excel does not open such a workbook, nor repair it
@@ -710,6 +711,7 @@ fn empty(part: String) -> Chart {
         part,
         name: "Chart 1".into(),
         hidden: false,
+        prints: true,
         anchor: ChartAnchor::Absolute { x: 0, y: 0, width: 9_293_678, height: 6_000_000 },
         drawing_id: Some(2),
         lang: None,

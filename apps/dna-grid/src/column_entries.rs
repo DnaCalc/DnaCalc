@@ -245,7 +245,7 @@ fn apply_pivot(session: Session, choices: query::PivotFilterChoices) -> Result<(
 }
 
 /// Closes the list of a PivotTable's arrow and makes one change to the field it showed.
-fn change_pivot(session: Session, request: Request, label: &str, change: ModelChange) {
+pub(super) fn change_pivot(session: Session, request: Request, label: &str, change: ModelChange) {
     close(session);
     if request.current(session) {
         submit(session, request, label, change);
@@ -521,15 +521,16 @@ fn pivot_list(
         }
     });
     let clear = {
-        let choices = shown.clone();
-        let filtered = choices.items.iter().any(|(_, _, shown)| !shown);
+        let filtered = !shown.rules.is_empty() || shown.items.iter().any(|(_, _, shown)| !shown);
         view! {
             <button type="button" role="menuitem" data-key="C" data-filter-entry="clear" disabled=!filtered
-                on:click=move |_| change_pivot(session, request, "Clear Filter", ModelChange::FilterPivot {
-                    at: request.at, field, shown: choices.items.iter().map(|item| item.0).collect(),
+                on:click=move |_| change_pivot(session, request, "Clear Filter", ModelChange::FilterPivotBy {
+                    at: request.at, field, rule: None,
                 })>{format!("Clear Filter From \"{name}\"")}</button>
         }
     };
+    let rules = super::pivot_rules::branches(session, &shown);
+    let submenus = super::pivot_rules::submenus(session, request, shown.clone());
     // A report filter's items have no order in the table.
     let sorting = shown.sort.map(|now| {
         let [(up, _), (down, _)] = pivot_sort::orders(shown.content);
@@ -557,10 +558,11 @@ fn pivot_list(
             <hr/>
         }
     });
-    let draft = session.mounted::<super::filter_menu::Menu>().draft;
+    let super::filter_menu::Menu { draft, open } = session.mounted();
+    let close_submenu = move |_| open.update(Vec::clear);
     view! {
         <div id=PICKER_ID class="dna-worksheet-menu dna-filter-menu"
-            role="dialog" aria-label=format!("Filter {name}") tabindex="0"
+            role="dialog" aria-label=format!("Filter {name}") tabindex="0" data-depth="0"
             data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
             on:keydown=move |event| super::filter_menu::on_key(session, &event)
             style:left=format!("{}px", x.max(0)) style:top=format!("{}px", y.max(0))
@@ -568,10 +570,12 @@ fn pivot_list(
             {fields.map(|fields| view! { <div class="dna-filter-choices">{fields}</div> })}
             {sorting}
             {clear}
-            <div class="dna-filter-choices">
+            {rules}
+            <div class="dna-filter-choices" on:pointerenter=close_submenu>
                 {super::filter_list::view(draft)}
                 {super::filter_list::buttons(session, draft)}
             </div>
         </div>
+        {submenus}
     }
 }

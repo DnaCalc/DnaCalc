@@ -102,7 +102,7 @@ impl super::LoadedWorkbook {
             return Ok(());
         };
         let fail = || {
-            "Diagrams, embedded objects, ink, worksheet controls, charts in groups or charts not printed with the sheet are preserved; their browser printing is not modelled (dc-971p.57)".to_owned()
+            "Diagrams, embedded objects, ink, worksheet controls or charts in groups are preserved; their browser printing is not modelled (dc-971p.57)".to_owned()
         };
         let rels = self.package.relationships_of(Some(source.part().name()));
         let target = |e: &XmlElement, kind: &str| -> Result<String, String> {
@@ -170,7 +170,7 @@ impl super::LoadedWorkbook {
                     let part = target(&e, "/drawing")?;
                     // Charts, shapes, text boxes, connectors, groups and pictures print as the grid draws
                     // them (dc-zjsg.2); an object the drawing reader does not hold (SmartArt, OLE, ink, a
-                    // control) is refused, and so is a chart frame in a group or not printed with the sheet.
+                    // control) is refused, and so is a chart frame in a group.
                     if drawings > 1
                         || source.shapes().unread > 0
                         || super::chart::unprinted_objects(&self.package, &part).map_err(|_| fail())? > 0

@@ -107,12 +107,13 @@ pub(crate) fn read_charts(
             return read;
         }
     };
-    for (name, anchor, id, edit_as, hidden) in frames {
+    for Frame { name, anchor, id, edit_as, hidden, prints } in frames {
         let chart = related(package, &drawing, Some(&id), CHART)
             .and_then(|part| read_chart(package, &part, name, anchor, budget).ok())
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
+                chart.prints = prints;
                 chart
             });
         match chart {
@@ -121,12 +122,13 @@ pub(crate) fn read_charts(
         }
     }
     // Excel 2016's charts, after the others (dc-zjsg.6).
-    for (name, anchor, id, edit_as, hidden) in super::chartex::frames(package, &drawing) {
+    for Frame { name, anchor, id, edit_as, hidden, prints } in super::chartex::frames(package, &drawing) {
         match related(package, &drawing, Some(&id), super::chartex::CHARTEX)
             .and_then(|part| super::chartex::read(package, &part, name, anchor, budget))
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
+                chart.prints = prints;
                 chart
             })
         {
@@ -141,9 +143,19 @@ fn number(text: &str) -> i64 {
     text.trim().parse().unwrap_or(0)
 }
 
-/// The chart frames of a drawing part: each frame's name, anchor and chart relationship id.
-/// The anchors of a drawing part that do not print as the grid draws them: a chart frame inside a group or
-/// marked not to print with the sheet, or a content part. Shapes, pictures and the other objects the drawing
+/// A chart's frame in a drawing part.
+pub(super) struct Frame {
+    pub name: String,
+    pub anchor: ChartAnchor,
+    /// The relationship that leads to the chart part.
+    pub id: String,
+    pub edit_as: Option<String>,
+    pub hidden: bool,
+    pub prints: bool,
+}
+
+/// The anchors of a drawing part that do not print as the grid draws them: a chart frame inside a group, or a
+/// content part. Shapes, pictures and the other objects the drawing
 /// reader holds are not counted here (dc-zjsg.2).
 pub(super) fn unprinted_objects(package: &Package, part: &str) -> Result<usize, LoadError> {
     read_drawing(package, part).map(|(_, count)| count)
@@ -152,7 +164,7 @@ pub(super) fn unprinted_objects(package: &Package, part: &str) -> Result<usize, 
 fn read_drawing(
     package: &Package,
     part: &str,
-) -> Result<(Vec<(String, ChartAnchor, String, Option<String>, bool)>, usize), LoadError> {
+) -> Result<(Vec<Frame>, usize), LoadError> {
     let xml = read_xml(package, part)?;
     let mut events = Events::new(&xml);
     events.root(
@@ -190,7 +202,7 @@ fn read_drawing(
         let mut path: Vec<String> = Vec::new();
         let mut frame = false;
         let mut unsupported = false;
-        let mut no_print = false;
+        let mut prints = true;
         loop {
             match events.next()? {
                 Some(XmlEvent::Start(child)) => {
@@ -204,7 +216,7 @@ fn read_drawing(
                         && local == "clientData"
                         && matches!(child.attribute("fPrintsWithSheet"), Some("0" | "false"))
                     {
-                        no_print = true;
+                        prints = false;
                     }
                     match local.as_str() {
                         "graphicFrame" => frame = true,
@@ -247,12 +259,10 @@ fn read_drawing(
                 None => return Err(events.invalid("the part ends inside an anchor")),
             }
         }
-        // A chart frame not printed with the sheet is not modelled for printing; a shape's flag is the drawing
-        // reader's.
-        if unsupported || no_print && frame && chart.is_some() {
+        if unsupported {
             other_objects += 1;
         }
-        let Some(chart) = chart.filter(|_| frame) else {
+        let Some(id) = chart.filter(|_| frame) else {
             continue;
         };
         let anchor = match kind.as_str() {
@@ -269,7 +279,7 @@ fn read_drawing(
                 height,
             },
         };
-        frames.push((name, anchor, chart, edit_as, hidden));
+        frames.push(Frame { name, anchor, id, edit_as, hidden, prints });
     }
     Ok((frames, other_objects))
 }
@@ -332,6 +342,7 @@ fn read_chart_xml_within(
         part: part.to_owned(),
         name,
         hidden: false,
+        prints: true,
         anchor,
         drawing_id: None,
         made: false,

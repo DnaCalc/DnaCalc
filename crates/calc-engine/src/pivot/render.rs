@@ -12,20 +12,6 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
             "Grouped, calculated, filtered or extended pivot layouts are not modelled",
         ));
     }
-    if !table.filters.is_empty()
-        && (table.filters.len() != 1
-            || table.row_fields.len() != 1
-            || !table.column_fields.is_empty()
-            || table.data_fields.len() != 1
-            || table.filters[0].field as i32 != table.row_fields[0]
-            || table.filters[0].measure != 0
-            || table
-                .page_fields
-                .iter()
-                .any(|page| page.field as i32 == table.row_fields[0]))
-    {
-        return Err(bad("This pivot value filter layout is not modelled"));
-    }
     // M7 captures a compact labels-only report with one field on each axis.
     if table.data_fields.is_empty()
         && (table.row_fields.len() != 1

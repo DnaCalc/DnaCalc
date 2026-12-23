@@ -419,6 +419,106 @@ fn page_fields(pages: &[PivotPageField]) -> Vec<u8> {
     out.extend_from_slice(b"</pageFields>");
     out
 }
+/// The `filters` container as Excel 16.0.20625 writes it (28 workbooks of 23 December 2026, dc-2y7n7); nothing for a
+/// table without filters.
+fn filters(table: &PivotTable) -> Vec<u8> {
+    if table.filters.is_empty() {
+        return Vec::new();
+    }
+    let mut out = format!("<filters xmlns=\"{M}\" count=\"{}\">", table.filters.len()).into_bytes();
+    for filter in &table.filters {
+        out.extend(b"<filter");
+        attr("fld", &filter.field.to_string(), &mut out);
+        let kind = match &filter.kind {
+            PivotFilterKind::Label(condition) => format!("caption{}", condition.test.name()),
+            PivotFilterKind::Value(condition) => format!("value{}", condition.test.name()),
+            PivotFilterKind::Top { by, .. } => match by {
+                PivotTop::Items => "count",
+                PivotTop::Percent => "percent",
+                PivotTop::Sum => "sum",
+            }.into(),
+            PivotFilterKind::Unsupported => "unknown".into(),
+        };
+        attr("type", &kind, &mut out);
+        attr("evalOrder", "-1", &mut out);
+        attr("id", &filter.id.to_string(), &mut out);
+        if let Some(measure) = filter.measure {
+            attr("iMeasureFld", &measure.to_string(), &mut out);
+        }
+        if let PivotFilterKind::Label(condition) = &filter.kind {
+            string_attr("stringValue1", &condition.operand, &mut out);
+            if let Some(upper) = &condition.upper {
+                string_attr("stringValue2", upper, &mut out);
+            }
+        }
+        out.extend(b"><autoFilter ref=\"A1\"><filterColumn colId=\"0\">");
+        match &filter.kind {
+            PivotFilterKind::Label(condition) | PivotFilterKind::Value(condition) => {
+                let label = matches!(filter.kind, PivotFilterKind::Label(_));
+                criteria(condition, label, &mut out);
+            }
+            PivotFilterKind::Top { by, smallest, amount } => {
+                out.extend(b"<top10");
+                if *smallest {
+                    attr("top", "0", &mut out);
+                }
+                if *by == PivotTop::Percent {
+                    attr("percent", "1", &mut out);
+                }
+                attr("val", amount, &mut out);
+                attr("filterVal", amount, &mut out);
+                out.extend(b"/>");
+            }
+            PivotFilterKind::Unsupported => {}
+        }
+        out.extend(b"</filterColumn></autoFilter></filter>");
+    }
+    out.extend(b"</filters>");
+    out
+}
+
+fn criteria(condition: &PivotCondition, label: bool, out: &mut Vec<u8>) {
+    let text = &condition.operand;
+    if label && condition.test == PivotTest::Equal && !text.contains(['*', '?', '~']) {
+        out.extend(b"<filters><filter");
+        string_attr("val", text, out);
+        out.extend(b"/></filters>");
+        return;
+    }
+    let own = |text: &str| text.to_owned();
+    let (first, second) = match condition.test {
+        PivotTest::Equal => ((None, own(text)), None),
+        PivotTest::NotEqual => ((Some("notEqual"), own(text)), None),
+        PivotTest::Begins => ((None, format!("{text}*")), None),
+        PivotTest::NotBegins => ((Some("notEqual"), format!("{text}*")), None),
+        PivotTest::Ends => ((None, format!("*{text}")), None),
+        PivotTest::NotEnds => ((Some("notEqual"), format!("*{text}")), None),
+        PivotTest::Contains => ((None, format!("*{text}*")), None),
+        PivotTest::NotContains => ((Some("notEqual"), format!("*{text}*")), None),
+        PivotTest::Greater => ((Some("greaterThan"), own(text)), None),
+        PivotTest::GreaterOrEqual => ((Some("greaterThanOrEqual"), own(text)), None),
+        PivotTest::Less => ((Some("lessThan"), own(text)), None),
+        PivotTest::LessOrEqual => ((Some("lessThanOrEqual"), own(text)), None),
+        PivotTest::Between => ((Some("greaterThanOrEqual"), own(text)), Some("lessThanOrEqual")),
+        PivotTest::NotBetween => ((Some("lessThan"), own(text)), Some("greaterThan")),
+    };
+    out.extend(b"<customFilters");
+    if condition.test == PivotTest::Between {
+        attr("and", "1", out);
+    }
+    out.push(b'>');
+    let second = second.zip(condition.upper.clone()).map(|(operator, text)| (Some(operator), text));
+    for (operator, text) in std::iter::once(first).chain(second) {
+        out.extend(b"<customFilter");
+        if let Some(operator) = operator {
+            attr("operator", operator, out);
+        }
+        string_attr("val", &text, out);
+        out.extend(b"/>");
+    }
+    out.extend(b"</customFilters>");
+}
+
 fn col_items(table: &PivotTable) -> Vec<u8> {
     if table.col_items.is_empty() {
         return Vec::new();
@@ -721,6 +821,7 @@ fn rewrite(
                                     | "extLst"
                             ),
                         ),
+                        ("filters", matches!(local, "rowHierarchiesUsage" | "colHierarchiesUsage" | "extLst")),
                     ] {
                         if before
                             && !seen.contains(missing)
@@ -754,6 +855,13 @@ fn rewrite(
                 }
             }
             (XmlEvent::End(_), span) => {
+                if root_name == "pivotTableDefinition"
+                    && !seen.contains("filters")
+                    && let Some(bytes) = children.get("filters")
+                {
+                    splice.replace((span.0, span.0), bytes);
+                    seen.insert("filters".to_owned());
+                }
                 if root_name == "pivotCacheDefinition"
                     && !seen.contains("calculatedItems")
                     && let Some(bytes) = children.get("calculatedItems")
@@ -968,6 +1076,8 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
             ));
         }
         retained.page_fields = old.page_fields.clone();
+        let filters_changed = old.filters != table.filters;
+        retained.filters = old.filters.clone();
         let data_changed = old.data_fields != table.data_fields;
         if data_changed {
             // A source column that went takes its value fields (dc-8wp.16); only plain ones are rewritten.
@@ -1014,6 +1124,9 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         if pages_changed {
             containers.push("pageFields");
         }
+        if filters_changed && old.unsupported.iter().any(|item| item.starts_with("unsupported pivot filter")) {
+            return Err(bad(&table.part, "A filter that is not modelled cannot be rewritten"));
+        }
         preflight(&xml, &containers)?;
         let mut replacements = BTreeMap::from([
             ("location", location(table)),
@@ -1035,6 +1148,9 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         }
         if pages_changed {
             replacements.insert("pageFields", page_fields(&table.page_fields));
+        }
+        if filters_changed {
+            replacements.insert("filters", filters(table));
         }
         out.rewritten.insert(
             table.part.clone(),
@@ -1434,7 +1550,9 @@ fn fresh_table(table: &PivotTable) -> Vec<u8> {
         }
         out.extend(b"/>");
     }
-    out.extend(b"</dataFields><pivotTableStyleInfo name=\"PivotStyleLight16\" showRowHeaders=\"1\" showColHeaders=\"1\" showRowStripes=\"0\" showColStripes=\"0\" showLastColumn=\"1\"/></pivotTableDefinition>");
+    out.extend(b"</dataFields><pivotTableStyleInfo name=\"PivotStyleLight16\" showRowHeaders=\"1\" showColHeaders=\"1\" showRowStripes=\"0\" showColStripes=\"0\" showLastColumn=\"1\"/>");
+    out.extend(filters(table));
+    out.extend(b"</pivotTableDefinition>");
     out
 }
 fn add_new<S: Borrow<crate::load::LoadedSheet>>(

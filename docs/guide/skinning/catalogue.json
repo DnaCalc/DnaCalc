@@ -184,8 +184,11 @@
     {"args":{},"does":"Pastes the copied cells at the selection with rows and columns swapped.","enabled_when":"block:grid && mode:ready && writable","id":"classic.paste-transpose","idMso":["PasteTranspose"],"label":"Paste Transpose"},
     {"args":{},"chords":[{"chord":"Ctrl+Shift+V","layer":"view","when":"block:grid && mode:ready && writable"}],"does":"Pastes only the values of the copied cells at the selection.","enabled_when":"block:grid && mode:ready && writable","id":"classic.paste-values","idMso":["PasteValues"],"label":"Paste Values"},
     {"args":{},"does":"Pastes the values and number formats of the copied cells at the selection.","enabled_when":"block:grid && mode:ready && writable","id":"classic.paste-values-number-formats","idMso":["PasteValuesAndNumberFormatting"],"label":"Paste Values and Number Formatting"},
+    {"args":null,"does":"Opens Label Filter for the PivotTable field whose filter arrow is open: shows the items whose label passes a comparison with a text.","enabled_when":"block:grid && mode:ready && writable","id":"classic.pivot-label-filter","label":"Label Filter"},
     {"args":null,"does":"Asks for the source field to show under the selected row or column label of a PivotTable, and puts it there as the innermost field of its axis.","enabled_when":"block:grid && mode:ready && writable","id":"classic.pivot-show-detail","label":"Show Detail"},
     {"args":null,"does":"Opens Sort for the PivotTable field whose filter arrow is open: as the items stand, or up or down by their labels or by a value field.","enabled_when":"block:grid && mode:ready && writable","id":"classic.pivot-sort-options","label":"More Sort Options"},
+    {"args":null,"does":"Opens Top 10 Filter for the PivotTable field whose filter arrow is open: shows the items with the largest or smallest totals, by number, percentage or sum.","enabled_when":"block:grid && mode:ready && writable","id":"classic.pivot-top-filter","label":"Top 10 Filter"},
+    {"args":null,"does":"Opens Value Filter for the PivotTable field whose filter arrow is open: shows the items whose total in a value field passes a comparison with a number.","enabled_when":"block:grid && mode:ready && writable","id":"classic.pivot-value-filter","label":"Value Filter"},
     {"args":null,"does":"Prints the sheet's gridlines, or stops printing them.","enabled_when":"block:grid && mode:ready && writable","id":"classic.print-gridlines","idMso":["SheetPrintGridlines"],"label":"Print Gridlines","state_binding":"print-gridlines"},
     {"args":null,"does":"Prints the row and column headings, or stops printing them.","enabled_when":"block:grid && mode:ready && writable","id":"classic.print-headings","idMso":["SheetPrintHeadings"],"label":"Print Headings","state_binding":"print-headings"},
     {"args":null,"chords":[{"chord":"Ctrl+P","layer":"view","when":"block:print-preview && mode:ready"}],"does":"Opens the print preview of the active sheet, from which it can be printed.","enabled_when":"block:print-preview && mode:ready","id":"classic.print-preview","idMso":["PrintPreviewAndPrint"],"label":"Print…"},
@@ -864,7 +867,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.47",
+  "contract": "1.48",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

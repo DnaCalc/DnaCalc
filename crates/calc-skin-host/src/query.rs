@@ -207,6 +207,12 @@ fn pivot_items(
             calc_host::PivotSort::Sorted { descending, by } => PivotSort::Sorted { descending, by },
         }),
         measures: choices.measures,
+        by_label: choices.by_label,
+        by_value: choices.by_value,
+        rules: choices.rules.into_iter().map(|rule| crate::pivot_rule::from_host(rule, |number| {
+            let decimal = host.options().locale.as_ref().map_or(".", |profile| profile.decimal_separator);
+            number.replacen('.', decimal, 1)
+        })).collect(),
     };
     meter.charge_bytes(&choices)?;
     Ok(choices)

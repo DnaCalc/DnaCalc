@@ -166,3 +166,4 @@ pub use contract::{
 };
 
 pub mod pivot;
+pub mod text_match;
