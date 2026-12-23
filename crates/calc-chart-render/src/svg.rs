@@ -1974,6 +1974,11 @@ fn category_marks(
             for j in 0..count {
                 let values: Vec<f64> = plot.series.iter().filter_map(|s| s.values.get(j).copied().flatten()).filter(|v| scale.position(*v).is_some()).collect();
                 let x = middle_of(j);
+                for (i, series) in plot.series.iter().enumerate() {
+                    if let Some(v) = series.values.get(j).copied().flatten().filter(|v| scale.position(*v).is_some()) {
+                        point_label(&mut data_labels, series, (i + offset, j), v, (x, value_at(v)), marker_reach(series));
+                    }
+                }
                 if values.len() >= 2 && (plot.high_low_lines || !plot.up_down_bars) {
                     let (low, high) = values.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
                     let _ = write!(
@@ -2153,6 +2158,7 @@ fn histogram_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
     let border = if gap <= 1e-6 { " stroke=\"#FFFFFF\" stroke-width=\"1\"" } else { "" };
     let mut running = 0.0;
     let mut line = String::new();
+    let mut data_labels = String::new();
     for (j, (text, count)) in bars.iter().enumerate() {
         let x = x0 + j as f64 * band;
         let (top, bottom) = (y_of(count.max(0.0)), y_of(count.min(0.0)));
@@ -2165,6 +2171,10 @@ fn histogram_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
         );
         mark(svg, 0, j, *count);
         svg.push_str("/>");
+        if series.labels.as_ref().is_some_and(|labels| labels.value && !labels.deleted) {
+            let y = if *count < 0. { bottom + 11. * room } else { top - 4. * room };
+            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-point=\"{j}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", x + band / 2., escape(&label(*count, 0.)));
+        }
         let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", x + band / 2.0, y1 + 13.0 * room, escape(text));
         running += count;
         if plot.pareto && total > 0.0 {
@@ -2179,6 +2189,7 @@ fn histogram_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
         }
     }
     let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y1:.1}\" x2=\"{x1:.1}\" y2=\"{y1:.1}\" stroke=\"{AXIS}\"/>");
+    svg.push_str(&data_labels);
 }
 
 /// A surface (dc-zjsg.6): the series as rows of a grid and the categories its columns, drawn in an oblique projection
@@ -2239,6 +2250,22 @@ fn surface_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     }
 }
 
+/// What the label of a tile says, as the series' labels compose it: its name, its value. `None` without labels.
+fn tile_label(series: &calc_host::chart::SeriesView, tile: &crate::hierarchy::Tile, value: f64) -> Option<String> {
+    let labels = series.labels.as_ref().filter(|labels| !labels.deleted)?;
+    let mut parts = Vec::new();
+    if labels.series {
+        parts.push(series.name.clone());
+    }
+    if labels.category {
+        parts.push(tile.name.clone());
+    }
+    if labels.value {
+        parts.push(tile.point.and_then(|j| series.label_values.get(j).cloned().flatten()).unwrap_or_else(|| label(value, 0.)));
+    }
+    (!parts.is_empty()).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
+}
+
 /// An Excel 2016 treemap (dc-zjsg.6): the series' hierarchy as squarified rectangles, all tiles of a top-level branch in
 /// its palette colour with white lines between them, a tile's name at its foot and a branch's at the head of its first
 /// tile (Excel 16.0.20625).
@@ -2249,7 +2276,7 @@ fn treemap_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     let room = font_pixels(chart) / 11.;
     /// Draws `tiles` in `rect` under the `above` names that already stand at the head of its first tile.
     #[allow(clippy::too_many_arguments)]
-    fn place(svg: &mut String, chart: &ChartView, tiles: &[Tile], rect: Rect, root: Option<usize>, above: usize, room: f64) {
+    fn place(svg: &mut String, chart: &ChartView, series: &calc_host::chart::SeriesView, tiles: &[Tile], rect: Rect, root: Option<usize>, above: usize, room: f64) {
         let mut order: Vec<(usize, &Tile)> = tiles.iter().enumerate().collect();
         order.sort_by(|a, b| tile_total(b.1).total_cmp(&tile_total(a.1)));
         let refs: Vec<&Tile> = order.iter().map(|(_, t)| *t).collect();
@@ -2259,7 +2286,9 @@ fn treemap_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
             let (x, y, w, h) = r;
             let above = if at == 0 { above } else { 0 };
             let name = |svg: &mut String, y: f64| {
-                let _ = write!(svg, "<text x=\"{:.1}\" y=\"{y:.1}\" fill=\"#FFFFFF\">{}</text>", x + 5.0 * room, escape(&tile.name));
+                if let Some(text) = tile_label(series, tile, tile_total(tile)) {
+                    let _ = write!(svg, "<text x=\"{:.1}\" y=\"{y:.1}\" fill=\"#FFFFFF\">{}</text>", x + 5.0 * room, escape(&text));
+                }
             };
             match tile.point {
                 Some(j) => {
@@ -2271,7 +2300,7 @@ fn treemap_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
                     }
                 }
                 None => {
-                    place(svg, chart, &tile.children, r, Some(top), above + 1, room);
+                    place(svg, chart, series, &tile.children, r, Some(top), above + 1, room);
                     if w > 28.0 * room && h > (above as f64 + 1.0) * 14.0 * room {
                         name(svg, y + (above as f64 + 1.0) * 14.0 * room);
                     }
@@ -2282,7 +2311,7 @@ fn treemap_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     fn tile_total(t: &Tile) -> f64 {
         if t.children.is_empty() { t.value } else { t.children.iter().map(tile_total).sum() }
     }
-    place(svg, chart, &roots, (area.left, area.top, area.right - area.left, area.bottom - area.top), None, 0, room);
+    place(svg, chart, series, &roots, (area.left, area.top, area.right - area.left, area.bottom - area.top), None, 0, room);
 }
 
 /// An Excel 2016 sunburst (dc-zjsg.6): the series' hierarchy as rings of arcs from twelve o'clock clockwise, the
@@ -2321,12 +2350,14 @@ fn sunburst_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Ar
             None => svg.push_str(" data-group=\"1\""),
         }
         svg.push_str("/>");
-        if (arc.to - arc.from) * std::f64::consts::TAU * (inner + outer) / 2.0 > 14.0 {
+        if (arc.to - arc.from) * std::f64::consts::TAU * (inner + outer) / 2.0 > 14.0
+            && let Some(text) = tile_label(series, arc.tile, arc.tile.total())
+        {
             let (lx, ly) = point((inner + outer) / 2.0, (arc.from + arc.to) / 2.0);
             // The name runs outward from the middle, and never upside down (Excel 16.0.20625).
             let middle = (arc.from + arc.to) / 2.0;
             let turn = middle * 360.0 - if middle > 0.5 { 270.0 } else { 90.0 };
-            let _ = write!(svg, "<text x=\"{lx:.1}\" y=\"{ly:.1}\" dy=\"0.35em\" text-anchor=\"middle\" fill=\"#FFFFFF\" transform=\"rotate({turn:.1} {lx:.1} {ly:.1})\">{}</text>", escape(&arc.tile.name));
+            let _ = write!(svg, "<text x=\"{lx:.1}\" y=\"{ly:.1}\" dy=\"0.35em\" text-anchor=\"middle\" fill=\"#FFFFFF\" transform=\"rotate({turn:.1} {lx:.1} {ly:.1})\">{}</text>", escape(&text));
         }
     }
 }
@@ -2533,6 +2564,13 @@ fn box_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area) {
                 let (x, y) = (middle, y_of(b.mean));
                 let _ = write!(svg, "<path data-dnacalc=\"chart-mean\" d=\"M{:.1} {:.1}L{:.1} {:.1}M{:.1} {:.1}L{:.1} {:.1}\" stroke=\"{AXIS}\"/>", x - 3.0, y - 3.0, x + 3.0, y + 3.0, x - 3.0, y + 3.0, x + 3.0, y - 3.0);
             }
+            if series.labels.as_ref().is_some_and(|labels| labels.value && !labels.deleted) {
+                // The numbers of the box beside it. Their exact places are ASSUMED until an Excel side-by-side.
+                let mean = mean_marker.then_some(b.mean);
+                for v in [Some(b.low), Some(b.q1), Some(b.median), Some(b.q3), Some(b.high), mean].into_iter().flatten() {
+                    let _ = write!(svg, "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{g}\" x=\"{:.1}\" y=\"{:.1}\" fill=\"{TEXT}\">{}</text>", left + width + 3., y_of(v) + 4., escape(&label(v, 0.)));
+                }
+            }
             if outliers {
                 for v in &b.outliers {
                     let _ = write!(svg, "<circle data-dnacalc=\"chart-outlier\" cx=\"{middle:.1}\" cy=\"{:.1}\" r=\"2.5\" fill=\"none\" stroke=\"#{colour}\"/>", y_of(*v));
@@ -2603,18 +2641,25 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     };
     let value_axis = axes[0].id;
     let grid = gridline_color(chart, value_axis);
+    let category_axis = chart.axes.iter().find(|a| plot.axis_ids.contains(&a.id) && a.id != value_axis).map_or(0, |a| a.id);
+    let (rings, spokes) = (gridline_stroke(chart, value_axis, false).is_some(), gridline_stroke(chart, category_axis, false).is_some());
     let count = plot.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
     if count == 0 {
         return;
     }
     let (cx, cy) = ((area.left + area.right) / 2.0, (area.top + area.bottom) / 2.0);
-    let category_axis = chart.axes.iter().find(|a| plot.axis_ids.contains(&a.id) && a.id != value_axis).map_or(0, |a| a.id);
     let (value_room, category_room) = (axis_room(chart, value_axis), axis_room(chart, category_axis));
     let radius = ((area.right - area.left).min(area.bottom - area.top) / 2.0 - 18.0 * category_room).max(4.0);
     let angle = |j: usize| (-90.0 + 360.0 * j as f64 / count as f64).to_radians();
     let at = |t: f64, j: usize| (cx + radius * t * angle(j).cos(), cy + radius * t * angle(j).sin());
     let fraction = |v: f64| scale.position(v);
     // Rings and spokes.
+    if let Some(stroke) = gridline_stroke(chart, value_axis, true) {
+        for t in minor_ticks(chart, value_axis, &scale).into_iter().filter_map(fraction) {
+            let ring: Vec<String> = (0..count).map(|j| at(t, j)).map(|(x, y)| format!("{x:.1},{y:.1}")).collect();
+            let _ = write!(svg, "<polygon data-dnacalc=\"chart-gridline\" points=\"{}\" fill=\"none\" {stroke}/>", ring.join(" "));
+        }
+    }
     for v in scale.ticks() {
         let Some(t) = fraction(v) else { continue };
         let mut d = String::new();
@@ -2622,7 +2667,9 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
             let (x, y) = at(t, j);
             let _ = write!(d, "{}{x:.1} {y:.1} ", if j == 0 { "M" } else { "L" });
         }
-        let _ = write!(svg, "<path data-dnacalc=\"chart-radar-ring\" d=\"{d}Z\" fill=\"none\" stroke=\"{grid}\"/>");
+        if rings {
+            let _ = write!(svg, "<path data-dnacalc=\"chart-radar-ring\" d=\"{d}Z\" fill=\"none\" stroke=\"{grid}\"/>");
+        }
         let (x, y) = at(t, 0);
         let _ = write!(
             svg,
@@ -2635,7 +2682,9 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
     let categories = plot.series.iter().find(|s| !s.categories.is_empty()).map(|s| s.categories.clone()).unwrap_or_default();
     for j in 0..count {
         let (x, y) = at(1.0, j);
-        let _ = write!(svg, "<line x1=\"{cx:.1}\" y1=\"{cy:.1}\" x2=\"{x:.1}\" y2=\"{y:.1}\" stroke=\"{grid}\"/>");
+        if spokes {
+            let _ = write!(svg, "<line data-dnacalc=\"chart-radar-spoke\" x1=\"{cx:.1}\" y1=\"{cy:.1}\" x2=\"{x:.1}\" y2=\"{y:.1}\" stroke=\"{grid}\"/>");
+        }
         let (lx, ly) = (cx + (radius + 10.0) * angle(j).cos(), cy + (radius + 10.0) * angle(j).sin());
         let anchor = if (lx - cx).abs() < 1.0 { "middle" } else if lx > cx { "start" } else { "end" };
         let text = categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string());
@@ -2647,6 +2696,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
         );
     }
     let filled = plot.style.as_deref() == Some("filled");
+    let mut data_labels = String::new();
     for (i, series) in plot.series.iter().enumerate() {
         let points: Vec<Option<(f64, f64, f64)>> = (0..count)
             .map(|j| series.values.get(j).copied().flatten().and_then(|v| fraction(v).map(|t| (at(t, j), v))).map(|((x, y), v)| (x, y, v)))
@@ -2676,8 +2726,21 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
             svg.push_str(&marker_svg(chart, series, false, j, *x, *y));
             mark(svg, i, j, *v);
             svg.push_str("/>");
+            // Outside the web, away from its middle, the one place Excel has for them.
+            let composed = if series.value_labels.is_empty() { label_text(series, j, *v, None, &series.name) } else { None };
+            if let Some(text) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
+                let away = marker_reach(series) + 8.;
+                let (lx, ly) = (x + away * angle(j).cos(), y + away * angle(j).sin() + 4.);
+                let anchor = if angle(j).cos().abs() < 0.1 { "middle" } else if angle(j).cos() > 0. { "start" } else { "end" };
+                let _ = write!(
+                    data_labels,
+                    "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{lx:.1}\" y=\"{ly:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>",
+                    escape(text)
+                );
+            }
         }
     }
+    svg.push_str(&data_labels);
 }
 
 /// A pie's or doughnut's slices: the first series' positive values, clockwise from twelve.
@@ -2829,6 +2892,30 @@ fn label_text(series: &calc_host::chart::SeriesView, j: usize, value: f64, share
     (!parts.is_empty()).then(|| parts.join(labels.separator.as_deref().unwrap_or(", ")))
 }
 
+/// The label of point `j` beside its mark, which reaches `reach` from its middle `(x, y)`: where the file says, else at
+/// the right.
+fn point_label(out: &mut String, series: &calc_host::chart::SeriesView, (i, j): (usize, usize), value: f64, (x, y): (f64, f64), reach: f64) {
+    let composed = if series.value_labels.is_empty() { label_text(series, j, value, None, &series.name) } else { None };
+    let Some(text) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) else { return };
+    let (x, y, anchor) = match label_position(series, j) {
+        Some("ctr") => (x, y + 4., "middle"),
+        Some("t") => (x, y - reach - 4., "middle"),
+        Some("b") => (x, y + reach + 12., "middle"),
+        Some("l") => (x - reach - 4., y + 4., "end"),
+        _ => (x + reach + 4., y + 4., "start"),
+    };
+    let _ = write!(
+        out,
+        "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>",
+        escape(text)
+    );
+}
+
+/// How far a point's marker reaches from its middle.
+fn marker_reach(series: &calc_host::chart::SeriesView) -> f64 {
+    series.marker.as_ref().map_or(0., |marker| marker.size / 2.)
+}
+
 /// A scatter plot's markers, on value axes for X and Y.
 fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area, layout: Option<ScatterLayout>) {
     let axes = match plot_axes(chart, plot) {
@@ -2977,6 +3064,7 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     let largest = series.iter().flat_map(|(_, s)| s.sizes.iter().flatten().copied()).filter(|v| v.is_finite() && *v > 0.).fold(0.0f64, f64::max);
     // Excel (dw2 Windows item 5): the largest bubble is 29.5 % of the plot's smaller side across at 100 %.
     let biggest_radius = (x1 - x0).min(y1 - y0) * 0.1475 * plot.bubble_scale / 100.0;
+    let mut data_labels = String::new();
     for (i, (xs, s)) in series.iter().enumerate() {
         if !bubble {
             let places = xs.iter().zip(&s.values).map(|(x, y)| Some((px((*x)?), py((*y)?)))).collect::<Vec<_>>();
@@ -3002,12 +3090,14 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
                     mark(svg, i + offset, j, *y);
                     let _ = write!(svg, " data-x=\"{x}\" data-size=\"{size}\"");
                     svg.push_str("/>");
+                    point_label(&mut data_labels, s, (i + offset, j), *y, (px(*x), py(*y)), r);
                     continue;
                 }
                 svg.push_str(&marker_svg(chart, s, varies, j, px(*x), py(*y)));
                 mark(svg, i + offset, j, *y);
                 let _ = write!(svg, " data-x=\"{x}\"");
                 svg.push_str("/>");
+                point_label(&mut data_labels, s, (i + offset, j), *y, (px(*x), py(*y)), marker_reach(s));
             }
         }
     }
@@ -3040,6 +3130,7 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         }
     }
     svg.push_str("</svg>");
+    svg.push_str(&data_labels);
 }
 
 #[cfg(test)]
@@ -4848,6 +4939,176 @@ mod ui29_chart_tests {
                 assert!(!chart.title_bold || chart.element_text["title"].bold == Some(false), "{kind}");
             }
         }
+    }
+
+    /// A sheet with a table, and a chart of `kind` over the first `width` columns of it: made now, or read from a file.
+    fn newer_chart(kind: &str, width: usize, from_file: bool) -> calc_host::HostSession {
+        use calc_host::value::CellKey;
+        use calc_host::SkinIntent;
+        let mut book = opened(calc_host::blank_package());
+        let sheet = book.host().sheets()[0].id();
+        let table = "Name,One,Two,Three,Four\nA,3,14,9,12\nB,5,15,11,11\nC,4,13,8,9\nD,2,12,7,10\nE,6,12,9,11\nF,7,13,9,11";
+        for (row, line) in table.lines().enumerate() {
+            for (column, text) in line.split(',').enumerate() {
+                let at = CellKey::new(sheet, row as u32 + 1, column as u32 + 1).unwrap();
+                assert!(book.dispatch(SkinIntent::EnterCell { at, text: text.into() }).accepted());
+            }
+        }
+        let edits = book.prepare_new_chart(first_cells(&book, 7, width), kind, first_cells(&book, 30, 12)).unwrap();
+        assert!(book.dispatch(SkinIntent::Edit { edits }).accepted(), "{kind}");
+        if from_file { opened(written(&mut book).unwrap()) } else { book }
+    }
+
+    fn opened(bytes: Vec<u8>) -> calc_host::HostSession {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent};
+        let mut book = HostSession::open(std::sync::Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        book
+    }
+
+    fn written(book: &mut calc_host::HostSession) -> Result<Vec<u8>, String> {
+        let mut saved = Vec::new();
+        book.save(&calc_host::SavePolicy::default(), &mut saved).map(|_| saved).map_err(|error| error.to_string())
+    }
+
+    /// The first `rows` rows and `columns` columns of the first sheet.
+    fn first_cells(book: &calc_host::HostSession, rows: u32, columns: usize) -> calc_host::value::GridArea {
+        use calc_host::value::{CellKey, GridArea};
+        let sheet = book.host().sheets()[0].id();
+        GridArea::new(CellKey::new(sheet, 1, 1).unwrap(), CellKey::new(sheet, rows, columns as u32).unwrap()).unwrap()
+    }
+
+    /// The one chart of the first sheet as it is drawn.
+    fn one_picture(book: &calc_host::HostSession) -> String {
+        let (charts, unread) = book.host().charts(book.host().sheets()[0].id());
+        assert_eq!((charts.len(), unread), (1, 0));
+        chart_svg(&charts[0], 480., 288.)
+    }
+
+    /// Makes `change` to the one chart: whether it was refused or had nothing to do, else what is wrong with the
+    /// picture then or after saving and reading again.
+    fn changed_chart(book: &mut calc_host::HostSession, change: &calc_host::ChartDesign) -> &'static str {
+        let sheet = book.host().sheets()[0].id();
+        let name = book.host().model().definitions().charts(sheet)[0].name.clone();
+        let before = one_picture(book);
+        let edits = match book.prepare_chart_design(sheet, &name, change) {
+            Ok(edits) if edits.is_empty() => return "nothing to do",
+            Ok(edits) => edits,
+            Err(_) => return "refused",
+        };
+        assert!(book.dispatch(calc_host::SkinIntent::Edit { edits }).accepted(), "{change:?}");
+        assert_eq!(book.host().model().definitions().charts(sheet)[0].name, name, "it keeps its name");
+        let now = one_picture(book);
+        if now.contains("chart-notice") {
+            return "not drawn";
+        }
+        let Ok(saved) = written(book) else { return "not saved" };
+        let again = opened(saved);
+        if one_picture(&again) != now {
+            "different after reopening"
+        } else if now == before {
+            "same picture"
+        } else {
+            "changed"
+        }
+    }
+
+    /// What the Chart Design tab does to a chart of each of the newer kinds shows at once, is saved and read again, for
+    /// charts just made and those of a file.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__the_newer_charts_change_after_they_are_made() {
+        use calc_host::ChartDesign;
+        let mut failed = Vec::new();
+        for (kind, width) in [
+            ("radar", 3), ("radar-markers", 3), ("radar-filled", 3), ("bubble", 3), ("stock", 4), ("waterfall", 2), ("funnel", 2),
+            ("treemap", 2), ("sunburst", 2), ("histogram", 2), ("pareto", 2), ("box-whisker", 3),
+        ] {
+            for from_file in [false, true] {
+                let changes = [
+                    ("title", ChartDesign::Title(Some("Mine".into()))),
+                    ("no title", ChartDesign::Title(None)),
+                    ("legend", ChartDesign::Legend(Some("r".into()))),
+                    ("no legend", ChartDesign::Legend(None)),
+                    ("labels", ChartDesign::Labels(Some(None))),
+                    ("no labels", ChartDesign::Labels(None)),
+                    ("axis title", ChartDesign::AxisTitle { vertical: true, title: Some("Up".into()) }),
+                    ("no axis", ChartDesign::Axis { vertical: true, shown: false }),
+                    ("no gridlines", ChartDesign::Gridlines { vertical: true, minor: false, shown: false }),
+                    ("fewer rows", ChartDesign::Source(first_cells(&newer_chart(kind, width, false), 5, width))),
+                    ("switch", ChartDesign::SwitchRowColumn),
+                ];
+                for (what, change) in changes {
+                    let result = changed_chart(&mut newer_chart(kind, width, from_file), &change);
+                    let modern = !matches!(kind, "radar" | "radar-markers" | "radar-filled" | "bubble" | "stock");
+                    let labelled = matches!(kind, "waterfall" | "funnel" | "treemap" | "sunburst");
+                    let expected = match what {
+                        // One series has none, and these kinds none at first.
+                        "no legend" if !matches!(kind, "radar" | "radar-markers" | "radar-filled" | "stock" | "waterfall" | "treemap") => "nothing to do",
+                        "labels" if labelled => "same picture",
+                        "no labels" if !labelled && !modern && from_file => "same picture",
+                        "no labels" if !labelled => "nothing to do",
+                        "axis title" | "no axis" | "no gridlines" if modern => "refused",
+                        // Its rows are not three or four prices.
+                        "switch" if kind == "stock" => "refused",
+                        _ => "changed",
+                    };
+                    if result != expected {
+                        failed.push(format!("{kind} {} {what}: {result}", if from_file { "file" } else { "new" }));
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    /// Charts that Excel saved, whose cells go by hidden names and whose colors are the theme's, change as well.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__charts_that_excel_saved_change() {
+        use calc_host::ChartDesign;
+        for (what, bytes, rows) in [
+            ("radar", &include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-by-excel-radar.xlsx")[..], 3),
+            ("box and whisker", &include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-by-excel-box-whisker.xlsx")[..], 5),
+        ] {
+            for change in [
+                ChartDesign::Title(Some("Mine".into())),
+                ChartDesign::Title(None),
+                ChartDesign::Legend(Some("l".into())),
+                ChartDesign::Labels(Some(None)),
+                ChartDesign::Source(first_cells(&opened(bytes.to_vec()), rows, 3)),
+                ChartDesign::SwitchRowColumn,
+                ChartDesign::Kind("column".into()),
+                ChartDesign::Kind("treemap".into()),
+            ] {
+                assert_eq!(changed_chart(&mut opened(bytes.to_vec()), &change), "changed", "{what}: {change:?}");
+            }
+        }
+    }
+
+    /// Change Chart Type takes a chart from any kind to any other.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__a_chart_becomes_any_other_kind() {
+        let kinds = [
+            "column", "column-percent", "bar-stacked", "line", "area", "pie", "doughnut", "scatter", "combo", "radar", "radar-filled", "bubble", "stock",
+            "waterfall", "treemap", "histogram", "box-whisker",
+        ];
+        let mut failed = Vec::new();
+        for (i, from) in kinds.into_iter().enumerate() {
+            for (j, to) in kinds.into_iter().enumerate().filter(|(j, _)| *j != i) {
+                // Every other pair from a file.
+                let from_file = (i + j) % 2 == 0;
+                let result = changed_chart(&mut newer_chart(from, 4, from_file), &calc_host::ChartDesign::Kind(to.into()));
+                // One series is no combination and no stock chart, and counted numbers have no X values.
+                let single = matches!(from, "waterfall" | "treemap" | "histogram") && matches!(to, "combo" | "stock");
+                let expected = if single || (from, to) == ("histogram", "scatter") { "refused" } else { "changed" };
+                if result != expected {
+                    failed.push(format!("{from} {} {to}: {result}", if from_file { "file" } else { "new" }));
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

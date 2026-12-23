@@ -70,6 +70,19 @@ fn outline(color: Option<&str>, paint: &calc_doc_model::ChartPaint) -> Vec<u8> {
     colour::fresh_fill(None, &border)
 }
 
+/// The major or minor gridlines of an axis; `namespace` is the declaration they need where they are spliced in.
+pub(super) fn gridlines(minor: bool, color: Option<&str>, paint: &calc_doc_model::ChartPaint, namespace: &str) -> Vec<u8> {
+    let name = if minor { "minorGridlines" } else { "majorGridlines" };
+    let look = outline(color, paint);
+    if look.is_empty() {
+        return format!("<c:{name}{namespace}/>").into_bytes();
+    }
+    let mut bytes = format!("<c:{name}{namespace}>").into_bytes();
+    bytes.extend(look);
+    bytes.extend(format!("</c:{name}>").into_bytes());
+    bytes
+}
+
 /// New parts have no opaque source records. Validate everything the fresh serializer owns.
 pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     let fail = |s| invalid(&chart.part, s);
@@ -485,16 +498,11 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         bytes.extend(fresh_number("delete", if a.deleted { "1" } else { "0" }));
         bytes.extend(fresh_number("axPos", a.position.as_deref().unwrap()));
         // The spokes of a radar are its category axis' gridlines.
-        let spokes = a.kind == "catAx" && a.major_gridlines.is_some();
-        if a.kind == "valAx" && !secondary || spokes {
-            let look = outline(a.major_gridline_color.as_deref(), a.major_gridlines.as_ref().unwrap_or(&Default::default()));
-            if look.is_empty() {
-                bytes.extend(b"<c:majorGridlines/>");
-            } else {
-                bytes.extend(b"<c:majorGridlines>");
-                bytes.extend(look);
-                bytes.extend(b"</c:majorGridlines>");
-            }
+        if a.major_gridlines.is_some() || a.major_gridline_color.is_some() {
+            bytes.extend(gridlines(false, a.major_gridline_color.as_deref(), a.major_gridlines.as_ref().unwrap_or(&Default::default()), ""));
+        }
+        if let Some(paint) = &a.minor_gridlines {
+            bytes.extend(gridlines(true, None, paint, ""));
         }
         if let Some(title) = a.title.as_deref() {
             bytes.extend(super::axis_title(title, chart.lang.as_deref()));
