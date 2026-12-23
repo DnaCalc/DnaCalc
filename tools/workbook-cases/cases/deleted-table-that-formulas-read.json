@@ -1,0 +1,51 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "deleted-table-that-formulas-read",
+  "shape": [
+    "fuzz"
+  ],
+  "description": "",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "Data",
+        "cells": {
+          "E1": "Qty",
+          "F1": "Price",
+          "E2": 1,
+          "E3": 2,
+          "E4": 3,
+          "F2": 1,
+          "F3": 1,
+          "F4": 1
+        },
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:F4"
+          }
+        ]
+      },
+      {
+        "name": "S",
+        "cells": {
+          "A1": "=SUM(Stock[Qty])",
+          "A2": "=SUM(Total)",
+          "A3": "=Data!E2+ROWS(Stock)"
+        }
+      }
+    ],
+    "names": [
+      {
+        "name": "Total",
+        "refers_to": "=Stock[Qty]"
+      }
+    ]
+  },
+  "steps": [
+    [
+      "delete-sheet",
+      "Data"
+    ]
+  ]
+}

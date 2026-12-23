@@ -3,23 +3,18 @@
 loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
 reentry | refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas*	dc-v3ikr.36
 loaded | refused one way: Sorting moving multirow or blocked array formulas*	dc-v3ikr.31
-refusal | Excel always takes this step: the edit was refused: the document refused the edit: Renaming or deleting sheets with*	dc-v3ikr.44
-settled | no value under manual calculation | calc-mode copy*	dc-v3ikr.43
-undo | undo leaves a cell without its value | calc-mode copy set | =SEQUENCE(N)	dc-v3ikr.43
-loaded | value nothing for n | calc-mode copy*	dc-v3ikr.43
-loaded | value nothing for n | calc-mode fill*	dc-v3ikr.43
-settled | no value under manual calculation | calc-mode fill*	dc-v3ikr.43
-undo | undo leaves a cell without its value | calc-mode fill*	dc-v3ikr.43
 fresh | value refused for n | displayed-precision*	dc-v3ikr.45
 undo | value n for refused | displayed-precision*	dc-v3ikr.45
-settled | no value | data-table insert-rows*	dc-v3ikr.46
-save | value nothing for n | data-table insert-rows*	dc-v3ikr.46
-undo | undo leaves a cell without its value | data-table insert-rows*	dc-v3ikr.46
 undo | value refused for n | copy displayed-precision*	dc-v3ikr.45
 undo | value refused for n | displayed-precision*	dc-v3ikr.45
 fresh | value refused for n | copy displayed-precision*	dc-v3ikr.45
-settled | no value under manual calculation | calc-mode data-table*	dc-v3ikr.48
-undo | redo leaves a cell without its value | calc-mode data-table*	dc-v3ikr.48
-undo | undo leaves a cell without its value | calc-mode data-table*	dc-v3ikr.48
-save | formula | calc-mode data-table*	dc-v3ikr.48
 settled | no value under manual calculation | calc-mode displayed-precision*	dc-v3ikr.45
+fresh | value refused for e:2042 | displayed-precision*	dc-v3ikr.45
+save | value refused for n | displayed-precision*	dc-v3ikr.45
+save | value refused for e:2042 | displayed-precision*	dc-v3ikr.45
+there-and-back | value refused for n | displayed-precision*	dc-v3ikr.45
+there-and-back | value refused for e:2042 | displayed-precision*	dc-v3ikr.45
+undo | value e:2042 for refused | displayed-precision*	dc-v3ikr.45
+reentry | value n for refused | displayed-precision*	dc-v3ikr.45
+reentry | value e:2042 for refused | displayed-precision*	dc-v3ikr.45
+reentry | formula | formula name | =R*	dc-v3ikr.50
