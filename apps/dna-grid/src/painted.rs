@@ -265,7 +265,8 @@ fn colour(element: &HtmlElement) -> Option<[u8; 3]> {
 fn theme(host: &HtmlElement, grid: bool) -> Option<Theme> {
     let child = |name: &str| colour(host.query_selector(name).ok()??.dyn_ref::<HtmlElement>()?);
     Some(Theme { paper: child("[data-colour=paper]")?, ink: child("[data-colour=ink]")?, error: child("[data-colour=error]")?,
-        frozen: child("[data-colour=frozen]")?, grid: if grid { Some(child("[data-colour=line]")?) } else { None } })
+        frozen: child("[data-colour=frozen]")?, grid: if grid { Some(child("[data-colour=line]")?) } else { None },
+        strikes_stale: false })
 }
 
 /// Where each of the sizes starts when they stand side by side.
@@ -277,13 +278,15 @@ fn places(sizes: impl Iterator<Item = (u32, f64)>) -> report::Places {
 }
 
 /// The picture over the table's cells, one part for each pane. `rows` are the rows drawn; `beside` is the text that comes in from the
-/// left of the drawn columns; `editing` is the cell in edit; `whole` says whether the view shows nothing that only the table does.
+/// left of the drawn columns; `editing` is the cell in edit; `whole` says whether the view shows nothing that only the table does;
+/// `stale` whether values that wait for a calculation are struck through.
 pub(super) fn layer(
     desk: Desk,
     frame: Frame,
     rows: Memo<(Area, Vec<Row>)>,
     beside: impl Fn(u32) -> Option<WorkbookCell> + 'static,
     whole: impl Fn() -> bool + 'static,
+    stale: impl Fn() -> bool + 'static,
     editing: impl Fn() -> Option<Key> + 'static,
 ) -> impl IntoView {
     let host = NodeRef::<leptos::html::Div>::new();
@@ -322,7 +325,7 @@ pub(super) fn layer(
             return None;
         }
         let hidden = frame.geometry.as_ref().is_some_and(|geometry| geometry.show_grid_lines == Some(false));
-        let theme = theme(&host, !hidden)?;
+        let theme = Theme { strikes_stale: stale(), ..theme(&host, !hidden)? };
         let ratio = web_sys::window().map_or(1., |window| window.device_pixel_ratio());
         let layout = &frame.layout;
         let done = rows.with(|(_, rows)| blocks.try_update_value(|blocks| {
