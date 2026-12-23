@@ -18445,6 +18445,7 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
             sheets: [(s, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -18472,6 +18473,7 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
             sheets: [(s, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -18591,6 +18593,7 @@ fn dc_971p_16__save_window_is_pinned_without_an_undo_entry_and_preserves_other_v
             sheets: [(sheet, v), (second, v2)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -18659,6 +18662,7 @@ fn dc_971p_16__empty_view_elements_and_frozen_split_state_survive_window_save() 
                 sheets: [(sheet, state)].into(),
                 display_objects: None,
                 protections: Default::default(),
+                edit_ranges: Default::default(),
                 book_protection: None,
             })),
             ..Default::default()
@@ -18721,6 +18725,7 @@ fn excel_offset_freeze_and_inactive_selection_survive_save() {
             sheets: [(frozen_sheet, frozen_view), (other_sheet, other_view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -24369,6 +24374,37 @@ fn dc_v3ikr_35__a_name_that_lost_its_sheet_makes_the_formula_its_area_did() {
     }
 }
 
+/// A name for one cell written as a range makes the formula a range makes, and it shows as typed (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_50__a_name_for_one_cell_written_as_a_range() {
+    use calc_doc_model::{FormulaForm, NameScope};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    let sheet = book.host().model().sheets()[0].name().text().to_string_lossy();
+    enter(&mut book, at(s, "B12"), "7");
+    for (name, area, form) in [
+        ("Rate", "$B$12:$B$12", FormulaForm::Dynamic),
+        ("Plain", "$B$12", FormulaForm::Legacy),
+    ] {
+        let set = CellEdit::SetName {
+            scope: NameScope::Workbook,
+            name: name.into(),
+            formula: Some(format!("{sheet}!{area}")),
+        };
+        assert!(book.dispatch(SkinIntent::Edit { edits: vec![set] }).accepted());
+        for (cell, typed, value) in [("D1", format!("={name}"), 7.), ("D2", format!("={name}+1"), 8.)] {
+            let cell = at(s, cell);
+            enter(&mut book, cell, &typed);
+            let model = book.host().model();
+            let Some(CellInput::Formula(formula)) = model.cell(cell) else { panic!("{typed}") };
+            assert_eq!(formula.form(), form, "{typed}");
+            assert_eq!(calc_host::shown_formula(model, cell), Some(typed));
+            assert_eq!(shown_value(&book, cell), Some(CalcValue::number(value)));
+        }
+    }
+}
+
 /// A formula's value, also while it waits for a calculation.
 fn shown_value(book: &HostSession, at: CellKey) -> Option<CalcValue> {
     match session_value(book, at) {
@@ -29745,6 +29781,7 @@ fn dc_971p_65__printing_view_and_partial_pivot_breaks_round_trip() {
             sheets: [(sheet, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..SavePolicy::default()
@@ -34613,6 +34650,7 @@ fn dc_s2xup__view_modes_save_the_zoom_attributes_excel_writes() {
                 sheets: [(sheet, view)].into(),
                 display_objects: None,
                 protections: Default::default(),
+                edit_ranges: Default::default(),
                 book_protection: None,
             })),
             ..SavePolicy::default()

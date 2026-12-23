@@ -89,6 +89,8 @@ pub enum Commit {
     Run(Operation, Option<String>),
     /// Protect or unprotect, or ask for the password again first.
     Protection(crate::dialogs::protection::Step),
+    /// Change a range that may be changed on a protected sheet, or give its password.
+    EditRange(crate::dialogs::edit_ranges::Step),
     /// Keep these as the user's own fill lists. No workbook changes.
     FillLists(Vec<Vec<String>>),
     /// Move the selection to an address, as Go To does.
@@ -470,6 +472,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         (family.done)(session, target, commit);
     };
     let confirmed = matches!(commit, Commit::Protection(_)).then(|| crate::dialogs::protection::confirmed(session)).flatten();
+    let range = matches!(commit, Commit::EditRange(_)).then(|| crate::dialogs::edit_ranges::confirmed(session)).flatten();
     if !matches!(commit, Commit::Edit(_)) {
         finish(&target, &commit);
     }
@@ -492,6 +495,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         }
         Commit::Review(batch) => session.submit_for_review(batch),
         Commit::Protection(step) => crate::dialogs::protection::proceed(session, target, step, confirmed)?,
+        Commit::EditRange(step) => crate::dialogs::edit_ranges::proceed(session, target, step, range)?,
         Commit::Run(operation, notice) => session.operate(operation, notice),
         Commit::FillLists(lists) => crate::fill_lists::set(session, lists),
         Commit::GoTo(address) => session.go_to(address),
@@ -600,6 +604,7 @@ pub fn mount(session: Session) -> impl IntoView {
     Effect::new(move |_| {
         close_left(session);
     });
+    crate::dialogs::edit_ranges::follow_refusals(session);
     view! { <Show when=move || drawing.get()>{mount_where(session, true)}</Show> }
 }
 

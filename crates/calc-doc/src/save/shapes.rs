@@ -425,10 +425,10 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         let mut name = Vec::new();
         attribute_value(&shape.name, &mut name);
         let name = String::from_utf8(name).expect("names are UTF-8");
-        let hidden = if shape.hidden { " hidden=\"1\"" } else { "" };
+        let stated = identity(shape);
         out.extend(
             format!(
-                "<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"{id}\" name={name}{hidden}/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr>{xfrm}</xdr:grpSpPr>"
+                "<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr>{xfrm}</xdr:grpSpPr>"
             )
             .as_bytes(),
         );
@@ -466,7 +466,7 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         effects(shadow, &mut properties).map_err(fail)?;
     }
     properties.extend(b"</xdr:spPr>");
-    let hidden = if shape.hidden { " hidden=\"1\"" } else { "" };
+    let stated = identity(shape);
     let mut name = Vec::new();
     attribute_value(&shape.name, &mut name);
     let name = String::from_utf8(name).expect("names are UTF-8");
@@ -485,15 +485,9 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
         } else {
             format!("<a:srcRect l=\"{}\" t=\"{}\" r=\"{}\" b=\"{}\"/>", crop[0], crop[1], crop[2], crop[3])
         };
-        let mut descr = Vec::new();
-        if let Some(text) = picture.and_then(|m| m.description.as_deref()) {
-            descr.extend(b" descr=");
-            attribute_value(text, &mut descr);
-        }
-        let descr = String::from_utf8(descr).expect("descriptions are UTF-8");
         out.extend(
             format!(
-                "<xdr:pic macro={macro_name}><xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name={name}{descr}{hidden}/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill>{blip}{crop}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>"
+                "<xdr:pic macro={macro_name}><xdr:nvPicPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvPicPr><a:picLocks noChangeAspect=\"1\"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill>{blip}{crop}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill>"
             )
             .as_bytes(),
         );
@@ -502,7 +496,7 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     } else if shape.kind == ShapeKind::Connector {
         out.extend(
             format!(
-                "<xdr:cxnSp macro={macro_name}><xdr:nvCxnSpPr><xdr:cNvPr id=\"{id}\" name={name}{hidden}/><xdr:cNvCxnSpPr>"
+                "<xdr:cxnSp macro={macro_name}><xdr:nvCxnSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvCxnSpPr>"
             )
             .as_bytes(),
         );
@@ -519,7 +513,7 @@ fn object(shape: &Shape, remap: &BTreeMap<u32, u32>, media: &MediaRels, stored: 
     } else {
         out.extend(
             format!(
-                "<xdr:sp macro={macro_name} textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{hidden}/><xdr:cNvSpPr{}/></xdr:nvSpPr>",
+                "<xdr:sp macro={macro_name} textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"{id}\" name={name}{stated}/><xdr:cNvSpPr{}/></xdr:nvSpPr>",
                 if text_box { " txBox=\"1\"" } else { "" }
             )
             .as_bytes(),
@@ -682,4 +676,17 @@ fn complete_guides(geometry: &str, own: &[(String, i64)]) -> Vec<(String, i64)> 
         .collect();
     out.extend(own.iter().filter(|(n, _)| !all.iter().any(|(name, _)| name == n)).cloned());
     out
+}
+
+/// What an object's `cNvPr` states beside its number and name: its alternative text, and that it is hidden.
+fn identity(shape: &Shape) -> String {
+    let mut stated = Vec::new();
+    if let Some(text) = &shape.description {
+        stated.extend(b" descr=");
+        attribute_value(text, &mut stated);
+    }
+    if shape.hidden {
+        stated.extend(b" hidden=\"1\"");
+    }
+    String::from_utf8(stated).expect("descriptions are UTF-8")
 }

@@ -1,10 +1,10 @@
 //! The Chart Design tab: what it shows of a chart, and its changes as the host names them.
 
-use calc_doc_model::{Chart, ChartAxis};
+use calc_doc_model::{Chart, ChartAxis, ChartErrorBars, ChartPlot, ChartTrendline};
 use calc_host::value::SheetId;
-use calc_host::{ChartDesign, HostState, SeriesPlot, label_places, on_secondary, primary_axis};
+use calc_host::{ChartDesign, HostState, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 use calc_skin::grid::Area;
-use calc_skin::{ChartAxisFacts, ChartChoice, ChartEdit, ChartFacts, ChartSide, ChartSeriesFacts, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook};
+use calc_skin::{ChartAxisFacts, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartSide, ChartSeriesFacts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
 
 const LEGENDS: [(LegendPlace, &str); 5] = [
     (LegendPlace::Right, "r"),
@@ -44,6 +44,37 @@ const SERIES: [(SeriesKind, &str, &str); 9] = [
     (SeriesKind::AreaPercent, "areaChart", "percentStacked"),
 ];
 
+/// The kinds of error bars the ribbon offers, each with the amount Excel gives it.
+const ERROR_BARS: [(ErrorBars, &str, Option<&str>); 3] = [
+    (ErrorBars::StandardError, "stdErr", None),
+    (ErrorBars::Percentage, "percentage", Some("5")),
+    (ErrorBars::StandardDeviation, "stdDev", Some("1")),
+];
+
+/// The lines a chart can have beside none, those it has, whether it has up/down bars, and its error bars.
+fn elements(chart: &Chart) -> (Vec<ChartLines>, Option<ChartLines>, Option<bool>, Option<ErrorBarFacts>) {
+    let can = chart.plots.iter().map(plot_lines).fold([false; 3], |all, plot| std::array::from_fn(|at| all[at] || plot[at]));
+    let choices = [(can[0], ChartLines::Drop), (can[1], ChartLines::HighLow)].into_iter().filter(|(can, _)| *can).map(|(_, line)| line).collect();
+    let has = |of: fn(&ChartPlot) -> bool| chart.plots.iter().filter(|plot| plot.kind != "stockChart").any(of);
+    let lines = can[0].then(|| match (has(|plot| plot.drop_lines), has(|plot| plot.high_low_lines)) {
+        (false, false) => Some(ChartLines::None),
+        (true, false) => Some(ChartLines::Drop),
+        (false, true) => Some(ChartLines::HighLow),
+        (true, true) => None,
+    }).flatten();
+    let paired = chart.plots.iter().any(|plot| plot_lines(plot)[2] && plot.series.len() > 1);
+    let mut kinds = chart.plots.iter().filter(|plot| series_lines(plot)[0]).flat_map(|plot| &plot.series).map(|series| {
+        let kind = |bars: &ChartErrorBars| ERROR_BARS.iter().find(|(_, kind, amount)| {
+            bars.kind.as_deref() == Some("both") && bars.value_type.as_deref() == Some(*kind) && bars.value.as_deref() == *amount
+        }).map_or(ErrorBarFacts::Other, |(own, ..)| ErrorBarFacts::All(*own));
+        let mut all = series.error_bars.iter().map(kind);
+        let first = all.next().unwrap_or(ErrorBarFacts::None);
+        if all.all(|next| next == first) { first } else { ErrorBarFacts::Other }
+    });
+    let bars = kinds.next().map(|first| if kinds.all(|next| next == first) { first } else { ErrorBarFacts::Other });
+    (choices, lines, paired.then(|| has(|plot| plot.up_down_bars)), bars)
+}
+
 /// The series in their order, each by its shown name.
 fn series(chart: &Chart, view: &calc_host::ChartView) -> Vec<ChartSeriesFacts> {
     let mut found: Vec<_> = chart.plots.iter().enumerate().flat_map(|(at, plot)| {
@@ -53,7 +84,8 @@ fn series(chart: &Chart, view: &calc_host::ChartView) -> Vec<ChartSeriesFacts> {
         }).flatten().map(|(kind, ..)| SeriesLook { kind: *kind, secondary: on_secondary(chart, plot) });
         plot.series.iter().enumerate().map(move |(place, series)| {
             let name = view.plots.get(at).and_then(|plot| plot.series.get(place)).map(|series| series.name.clone()).unwrap_or_default();
-            (series.index, ChartSeriesFacts { name, look })
+            let trendlines = series_lines(plot)[1].then_some(series.trendlines.len() as u32);
+            (series.index, ChartSeriesFacts { name, look, trendlines })
         })
     }).collect();
     found.sort_by_key(|(index, _)| *index);
@@ -86,6 +118,35 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
             let (_, plot, grouping) = SERIES.iter().find(|(kind, ..)| *kind == look.kind).expect("every kind is listed");
             SeriesPlot { plot, grouping, secondary: look.secondary }
         }).collect()),
+        ChartEdit::Lines(lines) => ChartDesign::Lines { drop: *lines == ChartLines::Drop, high_low: *lines == ChartLines::HighLow },
+        ChartEdit::DataTable(keys) => ChartDesign::DataTable(*keys),
+        ChartEdit::UpDownBars(shown) => ChartDesign::UpDownBars(*shown),
+        ChartEdit::ErrorBars(bars) => ChartDesign::ErrorBars(bars.and_then(|bars| {
+            ERROR_BARS.iter().find(|(own, ..)| *own == bars).map(|(_, kind, amount)| (*kind, amount.map(str::to_owned)))
+        })),
+        ChartEdit::Trendline(None) => ChartDesign::NoTrendlines,
+        ChartEdit::Trendline(Some(line)) => {
+            let (kind, order, period) = match line.kind {
+                TrendlineKind::Exponential => ("exp", None, None),
+                TrendlineKind::Linear => ("linear", None, None),
+                TrendlineKind::Logarithmic => ("log", None, None),
+                TrendlineKind::Polynomial(order) => ("poly", Some(order), None),
+                TrendlineKind::Power => ("power", None, None),
+                TrendlineKind::MovingAverage(period) => ("movingAvg", None, Some(period)),
+            };
+            ChartDesign::Trendline {
+                series: line.series as usize,
+                line: ChartTrendline {
+                    kind: kind.into(),
+                    order,
+                    period,
+                    forward: line.forward.clone(),
+                    backward: line.backward.clone(),
+                    intercept: line.intercept.clone(),
+                    colour: None,
+                },
+            }
+        }
     })
 }
 
@@ -160,6 +221,7 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc
         shown.then(|| place(at).unwrap_or(LabelPlace::Automatic))
     });
     let source = host.chart_source(sheet, chart);
+    let (line_choices, lines, up_down_bars, error_bars) = elements(chart);
     ChartFacts {
         kind: kind(chart),
         title: host.shown_chart_title(sheet, chart),
@@ -171,5 +233,14 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc
         labels,
         label_places: places.iter().filter_map(|name| place(name)).collect(),
         series: series(chart, view),
+        line_choices,
+        lines,
+        up_down_bars,
+        error_bars,
+        data_table: calc_doc_model::ChartDataTable::offered(&chart.plots).then(|| match &chart.data_table {
+            None => DataTableFacts::None,
+            Some(table) if table.keys => DataTableFacts::LegendKeys,
+            Some(_) => DataTableFacts::NoLegendKeys,
+        }),
     }
 }

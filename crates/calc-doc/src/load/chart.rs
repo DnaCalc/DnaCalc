@@ -107,12 +107,13 @@ pub(crate) fn read_charts(
             return read;
         }
     };
-    for Frame { name, anchor, id, edit_as, hidden, prints } in frames {
+    for Frame { name, description, anchor, id, edit_as, hidden, prints } in frames {
         let chart = related(package, &drawing, Some(&id), CHART)
             .and_then(|part| read_chart(package, &part, name, anchor, budget).ok())
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
+                chart.description = description;
                 chart.prints = prints;
                 chart
             });
@@ -122,12 +123,13 @@ pub(crate) fn read_charts(
         }
     }
     // Excel 2016's charts, after the others (dc-zjsg.6).
-    for Frame { name, anchor, id, edit_as, hidden, prints } in super::chartex::frames(package, &drawing) {
+    for Frame { name, description, anchor, id, edit_as, hidden, prints } in super::chartex::frames(package, &drawing) {
         match related(package, &drawing, Some(&id), super::chartex::CHARTEX)
             .and_then(|part| super::chartex::read(package, &part, name, anchor, budget))
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
+                chart.description = description;
                 chart.prints = prints;
                 chart
             })
@@ -146,6 +148,7 @@ fn number(text: &str) -> i64 {
 /// A chart's frame in a drawing part.
 pub(super) struct Frame {
     pub name: String,
+    pub description: Option<String>,
     pub anchor: ChartAnchor,
     /// The relationship that leads to the chart part.
     pub id: String,
@@ -203,6 +206,7 @@ fn read_drawing(
         let mut frame = false;
         let mut unsupported = false;
         let mut prints = true;
+        let mut description = None;
         loop {
             match events.next()? {
                 Some(XmlEvent::Start(child)) => {
@@ -222,6 +226,7 @@ fn read_drawing(
                         "graphicFrame" => frame = true,
                         "cNvPr" if frame => {
                             name = child.attribute("name").unwrap_or_default().to_owned();
+                            description = child.attribute("descr").map(str::to_owned);
                             hidden = matches!(child.attribute("hidden"), Some("1" | "true"));
                         }
                         "chart" if child.name.is(CHART_NAMESPACE, "chart") => {
@@ -279,7 +284,7 @@ fn read_drawing(
                 height,
             },
         };
-        frames.push(Frame { name, anchor, id, edit_as, hidden, prints });
+        frames.push(Frame { name, description, anchor, id, edit_as, hidden, prints });
     }
     Ok((frames, other_objects))
 }
@@ -341,6 +346,7 @@ fn read_chart_xml_within(
         edit_as: None,
         part: part.to_owned(),
         name,
+        description: None,
         hidden: false,
         prints: true,
         anchor,

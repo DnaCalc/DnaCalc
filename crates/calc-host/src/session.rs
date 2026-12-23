@@ -1512,6 +1512,7 @@ impl HostSession {
                 display_objects: None,
                 sheets: BTreeMap::new(),
                 protections: BTreeMap::new(),
+                edit_ranges: BTreeMap::new(),
                 book_protection: None,
             }));
             Arc::make_mut(views).active_sheet.get_or_insert(active);
