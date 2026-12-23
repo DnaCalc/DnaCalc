@@ -1997,6 +1997,17 @@ fn prepare_one(
                         .map_err(|reason| Refusal::Excel { reason })?);
                     filter_sheets.insert(at.sheet());
                 }
+                ModelChange::FilterColumn { at, filter } => {
+                    require_current_model(request, base.model)?;
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    may_filter(host, at, false)?;
+                    let criteria = crate::column_filter::criteria(host, filter)?;
+                    edits.extend(calc_host::prepare_filter_criteria(host, at, Some(criteria))
+                        .map_err(|reason| Refusal::Excel { reason })?);
+                    filter_sheets.insert(at.sheet());
+                }
                 ModelChange::SetValidation { selected, settings } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

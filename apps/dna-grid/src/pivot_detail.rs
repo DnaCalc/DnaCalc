@@ -1,7 +1,7 @@
 //! Show Details: a double-click on a value of a PivotTable puts its source rows on a new sheet (dc-b4k8c).
 use calc_skin::grid::{Area, Key};
 use calc_skin::{Batch, Change, ModelChange, PivotDetailColumns, PivotLabel, Refusal, query};
-use dna_kit::{CommandId, InputMode, Invocation, Session};
+use dna_kit::{InputMode, Invocation, Session, commands::CommandId};
 use leptos::prelude::GetUntracked;
 use web_sys::HtmlElement;
 

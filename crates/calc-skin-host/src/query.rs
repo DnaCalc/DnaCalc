@@ -160,10 +160,7 @@ fn column_entries(
     if use_validation && let Some(area) = calc_host::filter_header_area(host, at) {
         batch::may_filter(host, at, false)?;
         meter.work(u64::from(area.row_count() - 1), 0, 0)?;
-        let (values, blank) = calc_host::filter_header_values(host, at)
-            .map_err(|reason| Refusal::Excel { reason })?;
-        let filter = query::ColumnFilterChoices { values, blank };
-        meter.charge_bytes(&filter)?;
+        let filter = crate::column_filter::choices(host, at, meter)?;
         return Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: Vec::new(), filter: Some(filter) });
     }
 

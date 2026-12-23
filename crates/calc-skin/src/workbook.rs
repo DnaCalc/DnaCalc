@@ -244,7 +244,7 @@ pub enum WorkbookQuery {
     ColumnEntries { at: Key, use_validation: bool },
     /// The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. New in 1.38.
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
-    /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.39.
+    /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
     PivotDetail { at: Key },
     /// The item whose row label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
     PivotLabel { at: Key },
@@ -733,7 +733,7 @@ pub struct WorksheetGeometry {
     /// The cells with a PivotTable's filter arrow. New in 1.38.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pivot_arrows: Vec<Key>,
-    /// The areas of the sheet's PivotTables, without their report filters. New in 1.39.
+    /// The areas of the sheet's PivotTables, without their report filters. New in 1.40.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pivot_tables: Vec<Area>,
     /// Each table's full rectangle and its data body, excluding headers and totals.
@@ -1663,9 +1663,15 @@ pub enum ModelChange {
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
+    /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
+    /// worksheet or table header.
+    FilterColumn {
+        at: Key,
+        filter: crate::ColumnFilter,
+    },
     /// Show the source rows behind the PivotTable value at `at` as a table on a new sheet beside it. `widths` are the
     /// widths of its columns in digits, from `PivotDetailColumns`; a column without one has the ordinary width. New in
-    /// 1.39.
+    /// 1.40.
     ShowPivotDetail { at: Key, widths: Vec<f64> },
     /// Show or hide the items under the PivotTable row label at `at`. New in 1.40.
     ExpandPivotItem { at: Key, expand: bool },

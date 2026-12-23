@@ -359,6 +359,16 @@ impl WorkbookAutomation {
                 ));
             }
         };
+        Self::value_in_width(host, &value, at, fits)
+    }
+
+    /// The text the cell `at` would show for `value`, by its number format.
+    pub(crate) fn value_in_width(
+        host: &crate::HostState,
+        value: &CalcValue,
+        at: CellKey,
+        fits: Option<usize>,
+    ) -> Result<String, AutoError> {
         let environment = host.entry_environment();
         // A session without a regional profile shows numbers as en-US does.
         let fallback;
