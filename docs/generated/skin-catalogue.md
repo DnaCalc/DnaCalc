@@ -122,7 +122,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 
 ## Commands
 
-384 of 640 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
+488 of 640 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
 
 | Command | Label | What it does | Arguments | Runs when | State | Keys (layer) | Office | Needs |
 |---|---|---|---|---|---|---|---|---|
@@ -169,122 +169,122 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `calc.calculate-full` | Calculate all formulas | Calculates all formulas of the workbook. |  | !editing |  | Ctrl+Alt+F9 (shell) |  |  |
 | `calc.calculate-rebuild` | Rebuild dependencies and calculate | Rebuilds the dependencies between cells, then calculates. |  | !editing |  | Ctrl+Alt+Shift+F9 (shell) |  |  |
 | `calc.calculate-sheet` | Calculate active sheet | Calculates the active sheet only. |  | !editing |  | Shift+F9 (shell) | CalculateSheet |  |
-| `classic.add-print-area` | Add to Print Area |  |  | block:grid && mode:ready && writable |  |  | PrintAreaAddToPrintArea |  |
-| `classic.cell-comment` | New Comment or Reply |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F2 (view), Ctrl+Shift+F2 (editor) | InsertNewComment, NewThreadedComment |  |
-| `classic.cell-note` | New or Edit Note |  |  | block:grid && mode:ready && writable |  | Shift+F2 (view), Shift+F2 (editor) | NewCommentLegacy |  |
-| `classic.change-name` | Change a defined name |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.clear-print-area` | Clear Print Area |  |  | block:grid && mode:ready && writable |  |  | PrintAreaClearPrintArea |  |
-| `classic.column-width` | Column Width |  |  | block:grid && mode:ready && writable |  |  | ColumnWidth |  |
-| `classic.conditional-edit-rule` | Edit Formatting Rule |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.conditional-new-rule` | New Formatting Rule |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingColorScalesMore, ConditionalFormattingDataBarsMoreOptions, ConditionalFormattingHighlightRulesMore, ConditionalFormattingIconSetsMore, ConditionalFormattingNewRule, ConditionalFormattingTopBottomMore |  |
-| `classic.conditional-rules-manager` | Conditional Formatting Rules Manager |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingsManage |  |
-| `classic.copy-cells` | Copy cells |  |  | block:grid && mode:ready |  | Ctrl+C (view) | Copy, CopySplitButton |  |
-| `classic.create-names` | Create Names from Selection |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F3 (view), Ctrl+Shift+F3 (editor) | NameCreateFromSelection |  |
-| `classic.create-table` | Create Table |  |  | block:grid && mode:ready && writable |  | Ctrl+T (view), Ctrl+L (view), Ctrl+T (editor), Ctrl+L (editor) | TableInsertExcel |  |
-| `classic.custom-lists` | Edit Custom Lists |  |  | block:grid && mode:ready |  |  |  |  |
-| `classic.custom-margins` | Custom Margins |  |  | block:grid && mode:ready && writable |  |  | MarginsCustomMargins |  |
-| `classic.cut-cells` | Cut cells |  |  | block:grid && mode:ready && writable |  | Ctrl+X (view) | Cut |  |
-| `classic.data-validation` | Data Validation |  |  | block:grid && mode:ready && writable |  |  | DataValidation |  |
-| `classic.default-width` | Default Width |  |  | block:grid && mode:ready && writable |  |  | ColumnWidthDefault |  |
-| `classic.define-name` | New Name |  |  | block:grid && mode:ready && writable |  |  | NameDefine |  |
-| `classic.delete` | Delete |  |  | block:grid && mode:ready && writable |  | Ctrl+- (view) |  |  |
-| `classic.delete-cells` | Delete Cells |  |  | block:grid && mode:ready && writable |  |  | CellsDelete |  |
-| `classic.delete-columns` | Delete Sheet Columns |  |  | block:grid && mode:ready && writable |  |  | SheetColumnsDelete |  |
-| `classic.delete-rows` | Delete Sheet Rows |  |  | block:grid && mode:ready && writable |  |  | SheetRowsDelete |  |
-| `classic.delete-scenario` | Delete a worksheet scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.delete-sheet` | Delete Sheet |  |  | block:grid && mode:ready && writable |  |  | SheetDelete |  |
-| `classic.fill-colors` | More Fill Colors |  |  | block:grid && mode:ready && writable |  |  | FontShadingColorMoreColorsDialog |  |
-| `classic.fill-series` | Series |  |  | block:grid && mode:ready && writable |  |  | FillSeries |  |
-| `classic.find` | Find |  |  | block:grid && mode:ready |  | Ctrl+F (view), Shift+F5 (view), Ctrl+F (editor), Shift+F5 (editor) | FindDialogExcel |  |
-| `classic.find-next` | Find Next |  |  | block:grid && mode:ready |  | Shift+F4 (view) |  |  |
+| `classic.add-print-area` | Add to Print Area | Adds the selection to the print area of the active sheet. |  | block:grid && mode:ready && writable |  |  | PrintAreaAddToPrintArea |  |
+| `classic.cell-comment` | New Comment or Reply | Opens a dialog to add a comment to the active cell, or a reply to its comment. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F2 (view), Ctrl+Shift+F2 (editor) | InsertNewComment, NewThreadedComment |  |
+| `classic.cell-note` | New or Edit Note | Opens a dialog to write or edit the note of the active cell. |  | block:grid && mode:ready && writable |  | Shift+F2 (view), Shift+F2 (editor) | NewCommentLegacy |  |
+| `classic.change-name` | Change a defined name | Makes one change to a defined name. The Name Manager sends it with the revision it read, the scope and the change; refused when the manager is not open. | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.clear-print-area` | Clear Print Area | Takes the print area off the active sheet. |  | block:grid && mode:ready && writable |  |  | PrintAreaClearPrintArea |  |
+| `classic.column-width` | Column Width | Opens Column Width on the width the selected columns share. OK gives them all one width; 0 hides them. |  | block:grid && mode:ready && writable |  |  | ColumnWidth |  |
+| `classic.conditional-edit-rule` | Edit Formatting Rule | Opens Edit Formatting Rule on the rule chosen in the Rules Manager. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.conditional-new-rule` | New Formatting Rule | Opens New Formatting Rule, to add a conditional formatting rule to the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingColorScalesMore, ConditionalFormattingDataBarsMoreOptions, ConditionalFormattingHighlightRulesMore, ConditionalFormattingIconSetsMore, ConditionalFormattingNewRule, ConditionalFormattingTopBottomMore |  |
+| `classic.conditional-rules-manager` | Conditional Formatting Rules Manager | Opens the Conditional Formatting Rules Manager, to order, edit and delete the rules. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingsManage |  |
+| `classic.copy-cells` | Copy cells | Marks the selected cells as copied, for a paste in this workbook, and offers them to the system clipboard. |  | block:grid && mode:ready |  | Ctrl+C (view) | Copy, CopySplitButton |  |
+| `classic.create-names` | Create Names from Selection | Opens Create Names from Selection. The names and their ranges wait for review as one edit. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F3 (view), Ctrl+Shift+F3 (editor) | NameCreateFromSelection |  |
+| `classic.create-table` | Create Table | Asks whether the range has headers, then makes a table over the selected range, or over the region around a single cell. |  | block:grid && mode:ready && writable |  | Ctrl+T (view), Ctrl+L (view), Ctrl+T (editor), Ctrl+L (editor) | TableInsertExcel |  |
+| `classic.custom-lists` | Edit Custom Lists | Opens Custom Lists: the person's own lists that the fill handle continues. |  | block:grid && mode:ready |  |  |  |  |
+| `classic.custom-margins` | Custom Margins | Opens Page Setup on its Margins tab. |  | block:grid && mode:ready && writable |  |  | MarginsCustomMargins |  |
+| `classic.cut-cells` | Cut cells | Marks the one selected range as cut. The cells move when they are pasted. |  | block:grid && mode:ready && writable |  | Ctrl+X (view) | Cut |  |
+| `classic.data-validation` | Data Validation | Opens Data Validation on the rule that covers the selected range: Settings, Input Message and Error Alert. OK stores the whole rule; after Clear All it removes it. |  | block:grid && mode:ready && writable |  |  | DataValidation |  |
+| `classic.default-width` | Default Width | Opens Default Width, to set the standard column width of the sheet. |  | block:grid && mode:ready && writable |  |  | ColumnWidthDefault |  |
+| `classic.define-name` | New Name | Opens New Name over the selection, to define one name in one edit. |  | block:grid && mode:ready && writable |  |  | NameDefine |  |
+| `classic.delete` | Delete | Deletes at once when whole rows or whole columns are selected, and opens Delete Cells for any other range. |  | block:grid && mode:ready && writable |  | Ctrl+- (view) |  |  |
+| `classic.delete-cells` | Delete Cells | Opens the Delete dialog for the one selected range: shift cells left or up, or delete whole rows or columns. |  | block:grid && mode:ready && writable |  |  | CellsDelete |  |
+| `classic.delete-columns` | Delete Sheet Columns | Deletes the whole columns of the one selected range. |  | block:grid && mode:ready && writable |  |  | SheetColumnsDelete |  |
+| `classic.delete-rows` | Delete Sheet Rows | Deletes the whole rows of the one selected range. |  | block:grid && mode:ready && writable |  |  | SheetRowsDelete |  |
+| `classic.delete-scenario` | Delete a worksheet scenario | In the Scenario Manager, deletes the chosen scenario. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.delete-sheet` | Delete Sheet | Asks the workbook to delete the active sheet. A sheet that holds something is deleted only after a yes. |  | block:grid && mode:ready && writable |  |  | SheetDelete |  |
+| `classic.fill-colors` | More Fill Colors | Opens a color dialog for the fill of the selected cells. |  | block:grid && mode:ready && writable |  |  | FontShadingColorMoreColorsDialog |  |
+| `classic.fill-series` | Series | Opens Series, to fill the selected cells with a series in one edit. |  | block:grid && mode:ready && writable |  |  | FillSeries |  |
+| `classic.find` | Find | Opens Find above the grid. The grid stays live; Find Next walks the matches from the active cell and Find All lists them. |  | block:grid && mode:ready |  | Ctrl+F (view), Shift+F5 (view), Ctrl+F (editor), Shift+F5 (editor) | FindDialogExcel |  |
+| `classic.find-next` | Find Next | Finds the next match of the last search in this workbook, from the active cell. Does nothing before a first search. |  | block:grid && mode:ready |  | Shift+F4 (view) |  |  |
 | `classic.fit-height` | Fit to Pages Tall | Fits the printed sheet to the number of pages tall in the argument, or auto. The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-tall |  | PageScaleToFitHeight |  |
 | `classic.fit-width` | Fit to Pages Wide | Fits the printed sheet to the number of pages wide in the argument, or auto. The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-wide |  | PageScaleToFitWidth |  |
-| `classic.font-colors` | More Font Colors |  |  | block:grid && mode:ready && writable |  |  | FontColorMoreColorsDialogExcel |  |
-| `classic.format-cells` | Format Cells |  |  | block:grid && mode:ready && writable |  | Ctrl+1 (view), Ctrl+1 (editor) | FormatCellsDialog |  |
-| `classic.format-cells-alignment` | Format Cells: Alignment |  |  | block:grid && mode:ready && writable |  |  | CellAlignmentOptions |  |
-| `classic.format-cells-border` | Format Cells: Border |  |  | block:grid && mode:ready && writable |  |  | BordersMoreDialog |  |
-| `classic.format-cells-font` | Format Cells: Font |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F (view), Ctrl+Shift+P (view) | FormatCellsFontDialog |  |
-| `classic.format-cells-number` | Format Cells: Number |  |  | block:grid && mode:ready && writable |  |  | AccountingFormatMoreExcel, FormatCellsNumberDialog |  |
-| `classic.format-painter` | Format Painter |  | `{"additionalProperties":false,"properties":{"click_count":{"type":"integer"}},"type":["object","null"]}` | block:grid && mode:ready && writable |  |  | FormatPainter |  |
-| `classic.go-to` | Go To |  |  | block:grid && mode:ready |  | F5 (view), Ctrl+G (view), F5 (editor), Ctrl+G (editor) | GoTo |  |
-| `classic.go-to-special` | Go To Special |  |  | block:grid && mode:ready |  |  | GoToSpecial |  |
-| `classic.group-cells` | Group |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.hide-detail-cells` | Hide Detail |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.hide-sheet` | Hide Sheet |  |  | block:grid && mode:ready && writable |  |  | SheetHide |  |
-| `classic.highlight-above-average` | Above Average |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingAboveAverage |  |
-| `classic.highlight-below-average` | Below Average |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBelowAverage |  |
-| `classic.highlight-between` | Between |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightBetween |  |
-| `classic.highlight-bottom-items` | Bottom 10 Items |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNItems |  |
-| `classic.highlight-bottom-percent` | Bottom 10% |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNPercent |  |
-| `classic.highlight-date` | A Date Occurring |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDateOccuring |  |
-| `classic.highlight-duplicates` | Duplicate Values |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDuplicateValues |  |
-| `classic.highlight-equal-to` | Equal To |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightEqualTo |  |
-| `classic.highlight-greater-than` | Greater Than |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightGreaterThan |  |
-| `classic.highlight-less-than` | Less Than |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightLessThan |  |
-| `classic.highlight-text` | Text That Contains |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightTextContaining |  |
-| `classic.highlight-top-items` | Top 10 Items |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNItems |  |
-| `classic.highlight-top-percent` | Top 10% |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNPercent |  |
-| `classic.hyperlink` | Insert/Edit Hyperlink |  |  | block:grid && mode:ready && writable |  | Ctrl+K (view), Ctrl+K (editor) | InsertLinkGallery |  |
-| `classic.insert` | Insert |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+= (view), Ctrl+Shift++ (view), Ctrl++ (view) |  |  |
-| `classic.insert-cells` | Insert Cells |  |  | block:grid && mode:ready && writable |  |  | CellsInsertDialog |  |
-| `classic.insert-columns` | Insert Sheet Columns |  |  | block:grid && mode:ready && writable |  |  | SheetColumnsInsert |  |
-| `classic.insert-page-break` | Insert Page Break |  |  | block:grid && mode:ready && writable |  |  | PageBreakInsertExcel |  |
-| `classic.insert-rows` | Insert Sheet Rows |  |  | block:grid && mode:ready && writable |  |  | SheetRowsInsert |  |
-| `classic.key-tips` | Key tips |  |  | view:classic && !editing |  | F10 (view) |  |  |
+| `classic.font-colors` | More Font Colors | Opens a color dialog for the font of the selected cells. |  | block:grid && mode:ready && writable |  |  | FontColorMoreColorsDialogExcel |  |
+| `classic.format-cells` | Format Cells | Opens Format Cells on what the selected cells share: Number, Alignment, Font, Border, Fill and Protection. OK makes only what was changed, as one edit. |  | block:grid && mode:ready && writable |  | Ctrl+1 (view), Ctrl+1 (editor) | FormatCellsDialog |  |
+| `classic.format-cells-alignment` | Format Cells: Alignment | Opens Format Cells on its Alignment tab. |  | block:grid && mode:ready && writable |  |  | CellAlignmentOptions |  |
+| `classic.format-cells-border` | Format Cells: Border | Opens Format Cells on its Border tab. |  | block:grid && mode:ready && writable |  |  | BordersMoreDialog |  |
+| `classic.format-cells-font` | Format Cells: Font | Opens Format Cells on its Font tab. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F (view), Ctrl+Shift+P (view) | FormatCellsFontDialog |  |
+| `classic.format-cells-number` | Format Cells: Number | Opens Format Cells on its Number tab. |  | block:grid && mode:ready && writable |  |  | AccountingFormatMoreExcel, FormatCellsNumberDialog |  |
+| `classic.format-painter` | Format Painter | Picks up the formats of the selected cells for one stroke of Format Painter, or for many when run by a double click. Run again, it puts the painter down. | `{"additionalProperties":false,"properties":{"click_count":{"type":"integer"}},"type":["object","null"]}` | block:grid && mode:ready && writable |  |  | FormatPainter |  |
+| `classic.go-to` | Go To | Opens Go To: the workbook's names and the places it was last used from, and a box for any reference or name. OK moves the selection there. |  | block:grid && mode:ready |  | F5 (view), Ctrl+G (view), F5 (editor), Ctrl+G (editor) | GoTo |  |
+| `classic.go-to-special` | Go To Special | Opens Go To Special, which selects the cells of one kind inside the selection, or on the sheet when one cell is selected. |  | block:grid && mode:ready |  |  | GoToSpecial |  |
+| `classic.group-cells` | Group | Asks Rows or Columns, then groups the rows or columns that the selected range spans. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.hide-detail-cells` | Hide Detail | Asks Rows or Columns, then hides the detail of the outline group that the selected range spans. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.hide-sheet` | Hide Sheet | Hides the active sheet. |  | block:grid && mode:ready && writable |  |  | SheetHide |  |
+| `classic.highlight-above-average` | Above Average | Asks for a ready format, then adds a rule that highlights the selected cells above their average. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingAboveAverage |  |
+| `classic.highlight-below-average` | Below Average | Asks for a ready format, then adds a rule that highlights the selected cells below their average. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBelowAverage |  |
+| `classic.highlight-between` | Between | Asks for two values and a ready format, then adds a rule that highlights the selected cells between them. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightBetween |  |
+| `classic.highlight-bottom-items` | Bottom 10 Items | Asks how many and a ready format, then adds a rule that highlights the lowest of the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNItems |  |
+| `classic.highlight-bottom-percent` | Bottom 10% | Asks a percentage and a ready format, then adds a rule that highlights the lowest share of the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNPercent |  |
+| `classic.highlight-date` | A Date Occurring | Asks for a period and a ready format, then adds a rule that highlights the selected cells with a date in it. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDateOccuring |  |
+| `classic.highlight-duplicates` | Duplicate Values | Asks duplicate or unique and a ready format, then adds a rule that highlights those selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDuplicateValues |  |
+| `classic.highlight-equal-to` | Equal To | Asks for a value and a ready format, then adds a rule that highlights the selected cells equal to it. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightEqualTo |  |
+| `classic.highlight-greater-than` | Greater Than | Asks for a value and a ready format, then adds a rule that highlights the selected cells greater than it. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightGreaterThan |  |
+| `classic.highlight-less-than` | Less Than | Asks for a value and a ready format, then adds a rule that highlights the selected cells less than it. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightLessThan |  |
+| `classic.highlight-text` | Text That Contains | Asks for text and a ready format, then adds a rule that highlights the selected cells containing it. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightTextContaining |  |
+| `classic.highlight-top-items` | Top 10 Items | Asks how many and a ready format, then adds a rule that highlights the highest of the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNItems |  |
+| `classic.highlight-top-percent` | Top 10% | Asks a percentage and a ready format, then adds a rule that highlights the highest share of the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNPercent |  |
+| `classic.hyperlink` | Insert/Edit Hyperlink | Opens Insert or Edit Hyperlink for the active cell. |  | block:grid && mode:ready && writable |  | Ctrl+K (view), Ctrl+K (editor) | InsertLinkGallery |  |
+| `classic.insert` | Insert | Inserts rows or columns at once when whole rows or whole columns are selected, and opens Insert Cells for any other range. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+= (view), Ctrl+Shift++ (view), Ctrl++ (view) |  |  |
+| `classic.insert-cells` | Insert Cells | Opens the Insert dialog for the one selected range: shift cells right or down, or insert whole rows or columns. |  | block:grid && mode:ready && writable |  |  | CellsInsertDialog |  |
+| `classic.insert-columns` | Insert Sheet Columns | Inserts whole columns at the columns of the one selected range. |  | block:grid && mode:ready && writable |  |  | SheetColumnsInsert |  |
+| `classic.insert-page-break` | Insert Page Break | Inserts a page break at the one selected cell, row or column. |  | block:grid && mode:ready && writable |  |  | PageBreakInsertExcel |  |
+| `classic.insert-rows` | Insert Sheet Rows | Inserts whole rows at the rows of the one selected range. |  | block:grid && mode:ready && writable |  |  | SheetRowsInsert |  |
+| `classic.key-tips` | Key tips | Shows the key tips of the ribbon, or takes them away. |  | view:classic && !editing |  | F10 (view) |  |  |
 | `classic.margins-narrow` | Narrow Margins | Sets the active sheet's page margins to Narrow. |  | block:grid && mode:ready && writable | page-margins-narrow |  |  |  |
 | `classic.margins-normal` | Normal Margins | Sets the active sheet's page margins to Normal. |  | block:grid && mode:ready && writable | page-margins-normal |  |  |  |
 | `classic.margins-wide` | Wide Margins | Sets the active sheet's page margins to Wide. |  | block:grid && mode:ready && writable | page-margins-wide |  |  |  |
-| `classic.merge-across` | Merge Across |  |  | block:grid && mode:ready && writable |  |  | MergeCellsAcross |  |
-| `classic.merge-cells` | Merge Cells |  |  | block:grid && mode:ready && writable |  |  | MergeCells |  |
-| `classic.merge-center` | Merge & Center |  |  | block:grid && mode:ready && writable |  |  | MergeCenter, MergeCenterMenu |  |
-| `classic.move-copy-sheet` | Move or Copy |  |  | block:grid && mode:ready && writable |  |  | SheetMoveOrCopy |  |
-| `classic.name-manager` | Name Manager |  |  | block:grid && mode:ready |  | Ctrl+F3 (view), Ctrl+F3 (editor) | NameManager |  |
+| `classic.merge-across` | Merge Across | Merges the cells of each row of the selection. Asks first when a merge would discard a value. |  | block:grid && mode:ready && writable |  |  | MergeCellsAcross |  |
+| `classic.merge-cells` | Merge Cells | Merges each selected area into one cell. Asks first when a merge would discard a value. |  | block:grid && mode:ready && writable |  |  | MergeCells |  |
+| `classic.merge-center` | Merge & Center | Merges each selected area into one cell and centers it; over cells that are merged it splits them. Asks first when a merge would discard a value. |  | block:grid && mode:ready && writable |  |  | MergeCenter, MergeCenterMenu |  |
+| `classic.move-copy-sheet` | Move or Copy | Opens Move or Copy for the active sheet: where it goes, and whether as a copy. |  | block:grid && mode:ready && writable |  |  | SheetMoveOrCopy |  |
+| `classic.name-manager` | Name Manager | Opens the Name Manager on the workbook's defined names. |  | block:grid && mode:ready |  | Ctrl+F3 (view), Ctrl+F3 (editor) | NameManager |  |
 | `classic.page-landscape` | Landscape | Sets the active sheet's page to landscape. |  | block:grid && mode:ready && writable | page-landscape |  |  |  |
 | `classic.page-portrait` | Portrait | Sets the active sheet's page to portrait. |  | block:grid && mode:ready && writable | page-portrait |  |  |  |
-| `classic.page-setup` | Page Setup |  |  | block:grid && mode:ready && writable |  |  | PageSetupPageDialog, PageSizeMorePaperSizesDialogExcel |  |
-| `classic.paint-formats` | Paint formats |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.page-setup` | Page Setup | Opens Page Setup on the active sheet's settings: Page, Margins, Header/Footer and Sheet. OK makes only what was changed, as one edit. |  | block:grid && mode:ready && writable |  |  | PageSetupPageDialog, PageSizeMorePaperSizesDialogExcel |  |
+| `classic.paint-formats` | Paint formats | Gives the one selected range the formats Format Painter picked up. Refused when the painter holds nothing. |  | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.paper-size` | Paper Size | Sets the active sheet's paper to the size whose code is the argument (1 Letter, 9 A4 and the others of the list). The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-paper |  |  |  |
-| `classic.paste-all` | Paste |  | `{}` | block:grid && mode:ready && writable |  | Ctrl+V (view) | Paste, PasteMenu |  |
-| `classic.paste-formatting` | Paste Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormatting |  |
-| `classic.paste-formulas` | Paste Formulas |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulas |  |
-| `classic.paste-formulas-number-formats` | Paste Formulas and Number Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulasAndNumberFormatting |  |
-| `classic.paste-link` | Paste Link |  | `{}` | block:grid && mode:ready && writable |  |  | PasteLink |  |
-| `classic.paste-name` | Paste Name |  |  | block:grid && !mode:object && !mode:key-tips && !mode:enter && writable |  | F3 (view), F3 (editor) |  |  |
-| `classic.paste-no-borders` | Paste No Borders |  | `{}` | block:grid && mode:ready && writable |  |  | PasteNoBorders |  |
-| `classic.paste-special` | Paste Special |  |  | block:grid && mode:ready && writable |  | Ctrl+Alt+V (view), Ctrl+Alt+V (editor) | PasteSpecialDialog |  |
-| `classic.paste-transpose` | Paste Transpose |  | `{}` | block:grid && mode:ready && writable |  |  | PasteTranspose |  |
-| `classic.paste-values` | Paste Values |  | `{}` | block:grid && mode:ready && writable |  | Ctrl+Shift+V (view) | PasteValues |  |
-| `classic.paste-values-number-formats` | Paste Values and Number Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteValuesAndNumberFormatting |  |
+| `classic.paste-all` | Paste | Pastes the copied or cut cells at the selection. With nothing copied here it pastes text from another program, where the page may read the clipboard. | `{}` | block:grid && mode:ready && writable |  | Ctrl+V (view) | Paste, PasteMenu |  |
+| `classic.paste-formatting` | Paste Formatting | Pastes only the formats of the copied cells at the selection. | `{}` | block:grid && mode:ready && writable |  |  | PasteFormatting |  |
+| `classic.paste-formulas` | Paste Formulas | Pastes only the formulas of the copied cells at the selection. | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulas |  |
+| `classic.paste-formulas-number-formats` | Paste Formulas and Number Formatting | Pastes the formulas and number formats of the copied cells at the selection. | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulasAndNumberFormatting |  |
+| `classic.paste-link` | Paste Link | Fills the selection with formulas that refer to the copied cells. | `{}` | block:grid && mode:ready && writable |  |  | PasteLink |  |
+| `classic.paste-name` | Paste Name | Opens Paste Name and inserts the chosen name at the caret of what is being typed. The entry stays open. |  | block:grid && !mode:object && !mode:key-tips && !mode:enter && writable |  | F3 (view), F3 (editor) |  |  |
+| `classic.paste-no-borders` | Paste No Borders | Pastes the copied cells at the selection without their borders. | `{}` | block:grid && mode:ready && writable |  |  | PasteNoBorders |  |
+| `classic.paste-special` | Paste Special | Opens Paste Special for the copied cells: which part to paste, an arithmetic operation, skip blanks, transpose, or paste as links. |  | block:grid && mode:ready && writable |  | Ctrl+Alt+V (view), Ctrl+Alt+V (editor) | PasteSpecialDialog |  |
+| `classic.paste-transpose` | Paste Transpose | Pastes the copied cells at the selection with rows and columns swapped. | `{}` | block:grid && mode:ready && writable |  |  | PasteTranspose |  |
+| `classic.paste-values` | Paste Values | Pastes only the values of the copied cells at the selection. | `{}` | block:grid && mode:ready && writable |  | Ctrl+Shift+V (view) | PasteValues |  |
+| `classic.paste-values-number-formats` | Paste Values and Number Formatting | Pastes the values and number formats of the copied cells at the selection. | `{}` | block:grid && mode:ready && writable |  |  | PasteValuesAndNumberFormatting |  |
 | `classic.print-gridlines` | Print Gridlines | Prints the sheet's gridlines, or stops printing them. |  | block:grid && mode:ready && writable | print-gridlines |  | SheetPrintGridlines |  |
 | `classic.print-headings` | Print Headings | Prints the row and column headings, or stops printing them. |  | block:grid && mode:ready && writable | print-headings |  | SheetPrintHeadings |  |
-| `classic.print-preview` | Print… |  |  | block:print-preview && mode:ready |  | Ctrl+P (view) | PrintPreviewAndPrint |  |
+| `classic.print-preview` | Print… | Opens the print preview of the active sheet, from which it can be printed. |  | block:print-preview && mode:ready |  | Ctrl+P (view) | PrintPreviewAndPrint |  |
 | `classic.print-scale` | Print Scale | Scales the printed sheet to the percentage in the argument, 10 to 400. The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-scale |  | PageScaleToFitScale |  |
-| `classic.print-selection` | Print Selection… |  |  | block:print-preview && mode:ready |  |  |  |  |
-| `classic.print-titles` | Print Titles |  |  | block:grid && mode:ready && writable |  |  | PrintTitles |  |
-| `classic.protect-sheet` | Protect Sheet |  |  | block:grid && mode:ready && writable | sheet-protected |  | SheetProtect |  |
-| `classic.protect-workbook` | Protect Workbook |  |  | block:grid && mode:ready && writable | structure-protected |  | ReviewRestrictEditing |  |
-| `classic.remove-page-break` | Remove Page Break |  |  | block:grid && mode:ready && writable |  |  | PageBreakRemove |  |
-| `classic.rename-scenario` | Rename a worksheet scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.replace` | Replace |  |  | block:grid && mode:ready && writable |  | Ctrl+H (view), Ctrl+H (editor) | ReplaceDialog |  |
-| `classic.reset-page-breaks` | Reset All Page Breaks |  |  | block:grid && mode:ready && writable |  |  | PageBreaksResetAll |  |
-| `classic.row-height` | Row Height |  |  | block:grid && mode:ready && writable |  |  | RowHeight |  |
-| `classic.save-scenario` | Save current values as a scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.scenarios` | Scenario Manager |  |  | block:grid && mode:ready |  |  | ScenarioManager |  |
-| `classic.select-all-sheets` | Select All Sheets |  |  | block:grid && mode:ready |  |  |  |  |
-| `classic.select-paste-special-values` | Select Values in Paste Special |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.set-print-area` | Set Print Area |  |  | block:grid && mode:ready && writable |  |  | PrintAreaSetPrintArea |  |
+| `classic.print-selection` | Print Selection… | Opens the print preview of the selected cells only. |  | block:print-preview && mode:ready |  |  |  |  |
+| `classic.print-titles` | Print Titles | Opens Page Setup on its Sheet tab, where the rows and columns to repeat are set. |  | block:grid && mode:ready && writable |  |  | PrintTitles |  |
+| `classic.protect-sheet` | Protect Sheet | Opens Protect Sheet for the active sheet. On a protected sheet it unprotects, asking for the password when there is one. |  | block:grid && mode:ready && writable | sheet-protected |  | SheetProtect |  |
+| `classic.protect-workbook` | Protect Workbook | Opens Protect Workbook for the workbook's structure. On a protected workbook it unprotects, asking for the password when there is one. |  | block:grid && mode:ready && writable | structure-protected |  | ReviewRestrictEditing |  |
+| `classic.remove-page-break` | Remove Page Break | Removes the page break at the one selected cell, row or column. |  | block:grid && mode:ready && writable |  |  | PageBreakRemove |  |
+| `classic.rename-scenario` | Rename a worksheet scenario | In the Scenario Manager, gives the chosen scenario the name typed there. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.replace` | Replace | Opens Replace above the grid. Replace changes the active cell's match and moves on; Replace All waits for review before anything changes. |  | block:grid && mode:ready && writable |  | Ctrl+H (view), Ctrl+H (editor) | ReplaceDialog |  |
+| `classic.reset-page-breaks` | Reset All Page Breaks | Removes every manual page break of the active sheet. |  | block:grid && mode:ready && writable |  |  | PageBreaksResetAll |  |
+| `classic.row-height` | Row Height | Opens Row Height on the height the selected rows share. OK gives them all one height; 0 hides them. |  | block:grid && mode:ready && writable |  |  | RowHeight |  |
+| `classic.save-scenario` | Save current values as a scenario | In the Scenario Manager, saves the current values of the changing cells as a scenario under the name typed there. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.scenarios` | Scenario Manager | Opens the Scenario Manager for the active sheet. |  | block:grid && mode:ready |  |  | ScenarioManager |  |
+| `classic.select-all-sheets` | Select All Sheets | Groups every visible worksheet, so that an edit reaches them all. With one sheet it groups nothing. |  | block:grid && mode:ready |  |  |  |  |
+| `classic.select-paste-special-values` | Select Values in Paste Special | With Paste Special open, picks its Values choice. Refused when the dialog is not open. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.set-print-area` | Set Print Area | Makes the selection the print area of the active sheet. |  | block:grid && mode:ready && writable |  |  | PrintAreaSetPrintArea |  |
 | `classic.set-tab-color` | Tab Color | Gives the sheet's tab the colour in the argument: #RRGGBB, or automatic for none. | `{"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.sheet-options` | Sheet Options |  |  | block:grid && mode:ready && writable |  |  | PageSetupSheetDialog |  |
-| `classic.show-detail-cells` | Show Detail |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.show-scenario` | Show a worksheet scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.sort` | Sort |  |  | block:grid && mode:ready && writable |  |  | SortCustomExcel, SortDialog |  |
-| `classic.sort-ascending` | Sort Ascending |  |  | block:grid && mode:ready && writable |  |  | SortAscendingExcel |  |
-| `classic.sort-descending` | Sort Descending |  |  | block:grid && mode:ready && writable |  |  | SortDescendingExcel |  |
-| `classic.tab-color` | Tab Color |  |  | block:grid && mode:ready && writable |  |  | SheetTabColorMoreColorsDialog |  |
-| `classic.ungroup-cells` | Ungroup |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.unhide-sheet` | Unhide |  |  | block:grid && mode:ready && writable |  |  | SheetUnhide |  |
-| `classic.unmerge-cells` | Unmerge Cells |  |  | block:grid && mode:ready && writable |  |  | UnmergeCells |  |
-| `classic.zoom` | Zoom |  |  | block:grid && mode:ready && writable |  |  | ZoomDialog |  |
+| `classic.sheet-options` | Sheet Options | Opens Page Setup on its Sheet tab. |  | block:grid && mode:ready && writable |  |  | PageSetupSheetDialog |  |
+| `classic.show-detail-cells` | Show Detail | Asks Rows or Columns, then shows the detail of the outline group that the selected range spans. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.show-scenario` | Show a worksheet scenario | In the Scenario Manager, puts the chosen scenario's values into the sheet. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.sort` | Sort | Opens Sort for the selected range: levels, a header row, case. The sorted rows wait for review before they are kept. |  | block:grid && mode:ready && writable |  |  | SortCustomExcel, SortDialog |  |
+| `classic.sort-ascending` | Sort Ascending | Sorts the selected rows by the active cell's column, smallest first. From one cell it opens Sort on the region around it. The result waits for review. |  | block:grid && mode:ready && writable |  |  | SortAscendingExcel |  |
+| `classic.sort-descending` | Sort Descending | Sorts the selected rows by the active cell's column, largest first. From one cell it opens Sort on the region around it. The result waits for review. |  | block:grid && mode:ready && writable |  |  | SortDescendingExcel |  |
+| `classic.tab-color` | Tab Color | Opens a color dialog for the tab of the active sheet. |  | block:grid && mode:ready && writable |  |  | SheetTabColorMoreColorsDialog |  |
+| `classic.ungroup-cells` | Ungroup | Asks Rows or Columns, then ungroups the rows or columns that the selected range spans. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.unhide-sheet` | Unhide | Opens Unhide, to pick a hidden sheet to show. |  | block:grid && mode:ready && writable |  |  | SheetUnhide |  |
+| `classic.unmerge-cells` | Unmerge Cells | Splits the merged cells in the selection. |  | block:grid && mode:ready && writable |  |  | UnmergeCells |  |
+| `classic.zoom` | Zoom | Opens the Zoom dialog for the active sheet. |  | block:grid && mode:ready && writable |  |  | ZoomDialog |  |
 | `clock.control` | Operate the workbook clock | Runs one action of a page's workbook clock part: Run, Pause, Step, Reset, or Rate with a value. The clock part's own buttons send it, with [document, part, action, value]. | `{}` | writable && !editing |  |  |  |  |
 | `deck.next-tip` | Next key tip | While key tips show, moves the focus to the next control that has one. |  | mode:key-tips |  | Tab (component), ArrowRight (component), ArrowDown (component) |  |  |
 | `deck.previous-tip` | Previous key tip | While key tips show, moves the focus to the previous control that has one. |  | mode:key-tips |  | Shift+Tab (component), ArrowLeft (component), ArrowUp (component) |  |  |
