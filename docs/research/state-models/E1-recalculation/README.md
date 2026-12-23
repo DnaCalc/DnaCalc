@@ -22,7 +22,7 @@ certificate), `SupersedeBrokenFinish`, `SupersedeBrokenPending`; `ReadsBrokenRep
 twice); `LevelsBrokenPending`, `LevelsBrokenRedo`, `LevelsBrokenDrain`. Exit 13: `WavesBrokenCapLiveness`,
 `SupersedeBrokenLiveness`, `LevelsBrokenWaitersLiveness`, `ReadsBrokenCapLiveness`.
 
-**Left out:** viewport interest, segments and fences, array formulas in the parallel wave, async waits, early
+**Left out:** whole rounds of waves that would only repeat (`skip_repeats`, dc-v3ikr.34), viewport interest, segments and fences, array formulas in the parallel wave, async waits, early
 publication (`publish_ready`), scoped Manual commands, the dependency index itself, values (only versions).
 **Models corrected:** a `Waves` mutation of the "skip evaluated nodes" check did not fail (nothing in the model takes
 nodes out of order) and was replaced; ten promises first had no mutation and got one. In `Waves` the fallback of

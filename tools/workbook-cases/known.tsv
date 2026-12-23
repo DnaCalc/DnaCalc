@@ -2,7 +2,6 @@
 # ends with * stands for all that begin so. The repair of a fault takes its lines out.
 loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
 reentry | refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas*	dc-v3ikr.36
-modelled | a formula still to be evaluated put into the next wave*	dc-v3ikr.34
 loaded | refused one way: Sorting moving multirow or blocked array formulas*	dc-v3ikr.31
 loaded | value nothing for n | calc-mode delete-sheet undo | =R	dc-v3ikr.37
 reentry | formula | delete-sheet*	dc-v3ikr.35
