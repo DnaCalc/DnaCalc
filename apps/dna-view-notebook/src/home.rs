@@ -9,12 +9,8 @@ const NAME: &str = "Notebook";
 
 impl Snapshot {
     /// The sheet for the Notebook's formulas, `None` before the first of them and after it was deleted.
-    /// A Notebook from before the sheet was marked has it where its last own formula is.
     pub(super) fn home(&self) -> Option<Sheet> {
-        let on = |id| self.source(id).and_then(first_cell).map(|at| Sheet(at.0, at.1));
-        self.chain.home.and_then(on).or_else(|| {
-            self.chain.cells.iter().rev().filter(|item| item.owns_cell()).find_map(|item| on(item.id))
-        })
+        self.source(self.chain.home?).and_then(first_cell).map(|at| Sheet(at.0, at.1))
     }
 
     /// The entry showed cells that no longer exist.
