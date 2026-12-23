@@ -16,8 +16,6 @@ const AXIS: &str = "#595959";
 /// (Excel 16.0 pictures of 2026-12-22, dc-a5pyx).
 const TEXT: &str = "#000000";
 const GRID: &str = "#d9d9d9";
-/// The minor gridlines of a chart made on the page.
-const MINOR_GRID: &str = "#f2f2f2";
 
 /// `text` with XML's special characters escaped.
 pub fn escape(text: &str) -> String {
@@ -562,11 +560,12 @@ fn axis_name(svg: &mut String, chart: &ChartView, axis: Option<u32>, (x, y): (f6
         let _ = write!(svg, "<text data-chart-text=\"axis:{id}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>", escape(text));
     }
 }
-/// The stroke of gridlines of such a chart, whose style part gives them `color`.
-fn modern_stroke(lines: &calc_host::chart::ChartPaint, color: &str) -> String {
+/// The stroke of gridlines of such a chart. Excel's style part gives major and minor ones the same gray, and that one to
+/// the lines of the axes too (Excel 16.0.20625, 23 December 2026, dc-zjsg.6).
+fn modern_stroke(lines: &calc_host::chart::ChartPaint) -> String {
     let width = lines.width.map_or(1., |emu| f64::from(emu) / 9525.);
     let color = lines.line.as_deref().filter(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()))
-        .map_or_else(|| color.to_owned(), |color| format!("#{color}"));
+        .map_or_else(|| GRID.to_owned(), |color| format!("#{color}"));
     let thickness = if lines.width.is_some() { thickness(width) } else { String::new() };
     format!("stroke=\"{color}\"{thickness}{}", dashes(lines.dash.as_deref(), width))
 }
@@ -576,15 +575,16 @@ fn names_gridlines(svg: &mut String, chart: &ChartView, names: Option<u32>, [x0,
     let upright = axis.position.as_deref() == Some("l");
     let (from, to) = if upright { (y0, y1) } else { (x0, x1) };
     let band = (to - from) / count.max(1) as f64;
-    for (lines, first, number, color) in
-        [(&axis.minor_gridlines, 0.5, count, MINOR_GRID), (&axis.major_gridlines, 0., count + 1, GRID)]
-    {
+    for (lines, first, number) in [(&axis.minor_gridlines, 0.5, count), (&axis.major_gridlines, 0., count + 1)] {
         let Some(lines) = lines.as_ref().filter(|lines| !lines.no_line) else { continue };
         for at in (0..number).map(|at| from + band * (at as f64 + first)) {
             let [xa, xb, ya, yb] = if upright { [x0, x1, at, at] } else { [at, at, y0, y1] };
-            let _ = write!(svg, "<line data-dnacalc=\"chart-gridline\" data-axis=\"{}\" x1=\"{xa:.1}\" y1=\"{ya:.1}\" x2=\"{xb:.1}\" y2=\"{yb:.1}\" {}/>", axis.id, modern_stroke(lines, color));
+            let _ = write!(svg, "<line data-dnacalc=\"chart-gridline\" data-axis=\"{}\" x1=\"{xa:.1}\" y1=\"{ya:.1}\" x2=\"{xb:.1}\" y2=\"{yb:.1}\" {}/>", axis.id, modern_stroke(lines));
         }
     }
+}
+fn modern_axis_line(svg: &mut String, [x0, x1, y0, y1]: [f64; 4]) {
+    let _ = write!(svg, "<line data-dnacalc=\"chart-axis-line\" x1=\"{x0:.1}\" y1=\"{y0:.1}\" x2=\"{x1:.1}\" y2=\"{y1:.1}\" stroke=\"{GRID}\"/>");
 }
 /// Draws the gridlines and the numbers of such a chart of `count` names, with values from `low` to `high`. The automatic axis goes from
 /// zero with about ten steps (Excel 16.0.20625: 9 goes to 10 by ones, 12 to 14 by twos and 23 to 25 by fives;
@@ -609,10 +609,10 @@ fn modern_frame(svg: &mut String, chart: &ChartView, area: Area, [low, high]: [f
     let ticks = frame.scale.ticks();
     if let Some(axis) = axis {
         let minor = minor_ticks(chart, axis.id, &frame.scale);
-        for (lines, places, color) in [(&axis.minor_gridlines, &minor, MINOR_GRID), (&axis.major_gridlines, &ticks, GRID)] {
+        for (lines, places) in [(&axis.minor_gridlines, &minor), (&axis.major_gridlines, &ticks)] {
             let Some(lines) = lines.as_ref().filter(|lines| !lines.no_line) else { continue };
             for y in places.iter().map(|value| frame.y(*value)) {
-                let _ = write!(svg, "<line data-dnacalc=\"chart-gridline\" data-axis=\"{}\" x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" {}/>", axis.id, modern_stroke(lines, color));
+                let _ = write!(svg, "<line data-dnacalc=\"chart-gridline\" data-axis=\"{}\" x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" {}/>", axis.id, modern_stroke(lines));
             }
         }
         for value in &ticks {
@@ -620,6 +620,9 @@ fn modern_frame(svg: &mut String, chart: &ChartView, area: Area, [low, high]: [f
         }
     }
     names_gridlines(svg, chart, names, [x0, x1, y0, y1], count);
+    if values.is_some_and(|id| axis_drawn(chart, id)) {
+        modern_axis_line(svg, [x0, x0, y0, y1]);
+    }
     Some(frame)
 }
 fn text_colour(svg: String, chart: &ChartView) -> String {
@@ -2383,14 +2386,14 @@ fn histogram_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
         }
     }
     if plot.pareto && total > 0.0 {
-        let _ = write!(svg, "<path data-dnacalc=\"chart-pareto\" d=\"{}\" fill=\"none\" stroke=\"#{}\" stroke-width=\"2\"/>", line.trim_end(), chart.palette[1 % chart.palette.len()]);
+        let _ = write!(svg, "<path data-dnacalc=\"chart-pareto\" d=\"{}\" fill=\"none\" stroke=\"#{}\" stroke-width=\"3\"/>", line.trim_end(), chart.palette[1 % chart.palette.len()]);
         let shares = modern_axis(chart, "valAx", "r");
         for pct in (0..=100).step_by(10) {
             axis_name(svg, chart, shares, (x1 + 4.0, y1 - pct as f64 / 100.0 * (y1 - y0) + 4.0 * room), "start", &format!("{pct}%"));
         }
     }
     if names.is_some_and(|id| axis_drawn(chart, id)) {
-        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y1:.1}\" x2=\"{x1:.1}\" y2=\"{y1:.1}\" stroke=\"{AXIS}\"/>");
+        modern_axis_line(svg, [x0, x1, y1, y1]);
     }
     svg.push_str(&data_labels);
 }
@@ -2630,7 +2633,7 @@ fn waterfall_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
     }
     if names.is_some_and(|id| axis_drawn(chart, id)) {
         let zero = y_of(0.0);
-        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{zero:.1}\" x2=\"{x1:.1}\" y2=\"{zero:.1}\" stroke=\"{AXIS}\"/>");
+        modern_axis_line(svg, [x0, x1, zero, zero]);
     }
 }
 
@@ -2733,6 +2736,9 @@ fn box_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area) {
     let group = plot.gap_width.map_or(band * 0.6, |gap| band / (1.0 + gap));
     let width = group / (count + 0.1 * (count - 1.0));
     let [mean_marker, _, outliers, _] = plot.box_visibility;
+    if names.is_some_and(|id| axis_drawn(chart, id)) {
+        modern_axis_line(svg, [x0, x1, y1, y1]);
+    }
     for (g, name) in groups.iter().enumerate() {
         axis_name(svg, chart, names, (x0 + band * (g as f64 + 0.5), y1 + 13.0 * room), "middle", name);
         for (i, series) in plot.series.iter().enumerate() {
@@ -2790,7 +2796,10 @@ fn funnel_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area
     let names = modern_axis(chart, "catAx", "l");
     let room = if names.is_some_and(|id| axis_named(chart, id)) { 60.0 } else { 0.0 };
     let (x0, x1, y0, y1) = (area.left + room, area.right, area.top, area.bottom);
-    names_gridlines(svg, chart, names, [x0, x1, y0, y1], count);
+    // Excel draws no gridlines on a funnel, although its file and its object model can have them.
+    if names.is_some_and(|id| axis_drawn(chart, id)) {
+        modern_axis_line(svg, [x0, x0, y0, y1]);
+    }
     let (middle, band) = ((x0 + x1) / 2.0, (y1 - y0) / count as f64);
     // A bar is the band over one plus the gap width (the file's; Excel's own funnel writes 0.06).
     let bar = band / (1.0 + plot.gap_width.unwrap_or(0.06));
@@ -5322,6 +5331,8 @@ mod ui29_chart_tests {
                         // It has the axis of its names alone, which stands upright.
                         "names title" | "no names" | "names gridlines" if kind == "funnel" => "refused",
                         "no gridlines" if kind == "funnel" => "nothing to do",
+                        // Its file holds them, and nothing shows.
+                        "minor gridlines" if kind == "funnel" => "same picture",
                         // Its rows are not three or four prices.
                         "switch" if kind == "stock" => "refused",
                         _ => "changed",
@@ -5384,14 +5395,6 @@ mod ui29_chart_tests {
                 assert_eq!(count(&one_picture(&book), "chart-data-table"), 0, "{what}");
             }
         }
-        if let Ok(folder) = std::env::var("ZZ_TABLES") {
-            for kind in ["column", "bar", "line", "area", "combo", "stock"] {
-                let mut book = newer_chart(kind, if kind == "stock" { 4 } else { 3 }, false);
-                assert_eq!(changed_chart(&mut book, &DataTable(Some(true))), "changed");
-                std::fs::write(format!("{folder}/{kind}.xlsx"), written(&mut book).unwrap()).unwrap();
-                std::fs::write(format!("{folder}/{kind}.svg"), one_picture(&book)).unwrap();
-            }
-        }
     }
 
     /// Charts that Excel saved, whose cells go by hidden names and whose colors are the theme's, change as well.
@@ -5452,6 +5455,32 @@ mod ui29_chart_tests {
             let mut again = opened(written(&mut book).unwrap());
             assert_eq!(changed_chart(&mut again, &back), "changed", "{back:?}");
             assert_eq!(one_picture(&again), first, "{back:?}");
+        }
+    }
+
+    /// The lines of the axes of these charts are as pale as their gridlines, minor ones too, and a funnel shows no
+    /// gridlines though its file has them (Excel 16.0.20625, 23 December 2026).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__the_lines_of_the_charts_of_2016_are_pale() {
+        use calc_host::ChartDesign::{Axis, Gridlines};
+        for (kind, lines) in [("waterfall", 2), ("histogram", 2), ("pareto", 2), ("box-whisker", 2), ("funnel", 1)] {
+            let mut book = newer_chart(kind, 6, false);
+            for minor in [true, false] {
+                let expected = if kind == "funnel" { "same picture" } else { "changed" };
+                assert_eq!(changed_chart(&mut book, &Gridlines { vertical: kind == "funnel", minor, shown: true }), expected, "{kind}");
+            }
+            let drawn = one_picture(&book);
+            assert_eq!(drawn.matches("data-dnacalc=\"chart-axis-line\"").count(), lines, "{kind}");
+            assert_eq!(drawn.contains("chart-gridline"), kind != "funnel", "{kind}");
+            for line in drawn.split("<line ").skip(1).filter(|line| line.starts_with("data-dnacalc=\"chart-gridline") || line.starts_with("data-dnacalc=\"chart-axis-line")) {
+                assert!(line.contains(&format!("stroke=\"{GRID}\"")), "{kind}: {line}");
+            }
+            // The line at the values goes with their axis.
+            if kind != "funnel" {
+                assert_eq!(changed_chart(&mut book, &Axis { vertical: true, shown: false }), "changed", "{kind}");
+                assert_eq!(one_picture(&book).matches("data-dnacalc=\"chart-axis-line\"").count(), 1, "{kind}");
+            }
         }
     }
 
