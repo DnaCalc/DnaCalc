@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "1c37674e307136fb",
+      "revision": "1a25db5a0815db4d",
       "tabs": [
         {
           "command": "file.page",
@@ -2618,14 +2618,11 @@
                   "label": "Data Validation"
                 },
                 {
+                  "command": "grid.select-objects",
                   "id": "TabHome.GroupEditingExcel.SelectMenuExcel.ObjectsSelect",
                   "keytip": "O",
                   "kind": "toggle",
-                  "label": "Select Objects",
-                  "unavailable": {
-                    "owner": "dc-coi23",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Select Objects"
                 },
                 {
                   "captioned": true,
@@ -6141,15 +6138,12 @@
               "line": "second-of-three"
             },
             {
+              "command": "classic.outline-settings",
               "id": "TabData.GroupOutline.OutlineSettings",
               "keytip": "L",
               "kind": "button",
               "label": "Group and Outline Settings",
-              "line": "corner",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "corner"
             }
           ],
           "keytip": "A",
