@@ -9,7 +9,7 @@ mod model;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Census};
 use calc_skin::{Budget, Evidence, Selection, SourceRef, Target, ViewId, WorkbookId};
-use dna_kit::{Fit, Live, Located, MountedView, Registry, Session, View, ViewCommand, ViewSpec};
+use dna_kit::{Fit, Live, Located, MountedView, Registry, Session, View, ViewCommand, ViewSpec, view::{Contribution, ViewLayout}};
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +32,15 @@ pub fn install(registry: &mut Registry) {
 
 struct ModelMap;
 
+/// The view's own commands on the toolbar of the window.
+const TOOLS: &[Contribution] = &[
+    Contribution { command: "map.back", label: "Zoom out" },
+    Contribution { command: "map.drill", label: "Zoom in" },
+    Contribution { command: "map.inventory", label: "Sheets" },
+    Contribution { command: "map.connections", label: "Connections" },
+    Contribution { command: "map.companion", label: "Classic companion" },
+];
+
 impl View for ModelMap {
     fn spec(&self) -> ViewSpec {
         ViewSpec {
@@ -39,6 +48,10 @@ impl View for ModelMap {
             title: "Model map".into(),
             profile: "excel-365-win-en-us".into(),
         }
+    }
+
+    fn layout(&self) -> ViewLayout {
+        ViewLayout { contributions: TOOLS, ..ViewLayout::default() }
     }
 
     fn fit(&self, census: &Census) -> Fit {

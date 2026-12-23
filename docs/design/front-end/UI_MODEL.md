@@ -31,7 +31,7 @@ Two things lie across the levels and hold no parts of their own:
 | Title bar | Mast | The workbook's name and state, the Quick Access Toolbar, the view menu, search and help | A place for a view's own commands |
 | Quick Access Toolbar | `qat` | The person's own few commands, the same in every built-in view. Save, Undo and Redo until they change it | A second ribbon |
 | View menu | `view-menu` | Which view is in the work area, a second view beside it, the panels, the look, and the list of views | A list of commands that change the workbook |
-| Command bar | Deck | The commands of the view in the work area. Classic has the ribbon. The other built-in views have one short toolbar | A second home for Save and Undo |
+| Command bar | Deck | The commands of the view in the work area. Classic has the ribbon. The other built-in views have one short toolbar: File, Calculate, then the view's own commands (`ViewLayout::contributions`) | A second home for Save and Undo |
 | Formula bar row | Bridge | The Name Box and the formula bar | |
 | Work area | Stage | The view itself | |
 | Second view | Companion | Another view of the same workbook and the same selection, beside the work area | A second workbook window |
@@ -43,6 +43,7 @@ Two things lie across the levels and hold no parts of their own:
 ## Rules that keep it clear
 
 1. **One place per command on a view's bars.** The ribbon has a command, or the toolbar has it. The Quick Access Toolbar and keys are the person's shortcuts to it, as in Excel.
+   A view with nothing in it yet may offer its ways to start in the work area, and a panel holds its own buttons while it stands beside another view.
 2. **Save, Undo and Redo are in the title bar**, because they act on the workbook and not on a view.
 3. **The view menu changes what you see, never the workbook.**
 4. **All places run the same command.** A button, a key, a menu entry, the search box and an agent give the same command id with the same condition. A place never has a handler of its own.
@@ -56,12 +57,13 @@ Two things lie across the levels and hold no parts of their own:
 - "Second view" is "Open beside Classic" (or whichever view is in the work area).
 - The Details pane is gone. It repeated the Name Box and the formula bar.
 - The ribbon folds with the arrow at its right end and with Ctrl+F1, as in Excel.
+- Notebook, Model map and Inspector drew a row of buttons inside the work area. Those buttons are on the toolbar of the window now, after File and Calculate. They follow the view that has the input.
 
 ## What still overlaps
 
 These are known and not wrong enough to change without a decision.
 
-- **A view's own tools.** Notebook, Model map and Inspector draw a row of buttons inside the work area as well as the short command bar above it. These could move into the command bar, so that every view has one bar.
+- **"Classic companion"** in Model map draws a small worksheet inside the map. "Open beside" in the view menu does nearly the same with the real Classic view.
 - **The word "page"** means an App page (`dna.page/1`), the File page, and a panel that shows a page. In the product, say "App page", "File page" and "panel".
 - **"Skin" and "look".** The file format says skin, and earlier plans use skin for a whole view. The product says "Colors and spacing" and "view".
 - **"Tool" and "panel".** Both open at the side. A tool keeps its own place, and a panel can move between the right and the bottom. The view menu lists them together because a person has no need of the difference.
