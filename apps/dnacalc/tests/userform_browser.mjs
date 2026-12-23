@@ -1,6 +1,6 @@
 // Native-only: runs dnacalc serve and uses a workbook's UserForm in headless Chromium as a person does (dc-3ir9d).
-// CHROME=<chromium> bun apps/dnacalc/tests/userform_browser.mjs [--calcforms] target/debug/dnacalc <page bundle> <workbook.xlsm> [shots dir]
-// With --calcforms the form runs on the CalcForms library, which draws it on a canvas: the person then uses the
+// CHROME=<chromium> bun apps/dnacalc/tests/userform_browser.mjs [--dnacalc] target/debug/dnacalc <page bundle> <workbook.xlsm> [shots dir]
+// The form runs on the CalcForms library, which draws it on a canvas (with --dnacalc on the older code): the person uses the
 // places where the designer put the controls, and the cells must come out the same.
 // The workbook's Workbook_Open shows UserForm1 (apps/dnacalc/tests/fixtures/userforms/controls.xlsm: Label1, TextBox1, CheckBox1,
 // OptionButton1-3, ListBox1, ComboBox1, CommandButton1 (Default), CommandButton2 (Cancel), Frame1); OK writes the
@@ -8,15 +8,15 @@
 // while the box is empty (Cancel), its Exit writes B2, and a double click on a ListBox1 row writes B3.
 // With pages.xlsm (Excel's saved form with one of every control) it turns a MultiPage page, a TabStrip tab and a
 // SpinButton, whose handlers write A1:A3, and closes with CommandButton1.
-// With messages.xlsm (--calcforms only) the form's code asks with a MsgBox while it is created and in a click.
+// With messages.xlsm (not with --dnacalc) the form's code asks with a MsgBox while it is created and in a click.
 import { spawn } from "node:child_process";
 import { resolve, join, basename } from "node:path";
 import { mkdirSync } from "node:fs";
 import { browser } from "../../../docs/guide/skinning/shots/cdp.mjs";
 
 const args = process.argv.slice(2);
-const calcforms = args[0] === "--calcforms";
-const [binary, assets, workbook, shots] = args.slice(calcforms ? 1 : 0);
+const calcforms = args[0] !== "--dnacalc";
+const [binary, assets, workbook, shots] = args.slice(calcforms ? 0 : 1);
 if (!binary || !assets || !workbook) throw new Error("Supply the dnacalc binary, the page bundle and the workbook");
 if (shots) mkdirSync(shots, { recursive: true });
 

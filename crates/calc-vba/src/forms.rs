@@ -96,6 +96,10 @@ pub trait FormView {
     fn copy(&self, _text: &str) -> Result<(), String> {
         Ok(())
     }
+    /// Show this mouse pointer over the form, by the numbers of `fmMousePointer`; 0 is the arrow.
+    fn show_pointer(&self, _pointer: i32) -> Result<(), String> {
+        Ok(())
+    }
     /// Wait for the person's next input on the form (JSON, see `view`); `None` when the window
     /// closed. A window without controls only waits until it closes.
     fn next_input(&self) -> Result<Option<String>, String> {

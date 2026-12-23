@@ -1020,6 +1020,13 @@ impl HostState {
                 && self.last_failure.is_none()
                 && self.engine.needs_recalc(&self.model)
     }
+    /// How much of the calculation in progress is done, in percent of its formulas; `None` while none runs. One that
+    /// only waits for an outside answer does not run.
+    pub fn calculation_percent(&self) -> Option<u8> {
+        let work = self.work.as_ref().filter(|_| self.has_pending_calculation())?;
+        let scheduled = work.scheduled().max(1);
+        Some((scheduled.saturating_sub(work.remaining()) * 100 / scheduled) as u8)
+    }
     /// `Application.CalculationState` (XlCalculationState): 2 (xlPending) while a recalculation
     /// waits or dirty formulas remain (including manual mode, after cancel, or after a failure);
     /// also after any calculation with iteration on while a cycle stands, until a calculation with
