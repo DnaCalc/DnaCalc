@@ -385,18 +385,16 @@ fn label(at: CellKey) -> String {
 fn literal(s: &str) -> String {
     s.replace('~', "~~").replace('*', "~*").replace('?', "~?")
 }
-/// Whether protection refuses a person's filter command at `at`. `toggle` switches a filter on or off; the other commands
-/// change the choices of the filter that is there, or switch one on where there is none.
-pub fn filter_protected(host: &HostState, at: CellKey, toggle: bool) -> bool {
-    let definitions = host.model().definitions();
-    let filter = definitions.tables().iter().find(|table| table.area.contains(at))
-        .map_or_else(|| definitions.auto_filter(at.sheet()), |table| table.filter.as_ref());
-    host.protection_refuses(at.sheet(), filter_edit(filter, toggle)).unwrap_or(true)
+/// Whether protection refuses a person's filter command on `sheet`. `toggle` is Data > Filter; the other commands choose
+/// what a filter shows, and Filter by Selected Cell's Value also switches one on where there is none (Excel 16.0.20625,
+/// docs/research/protection-2026-12-22).
+pub fn filter_protected(host: &HostState, sheet: SheetId, toggle: bool) -> bool {
+    host.protection_refuses(sheet, filter_edit(toggle)).unwrap_or(true)
 }
 
-/// What protection is asked about a change to `filter`.
-fn filter_edit(filter: Option<&AutoFilter>, toggle: bool) -> crate::ProtectedEdit<'static> {
-    if toggle || filter.is_none() { crate::ProtectedEdit::Checked } else { crate::ProtectedEdit::Filter }
+/// What protection is asked about a change to a filter.
+fn filter_edit(toggle: bool) -> crate::ProtectedEdit<'static> {
+    if toggle { crate::ProtectedEdit::Checked } else { crate::ProtectedEdit::Filter }
 }
 
 fn validate_editable_sheet(host: &HostState, sheet: SheetId, edit: crate::ProtectedEdit<'_>) -> Result<(), String> {
@@ -547,7 +545,7 @@ pub(crate) fn prepare_for(
         return Err(refusal("on rows containing tables is not modelled"));
     }
 
-    let edit = filter_edit(old, matches!(change, FilterChange::Enable { .. } | FilterChange::Remove));
+    let edit = filter_edit(matches!(change, FilterChange::Enable { .. } | FilterChange::Remove));
     let mut seed = None;
     let change = match change {
         FilterChange::EnableColumn {

@@ -1684,6 +1684,8 @@ pub enum PastePart {
     FormulasAndNumberFormats,
     ValuesAndNumberFormats,
     AllMergingConditionalFormats,
+    /// Format Painter: the formats, and on a protected sheet the source's lock with them.
+    Painted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
