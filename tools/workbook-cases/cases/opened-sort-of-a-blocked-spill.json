@@ -1,0 +1,39 @@
+{
+  "case": "opened-sort-of-a-blocked-spill",
+  "description": "after step 1 [\"sort\",\"My Sheet!A3:B8\",1,\"desc\",false]: Some(\"Sorting moving multirow or blocked array formulas is not modelled (dc-971p); nothing was changed\"), not None",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "opened-sort-of-a-blocked-spill",
+    "detail": "after step 1 [\"sort\",\"My Sheet!A3:B8\",1,\"desc\",false]: Some(\"Sorting moving multirow or blocked array formulas is not modelled (dc-971p); nothing was changed\"), not None",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 667,
+    "signature": "loaded | refused one way: Sorting moving multirow or blocked array formulas is not modelled (dc-#p); nothing was changed"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "sort",
+      "My Sheet!A3:B8",
+      1,
+      "desc",
+      false
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A3": "=$C$3:C7",
+          "A6": 1
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}
