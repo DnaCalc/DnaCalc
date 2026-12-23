@@ -583,27 +583,13 @@ fn xlookup_returns_a_row_or_column_from_a_rectangle() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn array_form_review__stored_as_excel_stores_them() {
-    let open: [(&str, &[&str]); 2] = [
+    let open: [(&str, &[&str]); 1] = [
         (
             "dc-otkr6",
             &[
                 "KCat&\"a\"",
                 "InfN*2",
                 "InfN",
-            ],
-        ),
-        (
-            "dc-phihx",
-            &[
-                "INDEX(S!B:B,MATCH(2,S!A:A,0))",
-                "INDEX(Tab[Val],MATCH(2,Tab[Key],0))",
-                "INDEX(S!A1:B6,+2,2)",
-                "INDEX(S!A1:B6,0.0,2)",
-                "INDEX(S!A1:B6,-0,2)",
-                "INDEX(S!A1:B6,00,1)",
-                "INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),2)",
-                "INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),MATCH(2,S!A1:B1,0))",
-                "IFERROR(INDEX(S!B:B,MATCH(2,S!A:A,0)),\"\")",
             ],
         ),
     ];
@@ -617,7 +603,11 @@ fn array_form_review__stored_as_excel_stores_them() {
         let [entered, stored, array, ..] = cells[..] else {
             panic!("{row}")
         };
-        let form = calc_doc::file_form_with_links(&text(entered), &names, &links)
+        // As entry does first: `+2` is written `2`, and `00` is written `0`.
+        let tree = calc_fml::parse_formula(&format!("={entered}"));
+        let typed = calc_fml::eval::canonicalize_entry_numbers(&tree);
+        let typed = typed.as_deref().map_or(entered, |typed| &typed[1..]);
+        let form = calc_doc::file_form_with_links(&text(typed), &names, &links)
             .unwrap_or_else(|error| panic!("{entered}: {error:?}"));
         let ours = (String::from_utf16(&form.text).unwrap(), form.dynamic);
         let agrees = ours == (stored.to_owned(), array == "true");
@@ -732,4 +722,32 @@ fn an_intersection_is_left_out_only_of_an_ordinary_formula() {
         assert_eq!(form(entered, &review_names()), (stored_text.to_owned(), array), "{entered}");
     }
     assert_eq!(form("Rng+@Rng", &review_names()), ("Rng+_xlfn.SINGLE(Rng)".to_owned(), true));
+}
+
+/// The functions asked as INDEX's row number: MATCH, a whole number and a LET that gives one of them select one
+/// position (Excel 16.0.20625, 2026-12-23, dc-phihx).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn index_takes_one_position_from_match_and_a_whole_number() {
+    for (row, array) in [
+        ("MATCH(2,S!A1:A6)", false),
+        ("(MATCH(2,S!A1:A6,0))", false),
+        ("LET(k,2,k)", false),
+        ("LET(k,MATCH(2,S!A1:A6,0),k)", false),
+        ("COLUMN()", true),
+        ("COLUMNS(S!A1:B1)", true),
+        ("COUNT(S!A1:A2)", true),
+        ("SUM(S!A1:A2)", true),
+        ("MAX(S!A1:A3)", true),
+        ("ABS(2)", true),
+        ("LEN(\"ab\")", true),
+        ("INT(2.5)", true),
+        ("VLOOKUP(2,S!A1:B6,1,0)", true),
+        ("LOOKUP(2,S!A1:A6)", true),
+        ("FIND(\"b\",\"ab\")", true),
+        ("TRUE", true),
+        ("-1", true),
+    ] {
+        assert_eq!(form(&format!("INDEX(S!B1:B6,{row})"), &[]).1, array, "{row}");
+    }
 }

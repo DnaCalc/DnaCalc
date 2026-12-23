@@ -182,6 +182,8 @@ struct Shape {
     /// name (`2`, `(2)`, `+2`, `LET(k,2,k)`), which selects one row or column in INDEX; a 1 is one
     /// row or column in OFFSET's size.
     position: Option<f64>,
+    /// It is a call of MATCH that gives one position.
+    matched: bool,
 }
 
 impl Shape {
@@ -877,7 +879,7 @@ impl Walk<'_, '_> {
         // and `=LET(k,2,INDEX(T,k,1))` #REF!, T being one value there).
         let literal_index = rule == FileShapeRule::IndexNumbers
             && arguments.len() >= 2
-            && shapes.iter().skip(1).take(2).all(|shape| shape.position.is_some());
+            && shapes.iter().skip(1).take(2).all(|shape| shape.position.is_some() || !self.reads() && shape.matched);
         // Excel 20625 (dc-mlhgn): INDEX(matrix, 1) returns a whole row
         // from a value array, even under T. A range uses reference
         // selection instead. Keep two positive integer selectors scalar.
@@ -1105,6 +1107,7 @@ impl Walk<'_, '_> {
             one_element,
             value: gives_value || chosen_value || read_as_value,
             returned: !gives_value,
+            matched: rule == FileShapeRule::GivesPosition && !multi,
             worked_below: worked_below && !others,
             ..Shape::default()
         })
