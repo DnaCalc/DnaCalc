@@ -4458,9 +4458,19 @@ fn go_to_special_finds_cells_by_kind_in_the_selection_or_on_the_sheet() {
         find(area((1, 1), (4, 3)), key(1, 1), SpecialCells::VisibleCellsOnly).unwrap().areas,
         vec![area((1, 1), (2, 1)), area((1, 3), (2, 3)), area((4, 1), (4, 1)), area((4, 3), (4, 3))]
     );
+    // The same where the rows are hidden to the end of the sheet, which the geometry says in one word.
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(4, stamp, ModelChange::SetRowsHidden { sheet, bands: vec![(6, 1_048_576)], hidden: true })).unwrap();
+    let geometry = query::Geometry::decode(operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap()).unwrap().body;
+    assert!(geometry.rows_hidden && geometry.rows.len() < 20);
+    assert_eq!(
+        find(area((1, 1), (1_048_576, 1)), key(1, 1), SpecialCells::VisibleCellsOnly).unwrap().areas,
+        vec![area((1, 1), (2, 1)), area((4, 1), (5, 1))]
+    );
+    operator.run(Operation::Undo).unwrap();
     // Data validation: every validated cell, or the active cell's rule.
     let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
-    operator.commit(revised(4, stamp, ModelChange::SetValidation {
+    operator.commit(revised(5, stamp, ModelChange::SetValidation {
         selected: area((8, 1), (9, 1)),
         settings: ValidationSettings::List { source: "a,b".into() },
     })).unwrap();

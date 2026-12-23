@@ -1,4 +1,5 @@
 //! Physical dimensions written through the existing worksheet XML reader and raw-tag writer.
+use crate::load::manifest::is_true;
 use super::{SaveRefusal, reader::Reader, text::RawTag};
 use crate::{
     load::MAIN_NAMESPACE,
@@ -243,36 +244,41 @@ pub(super) fn rewrite(
     let default_width = layout
         .default_column_width(sheet)
         .map(|width| width.get().to_string());
-    let mut pending_default = (default_height.is_some() || default_width.is_some())
+    let rows_hidden = layout.rows_hidden_by_default(sheet);
+    let mut pending_default = (default_height.is_some() || default_width.is_some() || rows_hidden)
         .then_some((default_height.as_deref(), default_width.as_deref()));
     loop {
         match reader.expect()? {
             (XmlEvent::Start(child), start)
-                if child.name.is(MAIN_NAMESPACE, "sheetFormatPr") && pending_default.is_some() =>
+                if child.name.is(MAIN_NAMESPACE, "sheetFormatPr")
+                    && (pending_default.is_some() || is_true(child.attribute("zeroHeight")) != rows_hidden) =>
             {
                 let tag = RawTag::parse(&xml.bytes()[start.0..start.1]);
                 let end = reader.element_end()?;
                 let (height, width) = pending_default.take().unwrap_or_default();
                 let mut changes = Vec::new();
                 if height.is_some() {
-                    changes.extend([("defaultRowHeight", height), ("customHeight", Some("1")), ("zeroHeight", None)]);
+                    changes.extend([("defaultRowHeight", height), ("customHeight", Some("1"))]);
                 }
                 if width.is_some() {
                     changes.push(("defaultColWidth", width));
+                }
+                if is_true(child.attribute("zeroHeight")) != rows_hidden {
+                    changes.push(("zeroHeight", rows_hidden.then_some("1")));
                 }
                 out.extend(tag.rebuilt(&changes, tag.is_empty()));
                 out.extend_from_slice(&xml.bytes()[start.1..end]);
             }
             (XmlEvent::Start(child), start) if child.name.is(MAIN_NAMESPACE, "cols") => {
                 if let Some((height, width)) = pending_default.take() {
-                    out.extend(defaults_tag(&prefix, height, width));
+                    out.extend(defaults_tag(&prefix, height, width, rows_hidden));
                 }
                 out.extend(cols(&mut reader, xml, start, sheet, layout, styles)?);
                 have_cols = true;
             }
             (XmlEvent::Start(child), start) if child.name.is(MAIN_NAMESPACE, "sheetData") => {
                 if let Some((height, width)) = pending_default.take() {
-                    out.extend(defaults_tag(&prefix, height, width));
+                    out.extend(defaults_tag(&prefix, height, width, rows_hidden));
                 }
                 if !have_cols
                     && (layout.bands(sheet, Axis::Columns).next().is_some()
@@ -299,9 +305,10 @@ pub(super) fn rewrite(
 }
 
 /// The element for a sheet that has none. The file format requires a row height, so a width alone comes with 15 points.
-fn defaults_tag(prefix: &str, height: Option<&str>, width: Option<&str>) -> Vec<u8> {
+fn defaults_tag(prefix: &str, height: Option<&str>, width: Option<&str>, rows_hidden: bool) -> Vec<u8> {
     let width = width.map(|width| format!(" defaultColWidth=\"{width}\"")).unwrap_or_default();
     let custom = if height.is_some() { " customHeight=\"1\"" } else { "" };
     let height = height.unwrap_or("15");
-    format!("<{prefix}sheetFormatPr{width} defaultRowHeight=\"{height}\"{custom}/>").into_bytes()
+    let zero = if rows_hidden { " zeroHeight=\"1\"" } else { "" };
+    format!("<{prefix}sheetFormatPr{width} defaultRowHeight=\"{height}\"{custom}{zero}/>").into_bytes()
 }

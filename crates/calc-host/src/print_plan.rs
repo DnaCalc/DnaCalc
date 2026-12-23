@@ -20,6 +20,7 @@ pub fn print_geometry(host: &HostState, sheet: SheetId) -> Geometry {
     if let Some(geometry) = host.sheet_geometry(sheet) {
         print.default_row_height = geometry.default_row_height;
         print.default_column_width = geometry.default_column_width;
+        print.rows_hidden = geometry.rows_hidden;
         print.base_column_width = geometry.base_column_width;
         print.columns = geometry
             .columns
