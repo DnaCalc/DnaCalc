@@ -20802,11 +20802,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-node='h-2']", "aria-pressed", "false")),
             Action::Wait(Check::Js("three routes made three edits", "__dnaProbe().stamp.model === 3")),
             // A path the profile lists and nothing builds yet says who owes it.
-            Action::Keys("grid", "\u{e03a}awt"),
-            Action::Wait(Check::Js("Data Table says it is not built",
-                "[...document.querySelectorAll('[role=status],[role=alert]')].some(line => line.textContent.includes('Data Table'))")),
-            // The keys went into Data, and the ribbon with them.
-            Action::Wait(Check::Attr("[data-ribbon-tab='a']", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}nsdc"),
+            Action::Wait(Check::Js("Create Custom Combo Chart says it is not built",
+                "[...document.querySelectorAll('[role=status],[role=alert]')].some(line => line.textContent.includes('Create Custom Combo Chart'))")),
+            // The keys went into Insert, and the ribbon with them.
+            Action::Wait(Check::Attr("[data-ribbon-tab='n']", "aria-selected", "true")),
             Action::Click("[data-ribbon-tab='h']"),
         ],
         checks: &[
