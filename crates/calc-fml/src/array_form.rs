@@ -346,8 +346,8 @@ impl Walk<'_, '_> {
         shape
     }
 
-    /// Walks a whole formula or an operand of an operator. An ordinary formula intersects there by
-    /// itself, so an `@` over what may be several values is implied, unless that is in brackets
+    /// Walks a whole formula, an operand of an operator or an argument that takes one value. An ordinary
+    /// formula intersects there by itself, so an `@` over what may be several values is implied, unless that is in brackets
     /// (Excel 16.0.20625: `=@Rng`, `=@SORT(A1:A3)`, `=@OFFSET(A1,0,0,3)` and `=1+@A1:A3` are stored
     /// without it, `=@(Rng)`, `=@A1`, `=@SUM(A1:A3)` and `=SUM(@A1:A3)` with it).
     fn operand(&mut self, node: &SyntaxNode, depth: usize) -> Result<Shape, FileFormError> {
@@ -783,7 +783,21 @@ impl Walk<'_, '_> {
         let own = calc_catalogue::named(&upper);
         for (position, argument) in arguments.iter().enumerate() {
             let array_place = own.is_some_and(|d| self.argument_place(d, position));
-            let shape = self.walk_at(argument, depth + 1, array_place)?;
+            // An ordinary formula intersects by itself at a parameter that takes one value and runs over a
+            // range in an array formula, too: `=ABS(@A1:A3)` is stored as `ABS(A1:A3)` (Excel 16.0.20625).
+            // Below a place that takes an array it may not, so there the `@` stays.
+            let intersects = !self.array_place
+                && !array_place
+                && own.zip(entry).is_some_and(|(d, entry)| {
+                    !entry.positions.is_empty()
+                        && d.parameter(position).is_some_and(|p| p.class == calc_catalogue::ParameterClass::Value)
+                        && calc_catalogue::file_form_lifts_range(d, entry, position)
+                });
+            let shape = if intersects {
+                self.operand(argument, depth + 1)?
+            } else {
+                self.walk_at(argument, depth + 1, array_place)?
+            };
             shapes.push(shape);
         }
         // `@x` in a compiled formula's text (`_xlfn.SINGLE(x)`).

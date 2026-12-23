@@ -740,5 +740,30 @@ fn an_intersection_is_left_out_only_of_an_ordinary_formula() {
     assert_eq!(stored("@Rng", Dynamic), "_xlfn.SINGLE(Rng)");
     assert_eq!(stored("1+@Rng", Legacy), "1+Rng");
     assert_eq!(stored("1+@Rng", Dynamic), "1+_xlfn.SINGLE(Rng)");
+    // Asked on 2026-12-23.
+    for (entered, stored_text, array) in [
+        ("ABS(@S!A1:A3)", "ABS(S!A1:A3)", false),
+        ("SUM(@S!A1:A3)", "SUM(_xlfn.SINGLE(S!A1:A3))", false),
+        // These two were not asked: a parameter that takes no range keeps the `@`, and so does an array formula.
+        ("EOMONTH(@S!A1:A3,0)", "EOMONTH(_xlfn.SINGLE(S!A1:A3),0)", false),
+        ("ABS(@S!A1:A3)+S!A1:A3", "ABS(_xlfn.SINGLE(S!A1:A3))+S!A1:A3", true),
+        ("@LET(x,Rng,x)", "_xlfn.LET(_xlpm.x,Rng,_xlpm.x)", false),
+        ("@LAMBDA(x,x+1)(2)", "_xlfn.SINGLE(_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(2))", true),
+        (
+            "MAP(S!A1:A3,LAMBDA(x,@x+1))",
+            "_xlfn.MAP(S!A1:A3,_xlfn.LAMBDA(_xlpm.x,_xlfn.SINGLE(_xlpm.x)+1))",
+            true,
+        ),
+        ("SUM(LAMBDA(x,x)(2))", "SUM(_xlfn.LAMBDA(_xlpm.x,_xlpm.x)(2))", false),
+        ("SUM(LAMBDA(x,x+1)(2))", "SUM(_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(2))", true),
+        ("LAMBDA(x,x+1)", "_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)", true),
+        (
+            "SUM(BYROW(S!A1:B3,LAMBDA(r,SUM(r*2))))",
+            "SUM(_xlfn.BYROW(S!A1:B3,_xlfn.LAMBDA(_xlpm.r,SUM(_xlpm.r*2))))",
+            true,
+        ),
+    ] {
+        assert_eq!(form(entered, &review_names()), (stored_text.to_owned(), array), "{entered}");
+    }
     assert_eq!(form("Rng+@Rng", &review_names()), ("Rng+_xlfn.SINGLE(Rng)".to_owned(), true));
 }
