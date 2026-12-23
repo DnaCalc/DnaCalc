@@ -19,7 +19,10 @@
 //!
 //! What is stored differs from what is read whole in two places, each measured (dc-i2k9s): INDEX of a
 //! value with a 0 (`=EDATE(INDEX(1,0,0),0)` is stored as an array formula) and XLOOKUP over array constants
-//! of one row or column (stored as an ordinary one).
+//! of one row or column (stored as an ordinary one). In three more, how Excel stores the formula is not measured,
+//! and its answer is an array formula's: an array constant that selects (`=SUM(CHOOSE({1,2},A1:A3,A1:A3))` 12), an
+//! array given to a parameter that takes a reference (`=DSUM(IF(TRUE,{1,2}),1,D1:D2)` spills) and SWITCH or IFS
+//! where a legacy formula intersects (`=TYPE(SWITCH(1,1,A1:A2))` 64).
 //!
 //! Three kinds of call take an array whole below a place that takes one (ROWS's, SORT's, passed
 //! down through operators and value parameters, not into LET), and make an array formula anywhere else:
@@ -338,6 +341,24 @@ impl Walk<'_, '_> {
     /// that keeps its `@` (Excel 16.0.20625).
     fn reads(&self) -> bool {
         self.question == Question::ReadsWhole || self.intersected
+    }
+
+    /// Whether the walk asks how Excel stores the formula, which is how it calculates it.
+    fn stores(&self) -> bool {
+        self.question != Question::ReadsWhole
+    }
+
+    /// Whether `shape` is an array given to a parameter that takes a reference, which makes a formula an array
+    /// formula as Excel stores and calculates it: it answers for each element (`=DSUM(IF(TRUE,{1,2}),1,D1:D2)`
+    /// and `=COUNTBLANK(IF(TRUE,{1,2}))` spill two errors).
+    fn stands_for_a_reference(&self, d: calc_catalogue::DeclarationRef, position: usize, shape: Shape) -> bool {
+        self.stores()
+            && (shape.constant_array || shape.array_result)
+            && d.parameter(position).is_some_and(|parameter| {
+                parameter.class == calc_catalogue::ParameterClass::Reference
+                    || parameter.entry == calc_catalogue::EntryClass::Reference
+                    || d.traits().lift_computed_array && parameter.class != calc_catalogue::ParameterClass::Value
+            })
     }
 
     /// The shape of a LAMBDA's parameter. It may be given an array, whatever the LAMBDA is called with
@@ -843,10 +864,11 @@ impl Walk<'_, '_> {
             // it gives one value, or runs over an array at a parameter that takes one.
             if let Some(d) = own {
                 let runs = shapes.iter().enumerate().any(|(position, shape)| {
-                    shape.multi
+                    self.stands_for_a_reference(d, position, *shape) || shape.multi
                         && !shape.worked_below
                         && d.parameter(position).is_some_and(|parameter| {
-                            parameter.class == calc_catalogue::ParameterClass::Value || parameter.kernel_lifts
+                            parameter.class == calc_catalogue::ParameterClass::Value
+                                || parameter.kernel_lifts
                         })
                 });
                 self.dynamic |= runs;
@@ -938,6 +960,11 @@ impl Walk<'_, '_> {
                 multi = true;
                 continue;
             }
+            if declaration.is_some_and(|d| self.stands_for_a_reference(d, position, *shape)) {
+                multi = true;
+                self.dynamic = true;
+                continue;
+            }
             if !(shape.multi || shape.array_result)
                 || takes_ranges
                 || entry.positions.is_empty()
@@ -1018,7 +1045,9 @@ impl Walk<'_, '_> {
                 && shape.may_be_reference();
             // VLOOKUP's column number is one value though a reference reaches it.
             let one_value = reads_whole && !draws_one && lifts_range && !base;
-            if crosses && !runs && !shape.may_be_reference() || draws_one && !cell_by_cell {
+            // Stored and calculated, what SWITCH and IFS return counts as a reference here.
+            let crossed = shape.may_be_reference() || shape.returned && self.stores();
+            if crosses && !runs && !crossed || draws_one && !cell_by_cell {
                 continue;
             }
             multi = true;
@@ -1053,7 +1082,8 @@ impl Walk<'_, '_> {
                 || cell_by_cell
                 || one_value
                 || crosses
-                || class == Some(calc_catalogue::ParameterClass::Value) && !(shape.constant_array && selects);
+                || class == Some(calc_catalogue::ParameterClass::Value)
+                    && !(shape.constant_array && selects && !self.stores());
         }
         // INDEX with a row or column number of 0 gives a whole column or row: of a reference a
         // reference, and of a value an array the function makes, which a value parameter lifts
