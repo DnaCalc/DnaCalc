@@ -25211,6 +25211,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Rendered("[data-dnacalc=draw-surface]", true)),
             Action::Drag("[data-cell=B3]", "[data-cell=D8]"),
             Action::Wait(Check::Rendered("[data-worksheet-shape^='Oval'][data-object-selected=true]", true)),
+            Action::Click("[data-cell=F2]"),
             Action::KeyChord("\u{e008}", "\u{e03b}"),
             Action::Wait(Check::Js("another sheet is active", "document.querySelectorAll('.dna-book-sheets [data-sheet-tab]').length === 2")),
             Action::Wait(Check::Absent("[data-worksheet-shape]")),
