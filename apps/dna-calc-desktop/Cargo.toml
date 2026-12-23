@@ -20,7 +20,6 @@ calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-object-model = { path = "../../crates/calc-object-model" }
 calc-com-host = { path = "../../crates/calc-com-host" }
 calc-addin-host = { path = "../../crates/calc-addin-host" }
-calc-xll-host = { path = "../../crates/calc-xll-host" }
 calc-xll-abi = { path = "../../crates/calc-xll-abi" }
 calc-value = { path = "../../crates/calc-value" }
 calc-chart-render = { path = "../../crates/calc-chart-render" }
@@ -38,6 +37,8 @@ calc-xll-abi = { path = "../../crates/calc-xll-abi" }
 # calc-platform-desktop refuses wasm32 with its own compile_error!, which would stop cargo before this package's own refusal
 # (the architecture check wasm-refusal wants it from this package's sources), so wasm32 does not reach it.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The user's region (carrier.rs) on every platform; the add-ins themselves are Windows' only.
+calc-xll-host = { path = "../../crates/calc-xll-host" }
 calc-host = { path = "../../crates/calc-host" }
 # Debug VBA (dc-21icn): the CalcVBA debug agent in the workbook's project (vba_debug.rs).
 calc-vba-debug = { path = "../../crates/calc-vba-debug" }
@@ -51,6 +52,6 @@ serde_json = "=1.0.154"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calc-doc = { path = "../../crates/calc-doc" }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "256f9cfb8914267d5584f20f8ffa209d3c8153d0" }
+calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "0b52476c948b30c666da75c569960a4aadc725e5" }
 cfb = "=0.10.0"
 miniz_oxide = "=0.8.9"
