@@ -376,7 +376,11 @@
   }
 
   function update(form, state) {
-    form.caption.textContent = state.caption;
+    if (state.caption !== undefined) { form.caption.textContent = state.caption; }
+    if (form.drawing) {
+      if (state.steps) { form.drawing.draw(state); }
+      return;
+    }
     css(form.client, { width: state.width + "px", height: state.height + "px", background: state.back, color: state.fore });
     css(form.client, fontOf(state.font));
     // Left and Top as code last set them; a state that repeats them leaves a moved window alone.
@@ -403,6 +407,18 @@
         form.placing = false;
       }
     }
+  }
+
+  // A form of the CalcForms library, which calcforms.js draws in the window's client area.
+  function openDrawn(form, model) {
+    css(form.client, { width: model.width + "px", height: model.height + "px" });
+    form.caption.textContent = model.caption;
+    document.body.appendChild(form.root);
+    if (model.left !== null || model.top !== null) { place(form, model.left, model.top); }
+    forms.set(form.id, form);
+    form.drawing = window.__dnacalcCalcForms.open(form.client, model.caption, function (turn) {
+      carrier.send(JSON.stringify({ form: form.id, turn: turn }));
+    });
   }
 
   function open(model) {
@@ -453,6 +469,10 @@
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
     });
+    if (model.drawn) {
+      openDrawn(form, model);
+      return;
+    }
     // Controls, inside their Frames.
     model.controls.forEach(function (control) {
       var wrap = build(form, control);
@@ -479,6 +499,9 @@
     }
   }
 
+  if (window.__dnacalcCalcForms) {
+    carrier.send("letters\t" + JSON.stringify(window.__dnacalcCalcForms.letterWidths()));
+  }
   carrier.listen(function (text) {
     var message = JSON.parse(text);
     if (message.open) { open(message.open); }

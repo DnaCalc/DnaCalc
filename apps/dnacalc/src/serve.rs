@@ -32,8 +32,12 @@ mod userforms;
 const BRIDGE: &str = include_str!("../../dna-calc-preview/web/desktop-bridge.js");
 /// Draws a macro's UserForm in the page and sends the person's input back (dc-3ir9d).
 const USERFORM_SCRIPT: &str = include_str!("../../dna-calc-preview/web/userform.js");
+/// Draws a form that runs on CalcForms, inside the window that `userform.js` opens for it.
+const CALCFORMS_SCRIPT: &str = include_str!("../../dna-calc-preview/web/calcforms.js");
 /// The mark of a UserForm message on the socket, both ways.
 const FORM_MARK: &str = "@form\u{2}";
+/// The page's letter widths, among its UserForm messages.
+const LETTERS_MARK: &str = "letters\t";
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 const STACK: usize = 256 * 1024 * 1024;
 const NO_DOCUMENT: Document<'static> = Document {
@@ -53,6 +57,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut deployment = None;
     let mut addins = Vec::new();
     let mut locale = None;
+    let mut calcforms = false;
     // Without the option the level is Off and the person may choose Guarded in the page.
     let mut policy = MacroPolicy::default();
     let mut args = args.iter();
@@ -69,6 +74,11 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             "--deployment" => deployment = Some(args.next().ok_or("--deployment needs a file")?),
             "--locale" => locale = Some(args.next().ok_or("--locale needs a culture such as en-US")?),
             "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
+            "--forms" => match args.next().map(String::as_str) {
+                Some("dnacalc") => calcforms = false,
+                Some("calcforms") => calcforms = true,
+                _ => return Err("--forms needs dnacalc or calcforms".into()),
+            },
             SERVE_MACRO_LEVEL_FLAG => {
                 let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
                 let level = MacroSecurity::parse(value)
@@ -92,7 +102,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         }
     };
     let deployment = calc_platform_desktop::deployment::read(deployment.map(Path::new))?;
-    let mut runner = Runner::bind_with_addins(page, port, addins, policy, regional)?;
+    let mut runner = Runner::bind_with_addins(page, port, addins, policy, regional, calcforms)?;
     if let Some(source) = deployment {
         runner.deploy(&source)?;
     }
@@ -148,7 +158,7 @@ struct Policy {
 
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
-        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?)
+        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?, false)
     }
 
     /// Every window this server starts follows the deployment.
@@ -165,6 +175,7 @@ impl Runner {
         paths: Vec<String>,
         policy: MacroPolicy,
         regional: calc_host::HostOptions,
+        calcforms: bool,
     ) -> Result<Self, String> {
         let level = policy.level();
         if page.get("index.html").is_none() {
@@ -185,6 +196,10 @@ impl Runner {
             .stack_size(STACK)
             .spawn(move || {
                 calc_host::use_deep_stack_evaluation();
+                if calcforms {
+                    calc_host_vba::calcforms::use_for_all_projects();
+                    calc_host_vba::calcforms::set_text_shaper(Some(Arc::new(calc_host_vba::calcforms::PageLetters)));
+                }
                 let startup = (|| {
                     let runtime = calc_host::automation::HostRuntime::new();
                     // The add-ins load before the first workbook.
@@ -396,6 +411,8 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
             BRIDGE.as_bytes()
         } else if name == "userform.js" {
             USERFORM_SCRIPT.as_bytes()
+        } else if name == "calcforms.js" {
+            CALCFORMS_SCRIPT.as_bytes()
         } else if name == "office-addins.json" {
             &policy.office.index
         } else if name == "office-host.js" && policy.office.has_frames() {
@@ -412,7 +429,7 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
                 };
                 let bridge = format!(concat!(
                     "{deployment}<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
-                    "<script src=\"userform.js\"></script>\n",
+                    "<script src=\"calcforms.js\"></script>\n<script src=\"userform.js\"></script>\n",
                     "{office}<script type=\"module\""
                 ), deployment = policy.deployment, office = office);
                 injected = html.replacen("<script type=\"module\"", &bridge, 1);
@@ -1119,6 +1136,11 @@ fn relay(
         match socket.read() {
             Ok(Message::Text(text)) => {
                 if let Some(input) = text.as_str().strip_prefix(FORM_MARK) {
+                    // The page's letter widths, which must not wait for a form to be open.
+                    if let Some(widths) = input.strip_prefix(LETTERS_MARK) {
+                        calc_host_vba::calcforms::PageLetters::tell(widths)?;
+                        continue;
+                    }
                     forms.send(input.to_owned()).map_err(|_| "owner unavailable")?;
                 } else {
                     to_owner.send(ToOwner::Text(id, text.as_str().to_owned())).map_err(|_| "owner unavailable")?;
@@ -1934,7 +1956,7 @@ End Sub
             0,
             vec![addin.display().to_string()],
             MacroPolicy::pinned_for_serve(MacroSecurity::Guarded),
-            american(),
+            american(), false,
         ).unwrap();
         let thread = start(&runner);
         let mut request = format!("ws://{}{}socket", runner.policy.authority, runner.policy.prefix)
@@ -2176,7 +2198,7 @@ End Sub
             b"<script type=\"module\" src=\"boot.js\"></script>".to_vec(),
         )])).unwrap();
         let runner = Runner::bind_with_addins(
-            page, 0, vec![manifest.display().to_string()], MacroPolicy::pinned_for_serve(MacroSecurity::Guarded), american(),
+            page, 0, vec![manifest.display().to_string()], MacroPolicy::pinned_for_serve(MacroSecurity::Guarded), american(), false,
         ).unwrap();
         let policy = &runner.policy;
         let response = http(&runner, &format!("{}office-addins.json", policy.prefix), &policy.authority, "");
