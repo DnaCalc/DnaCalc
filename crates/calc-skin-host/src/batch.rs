@@ -2476,6 +2476,21 @@ fn prepare_one(
                     areas.extend(touched.iter().copied());
                     ranges_with_metadata.extend(touched);
                 }
+                ModelChange::ShowAllNotes { shown } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Show or close all notes as one workbook change"));
+                    }
+                    let held = state.session(); let host = held.host();
+                    let shown = calc_host::prepare_show_notes(host, *shown);
+                    for edit in &shown {
+                        if let calc_host::CellEdit::ReviewNotes { sheet, .. } = edit {
+                            let notes = host.model().definitions().review_notes(*sheet);
+                            ranges_with_metadata.extend(notes.iter().map(|note| GridArea::cell(note.at)));
+                        }
+                    }
+                    edits.extend(shown);
+                }
                 ModelChange::ConvertNotes { sheet } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

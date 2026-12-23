@@ -1775,7 +1775,7 @@ pub enum ModelChange {
     /// Removes every outline group of the worksheet's rows and columns. Hidden rows and columns stay hidden.
     ClearOutline { sheet: Sheet },
     /// Groups the rows and columns that the worksheet's summary formulas are about, in place of the groups there are:
-    /// those of the formulas in `area`, or of the whole worksheet. New in 1.57.
+    /// those of the formulas in `area`, or of the whole worksheet. New in 1.58.
     AutoOutline { sheet: Sheet, area: Option<Area> },
     /// Puts the summary rows of the worksheet's outline below or above their detail, and the summary columns
     /// right or left of it.
@@ -2036,6 +2036,8 @@ pub enum ModelChange {
     Checkboxes { areas: Vec<Area>, change: CheckboxChange },
     /// Convert to Comments: every note of the worksheet becomes a comment. New in 1.55.
     ConvertNotes { sheet: Sheet },
+    /// Show All Notes: every note of the workbook stays open beside its cell, or none does. New in 1.57.
+    ShowAllNotes { shown: bool },
     /// Merge Across: each row of each area becomes one merged cell holding its first value.
     MergeAcross {
         areas: Vec<Area>,

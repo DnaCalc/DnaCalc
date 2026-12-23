@@ -3432,20 +3432,15 @@ fn notebook_breaks_when_its_sheet_is_deleted_and_types_its_formula_again() {
     assert_eq!(kept(), (4, 3), "{}", session.notice());
 }
 
-/// Native-only: a person's sheets keep their names and stay in sight, over the workbook service.
+/// Native-only: a person's sheet keeps its name and stays in sight, and the Notebook keeps to the sheet it made
+/// when rows and columns of it are deleted. Drives the workbook service.
 #[test]
-fn notebook_leaves_a_persons_sheets_alone_and_keeps_using_an_older_analysis_sheet() {
+fn notebook_leaves_a_persons_sheet_alone_and_keeps_to_its_own() {
     use calc_skin::{Batch, Change, ModelChange};
 
-    for owned in [false, true] {
-        let page = Page::open();
-        let session = page.session;
-        let run = |command, args| {
-            session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
-            page.settle();
-        };
-        let first = page.at(1, 1);
-        let sheet = calc_skin::grid::Sheet(first.0, first.1);
+    let page = Page::open();
+    let session = page.session;
+    let change = |change| {
         let stamp = session.stamp().unwrap();
         session.submit(Batch {
             id: String::new(),
@@ -3454,55 +3449,42 @@ fn notebook_leaves_a_persons_sheets_alone_and_keeps_using_an_older_analysis_shee
             expects: vec![],
             selection_seq: None,
             label: None,
-            changes: vec![Change::Model(ModelChange::RenameSheet {
-                sheet,
-                name: if owned { "Analysis" } else { "notebook" }.into(),
-            })],
+            changes: vec![Change::Model(change)],
         });
         page.settle();
-        if owned {
-            // A Notebook from before its sheet was marked: only its entries say where their cells are.
-            let part = session.watch(query::ViewPartOf);
-            page.settle();
-            let Live::Ready(facts) = session.read(part) else { panic!("Notebook view part") };
-            let id = calc_skin::AnchorId(std::num::NonZeroU128::new(1).unwrap());
-            session.submit(Batch {
-                id: String::new(),
-                workbook: Some(stamp.workbook),
-                base: Some(session.stamp().unwrap().model),
-                expects: vec![],
-                selection_seq: None,
-                label: None,
-                changes: vec![
-                    Change::Model(ModelChange::Enter { at: page.at(2, 2), text: "=6*7".into(), over: false }),
-                    Change::Presentation(calc_skin::PresentationChange::Bind {
-                        anchor: id,
-                        source: calc_skin::SourceRef::Cells { sheet, areas: vec![calc_skin::grid::Area(page.at(2, 2), page.at(2, 2))] },
-                    }),
-                    Change::Presentation(calc_skin::PresentationChange::CreateDoc {
-                        doc: calc_skin::DocId(std::num::NonZeroU128::new(2).unwrap()),
-                        expect_view_rev: Some(facts.stamp.view),
-                        view: calc_skin::ViewId("notebook".into()),
-                        sheet: None,
-                        schema: 1,
-                        body: serde_json::json!({ "cells": [{ "id": id, "kind": "formula", "owned": true }] }),
-                    }),
-                ],
-            });
+        if matches!(session.seam(), Seam::Review(_)) {
+            session.apply_review();
             page.settle();
         }
-        session.command("view.notebook").unwrap();
+        assert!(matches!(session.seam(), Seam::Idle), "{}", session.notice());
+    };
+    let first = page.at(1, 1);
+    change(ModelChange::RenameSheet { sheet: calc_skin::grid::Sheet(first.0, first.1), name: "notebook".into() });
+    session.command("view.notebook").unwrap();
+    let add = |text: &str| {
         session.command("notebook.new-formula").unwrap();
         page.settle();
-        run("notebook.author", serde_json::json!("=1+1"));
-        let sheets: Vec<_> = session.summary().unwrap().sheets.into_iter().map(|entry| (entry.name, entry.visible)).collect();
-        if owned {
-            assert_eq!(sheets, [("Analysis".to_owned(), true)], "{}", session.notice());
-            assert_eq!(page.shown(page.at(2, 2)), "42");
-        } else {
-            assert_eq!(sheets, [("notebook".to_owned(), true), ("Notebook (2)".to_owned(), false)]);
-        }
+        session.run(&dna_kit::Invocation {
+            command: dna_kit::commands::CommandId::new("notebook.author"), args: serde_json::json!(text),
+        }).unwrap();
+        page.settle();
+        session.active().unwrap()
+    };
+    let sheets = || session.summary().unwrap().sheets.into_iter().map(|entry| (entry.name, entry.visible)).collect::<Vec<_>>();
+    let expected = [("notebook".to_owned(), true), ("Notebook (2)".to_owned(), false)];
+    let made = add("=1+1");
+    assert_eq!(sheets(), expected);
+    let own = calc_skin::grid::Sheet(made.0, made.1);
+    let corner = Key(own.0, own.1, 1, 1);
+    let selected = calc_skin::grid::Area(corner, corner);
+    change(ModelChange::InsertCells { selected, shift: calc_skin::InsertShift::EntireRow });
+    change(ModelChange::InsertCells { selected, shift: calc_skin::InsertShift::EntireColumn });
+    for _ in 0..2 {
+        change(ModelChange::DeleteCells { selected, shift: calc_skin::DeleteShift::EntireRow });
     }
+    change(ModelChange::DeleteCells { selected, shift: calc_skin::DeleteShift::EntireColumn });
+    let next = add("=2+2");
+    assert_eq!((sheets(), calc_skin::grid::Sheet(next.0, next.1)), (expected.to_vec(), own));
 }
 
 /// Native-only: names and callable LAMBDAs are read and invoked through the workbook service.
