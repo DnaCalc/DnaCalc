@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "bbb49cc176d05a68",
+      "revision": "eb560b0d03571260",
       "tabs": [
         {
           "command": "file.page",
@@ -2944,16 +2944,6 @@
             {
               "children": [
                 {
-                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.ChartTypeColumnInsertDialog",
-                  "keytip": "M",
-                  "kind": "button",
-                  "label": "More Column Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
                   "args": "column",
                   "command": "grid.insert-chart",
                   "icon": "chart-column",
@@ -3000,6 +2990,16 @@
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.bar-percent",
                   "kind": "button",
                   "label": "100% Stacked Bar"
+                },
+                {
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.more",
+                  "keytip": "M",
+                  "kind": "button",
+                  "label": "More Column Charts...",
+                  "unavailable": {
+                    "owner": "dc-sei2d",
+                    "reason": "Not modelled yet"
+                  }
                 }
               ],
               "icon": "chart-column",
@@ -3011,16 +3011,6 @@
             },
             {
               "children": [
-                {
-                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.ChartTypeLineInsertDialog",
-                  "keytip": "M",
-                  "kind": "button",
-                  "label": "More Line Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
                 {
                   "args": "line",
                   "command": "grid.insert-chart",
@@ -3068,6 +3058,16 @@
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.area-percent",
                   "kind": "button",
                   "label": "100% Stacked Area"
+                },
+                {
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.more",
+                  "keytip": "M",
+                  "kind": "button",
+                  "label": "More Line Charts...",
+                  "unavailable": {
+                    "owner": "dc-sei2d",
+                    "reason": "Not modelled yet"
+                  }
                 }
               ],
               "icon": "chart-line",
@@ -3079,16 +3079,6 @@
             },
             {
               "children": [
-                {
-                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.ChartTypePieInsertDialog",
-                  "keytip": "M",
-                  "kind": "button",
-                  "label": "More Pie Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
                 {
                   "args": "pie",
                   "command": "grid.insert-chart",
@@ -3104,6 +3094,16 @@
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.doughnut",
                   "kind": "button",
                   "label": "Doughnut"
+                },
+                {
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.more",
+                  "keytip": "M",
+                  "kind": "button",
+                  "label": "More Pie Charts...",
+                  "unavailable": {
+                    "owner": "dc-sei2d",
+                    "reason": "Not modelled yet"
+                  }
                 }
               ],
               "icon": "chart-pie",
@@ -3126,6 +3126,7 @@
                   }
                 }
               ],
+              "icon": "chart-hierarchy",
               "id": "TabInsert.GroupInsertChartsExcel.ChartTypeHierarchyInsertGallery",
               "keytip": "H I",
               "kind": "menu",
@@ -3145,6 +3146,7 @@
                   }
                 }
               ],
+              "icon": "chart-statistic",
               "id": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery",
               "keytip": "S A",
               "kind": "menu",
@@ -3154,22 +3156,22 @@
             {
               "children": [
                 {
-                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.ChartTypeScatterInsertDialog",
-                  "keytip": "M",
-                  "kind": "button",
-                  "label": "More Scatter Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
                   "args": "scatter",
                   "command": "grid.insert-chart",
                   "icon": "chart-scatter",
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.scatter",
                   "kind": "button",
                   "label": "Scatter"
+                },
+                {
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.more",
+                  "keytip": "M",
+                  "kind": "button",
+                  "label": "More Scatter Charts...",
+                  "unavailable": {
+                    "owner": "dc-sei2d",
+                    "reason": "Not modelled yet"
+                  }
                 }
               ],
               "icon": "chart-scatter",
@@ -3192,6 +3194,7 @@
                   }
                 }
               ],
+              "icon": "chart-waterfall",
               "id": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery",
               "keytip": "I 1",
               "kind": "menu",
@@ -3201,22 +3204,22 @@
             {
               "children": [
                 {
-                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery.ChartTypeComboInsertDialog",
-                  "keytip": "C",
-                  "kind": "button",
-                  "label": "Create Custom Combo Chart...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
-                },
-                {
                   "args": "combo",
                   "command": "grid.insert-chart",
                   "icon": "chart-combo",
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery.combo",
                   "kind": "button",
                   "label": "Clustered Column - Line on Secondary Axis"
+                },
+                {
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery.more",
+                  "keytip": "C",
+                  "kind": "button",
+                  "label": "Create Custom Combo Chart...",
+                  "unavailable": {
+                    "owner": "dc-sei2d",
+                    "reason": "Not modelled yet"
+                  }
                 }
               ],
               "icon": "chart-combo",
@@ -3239,6 +3242,7 @@
                   }
                 }
               ],
+              "icon": "map",
               "id": "TabInsert.GroupInsertChartsExcel.ChartTypeMapsInsertGallery",
               "keytip": "M 2",
               "kind": "menu",
@@ -4755,24 +4759,18 @@
                   "label": "Remove Arrows"
                 },
                 {
+                  "command": "grid.remove-precedent-arrows",
                   "id": "TabFormulas.GroupFormulaAuditing.TraceRemoveArrowsMenu.TracePrecedentsRemoveArrows",
                   "keytip": "P",
                   "kind": "button",
-                  "label": "Remove Precedent Arrows",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Remove Precedent Arrows"
                 },
                 {
+                  "command": "grid.remove-dependent-arrows",
                   "id": "TabFormulas.GroupFormulaAuditing.TraceRemoveArrowsMenu.TraceDependentRemoveArrows",
                   "keytip": "D",
                   "kind": "button",
-                  "label": "Remove Dependent Arrows",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Remove Dependent Arrows"
                 }
               ],
               "id": "m-a",
@@ -5705,15 +5703,13 @@
               "label": "Data Tools"
             },
             {
-              "id": "TabData.GroupDataTools.ConvertTextToTable",
+              "command": "classic.text-to-columns",
+              "icon": "text-to-columns",
+              "id": "a-e",
               "keytip": "E",
               "kind": "button",
               "label": "Text to Columns...",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "command": "grid.flash-fill",
@@ -5724,15 +5720,13 @@
               "line": "tall"
             },
             {
-              "id": "TabData.GroupDataTools.RemoveDuplicates",
+              "command": "classic.remove-duplicates",
+              "icon": "remove-duplicates",
+              "id": "a-m",
               "keytip": "M",
               "kind": "button",
               "label": "Remove Duplicates",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "children": [
@@ -6184,24 +6178,18 @@
                   "label": "Next Note"
                 },
                 {
+                  "command": "grid.show-note",
                   "id": "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy",
                   "keytip": "O",
                   "kind": "button",
-                  "label": "Show/Hide Note",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Show/Hide Note"
                 },
                 {
+                  "command": "grid.show-all-notes",
                   "id": "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowAllCommentsLegacy",
                   "keytip": "S",
                   "kind": "toggle",
-                  "label": "Show All Notes",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Show All Notes"
                 },
                 {
                   "id": "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ConvertComments",
@@ -6492,6 +6480,7 @@
             },
             {
               "command": "classic.zoom",
+              "icon": "zoom",
               "id": "TabView.GroupZoom.ZoomDialog",
               "keytip": "Q",
               "kind": "button",
@@ -6501,6 +6490,7 @@
             {
               "args": "100",
               "command": "grid.zoom",
+              "icon": "zoom-100",
               "id": "TabView.GroupZoom.ZoomCurrent100",
               "keytip": "J",
               "kind": "button",
@@ -6508,15 +6498,13 @@
               "line": "tall"
             },
             {
+              "command": "grid.zoom-to-selection",
+              "icon": "zoom-selection",
               "id": "TabView.GroupZoom.ZoomToSelection",
               "keytip": "G",
-              "kind": "toggle",
+              "kind": "button",
               "label": "Zoom to Selection",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "id": "TabView.GroupWindow",
