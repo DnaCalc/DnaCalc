@@ -2178,7 +2178,7 @@ impl Connection {
                 let mut local = self.local.borrow_mut();
                 match local.customization.as_ref() {
                     None => Err(invalid("No settings file has been read on this connection")),
-                    Some(kept) => customization::write(kept, &base, &edits).map(|(kept, bytes)| {
+                    Some(kept) => customization::write(kept, &base, &edits, format).map(|(kept, bytes)| {
                         let revision = kept.revision.clone();
                         local.customization = Some(kept);
                         (WorkbookReply::CustomizationFile { name: format.file_name().to_owned(), revision }, Some(bytes))
