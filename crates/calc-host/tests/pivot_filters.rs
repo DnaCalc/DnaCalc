@@ -284,11 +284,11 @@ fn dc_2y7n7__two_value_filters_run_in_the_order_they_were_set() {
 
 /// A new PivotTable at T5 over `lines`, whose first line has the headings and whose last column is summed.
 fn made(lines: &str, rows: &[u32], columns: &[u32]) -> HostSession {
-    made_with(lines, rows, columns, |_, _| {})
+    made_with(lines, rows, columns, &["sum"], |_, _| {})
 }
 
-/// The same, after `prepare` has seen the source.
-fn made_with(lines: &str, rows: &[u32], columns: &[u32], prepare: impl Fn(&mut HostSession, GridArea)) -> HostSession {
+/// The same with the last column summed up in each of these ways, after `prepare` has seen the source.
+fn made_with(lines: &str, rows: &[u32], columns: &[u32], ways: &[&str], prepare: impl Fn(&mut HostSession, GridArea)) -> HostSession {
     let mut book = open(CROSS);
     // The workbook's own PivotTable stands in the way of helpers that take the first one.
     let host = book.host();
@@ -311,7 +311,7 @@ fn made_with(lines: &str, rows: &[u32], columns: &[u32], prepare: impl Fn(&mut H
         destination: format!("'{sheet}'!T5"),
         rows: rows.to_vec(),
         columns: columns.to_vec(),
-        values: vec![(last.column() - 1, "sum".into())],
+        values: ways.iter().map(|way| (last.column() - 1, (*way).into())).collect(),
         pages: Vec::new(),
     }));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -412,6 +412,44 @@ fn dc_2y7n7__a_sort_by_value_works_with_two_row_fields_and_unticked_items() {
     }
 }
 
+/// A field is sorted by what the table shows of a value field: counts, averages and extremes as well as sums.
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__a_field_is_sorted_by_counts_averages_and_extremes() {
+    let one = "R,N a,1 a,2 a,3 b,10 c,-4 c,9";
+    let two = "R,S,N p,u,1 p,u,1 p,v,9 q,u,2 q,v,3 q,v,4 q,v,5";
+    for (lines, rows, ways, sorts, expected) in [
+        (one, &[0][..], &["count"][..], &[(0, false)][..], "b c a"),
+        (one, &[0], &["countNums"], &[(0, true)], "a c b"),
+        (one, &[0], &["average"], &[(0, true)], "b c a"),
+        (one, &[0], &["max"], &[(0, false)], "a c b"),
+        (one, &[0], &["min"], &[(0, false)], "c a b"),
+        (one, &[0], &["sum", "count"], &[(0, false)], "c a b"),
+        (two, &[0, 1], &["count"], &[(0, true), (1, true)], "q v u p u v"),
+        (two, &[0, 1], &["average"], &[(1, true)], "p v u q v u"),
+    ] {
+        let mut book = made_with(lines, rows, &[], ways, |_, _| {});
+        for &(field, descending) in sorts {
+            sort(&mut book, field, descending);
+        }
+        assert_eq!(names(&book), expected, "{ways:?} {sorts:?}: {}", shown(&book));
+        let mut again = open(&saved(&mut book));
+        assert_eq!(names(&again), expected);
+        refresh(&mut again).unwrap();
+        assert_eq!(names(&again), expected, "{ways:?} {sorts:?} refreshed");
+    }
+    // By the second of two value fields.
+    let mut book = made_with(one, &[0], &[], &["sum", "count"], |_, _| {});
+    let by_count = calc_host::PivotSort::Sorted { descending: true, by: Some(1) };
+    on_arrow(&mut book, 0, |host, at| calc_host::prepare_pivot_sort(host, at, 0, by_count));
+    assert_eq!(names(&book), "a c b", "{}", shown(&book));
+    // The items with the most records.
+    let mut book = made_with(one, &[0], &[], &["count"], |_, _| {});
+    let most = top(PivotTop::Items, false, "2");
+    on_arrow(&mut book, 0, |host, at| calc_host::prepare_pivot_rule(host, at, 0, Some(most)));
+    assert_eq!(names(&book), "a c", "{}", shown(&book));
+}
+
 /// Excel 16.0.20625, 23 December 2026 (dc-2y7n7).
 #[test]
 /// Native-only: opens the Excel-saved workbook file of the fixture set.
@@ -480,7 +518,7 @@ fn dc_2y7n7__dates_stay_dates_on_the_rows_and_columns_of_a_pivot_table() {
     let source_format = |book: &HostSession| {
         book.host().number_format_id(CellKey::new(area(book).first().sheet(), 61, 1).unwrap()).unwrap()
     };
-    let mut book = made_with(lines, &[0], &[1], as_dates);
+    let mut book = made_with(lines, &[0], &[1], &["sum"], as_dates);
     let format = source_format(&book);
     assert_ne!(format, 0);
     assert_eq!(names(&book), "46022 46027 46059");
@@ -578,7 +616,7 @@ fn dc_2y7n7__date_filters_show_and_save_what_excel_does() {
         (period("M12"), "46013 46374 46378 46379", dynamic("M12", None)),
         (period("tomorrow"), "", dynamic("tomorrow", Some((46380, 46381)))),
     ];
-    let mut book = made_with(lines, &[0], &[1], as_dates);
+    let mut book = made_with(lines, &[0], &[1], &["sum"], as_dates);
     let refused = calc_host::prepare_pivot_rule(book.host(), arrow(&book), 0, Some(period("today"))).unwrap_err();
     assert!(refused.contains("clock"), "{refused}");
     book.set_clock(Some(46379.6));
