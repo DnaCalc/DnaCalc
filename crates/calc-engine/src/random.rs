@@ -15,6 +15,12 @@
 use calc_fml::RandomSource;
 use calc_value::CellKey;
 
+/// The seed of one evaluation of a formula: the state's, mixed with the pass of the recalculation and
+/// how often the pass evaluated the formula before.
+pub(crate) fn evaluation_seed(seed: u64, pass: u32, evaluation: u64) -> u64 {
+    seed ^ (u64::from(pass) << 32) ^ evaluation.rotate_left(17)
+}
+
 /// One formula's stream of uniform numbers in [0, 1) for one recalculation.
 #[derive(Debug)]
 pub(crate) struct RandomStream {

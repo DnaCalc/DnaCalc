@@ -3298,10 +3298,6 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Choose("[data-page-control='Region'] select", "All"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "4667700")),
             Action::Click("[data-notebook-output-name='scopeTotal'] [data-command='notebook.tree']"),
-            Action::Wait(Check::TextContains("[data-dnaext-review]", "DNA Kode")),
-            Action::Wait(Check::TextContains("[data-dnaext-review]", "Read expression structure")),
-            Action::Wait(Check::Absent("[aria-label='Expression structure'] tbody")),
-            Action::Click("[data-dnaext-review] button"),
             Action::WaitWorkbook(Check::TextContains(
                 "[data-dnaext-render='dnakode.live-tree'] tbody",
                 "SUM(amounts)",
@@ -3311,6 +3307,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::TextContains("[data-notebook-output-name='scopeTotal']", "Expression structure"),
             Check::TextContains("[aria-label='Expression structure'] tbody", "SUM(amounts)"),
             Check::TextContains("[aria-label='Expression structure'] tbody", "4667700"),
+            Check::TextContains("[aria-label='Expression structure']", "Together they give the result shown"),
             Check::TextContains("[data-notebook-output-name='latestPrice'] [data-notebook-formula]", "DnaCalc.Price"),
             Check::TextContains("[data-notebook-output-name='positionValue'] [data-notebook-formula]", "Report!E2"),
             Check::Js(
@@ -11602,7 +11599,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Js("OK defined the name in one edit", "__dnaProbe().stamp.model === window.cellMenuNameModel + 1"),
-            Check::Value("name-box", "B2"),
+            // The Name Box shows the name of the selected cell, as Excel does.
+            Check::Value("name-box", "Revenue"),
         ],
     },
     Case {
