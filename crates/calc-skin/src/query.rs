@@ -642,6 +642,9 @@ pub struct PivotFilterChoices {
     /// Whether `FilterPivotBy` can filter the field by its labels. New in 1.47, as the fields after it.
     #[serde(default)]
     pub by_label: bool,
+    /// Whether it can filter the field by its dates. New in 1.54.
+    #[serde(default)]
+    pub by_date: bool,
     /// Whether it can filter the field by a value field.
     #[serde(default)]
     pub by_value: bool,

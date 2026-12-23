@@ -77,6 +77,7 @@ pub(crate) struct State {
     pub status: Option<Rc<dyn crate::StatusSink>>,
     pub xl_set: Option<Rc<crate::XlSetHandler>>,
     pub xlc: Option<Rc<crate::XlcHandler>>,
+    pub workbook: Option<Rc<dyn MacroWorkbook>>,
     pub workers: Option<Rc<crate::worker::Pool>>,
     pub pending_async: BTreeMap<usize, crate::callbacks::PendingOwner>,
     pub async_continuations: bool,
@@ -137,6 +138,7 @@ impl XllHost {
                 status: None,
                 xl_set: None,
                 xlc: None,
+                workbook: None,
                 workers: Some(Rc::new(crate::worker::Pool::new())),
                 pending_async: BTreeMap::new(),
                 async_continuations: false,
@@ -405,9 +407,7 @@ impl XllHost {
     /// SyncMacro after a `QueueAsMacro`. Returns how many ran, or the first failure (the rest still run).
     /// A composition calls this between calculations, as Excel runs queued macros when it is idle.
     pub fn run_queued_macros(&self) -> Result<usize, String> {
-        let names = crate::callbacks::take_macro_posts(|name| {
-            self.state.borrow().names.contains_key(&calc_value::fold_workbook_name(name))
-        });
+        let names = crate::callbacks::take_macro_posts(|name| self.has_name(name));
         let mut first_error = None;
         for name in &names {
             if let Err(why) = self.run(name, &[CalcValue::number(0.0)]) {
@@ -418,6 +418,13 @@ impl XllHost {
             Some(why) => Err(why),
             None => Ok(names.len()),
         }
+    }
+    /// Whether [`Self::run_queued_macros`] has something to run.
+    pub fn has_queued_macros(&self) -> bool {
+        crate::callbacks::has_macro_post(|name| self.has_name(name))
+    }
+    fn has_name(&self, name: &str) -> bool {
+        self.state.borrow().names.contains_key(&calc_value::fold_workbook_name(name))
     }
     pub fn registrations(&self) -> Vec<RegistrationInfo> {
         self.state
@@ -503,6 +510,11 @@ impl XllHost {
         }
         state.xlc = Some(handler);
         Ok(())
+    }
+    /// The workbook registered macros work on while they run, or none. It takes their `xlSet` too, before
+    /// [`Self::set_xl_set_handler`]'s handler. Returns the one before.
+    pub fn set_macro_workbook(&self, workbook: Option<Rc<dyn MacroWorkbook>>) -> Option<Rc<dyn MacroWorkbook>> {
+        std::mem::replace(&mut self.state.borrow_mut().workbook, workbook)
     }
     pub fn live_callback_allocations(&self) -> usize {
         self.state.borrow().allocations.lock().unwrap().len()

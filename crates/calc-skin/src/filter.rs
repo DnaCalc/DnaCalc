@@ -45,13 +45,18 @@ pub enum PivotTop {
     Sum,
 }
 
-/// A filter of a PivotTable's field by its labels, or by the totals of the value field at the position `measure`
+/// A filter of a PivotTable's field by its labels or dates, or by the totals of the value field at the position `measure`
 /// ([`PivotFilterChoices::measures`](crate::query::PivotFilterChoices::measures)). `upper` is the upper end of
 /// `Between` and `NotBetween`; every other test has none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PivotRule {
     /// The labels, compared with a text as typed. `?` stands for any character and `*` for any text.
     Label { test: PivotTest, text: String, upper: Option<String> },
+    /// The dates, compared with a date as typed in the workbook's region. The tests of parts of a text do not apply.
+    /// New in 1.54, as `Period`.
+    Date { test: PivotTest, date: String, upper: Option<String> },
+    /// The dates of a period. A period around today moves whenever the table is laid out anew.
+    Period(FilterPeriod),
     /// The totals, compared with a number as typed. The tests of parts of a text do not apply.
     Value { measure: u32, test: PivotTest, number: String, upper: Option<String> },
     /// The items with the largest or `smallest` totals. `amount` is a number as typed.

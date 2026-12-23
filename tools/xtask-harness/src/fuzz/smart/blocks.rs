@@ -156,7 +156,7 @@ mod tests {
             for kind in KINDS.iter().cycle().take(70) {
                 let args = arguments(&spec.merged, kind, &mut rng);
                 assert!(spec.merged.is_valid_arity(args.len()), "{function}");
-                Case { function: function.to_owned(), args, typed: 0 }.alone().unwrap();
+                Case { function: function.to_owned(), args, typed: 0, edge: false }.alone().unwrap();
             }
         }
         assert!(!takes_blocks(&DomainSpec::for_function_with_hints("SIN", &hints).unwrap().merged));

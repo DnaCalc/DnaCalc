@@ -1,4 +1,5 @@
 //! The filters of a PivotTable's field, between the contract and the host.
+use crate::column_filter::periods;
 use calc_skin::{PivotRule, PivotTest as Test, PivotTop};
 
 const TESTS: [(Test, calc_host::PivotTest); 14] = [
@@ -32,6 +33,11 @@ fn condition(test: Test, operand: &str, upper: &Option<String>) -> calc_host::Pi
 pub(crate) fn to_host(rule: &PivotRule) -> calc_host::PivotRule {
     match rule {
         PivotRule::Label { test, text, upper } => calc_host::PivotRule::Label(condition(*test, text, upper)),
+        PivotRule::Date { test, date, upper } => calc_host::PivotRule::Date(condition(*test, date, upper)),
+        // A period nobody knows gets a name no PivotTable takes.
+        PivotRule::Period(period) => calc_host::PivotRule::Period(
+            periods().find(|(known, _)| known == period).map(|(_, name)| name).unwrap_or_default(),
+        ),
         PivotRule::Value { measure, test, number, upper } => {
             calc_host::PivotRule::Value { measure: *measure, condition: condition(*test, number, upper) }
         }
@@ -50,6 +56,12 @@ pub(crate) fn from_host(rule: calc_host::PivotRule, shown: impl Fn(&str) -> Stri
     match rule {
         calc_host::PivotRule::Label(condition) => {
             PivotRule::Label { test: test(condition.test), text: condition.operand, upper: condition.upper }
+        }
+        calc_host::PivotRule::Date(condition) => {
+            PivotRule::Date { test: test(condition.test), date: condition.operand, upper: condition.upper }
+        }
+        calc_host::PivotRule::Period(name) => {
+            PivotRule::Period(periods().find(|(_, known)| *known == name).expect("every period is listed").0)
         }
         calc_host::PivotRule::Value { measure, condition } => PivotRule::Value {
             measure,

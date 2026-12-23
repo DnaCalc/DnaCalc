@@ -960,7 +960,7 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                                 | (["filters", "filter", "autoFilter"], "filterColumn")
                                 | (
                                     ["filters", "filter", "autoFilter", "filterColumn"],
-                                    "top10" | "customFilters" | "filters"
+                                    "top10" | "customFilters" | "filters" | "dynamicFilter"
                                 )
                                 | (
                                     ["filters", "filter", "autoFilter", "filterColumn", "filters"],
@@ -1198,6 +1198,20 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                         (["filters", "filter", "autoFilter", "filterColumn"], "filters") => {
                             reading.odd |= !e.attributes.is_empty();
                         }
+                        (["filters", "filter", "autoFilter", "filterColumn"], "dynamicFilter") => {
+                            let day = |name| e.attribute(name).map(|day| day.parse::<i64>()).transpose();
+                            let days = (day("val"), day("maxVal"));
+                            reading.odd |= reading.period.is_some()
+                                || days.0.is_err() || days.1.is_err()
+                                || e.attributes.iter().any(|a| {
+                                    !matches!(a.name.local.as_str(), "type" | "val" | "maxVal")
+                                });
+                            reading.period = Some((
+                                e.attribute("type").unwrap_or("").into(),
+                                days.0.unwrap_or(None),
+                                days.1.unwrap_or(None),
+                            ));
+                        }
                         (["filters", "filter", "autoFilter", "filterColumn"], "top10") => {
                             let on = |name, default| e.attribute(name).map_or(default, |v| matches!(v, "1" | "true"));
                             reading.odd |= reading.top.is_some()
@@ -1345,6 +1359,8 @@ struct SavedFilter {
     criteria: Vec<(String, String)>,
     /// `val`, `top` and `percent` of the Top 10 filter.
     top: Option<(String, bool, bool)>,
+    /// `type`, `val` and `maxVal` of a filter by a period of dates.
+    period: Option<(String, Option<i64>, Option<i64>)>,
     /// It holds something else that is not understood.
     odd: bool,
 }
@@ -1359,6 +1375,16 @@ impl SavedFilter {
             return None;
         }
         let number = |text: &str| text.parse::<f64>().is_ok_and(f64::is_finite);
+        if let Some((period, first, end)) = self.period {
+            let days = first.zip(end);
+            let known = if calc_doc_model::pivot::period_months(&period).is_some() {
+                first.is_none() && end.is_none()
+            } else {
+                calc_doc_model::pivot::period_days(&period, 46_000).is_some() && days.is_some()
+            };
+            return (known && period == self.kind && !has_measure && self.criteria.is_empty() && self.top.is_none())
+                .then_some(PivotFilterKind::Period { period, days });
+        }
         if let Some(by) = [("count", PivotTop::Items), ("percent", PivotTop::Percent), ("sum", PivotTop::Sum)]
             .iter().find(|(name, _)| *name == self.kind).map(|(_, by)| *by)
         {
@@ -1376,7 +1402,11 @@ impl SavedFilter {
             return (!has_measure && test.is_range() == upper.is_some())
                 .then_some(PivotFilterKind::Label(PivotCondition { test, operand, upper }));
         }
-        let test = test(self.kind.strip_prefix("value")?)?;
+        let dated = self.kind.strip_prefix("date");
+        let test = match dated {
+            Some(name) => PivotTest::DATE_NAMES.iter().find(|(_, known)| *known == name)?.0,
+            None => test(self.kind.strip_prefix("value")?)?,
+        };
         let criteria: Vec<_> = self.criteria.iter().map(|(operator, value)| (operator.as_str(), value.as_str())).collect();
         let (operand, upper) = match (test, self.both, criteria.as_slice()) {
             (PivotTest::Equal, false, [("equal", value)])
@@ -1389,8 +1419,9 @@ impl SavedFilter {
             | (PivotTest::NotBetween, false, [("lessThan", low), ("greaterThan", high)]) => (*low, Some(*high)),
             _ => return None,
         };
-        (has_measure && number(operand) && upper.is_none_or(number)).then(|| {
-            PivotFilterKind::Value(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) })
+        (has_measure == dated.is_none() && number(operand) && upper.is_none_or(number)).then(|| {
+            let condition = PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) };
+            if dated.is_some() { PivotFilterKind::Date(condition) } else { PivotFilterKind::Value(condition) }
         })
     }
 }

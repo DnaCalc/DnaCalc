@@ -1,5 +1,5 @@
-//! The label, value and Top 10 filters of row and column fields. Excel 16.0.20625 (28 workbooks of 23 December 2026,
-//! dc-2y7n7): every total counts only what is shown. The label filters choose first. A value filter then judges the
+//! The label, date, value and Top 10 filters of row and column fields. Excel 16.0.20625 (28 workbooks of 23 December 2026,
+//! dc-2y7n7): every total counts only what is shown. The label and date filters choose first. A value filter then judges the
 //! items under each outer item by themselves, by the totals of the records that are left.
 //!
 //! A filtered table is therefore the plain layout of the records that pass, with the items named by their places in
@@ -49,7 +49,7 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     let on = |fields: &[i32], field: u32| axis_fields(fields).any(|on| on == field as usize);
     let (base, rows, columns) = match emptied {
         None => return left(table, cache, &plain, &full, &marks),
-        // A label filter that leaves nothing takes the items of both axes away.
+        // A label or date filter that leaves nothing takes the items of both axes away.
         Some(Emptied::Labels) => (full, true, axis_fields(&table.column_fields).next().is_some()),
         // A value filter takes away those of its own axis.
         Some(Emptied::Values { field, before }) => {
@@ -221,17 +221,18 @@ fn pass(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Res
     for &field in &axes {
         let labels: Vec<_> = active(table)
             .filter(|filter| filter.field as usize == field)
-            .filter_map(|filter| match &filter.kind {
-                PivotFilterKind::Label(condition) => Some(condition),
-                _ => None,
-            })
+            .map(|filter| &filter.kind)
+            .filter(|kind| kind.by_item())
             .collect();
         let saved = table.fields.get(field).ok_or_else(|| bad("Invalid axis field"))?;
         for (position, item) in saved.items.iter().enumerate().filter(|(_, item)| item.kind == "data") {
             let index = item.index.ok_or_else(|| bad("Invalid pivot item"))?;
             let mut shown = !item.hidden;
-            for condition in &labels {
-                shown = shown && label_passes(table, cache, field, position, condition)?;
+            for kind in &labels {
+                shown = shown && match kind {
+                    PivotFilterKind::Label(condition) => label_passes(table, cache, field, position, condition)?,
+                    _ => date_passes(cache, field, index, kind).map_err(bad)?,
+                };
             }
             if !shown {
                 refused.insert((field, index));
@@ -256,7 +257,7 @@ fn pass(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Res
     }
     // The value filters run in the order they were set, which is their order in the file. A later one counts only what
     // the earlier ones left, and an earlier one is not asked again.
-    for filter in active(table).filter(|filter| !matches!(filter.kind, PivotFilterKind::Label(_))) {
+    for filter in active(table).filter(|filter| !filter.kind.by_item()) {
         let before = passing.clone();
         by_total(table, cache, snapshot, filter, &mut passing)?;
         if nothing(&passing)? {
@@ -264,6 +265,67 @@ fn pass(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Res
         }
     }
     Ok(Passed { marks: passing, emptied: None })
+}
+
+/// Whether the item `index` of a field that is not grouped passes a date filter.
+fn date_passes(cache: &PivotCache, field: usize, index: u32, kind: &PivotFilterKind) -> Result<bool, &'static str> {
+    let source = cache.fields.get(field).filter(|field| field.group.is_none())
+        .ok_or("A date filter of a grouped field is not modelled")?;
+    match source.items.get(index as usize) {
+        Some(PivotItem::Missing | PivotItem::Text(_)) => date_fits(None, kind),
+        item => item.and_then(PivotItem::date_serial).ok_or("A date filter of items that are no dates is not modelled")
+            .and_then(|serial| date_fits(Some(serial), kind)),
+    }
+}
+
+/// Whether an item with this date passes the date filter `kind`; `None` for a blank or a text, which has no date.
+///
+/// Excel 16.0.20625 compares with serial numbers (23 December 2026, dc-2y7n7). It would count whole days only where the
+/// file says so in `useWholeDay` (MS-XLSX 2.6.95), which is not read.
+fn date_fits(serial: Option<f64>, kind: &PivotFilterKind) -> Result<bool, &'static str> {
+    let number = |text: &str| {
+        text.trim().parse::<f64>().ok().filter(|number| number.is_finite()).ok_or("Invalid date-filter day")
+    };
+    match kind {
+        PivotFilterKind::Date(condition) => {
+            let low = number(&condition.operand)?;
+            let high = condition.upper.as_deref().map(number).transpose()?.unwrap_or(low);
+            let Some(serial) = serial else {
+                return match condition.test {
+                    PivotTest::NotEqual | PivotTest::NotBetween => {
+                        Err("Whether Excel shows an item without a date with this date filter is not known")
+                    }
+                    _ => Ok(false),
+                };
+            };
+            compared(condition.test, serial, low, high).ok_or("This date filter is not modelled")
+        }
+        PivotFilterKind::Period { period, days } => {
+            let Some(serial) = serial else { return Ok(false) };
+            if let Some((first, last)) = calc_doc_model::pivot::period_months(period) {
+                let (_, month, _) = calc_doc_model::pivot::date_of(serial.floor() as i64);
+                return Ok((first..=last).contains(&month));
+            }
+            let (first, end) = days.ok_or("The days of this date filter are not known")?;
+            Ok((first as f64..end as f64).contains(&serial))
+        }
+        _ => Err("This date filter is not modelled"),
+    }
+}
+
+/// Whether `score` passes a test of numbers; `None` for a test of texts.
+fn compared(test: PivotTest, score: f64, low: f64, high: f64) -> Option<bool> {
+    Some(match test {
+        PivotTest::Equal => score == low,
+        PivotTest::NotEqual => score != low,
+        PivotTest::Greater => score > low,
+        PivotTest::GreaterOrEqual => score >= low,
+        PivotTest::Less => score < low,
+        PivotTest::LessOrEqual => score <= low,
+        PivotTest::Between => score >= low && score <= high,
+        PivotTest::NotBetween => score < low || score > high,
+        _ => return None,
+    })
 }
 
 fn label_passes(
@@ -378,16 +440,7 @@ fn chosen(mut scores: Vec<(u32, f64)>, kind: &PivotFilterKind) -> Result<Vec<u32
             if test.is_pattern() {
                 return Err("This value filter is not modelled");
             }
-            scores.retain(|&(_, score)| match test {
-                PivotTest::Equal => score == low,
-                PivotTest::NotEqual => score != low,
-                PivotTest::Greater => score > low,
-                PivotTest::GreaterOrEqual => score >= low,
-                PivotTest::Less => score < low,
-                PivotTest::LessOrEqual => score <= low,
-                PivotTest::NotBetween => score < low || score > high,
-                _ => score >= low && score <= high,
-            });
+            scores.retain(|&(_, score)| compared(test, score, low, high) == Some(true));
         }
         PivotFilterKind::Top { by, smallest, amount } => {
             let amount = number(amount)?;
@@ -418,7 +471,7 @@ fn chosen(mut scores: Vec<(u32, f64)>, kind: &PivotFilterKind) -> Result<Vec<u32
                 scores.truncate(count);
             }
         }
-        PivotFilterKind::Label(_) => {}
+        PivotFilterKind::Label(_) | PivotFilterKind::Date(_) | PivotFilterKind::Period { .. } => {}
         PivotFilterKind::Unsupported => return Err("This pivot filter is not modelled"),
     }
     Ok(scores.into_iter().map(|(item, _)| item).collect())

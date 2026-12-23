@@ -7,7 +7,7 @@ use calc_host::{
 };
 use calc_skin::{AddinKind, AddinRoute, AddinWay, MacroPolicy};
 use calc_host_vba::{ADDIN_STEPS, Placement, VbaAddins, calcforms::MessageLink};
-use calc_skin_host::{AddinDesk, FileOrigin, MacroCarrier, PageAddins, SkinHost, page_addin_routes};
+use calc_skin_host::{AddinDesk, AddinMacros, FileOrigin, MacroCarrier, PageAddins, SkinHost, page_addin_routes};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 mod office;
@@ -26,6 +26,7 @@ pub struct Hosted {
     office: RefCell<OfficeAddins>,
     xll: RefCell<XllAddins>,
     forms: RefCell<Option<Rc<MessageLink>>>,
+    macros: AddinMacros,
 }
 
 impl Hosted {
@@ -93,6 +94,8 @@ impl Hosted {
         self.addins.serve(&mut provider::WorkerAddins {
             office: &mut office,
             xll: &mut xll,
+            macros: &self.macros,
+            host: &self.host,
             page: PageAddins {
                 vba: &mut self.vba.borrow_mut(),
                 placement: Placement::new_book_in(&self.runtime),
@@ -167,6 +170,7 @@ pub fn build(language: Option<&str>) -> Result<Hosted, String> {
         office: RefCell::default(),
         xll: RefCell::default(),
         forms: RefCell::default(),
+        macros: AddinMacros::default(),
     })
 }
 

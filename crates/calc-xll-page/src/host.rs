@@ -1,9 +1,9 @@
 use crate::callbacks::Frame;
 use crate::function::PageFunction;
 use crate::wire::{In, Out};
-use crate::{AddinLink, Serve};
+use crate::{AddinLink, MacroWorkbook, Serve};
 use calc_fml::{CallableProvider, CallableTable};
-use calc_value::{CalcValue, WorksheetErrorCode};
+use calc_value::{CalcValue, WorksheetErrorCode, fold_workbook_name};
 use calc_xll_values::{RegistrationDocs, SheetMap, XllSignature, normalize_return};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -124,16 +124,31 @@ impl PageXll {
         functions.iter().filter(|r| r.macro_type == 1).map(|r| r.name.clone()).collect()
     }
 
+    /// The names of its commands: the macros that a person can run.
+    pub fn commands(&self) -> Vec<String> {
+        let live = self.live();
+        live.iter().filter(|registration| registration.macro_type == 2).map(|registration| registration.name.clone()).collect()
+    }
+
+    /// Run a command on `workbook`.
+    pub fn run(&self, command: &str, workbook: &dyn MacroWorkbook) -> Result<(), String> {
+        let wanted = fold_workbook_name(command);
+        let live = self.live();
+        let registration = live
+            .iter()
+            .find(|registration| registration.macro_type == 2 && fold_workbook_name(&registration.name) == wanted)
+            .ok_or_else(|| format!("The add-in has no command {command}."))?;
+        crate::function::run(&self.addin, registration, workbook)
+    }
+
     /// What of the add-in a page does not have, for the person who loaded it.
     pub fn notes(&self) -> Vec<String> {
         let live = self.live();
         let mut notes = Vec::new();
-        if live.iter().any(|registration| registration.macro_type == 2) {
-            notes.push("Its commands cannot be run in a page yet.".into());
-        }
-        for registration in live.iter().filter(|registration| registration.macro_type != 2) {
+        for registration in live.iter() {
             if let Err(why) = crate::function::codes(&registration.signature) {
-                notes.push(format!("{} cannot calculate in a page: {why}.", registration.name));
+                let what = if registration.macro_type == 2 { "run" } else { "calculate" };
+                notes.push(format!("{} cannot {what} in a page: {why}.", registration.name));
             }
         }
         notes.extend(self.addin.state.borrow().refusals.iter().cloned());
