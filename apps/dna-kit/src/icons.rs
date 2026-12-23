@@ -8,7 +8,7 @@ pub fn picture(name: &str) -> Option<&'static str> {
     PICTURES.iter().find(|(known, _)| *known == name).map(|(_, inside)| *inside)
 }
 
-pub const PICTURES: [(&str, &str); 71] = [
+pub const PICTURES: [(&str, &str); 90] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),
     ("save", r#"<path d="M1.5 1.5h11l2 2v11h-13z M4.5 1.5v4h6v-4 M4 14.5v-5h8v5"/>"#),
@@ -26,6 +26,25 @@ pub const PICTURES: [(&str, &str); 71] = [
     ("sort-ascending", r#"<path d="M1.5 6.5l2-5 2 5 M2.2 5h2.6 M1.5 9.5h4l-4 5h4 M11 1.5v12.5 M8.5 11.5l2.5 3 2.5-3"/>"#),
     ("sort-descending", r#"<path d="M1.5 1.5h4l-4 5h4 M1.5 14.5l2-5 2 5 M2.2 13h2.6 M11 1.5v12.5 M8.5 11.5l2.5 3 2.5-3"/>"#),
     ("chart", r#"<path d="M1.5 1.5v13h13 M4 14v-5h2v5 M7.5 14v-9h2v9 M11 14v-7h2v7"/>"#),
+    ("chart-column", r#"<path d="M1.5 1.5v13h13"/><path stroke-width="2" d="M4.5 13v-5 M7 13v-8 M10.5 13v-3 M13 13v-9"/>"#),
+    ("chart-column-stacked", r#"<path d="M1.5 1.5v13h13 M4 13v-7h3v7 M4 9.5h3 M9.5 13v-10h3v10 M9.5 8h3"/>"#),
+    ("chart-column-percent", r#"<path d="M1.5 1.5v13h13 M4 13v-10h3v10 M4 9.5h3 M9.5 13v-10h3v10 M9.5 6h3"/>"#),
+    ("chart-bar", r#"<path d="M1.5 1.5v13h13"/><path stroke-width="2" d="M3 3.5h9 M3 6h5 M3 9.5h11 M3 12h7"/>"#),
+    ("chart-bar-stacked", r#"<path d="M1.5 1.5v13h13 M3 3h7v3h-7 M6.5 3v3 M3 8.5h10v3h-10 M8 8.5v3"/>"#),
+    ("chart-bar-percent", r#"<path d="M1.5 1.5v13h13 M3 3h10v3h-10 M6.5 3v3 M3 8.5h10v3h-10 M9 8.5v3"/>"#),
+    ("chart-line", r#"<path d="M1.5 1.5v13h13 M3.5 11l3-5 3 3 4-6"/>"#),
+    ("chart-line-stacked", r#"<path d="M1.5 1.5v13h13 M3.5 12l3-3 3 1.5 4-3.5 M3.5 8l3-4 3 2 4-3.5"/>"#),
+    ("chart-line-percent", r#"<path d="M1.5 1.5v13h13 M3.5 11l3-3 3 2 4-4 M3.5 3h10"/>"#),
+    ("chart-area", r#"<path d="M1.5 1.5v13h13"/><path fill="currentColor" fill-opacity=".35" d="M3 13v-4l3.5-4 3.5 3 3.5-4.5v9.5z"/>"#),
+    ("chart-area-stacked", r#"<path d="M1.5 1.5v13h13 M3 13v-7l3.5-3 3.5 2 3.5-3v11z M3 10l3.5-2 3.5 1.5 3.5-2.5"/>"#),
+    ("chart-area-percent", r#"<path d="M1.5 1.5v13h13 M3 13v-10.5h10.5v10.5z M3 9l3.5-2 3.5 2 3.5-3"/>"#),
+    ("chart-pie", r#"<path d="M7 3a6 6 0 1 0 6 6h-6z M9.5 1.5a5 5 0 0 1 5 5h-5z"/>"#),
+    ("chart-doughnut", r#"<circle cx="8" cy="8" r="6.5"/><circle cx="8" cy="8" r="3"/><path d="M8 1.5v3.5 M11 8h3.5"/>"#),
+    ("chart-scatter", r#"<path d="M1.5 1.5v13h13"/><g fill="currentColor"><circle cx="5" cy="10.5" r="1"/><circle cx="7.5" cy="6" r="1"/><circle cx="10" cy="9" r="1"/><circle cx="12.5" cy="4" r="1"/></g>"#),
+    ("chart-combo", r#"<path d="M1.5 1.5v13h13 M4 13v-4h2.5v4 M9.5 13v-6h2.5v6 M3 7l4-3 3 1.5 4-3.5"/>"#),
+    ("sparkline-line", r#"<path d="M1.5 10.5l3-5 3 4 3-6 4 5"/><path d="M1.5 14h13"/>"#),
+    ("sparkline-column", r#"<path d="M1.5 14h13"/><path stroke-width="2" d="M3 12v-3 M6.5 12v-7 M10 12v-4 M13.5 12v-9"/>"#),
+    ("sparkline-win-loss", r#"<path stroke-width="2" d="M3 7.5v-4 M6.5 8.5v4 M10 7.5v-4 M13.5 7.5v-4"/>"#),
     ("help", r#"<circle cx="8" cy="8" r="6.5"/><path d="M6 6.5c0-3 4-3 4-.5 0 1.5-2 1.5-2 3.5 M8 11v1.2"/>"#),
     ("find", r#"<circle cx="6.5" cy="6.5" r="4.5"/><path d="M10 10l4.5 4.5"/>"#),
     ("bold", r#"<path stroke-width="2" d="M4.5 2.5h4a2.6 2.6 0 0 1 0 5.2h-4z M4.5 7.7h4.8a2.9 2.9 0 0 1 0 5.8h-4.8z"/>"#),

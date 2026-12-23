@@ -162,6 +162,7 @@ pub use model_clock::{ClockBalance, ModelClock, ModelClockTick};
 pub use name_calculation::{NameCalculation, NameCalculationProgress, NameCalculationResult};
 pub use names::{NameDiagnosticEvaluation, NameEdit, NameInvocationView, lambda_parameters};
 pub mod chart;
+mod chart_source;
 mod command;
 mod domain;
 mod open_books;
