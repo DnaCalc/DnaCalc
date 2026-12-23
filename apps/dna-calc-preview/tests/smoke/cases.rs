@@ -23914,9 +23914,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=D5]", "4")),
             Action::Into("name-box", "rates"),
             Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "Rates")),
+            Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Value("name-box", "B2")),
+            Action::Keys("name-list", "r"),
+            Action::Wait(Check::Value("name-box", "Rates")),
         ],
-        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Value("name-list", "")],
     },
 ];
 

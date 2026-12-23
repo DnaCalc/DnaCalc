@@ -19,6 +19,7 @@ pub mod worksheet_menu;
 pub mod formula_bar;
 pub mod live_tree;
 mod functions;
+pub mod name_box;
 pub mod name_manager;
 pub mod note_display;
 pub mod page;
