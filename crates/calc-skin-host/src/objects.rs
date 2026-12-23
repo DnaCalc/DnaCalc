@@ -20,8 +20,8 @@ pub(crate) struct PrintRegions<'a> {
 
 impl PrintRegions<'_> {
     /// Draft and normal output both need the locations, never the linked
-    /// control values or sparkline data. Unknown locations stay in scope.
-    pub(crate) fn check_controls_and_sparklines(
+    /// control values. Unknown locations stay in scope.
+    pub(crate) fn check_controls(
         &self,
         host: &HostState,
         sheet: Sheet,
@@ -35,17 +35,6 @@ impl PrintRegions<'_> {
                 .is_none_or(|place| self.intersects(place, 0)))
             {
                 return Err(crate::unavailable("dc-971p.57", "Printing worksheet controls"));
-            }
-        }
-        for line in definitions.sparklines(id).iter().flat_map(|group| &group.sparklines) {
-            meter.work(0, 1, 0)?;
-            let Some(cell) = host.sparkline_cell(id, &line.cell) else {
-                return Err(crate::unavailable("dc-971p.57", "Printing with unresolved sparkline locations"));
-            };
-            if !self.explicit || self.plan.pages.iter().flat_map(|page| &page.regions)
-                .any(|region| region.area.area().is_some_and(|area| area.contains(cell)))
-            {
-                return Err(crate::unavailable("dc-971p.57", "Printing worksheet sparklines"));
             }
         }
         Ok(())

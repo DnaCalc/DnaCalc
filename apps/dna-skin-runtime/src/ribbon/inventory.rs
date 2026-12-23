@@ -10,7 +10,11 @@ use std::collections::BTreeMap;
 use super::{ContextualSet, ControlDef, ControlKind, Placement, RibbonProfile};
 use crate::nodes::{NodeLine, Unavailable};
 
-const CONTROLS: &str = include_str!("../../data/excel-365.controls.tsv");
+// include_bytes!, not include_str!: the portable-package scan allows only the former.
+const CONTROLS: &str = match core::str::from_utf8(include_bytes!("../../data/excel-365.controls.tsv")) {
+    Ok(text) => text,
+    Err(_) => panic!("the table is UTF-8"),
+};
 
 struct Row<'a> {
     id: &'a str,

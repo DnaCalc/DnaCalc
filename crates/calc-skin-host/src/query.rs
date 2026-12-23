@@ -491,6 +491,10 @@ pub(crate) fn invalidated(
                                     // A rule, or the style of a table, can dress cells that the change did not write.
                                     definitions.conditional_rules(area.sheet()).iter()
                                         .any(|rule| rule.areas.iter().any(|range| area.intersection(*range).is_some()))
+                                        // So does a sparkline whose numbers changed elsewhere.
+                                        || definitions.sparklines(area.sheet()).iter().flat_map(|group| &group.sparklines)
+                                            .filter_map(|line| session.host().sparkline_cell(area.sheet(), &line.cell))
+                                            .any(|cell| area.contains(cell))
                                         || definitions.tables().iter().any(|table| area.intersection(table.area).is_some())
                                         || definitions.pivots().sheet(area.sheet()).is_some_and(|sheet| {
                                             sheet.tables.iter().any(|table| area.intersection(table.area).is_some())
@@ -542,6 +546,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::PageSetup { .. } => authored,
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
+        WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
@@ -781,6 +786,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
     }
     let mut review_bytes = (budget.bytes / 4).min(1024 * 1024) as usize;
     let low_rows = low_rows(host, &areas);
+    let mut sparklines = crate::sparklines::shown(host, &areas);
     let cells = page
         .cells()
         .iter()
@@ -841,10 +847,14 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 };
                 Box::new(CellReview { threaded, messages })
             });
-            (visible || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
+            let sparkline = sparklines.remove(&at);
+            (visible || sparkline.is_some() || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
                 let mut cell = show_cell_with(state, projected, style.as_ref(), look.as_ref());
                 cell.hyperlink = hyperlink;
                 cell.review = review;
+                if sparkline.is_some() {
+                    cell.mark.get_or_insert_default().sparkline = sparkline;
+                }
                 cell.pivot_reference = pivot_reference;
                 cell.row_face = low_rows.get(&(at.sheet(), at.row())).filter(|face| {
                     cell.alignment.vertical == calc_skin::VerticalAlignment::Bottom
@@ -1227,6 +1237,7 @@ fn show_cell_with(
                     || look.icon.as_ref().is_some_and(|icon| !icon.show_value),
                 bar,
                 icon,
+                sparkline: None,
             })
         })
     });
@@ -1592,6 +1603,14 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::ColorPalette => {
             meter.work(1, 0, 0)?;
             query::PaletteOf::encode(&crate::palette::palette(host))?
+        }
+        WorkbookQuery::TableStyles { at } => {
+            meter.work(1, 0, 0)?;
+            query::TableStylesAt::encode(&crate::style_gallery::tables(host, cell(*at)?))?
+        }
+        WorkbookQuery::CellStyles { at } => {
+            meter.work(1, 0, 0)?;
+            query::CellStylesAt::encode(&crate::style_gallery::cells(host, cell(*at)?))?
         }
         WorkbookQuery::Properties => {
             meter.work(1, 0, 0)?;
@@ -2025,7 +2044,7 @@ fn print_preview(
     let geometry = geometry_with_plan(host, id, Some(&plan));
     let layout = worksheet_metrics(&geometry);
     let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
-    regions.check_controls_and_sparklines(host, sheet, meter)?;
+    regions.check_controls(host, sheet, meter)?;
     // Excel UI27 q8-mono-draft keeps the cell pages but omits the text boxes,
     // picture and grouped chart. Do not fetch or render images for those pages.
     let (charts, drawings) = if settings.flag("pageSetup", "draft", false) {

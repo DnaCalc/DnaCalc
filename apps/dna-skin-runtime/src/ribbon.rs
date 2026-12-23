@@ -1043,7 +1043,7 @@ mod tests {
         assert_eq!(palette.len(), 33 + 17 + 10 + 14 + 12);
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
-            "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
+            "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:table-style.default", "dna:cell-style.normal", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
             "dna:page.portrait", "dna:page.landscape", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:studio.open",
         ]);
         // A tab set is a section, so its tabs begin the path here.

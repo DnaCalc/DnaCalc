@@ -310,6 +310,20 @@ pub(crate) fn clock(client: &Client, wait: Duration) -> Result<Value, Failure> {
     Ok(provenance(&reading.environment, clock))
 }
 
+/// Why an answer given under `environment` does not belong in a set recorded with `settings`: the
+/// Excel that gave it had another region or other separators. One worker can start while somebody
+/// changes the region, and keep that when the others do not: that one named en-ZA and its separators
+/// as the others did, and only Excel's own `international` list had the $ and the month first
+/// (2026-12-23). A set kept before then has no such list.
+pub(crate) fn other_settings(environment: &Value, settings: &Value) -> Option<Failure> {
+    let (given, set) = (provenance(environment, ""), &settings["calculation_settings"]);
+    let given = &given["calculation_settings"];
+    let differs = |key: &&str| given[*key] != set[*key] && !(*key == "international" && set[*key].is_null());
+    let keys = ["user_culture", "international_decimal_separator", "international_thousands_separator", "international"];
+    let key = keys.iter().find(|key| differs(key))?;
+    Some(Failure::Refused(format!("this Excel had other settings than the set's ({key})")))
+}
+
 /// The formulas that kept Excel busy past its deadline, one a line in `path`.
 pub(crate) fn slow_formulas(path: &Path) -> BTreeSet<String> {
     let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -473,6 +487,7 @@ fn provenance(environment: &Value, clock: &str) -> Value {
         "user_culture": text("user_culture"),
         "international_decimal_separator": text("decimal_separator"),
         "international_thousands_separator": text("thousands_separator"),
+        "international": environment["international"],
         "calculation_clock": clock, "calculation_clock_after": clock}, "excel_build": text("file_version")})
 }
 
@@ -569,7 +584,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     .iter()
                     .map(|formula| Question { cells: &cells, formula })
                     .collect();
-                let mut stop = None;
+                let (mut stop, mut under) = (None, Vec::new());
                 for (at, mut answer) in ask_when_free(&client, &questions).into_iter().enumerate() {
                     let formula = &part[at];
                     asked += 1;
@@ -578,6 +593,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     }
                     match answer {
                         Ok(reading) => {
+                            under.push((formula, reading.environment));
                             excel.insert(formula.clone(), reading.answer);
                         }
                         Err(why) => {
@@ -596,6 +612,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     && let Ok(settings) = clock(&client, QUEUE)
                 {
                     set["capture_provenance"] = settings;
+                }
+                if !set["capture_provenance"].is_null() {
+                    for (formula, environment) in under {
+                        if let Some(why) = other_settings(&environment, &set["capture_provenance"]) {
+                            excel.remove(formula);
+                            unasked.insert(formula.clone(), why.to_string());
+                        }
+                    }
                 }
                 let cases = formulas.iter().enumerate().filter_map(|(i, formula)| {
                     let mut case = set_case(&cells, formula, &format!("{i:04}"), "d");
@@ -760,6 +784,25 @@ fn holds(kept: &Value, name: &str, cells: &Map<String, Value>, formulas: &[Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_under_another_region_does_not_belong_in_the_set() {
+        let under = |culture: &str, thousands: &str| {
+            json!({"user_culture": culture, "decimal_separator": ".", "thousands_separator": thousands,
+                "international": {"xlCurrencyCode": "R", "xlMDY": false}})
+        };
+        let set = provenance(&under("en-ZA", "\u{a0}"), "40e6a5623d71201e");
+        assert_eq!(other_settings(&under("en-ZA", "\u{a0}"), &set), None);
+        assert!(other_settings(&under("en-US", ","), &set).is_some());
+        assert!(other_settings(&under("en-ZA", ","), &set).is_some());
+        // What the service named for the worker of 23 December.
+        let mut dollars = under("en-ZA", "\u{a0}");
+        dollars["international"] = json!({"xlCurrencyCode": "$", "xlMDY": true});
+        assert!(other_settings(&dollars, &set).is_some());
+        let mut old = set.clone();
+        old["calculation_settings"].as_object_mut().unwrap().remove("international");
+        assert_eq!(other_settings(&under("en-ZA", "\u{a0}"), &old), None);
+    }
 
     #[test]
     fn a_kept_set_is_replaced_only_by_its_own_batch() {
