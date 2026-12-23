@@ -2186,6 +2186,16 @@ fn holds_image(drawing: &calc_skin::DrawingObject) -> bool {
     drawing.picture.is_some() || drawing.children.iter().any(holds_image)
 }
 
+/// A cell as Draft quality prints it: its text, without fill, borders, sparkline or the drawing of a conditional format.
+fn leave_values(cell: &mut calc_skin::WorkbookCell) {
+    cell.borders = Default::default();
+    cell.solid_fill = None;
+    cell.fill_art = None;
+    cell.conditional_fill = None;
+    cell.mark = cell.mark.take().filter(|mark| mark.hides_text)
+        .map(|_| Box::new(calc_skin::CellMark { hides_text: true, ..Default::default() }));
+}
+
 /// Held values need a visible warning. Never silently print an incomplete or stale projection.
 fn print_preview(
     state: &State,
@@ -2216,16 +2226,14 @@ fn print_preview(
     let geometry = geometry_with_plan(host, id, Some(&plan));
     let layout = worksheet_metrics(&geometry);
     let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
-    // Excel UI27 q8-mono-draft keeps the cell pages but omits the text boxes,
-    // picture and grouped chart. Do not fetch or render images for those pages.
-    let (charts, drawings, controls) = if settings.flag("pageSetup", "draft", false) {
+    // Draft quality prints the values alone, and hidden objects stay off the paper; objects shown as placeholders print
+    // as usual (Excel, dc-971p.57). Do not fetch or render images for pages without them.
+    let draft = settings.flag("pageSetup", "draft", false);
+    let (charts, drawings, controls) = if draft || host.display_objects() == calc_host::DisplayObjects::Hidden {
         (Vec::new(), Vec::new(), Vec::new())
     } else {
         host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
         let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), meter)?;
-        if (!objects.charts.is_empty() || !objects.drawings.is_empty() || !objects.controls.is_empty()) && host.display_objects() != calc_host::DisplayObjects::All {
-            return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder object display"));
-        }
         if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }
@@ -2235,23 +2243,26 @@ fn print_preview(
         (objects.charts, objects.drawings, objects.controls)
     };
     let budget = meter.limit;
-    let mut notes = Vec::new();
+    let (mut notes, mut note_marks) = (Vec::new(), Vec::new());
     if comments == "atEnd" {
-        let mut texts = BTreeMap::new();
-        for note in host.model().definitions().review_notes(id) {
-            meter.work(0, 1, 0)?;
-            if !note.compatibility {
-                texts.insert(Key::of(note.at), &note.text);
+        meter.work(0, host.model().definitions().review_notes(id).len() as u64, 0)?;
+        let printed = plan.note_pages.iter().flatten().copied().collect::<BTreeSet<_>>();
+        let pages = calc_host::print_plan::note_pages(host, id, &plan, |at| printed.contains(&Key::of(at)))
+            .map_err(|reason| Refusal::Excel { reason })?;
+        for entry in pages.into_iter().flatten() {
+            let mut marks = PrintNoteMarks { continued: entry.continued, ..Default::default() };
+            let mut text = String::new();
+            for (index, line) in entry.lines.iter().enumerate() {
+                if index > 0 {
+                    text.push('\n');
+                }
+                text += &line.text;
+                marks.labels.extend(line.label.map(|label| (index as u32, label.to_owned())));
+                marks.times.extend(line.time.is_some().then_some(index as u32));
             }
-        }
-        let mut parts = BTreeMap::new();
-        for at in plan.note_pages.iter().flatten() {
-            let part = parts.entry(*at).or_insert(0);
-            let text = texts.get(at).and_then(|text| calc_host::print_plan::note_part(&plan, text, *part))
-                .ok_or_else(|| invalid("Refresh the worksheet notes before printing."))?;
-            *part += 1;
             meter.charge_payload(text.len() as u64)?;
             notes.push(text);
+            note_marks.push(marks);
         }
     }
     for drawing in &drawings {
@@ -2284,6 +2295,10 @@ fn print_preview(
             _ => return Err(invalid("Calculate or resolve stale, refused or uncalculated formulas before printing.")),
         }
     }
+    let mut cells = display_window(state, host, areas, &page, budget);
+    if draft {
+        cells.cells.iter_mut().for_each(leave_values);
+    }
     let sheet = host.model().sheet_by_id(id).ok_or_else(|| invalid("Select a worksheet to print."))?;
     let print_area = crate::page_setup::print_area(host, id);
     let print_titles = crate::page_setup::print_titles(host, id);
@@ -2292,6 +2307,7 @@ fn print_preview(
         print_area,
         print_titles,
         notes,
+        note_marks,
         chart_layers: charts.iter().map(|chart| chart.layer).collect(),
         charts: charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
         pictures: drawings,
@@ -2299,7 +2315,7 @@ fn print_preview(
         geometry,
         plan,
         settings,
-        cells: display_window(state, host, areas, &page, budget),
+        cells,
         sheet: sheet.name().text().to_string_lossy(),
         book: host.model().definitions().workbook_name().unwrap_or("Book1").to_owned(),
         circular_holds,

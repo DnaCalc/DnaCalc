@@ -447,6 +447,19 @@ pub enum WorkbookQuery {
     },
 }
 
+/// The labels and the times of one entry on a notes page. Lines count from 0 in the entry's text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrintNoteMarks {
+    /// The entry began on an earlier page: the line with the cell's address is not repeated.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continued: bool,
+    /// `(line, label)`: "Note:", "Comment:" or "Reply:".
+    pub labels: Vec<(u32, String)>,
+    /// Lines that are a time in UTC, as ISO 8601 text. The view writes them for its own clock and region.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub times: Vec<u32>,
+}
+
 /// A single revision of the paginated worksheet, including repeated title bands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetPrint {
@@ -457,9 +470,13 @@ pub struct WorksheetPrint {
     /// Saved whole-row and whole-column bands, even when no page repeats them.
     #[serde(default)]
     pub print_titles: String,
-    /// Text of legacy notes in the printed areas, in the plan's page order and broken into the lines of the page.
+    /// The text of the notes and threads in the printed areas, in the plan's page order and broken into the lines of
+    /// the page.
     #[serde(default)]
     pub notes: Vec<String>,
+    /// How each text of `notes` stands on its page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_marks: Vec<PrintNoteMarks>,
     /// One image per visible chart, clipped to each printed region by the view.
     #[serde(default)]
     pub charts: Vec<(crate::ObjectFrame, crate::ChartImage)>,
