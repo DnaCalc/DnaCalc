@@ -9295,7 +9295,7 @@ fn classic_print_at_end_lists_each_legacy_note_once_after_the_worksheet() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn classic_print_notes_keep_entries_together_wrap_and_refuse_threads() {
+fn classic_print_notes_keep_entries_together_wrap_and_go_on_over_pages() {
     let (host, sheet) = workbook();
     let at = |r| Key(sheet.0, sheet.1, r, 1);
     let long = "Line\n".repeat(30);
@@ -9320,8 +9320,6 @@ fn classic_print_notes_keep_entries_together_wrap_and_refuse_threads() {
     assert_eq!(wrapped.plan.note_pages, [vec![at(3)]]);
     assert!(wrapped.notes[0].lines().count() > 1);
     assert_eq!(wrapped.notes[0].replace('\n', ""), "W".repeat(100));
-    assert!(matches!(operator.ask(selected(4, 4).request(), BUDGET),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
     // A range without notes prints without a notes page.
     let bare = ask(&operator, selected(5, 6));
     assert!(bare.plan.note_pages.is_empty() && bare.notes.is_empty());
@@ -9336,10 +9334,94 @@ fn classic_print_notes_keep_entries_together_wrap_and_refuse_threads() {
     assert_eq!(entries.last(), Some(&at(8)));
     assert!(entries[..entries.len() - 1].iter().all(|entry| *entry == at(7)));
     assert_eq!(split.notes[..split.notes.len() - 1].join("\n"), lines);
+    // Only its first page repeats the address and the label, so the later ones hold a line more.
+    let marks = &split.note_marks;
+    assert_eq!(marks.iter().map(|marks| marks.continued).collect::<Vec<_>>(), [false, true, true, false]);
+    assert_eq!(marks.iter().map(|marks| marks.labels.len()).collect::<Vec<_>>(), [1, 0, 0, 1]);
+    let counts = split.notes.iter().map(|text| text.lines().count()).collect::<Vec<_>>();
+    assert_eq!(counts[1], counts[0] + 1);
     // Closed notes print nothing on the sheet.
     setup(2, PrintComments::AsDisplayed);
     let closed = ask(&operator, selected(1, 2));
     assert!(closed.plan.note_pages.is_empty() && closed.notes.is_empty());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__threads_print_with_the_notes_at_the_end_of_the_sheet() {
+    use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
+    let (host, sheet) = workbook();
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    add_review_note(&host, at(4, 4), "A note", false);
+    add_review_note(&host, at(2, 2), "Is this right?\nPlease look.", true);
+    add_review_note(&host, at(3, 3), "Another", true);
+    host.with_session(SelectionCause::Open, |session| {
+        let parent = session.host().model().definitions().review_notes(sheet.id()).iter()
+            .position(|note| Key::of(note.at) == at(2, 2)).map(|index| index as u32);
+        let receipt = session.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
+            at: at(2, 2).cell().unwrap(),
+            revision: session.host().revision().get(),
+            action: ReviewAction::Create {
+                parent, threaded: true, author: "Second author".into(),
+                text: "Yes.".into(), timestamp: "2026-12-23T08:42:00Z".into(),
+            },
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    let operator = port(&host);
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp, ModelChange::PageSetup { sheet, settings: Box::new(PageSettings {
+        comments: Some(PrintComments::AtEndOfSheet), print_area: Some("A1:D5".into()), ..Default::default()
+    }) })).unwrap();
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    // Threads and notes stand together, by row and then by column.
+    assert_eq!(preview.plan.note_pages, [vec![at(2, 2), at(3, 3), at(4, 4)]]);
+    assert_eq!(preview.notes, [
+        "Scratch author\nIs this right?\nPlease look.\n2026-11-29T00:00:00Z\nSecond author\nYes.\n2026-12-23T08:42:00Z",
+        "Scratch author\nAnother\n2026-11-29T00:00:00Z",
+        "A note",
+    ]);
+    let label = |line, label: &str| (line, label.to_owned());
+    let marks = |labels, times| calc_skin::PrintNoteMarks { continued: false, labels, times };
+    assert_eq!(preview.note_marks, [
+        marks(vec![label(0, "Comment:"), label(4, "Reply:")], vec![3, 6]),
+        marks(vec![label(0, "Comment:")], vec![2]),
+        marks(vec![label(0, "Note:")], vec![]),
+    ]);
+}
+
+/// Excel, 23 December 2026: draft quality prints the values alone, and hidden objects leave the sparklines.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__draft_quality_and_hidden_objects_print_what_excel_prints() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx"));
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(format_cells(1, stamp(), vec![Area(at(1, 1), at(2, 2))], CellFormatting {
+        fill_color: Some(FormatColor::Rgb([255, 255, 0])), ..Default::default()
+    })).unwrap();
+    let preview = || ask(&operator, query::PrintPreviewOf { sheet });
+    let lines = |print: &calc_skin::WorksheetPrint| print.cells.cells.iter()
+        .filter(|cell| cell.mark.as_ref().is_some_and(|mark| mark.sparkline.is_some())).count();
+    let filled = |print: &calc_skin::WorksheetPrint| print.cells.cells.iter()
+        .filter(|cell| cell.display_fill().is_some()).count();
+    let normal = preview();
+    assert_eq!((lines(&normal), filled(&normal)), (7, 4));
+    for (mode, kept) in [(calc_host::DisplayObjects::Hidden, 7), (calc_host::DisplayObjects::Placeholders, 7)] {
+        host.with_session(SelectionCause::Open, |session| session.set_display_objects(mode));
+        assert_eq!(lines(&preview()), kept);
+    }
+    operator.commit(revised(2, stamp(), ModelChange::PageSetup {
+        sheet, settings: Box::new(PageSettings { draft_quality: Some(true), ..Default::default() }),
+    })).unwrap();
+    let draft = preview();
+    assert_eq!((lines(&draft), filled(&draft)), (0, 0));
+    assert!(draft.cells.cells.iter().all(|cell| cell.borders.is_empty()));
+    assert_eq!(draft.plan, normal.plan);
+    let texts = |print: &calc_skin::WorksheetPrint| print.cells.cells.iter()
+        .filter(|cell| !cell.text.is_empty()).map(|cell| (cell.at, cell.text.clone())).collect::<Vec<_>>();
+    assert_eq!(texts(&draft), texts(&normal));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -9431,8 +9513,12 @@ fn classic_print_chart_uses_the_grid_image_and_extends_the_default_page_plan() {
     host.with_session(SelectionCause::Open, |session| {
         session.set_display_objects(calc_host::DisplayObjects::Hidden);
     });
-    assert!(matches!(operator.ask(query::PrintPreviewOf { sheet }.request(), BUDGET),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    // Hidden objects stay off the paper; placeholders print as the objects they stand for.
+    assert!(ask(&operator, query::PrintPreviewOf { sheet }).charts.is_empty());
+    host.with_session(SelectionCause::Open, |session| {
+        session.set_display_objects(calc_host::DisplayObjects::Placeholders);
+    });
+    assert_eq!(ask(&operator, query::PrintPreviewOf { sheet }).charts, preview.charts);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

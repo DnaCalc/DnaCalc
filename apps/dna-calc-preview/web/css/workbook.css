@@ -1430,7 +1430,8 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-print-body { position: absolute; transform-origin: top left; }
 .dna-print-note {
     display: grid;
-    grid-template-columns: minmax(33px, max-content) auto;
+    grid-template-columns: max-content auto;
+    grid-auto-rows: 20px;
     column-gap: 3px;
     white-space: pre;
     font: 11pt/20px "Aptos Narrow", Calibri, sans-serif;
@@ -1438,6 +1439,9 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 }
 .dna-print-note + .dna-print-note { margin-top: 20px; }
 .dna-print-note > span:nth-child(odd) { text-align: right; font-weight: bold; }
+/* Every entry keeps room for the widest label, which it may not have itself. */
+.dna-print-note > span:first-child::after { content: "Note:"; display: block; height: 0; overflow: hidden; visibility: hidden; }
+.dna-print-comments > span:first-child::after { content: "Comment:"; }
 .dna-print-region { position: absolute; }
 .dna-print-heading { display: grid; grid-template-columns: repeat(3,1fr); position: absolute; white-space: pre; }
 .dna-print-heading > span:nth-child(2) { text-align: center; }
