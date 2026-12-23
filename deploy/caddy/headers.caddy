@@ -1,8 +1,8 @@
 # The response headers of every DNA Calc site (dc-ysl.4), imported by each site file
 # (`import dnacalc_headers`). `cargo xtask site serve` and `site smoke` read this same file and send
 # what it sets, so the local smoke runs under the live headers; they understand only the lines
-# below (a `header` block, `@name path ...` matchers with a trailing `*` for a prefix,
-# `header @name Name "value"` lines, and one `encode` block whose `match` lists the compressed
+# below (a `header` block, `@name path ...` and `@name not path ...` matchers with a trailing `*` for a
+# prefix or a leading `*` for a suffix, `header @name Name "value"` lines, and one `encode` block whose `match` lists the compressed
 # `Content-Type`s). Keep it to those forms.
 #
 # - Scripts and styles are strict: only the site's own files, plus 'wasm-unsafe-eval' for
@@ -10,16 +10,28 @@
 #   computed positions and colours set through the CSS object model (dc-xib), so no inline
 #   style is needed.
 # - connect-src 'self': a workbook opened from the file input cannot be sent anywhere.
-# - No COOP/COEP: nothing needs cross-origin isolation (no SharedArrayBuffer, no wasm threads).
+# - COOP and COEP make the pages cross-origin isolated: a calculation waits for an add-in that runs in a
+#   Worker of its own, through a SharedArrayBuffer.
+# - browser_worker.js is that Worker. It runs code the person chose, so it may evaluate scripts, which no page
+#   may, and in return it reaches nothing: no network, no other file of the site.
+# - office-frame.html shows an add-in's task pane in a frame of a page. It runs the add-in's scripts under the same
+#   terms, and the sandbox gives it an origin of its own, so it does not reach the page around it.
 # - No HSTS until 30 days after a clean apex cutover (docs/plan/PUBLISHING_PLAN.md).
 (dnacalc_headers) {
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
 		Cross-Origin-Resource-Policy "same-origin"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Embedder-Policy "require-corp"
 		-Server
 	}
+	@site not path */browser_worker.js */office-frame.html
+	header @site Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	@addin path */browser_worker.js
+	header @addin Content-Security-Policy "default-src 'none'; script-src 'unsafe-eval' blob:"
+	@pane path */office-frame.html
+	header @pane Content-Security-Policy "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:; frame-ancestors 'self'"
 	@pages path / /index.html /build.json /LICENSE /THIRD-PARTY-NOTICES.txt
 	header @pages Cache-Control "no-cache"
 	@text path /LICENSE /THIRD-PARTY-NOTICES.txt
