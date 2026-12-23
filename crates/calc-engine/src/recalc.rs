@@ -7542,21 +7542,10 @@ fn evaluate_with(
             kind: AbsenceKind::ReadBlank,
             authored: state.contract.authored(region),
             occupancy: state.contract.occupancy(region),
-            corridor: if producer_version_at(state, region, node, Some(shared.requirements)) == 0 {
-                0
-            } else {
-                state.contract.authored(absence_corridor(region))
-            },
-            producers: producer_version_at(state, region, node, Some(shared.requirements)),
-            pending_producers: producer_pending_at(
-                state,
-                inputs,
-                shared.progress,
-                region,
-                &[blank],
-                node,
-                Some(shared.requirements),
-            ),
+            // Set below, once every blank of the region is known.
+            corridor: 0,
+            producers: 0,
+            pending_producers: 0,
             cached: None,
             blanks: vec![blank],
         });
@@ -7564,6 +7553,17 @@ fn evaluate_with(
     if !reads.absences.is_empty() {
         let mut uses_cached_absence = false;
         for proof in &mut reads.absences {
+            proof.producers = blank_producer_version_at(
+                state,
+                inputs,
+                proof.region,
+                &proof.blanks,
+                node,
+                Some(shared.requirements),
+            );
+            if proof.producers != 0 {
+                proof.corridor = state.contract.authored(absence_corridor(proof.region));
+            }
             proof.pending_producers = producer_pending_at(
                 state,
                 inputs,
