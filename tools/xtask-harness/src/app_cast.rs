@@ -757,6 +757,7 @@ fn cast_chart(
             to: DrawingPoint { column: to_column, row: to_row, ..DrawingPoint::default() },
         },
         edit_as: None,
+        looks: Default::default(),
         drawing_id: None,
         lang: None,
         unique_next: 3,

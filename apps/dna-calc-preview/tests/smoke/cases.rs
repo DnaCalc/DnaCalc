@@ -8923,10 +8923,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Absent("[data-dnacalc=grid] [role=gridcell]"),
             Check::Js("viewing the chart leaves model revision zero", "__dnaProbe().stamp.model === 0"),
+            // It keeps its proportions, as in Excel, so one side reaches the edges (dc-zjsg.6).
             Check::Js("the chart fills its sheet without scrolling", "(() => { \
                 const sheet = document.querySelector('[data-dnacalc=chart-sheet]'); \
                 const chart = sheet.querySelector('img').getBoundingClientRect(), room = sheet.getBoundingClientRect(); \
-                return chart.width > room.width * 0.9 && chart.height > room.height * 0.8 \
+                return (chart.width > room.width * 0.9 || chart.height > room.height * 0.9) \
                     && sheet.scrollHeight <= sheet.clientHeight + 1; })()"),
         ],
     },
@@ -23589,40 +23590,69 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
-    // dc-5m6h8: what Excel greys on a locked cell; Filter by Selected Cell's Value also switches a filter on.
+    // dc-zjsg.6.
     Case {
-        name: "A locked cell's menu greys what the protected sheet refuses, and its Filter switches a filter on",
+        name: "A chart sheet fits the window in its own proportions, or keeps its own size where its file does not ask to fit",
         actions: &[
-            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
-            Action::Keys("grid", "Size\u{e007}"),
-            Action::Wait(Check::Value("name-box", "A2")),
-            Action::Keys("grid", "1\u{e007}"),
-            Action::Wait(Check::Value("name-box", "A3")),
-            Action::Keys("grid", "2\u{e007}"),
-            Action::Wait(Check::Text("[data-cell=A3]", "2")),
-            Action::Ribbon("r", &["r-p-s"]),
-            Action::Wait(Check::Rendered("[data-dialog='protect-sheet'][data-dialog-ready='true']", true)),
-            Action::Click("[data-field='allow.filter']"),
-            Action::Click("dialog-ok"),
-            Action::Wait(Check::Absent("dialog")),
-            Action::ContextClick("[data-cell=A2]", false),
-            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
-            Action::Wait(Check::Js("Excel's grey entries are grey, Filter and Sort are not, and New Note is absent",
-                "(menu => ['Paste Special…','Insert…','Delete…','Clear Contents','Quick Analysis','Get Data from Table/Range…','Format Cells…','Pick From Drop-down List…','Define Name…','Link'].every(label => menu.find(item => item.textContent.trim() === label)?.disabled) && ['Filter','Sort'].every(label => menu.some(item => item.textContent.trim().startsWith(label) && !item.disabled)) && !menu.some(item => item.textContent.trim() === 'New Note'))([...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')])")),
-            Action::Click("[data-command='grid.cell-menu-filter']"),
-            Action::Click("[data-command='grid.filter-cell-value']"),
-            Action::Wait(Check::Js("row 3 is hidden", "!document.querySelector('[data-cell=A3]')?.getBoundingClientRect().height")),
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/chart-defaults.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "chart-defaults.xlsx")),
+            Action::Click("[data-dnacalc=chart-tab]"),
+            Action::Wait(Check::Js("the first chart sheet is drawn", "document.querySelector('[data-dnacalc=chart-sheet] img')?.naturalWidth > 0")),
+            Action::Wait(Check::Absent("[data-dnacalc=chart-page]")),
+            Action::Wait(Check::Js("the chart keeps the proportions of its page", "(() => { \
+                const image = document.querySelector('[data-dnacalc=chart-sheet] img'); \
+                const sheet = image.closest('[data-dnacalc=chart-sheet]'); \
+                const view = atob(image.src.split(',')[1]).match(/viewBox=\"0 0 ([0-9.]+) ([0-9.]+)\"/); \
+                const box = image.getBoundingClientRect(), room = sheet.getBoundingClientRect(); \
+                return Math.abs(box.width / box.height - view[1] / view[2]) < 0.02 \
+                    && (box.width > room.width * 0.9 || box.height > room.height * 0.9) && sheet.scrollHeight <= sheet.clientHeight + 1; })()")),
+            Action::Click("[data-dnacalc=chart-tab][aria-current=false]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=chart-page]", true)),
         ],
         checks: &[
-            Check::Text("[data-cell=A2]", "1"),
-            Check::Attr("[data-cell=A1]", "data-filter-header", "true"),
+            Check::Js("the page has the size its file states, and the window scrolls over it where it is larger", "(() => { \
+                const page = document.querySelector('[data-dnacalc=chart-page]'), image = page.querySelector('img'); \
+                const view = atob(image.src.split(',')[1]).match(/viewBox=\"0 0 ([0-9.]+) ([0-9.]+)\"/); \
+                const box = image.getBoundingClientRect(), sheet = page.closest('[data-dnacalc=chart-sheet]'); \
+                return Math.abs(box.width - view[1]) < 2 && Math.abs(box.height - view[2]) < 2 \
+                    && (box.height <= sheet.clientHeight || sheet.scrollHeight > sheet.clientHeight); })()"),
             Check::Absent("[data-dnacalc=refusal]"),
         ],
+    },
+    Case {
+        name: "A cell with a sparkline brings Excel's Sparkline tab, which changes and clears it",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "3\u{e007}-4\u{e007}5\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Wait(Check::Js("no Sparkline tab yet", "!document.querySelector('[data-ribbon-tab=sparkline]')")),
+            Action::Ribbon("n", &["TabInsert.GroupSparklinesInsert.SparklineColumnInsert"]),
+            Action::Wait(Check::Rendered("[data-dialog='create-column-sparklines'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='create-sparklines.data']", "A1:A3\u{e007}"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=sparkline]", true)),
+            Action::Click("[data-ribbon-tab=sparkline]"),
+            Action::Wait(Check::Js("Column is pressed", "document.querySelector(\"[data-node$='SparklineConvertToColumn']\")?.getAttribute('aria-pressed') === 'true'")),
+            Action::Wait(Check::Js("the picture is kept", "(window.before = getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage, true)")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineType.SparklineConvertToLine"]),
+            Action::Wait(Check::Js("Line is pressed and drawn", "document.querySelector(\"[data-node$='SparklineConvertToLine']\")?.getAttribute('aria-pressed') === 'true' \
+                && getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage !== window.before")),
+            Action::Wait(Check::Js("the picture is kept", "(window.before = getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage, true)")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDetailsShow.SparklineToggleHighPoint"]),
+            Action::Wait(Check::Js("the high point is drawn", "document.querySelector(\"[data-node$='SparklineToggleHighPoint']\")?.getAttribute('aria-pressed') === 'true' \
+                && getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage !== window.before")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker", "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.green"]),
+            Action::Wait(Check::Js("the line is green", "/00B050/i.test(decodeURIComponent(getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage))")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineHorizontalAxisToggle"]),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineClearMenu"]),
+            Action::Wait(Check::Js("the sparkline and its tab are gone", "!document.querySelector('[data-ribbon-tab=sparkline]') \
+                && !getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage.includes('svg')")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 616;
+const DIALOG_CASES: usize = 618;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28169,5 +28199,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-note-navigation", 612),
     dialog_single_case("classic-goal-seek", 613),
     dialog_single_case("quick-access-overflow", 614),
-    dialog_single_case("protected-cell-menu", 615),
+    dialog_single_case("classic-chart-pages", 615),
+    dialog_single_case("classic-sparkline-tab", 616),
+    dialog_single_case("protected-cell-menu", 617),
 ];

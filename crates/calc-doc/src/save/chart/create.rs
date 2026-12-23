@@ -44,6 +44,18 @@ fn series_unique_id(part: &str, drawing_id: Option<u32>, counter: u32) -> Vec<u8
     .into_bytes()
 }
 
+/// The `c:spPr` of an axis or its gridlines: `color`, else the color of `paint`, in its width; empty where neither says
+/// anything.
+fn outline(color: Option<&str>, paint: &calc_doc_model::ChartPaint) -> Vec<u8> {
+    let border = ChartBorder {
+        none: paint.no_line,
+        color: color.or(paint.line.as_deref()).map(str::to_owned),
+        dash: None,
+        width: paint.width,
+    };
+    colour::fresh_fill(None, &border)
+}
+
 pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     let fail = |s| invalid(&chart.part, s);
     font::validate(&chart.text_style).map_err(fail)?;
@@ -230,7 +242,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         )
         .into_bytes()
     } else {
-        format!("<c:chartSpace xmlns:c=\"{C}\" xmlns:a=\"{A}\"><c:chart>").into_bytes()
+        format!("<c:chartSpace xmlns:c=\"{C}\" xmlns:a=\"{A}\"><c:roundedCorners val=\"0\"/><c:chart>").into_bytes()
     };
     if let Some(title) = &chart.title {
         bytes.extend(b"<c:title>");
@@ -284,13 +296,19 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             let order = if has_filters { position } else { s.index as usize };
             series.extend(fresh_number("order", &order.to_string()));
             series.extend(data_xml_with("tx", s.name.as_ref(), excel));
-            series.extend(colour::fresh_series(s.fill.as_deref(), &s.line));
+            let mut line = s.line.clone();
+            // The color of a line series is that of its line.
+            if p.kind == "lineChart" && line != ChartBorder::default() && !line.none {
+                line.color = line.color.or_else(|| s.fill.clone());
+            }
+            series.extend(colour::fresh_series(s.fill.as_deref(), &line));
             // Excel writes `invertIfNegative` (off) on every bar series, after the fill and before
             // the data (Q0, ~/codex-runs/eng1 excel-report chart1.xml). Its other chart types write
             // (dc-piw0.10 Q17): a line series `marker` (none) before the data and `smooth` (0) after
             // it; a scatter series an `spPr` with the line off before the data and `smooth` (0)
             // after it; area (but its second series, below), pie and doughnut series nothing more.
-            if excel && p.kind == "barChart" {
+            // A chart the interface makes writes them too: left out, each of them is on.
+            if p.kind == "barChart" {
                 series.extend(fresh_number("invertIfNegative", "0"));
             }
             if scatter && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
@@ -301,7 +319,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if excel && p.kind == "areaChart" && position == 1 && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
                 series.extend(b"<c:spPr><a:ln w=\"25400\"><a:noFill/></a:ln></c:spPr>");
             }
-            if excel && p.kind == "lineChart" {
+            if p.kind == "lineChart" {
                 series.extend(b"<c:marker><c:symbol val=\"none\"/></c:marker>");
             }
             if let Some(labels) = s.labels.as_ref() {
@@ -313,7 +331,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             ] {
                 series.extend(data_xml_with(slot, data, excel));
             }
-            if excel && (scatter || p.kind == "lineChart") {
+            if scatter || p.kind == "lineChart" {
                 series.extend(fresh_number("smooth", "0"));
             }
             // Excel gives every series a `c16:uniqueId`: a counter and the chart's GUID. The GUID
@@ -399,7 +417,14 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         }
         bytes.extend(fresh_number("axPos", a.position.as_deref().unwrap()));
         if a.kind == "valAx" && !secondary {
-            bytes.extend(b"<c:majorGridlines/>");
+            let look = outline(a.major_gridline_color.as_deref(), a.major_gridlines.as_ref().unwrap_or(&Default::default()));
+            if look.is_empty() {
+                bytes.extend(b"<c:majorGridlines/>");
+            } else {
+                bytes.extend(b"<c:majorGridlines>");
+                bytes.extend(look);
+                bytes.extend(b"</c:majorGridlines>");
+            }
         }
         if let Some(title) = a.title.as_deref() {
             bytes.extend(super::axis_title(title, chart.lang.as_deref()));
@@ -426,10 +451,11 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         bytes.extend(
             format!(
                 "<c:majorTickMark val=\"{}\"/><c:minorTickMark val=\"none\"/><c:tickLblPos val=\"nextTo\"/>",
-                if excel { "out" } else { "none" }
+                a.major_tick.as_deref().unwrap_or(if excel { "out" } else { "none" })
             )
             .as_bytes(),
         );
+        bytes.extend(outline(a.line_color.as_deref(), &a.paint));
         bytes.extend(fresh_number("crossAx", &a.cross_axis.unwrap().to_string()));
         if !(secondary && a.kind == "catAx") {
             bytes.extend(fresh_number(
@@ -600,6 +626,7 @@ fn empty(part: String) -> Chart {
     };
     Chart {
         edit_as: None,
+        looks: Default::default(),
         part,
         name: "Chart 1".into(),
         hidden: false,
