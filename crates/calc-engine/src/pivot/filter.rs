@@ -14,6 +14,13 @@ fn axis_fields(fields: &[i32]) -> impl Iterator<Item = usize> + '_ {
     fields.iter().filter_map(|&field| usize::try_from(field).ok())
 }
 
+/// The filters at work. That of a field off the table waits until the field comes back to an axis (Excel, dc-2y7n7).
+fn active(table: &PivotTable) -> impl Iterator<Item = &PivotFilter> {
+    table.filters.iter().filter(|filter| {
+        axis_fields(&table.row_fields).chain(axis_fields(&table.column_fields)).any(|field| field == filter.field as usize)
+    })
+}
+
 /// The layout of `table`, with its filters.
 pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, PivotIssue> {
     if table.filters.is_empty() {
@@ -22,6 +29,11 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     let bad = |why: &str| refusal(&table.part, why);
     let mut plain = table.clone();
     plain.filters.clear();
+    if active(table).next().is_none() {
+        let mut layout = render::layout(&plain, cache)?;
+        layout.table.filters = table.filters.clone();
+        return Ok(layout);
+    }
     if records::show_all_mode(&plain) || records::show_all_rows_mode(&plain) {
         return Err(bad("Filtering a field that shows its items without data is not modelled"));
     }
@@ -30,7 +42,10 @@ pub(super) fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayo
     }
     let full = render::layout(&plain, cache)?;
     let snapshot = cache.snapshot.as_ref().ok_or_else(|| bad("No explicit source refresh has run"))?;
-    let Passed { marks, emptied } = pass(table, cache, snapshot)?;
+    // A field that has just come onto its axis has its items from this layout.
+    let mut listed = table.clone();
+    listed.fields.clone_from(&full.table.fields);
+    let Passed { marks, emptied } = pass(&listed, cache, snapshot)?;
     let on = |fields: &[i32], field: u32| axis_fields(fields).any(|on| on == field as usize);
     let (base, rows, columns) = match emptied {
         None => return left(table, cache, &plain, &full, &marks),
@@ -198,16 +213,13 @@ pub(super) fn passing(
 fn pass(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Result<Passed, PivotIssue> {
     let bad = |why: &str| refusal(&table.part, why);
     let mut passing = vec![true; snapshot.records.len()];
-    if table.filters.is_empty() {
+    if active(table).next().is_none() {
         return Ok(Passed { marks: passing, emptied: None });
     }
     let axes: Vec<usize> = axis_fields(&table.row_fields).chain(axis_fields(&table.column_fields)).collect();
-    if table.filters.iter().any(|filter| !axes.contains(&(filter.field as usize))) {
-        return Err(bad("A filter of a field that is on neither axis is not modelled"));
-    }
     let mut refused = BTreeSet::new();
     for &field in &axes {
-        let labels: Vec<_> = table.filters.iter()
+        let labels: Vec<_> = active(table)
             .filter(|filter| filter.field as usize == field)
             .filter_map(|filter| match &filter.kind {
                 PivotFilterKind::Label(condition) => Some(condition),
@@ -244,7 +256,7 @@ fn pass(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Res
     }
     // The value filters run in the order they were set, which is their order in the file. A later one counts only what
     // the earlier ones left, and an earlier one is not asked again.
-    for filter in table.filters.iter().filter(|filter| !matches!(filter.kind, PivotFilterKind::Label(_))) {
+    for filter in active(table).filter(|filter| !matches!(filter.kind, PivotFilterKind::Label(_))) {
         let before = passing.clone();
         by_total(table, cache, snapshot, filter, &mut passing)?;
         if nothing(&passing)? {

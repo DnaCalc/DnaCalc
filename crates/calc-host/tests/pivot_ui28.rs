@@ -1714,7 +1714,6 @@ fn dc_8wp__value_sort_ties_stand_in_the_order_of_excel_and_other_ties_refuse_ref
     let order: Vec<u32> = table.row_items.iter().filter(|item| item.kind != "grand").map(|item| item.indexes[0]).collect();
     assert_eq!(order, [3, 0, 4, 1, 2]);
     for name in [
-        "pvt_sort_by_value_inner",
         "pvt_show_two_data_fields",
         "pvt_show_rank_ascending",
         "pvt_show_rank_descending",

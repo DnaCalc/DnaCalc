@@ -281,6 +281,18 @@ pub(super) fn field_groups(
             "Showing items without source data needs measured layout semantics",
         ));
     }
+    // A sort by value counts the shown records alone, and an item without one takes no part in it.
+    let hidden: std::collections::BTreeSet<(usize, u32)> = if field.sort_measure.is_some() {
+        table.row_fields.iter().chain(&table.column_fields)
+            .filter_map(|&axis| usize::try_from(axis).ok())
+            .filter_map(|axis| Some((axis, table.fields.get(axis)?)))
+            .flat_map(|(axis, saved)| saved.items.iter().filter(|item| item.hidden).filter_map(move |item| Some((axis, item.index?))))
+            .collect()
+    } else {
+        Default::default()
+    };
+    let hidden_fields: std::collections::BTreeSet<usize> = hidden.iter().map(|&(axis, _)| axis).collect();
+    let mut present = std::collections::BTreeSet::new();
     let mut order: Vec<_> = (0..snapshot.records.len()).collect();
     let mut undecided = false;
     for r in &snapshot.records {
@@ -327,10 +339,16 @@ pub(super) fn field_groups(
             });
         }
         let group = groups.last_mut().unwrap();
+        let mut counts = true;
+        for &axis in &hidden_fields {
+            counts &= !hidden.contains(&(axis, axis_value(cache, record, axis)?.1));
+        }
         if let Some(measure) = measure
+            && counts
             && page_allows(table, cache, record)?
         {
             group.total.push(resolve(cache, record, measure)?)?;
+            present.insert(group.shared);
         }
     }
     // Grouped fields retain boundary items, and calculated items have no source records.
@@ -426,16 +444,17 @@ pub(super) fn field_groups(
         }
     }
     if let Some(index) = field.sort_measure {
-        if groups.iter().any(|group| group.hidden) {
-            return Err(bad("Value sorting hidden items is not modelled"));
-        }
         let kind = table
             .data_fields
             .get(index as usize)
             .ok_or_else(|| bad("Invalid value-sort measure"))?
             .subtotal
             .as_str();
-        let mut scored = groups
+        // What is not shown is left out before the sort, so equal totals can fall otherwise (Excel, dc-2y7n7).
+        let (shown, mut rest): (Vec<_>, Vec<_>) =
+            groups.into_iter().partition(|group| !group.hidden && present.contains(&group.shared));
+        rest.sort_by_key(|group| (group.old, group.first));
+        let mut scored = shown
             .into_iter()
             .map(|group| {
                 let score = match group.total.result(kind).core_ref() {
@@ -453,7 +472,7 @@ pub(super) fn field_groups(
         // The saved item list keeps the order of a field sorted by hand, and every sort by value starts from it.
         scored.sort_by_key(|(group, _)| (group.old, group.first));
         by_value(&mut scored, |(_, score)| *score, !ascending);
-        return Ok(scored.into_iter().map(|(group, _)| group).collect());
+        return Ok(scored.into_iter().map(|(group, _)| group).chain(rest).collect());
     }
     let sort = field
         .attributes
