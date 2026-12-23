@@ -650,7 +650,7 @@ mod tests {
                 read_view: Rc::new(40u64),
                 formula_entry: false,
                 single_threaded: false,
-                full_calculation: false,
+                full_calculation: None,
             };
             let weak = Rc::downgrade(&frame.read_view);
             let mut activation = function
