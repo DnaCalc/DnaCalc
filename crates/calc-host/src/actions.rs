@@ -278,6 +278,8 @@ pub enum StyleChange {
         name: String,
         /// Optional `cell_formats` index from `BasedOn:=Range`.
         based_on: Option<u32>,
+        /// The parts of the format that the style sets; those the copied format sets when `None`.
+        parts: Option<calc_session_types::StyleParts>,
     },
     /// Delete a style added after the workbook was opened; cells using it revert to Normal (ww21).
     Remove {
@@ -2008,7 +2010,7 @@ fn imported_style_unwritable(host: &HostState, xf_id: u32) -> Result<(), String>
 fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEdit>, String> {
     let mut styles = (**host.styles()).clone();
     match change {
-        StyleChange::Add { name, based_on } => {
+        StyleChange::Add { name, based_on, parts } => {
             if name.encode_utf16().count() > 255 {
                 return Err("Use a style name of at most 255 characters".into());
             }
@@ -2025,7 +2027,7 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
                 .find(|s| s.name == "Normal")
                 .map(|s| s.xf_id)
                 .ok_or("The workbook has no Normal style to copy")?;
-            let base = match based_on {
+            let mut base = match based_on {
                 Some(cell_xf_index) => {
                     let cell_xf = styles
                         .cell_formats
@@ -2062,6 +2064,14 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
                     .ok_or("The Normal style's format is missing")?
                     .clone(),
             };
+            if let Some(parts) = parts {
+                base.apply_number_format = parts.number;
+                base.apply_alignment = parts.alignment;
+                base.apply_font = parts.font;
+                base.apply_border = parts.border;
+                base.apply_fill = parts.fill;
+                base.apply_protection = parts.protection;
+            }
             let xf_id = styles.cell_style_formats.len() as u32;
             styles.cell_style_formats.push(base);
             styles.cell_styles.push(calc_doc_model::CellStyle {

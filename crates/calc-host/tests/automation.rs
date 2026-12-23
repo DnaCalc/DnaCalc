@@ -19863,6 +19863,46 @@ fn dc_sei2d__remove_duplicates_and_subtotals_of_a_range() {
     invoke_kind(&model, &sub("A1:B8"), "RemoveSubtotal", InvokeKind::Method, vec![]).unwrap();
 }
 
+/// dc-1g3je: Range.TextToColumns cuts at delimiters or after characters; FieldInfo says how each field is read, and a
+/// cell below the range that holds text stays.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1g3je__text_to_columns_of_a_range() {
+    let (_host, model) = setup();
+    let sheets = worksheets(&model);
+    let first = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
+    let sub = |a: &str| obj(invoke(&model, &first, "Range", vec![AutoValue::text(a)]).unwrap());
+    let shown = |a: &str| match invoke_kind(&model, &sub(a), "Text", InvokeKind::Get, vec![]).unwrap() {
+        AutoValue::Text(text) => text.to_string_lossy(),
+        other => panic!("{other:?}"),
+    };
+    let array = |values: Vec<AutoValue>| AutoValue::Array(Box::new(calc_object_model::AutoArray::vector(0, values)));
+    let info = |pairs: &[(i32, i32)]| array(pairs.iter().map(|(a, b)| array(vec![AutoValue::I4(*a), AutoValue::I4(*b)])).collect());
+    for (cell, text) in [("A1", "007,Ann,x,3"), ("A2", "\"8,5\",Bo,y,4"), ("A3", "9,below")] {
+        put_value(&model, &sub(cell), AutoValue::text(text)).unwrap();
+    }
+    let missing = || AutoValue::Missing;
+    let yes = || AutoValue::Bool(true);
+    let delimited = |to: AutoValue, fields| {
+        vec![to, AutoValue::I4(1), missing(), missing(), missing(), missing(), yes(), missing(), missing(), missing(), fields]
+    };
+    let run = |args| invoke_kind(&model, &sub("A1:A2"), "TextToColumns", InvokeKind::Method, args);
+    run(delimited(AutoValue::Object(sub("C1")), info(&[(1, 2), (3, 9)]))).unwrap();
+    assert_eq!([shown("C1"), shown("D1"), shown("E1"), shown("F1")], ["007", "Ann", "3", ""]);
+    assert_eq!([shown("C2"), shown("E2"), shown("A1"), shown("C3")], ["8,5", "4", "007,Ann,x,3", ""]);
+    // Without a destination the fields begin in the cells themselves.
+    run(delimited(missing(), missing())).unwrap();
+    assert_eq!([shown("A1"), shown("B1"), shown("D1"), shown("A3")], ["7", "Ann", "3", "9,below"]);
+    put_value(&model, &sub("H1"), AutoValue::text("ab12cd")).unwrap();
+    let fixed = vec![missing(), AutoValue::I4(2), missing(), missing(), missing(), missing(), missing(), missing(), missing(), missing(),
+        info(&[(0, 1), (2, 1), (4, 9)])];
+    invoke_kind(&model, &sub("H1"), "TextToColumns", InvokeKind::Method, fixed).unwrap();
+    assert_eq!([shown("H1"), shown("I1"), shown("J1")], ["ab", "12", ""]);
+    // Several columns at once are refused, as is a field type that does not exist.
+    assert!(invoke_kind(&model, &sub("A1:B2"), "TextToColumns", InvokeKind::Method, delimited(missing(), missing())).is_err());
+    assert!(run(delimited(missing(), info(&[(1, 77)]))).is_err());
+}
+
 /// dc-oxh8w.71: Range.AdvancedFilter xlFilterCopy copies the header and the records that meet the criteria range
 /// (the database-function criteria: a row of conditions per alternative, text matches a prefix, operators), to the
 /// CopyToRange; Unique drops repeated records; bad Action or a missing CopyToRange is 1004; in-place is a typed refusal.

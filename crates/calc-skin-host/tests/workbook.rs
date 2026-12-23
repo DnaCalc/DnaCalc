@@ -6445,6 +6445,20 @@ fn dc_s9mzo__format_as_table_and_cell_styles() {
     assert!(apply(9, "No Such Style").is_err());
     operator.run(Operation::Undo).unwrap();
     assert_eq!(shown().2, "50%");
+
+    // A new style takes the parts that are asked for from the cell, here its fill alone.
+    let add = |number, name: &str| operator.commit(revised(number, stamp(), ModelChange::AddCellStyle {
+        at: at(6, 1), name: name.into(), parts: calc_skin::StyleParts { fill: true, ..Default::default() },
+    }));
+    add(10, "Mine").unwrap();
+    assert!(add(11, "mine").is_err(), "the name is taken");
+    assert_eq!(cells().chosen.as_deref(), Some("Percent"), "the cell keeps its style");
+    let mine = cells().styles.into_iter().find(|style| style.name == "Mine").unwrap();
+    assert_eq!((mine.heading.as_str(), mine.samples[0].fill, mine.samples[0].ink), ("Custom", good.fill, None));
+    apply(12, "Normal").unwrap();
+    assert_eq!(shown(), plain);
+    apply(13, "Mine").unwrap();
+    assert_eq!(shown(), (good.fill, plain.1, plain.2));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

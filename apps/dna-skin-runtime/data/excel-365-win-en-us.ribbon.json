@@ -2642,6 +2642,10 @@
    "kind": "button",
    "command": "grid.next-note"
   },
+  "CellStyleNew": {
+   "kind": "button",
+   "command": "classic.new-cell-style"
+  },
   "RemoveDuplicates": {
    "kind": "button",
    "command": "classic.remove-duplicates",

@@ -23922,10 +23922,34 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Value("name-list", "")],
     },
+    Case {
+        name: "New Cell Style makes a style from the cell, and Cell Styles offers it",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "4\u{e007}"),
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("h", &["h-j"]),
+            Action::Click("[data-node$='.style.Good']"),
+            Action::Ribbon("h", &["h-j", "TabHome.GroupStyles.CellStylesGallery.CellStyleNew"]),
+            Action::Wait(Check::Rendered("[data-dialog='new-cell-style'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='new-cell-style.name']", "Style 1")),
+            Action::Into("[data-field='new-cell-style.name']", "Checked"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='new-cell-style']")),
+            Action::Click("[data-cell=C4]"),
+            Action::Ribbon("h", &["h-j"]),
+            Action::Wait(Check::Rendered("[data-node$='.style.Checked']", true)),
+            Action::Click("[data-node$='.style.Checked']"),
+        ],
+        checks: &[
+            Check::Js("both cells have the fill of Good", "getComputedStyle(document.querySelector('[data-cell=C4]')).backgroundColor === getComputedStyle(document.querySelector('[data-cell=B2]')).backgroundColor && getComputedStyle(document.querySelector('[data-cell=C4]')).backgroundColor === 'rgb(198, 239, 206)'"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 631;
+const DIALOG_CASES: usize = 632;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28488,4 +28512,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-subtotal", 628),
     dialog_single_case("classic-error-checking", 629),
     dialog_single_case("classic-name-box", 630),
+    dialog_single_case("classic-new-cell-style", 631),
 ];

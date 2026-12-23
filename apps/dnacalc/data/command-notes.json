@@ -132,6 +132,7 @@
   "classic.paste-formulas": "Pastes only the formulas of the copied cells at the selection.",
   "classic.paste-formulas-number-formats": "Pastes the formulas and number formats of the copied cells at the selection.",
   "classic.paste-link": "Fills the selection with formulas that refer to the copied cells.",
+  "classic.new-cell-style": "Opens Style, which makes a cell style from the active cell's format, with the parts of it that are ticked. It then stands under Custom in Cell Styles.",
   "classic.paste-name": "Opens Paste Name and inserts the chosen name at the caret of what is being typed. The entry stays open.",
   "classic.paste-no-borders": "Pastes the copied cells at the selection without their borders.",
   "classic.paste-special": "Opens Paste Special for the copied cells: which part to paste, an arithmetic operation, skip blanks, transpose, or paste as links.",

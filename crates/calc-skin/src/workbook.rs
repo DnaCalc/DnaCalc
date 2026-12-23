@@ -1596,6 +1596,13 @@ pub enum ModelChange {
         reads: Vec<crate::SplitColumn>,
         replace: bool,
     },
+    /// New Cell Style: a style `name` with `parts` of the format of the cell at `at`. The cell does not get the style.
+    /// New in 1.37.
+    AddCellStyle {
+        at: Key,
+        name: String,
+        parts: crate::StyleParts,
+    },
     /// Cell Styles: the cells get the cell style `style`. New in 1.27.
     ApplyCellStyle {
         areas: Vec<Area>,
