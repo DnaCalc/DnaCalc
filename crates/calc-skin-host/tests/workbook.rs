@@ -6672,7 +6672,8 @@ fn dc_sei2d__insert_chart_plots_the_selection_in_the_middle_of_the_window() {
     assert_eq!(plot.series.iter().map(|one| (formulas(&one.name), formulas(&one.values))).collect::<Vec<_>>(), [
         ("Sheet1!$B$1".into(), "Sheet1!$B$2:$B$4".into()), ("Sheet1!$C$1".into(), "Sheet1!$C$2:$C$4".into()),
     ]);
-    assert_eq!(made.title.as_deref(), Some("Chart Title"));
+    // Excel names it: "Chart Title" for two series.
+    assert!(made.automatic_title() && made.title_series().is_none());
     let (window, chart) = host.with_session(SelectionCause::Open, |session| {
         let corner = |row, column| calc_doc_model::DrawingPoint { row, column, ..Default::default() };
         let window = calc_doc_model::ChartAnchor::TwoCell { from: corner(10, 0), to: corner(30, 10) };
@@ -10069,11 +10070,74 @@ fn dc_2y7n7__a_filter_arrow_keeps_dates_by_year_month_and_day_and_offers_icons()
 
     let counts = menu(&host, sheet, 2);
     let icons: Vec<_> = counts.icons.iter().map(|(icon, at)| (icon.as_ref().map(|icon| (icon.set.as_str(), icon.index)), at.2)).collect();
-    assert_eq!(icons, [(Some(("3Arrows", 2)), 2), (Some(("3Arrows", 0)), 3), (Some(("3Arrows", 1)), 4), (None, 6)]);
-    for (id, icon, rows) in [(21, 1, vec![2, 4, 5, 6]), (22, 3, vec![2, 3, 4, 5, 7])] {
+    // From the lowest up, and No Icon last.
+    assert_eq!(icons, [(Some(("3Arrows", 0)), 3), (Some(("3Arrows", 1)), 4), (Some(("3Arrows", 2)), 2), (None, 6)]);
+    for (id, icon, rows) in [(21, 0, vec![2, 4, 5, 6]), (22, 3, vec![2, 3, 4, 5, 7])] {
         operator.commit(revised(id, stamp(), ModelChange::FilterByCell { at: counts.icons[icon].1, by: CellFilter::Icon })).unwrap();
         assert_eq!((hidden(&host, sheet), menu(&host, sheet, 2).icon), (rows, Some(icon as u32)));
     }
+}
+
+/// A list of values holds the shown texts, in the file too, and a filter matches on them; a plain number among dates
+/// stands by itself (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_filter_matches_the_shown_text_and_plain_numbers_are_no_dates() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let columns = [["Amount", "1234.5", "1234.504", "99", "1234.51", "5"], ["Day", "46027", "46028", "46400", "5", "46027"]];
+    let entries = (1..).zip(&columns).flat_map(|(column, texts)| (1..).zip(texts).map(move |(row, text)| enter(at(row, column), *text))).collect();
+    let mut data = batch(1, entries);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    for (id, area, code) in [(2, Area(at(2, 1), at(5, 1)), "#,##0.00"), (3, Area(at(2, 2), at(4, 2)), "yyyy-mm-dd")] {
+        operator.commit(format_cells(id, stamp(), vec![area], CellFormatting { number_format: Some(code.into()), ..Default::default() })).unwrap();
+    }
+    operator.commit(revised(4, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(6, 2)) })).unwrap();
+    let hidden = |host: &SkinHost, sheet| -> Vec<u32> {
+        ask(&port(host), query::Geometry { sheet }).rows.iter().filter(|row| row.2).map(|row| row.0).collect()
+    };
+    let menu = |column| ask(&operator, query::ColumnEntries { at: at(1, column), use_validation: true }).filter.expect("a filter arrow");
+    let save = || host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    let xml = |saved: &[u8]| {
+        let package = calc_doc::open(std::sync::Arc::new(calc_doc::MemorySource::new(saved.to_vec())), &calc_doc::OpenPolicy::default()).unwrap();
+        String::from_utf8(package.package().read_part("xl/worksheets/sheet1.xml").unwrap()).unwrap()
+    };
+    let texts = |column| menu(column).values.into_iter().map(|value| value.0).collect::<Vec<_>>();
+    assert_eq!(texts(1), ["5", "99.00", "1,234.50", "1,234.51"]);
+    let choose = |id, column, values: &[&str], clear| {
+        let values = values.iter().map(|value| value.to_string()).collect();
+        operator.commit(revised(id, stamp(), ModelChange::SetColumnFilter { at: at(1, column), values, blank: false, clear })).unwrap();
+    };
+    choose(5, 1, &["1,234.50"], false);
+    assert_eq!(hidden(&host, sheet), [4, 5, 6]);
+    let saved = save();
+    assert!(xml(&saved).contains("<filter val=\"1,234.50\"/>"), "{}", xml(&saved));
+    let (reopened, again) = object_fixture(&saved);
+    assert_eq!(hidden(&reopened, again), [4, 5, 6]);
+    choose(6, 1, &["1234.5"], false);
+    assert_eq!(hidden(&host, sheet), [2, 3, 4, 5, 6]);
+    choose(7, 1, &[], true);
+    operator.commit(revised(8, stamp(), ModelChange::FilterByCell { at: at(3, 1), by: CellFilter::Value })).unwrap();
+    assert_eq!(hidden(&host, sheet), [4, 5, 6]);
+    choose(9, 1, &[], true);
+
+    assert_eq!(menu(2).dates, [vec![], vec![2026, 1, 5], vec![], vec![2026, 1, 6], vec![2027, 1, 13]]);
+    choose(10, 2, &["2026-01-05 00:00:00", "2026-01-06 00:00:00"], false);
+    assert_eq!(hidden(&host, sheet), [4, 5, 6]);
+    // The whole year does not take the plain number of one of its days along.
+    choose(11, 2, &["2026-01-06 00:00:00"], false);
+    assert_eq!(hidden(&host, sheet), [2, 4, 5, 6]);
+    operator.commit(revised(12, stamp(), ModelChange::FilterByCell { at: at(2, 2), by: CellFilter::Value })).unwrap();
+    assert_eq!(hidden(&host, sheet), [3, 4, 5, 6]);
+    assert!(xml(&save()).contains("dateTimeGrouping=\"day\" year=\"2026\" month=\"1\" day=\"5\""));
 }
 
 /// The colors a filter arrow offers are those of the cells: a white fill counts, a table's style does not.

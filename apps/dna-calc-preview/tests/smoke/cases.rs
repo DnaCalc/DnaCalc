@@ -3314,10 +3314,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             )),
         ],
         checks: &[
-            Check::TextContains("[data-notebook-output-name='scopeTotal']", "Expression structure"),
-            Check::TextContains("[aria-label='Expression structure'] tbody", "SUM(amounts)"),
-            Check::TextContains("[aria-label='Expression structure'] tbody", "4667700"),
-            Check::TextContains("[aria-label='Expression structure']", "Together they give the result shown"),
+            Check::TextContains("[data-notebook-output-name='scopeTotal']", "Formula parts"),
+            Check::TextContains("[aria-label='Formula parts'] tbody", "SUM(amounts)"),
+            Check::TextContains("[aria-label='Formula parts'] tbody", "4667700"),
+            Check::TextContains("[aria-label='Formula parts']", "Together they give the result shown"),
             Check::TextContains("[data-notebook-output-name='latestPrice'] [data-notebook-formula]", "DnaCalc.Price"),
             Check::TextContains("[data-notebook-output-name='positionValue'] [data-notebook-formula]", "Report!E2"),
             Check::Js(
@@ -24187,7 +24187,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::ClickArrow("[data-cell=B1]"),
             Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
             Action::Click("[data-branch=FilterColor]"),
-            Action::Wait(Check::Js("three icons and No Cell Icon are offered", "[...document.querySelectorAll('[aria-label=\"Filter by Cell Icon\"] button')].length === 4")),
+            Action::Wait(Check::Js("three icons and No Icon are offered", "(all => all.length === 4 && all[3].textContent.trim() === 'No Icon')([...document.querySelectorAll('[aria-label=\"Filter by Cell Icon\"] button')])")),
             Action::Click("[aria-label='Filter by Cell Icon'] button:last-of-type"),
             Action::Wait(Check::Js("the row without an icon stays", "window.shownCounts() === '5'")),
         ],

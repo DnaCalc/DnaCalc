@@ -230,7 +230,7 @@ pub(super) fn install(state: State) -> Vec<ViewCommand> {
         .when("mode:notebook-command && writable"),
         command(
             "notebook.tree",
-            "Toggle expression structure",
+            "Show or hide formula parts",
             &[],
             |state, action| {
                 let snapshot = state.snapshot()?;

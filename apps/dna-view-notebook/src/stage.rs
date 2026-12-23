@@ -395,7 +395,7 @@ fn formula(
                 aria-expanded=move || structure.get().to_string()
                 title="Show each part of the formula with its value"
                 on:click=move |_| invoke(session, "notebook.tree", id)>
-                "Expression structure"
+                "Formula parts"
             </button>
         </Show>
         <Show when=move || structure.get()>

@@ -58,6 +58,7 @@
 .dna-workbook .dna-book-mast .dna-bar-menu button { color: var(--dna-ink); }
 .dna-workbook .dna-book-mast .dna-bar-menu button:is(:hover, :focus-visible), .dna-workbook .dna-book-mast .dna-bar-menu [data-open=true] > button { background: var(--dna-paper-2); }
 .dna-book-own { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); }
+.dna-book-view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); padding-inline-start: var(--dna-gap-1); border-inline-start: 1px solid var(--dna-line); }
 .dna-workbook .dna-book-own button { border-color: transparent; background: none; }
 .dna-workbook .dna-book-own button:hover { background: var(--dna-paper); }
 .dna-book-deck { position: relative; flex-wrap: wrap; }
