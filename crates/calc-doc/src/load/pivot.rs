@@ -1328,11 +1328,9 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
     let area = location.ok_or_else(|| events.invalid("The pivot has no saved location"))?;
     // A pivot with fields whose location is one cell is the file Excel writes for a pivot that took its top-left
     // cell for lack of room (m7-names col-*): its output cell holds an error.
+    // With report filters alone it is one cell too, but an empty one (dc-2y7n7).
     let collapsed = area.cell_count() == 1
-        && !(row_fields.is_empty()
-            && column_fields.is_empty()
-            && page_fields.is_empty()
-            && data_fields.is_empty());
+        && !(row_fields.is_empty() && column_fields.is_empty() && data_fields.is_empty());
     Ok(PivotTable {
         name,
         part: part.into(),
