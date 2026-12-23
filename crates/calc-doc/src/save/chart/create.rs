@@ -285,6 +285,8 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             bytes.extend(String::from_utf8_lossy(&text).replacen("<a:pPr><a:defRPr/></a:pPr>", "", 1).into_bytes());
         }
         bytes.extend(b"<c:overlay val=\"0\"/></c:title>");
+    } else if chart.automatic_title() {
+        bytes.extend(b"<c:title><c:overlay val=\"0\"/></c:title>");
     }
     bytes.extend(fresh_number(
         "autoTitleDeleted",
