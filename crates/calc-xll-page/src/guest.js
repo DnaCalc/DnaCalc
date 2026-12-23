@@ -1,4 +1,5 @@
 // The C API of one add-in compiled to WebAssembly, inside its own Worker (browser_worker.js evaluates this).
+// `bytes` is the add-in's one module, or a .NET add-in's files (`startDotnet`); for those the answer is a promise.
 // It owns the add-in's memory: XLOPER12 operands (32 bytes, `xltype` at 24, 32-bit pointers) are read and
 // written here, and everything crosses to the host as little-endian bytes.
 //
@@ -252,37 +253,94 @@
         }
     };
 
-    // ---- the module
-    const module = new WebAssembly.Module(bytes);
-    const imports = {};
-    // What the C library asks of its system: a clock, random numbers and an output nobody reads.
-    const system = {
-        emscripten_notify_memory_growth: () => {},
-        proc_exit: code => { throw new Error("the add-in ended itself with code " + code); },
-        clock_time_get: (_, __, p) => { at().setBigUint64(p, BigInt(Math.round(Date.now() * 1e6)), true); return 0; },
-        random_get: (p, n) => {
-            for (let i = 0; i < n; i += 65536) crypto.getRandomValues(new Uint8Array(wasm.memory.buffer, p + i, Math.min(65536, n - i)));
-            return 0;
-        },
-        environ_sizes_get: (a, b) => { at().setUint32(a, 0, true); at().setUint32(b, 0, true); return 0; },
-        environ_get: () => 0, args_get: () => 0,
-        args_sizes_get: (a, b) => { at().setUint32(a, 0, true); at().setUint32(b, 0, true); return 0; },
-        fd_write: (_, list, n, p) => {
-            let total = 0;
-            for (let i = 0; i < n; ++i) total += at().getUint32(list + 8 * i + 4, true);
-            at().setUint32(p, total, true);
-            return 0;
-        },
-        fd_close: () => 8, fd_seek: () => 8, fd_read: () => 8, fd_fdstat_get: () => 8,
+    // ---- an add-in compiled to one WebAssembly module
+    const startModule = () => {
+        const module = new WebAssembly.Module(bytes);
+        const imports = {};
+        // What the C library asks of its system: a clock, random numbers and an output nobody reads.
+        const system = {
+            emscripten_notify_memory_growth: () => {},
+            proc_exit: code => { throw new Error("the add-in ended itself with code " + code); },
+            clock_time_get: (_, __, p) => { at().setBigUint64(p, BigInt(Math.round(Date.now() * 1e6)), true); return 0; },
+            random_get: (p, n) => {
+                for (let i = 0; i < n; i += 65536) crypto.getRandomValues(new Uint8Array(wasm.memory.buffer, p + i, Math.min(65536, n - i)));
+                return 0;
+            },
+            environ_sizes_get: (a, b) => { at().setUint32(a, 0, true); at().setUint32(b, 0, true); return 0; },
+            environ_get: () => 0, args_get: () => 0,
+            args_sizes_get: (a, b) => { at().setUint32(a, 0, true); at().setUint32(b, 0, true); return 0; },
+            fd_write: (_, list, n, p) => {
+                let total = 0;
+                for (let i = 0; i < n; ++i) total += at().getUint32(list + 8 * i + 4, true);
+                at().setUint32(p, total, true);
+                return 0;
+            },
+            fd_close: () => 8, fd_seek: () => 8, fd_read: () => 8, fd_fdstat_get: () => 8,
+        };
+        for (const { module: from, name, kind } of WebAssembly.Module.imports(module)) {
+            if (kind !== "function") throw new Error("the add-in imports the " + kind + " " + from + "." + name + "; build it as one self-contained module");
+            const known = from === "dnacalc" ? (name === "MdCallBack12" ? excel12 : undefined) : system[name];
+            (imports[from] ??= {})[name] = known ?? (() => { throw new Error("the add-in calls " + name + ", which a page does not have"); });
+        }
+        wasm = new WebAssembly.Instance(module, imports).exports;
+        if (!wasm.memory || !wasm.DnaCalcAlloc || !wasm.DnaCalcFree) throw new Error("this is not a DNA Calc add-in: compile it together with xlcall.c");
+        wasm._initialize?.();
     };
-    for (const { module: from, name, kind } of WebAssembly.Module.imports(module)) {
-        if (kind !== "function") throw new Error("the add-in imports the " + kind + " " + from + "." + name + "; build it as one self-contained module");
-        const known = from === "dnacalc" ? (name === "MdCallBack12" ? excel12 : undefined) : system[name];
-        (imports[from] ??= {})[name] = known ?? (() => { throw new Error("the add-in calls " + name + ", which a page does not have"); });
-    }
-    wasm = new WebAssembly.Instance(module, imports).exports;
-    if (!wasm.memory || !wasm.DnaCalcAlloc || !wasm.DnaCalcFree) throw new Error("this is not a DNA Calc add-in: compile it together with xlcall.c");
-    wasm._initialize?.();
+
+    // ---- a .NET add-in with its runtime, as files: u32 count, then each one's name and u32 length and bytes
+    // `addin.dna` and the other files beside `_framework/` are the add-in's resources. Its loader gives the
+    // exports an .xll has, and its operands are the same structures in the runtime's memory.
+    const startDotnet = async () => {
+        const s = new In(bytes), files = new Map();
+        for (let n = s.u32(); n > 0; --n) { const name = s.name(); files.set(name, s.raw(s.u32())); }
+        const part = name => {
+            const content = files.get("_framework/" + name);
+            if (!content) throw new Error("the add-in's file has no _framework/" + name);
+            return content;
+        };
+        // The runtime's scripts work out the other files' addresses from their own, which a blob's cannot serve
+        // for. Nothing is fetched from this one.
+        const home = JSON.stringify("https://addin.invalid/_framework/");
+        const script = name => URL.createObjectURL(new Blob([new TextDecoder().decode(part(name)).replaceAll("import.meta.url", home)],
+            { type: "text/javascript" }));
+        const none = () => Promise.reject(new TypeError("an add-in has no network"));
+        for (const [name, value] of [["location", { href: "https://addin.invalid/", origin: "https://addin.invalid", search: "" }],
+            ["navigator", { userAgent: "", language: "en-US", languages: ["en-US"], hardwareConcurrency: 1 }], ["fetch", none], ["importScripts", () => {}]]) {
+            if (!(name in globalThis)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+        }
+        const { dotnet } = await import(script("dotnet.js"));
+        const runtime = await dotnet.withResourceLoader((type, name) =>
+            name.endsWith(".js") ? script(name) : Promise.resolve(new Response(part(name), {
+                headers: { "content-type": name.endsWith(".wasm") ? "application/wasm" : "application/octet-stream" },
+            }))).create();
+        runtime.setModuleImports("ExcelDna", { excel12 });
+        const addin = (await runtime.getAssemblyExports("ExcelDna.Loader.dll")).ExcelDna?.Loader?.BrowserAddIn;
+        if (!addin) throw new Error("the add-in's Excel-DNA loader is not one for a browser");
+        for (const [name, content] of files) {
+            if (!name.startsWith("_framework/")) addin.AddResource(name === "addin.dna" ? "__MAIN__" : name, content);
+        }
+        const fixed = {
+            memory: { get buffer() { return runtime.localHeapViewU8().buffer; } },
+            DnaCalcAlloc: size => runtime.Module._malloc(size), DnaCalcFree: p => runtime.Module._free(p),
+            xlAutoOpen: addin.AutoOpen, xlAutoClose: addin.AutoClose, xlAutoFree12: addin.AutoFree, xlAutoRemove: () => 1,
+            RegistrationInfo: addin.RegistrationInfo,
+        };
+        const procedures = [];
+        const procedure = n => procedures[n] ??= (...args) => {
+            const p = args.length ? alloc(4 * args.length) : 0;
+            try {
+                args.forEach((arg, i) => at().setUint32(p + 4 * i, arg, true));
+                return addin.Call(n, args.length, p);
+            } finally { if (p) wasm.DnaCalcFree(p); }
+        };
+        wasm = new Proxy(fixed, {
+            get: (known, name) => {
+                if (name in known) return known[name];
+                const n = /^f(\d+)$/.exec(name);
+                return n && +n[1] < addin.Procedures() ? procedure(+n[1]) : undefined;
+            },
+        });
+    };
 
     // ---- entering the add-in
     // What a trap leaves behind is anyone's guess, so nothing runs after one.
@@ -396,7 +454,7 @@
             release(blocks);
         }
     };
-    return {
+    const guest = {
         request(bytes) {
             const s = new In(bytes), out = new Out(), op = s.u8();
             if (op === 2) call(s, out);
@@ -412,4 +470,7 @@
             return out.done();
         },
     };
+    if (new DataView(bytes.buffer, bytes.byteOffset).getUint32(0, true) !== 0x6d736100) return startDotnet().then(() => guest);
+    startModule();
+    return guest;
 }
