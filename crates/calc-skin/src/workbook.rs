@@ -246,7 +246,7 @@ pub enum WorkbookQuery {
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
     /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
     PivotDetail { at: Key },
-    /// The item whose row label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
+    /// The item whose row or column label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
     PivotLabel { at: Key },
     InputCandidates {
         scope: SourceRef,
@@ -445,6 +445,19 @@ pub enum WorkbookQuery {
     },
 }
 
+/// The labels and the times of one entry on a notes page. Lines count from 0 in the entry's text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrintNoteMarks {
+    /// The entry began on an earlier page: the line with the cell's address is not repeated.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continued: bool,
+    /// `(line, label)`: "Note:", "Comment:" or "Reply:".
+    pub labels: Vec<(u32, String)>,
+    /// Lines that are a time in UTC, as ISO 8601 text. The view writes them for its own clock and region.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub times: Vec<u32>,
+}
+
 /// A single revision of the paginated worksheet, including repeated title bands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetPrint {
@@ -455,9 +468,13 @@ pub struct WorksheetPrint {
     /// Saved whole-row and whole-column bands, even when no page repeats them.
     #[serde(default)]
     pub print_titles: String,
-    /// Text of legacy notes in the printed areas, in the plan's page order and broken into the lines of the page.
+    /// The text of the notes and threads in the printed areas, in the plan's page order and broken into the lines of
+    /// the page.
     #[serde(default)]
     pub notes: Vec<String>,
+    /// How each text of `notes` stands on its page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_marks: Vec<PrintNoteMarks>,
     /// One image per visible chart, clipped to each printed region by the view.
     #[serde(default)]
     pub charts: Vec<(crate::ObjectFrame, crate::ChartImage)>,
@@ -777,7 +794,7 @@ pub struct AutoFitContents {
     pub samples: Vec<AutoFitSample>,
 }
 
-/// The item whose row label is in a cell of a PivotTable.
+/// The item whose row or column label is in a cell of a PivotTable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotLabel {
     /// Whether the items under it show; nothing for an item of the innermost field.
@@ -1717,6 +1734,8 @@ pub enum ModelChange {
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
+    /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
+    SortPivot { at: Key, field: u32, sort: crate::PivotSort },
     /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
     /// worksheet or table header.
     FilterColumn {
@@ -1727,10 +1746,10 @@ pub enum ModelChange {
     /// widths of its columns in digits, from `PivotDetailColumns`; a column without one has the ordinary width. New in
     /// 1.40.
     ShowPivotDetail { at: Key, widths: Vec<f64> },
-    /// Show or hide the items under the PivotTable row label at `at`. New in 1.40.
+    /// Show or hide the items under the PivotTable label at `at`. New in 1.40.
     ExpandPivotItem { at: Key, expand: bool },
-    /// Put a source field (`PivotLabel::fields`) under the PivotTable row label at `at`, as the innermost field of the
-    /// rows, and show its items under that label only. New in 1.40.
+    /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
+    /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },
     SetValidation {
         selected: Area,

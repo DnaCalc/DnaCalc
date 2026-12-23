@@ -201,6 +201,12 @@ fn pivot_items(
         fields: choices.fields.into_iter().map(|(field, name)| (field as u32, name)).collect(),
         field: choices.field as u32,
         items: choices.items.into_iter().map(|(position, text, shown)| (position as u32, text, shown)).collect(),
+        content: crate::column_filter::content(choices.content),
+        sort: choices.sort.map(|sort| match sort {
+            calc_host::PivotSort::Manual => PivotSort::Manual,
+            calc_host::PivotSort::Sorted { descending, by } => PivotSort::Sorted { descending, by },
+        }),
+        measures: choices.measures,
     };
     meter.charge_bytes(&choices)?;
     Ok(choices)
@@ -1874,13 +1880,13 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::EvaluateDraftPart { at, formula, start, len } => {
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
-            if host.calculation_state() != 0 {
+            if host.has_pending_calculation() {
                 return Err(invalid("Wait for calculation before evaluating the formula selection."));
             }
             if !formula.starts_with('=') || formula.encode_utf16().count() > 8192 {
                 return Err(invalid("Select part of an Excel formula of at most 8192 UTF-16 units."));
             }
-            let mut evaluator = WorkbookExpression { host, at, meter: &mut meter };
+            let mut evaluator = WorkbookExpression::new(host, at, &mut meter).map_err(invalid)?;
             let result = calc_formula_kernel::parts::evaluate_part(&mut evaluator, formula, *start, *len);
             meter.check()?;
             query::EvaluateDraftPart::encode(&result.map_err(invalid)?)?
@@ -2178,6 +2184,16 @@ fn holds_image(drawing: &calc_skin::DrawingObject) -> bool {
     drawing.picture.is_some() || drawing.children.iter().any(holds_image)
 }
 
+/// A cell as Draft quality prints it: its text, without fill, borders, sparkline or the drawing of a conditional format.
+fn leave_values(cell: &mut calc_skin::WorkbookCell) {
+    cell.borders = Default::default();
+    cell.solid_fill = None;
+    cell.fill_art = None;
+    cell.conditional_fill = None;
+    cell.mark = cell.mark.take().filter(|mark| mark.hides_text)
+        .map(|_| Box::new(calc_skin::CellMark { hides_text: true, ..Default::default() }));
+}
+
 /// Held values need a visible warning. Never silently print an incomplete or stale projection.
 fn print_preview(
     state: &State,
@@ -2208,16 +2224,14 @@ fn print_preview(
     let geometry = geometry_with_plan(host, id, Some(&plan));
     let layout = worksheet_metrics(&geometry);
     let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
-    // Excel UI27 q8-mono-draft keeps the cell pages but omits the text boxes,
-    // picture and grouped chart. Do not fetch or render images for those pages.
-    let (charts, drawings, controls) = if settings.flag("pageSetup", "draft", false) {
+    // Draft quality prints the values alone, and hidden objects stay off the paper; objects shown as placeholders print
+    // as usual (Excel, dc-971p.57). Do not fetch or render images for pages without them.
+    let draft = settings.flag("pageSetup", "draft", false);
+    let (charts, drawings, controls) = if draft || host.display_objects() == calc_host::DisplayObjects::Hidden {
         (Vec::new(), Vec::new(), Vec::new())
     } else {
         host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
         let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), meter)?;
-        if (!objects.charts.is_empty() || !objects.drawings.is_empty() || !objects.controls.is_empty()) && host.display_objects() != calc_host::DisplayObjects::All {
-            return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder object display"));
-        }
         if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }
@@ -2227,23 +2241,26 @@ fn print_preview(
         (objects.charts, objects.drawings, objects.controls)
     };
     let budget = meter.limit;
-    let mut notes = Vec::new();
+    let (mut notes, mut note_marks) = (Vec::new(), Vec::new());
     if comments == "atEnd" {
-        let mut texts = BTreeMap::new();
-        for note in host.model().definitions().review_notes(id) {
-            meter.work(0, 1, 0)?;
-            if !note.compatibility {
-                texts.insert(Key::of(note.at), &note.text);
+        meter.work(0, host.model().definitions().review_notes(id).len() as u64, 0)?;
+        let printed = plan.note_pages.iter().flatten().copied().collect::<BTreeSet<_>>();
+        let pages = calc_host::print_plan::note_pages(host, id, &plan, |at| printed.contains(&Key::of(at)))
+            .map_err(|reason| Refusal::Excel { reason })?;
+        for entry in pages.into_iter().flatten() {
+            let mut marks = PrintNoteMarks { continued: entry.continued, ..Default::default() };
+            let mut text = String::new();
+            for (index, line) in entry.lines.iter().enumerate() {
+                if index > 0 {
+                    text.push('\n');
+                }
+                text += &line.text;
+                marks.labels.extend(line.label.map(|label| (index as u32, label.to_owned())));
+                marks.times.extend(line.time.is_some().then_some(index as u32));
             }
-        }
-        let mut parts = BTreeMap::new();
-        for at in plan.note_pages.iter().flatten() {
-            let part = parts.entry(*at).or_insert(0);
-            let text = texts.get(at).and_then(|text| calc_host::print_plan::note_part(&plan, text, *part))
-                .ok_or_else(|| invalid("Refresh the worksheet notes before printing."))?;
-            *part += 1;
             meter.charge_payload(text.len() as u64)?;
             notes.push(text);
+            note_marks.push(marks);
         }
     }
     for drawing in &drawings {
@@ -2276,6 +2293,10 @@ fn print_preview(
             _ => return Err(invalid("Calculate or resolve stale, refused or uncalculated formulas before printing.")),
         }
     }
+    let mut cells = display_window(state, host, areas, &page, budget);
+    if draft {
+        cells.cells.iter_mut().for_each(leave_values);
+    }
     let sheet = host.model().sheet_by_id(id).ok_or_else(|| invalid("Select a worksheet to print."))?;
     let print_area = crate::page_setup::print_area(host, id);
     let print_titles = crate::page_setup::print_titles(host, id);
@@ -2284,6 +2305,7 @@ fn print_preview(
         print_area,
         print_titles,
         notes,
+        note_marks,
         chart_layers: charts.iter().map(|chart| chart.layer).collect(),
         charts: charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
         pictures: drawings,
@@ -2291,7 +2313,7 @@ fn print_preview(
         geometry,
         plan,
         settings,
-        cells: display_window(state, host, areas, &page, budget),
+        cells,
         sheet: sheet.name().text().to_string_lossy(),
         book: host.model().definitions().workbook_name().unwrap_or("Book1").to_owned(),
         circular_holds,
@@ -2550,24 +2572,58 @@ fn fit_contents(
     Ok(AutoFitContents { default_row_height: geometry.default_row_height, normal_face: geometry.normal_face, samples })
 }
 
+/// A cell's formula as the evaluator of its own parts.
 struct WorkbookExpression<'a> {
     host: &'a HostState,
-    at: CellKey,
+    formula: calc_host::FormulaInspection<'a>,
     meter: &'a mut QueryWork,
+    from_shown: bool,
+}
+
+impl<'a> WorkbookExpression<'a> {
+    fn new(host: &'a HostState, at: CellKey, meter: &'a mut QueryWork) -> Result<Self, String> {
+        Ok(Self { host, formula: host.inspect_formula(at)?, meter, from_shown: false })
+    }
 }
 
 impl calc_formula_kernel::parts::PartEvaluator for WorkbookExpression<'_> {
     fn calculate(&mut self, text: &str) -> Result<CalcValue, String> {
         self.meter
             .check()
-            .map_err(|_| "Expression inspection exceeded its budget.".to_string())?;
-        self.host
-            .evaluate_formula_text(text.strip_prefix('=').unwrap_or(text), self.at)
+            .map_err(|_| "Not shown: the formula takes too long to work out part by part.".to_string())?;
+        self.formula.evaluate(text).map_err(|refusal| calc_host::inspection_reason(&refusal).to_owned())
     }
 
     fn profile(&self) -> Option<calc_host::FormatProfile> {
         self.host.options().locale.clone()
     }
+
+    // A formula that does not run again as a whole, such as one that calls VBA, is taken part by part.
+    fn trace_pass(&mut self, formula: &str) -> Option<Result<calc_formula_kernel::parts::RecordedNodes, String>> {
+        let (value, nodes) = self.formula.trace(formula).ok()?;
+        self.from_shown = self.formula.published().is_some_and(|shown| same_result(&value, &shown));
+        Some(Ok(nodes))
+    }
+
+    fn pass_is_shown(&self) -> bool {
+        self.from_shown
+    }
+
+    fn shown_result(&self) -> Option<CalcValue> {
+        self.formula.published()
+    }
+}
+
+/// Whether a formula's value is the result its cells show.
+fn same_result(value: &CalcValue, shown: &CalcValue) -> bool {
+    let cells = |value: &CalcValue| match value.as_array() {
+        Some(array) => (
+            array.shape().rows,
+            array.iter_row_major().map(CalcValue::shown_as_spill_cell).collect(),
+        ),
+        None => (1, vec![value.shown_as_spill_cell()]),
+    };
+    cells(value) == cells(shown)
 }
 
 fn expression_tree(
@@ -2576,9 +2632,9 @@ fn expression_tree(
     stamp: Stamp,
     meter: &mut QueryWork,
 ) -> Result<Evidence<calc_skin::parts::Trace>, Refusal> {
-    if host.calculation_state() != 0 {
+    if host.has_pending_calculation() {
         return Ok(Evidence::Unavailable {
-            reason: "The calculation is still pending.".into(),
+            reason: "The workbook is still calculating.".into(),
         });
     }
     let Some(input @ calc_doc_model::CellInput::Formula(_)) = host.model().cell(at) else {
@@ -2586,9 +2642,16 @@ fn expression_tree(
             reason: "This cell has no formula.".into(),
         });
     };
-    let mut evaluator = WorkbookExpression { host, at, meter };
+    let mut evaluator = match WorkbookExpression::new(host, at, meter) {
+        Ok(evaluator) => evaluator,
+        Err(reason) => return Ok(Evidence::Unavailable { reason }),
+    };
     let formula = calc_host::shown_formula_text(host.model(), at, &entry_text(Some(input)));
-    let body = calc_formula_kernel::parts::trace(&mut evaluator, &formula);
+    let mut body = calc_formula_kernel::parts::trace(&mut evaluator, &formula);
+    // Manual calculation: the parts read what the sheet shows now, the result may be older.
+    if !evaluator.from_shown && host.calculation_state() != 0 {
+        body.note.push_str(" The workbook has changes that are not calculated yet.");
+    }
     meter.check()?;
     Ok(Evidence::Derived {
         from: Derivation::ExpressionStructure,

@@ -147,6 +147,8 @@ pub struct PaintView {
     pub fill: Option<String>,
     /// The fill runs from color to color.
     pub gradient: Option<GradientView>,
+    /// How opaque the fill is, from 0 to 1; `None` is entirely.
+    pub opacity: Option<f64>,
     /// Nothing is filled: what lies behind shows through.
     pub no_fill: bool,
     /// The outline's color the file states.
@@ -513,6 +515,7 @@ impl HostState {
                 let angle = (!gradient.path).then(|| f64::from(gradient.angle.unwrap_or(0)) / 60_000.);
                 (stops.len() > 1).then_some(GradientView { stops, angle })
             }),
+            opacity: paint.alpha.map(|alpha| f64::from(alpha.min(100_000)) / 100_000.),
             no_fill: paint.no_fill,
             line: resolved(&paint.line),
             no_line: paint.no_line,
@@ -524,6 +527,7 @@ impl HostState {
             let read = painted(paint);
             let no_line = border.none || read.no_line && *border == Default::default();
             PaintView {
+                opacity: read.opacity.filter(|_| fill.is_none()),
                 no_fill: read.no_fill && fill.is_none(),
                 gradient: read.gradient.filter(|_| fill.is_none()),
                 fill: resolved(fill).or(read.fill),
@@ -843,13 +847,7 @@ impl HostState {
             }
             // Without a title of its own, a chart of one series shows the series' name, unless the
             // title was deleted.
-            let title = chart.title.clone().or_else(|| {
-                let mut series = plots.iter().flat_map(|plot| plot.series.iter());
-                match (series.next(), series.next(), chart.auto_title_deleted) {
-                    (Some(only), None, false) => Some(only.name.clone()),
-                    _ => None,
-                }
-            });
+            let title = self.shown_chart_title(sheet, chart);
             views.push(ChartView {
                 name: chart.name.clone(),
                 part: chart.part.clone(),
@@ -1011,6 +1009,13 @@ impl HostState {
             }
         }
         Some(areas)
+    }
+
+    /// The chart's title as it shows: its own, or the automatic one.
+    pub fn shown_chart_title(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<String> {
+        chart.title.clone()
+            .or_else(|| chart.title_series().map(|series| self.series_display_name(sheet, series, series.index as usize)))
+            .or_else(|| chart.automatic_title().then(|| "Chart Title".into()))
     }
 
     /// The name a series shows: the text of the cell it names, else `Series<n>` (dc-piw0 Q6).
@@ -1590,7 +1595,7 @@ pub(crate) fn prepare_properties(
             None
         };
     }
-    if changed.title.is_none() && changed.title_formula.is_none() {
+    if changed.title.is_none() && changed.title_formula.is_none() && !changed.automatic_title() {
         changed.element_text.remove("title");
     }
     if changed.legend.is_none() {
@@ -2488,6 +2493,11 @@ fn axis_font(chart: &ChartView, axis: u32) -> f64 {
 /// the chart's height as a line's is.
 pub fn scatter_scale(chart: &ChartView, plots: &[&PlotView], axis: &ChartAxis) -> Result<ChartScale, String> {
     let log = axis.log_base.is_some();
+    if let [plot] = plots && plot.kind == ChartKind::Bubble && !log {
+        let (_, (low, high)) = bubble_ranges(chart, plot);
+        let fit = AxisFit::for_plot(&ChartKind::Line, chart.size, axis_font(chart, axis.id));
+        return fitted_scale(low, high, Some(axis), Some(fit));
+    }
     if log || plots.iter().any(|plot| plot.kind != ChartKind::Scatter) {
         let (low, high) = plots
             .iter()
@@ -2793,6 +2803,24 @@ pub fn scatter_ranges(plot: &PlotView) -> ((f64, f64), (f64, f64)) {
         }
     }
     ((xl, xh), (yl, yh))
+}
+
+/// The X and Y extents of a bubble plot, with zero and with room for its largest bubble at every end. In Excel 16.0.20625
+/// Y values from 1 to 9 had an axis from -2 to 12, and those from 1 to 4 one to 5 (dc-zjsg.6, new-charts-2-in-excel.png). The largest bubble is
+/// 29.5 % of the plot's smaller side across; the chart's proportions stand for the plot's.
+pub fn bubble_ranges(chart: &ChartView, plot: &PlotView) -> ((f64, f64), (f64, f64)) {
+    let points = || plot.series.iter()
+        .flat_map(|series| scatter_x_values(series).into_iter().zip(&series.values).filter_map(|(x, y)| x.zip(*y)))
+        .filter(|(x, y)| x.is_finite() && y.is_finite());
+    let (width, height) = chart.size.filter(|(width, height)| *width > 0. && *height > 0.).unwrap_or((1., 1.));
+    let smaller = width.min(height);
+    let grown = |values: &mut dyn Iterator<Item = f64>, side: f64| {
+        let Some((low, high)) = values.map(|v| (v, v)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1))) else { return (0., 0.) };
+        let radius = (0.1475 * plot.bubble_scale / 100. * smaller / side).min(0.4);
+        let room = (high - low) * radius / (1. - 2. * radius);
+        ((low - room).min(0.), (high + room).max(0.))
+    };
+    (grown(&mut points().map(|p| p.0), width), grown(&mut points().map(|p| p.1), height))
 }
 
 /// Convert supported 2-D plots without replacing their series identities or source references.
@@ -3316,6 +3344,15 @@ pub(crate) fn prepare_create_empty(
     assemble(host, sheet, kind, Vec::new(), 0, false, new, &fail)
 }
 
+/// The first line of numbers of a scatter chart is its X values, and so is that of a bubble chart where the others make
+/// pairs of Y values and sizes.
+pub(crate) fn with_x_values(shape: SourceShape, area: calc_value::GridArea, layout: &mut crate::chart_source::SourceLayout) {
+    let lines = if layout.rows { area.row_count() } else { area.column_count() };
+    if layout.categories == 0 && lines > 1 && (shape == SourceShape::Points || shape == SourceShape::Bubbles && lines % 2 == 1) {
+        layout.categories = 1;
+    }
+}
+
 /// Insert > Charts: a chart of `kind` over `selected`, made in one step as `Shapes.AddChart2` makes it (a title, a
 /// legend once there is data, the default 360 by 216 points) in the middle of the cells `shown`. Without data at the
 /// selection the chart is empty.
@@ -3337,15 +3374,10 @@ pub(crate) fn prepare_insert(
         let shape = SourceShape::of(kind);
         // Rows or columns as for any other chart, also for a bubble chart and a stock (Excel, dc-zjsg.6).
         let mut layout = crate::chart_source::source_layout(host, area, None, None);
-        let scatter = shape == SourceShape::Points;
-        let lines = if layout.rows { area.row_count() } else { area.column_count() };
-        // Three lines of numbers are the X values, the Y values and the sizes.
-        if shape == SourceShape::Bubbles && layout.categories == 0 && lines % 2 == 1 && lines > 1 {
-            layout.categories = 1;
-        }
+        with_x_values(shape, area, &mut layout);
         categories = layout.categories > 0;
         series = make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
-        if scatter && !categories {
+        if shape == SourceShape::Points && !categories {
             return Err("Select X values beside the Y values for a scatter chart.".into());
         }
     }
@@ -3373,9 +3405,10 @@ pub(crate) fn prepare_insert(
     let (chart_width, chart_height) = (360.0, 216.0);
     let left = left + ((width - chart_width) / 2.0).max(0.0);
     let top = top + ((height - chart_height) / 2.0).max(0.0);
-    // A bubble chart of one series needs no legend, and its name is the title (Excel, dc-zjsg.6).
-    let single = kind == "bubble" && next == 1;
-    let legend = next > 0 && !single;
+    // The title of the charts of 2016 says its text; Excel names the others itself. One series needs no legend, except
+    // in a pie or doughnut (Excel 16.0.20625, dc-zjsg.6), and with these kinds.
+    let modern = matches!(kind, "treemap" | "sunburst" | "histogram" | "pareto" | "box-whisker" | "waterfall" | "funnel");
+    let legend = next > 1 || next == 1 && (modern || matches!(kind, "pie" | "doughnut"));
     assemble(
         host,
         sheet,
@@ -3390,7 +3423,7 @@ pub(crate) fn prepare_insert(
             },
             drawing_id: Some(host.next_drawing_id(sheet)),
             unique_start: next,
-            title: (!single).then(|| "Chart Title".into()),
+            title: modern.then(|| "Chart Title".into()),
             auto_title_deleted: false,
             legend,
             styled: true,
@@ -3857,7 +3890,8 @@ pub(crate) fn assemble(
         }
     }
     let mut element_text = std::collections::BTreeMap::new();
-    if !macro_made && new.title.is_some() {
+    let titled = !macro_made && new.title.is_none() && !new.auto_title_deleted;
+    if titled || !macro_made && new.title.is_some() {
         let title = calc_doc_model::ChartTextStyle { size: Some(1400), bold: Some(false), ..Default::default() };
         element_text.insert("title".to_owned(), title);
     }
@@ -3868,7 +3902,7 @@ pub(crate) fn assemble(
     };
     charts.push(Chart {
         edit_as: None,
-        looks: Default::default(),
+        looks: calc_doc_model::ChartLooks { titled, ..Default::default() },
         part,
         name,
         hidden: false,
@@ -3885,7 +3919,7 @@ pub(crate) fn assemble(
             "waterfall" | "treemap" => new.legend.then(|| "t".into()),
             _ if modern => None,
             _ if new.styled && kind.starts_with("radar") => new.legend.then(|| "t".into()),
-            "bubble" | "stock" if new.styled => new.legend.then(|| "b".into()),
+            _ if new.styled => new.legend.then(|| "b".into()),
             _ => new.legend.then(|| "r".into()),
         },
         plots,
@@ -4380,7 +4414,7 @@ pub(crate) fn prepare_element_text_style(
         .find(|c| c.part == part)
         .ok_or("The chart is unavailable")?;
     let valid = match target {
-        "title" => chart.title.is_some() || chart.title_formula.is_some(),
+        "title" => chart.title.is_some() || chart.title_formula.is_some() || chart.automatic_title(),
         "legend" => chart.legend.is_some(),
         _ => target
             .strip_prefix("axis:")
@@ -4455,7 +4489,7 @@ pub struct Bin {
 }
 
 /// The bins Excel's histogram counts `values` into (dc-zjsg.6): bins of `cx:binSize`, or `cx:binCount` of them over
-/// the range, else Scott's normal reference rule (width 3.49 s / n^(1/3), s the sample standard deviation) from the
+/// the range, else Scott's normal reference rule (width 3.5 s / n^(1/3) at two digits, s the sample standard deviation) from the
 /// smallest value; with an underflow value a first bin for the values at or below it (below it, left-closed) and
 /// with an overflow value a last bin for those above it (at or above).
 pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>) -> Vec<Bin> {
@@ -4497,10 +4531,11 @@ pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>)
         } else {
             0.0
         };
-        let w = 3.49 * s / n.cbrt();
-        // Its first two digits, rounded up: 6.55 is 6.6 and 16.49 is 17 (Excel 16.0.20625, dc-zjsg.6).
+        let w = 3.5 * s / n.cbrt();
+        // Its first two digits, rounded: 16.54 is 17 and 4.919 is 4.9. Values without a spread get 5 (Excel 16.0.20625,
+        // dc-zjsg.6).
         let unit = 10f64.powf(w.log10().floor() - 1.0);
-        if w > 0.0 { (w / unit - 1e-9).ceil() * unit } else { 1.0 }
+        if w > 0.0 { (w / unit).round() * unit } else { 5.0 }
     });
     let bins =
         match number(&binning.count).filter(|c| *c >= 1.0 && number(&binning.size).is_none()) {
@@ -4600,24 +4635,34 @@ mod histogram_tests {
         assert!(bins[0].underflow && bins[3].overflow);
     }
 
-    /// Scott's rule on 1..=10: width 3.49 * 3.0277 / 10^(1/3) = 4.905, rounded up to 5 at two digits: the bins [1, 6] and (6, 11].
+    /// Excel 16.0.20625 (dc-zjsg.6): values, the width of their bins and how many values each holds.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn automatic_bins_follow_scotts_rule() {
-        let values: Vec<f64> = (1..=10).map(f64::from).collect();
-        let bins = histogram_bins(&values, None);
-        assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), [6, 4]);
-        assert!((bins[0].high - bins[0].low - 5.0).abs() < 1e-9);
-        // Excel 16.0.20625 (dc-zjsg.6): the edges come from the rounded width.
-        for (values, edges, held) in [
-            (vec![1., 2., 2., 3., 9.], [1., 7.6, 14.2], [4, 1]),
-            (vec![1., 2., 2., 3., 20.], [1., 18., 35.], [4, 1]),
-            (vec![5., 7., 1., 3.], [1., 6.7, 12.4], [3, 1]),
-        ] {
+        let count = |from: i32, to: i32| (from..=to).map(f64::from).collect::<Vec<_>>();
+        let cases: [(Vec<f64>, f64, &[usize]); 15] = [
+            (count(1, 10), 4.9, &[5, 5]),
+            (count(1, 20), 7.6, &[8, 8, 4]),
+            (count(1, 100), 22., &[23, 22, 22, 22, 11]),
+            (count(1, 10).iter().map(|x| x / 10.).collect(), 0.49, &[5, 5]),
+            (count(-5, 5), 5.2, &[6, 5]),
+            (count(1, 12).iter().map(|x| x * x).collect(), 74., &[8, 4]),
+            (count(1, 30).iter().map(|x| x * x * x).collect(), 9200., &[20, 6, 4]),
+            (count(0, 14).iter().map(|x| 2. + x * x / 1000.).collect(), 0.092, &[10, 4, 1]),
+            (vec![1., 2.], 2., &[2]),
+            (vec![0., 100.], 200., &[2]),
+            (vec![3., 3., 3.], 5., &[3]),
+            (vec![7.], 5., &[1]),
+            (vec![1., 2., 2., 3., 9.], 6.6, &[4, 1]),
+            (vec![1., 2., 2., 3., 20.], 17., &[4, 1]),
+            (vec![5., 7., 1., 3.], 5.7, &[3, 1]),
+        ];
+        for (values, width, held) in cases {
             let bins = histogram_bins(&values, None);
-            assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), held);
-            for (bin, edge) in bins.iter().zip(edges.windows(2)) {
-                assert!((bin.low - edge[0]).abs() < 1e-9 && (bin.high - edge[1]).abs() < 1e-9, "{bin:?} {edge:?}");
+            assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), held, "{values:?}");
+            for (at, bin) in bins.iter().enumerate() {
+                let low = values.iter().copied().fold(f64::INFINITY, f64::min) + at as f64 * width;
+                assert!((bin.low - low).abs() < 1e-9 * width && (bin.high - low - width).abs() < 1e-9 * width, "{bin:?}");
             }
         }
     }

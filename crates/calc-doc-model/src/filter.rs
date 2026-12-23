@@ -11,7 +11,8 @@ pub const CALENDAR_PERIODS: [&str; 32] = [
 ];
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum FilterCriteria {
-    /// SpreadsheetML filter values, before display clipping; an empty value is distinct from blank.
+    /// SpreadsheetML filter values: the texts the cells show, before display clipping; an empty value is distinct from
+    /// blank.
     Values {
         values: Vec<String>,
         blank: bool,

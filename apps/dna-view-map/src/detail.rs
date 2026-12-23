@@ -57,8 +57,12 @@ pub(super) fn selection(
                             </details>
                         })
                     }}
-                    {move || has_formula.get().then(|| button(session, "map.rewire", "Rewire reference"))}
-                    {button(session, "view.classic", "Show in Classic")}
+                    <div class="dna-map-tools">
+                        {button(session, "map.edit", "Change box")}
+                        {button(session, "map.remove", "Remove box")}
+                        {move || has_formula.get().then(|| button(session, "map.rewire", "Rewire reference"))}
+                        {button(session, "view.classic", "Show in Classic")}
+                    </div>
                 }.into_any()
             }}
             {move || {

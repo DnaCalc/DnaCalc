@@ -13,6 +13,4 @@ loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
 reentry | refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas*	dc-v3ikr.36
 modelled | a formula still to be evaluated put into the next wave*	dc-v3ikr.34
 loaded | refused one way: Sorting moving multirow or blocked array formulas*	dc-v3ikr.31
-loaded | value nothing for n | calc-mode delete-sheet undo | =R	dc-v3ikr.37
-reentry | formula | delete-sheet*	dc-v3ikr.35
-save | no run: the save failed: The save scope still has unmet calculation requirements*	dc-v3ikr.38
+loaded | value e:2045 for n | calc-mode set | =R	dc-v3ikr.39

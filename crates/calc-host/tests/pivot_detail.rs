@@ -236,3 +236,60 @@ fn dc_b4k8c_a_field_goes_under_a_label_and_the_labels_open_and_close_like_excels
     turn(&mut book, 6);
     assert_eq!(table_text(&book), excel(&units, "Units", "after2"));
 }
+
+#[test]
+/// Native-only: opens the workbook files Excel saved.
+fn dc_b4k8c_a_field_goes_under_a_column_label_like_excels() {
+    let table = |book: &HostSession| {
+        let sheet = at(book, "Out", 1, 1).sheet();
+        let table = &book.host().model().definitions().pivots().sheet(sheet).unwrap().tables[0];
+        let fields: Vec<_> = table.fields.iter().map(|field| (field.attributes.get("axis").cloned(), field.items.clone())).collect();
+        let axes = (table.row_fields.clone(), table.column_fields.clone());
+        // `table_text` compares the area, and the file's text of it is written from the model's.
+        let mut location = table.location.clone();
+        location.remove("ref");
+        (axes, fields, table.row_items.clone(), table.col_items.clone(), location)
+    };
+    let saved = |book: &HostSession| {
+        let mut bytes = Vec::new();
+        book.prepare_save(&SavePolicy::default()).unwrap().write(&mut bytes).unwrap();
+        open(&bytes)
+    };
+    let edit = |book: &mut HostSession, edits: Result<Vec<calc_host::CellEdit>, String>| {
+        let receipt = book.dispatch(SkinIntent::Edit { edits: edits.unwrap() });
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    let expanded = |book: &HostSession, column| pivot_label(book.host(), at(book, "Out", 5, column)).map(|label| label.expanded);
+    let mut book = open(CLICKED);
+    let q1 = at(&book, "Out", 5, 4);
+    let label = pivot_label(book.host(), q1).unwrap();
+    assert_eq!(label.expanded, None);
+    let names: Vec<_> = label.fields.iter().map(|field| field.1.as_str()).collect();
+    assert_eq!(names, ["Region", "Units", "Amount", "Day"]);
+    assert_eq!(expanded(&book, 6), None, "the grand total");
+    let edits = prepare_pivot_inner_field(book.host(), q1, 0);
+    edit(&mut book, edits);
+    for (excel, turned, open_items) in [
+        (&include_bytes!("fixtures/pivot/show-details/column-label-region.xlsx")[..], None, [false, true, false]),
+        (include_bytes!("fixtures/pivot/show-details/column-label-region-q1-closed.xlsx"), Some(4), [false; 3]),
+        (include_bytes!("fixtures/pivot/show-details/column-label-region-q2-open.xlsx"), Some(5), [false, false, true]),
+    ] {
+        if let Some(column) = turned {
+            let cell = at(&book, "Out", 5, column);
+            let was_open = expanded(&book, column).unwrap().unwrap();
+            let edits = prepare_pivot_expand(book.host(), cell, !was_open);
+            edit(&mut book, edits);
+        }
+        let excel = open(excel);
+        let columns: Vec<_> = (3..9).filter_map(|column| expanded(&book, column)).collect();
+        assert_eq!(columns, open_items.map(Some));
+        for book in [&book, &saved(&book)] {
+            assert_eq!(table_text(book), table_text(&excel));
+            assert_eq!(table(book), table(&excel));
+        }
+    }
+    // Q1 is one closed column again: both of its regions are behind its total.
+    assert_eq!(pivot_detail(book.host(), at(&book, "Out", 7, 4)).unwrap().rows.len(), 3);
+    let west = pivot_label(book.host(), at(&book, "Out", 6, 6)).unwrap();
+    assert_eq!((west.expanded, west.fields.len()), (None, 3));
+}

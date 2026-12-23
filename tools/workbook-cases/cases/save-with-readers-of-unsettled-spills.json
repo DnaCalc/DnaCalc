@@ -1,0 +1,36 @@
+{
+  "case": "save-with-readers-of-unsettled-spills",
+  "description": "formulas that read, one through the other, spills whose sizes never settle; a save that calculates is refused when one of them stays stale (dc-v3ikr.38)",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A5": "=S!A1:A$5",
+          "C5": "=SUM(A5:A9)",
+          "D5": "=C5+1",
+          "E5": "=D5:D6"
+        },
+        "name": "T-2"
+      },
+      {
+        "cells": {
+          "A2": "=LET(x,A5:B9,y,x,1)",
+          "A5": "=B2:B5",
+          "B2": "=$C$3:D5",
+          "B5": "=B2:D2"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

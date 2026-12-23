@@ -128,7 +128,7 @@ pub use work_count::{SpillWork, take_spill_work};
 
 pub use detached::{
     DependencySpelling, DetachedEvaluationContext, DetachedFormula, DetachedNameEvaluation,
-    DetachedReadPolicy,
+    DetachedReadPolicy, FormulaInspection, InspectionRefusal,
 };
 pub use detached::{NameCalculationProgress, NameCalculationResult, NameCalculationWork};
 pub use edit::{
@@ -153,7 +153,7 @@ pub use result::{
     ValueChange, ValueDelta,
 };
 pub use spill::Spill;
-pub use state::{CalculationInputVersion, EngineState, FormulaNode, PrerequisiteError};
+pub use state::{CalculationInputVersion, DeletedResults, EngineState, FormulaNode, PrerequisiteError};
 pub use structural::{
     ReferenceRewriter, convert_defined_name_r1c1, copied_sheet_formula, copied_sheet_text, convert_formula_notation, convert_formula_reference_type, read_entry_in_r1c1,
     move_name, move_references, relocate_formula,

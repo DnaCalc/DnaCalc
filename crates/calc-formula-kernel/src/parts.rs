@@ -14,12 +14,13 @@
 
 use crate::display;
 use crate::result;
-use calc_fml::{FormatProfile, RecordedNode, RecordedNodes};
+use calc_fml::{FormatProfile, RecordedNode};
 use calc_fml::assist::{LocalBinding, local_bindings_at};
 use calc_fml::parse_formula;
 use calc_fml::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, SyntaxTree, TokenKind, lex};
 use calc_func::value::CalcValue;
 
+pub use calc_fml::RecordedNodes;
 pub use calc_skin::parts::{MAX_TRACE_STEPS, PartValue, Trace, TraceStep};
 
 /// What the owner calculates for a part: the value of formula text (with its leading `=`) over the
@@ -36,10 +37,15 @@ pub trait PartEvaluator {
         None
     }
 
-    /// True when the pass [`PartEvaluator::trace_pass`] gives is the very evaluation that gave the
-    /// result the owner shows, so the trace and the result cannot differ.
+    /// True when the pass [`PartEvaluator::trace_pass`] gave belongs to the result the owner shows: it is
+    /// that evaluation, or one that drew the same numbers and came to the same result.
     fn pass_is_shown(&self) -> bool {
         false
+    }
+
+    /// The result the owner shows for the whole formula, for a formula it cannot evaluate again.
+    fn shown_result(&self) -> Option<CalcValue> {
+        None
     }
 }
 
@@ -206,9 +212,9 @@ pub fn trace(evaluator: &mut dyn PartEvaluator, formula: &str) -> Trace {
     let tree = parse_formula(formula);
     let mut result = Trace {
         steps: Vec::new(),
-        note: "Each step evaluates that part of the formula again over the same inputs. RAND, NOW and \
-               other volatile parts can differ between steps, and a part that IF or CHOOSE would skip \
-               still gets its step."
+        note: "Each part of the formula with its value, worked out on its own from the same cells. RAND, NOW \
+               and other changing parts can differ from the result shown, and a part that IF or CHOOSE \
+               would skip still gets its value."
             .to_owned(),
     };
     if !tree.diagnostics().is_empty() {
@@ -260,7 +266,10 @@ pub fn trace(evaluator: &mut dyn PartEvaluator, formula: &str) -> Trace {
             .and_then(|to_evaluate| value_for_step(evaluator, &to_evaluate))
         {
             Ok((kind, value)) => (kind, value),
-            Err(reason) => ("none".to_owned(), reason),
+            Err(reason) => match evaluator.shown_result().filter(|_| depth == 0) {
+                Some(value) => value_for_step_value(evaluator, &value),
+                None => ("none".to_owned(), reason),
+            },
         };
         result.steps.push(TraceStep {
             start: span.start,
@@ -292,15 +301,13 @@ fn single_pass(
     let RecordedNodes { nodes, truncated } = recorded;
     let mut result = Trace {
         steps: Vec::new(),
-        note: "One evaluation of the formula, each part in the order DNA Calc's evaluator ran it, with the \
-               value it produced. A part the evaluation did not run (the branch IF or CHOOSE did not \
-               take) is marked skipped. \
-               ".to_owned()
+        note: "Each part of the formula with the value it gave. A part the formula did not need, such as the \
+               branch IF did not take, is not evaluated. ".to_owned()
             + if evaluator.pass_is_shown() {
-                "It is the evaluation that gave the result shown."
+                "Together they give the result shown."
             } else {
-                "It is a fresh evaluation, separate from the one that gave the result shown: RAND, NOW and \
-                 other volatile parts can differ from that result."
+                "This is a fresh evaluation: RAND, NOW and other changing parts can differ from the result \
+                 shown."
             },
     };
     let units: Vec<u16> = formula.encode_utf16().collect();
@@ -372,14 +379,14 @@ fn single_pass(
         });
     }
     if hidden_reduce {
-        result.note.push_str(" The steps inside a REDUCE body (its running accumulator) are not listed.");
+        result.note.push_str(" The parts inside REDUCE's LAMBDA are not listed.");
     }
     if hidden_repeat {
-        result.note.push_str(" A LAMBDA body that ran more than once is listed for its first run only.");
+        result.note.push_str(" A LAMBDA that ran more than once is listed for its first run only.");
     }
     if truncated {
         result.note.push_str(&format!(
-            " The evaluation ran more than {} parts: the list is the first of them and no part is marked skipped.",
+            " The formula ran more than {} parts; these are the first of them.",
             nodes.len()
         ));
     }
@@ -442,6 +449,31 @@ mod tests {
         fn profile(&self) -> Option<FormatProfile> {
             None
         }
+    }
+
+    /// A formula that calls a function its owner does not call again.
+    struct NotAgain;
+
+    impl PartEvaluator for NotAgain {
+        fn calculate(&mut self, text: &str) -> Result<CalcValue, String> {
+            if text.contains("Mine") { Err("not again".to_owned()) } else { Ok(CalcValue::number(2.0)) }
+        }
+
+        fn profile(&self) -> Option<FormatProfile> {
+            None
+        }
+
+        fn shown_result(&self) -> Option<CalcValue> {
+            Some(CalcValue::number(9.0))
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_formula_that_does_not_run_again_keeps_its_shown_result() {
+        let steps = trace(&mut NotAgain, "=Mine(A1)+1").steps;
+        let steps: Vec<_> = steps.iter().map(|s| (s.text.as_str(), s.value.as_str())).collect();
+        assert_eq!(steps, [("A1", "2"), ("Mine(A1)", "not again"), ("Mine(A1)+1", "9")]);
     }
 
     struct Pass(Vec<RecordedNode>);

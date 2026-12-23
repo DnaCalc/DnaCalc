@@ -24206,6 +24206,41 @@ fn dc_v3ikr_25__a_longer_table_calculates_its_new_formulas_under_manual_calculat
     }
 }
 
+/// A name whose sheet was deleted still makes a dynamic array formula where it held an area, and an ordinary one
+/// where it held one cell (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_35__a_name_that_lost_its_sheet_makes_the_formula_its_area_did() {
+    use calc_doc_model::{FormulaForm, NameScope};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    for (row, (refers_to, form)) in [
+        ("#REF!$B$2:$C$3".to_owned(), FormulaForm::Dynamic),
+        ("#REF!$B$2".to_owned(), FormulaForm::Legacy),
+        ("#REF!".to_owned(), FormulaForm::Dynamic),
+        ("#N/A".to_owned(), FormulaForm::Legacy),
+        ("5".to_owned(), FormulaForm::Legacy),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (name, cell) = (format!("Rate_{row}x"), at(s, &format!("H{}", row + 1)));
+        let set = CellEdit::SetName {
+            scope: NameScope::Workbook,
+            name: name.clone(),
+            formula: Some(refers_to.clone()),
+        };
+        assert!(book.dispatch(SkinIntent::Edit { edits: vec![set] }).accepted(), "{refers_to}");
+        enter(&mut book, cell, &format!("={name}"));
+        let model = book.host().model();
+        let Some(CellInput::Formula(formula)) = model.cell(cell) else { panic!("{refers_to}") };
+        assert_eq!(formula.form(), form, "{refers_to}");
+        if form == FormulaForm::Dynamic {
+            assert_eq!(calc_host::shown_formula(model, cell), Some(format!("={name}")), "{refers_to}");
+        }
+    }
+}
+
 /// A formula's value, also while it waits for a calculation.
 fn shown_value(book: &HostSession, at: CellKey) -> Option<CalcValue> {
     match session_value(book, at) {
@@ -34988,4 +35023,126 @@ fn dc_utpc6__sort_and_filter_take_the_values_shown_under_manual_calculation() {
     assert_eq!(choices, [("2".to_owned(), false), ("3".to_owned(), true)]);
     let filter = book.host().model().definitions().auto_filter(s).unwrap();
     assert_eq!(filter.filtered_rows.iter().copied().collect::<Vec<_>>(), [2]);
+}
+
+/// The file's spill has three cells and the calculation gives two of the same values: the save leaves the third
+/// out, though no value differs from the file's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_g5yk8__a_save_leaves_out_the_cells_a_smaller_spill_no_longer_fills() {
+    const SHEET: &str = "xl/worksheets/sheet1.xml";
+    let saved = |book: &mut HostSession| {
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    };
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    enter(&mut book, at(s, "A1"), "3");
+    enter(&mut book, at(s, "C1"), "=SEQUENCE(A1)");
+    let file = package_with_part_from(&saved(&mut book), SHEET, |xml| {
+        assert!(xml.contains("ref=\"C1:C3\"") && xml.contains("r=\"C3\""), "{xml}");
+        xml.replacen("<v>3</v>", "<v>2</v>", 1)
+    });
+    let mut book = session(&file);
+    let s = book.host().model().sheets()[0].id();
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    assert_eq!(session_calculated(&book, at(s, "C2")), Some(CalcValue::number(2.0)));
+    let xml = part_text(&saved(&mut book), SHEET);
+    assert!(xml.contains("ref=\"C1:C2\"") && !xml.contains("r=\"C3\""), "{xml}");
+}
+
+/// Under Manual calculation, undoing a deletion brings the deleted formulas back with the values they showed, and
+/// the cells a spill filled beside its first cell; a spill below a deleted row moves back whole.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_37__undoing_a_deletion_under_manual_calculation_brings_the_values_back() {
+    use calc_doc_model::{SheetEdit, SheetKey, SheetName};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    let insert = SheetEdit::Insert {
+        key: SheetKey::new(2),
+        name: SheetName::new(calc_value::ExcelText::from_interop_assignment("Other")).unwrap(),
+        position: std::num::NonZeroU32::new(2).unwrap(),
+    };
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Sheet(insert)] }).accepted());
+    for (cell, text) in [("C2", "2"), ("C3", "3"), ("C4", "4"), ("A8", "=C2*10"), ("H8", "=C2:C4+1"), ("A6", "=C4*7")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let rows = |first| CellEdit::Axis(AxisEdit::new(s, Axis::Rows, AxisChange::Delete, first, 1).unwrap());
+    let columns = CellEdit::Axis(AxisEdit::new(s, Axis::Columns, AxisChange::Delete, 8, 1).unwrap());
+    for opened in [false, true] {
+        for edit in [CellEdit::Sheet(SheetEdit::Remove { sheet: s }), rows(8), rows(6), rows(1), columns.clone()] {
+            let mut book = session(&saved);
+            if !opened {
+                assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+            }
+            for again in [false, true] {
+                let step = if again { SkinIntent::Redo } else { SkinIntent::Edit { edits: vec![edit.clone()] } };
+                assert!(book.dispatch(step).accepted(), "{edit:?}");
+                assert!(book.dispatch(SkinIntent::Undo).accepted(), "{edit:?}");
+                for (cell, expected) in [("A8", 20.), ("H8", 3.), ("H9", 4.), ("H10", 5.), ("A6", 28.)] {
+                    let shown = session_value(&book, at(s, cell)).shown().map(|value| value.into_owned());
+                    assert_eq!(shown, Some(CalcValue::number(expected)), "{cell} after {edit:?}, opened: {opened}, again: {again}");
+                }
+            }
+        }
+    }
+    // A formula taken away without its row or sheet.
+    let mut book = session(&saved);
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    let clear = CellEdit::Clear { area: GridArea::cell(at(s, "A8")) };
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![clear] }).accepted());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    let shown = session_value(&book, at(s, "A8")).shown().map(|value| value.into_owned());
+    assert_eq!(shown, Some(CalcValue::number(20.)));
+}
+
+/// The same for a macro, whose undo brings its checkpoint back: also where it moved cells before it deleted them,
+/// or calculated after.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_40__undoing_a_macro_under_manual_calculation_brings_the_values_back() {
+    use calc_doc_model::{SheetEdit, SheetKey, SheetName};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    let insert = SheetEdit::Insert {
+        key: SheetKey::new(2),
+        name: SheetName::new(calc_value::ExcelText::from_interop_assignment("Other")).unwrap(),
+        position: std::num::NonZeroU32::new(2).unwrap(),
+    };
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Sheet(insert)] }).accepted());
+    for (cell, text) in [("C2", "2"), ("C3", "3"), ("C4", "4"), ("A8", "=C2*10"), ("H8", "=C2:C4+1"), ("A6", "=C4*7")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    let edit = |edit| SkinIntent::Edit { edits: vec![edit] };
+    let axis = |change, first| edit(CellEdit::Axis(AxisEdit::new(s, Axis::Rows, change, first, 1).unwrap()));
+    let clear = |cell| edit(CellEdit::Clear { area: GridArea::cell(at(s, cell)) });
+    let remove = || edit(CellEdit::Sheet(SheetEdit::Remove { sheet: s }));
+    let macros = [
+        vec![remove()],
+        vec![axis(AxisChange::Delete, 8)],
+        vec![axis(AxisChange::Insert, 1), axis(AxisChange::Delete, 9), axis(AxisChange::Delete, 7)],
+        vec![axis(AxisChange::Insert, 1), remove()],
+        vec![clear("A8"), clear("H8"), clear("A6")],
+        vec![clear("H8"), axis(AxisChange::Delete, 6), SkinIntent::Recalculate],
+    ];
+    for steps in macros {
+        let told = format!("{steps:?}");
+        book.with_macro_history("run".into(), "Module1.Tidy", |book| {
+            for step in steps {
+                assert!(book.dispatch(step).accepted(), "{told}");
+            }
+        });
+        let id = book.skin_entry_for_restore(false).unwrap().id;
+        assert!(book.dispatch(SkinIntent::RestoreMacroCheckpoint(id)).accepted(), "{told}");
+        for (cell, expected) in [("A8", 20.), ("H8", 3.), ("H9", 4.), ("H10", 5.), ("A6", 28.)] {
+            let shown = session_value(&book, at(s, cell)).shown().map(|value| value.into_owned());
+            assert_eq!(shown, Some(CalcValue::number(expected)), "{cell} after {told}");
+        }
+    }
 }

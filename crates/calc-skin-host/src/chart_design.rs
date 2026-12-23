@@ -129,7 +129,7 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart) -> ChartFac
     let source = host.chart_source(sheet, chart);
     ChartFacts {
         kind: kind(chart),
-        title: chart.title.clone(),
+        title: host.shown_chart_title(sheet, chart),
         source: source.map(|(_, area)| Area::of(area)),
         by_rows: source.is_some_and(|(rows, _)| rows),
         horizontal: primary_axis(chart, false).map(axis),

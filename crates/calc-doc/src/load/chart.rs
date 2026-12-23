@@ -1731,7 +1731,10 @@ fn read_paint(
     } else {
         match (names, local) {
             ([], "roundedCorners") => return chart.looks.rounded = on,
-            (["chart"], "title") => return chart.looks.title_over = !chart.looks.older,
+            (["chart"], "title") => {
+                chart.looks.titled = true;
+                return chart.looks.title_over = !chart.looks.older;
+            }
             (["chart"], "legend") => return chart.looks.legend_over = !chart.looks.older,
             (["chart", "title"], "overlay") => return chart.looks.title_over = on,
             (["chart", "legend"], "overlay") => return chart.looks.legend_over = on,
@@ -1777,7 +1780,13 @@ fn read_paint(
     };
     match (rest, local) {
         ([], "noFill") => paint.no_fill = true,
-        (["solidFill"], "srgbClr" | "schemeClr") => paint.fill = color(),
+        (["solidFill"], "srgbClr" | "schemeClr") => {
+            paint.fill = color();
+            // A scheme color comes with its modifiers.
+            let alpha = paint.fill.as_deref().and_then(|color| color.split('+').find_map(|part| part.strip_prefix("alpha=")));
+            paint.alpha = alpha.and_then(|alpha| alpha.parse().ok());
+        }
+        (["solidFill", "srgbClr"], "alpha") => paint.alpha = val.and_then(|alpha| alpha.parse().ok()),
         ([], "gradFill") => paint.gradient = Some(Default::default()),
         (["gradFill", ..], _) => {
             let Some(gradient) = &mut paint.gradient else { return };

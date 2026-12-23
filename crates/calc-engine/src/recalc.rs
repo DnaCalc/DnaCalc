@@ -6700,6 +6700,9 @@ fn stage(
         }
     }
     work.progress.stage(node, done.result);
+    if !inputs.definitions().data_tables().is_empty() {
+        work.table_sets.read(node, &done.dynamic);
+    }
     work.dynamic.insert(node, done.dynamic);
     if before != after {
         let mut readers = BTreeSet::new();
@@ -7884,11 +7887,11 @@ fn evaluate_unstamped(
     };
     let mut random = local.random.take().unwrap_or_else(|| {
         RandomStream::new(
-            shared.random_seed
-                ^ (u64::from(shared.pass.ordinal) << 32)
-                ^ root_invocation(state, shared, node)
-                    .evaluation
-                    .rotate_left(17),
+            crate::random::evaluation_seed(
+                shared.random_seed,
+                shared.pass.ordinal,
+                root_invocation(state, shared, node).evaluation,
+            ),
             calculation.tick().get(),
             formula,
         )

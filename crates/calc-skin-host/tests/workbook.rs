@@ -1109,6 +1109,27 @@ fn structure_reports_exact_run_members_around_an_override() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_formula_filled_across_is_one_run() {
+    use calc_skin::query::StructureOf;
+
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    port.commit(batch(1, vec![
+        enter(at(2, 2), "=$A$1"), enter(at(2, 3), "=$A$1"), enter(at(2, 4), "=$A$1"),
+        enter(at(3, 2), "=B2*2"), enter(at(3, 3), "=C2*2"), enter(at(3, 4), "=D2*3"),
+        enter(at(2, 6), "=$A$1"),
+    ])).unwrap();
+    let answer = StructureOf::decode(port.ask(StructureOf { scope: SourceRef::Sheet(sheet) }.request(), BUDGET).unwrap()).unwrap();
+    let Evidence::Derived { body, .. } = answer.body else { panic!("the structure is derived") };
+    let runs: Vec<_> = body.runs.iter().map(|run| (run.extent, run.members.clone(), run.r1c1.as_str())).collect();
+    let (first, second) = (Area(at(2, 2), at(2, 4)), Area(at(3, 2), at(3, 3)));
+    assert_eq!(runs, [(first, vec![first], "=R1C1"), (second, vec![second], "=R[-1]C*2")]);
+    assert_eq!(body.standalone, [at(2, 6), at(3, 4)]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn source_watch_tracks_rtd_admission_without_calculating() {
     use calc_skin::query::{Query, SourceInventory};
 
@@ -1887,6 +1908,43 @@ fn the_view_part_answer_decodes_to_its_query_type() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_first_entry_on_a_new_sheet_keeps_its_apostrophe() {
+    let (host, _) = workbook();
+    let connection = port(&host);
+    let placement = query::NewSheetPlacement { name: "Analysis".into(), kind: PlacementKind::Scalar, shape: None };
+    let placed = query::NewSheetPlacement::decode(connection.ask(placement.request(), BUDGET).unwrap()).unwrap();
+    let (at, label) = (placed.body.at, placed.body.label.unwrap());
+    let mut edit = batch(1, vec![
+        Change::Model(ModelChange::InsertWorksheet { name: "Analysis".into(), sheet: Sheet(at.0, at.1) }),
+        enter(label, "'2026"),
+        enter(at, "12"),
+    ]);
+    edit.base = Some(placed.stamp.model);
+    connection.commit(edit).unwrap();
+    let cells = query::Cells { interest: Interest::Area(Area(label, at)) };
+    let cells = query::Cells::decode(connection.ask(cells.request(), BUDGET).unwrap()).unwrap().body.cells;
+    let text = |at| cells.iter().find(|cell| cell.at == at).unwrap().text.clone();
+    assert_eq!((text(label).as_str(), text(at).as_str()), ("2026", "12"));
+}
+
+/// The page sends the view revision of the last answer back with its next edit of a view document.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_change_of_the_sheet_view_renews_the_revision_of_the_view_part() {
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let watch = port.watch(query::ViewPartOf.request(), BUDGET).unwrap();
+    let first = port.next_frame().unwrap().unwrap();
+    let workbook = first.stamp.workbook;
+    let changed = port.run(Operation::ToggleGridlines { workbook, sheet }).unwrap();
+    assert!(changed.view > first.stamp.view);
+    let next = port.next_frame().unwrap().unwrap();
+    assert_eq!(next.stamp.view, changed.view);
+    assert!(next.updates.iter().any(|update| matches!(update, Update::Ready { watch: of, .. } if *of == watch)));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn a_view_document_round_trips_without_editing_the_workbook_model() {
     use calc_skin::query::ViewPartOf;
 
@@ -1994,6 +2052,74 @@ fn dc_vvu5q_a_workbook_holds_one_readable_suggestion() {
     assert!(create("arrangement", 1, arrangement).is_err());
     create("custom.ledger", 1, view.clone()).unwrap();
     assert!(create("custom.ledger", 1, view).is_err());
+}
+
+/// The parts of the formula at `at` with their values, and the note under them.
+fn parts(port: &impl WorkbookPort, at: Key) -> (Vec<(String, String)>, String) {
+    let Evidence::Derived { body, .. } = ask(port, query::ExpressionTree { at }) else { panic!("no parts") };
+    (body.steps.into_iter().map(|step| (step.text, step.value)).collect(), body.note)
+}
+
+fn shown_text(port: &impl WorkbookPort, at: Key) -> String {
+    ask(port, query::Cells { interest: Interest::Area(Area(at, at)) }).cells[0].text.clone()
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_random_formulas_parts_show_the_numbers_its_cell_shows() {
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    port.commit(batch(1, vec![
+        enter(at(1), "=RANDARRAY(3)"),
+        enter(at(10), "=ROUND(RAND()*1000000,0)+RANDBETWEEN(1,9)"),
+        enter(at(11), "=IF(A10>0,RAND(),RAND())"),
+    ]))
+    .unwrap();
+    while host.advance() {}
+    for _ in 0..2 {
+        let (steps, note) = parts(&port, at(1));
+        let [(text, value)] = steps.as_slice() else { panic!("{steps:?}") };
+        assert_eq!(text, "RANDARRAY(3)");
+        let drawn: Vec<f64> = value.trim_matches(['{', '}']).split(';').map(|n| n.parse().unwrap()).collect();
+        for (row, number) in (1..).zip(&drawn) {
+            let shown: f64 = shown_text(&port, at(row)).parse().unwrap();
+            assert!((shown - number).abs() < 1e-8, "{shown} {number}");
+        }
+        assert_eq!(drawn.len(), 3);
+        assert!(note.contains("Together they give the result shown"), "{note}");
+
+        let (steps, note) = parts(&port, at(10));
+        assert_eq!(steps.last().unwrap().1, shown_text(&port, at(10)), "{steps:?}");
+        assert!(note.contains("Together they give the result shown"), "{note}");
+        let (steps, _) = parts(&port, at(11));
+        assert!(steps.contains(&("RAND()".into(), "not evaluated".into())), "{steps:?}");
+        // A new calculation draws new numbers, and the parts follow the cell.
+        port.commit(batch(2, vec![enter(at(20), "1")])).unwrap();
+        while host.advance() {}
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_formulas_parts_show_under_manual_calculation() {
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    port.commit(batch(1, vec![enter(at(1), "2"), enter(at(2), "=A1*10+1"), enter(at(3), "=IF(A2>5,A1*2,1)")])).unwrap();
+    while host.advance() {}
+    let (steps, _) = parts(&port, at(3));
+    assert!(steps.contains(&("A1*2".into(), "4".into())), "{steps:?}");
+    host.with_session(SelectionCause::Open, |session| {
+        let receipt = session.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+        assert!(receipt.accepted(), "{:?}", receipt.error);
+    });
+    port.commit(batch(2, vec![enter(at(1), "3")])).unwrap();
+    while host.advance() {}
+    assert_eq!(shown_text(&port, at(2)), "21");
+    let (steps, note) = parts(&port, at(2));
+    assert_eq!(steps.last().unwrap(), &("A1*10+1".to_string(), "31".to_string()));
+    assert!(note.contains("not calculated yet"), "{note}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -6546,7 +6672,8 @@ fn dc_sei2d__insert_chart_plots_the_selection_in_the_middle_of_the_window() {
     assert_eq!(plot.series.iter().map(|one| (formulas(&one.name), formulas(&one.values))).collect::<Vec<_>>(), [
         ("Sheet1!$B$1".into(), "Sheet1!$B$2:$B$4".into()), ("Sheet1!$C$1".into(), "Sheet1!$C$2:$C$4".into()),
     ]);
-    assert_eq!(made.title.as_deref(), Some("Chart Title"));
+    // Excel names it: "Chart Title" for two series.
+    assert!(made.automatic_title() && made.title_series().is_none());
     let (window, chart) = host.with_session(SelectionCause::Open, |session| {
         let corner = |row, column| calc_doc_model::DrawingPoint { row, column, ..Default::default() };
         let window = calc_doc_model::ChartAnchor::TwoCell { from: corner(10, 0), to: corner(30, 10) };
@@ -9138,7 +9265,7 @@ fn classic_print_at_end_lists_each_legacy_note_once_after_the_worksheet() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn classic_print_notes_keep_entries_together_wrap_and_refuse_threads() {
+fn classic_print_notes_keep_entries_together_wrap_and_go_on_over_pages() {
     let (host, sheet) = workbook();
     let at = |r| Key(sheet.0, sheet.1, r, 1);
     let long = "Line\n".repeat(30);
@@ -9163,8 +9290,6 @@ fn classic_print_notes_keep_entries_together_wrap_and_refuse_threads() {
     assert_eq!(wrapped.plan.note_pages, [vec![at(3)]]);
     assert!(wrapped.notes[0].lines().count() > 1);
     assert_eq!(wrapped.notes[0].replace('\n', ""), "W".repeat(100));
-    assert!(matches!(operator.ask(selected(4, 4).request(), BUDGET),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
     // A range without notes prints without a notes page.
     let bare = ask(&operator, selected(5, 6));
     assert!(bare.plan.note_pages.is_empty() && bare.notes.is_empty());
@@ -9179,10 +9304,94 @@ fn classic_print_notes_keep_entries_together_wrap_and_refuse_threads() {
     assert_eq!(entries.last(), Some(&at(8)));
     assert!(entries[..entries.len() - 1].iter().all(|entry| *entry == at(7)));
     assert_eq!(split.notes[..split.notes.len() - 1].join("\n"), lines);
+    // Only its first page repeats the address and the label, so the later ones hold a line more.
+    let marks = &split.note_marks;
+    assert_eq!(marks.iter().map(|marks| marks.continued).collect::<Vec<_>>(), [false, true, true, false]);
+    assert_eq!(marks.iter().map(|marks| marks.labels.len()).collect::<Vec<_>>(), [1, 0, 0, 1]);
+    let counts = split.notes.iter().map(|text| text.lines().count()).collect::<Vec<_>>();
+    assert_eq!(counts[1], counts[0] + 1);
     // Closed notes print nothing on the sheet.
     setup(2, PrintComments::AsDisplayed);
     let closed = ask(&operator, selected(1, 2));
     assert!(closed.plan.note_pages.is_empty() && closed.notes.is_empty());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__threads_print_with_the_notes_at_the_end_of_the_sheet() {
+    use calc_host::{ReviewAction, SkinIntent, WorkbookCommand};
+    let (host, sheet) = workbook();
+    let at = |r, c| Key(sheet.0, sheet.1, r, c);
+    add_review_note(&host, at(4, 4), "A note", false);
+    add_review_note(&host, at(2, 2), "Is this right?\nPlease look.", true);
+    add_review_note(&host, at(3, 3), "Another", true);
+    host.with_session(SelectionCause::Open, |session| {
+        let parent = session.host().model().definitions().review_notes(sheet.id()).iter()
+            .position(|note| Key::of(note.at) == at(2, 2)).map(|index| index as u32);
+        let receipt = session.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
+            at: at(2, 2).cell().unwrap(),
+            revision: session.host().revision().get(),
+            action: ReviewAction::Create {
+                parent, threaded: true, author: "Second author".into(),
+                text: "Yes.".into(), timestamp: "2026-12-23T08:42:00Z".into(),
+            },
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    let operator = port(&host);
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp, ModelChange::PageSetup { sheet, settings: Box::new(PageSettings {
+        comments: Some(PrintComments::AtEndOfSheet), print_area: Some("A1:D5".into()), ..Default::default()
+    }) })).unwrap();
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    // Threads and notes stand together, by row and then by column.
+    assert_eq!(preview.plan.note_pages, [vec![at(2, 2), at(3, 3), at(4, 4)]]);
+    assert_eq!(preview.notes, [
+        "Scratch author\nIs this right?\nPlease look.\n2026-11-29T00:00:00Z\nSecond author\nYes.\n2026-12-23T08:42:00Z",
+        "Scratch author\nAnother\n2026-11-29T00:00:00Z",
+        "A note",
+    ]);
+    let label = |line, label: &str| (line, label.to_owned());
+    let marks = |labels, times| calc_skin::PrintNoteMarks { continued: false, labels, times };
+    assert_eq!(preview.note_marks, [
+        marks(vec![label(0, "Comment:"), label(4, "Reply:")], vec![3, 6]),
+        marks(vec![label(0, "Comment:")], vec![2]),
+        marks(vec![label(0, "Note:")], vec![]),
+    ]);
+}
+
+/// Excel, 23 December 2026: draft quality prints the values alone, and hidden objects leave the sparklines.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__draft_quality_and_hidden_objects_print_what_excel_prints() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx"));
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    operator.commit(format_cells(1, stamp(), vec![Area(at(1, 1), at(2, 2))], CellFormatting {
+        fill_color: Some(FormatColor::Rgb([255, 255, 0])), ..Default::default()
+    })).unwrap();
+    let preview = || ask(&operator, query::PrintPreviewOf { sheet });
+    let lines = |print: &calc_skin::WorksheetPrint| print.cells.cells.iter()
+        .filter(|cell| cell.mark.as_ref().is_some_and(|mark| mark.sparkline.is_some())).count();
+    let filled = |print: &calc_skin::WorksheetPrint| print.cells.cells.iter()
+        .filter(|cell| cell.display_fill().is_some()).count();
+    let normal = preview();
+    assert_eq!((lines(&normal), filled(&normal)), (7, 4));
+    for (mode, kept) in [(calc_host::DisplayObjects::Hidden, 7), (calc_host::DisplayObjects::Placeholders, 7)] {
+        host.with_session(SelectionCause::Open, |session| session.set_display_objects(mode));
+        assert_eq!(lines(&preview()), kept);
+    }
+    operator.commit(revised(2, stamp(), ModelChange::PageSetup {
+        sheet, settings: Box::new(PageSettings { draft_quality: Some(true), ..Default::default() }),
+    })).unwrap();
+    let draft = preview();
+    assert_eq!((lines(&draft), filled(&draft)), (0, 0));
+    assert!(draft.cells.cells.iter().all(|cell| cell.borders.is_empty()));
+    assert_eq!(draft.plan, normal.plan);
+    let texts = |print: &calc_skin::WorksheetPrint| print.cells.cells.iter()
+        .filter(|cell| !cell.text.is_empty()).map(|cell| (cell.at, cell.text.clone())).collect::<Vec<_>>();
+    assert_eq!(texts(&draft), texts(&normal));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -9274,8 +9483,12 @@ fn classic_print_chart_uses_the_grid_image_and_extends_the_default_page_plan() {
     host.with_session(SelectionCause::Open, |session| {
         session.set_display_objects(calc_host::DisplayObjects::Hidden);
     });
-    assert!(matches!(operator.ask(query::PrintPreviewOf { sheet }.request(), BUDGET),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    // Hidden objects stay off the paper; placeholders print as the objects they stand for.
+    assert!(ask(&operator, query::PrintPreviewOf { sheet }).charts.is_empty());
+    host.with_session(SelectionCause::Open, |session| {
+        session.set_display_objects(calc_host::DisplayObjects::Placeholders);
+    });
+    assert_eq!(ask(&operator, query::PrintPreviewOf { sheet }).charts, preview.charts);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -9943,10 +10156,117 @@ fn dc_2y7n7__a_filter_arrow_keeps_dates_by_year_month_and_day_and_offers_icons()
 
     let counts = menu(&host, sheet, 2);
     let icons: Vec<_> = counts.icons.iter().map(|(icon, at)| (icon.as_ref().map(|icon| (icon.set.as_str(), icon.index)), at.2)).collect();
-    assert_eq!(icons, [(Some(("3Arrows", 2)), 2), (Some(("3Arrows", 0)), 3), (Some(("3Arrows", 1)), 4), (None, 6)]);
-    for (id, icon, rows) in [(21, 1, vec![2, 4, 5, 6]), (22, 3, vec![2, 3, 4, 5, 7])] {
+    // From the lowest up, and No Icon last.
+    assert_eq!(icons, [(Some(("3Arrows", 0)), 3), (Some(("3Arrows", 1)), 4), (Some(("3Arrows", 2)), 2), (None, 6)]);
+    for (id, icon, rows) in [(21, 0, vec![2, 4, 5, 6]), (22, 3, vec![2, 3, 4, 5, 7])] {
         operator.commit(revised(id, stamp(), ModelChange::FilterByCell { at: counts.icons[icon].1, by: CellFilter::Icon })).unwrap();
         assert_eq!((hidden(&host, sheet), menu(&host, sheet, 2).icon), (rows, Some(icon as u32)));
+    }
+}
+
+/// A list of values holds the shown texts, in the file too, and a filter matches on them; a plain number among dates
+/// stands by itself (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_filter_matches_the_shown_text_and_plain_numbers_are_no_dates() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let columns = [["Amount", "1234.5", "1234.504", "99", "1234.51", "5"], ["Day", "46027", "46028", "46400", "5", "46027"]];
+    let entries = (1..).zip(&columns).flat_map(|(column, texts)| (1..).zip(texts).map(move |(row, text)| enter(at(row, column), *text))).collect();
+    let mut data = batch(1, entries);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    for (id, area, code) in [(2, Area(at(2, 1), at(5, 1)), "#,##0.00"), (3, Area(at(2, 2), at(4, 2)), "yyyy-mm-dd")] {
+        operator.commit(format_cells(id, stamp(), vec![area], CellFormatting { number_format: Some(code.into()), ..Default::default() })).unwrap();
+    }
+    operator.commit(revised(4, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(6, 2)) })).unwrap();
+    let hidden = |host: &SkinHost, sheet| -> Vec<u32> {
+        ask(&port(host), query::Geometry { sheet }).rows.iter().filter(|row| row.2).map(|row| row.0).collect()
+    };
+    let menu = |column| ask(&operator, query::ColumnEntries { at: at(1, column), use_validation: true }).filter.expect("a filter arrow");
+    let save = || host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    let xml = |saved: &[u8]| {
+        let package = calc_doc::open(std::sync::Arc::new(calc_doc::MemorySource::new(saved.to_vec())), &calc_doc::OpenPolicy::default()).unwrap();
+        String::from_utf8(package.package().read_part("xl/worksheets/sheet1.xml").unwrap()).unwrap()
+    };
+    let texts = |column| menu(column).values.into_iter().map(|value| value.0).collect::<Vec<_>>();
+    assert_eq!(texts(1), ["5", "99.00", "1,234.50", "1,234.51"]);
+    let choose = |id, column, values: &[&str], clear| {
+        let values = values.iter().map(|value| value.to_string()).collect();
+        operator.commit(revised(id, stamp(), ModelChange::SetColumnFilter { at: at(1, column), values, blank: false, clear })).unwrap();
+    };
+    choose(5, 1, &["1,234.50"], false);
+    assert_eq!(hidden(&host, sheet), [4, 5, 6]);
+    let saved = save();
+    assert!(xml(&saved).contains("<filter val=\"1,234.50\"/>"), "{}", xml(&saved));
+    let (reopened, again) = object_fixture(&saved);
+    assert_eq!(hidden(&reopened, again), [4, 5, 6]);
+    choose(6, 1, &["1234.5"], false);
+    assert_eq!(hidden(&host, sheet), [2, 3, 4, 5, 6]);
+    choose(7, 1, &[], true);
+    operator.commit(revised(8, stamp(), ModelChange::FilterByCell { at: at(3, 1), by: CellFilter::Value })).unwrap();
+    assert_eq!(hidden(&host, sheet), [4, 5, 6]);
+    choose(9, 1, &[], true);
+
+    assert_eq!(menu(2).dates, [vec![], vec![2026, 1, 5], vec![], vec![2026, 1, 6], vec![2027, 1, 13]]);
+    choose(10, 2, &["2026-01-05 00:00:00", "2026-01-06 00:00:00"], false);
+    assert_eq!(hidden(&host, sheet), [4, 5, 6]);
+    // The whole year does not take the plain number of one of its days along.
+    choose(11, 2, &["2026-01-06 00:00:00"], false);
+    assert_eq!(hidden(&host, sheet), [2, 4, 5, 6]);
+    operator.commit(revised(12, stamp(), ModelChange::FilterByCell { at: at(2, 2), by: CellFilter::Value })).unwrap();
+    assert_eq!(hidden(&host, sheet), [3, 4, 5, 6]);
+    // By the date's text, as Excel saves it.
+    assert!(xml(&save()).contains("<filter val=\"2026-01-05\"/>"), "{}", xml(&save()));
+    assert_eq!(menu(2).values.iter().filter(|value| value.1).map(|value| value.0.as_str()).collect::<Vec<_>>(), ["2026-01-05 00:00:00"]);
+}
+
+/// Excel on a computer that parts thousands with a space: the text of a filter is what the cell shows there.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_filter_keeps_the_text_of_the_region_without_padding() {
+    use calc_host::value::CellKey;
+    let (host, sheet) = workbook();
+    let list = |host: &SkinHost, sheet: Sheet, column| host.with_session(SelectionCause::Open, |session| {
+        let at = CellKey::new(sheet.id(), 1, column).unwrap();
+        calc_host::filter_menu(session.host(), at).unwrap().values.into_iter().map(|value| (value.text, value.label)).collect::<Vec<_>>()
+    });
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let columns = [["Amount", "1234.5", "-7"], ["Third", "=1/3", "1.5"]];
+    let entries = (1..).zip(&columns).flat_map(|(column, texts)| (1..).zip(texts).map(move |(row, text)| enter(at(row, column), *text))).collect();
+    let mut data = batch(1, entries);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let accounting = r##"_(* #,##0.00_);_(* \(#,##0.00\);_(* "-"??_);_(@_)"##;
+    operator.commit(format_cells(2, stamp(), vec![Area(at(2, 1), at(3, 1))], CellFormatting { number_format: Some(accounting.into()), ..Default::default() })).unwrap();
+    operator.commit(revised(3, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(3, 2)) })).unwrap();
+    let same = |texts: &[&str]| texts.iter().map(|text| (text.to_string(), text.to_string())).collect::<Vec<_>>();
+    assert_eq!(list(&host, sheet, 1), same(&["(7.00)", "1,234.50"]));
+    assert_eq!(list(&host, sheet, 2), same(&["0.333333333", "1.5"]));
+
+    for ((decimal, thousands), shown) in [((".", "\u{a0}"), ["1 234.50", "1.5"]), ((",", "."), ["1.234,50", "1,5"])] {
+        let profile = calc_host::FormatProfile::for_culture("en-ZA").unwrap().with_separators(decimal, thousands).unwrap();
+        let (host, sheet) = workbook_with_options(HostOptions { locale: Some(profile), ..Default::default() });
+        let operator = port(&host);
+        let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let entries = vec![enter(at(1, 1), "Amount"), enter(at(2, 1), "=2469/2"), enter(at(1, 2), "Half"), enter(at(2, 2), "=3/2")];
+        operator.commit(batch(1, entries)).unwrap();
+        operator.commit(format_cells(2, stamp(), vec![Area(at(2, 1), at(2, 1))], CellFormatting {
+            number_format: Some("#,##0.00".into()), ..Default::default()
+        })).unwrap();
+        operator.commit(revised(3, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(2, 2)) })).unwrap();
+        assert_eq!([1, 2].map(|column| list(&host, sheet, column).remove(0).0), shown);
     }
 }
 

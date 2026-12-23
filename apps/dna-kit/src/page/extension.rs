@@ -27,7 +27,10 @@ fn expression(session: Session, bound: Bound) -> AnyView {
     let source = resolve_bound(session, bound);
     (move || match source.get() {
         Live::Ready(source) => match single_cell(&source) {
-            Some(at) => live_tree::live_tree(session, at).into_any(),
+            Some(at) => view! {
+                <h3>"Formula parts"</h3>
+                {live_tree::live_tree(session, at)}
+            }.into_any(),
             None => missing(),
         },
         Live::Refused(_) => missing(),
