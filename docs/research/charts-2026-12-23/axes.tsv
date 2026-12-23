@@ -1,0 +1,62 @@
+chart	axis	group	min	max	major	minor	major_gridlines	minor_gridlines
+1a	category or X	1					False	False
+1a	value	1	0.0	50.0	5.0	1.0	True	False
+1b	category or X	1					False	False
+1b	value	1	0.0	20.0	2.0	0.4	True	False
+1c	category or X	1	0.0	10.0	2.0	0.4	False	False
+1c	value	1	0.0	50.0	5.0	1.0	True	False
+2a	category or X	1					False	False
+2a	value	1	0.0	16.0	2.0	0.4	True	False
+2b	category or X	1	0.0	10.0	2.0	0.4	False	False
+2b	value	1	0.0	16.0	2.0	0.4	True	False
+2c	category or X	1	0.0	10.0	2.0	0.4	False	False
+2c	value	1	0.0	16.0	2.0	0.4	True	False
+3a	value	1	0.0	14.0	2.0	0.4	True	False
+3b	category or X	1	0.0	10.0	2.0	0.4	False	False
+3b	value	1	0.0	14.0	2.0	0.4	True	False
+3b	value	2	0.0	25.0	5.0	1.0	False	False
+3c	category or X	1					False	False
+3c	value	1	0.0	14.0	2.0	0.4	True	False
+3c	value	2	0.0	25.0	5.0	1.0	False	False
+4a	category or X	1					False	False
+4a	value	1	0.0	14.0	2.0	0.4	True	False
+4a	value	2	0.0	16.0	2.0	0.4	False	False
+4b	category or X	1					False	False
+4b	value	1	0.0	14.0	2.0	0.4	True	False
+4b	value	2	0.0	16.0	2.0	0.4	False	False
+4c	category or X	1					False	False
+4c	value	1	0.0	14.0	2.0	0.4	True	False
+4c	value	2	0.0	16.0	2.0	0.4	False	False
+5a	category or X	1					False	False
+6a	category or X	1					False	False
+6a	value	1	0.0	14.0	2.0	0.4	True	True
+6b	category or X	1	0.0	10.0	2.0	0.4	False	False
+6b	value	1	0.0	14.0	2.0	0.4	True	True
+7a	category or X	1					False	False
+7a	value	1	-0.6000000000000001	1.0	0.2	0.04	True	False
+7b	category or X	1					False	False
+7b	value	1	-0.6000000000000001	1.0	0.2	0.04	True	False
+7c	category or X	1					False	False
+7c	value	1	0.0	1.0	0.1	0.02	True	False
+7d	category or X	1					False	False
+7d	value	1	0.0	1.0	0.1	0.02	True	False
+7e	category or X	1					False	False
+7e	value	1	0.0	1.0	0.1	0.02	True	False
+1d	category or X	1					False	False
+1d	value	1	0.0	16.0	2.0	0.4	True	False
+3d	category or X	1	0.0	50.0	10.0	2.0	False	False
+3d	value	1	0.0	14.0	2.0	0.4	True	False
+3d	value	2	0.0	25.0	5.0	1.0	False	False
+3e	category or X	1	0.0	10.0	2.0	0.4	False	False
+3e	category or X	2	0.0	50.0	10.0	2.0	False	False
+3e	value	1	0.0	14.0	2.0	0.4	True	False
+3e	value	2	0.0	25.0	5.0	1.0	False	False
+3f	category or X	1					False	False
+3f	value	1	0.0	14.0	2.0	0.4	True	False
+3f	value	2	0.0	25.0	5.0	1.0	False	False
+9a	category or X	1					False	False
+9a	value	1	0.0	14.0	2.0	0.4	True	False
+9b	category or X	1					False	False
+9b	value	1	-5.0	5.0	1.0	0.2	True	False
+9c	category or X	1					False	False
+9c	value	1	-5.0	5.0	1.0	0.2	True	False
