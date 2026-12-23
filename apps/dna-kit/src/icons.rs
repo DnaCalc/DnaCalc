@@ -8,7 +8,7 @@ pub fn picture(name: &str) -> Option<&'static str> {
     PICTURES.iter().find(|(known, _)| *known == name).map(|(_, inside)| *inside)
 }
 
-pub const PICTURES: [(&str, &str); 98] = [
+pub const PICTURES: [(&str, &str); 99] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),
     ("save", r#"<path d="M1.5 1.5h11l2 2v11h-13z M4.5 1.5v4h6v-4 M4 14.5v-5h8v5"/>"#),
@@ -30,6 +30,7 @@ pub const PICTURES: [(&str, &str); 98] = [
     ("chart-statistic", r#"<path d="M1.5 1.5v13h13 M3.5 14v-3h2.5v3 M6 11v-6h2.5v9 M8.5 8h2.5v6 M11 11h2.5v3"/>"#),
     ("chart-waterfall", r#"<path d="M1.5 1.5v13h13 M3.5 14v-5h2.5v5 M6 9h2.5v-3.5h-2.5z M8.5 5.5h2.5v-3h-2.5z M11 5h2.5v9h-2.5z"/>"#),
     ("map", r#"<circle cx="8" cy="8" r="6.5"/><path d="M1.5 8h13 M8 1.5c-4 4-4 9 0 13 M8 1.5c4 4 4 9 0 13"/>"#),
+    ("text-to-columns", r#"<path d="M1.5 1.5h5v13h-5z M9.5 1.5h5v13h-5z M12 1.5v13 M3 5h2 M3 8h2 M3 11h2 M7 8h2"/>"#),
     ("remove-duplicates", r#"<path d="M1.5 1.5h6v13h-6z M1.5 5.8h6 M1.5 10.2h6 M10 6l4.5 4.5 M14.5 6l-4.5 4.5"/>"#),
     ("zoom", r#"<circle cx="6.5" cy="6.5" r="5"/><path d="M10.3 10.3l4.2 4.2"/>"#),
     ("zoom-100", r#"<path d="M9.5 1.5h-7v13h11v-9z M9.5 1.5v4h4 M4.5 9l1-1v4 M8 8v4 M11 8v4"/>"#),

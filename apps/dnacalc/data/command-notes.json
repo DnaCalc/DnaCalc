@@ -164,6 +164,7 @@
   "classic.sort-ascending": "Sorts the selected rows by the active cell's column, smallest first. From one cell it opens Sort on the region around it. The result waits for review.",
   "classic.sort-descending": "Sorts the selected rows by the active cell's column, largest first. From one cell it opens Sort on the region around it. The result waits for review.",
   "classic.tab-color": "Opens a color dialog for the tab of the active sheet.",
+  "classic.text-to-columns": "Opens Text to Columns, which cuts the texts of one column at delimiters or after a number of characters, and puts the fields beside each other.",
   "classic.ungroup-cells": "Asks Rows or Columns, then ungroups the rows or columns that the selected range spans.",
   "classic.unhide-sheet": "Opens Unhide, to pick a hidden sheet to show.",
   "classic.unmerge-cells": "Splits the merged cells in the selection.",

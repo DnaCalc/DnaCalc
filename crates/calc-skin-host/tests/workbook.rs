@@ -6648,6 +6648,51 @@ fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__text_to_columns_reads_each_field_and_stops_before_data() {
+    use calc_skin::{DateOrder, SplitColumn, TextSplit};
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, vec![
+        enter(at(2, 1), "'00123,\"Smith, J\",3.4.2026,x,12"), enter(at(3, 1), "'007,Bo,31.12.1999,y,1/2"), enter(at(3, 3), "held"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let split = |number, column, replace| operator.commit(revised(number, stamp(), ModelChange::SplitText {
+        column, to: at(2, 1), replace,
+        split: TextSplit::Delimited { delimiters: ",".into(), join: false, qualifier: Some('"') },
+        reads: vec![SplitColumn::Text, SplitColumn::General, SplitColumn::Date(DateOrder::Dmy), SplitColumn::Skip],
+    }));
+    // The whole column stands for its used cells.
+    let column = Area(at(2, 1), at(calc_host::value::MAX_ROWS, 1));
+    let before = stamp().model;
+    assert!(matches!(split(2, column, false), Err(Refusal::Excel { reason }) if reason == calc_skin::SPLIT_REPLACES));
+    assert_eq!(stamp().model, before);
+    assert!(split(3, Area(at(2, 1), at(3, 2)), true).is_err(), "one column at a time");
+    split(4, column, true).unwrap();
+    let input = |row, column| host.with_session(SelectionCause::Open, |session| {
+        session.host().model().cell(at(row, column).cell().unwrap()).map(|input| calc_host::search::entry_text(Some(input)))
+    });
+    let number = |row, column| host.with_session(SelectionCause::Open, |session| match session.host().model().cell(at(row, column).cell().unwrap()) {
+        Some(calc_host::CellInput::Number(number)) => number.get(),
+        other => panic!("{other:?}"),
+    });
+    let code = |row, column| host.with_session(SelectionCause::Open, |session| {
+        session.host().number_format(at(row, column).cell().unwrap()).map(str::to_owned)
+    });
+    assert_eq!([input(2, 1), input(3, 1)].map(|text| text.unwrap().trim_start_matches('\'').to_owned()), ["00123", "007"]);
+    assert_eq!(code(2, 1).as_deref(), Some("@"));
+    assert_eq!([input(2, 2), input(3, 2)], [Some("Smith, J".into()), Some("Bo".into())]);
+    assert_eq!([number(2, 3), number(3, 3)], [46115.0, 36525.0]);
+    assert_eq!(number(2, 4), 12.0, "the skipped field leaves no gap");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((input(3, 3), input(2, 2)), (Some("held".into()), None));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__create_sparklines_gives_each_cell_its_row_or_column() {
     let (host, sheet) = workbook();
     let operator = port(&host);

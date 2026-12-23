@@ -23606,10 +23606,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Data > Text to Columns shows the fields and puts them beside each other",
+        actions: &[
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "Ann;12;007\u{e007}Bo;7;008\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "Bo;7;008")),
+            Action::Click("[data-column='B']"),
+            Action::Ribbon("a", &["a-e"]),
+            Action::Wait(Check::Rendered("[data-dialog='text-to-columns'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='text-to-columns.semicolon']"),
+            Action::Wait(Check::Js("the preview has three columns", "document.querySelectorAll('[data-dnacalc=split-column]').length === 3")),
+            Action::Choose("[data-dialog='text-to-columns'] th:nth-child(3) [data-dnacalc=split-column]", "Text"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='text-to-columns']", false)),
+            Action::Wait(Check::Text("[data-cell=D2]", "008")),
+        ],
+        checks: &[Check::Text("[data-cell=B1]", "Ann"), Check::Text("[data-cell=C2]", "7"), Check::Text("[data-cell=D1]", "007")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 618;
+const DIALOG_CASES: usize = 619;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28159,4 +28177,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-zoom-to-selection", 615),
     dialog_single_case("classic-remove-arrows", 616),
     dialog_single_case("classic-show-all-notes", 617),
+    dialog_single_case("classic-text-to-columns", 618),
 ];

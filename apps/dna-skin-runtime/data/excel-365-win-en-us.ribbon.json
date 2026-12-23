@@ -2718,6 +2718,11 @@
    "kind": "toggle",
    "command": "grid.show-all-notes",
    "state": "all-notes"
+  },
+  "ConvertTextToTable": {
+   "kind": "button",
+   "command": "classic.text-to-columns",
+   "image": "text-to-columns"
   }
  },
  "backstage": [
@@ -4291,6 +4296,10 @@
      "key": "a-v",
      "ref": "GroupDataTools",
      "children": [
+      {
+       "key": "a-e",
+       "ref": "ConvertTextToTable"
+      },
       {
        "key": "a-m",
        "ref": "RemoveDuplicates"

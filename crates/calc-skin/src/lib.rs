@@ -32,6 +32,7 @@ mod validation_rule;
 mod workbook_properties;
 mod snapshot;
 mod surface;
+mod text_split;
 mod wire;
 mod workbook;
 
@@ -59,6 +60,7 @@ pub use protection::*;
 pub use special_cells::*;
 pub use snapshot::*;
 pub use surface::*;
+pub use text_split::*;
 pub use validation_rule::*;
 pub use workbook_properties::*;
 pub use wire::*;

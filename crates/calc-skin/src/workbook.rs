@@ -1427,6 +1427,16 @@ pub enum ModelChange {
         columns: Vec<u32>,
         header: Option<bool>,
     },
+    /// Data > Text to Columns: what each cell of `column`, one cell wide, shows is cut into fields, which go beside each
+    /// other from `to` on, row by row. `reads` says how the fields are read, the rest being general. A cell that would
+    /// lose what it holds stops it unless `replace`. New in 1.33.
+    SplitText {
+        column: Area,
+        to: Key,
+        split: crate::TextSplit,
+        reads: Vec<crate::SplitColumn>,
+        replace: bool,
+    },
     /// Cell Styles: the cells get the cell style `style`. New in 1.27.
     ApplyCellStyle {
         areas: Vec<Area>,
