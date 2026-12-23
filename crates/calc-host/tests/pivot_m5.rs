@@ -586,10 +586,10 @@ fn enter(book: &mut HostSession, sheet_name: &str, address: &str, text: &str) {
         "{address}"
     );
 }
-fn set_layout(book: &mut HostSession, rows: Vec<i32>, columns: Vec<i32>) -> Result<(), String> {
+pub(super) fn set_layout(book: &mut HostSession, rows: Vec<i32>, columns: Vec<i32>) -> Result<(), String> {
     set_layout_full(book, rows, columns, Vec::new(), None)
 }
-fn set_layout_full(
+pub(super) fn set_layout_full(
     book: &mut HostSession,
     rows: Vec<i32>,
     columns: Vec<i32>,
