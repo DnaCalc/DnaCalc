@@ -11,7 +11,7 @@ use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, Mode
 use dna_kit::session::ViewCause;
 use dna_kit::commands::{Args, CommandId, CommandSpec, Layer, StateBinding, When};
 use dna_kit::{
-    DockSide, Focus, Invocation, KeyInput, Live, Registry, Seam, Session, Slot, View, Watch,
+    DockSide, Focus, KeyInput, Live, Registry, Seam, Session, Slot, View, Watch,
 };
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 use std::rc::Rc;
@@ -396,7 +396,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         session.operate(Operation::RefreshAll { workbook }, None);
         Ok(())
     });
-    let refresh = CommandSpec { args: Args::Any, ..spec("calc.refresh-pivot", "Refresh PivotTable", "writable && !editing") };
+    let mut refresh = spec("calc.refresh-pivot", "Refresh PivotTable", "writable && !editing");
+    refresh.about.args = Args::Any;
     session.register(refresh, move |invocation| {
         let (at, expected): (Key, Stamp) = if invocation.args.is_null() {
             let at = session.active().ok_or("Choose a cell in a PivotTable.")?;
