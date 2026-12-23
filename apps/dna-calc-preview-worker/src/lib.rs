@@ -40,6 +40,7 @@ impl Hosted {
     pub fn run_worker_addins(&self, engine: Engine, xll: StartXll) {
         self.office.borrow_mut().engine = Some(engine);
         self.xll.borrow_mut().start = Some(xll);
+        self.host.set_rtd_connector(self.office.borrow().streams.clone());
         self.worker_routes([(AddinKind::Office, AddinWay::Send), (AddinKind::Xll, AddinWay::Send)]);
     }
 
@@ -95,10 +96,14 @@ impl Hosted {
 
     /// Hand over what asynchronous add-in functions have answered since. Returns whether the workbook has
     /// something to calculate with it. A result whose formula no longer waits is dropped.
+    /// So is one of several values that a streaming function gave since, but the last.
     pub fn deliver_addin_results(&self) -> bool {
         let mut settled = self.office.borrow().take_settled();
         settled.extend(self.xll.borrow().take_settled());
-        if settled.is_empty() {
+        let full = self.host.with_session(calc_skin::SelectionCause::Open, |session| session.host().calculates_everything());
+        let news = self.office.borrow().streams.take_news(full);
+        settled.extend(news.answers);
+        if settled.is_empty() && news.updates.is_empty() {
             return false;
         }
         self.host.with_session(calc_skin::SelectionCause::Open, |session| {
@@ -107,8 +112,38 @@ impl Hosted {
                     session.complete_async(&token, value);
                 }
             }
+            for (topic, lease, sequence, value) in news.updates {
+                session.update_rtd(topic, lease, sequence, value);
+            }
         });
         self.host.has_pending_calculation()
+    }
+
+    /// End the streaming functions whose values no formula reads any more, once nothing calculates, and hand
+    /// over what a calculation of every formula held up. Returns whether there is something to calculate.
+    pub fn tend_streams(&self) -> bool {
+        self.release_streams();
+        let news = self.office.borrow().streams.has_news();
+        news && self.deliver_addin_results()
+    }
+
+    fn release_streams(&self) {
+        if self.host.has_pending_calculation() || self.runtime.macro_waits() {
+            return;
+        }
+        let office = self.office.borrow();
+        if office.streams.is_empty() {
+            return;
+        }
+        self.host.with_session(calc_skin::SelectionCause::Open, |session| {
+            // A formula may have read a stream and wait for another function before it shows anything.
+            if !session.host().pending_async().is_empty() {
+                return;
+            }
+            for (topic, lease) in office.streams.release(|topic, lease| session.host().reads_rtd_topic(topic, lease)) {
+                session.retire_rtd(topic, lease);
+            }
+        });
     }
 
     /// Run one `Application.OnTime` macro that is due, once the workbook has finished calculating. Returns

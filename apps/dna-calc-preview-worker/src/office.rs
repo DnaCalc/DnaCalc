@@ -4,9 +4,9 @@
 
 use calc_doc::{PackageLimits, archive_files};
 use calc_host::{CallableTable, value::CalcValue};
-use calc_js_host::{FunctionsMetadata, JsAddin, JsEngine};
+use calc_js_host::{FunctionsMetadata, JsAddin, JsEngine, JsStreams};
 use calc_office_js::manifest;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, rc::Rc};
 
 /// Starts an engine for one add-in's script.
 pub type Engine = fn() -> Box<dyn JsEngine>;
@@ -30,6 +30,7 @@ pub(crate) struct Loaded {
 pub struct OfficeAddins {
     pub(crate) engine: Option<Engine>,
     loaded: Vec<Loaded>,
+    pub(crate) streams: Rc<JsStreams>,
 }
 
 impl OfficeAddins {
@@ -48,7 +49,8 @@ impl OfficeAddins {
         let mut names = Vec::new();
         for script in &package.scripts {
             let metadata = FunctionsMetadata::parse(&script.namespace, &script.metadata).map_err(|why| why.to_string())?;
-            let addin = JsAddin::load(engine(), &script.name, &script.source, &metadata).map_err(|why| why.to_string())?;
+            let addin = JsAddin::load_with_streams(engine(), &script.name, &script.source, &metadata, Rc::clone(&self.streams))
+                .map_err(|why| why.to_string())?;
             crate::provider::join(&mut functions, addin.callables())?;
             names.extend(metadata.functions.iter().map(|spec| metadata.worksheet_name(spec)));
             scripts.push(addin);

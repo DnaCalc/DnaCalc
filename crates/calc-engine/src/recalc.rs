@@ -906,6 +906,22 @@ impl RecalcWork {
         }
         self.external_inputs = Some(inputs);
     }
+    /// Whether this work calculates `node` and has not read another value of the topic for it.
+    pub(crate) fn reads_as_admitted(
+        &self,
+        node: NodeId,
+        topic: &calc_fml::TopicKey,
+        lease: calc_fml::RtdLease,
+        sequence: u64,
+    ) -> bool {
+        self.progress.is_scheduled(node)
+            && self.progress.staged(node).is_none_or(|result| {
+                result
+                    .rtd_reads()
+                    .iter()
+                    .all(|read| read.topic != *topic || (read.lease == lease && read.sequence == sequence))
+            })
+    }
     /// Supply an immutable RTD input cut for this request.
     pub fn with_external_inputs(mut self, inputs: std::rc::Rc<dyn calc_fml::RtdCut>) -> Self {
         if inputs.version() != self.external_input_version {
@@ -2175,6 +2191,7 @@ pub fn supersede_recalc_scoped(
             certified_for: next.admission.command,
         });
     }
+    carry_waiting_calls(state, inputs, &mut previous, &mut next);
     Ok(next)
 }
 
@@ -2438,53 +2455,7 @@ fn apply(
         Ok(Attempt::NeedsOwner) => unreachable!("only a level worker returns NeedsOwner"),
         Ok(Attempt::AwaitExternal) => {
             let local = std::mem::take(&mut work.local);
-            let (runtime, request) = local
-                .activation
-                .as_ref()
-                .and_then(calc_fml::EvalContinuation::pending_external)
-                .expect("external wait owns a callable frame");
-            let record = local
-                .effects
-                .invocations()
-                .iter()
-                .find(|r| r.id == runtime)
-                .expect("admitted callable");
-            let mut invocation = root_invocation(state, &shared_of!(work), node);
-            invocation.call_site = record.call_site;
-            invocation.occurrence = record.occurrence.clone();
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-            let id = NEXT
-                .fetch_update(
-                    std::sync::atomic::Ordering::Relaxed,
-                    std::sync::atomic::Ordering::Relaxed,
-                    |n| n.checked_add(1),
-                )
-                .expect("async token identity exhausted");
-            let token = AsyncToken {
-                destination: work.admission.destination,
-                id,
-                invocation,
-                runtime,
-                request,
-                provider: record.callable,
-                target: EvaluationTarget {
-                    workbook: state.contract.workbook,
-                    origin_revision: work.revision,
-                    formula_generation: state.contract.generation(node),
-                    node,
-                    locus: live_anchor(state, node),
-                },
-                required: work.requirements.get(&node).map_or(1, |r| r.required),
-            };
-            work.events.push(CalcEvent::AwaitingAsync(token.clone()));
-            work.async_waits.insert(node, token);
-            work.suspended.insert(node, local);
-            if !work.overlapping && work.can_overlap_async() {
-                work.overlapping = true;
-                if work.precedents.is_empty() {
-                    work.precedents = scheduling_precedents(state, inputs, &work.order);
-                }
-            }
+            await_external(state, inputs, work, node, local);
         }
         Ok(Attempt::Done(done)) if work.preliminary.contains(&node) => {
             // The provisional entry ends without publishing its temporary value.
@@ -2566,6 +2537,121 @@ fn apply(
         }
         Err(failure) => work.failure = Some(failure),
     }
+}
+
+/// Let `node` wait for the external answer its activation asks for, under a token of this work. Other
+/// cells calculate meanwhile where they can.
+fn await_external(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: NodeId, local: EvalLocal) {
+    let (runtime, request) = local
+        .activation
+        .as_ref()
+        .and_then(calc_fml::EvalContinuation::pending_external)
+        .expect("external wait owns a callable frame");
+    let record = local
+        .effects
+        .invocations()
+        .iter()
+        .find(|r| r.id == runtime)
+        .expect("admitted callable");
+    let mut invocation = root_invocation(state, &shared_of!(work), node);
+    invocation.call_site = record.call_site;
+    invocation.occurrence = record.occurrence.clone();
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let id = NEXT
+        .fetch_update(
+            std::sync::atomic::Ordering::Relaxed,
+            std::sync::atomic::Ordering::Relaxed,
+            |n| n.checked_add(1),
+        )
+        .expect("async token identity exhausted");
+    let token = AsyncToken {
+        destination: work.admission.destination,
+        id,
+        invocation,
+        runtime,
+        request,
+        provider: record.callable,
+        target: EvaluationTarget {
+            workbook: state.contract.workbook,
+            origin_revision: work.revision,
+            formula_generation: state.contract.generation(node),
+            node,
+            locus: live_anchor(state, node),
+        },
+        required: work.requirements.get(&node).map_or(1, |r| r.required),
+    };
+    work.events.push(CalcEvent::AwaitingAsync(token.clone()));
+    work.async_waits.insert(node, token);
+    work.suspended.insert(node, local);
+    if !work.overlapping && work.can_overlap_async() {
+        work.overlapping = true;
+        if work.precedents.is_empty() {
+            work.precedents = scheduling_precedents(state, inputs, &work.order);
+        }
+    }
+}
+
+/// The calls of `previous` that wait for an answer, or have one they have not used yet, go on waiting in
+/// `next` when what they read still stands. New external inputs replace a calculation while such a call
+/// waits (another cell's pushed value, dc-26wtr.7), and the call must be neither made again nor lost.
+fn carry_waiting_calls(state: &EngineState, inputs: &ModelRoot, previous: &mut RecalcWork, next: &mut RecalcWork) {
+    if previous.failure.is_some()
+        || previous.revision != state.revision()
+        || next.admission.selection.forces_all()
+        || !next.can_overlap_async()
+        || !previous.callables_current(state)
+        || state.environment != previous.environment.map(Into::into)
+    {
+        return;
+    }
+    let waiting = std::mem::take(&mut previous.async_waits);
+    if let Some(node) = previous.local.current_node.get()
+        && previous.local.activation.is_some()
+    {
+        previous.suspended.insert(node, std::mem::take(&mut previous.local));
+    }
+    for (node, local) in std::mem::take(&mut previous.suspended) {
+        let answered = previous.async_resumed.contains(&node) && local.placement.is_none();
+        let stands = (waiting.contains_key(&node) || answered)
+            && next.progress.is_scheduled(node)
+            && !next.progress.is_evaluated(node)
+            && !local.effects.volatile()
+            && previous.requirements.get(&node).map_or(1, |held| held.required)
+                == state.contract.requirement(node).required
+            && local.effects.external_inputs().iter().all(|read| state.contract.external_read_stands(read))
+            && reads_stand(state, inputs, &next.progress, &next.requirements, previous.facts_version, node, &local);
+        if !stands {
+            continue;
+        }
+        if answered {
+            next.async_resumed.insert(node);
+            next.suspended.insert(node, local);
+            next.ready.push_back(node);
+        } else {
+            await_external(state, inputs, next, node, local);
+        }
+    }
+}
+
+/// Whether the cells, names and facts that a suspended activation has read are as it read them.
+fn reads_stand(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    progress: &Progress,
+    requirements: &RequirementCut,
+    facts_version: u64,
+    node: NodeId,
+    local: &EvalLocal,
+) -> bool {
+    local
+        .read_stamps
+        .iter()
+        .all(|read| span_versions_at(state, progress, read.region, Some(requirements), Some(node)) == read.versions)
+        && local
+            .fact_reads
+            .iter()
+            .all(|read| fact_version(state, *read, facts_version) == fact_version(state, *read, state.contract.facts))
+        && crate::contract::name_bindings_valid(inputs, &local.name_reads)
 }
 
 /// Retains an executed reader's historical result and releases its pure waiters.
@@ -8108,7 +8194,11 @@ fn evaluate_unstamped(
             )
             .with_formula_entry(shared.selection == EvalSelection::FormulaEntry)
             // Range.Calculate runs on one thread in Excel (x17: every `$` entry on main).
-            .with_single_threaded(matches!(shared.scope, CalcScope::Range(_))),
+            .with_single_threaded(matches!(shared.scope, CalcScope::Range(_)))
+            .with_full_calculation(
+                (*shared.scope == CalcScope::Workbook && shared.selection.forces_all())
+                    .then_some(shared.pass.command.sequence),
+            ),
         );
         local.observation = Some(pin);
     }
@@ -9069,20 +9159,7 @@ impl RecalcWork {
             .get_mut(&node)
             .ok_or(AsyncRejection::ContinuationUnavailable)?;
         if state.environment != self.environment.map(Into::into)
-            || local.read_stamps.iter().any(|read| {
-                span_versions_at(
-                    state,
-                    &self.progress,
-                    read.region,
-                    Some(&self.requirements),
-                    Some(node),
-                ) != read.versions
-            })
-            || local.fact_reads.iter().any(|read| {
-                fact_version(state, *read, self.facts_version)
-                    != fact_version(state, *read, state.contract.facts)
-            })
-            || !crate::contract::name_bindings_valid(inputs, &local.name_reads)
+            || !reads_stand(state, inputs, &self.progress, &self.requirements, self.facts_version, node, local)
         {
             if self.overlapping {
                 // Another cell changed what this call read while it waited (an array that grew over a

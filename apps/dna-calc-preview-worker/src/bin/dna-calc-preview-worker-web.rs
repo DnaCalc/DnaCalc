@@ -161,7 +161,8 @@ mod worker {
                 let elapsed = Duration::from_secs_f64((now - last).max(0.0) / 1000.0);
                 last = now;
                 let ran = (addins_ready(&hosted, &workers) && hosted.serve_addins()) | hosted.run_due_macro();
-                if hosted.host.advance_model_clock(elapsed) || ran {
+                let streamed = hosted.tend_streams();
+                if hosted.host.advance_model_clock(elapsed) || ran || streamed {
                     advance(scope.clone(), hosted.host.clone(), port.clone());
                 }
             }

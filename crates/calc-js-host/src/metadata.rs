@@ -57,6 +57,9 @@ impl FunctionsMetadata {
                     spec.id
                 )));
             }
+            if spec.options.stream && spec.options.volatile {
+                return Err(JsHostError::Metadata(format!("a function cannot be both streaming and volatile: {}", spec.id)));
+            }
             if spec.options.requires_parameter_addresses
                 && spec.result.dimensionality != Dimensionality::Matrix
             {
