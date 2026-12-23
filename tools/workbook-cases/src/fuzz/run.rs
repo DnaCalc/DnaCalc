@@ -9,7 +9,7 @@ use crate::scenario::{
 use calc_doc::blank_package_for_sheets;
 use calc_host::value::CellKey;
 use calc_host::{
-    CalcMode, CellEdit, HostOptions, HostSession, HostState, MemorySource, OpenPolicy, PackageRead,
+    CalcMode, CellEdit, FormatProfile, HostOptions, HostSession, HostState, MemorySource, OpenPolicy, PackageRead,
     SavePolicy, SkinIntent, TableChange, WorkBudget, WorkbookCommand,
 };
 use serde_json::{Value, json};
@@ -112,6 +112,8 @@ pub(crate) fn open(package: Vec<u8>, way: Way) -> Result<HostSession, String> {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package).named("book.xlsx"));
     let options = HostOptions {
         calc_mode: Some(CalcMode::Automatic),
+        // Without a locale, formulas that format or read numbers have no value and are compared with nothing.
+        locale: FormatProfile::for_culture("en-US"),
         ..HostOptions::default()
     };
     let mut host = HostState::open(source, &OpenPolicy::default(), options)

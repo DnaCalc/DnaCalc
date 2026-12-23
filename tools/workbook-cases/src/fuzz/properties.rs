@@ -831,8 +831,9 @@ impl Checker<'_> {
                     });
                     return Ok(());
                 }
-                // Once the name Rate is deleted, =Rate typed again is the function RATE.
-                if function_value(&stored(&session)) && !function_value(&before) {
+                // =Rate is the function RATE where no name Rate is, and the name where one is: once the name is
+                // deleted or defined, the text typed again is another formula.
+                if function_value(&stored(&session)) != function_value(&before) {
                     self.out.skipped += 1;
                     return Ok(());
                 }
