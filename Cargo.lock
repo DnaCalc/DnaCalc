@@ -5712,6 +5712,7 @@ dependencies = [
  "pulldown-cmark",
  "serde",
  "serde_json",
+ "smart-fuzz",
  "syn 3.0.9",
  "touchstone-client",
  "tungstenite",

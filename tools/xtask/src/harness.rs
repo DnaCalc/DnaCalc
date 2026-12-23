@@ -34,7 +34,17 @@ pub(crate) fn build_runnable(
     binary: &str,
     profile: &str,
 ) -> Result<PathBuf, String> {
-    build_with_features(ws, binary, profile, &[])
+    build_with_features(ws, binary, profile, &[], &[])
+}
+
+/// The same with settings for cargo, such as another target folder.
+pub(crate) fn build_in(
+    ws: &Workspace,
+    binary: &str,
+    profile: &str,
+    environment: &[(&str, std::ffi::OsString)],
+) -> Result<PathBuf, String> {
+    build_with_features(ws, binary, profile, &[], environment)
 }
 
 /// Only the growth child includes cell and compilation counters.
@@ -44,6 +54,7 @@ pub fn growth_executable(ws: &Workspace) -> Result<PathBuf, String> {
         "xtask-harness",
         "perf",
         &["--features", "growth-counts"],
+        &[],
     )
 }
 
@@ -52,9 +63,11 @@ fn build_with_features(
     binary: &str,
     profile: &str,
     features: &[&str],
+    environment: &[(&str, std::ffi::OsString)],
 ) -> Result<PathBuf, String> {
     let mut build = Command::new(cargo::cargo_program());
     build.arg("build").args(features);
+    build.envs(environment.iter().map(|(name, value)| (name, value)));
     build.current_dir(&ws.root).args([
         "--locked",
         "-p",
@@ -136,6 +149,18 @@ pub fn command(exe: &Path, args: &[String]) -> Command {
     let mut command = Command::new(exe);
     command.args(args).env(HARNESS_ENV, exe);
     command
+}
+
+/// Runs a harness built for this one command and removes its copy.
+pub(crate) fn run_built(exe: &Path, args: &[String]) -> ExitCode {
+    let copy = CopyCleanup(exe.to_owned());
+    match command(&copy.0, args).status() {
+        Ok(status) => ExitCode::from(status.code().unwrap_or(1).try_into().unwrap_or(1)),
+        Err(e) => {
+            eprintln!("xtask: cannot run {}: {e}", exe.display());
+            ExitCode::FAILURE
+        }
+    }
 }
 
 pub fn run(args: &[String]) -> ExitCode {

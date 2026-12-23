@@ -137,3 +137,34 @@ a protected sheet. To make a change, unprotect the sheet. You might be requested
 - The Name Box; only `Application.Goto` was asked.
 - The window after Ctrl+Y in part 3 was "Save your changes to this file?". With nothing to redo, Ctrl+Y may repeat a command;
   don't copy it from this.
+
+## Commands on a protected sheet (dc-5m6h8, parts 1 and 6)
+
+Excel 16.0.20625, 2026-12-23, `commands.tsv`. The ribbon's own commands (`CommandBars.ExecuteMso`), with the same steps on a sheet that is not protected.
+"The message" is the one quoted above for typing in a locked cell.
+
+**Nothing extra ticked**
+
+| Command | Unlocked cell with a fill | Locked cell |
+|---|---|---|
+| Clear All | takes the value only; the fill, number format and Locked stay. Ctrl+Z brings the value back | grey |
+| Clear Formats | grey | grey |
+| Clear Contents | works, and Ctrl+Z | grey |
+| Paste a bold, filled, locked cell | takes the value only; the format stays and the cell stays unlocked. Ctrl+Z works | the message |
+| Paste Formatting | enabled, but does nothing and leaves nothing to undo | the message |
+
+**A filter on A1:C6 made before protecting**
+
+- Data > Clear, Reapply and Filter are grey, whether "Use AutoFilter" is ticked or not.
+- Sort commands are grey without "Sort". With "Sort" ticked they are enabled: with all cells of the range unlocked the sort is done and
+  Ctrl+Z takes it back; with all cells or a single one locked, the message. "Use AutoFilter" makes no difference.
+
+**The filter arrow** (`filter-arrow.tsv`; Alt+Down on the header, then the menu's letters; the same on a range and on a table)
+
+- With nothing ticked the arrow does nothing: no menu and no message.
+- With "Use AutoFilter" ticked the menu opens with the same items enabled as on an unprotected sheet, the sorts too. Clear Filter works, and Ctrl+Z is offered.
+- With "Use AutoFilter" but not "Sort", choosing a sort does nothing and says nothing.
+- With both ticked the sort is taken when all cells are unlocked (read from Undo; the visible values were equal). With one locked cell in the range: the message.
+
+Not answered yet: the value list and the Text, Number and color filters from the arrow, right-click > Filter, Format Painter on the protected
+sheet, and parts 2 to 5, 7 and 8.

@@ -2,7 +2,7 @@
 //! per-parameter lifting, merged with per-family hint files (`hints.rs`, `dc-ztvv.26.1`).
 
 use super::hints::{
-    EdgeHint, ErrorEdgeHint, HintArgKind, HintBank, ParsedRelation, RegimeHint, RelOp, RelOperand,
+    EdgeHint, HintArgKind, HintBank, ParsedRelation, RelOp, RelOperand,
     hint_value_to_witness, normalize_hint_param_name, parse_error_edge_triggers, parse_relations,
     value2_safe_f64,
 };
@@ -60,38 +60,17 @@ impl ParamLiftingInfo {
         self.dynamic_array == Lifting::Whole && !self.kernel_lifts
     }
 
-    /// True when supplying an array triggers elementwise lifting (in CalcFml or in the kernel).
-    pub fn lifts_elementwise(self) -> bool {
-        matches!(
-            self.dynamic_array,
-            Lifting::Elementwise | Lifting::ElementwiseWhenLifted
-        ) || self.kernel_lifts
-    }
-
-    pub fn to_json(self) -> Value {
-        json!({
-            "dynamic_array": self.dynamic_array.name(),
-            "dynamic_range": self.dynamic_range.name(),
-            "dynamic_ref_array": self.dynamic_ref_array.name(),
-            "legacy_root_range": self.legacy_root_range.name(),
-            "kernel_lifts": self.kernel_lifts,
-            "takes_whole_array": self.takes_whole_array(),
-            "lifts_elementwise": self.lifts_elementwise(),
-        })
-    }
 }
 
 /// Complete per-parameter domain specification (generic catalogue + optional merged hint).
 #[derive(Clone, Debug)]
 pub struct GenericArgSpec {
-    pub index: usize,
     pub name: String,
     pub class: ParameterClass,
     pub entry_class: EntryClass,
     pub kind: HintArgKind,
     pub semantic_tag: &'static str,
     pub optional: bool,
-    pub repeating: bool,
     pub lifting: ParamLiftingInfo,
     pub valid_ranges: Vec<[f64; 2]>,
     pub specials: Vec<Value>,
@@ -106,23 +85,6 @@ impl GenericArgSpec {
         self.class == ParameterClass::Reference || self.entry_class == EntryClass::Reference
     }
 
-    pub fn to_json(&self) -> Value {
-        json!({
-            "index": self.index,
-            "name": self.name,
-            "class": format!("{:?}", self.class),
-            "entry_class": format!("{:?}", self.entry_class),
-            "kind": self.kind.as_str(),
-            "semantic_tag": self.semantic_tag,
-            "optional": self.optional,
-            "repeating": self.repeating,
-            "hinted": self.hinted,
-            "lifting": self.lifting.to_json(),
-            "valid_ranges": self.valid_ranges,
-            "specials_count": self.specials.len(),
-            "edges_count": self.edges.len(),
-        })
-    }
 }
 
 /// Complete merged specification for one catalogue function.
@@ -139,12 +101,6 @@ pub struct MergedSpec {
     pub groups: Option<ArgumentGroups>,
     pub args: Vec<GenericArgSpec>,
     pub has_hint_file: bool,
-    pub hint_family: Option<String>,
-    pub hint_source_file: Option<String>,
-    pub relations: Vec<String>,
-    pub regimes: Vec<RegimeHint>,
-    pub error_edges: Vec<ErrorEdgeHint>,
-    pub notes: String,
     pub parsed_relations: Vec<ParsedRelation>,
     pub parsed_error_edges: Vec<ParsedRelation>,
 }
@@ -240,23 +196,6 @@ impl MergedSpec {
         }
     }
 
-    pub fn to_json(&self) -> Value {
-        json!({
-            "function": self.function,
-            "implementation": format!("{:?}", self.implementation),
-            "availability": format!("{:?}", self.availability),
-            "min_arity": self.min_arity,
-            "max_arity": self.max_arity,
-            "has_hint_file": self.has_hint_file,
-            "hint_family": self.hint_family,
-            "hint_source_file": self.hint_source_file,
-            "relations": self.relations,
-            "regimes_count": self.regimes.len(),
-            "error_edges_count": self.error_edges.len(),
-            "notes": self.notes,
-            "args": self.args.iter().map(GenericArgSpec::to_json).collect::<Vec<_>>(),
-        })
-    }
 }
 
 /// Region generators supplied by `spec_gen.rs`.
@@ -850,14 +789,12 @@ pub fn build_merged_spec(function: &str, hints: &HintBank) -> Result<MergedSpec,
         }
 
         args.push(GenericArgSpec {
-            index: i,
             name: pname,
             class,
             entry_class,
             kind,
             semantic_tag,
             optional: i >= min_arity,
-            repeating: i >= named_len,
             lifting,
             valid_ranges,
             specials,
@@ -867,22 +804,9 @@ pub fn build_merged_spec(function: &str, hints: &HintBank) -> Result<MergedSpec,
     }
 
     let arg_names: Vec<String> = args.iter().map(|a| a.name.clone()).collect();
-    let (has_hint_file, hint_family, hint_source_file, relations, regimes, error_edges, notes) =
-        match loaded_hint {
-            Some(lh) => (
-                true,
-                Some(lh.family.clone()),
-                Some(lh.source_file.clone()),
-                lh.hint.relations.clone(),
-                lh.hint.regimes.clone(),
-                lh.hint.error_edges.clone(),
-                lh.hint.notes.clone(),
-            ),
-            None => (false, None, None, Vec::new(), Vec::new(), Vec::new(), String::new()),
-        };
-
-    let parsed_relations = parse_relations(&relations, &arg_names);
-    let error_whens: Vec<String> = error_edges.iter().map(|e| e.when.clone()).collect();
+    let has_hint_file = loaded_hint.is_some();
+    let parsed_relations = loaded_hint.map_or_else(Vec::new, |lh| parse_relations(&lh.hint.relations, &arg_names));
+    let error_whens: Vec<String> = loaded_hint.iter().flat_map(|lh| &lh.hint.error_edges).map(|e| e.when.clone()).collect();
     let parsed_error_edges = parse_error_edge_triggers(&error_whens, &arg_names);
 
     Ok(MergedSpec {
@@ -900,12 +824,6 @@ pub fn build_merged_spec(function: &str, hints: &HintBank) -> Result<MergedSpec,
         groups: decl.groups(),
         args,
         has_hint_file,
-        hint_family,
-        hint_source_file,
-        relations,
-        regimes,
-        error_edges,
-        notes,
         parsed_relations,
         parsed_error_edges,
     })
@@ -1521,107 +1439,6 @@ pub fn validate_generated_args(
     Ok(())
 }
 
-/// Per-function result of a catalogue-wide dry run.
-#[derive(Clone, Debug)]
-pub struct FunctionDryRunEntry {
-    pub function: String,
-    pub min_arity: usize,
-    pub max_arity: usize,
-    pub regions: usize,
-    pub has_hint_file: bool,
-    pub hint_family: Option<String>,
-    pub generated: usize,
-    pub unique_generated: usize,
-}
-
-/// Aggregate report of a dry run over every `Notation::Call` function in `calc-catalogue`.
-#[derive(Clone, Debug)]
-pub struct AllCatalogueDryRunReport {
-    pub seed: u64,
-    pub cases_per_function: usize,
-    pub functions_total: usize,
-    pub functions_with_hints: usize,
-    pub hint_files_loaded: Vec<String>,
-    pub total_cases_generated: usize,
-    pub entries: Vec<FunctionDryRunEntry>,
-}
-
-impl AllCatalogueDryRunReport {
-    pub fn to_json(&self) -> Value {
-        json!({
-            "seed": self.seed,
-            "cases_per_function": self.cases_per_function,
-            "functions_total": self.functions_total,
-            "functions_with_hints": self.functions_with_hints,
-            "hint_files_loaded": self.hint_files_loaded,
-            "total_cases_generated": self.total_cases_generated,
-            "functions": self.entries.iter().map(|e| json!({
-                "function": e.function,
-                "min_arity": e.min_arity,
-                "max_arity": e.max_arity,
-                "regions": e.regions,
-                "has_hint_file": e.has_hint_file,
-                "hint_family": e.hint_family,
-                "generated": e.generated,
-                "unique_generated": e.unique_generated,
-            })).collect::<Vec<_>>(),
-        })
-    }
-}
-
-/// Generate and validate `cases_per_function` deterministic cases for EVERY `Notation::Call`
-/// function in `calc-catalogue` using its merged [`super::domain::DomainSpec`].
-pub fn run_all_catalogue_dry_run(
-    hints: &HintBank,
-    cases_per_function: usize,
-    seed: u64,
-) -> Result<AllCatalogueDryRunReport, String> {
-    let functions = all_catalogue_call_functions();
-    let mut entries = Vec::with_capacity(functions.len());
-    let mut total_cases = 0usize;
-    let mut with_hints = 0usize;
-
-    for func in &functions {
-        let spec = super::domain::DomainSpec::for_function_with_hints(func, hints)?;
-        if spec.regions.is_empty() {
-            return Err(format!("{func}: spec has no regions"));
-        }
-        let mut rng = Rng::from_seed_and_tag(seed, func);
-        let mut unique: BTreeSet<String> = BTreeSet::new();
-        for i in 0..cases_per_function {
-            let region = &spec.regions[i % spec.regions.len()];
-            let args = spec.generate(region.kind, &mut rng);
-            validate_generated_args(&args, spec.min_arity, spec.max_arity, spec.merged.groups)
-                .map_err(|e| format!("{func} case {i} (region {}): {e}", region.name))?;
-            unique.insert(super::rng::canonical_case_key(func, &args));
-        }
-        if spec.has_hint_file {
-            with_hints += 1;
-        }
-        total_cases += cases_per_function;
-        entries.push(FunctionDryRunEntry {
-            function: func.clone(),
-            min_arity: spec.min_arity,
-            max_arity: spec.max_arity,
-            regions: spec.regions.len(),
-            has_hint_file: spec.has_hint_file,
-            hint_family: spec.merged.hint_family.clone(),
-            generated: cases_per_function,
-            unique_generated: unique.len(),
-        });
-    }
-
-    Ok(AllCatalogueDryRunReport {
-        seed,
-        cases_per_function,
-        functions_total: functions.len(),
-        functions_with_hints: with_hints,
-        hint_files_loaded: hints.loaded_files().to_vec(),
-        total_cases_generated: total_cases,
-        entries,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1644,7 +1461,7 @@ mod tests {
         assert_eq!(sumifs.args[1].kind, HintArgKind::Reference);
         assert_eq!(sumifs.args[2].kind, HintArgKind::Criteria);
         assert!(sumifs.args[2].lifting.kernel_lifts);
-        assert!(sumifs.args[2].lifting.lifts_elementwise());
+        assert_eq!(sumifs.args[2].lifting.dynamic_array, Lifting::Elementwise);
         // Repeated group slots inherit criteria_range / criteria properly:
         assert_eq!(sumifs.args[3].kind, HintArgKind::Reference);
         assert_eq!(sumifs.args[4].kind, HintArgKind::Criteria);
@@ -1683,7 +1500,6 @@ mod tests {
         let bank = HintBank::from_files(vec![("securities.json".into(), file)]).unwrap();
         let merged = build_merged_spec("YIELD", &bank).unwrap();
         assert!(merged.has_hint_file);
-        assert_eq!(merged.hint_family.as_deref(), Some("financial-securities"));
         assert!(merged.has_hint_anchors());
         assert!(merged.has_hint_ranges_or_relations());
         assert!(merged.has_hint_error_edges());
@@ -1756,13 +1572,15 @@ mod tests {
     #[test]
     fn all_catalogue_functions_generate_1000_valid_cases_without_error() {
         let bank = super::super::hints::load_default_hints().expect("load default hints");
-        let report = run_all_catalogue_dry_run(&bank, 1_000, 20261124)
-            .expect("1,000-case dry run across all catalogue functions must succeed");
-        assert_eq!(report.functions_total, all_catalogue_call_functions().len());
-        assert_eq!(
-            report.total_cases_generated,
-            report.functions_total * 1_000
-        );
+        for function in all_catalogue_call_functions() {
+            let spec = super::super::domain::DomainSpec::for_function_with_hints(&function, &bank).expect("spec");
+            let mut rng = Rng::from_seed_and_tag(20261124, &function);
+            for region in spec.regions.iter().cycle().take(1_000) {
+                let args = spec.generate(region.kind, &mut rng);
+                validate_generated_args(&args, spec.merged.min_arity, spec.max_arity, spec.merged.groups)
+                    .unwrap_or_else(|e| panic!("{function}, region {}: {e}", region.name));
+            }
+        }
     }
 
     #[test]

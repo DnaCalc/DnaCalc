@@ -4,7 +4,7 @@ It makes random workbooks and random edits, runs them through the same `HostSess
 checks what must hold of every workbook. No answer from Excel is needed. What fails is shrunk to a few cells,
 kept as a test, and given a bead.
 
-Functions one at a time have their own fuzzer ([smart-fuzzer.md](smart-fuzzer.md)), which asks Excel what a call
+Functions one at a time have their own fuzzer ([function-fuzzer.md](function-fuzzer.md)), which asks Excel what a call
 gives. This one asks whether DNA Calc agrees with itself about a whole workbook: that a value does not depend on
 how the calculation got there. The two share `tools/smart-fuzz`.
 

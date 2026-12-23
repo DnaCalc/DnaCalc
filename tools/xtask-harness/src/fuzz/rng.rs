@@ -3,7 +3,7 @@
 //! A `(seed, GENERATOR_VERSION)` pair determines the exact initial candidate stream across all
 //! platforms without external RNG crates.
 
-use calc_verdict::{Sha256, sha256_hex};
+use calc_verdict::sha256_hex;
 use serde_json::Value;
 
 /// Bumped whenever deterministic generation semantics change.
@@ -15,7 +15,7 @@ const LN_2_HI: f64 = f64::from_bits(0x3fe6_2e42_fefa_3800);
 const LN_2_LO: f64 = f64::from_bits(0x3d2e_f357_93c7_6730);
 
 pub use calc_verdict::generator::numeric::{
-    compact_to_f64, f64_to_compact, f64_to_ordered, is_value2_exact, pow2_f64, pow_u64, step_ulps,
+    compact_to_f64, f64_to_compact, is_value2_exact, pow2_f64, pow_u64, step_ulps,
 };
 
 /// Cross-platform deterministic natural logarithm using only IEEE-754 basic operations
@@ -269,50 +269,9 @@ pub fn canonical_case_key(function: &str, args: &[Value]) -> String {
     format!("{function}|{}", Value::Array(args.to_vec()))
 }
 
-/// Incremental SHA-256 hasher over a stream of `(region, args)` pairs (identical digest to
-/// [`hash_case_stream`], without holding all cases in memory).
-pub struct StreamCaseHasher {
-    sha: Sha256,
-}
-
-impl StreamCaseHasher {
-    pub fn new(function: &str) -> Self {
-        let mut sha = Sha256::new();
-        sha.update(GENERATOR_VERSION.as_bytes());
-        sha.update(b"\n");
-        sha.update(function.as_bytes());
-        sha.update(b"\n");
-        Self { sha }
-    }
-
-    pub fn update_case(&mut self, region: &str, args: &[Value]) {
-        self.sha.update(region.as_bytes());
-        self.sha.update(b"\t");
-        let text = serde_json::to_string(&Value::Array(args.to_vec())).unwrap_or_default();
-        self.sha.update(text.as_bytes());
-        self.sha.update(b"\n");
-    }
-
-    pub fn finish_hex(self) -> String {
-        self.sha.finish_hex()
-    }
-}
-
-/// Canonical SHA-256 over a sequence of `(region, args)` pairs.
-pub fn hash_case_stream<'a>(
-    function: &str,
-    items: impl IntoIterator<Item = (&'a str, &'a [Value])>,
-) -> String {
-    let mut hasher = StreamCaseHasher::new(function);
-    for (region, args) in items {
-        hasher.update_case(region, args);
-    }
-    hasher.finish_hex()
-}
-
 #[cfg(test)]
 mod tests {
-    use calc_verdict::generator::numeric::ordered_to_f64;
+    use calc_verdict::generator::numeric::{f64_to_ordered, ordered_to_f64};
     use super::*;
 
     #[test]

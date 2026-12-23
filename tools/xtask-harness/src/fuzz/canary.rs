@@ -1889,7 +1889,6 @@ fn ask_in_chunks(
     let mut all = super::oracle::BatchReplyAggregate {
         rows: Vec::new(),
         envs: BTreeMap::new(),
-        worker_calls: BTreeMap::new(),
         excel_seconds: 0.0,
     };
     for part in cases.chunks(chunk.max(1)) {
@@ -1930,7 +1929,6 @@ fn unread_reply(error: String) -> super::oracle::BatchReplyAggregate {
             env_id: "unknown".into(),
         }],
         envs: BTreeMap::new(),
-        worker_calls: BTreeMap::new(),
         excel_seconds: 0.0,
     }
 }

@@ -49,3 +49,17 @@ separators" off. The region's sign is a no-break space, but Excel turns it into 
 - Arabic-Indic and Devanagari digits count as digits (`٥` is 5%, and in a General cell 5 with the format [$-2000401]0).
   Full-width digits get the `%` in the editor but the entry is text.
 - `-1:30` is a formula over rows 1 to 30, hence #SPILL!. The text of the refusal message could not be read.
+
+## Findings: deleting the automatic %
+
+Excel 16.0.20625, 2026-12-23, `percent-delete.tsv`: 105 rows, keys in the cell editor. `{Del}` is Delete, `{BS}` Backspace, `{F2}` Edit
+mode, `{L}` `{R}` `{H}` `{End}` the cursor keys.
+
+- After typing `5` the cursor stands before the `%`, so Delete takes the `%` away: `5` is then 5 (500%). Digits typed after that bring no new
+  `%`: `5`, Delete, `6` is 56 (5600%).
+- Backspace takes the digit and leaves `%`. Enter then stores the text `%`. Typing `6` gives `6%`. A second Backspace does nothing; Delete
+  empties the editor, and a digit typed after that gets no `%`.
+- A `%` typed by hand puts the cursor behind it: Backspace takes the `%`, Delete does nothing.
+- `-5`, Backspace leaves `-%`, which Enter refuses with a message; the old value stays.
+- Editing an existing 25%: Backspace at the end leaves `25`, which is 2500%. No new `%` comes.
+- Backspace in Ready mode opens an empty editor, and `5` typed there gets no `%` (500%). Delete in Ready mode clears the cell, and `5` is then 5%.
