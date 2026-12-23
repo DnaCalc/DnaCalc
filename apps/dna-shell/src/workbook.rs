@@ -1025,6 +1025,16 @@ pub fn workbook(
     let stage = stage::areas(session, chrome.studio, census);
     let own_chrome = Memo::new(move |_| session.document().is_some());
     let own_ribbon = Memo::new(move |_| session.layout().ribbon && !own_chrome.get());
+    // The name of the ribbon the view shows, where it shows one.
+    let ribbon_profile = move || {
+        let profile = own_ribbon.get().then(|| chrome.views.with_value(|views| views.iter()
+            .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile)))??;
+        Some(dna_kit::arrange::ribbon::profile(session, &profile))
+    };
+    let found = move |text: &str| {
+        let ribbon = ribbon_profile().and_then(|profile| dna_kit::ribbon::RibbonProfile::resolved(&profile));
+        dna_kit::search::found(session, &ribbon.map(dna_kit::ribbon::Resolved::leaves).unwrap_or_default(), text)
+    };
     let bridge_parts = Memo::new(move |_| {
         // The Formula Bar switch takes the name box with it.
         let hidden = !session.local::<dna_kit::formula_bar::FormulaBar>().shown();
@@ -1189,10 +1199,8 @@ pub fn workbook(
                     </div>
                 })}
                 {move || own_ribbon.get().then(|| {
-                    let profile = chrome.views.with_value(|views| views.iter()
-                        .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile))?;
                     // With what the person changed of it, and its key tips with it.
-                    let profile = dna_kit::arrange::ribbon::profile(session, &profile);
+                    let profile = ribbon_profile()?;
                     if let Some(tips) = dna_kit::ribbon::key_tips(&profile) {
                         untrack(|| session.set_key_tips(session.view(), tips));
                     }
@@ -1280,11 +1288,10 @@ pub fn workbook(
                 event.prevent_default();
                 let text = search_text.get_untracked();
                 let wanted = text.trim();
-                let command = session.search(wanted).into_iter()
-                    .find(|spec| spec.label.eq_ignore_ascii_case(wanted) || spec.id.as_str().eq_ignore_ascii_case(wanted));
+                let command = dna_kit::search::exact(&untrack(|| found(wanted)), wanted);
                 chrome.search.set(false);
                 match command {
-                    Some(spec) => { let _ = session.run(&Invocation::of(spec.id)); }
+                    Some(command) => { let _ = session.run(&command); }
                     None if !wanted.is_empty() => session.go_to(wanted.to_owned()),
                     None => (),
                 }
@@ -1296,14 +1303,17 @@ pub fn workbook(
                     {move || {
                         let text = search_text.get();
                         if !chrome.search.get() || text.trim().is_empty() { return ().into_any(); }
-                        session.search(&text).into_iter().take(8).map(|spec| {
-                            let id = spec.id.clone();
-                            let data = spec.id.to_string();
+                        dna_kit::search::first(found(&text)).into_iter().map(|dna_kit::search::Found { label, location, keys, run }| {
+                            let data = run.command.to_string();
                             view! {
                                 <li role="option"><button type="button" data-command=data on:click=move |_| {
                                     chrome.search.set(false);
-                                    let _ = session.run(&Invocation::of(id.clone()));
-                                }>{spec.label.to_string()}</button></li>
+                                    let _ = session.run(&run);
+                                }>
+                                    <span>{label}</span>
+                                    {location.map(|location| view! { <small>{location}</small> })}
+                                    {(!keys.is_empty()).then(|| view! { <kbd>{keys}</kbd> })}
+                                </button></li>
                             }
                         }).collect_view().into_any()
                     }}

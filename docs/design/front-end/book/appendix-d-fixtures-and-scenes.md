@@ -19,7 +19,7 @@ Per Decider Ruling `D-91`, every chapter, website demo, `"New from example"` tem
 - **Planted spill & add-in hooks:** `Summary!A20 = TRANSPOSE(Monthly!B1:M2)` starts `#SPILL!` blocked by text note `Summary!A21` (`SB2`, `C06`); `Summary!D14` hosts `=DNA.DISCOUNT(Inputs!B3, 0.1)` (`SB6`); optional `Budget.*` and `MarginPct = LAMBDA(rev, cost, IF(rev=0, 0, (rev-cost)/rev))` (`NC05`) `[P19-GPT-0359]`.
 
 ### D.1.2 `Sales.xlsx` — 25,000-Row Database, Query Sheet, RTD Price, and Pivot (`P19-GPT-0360`)
-- **Sheets:** `Orders`, `Report`, `Pivot` ( plus `Analysis` in `NC01`–`NC07` Notebook scenes) `[P19-GPT-0360]`.
+- **Sheets:** `Orders`, `Report`, `Pivot` ( plus `Notebook` in `NC01`–`NC07` Notebook scenes) `[P19-GPT-0360]`.
 - **`Orders!A1:G25001` (`ListObject` Table `Orders`):** Exactly `25,000` data rows (generated filler rows explicitly disclosed as synthetic fixture data) `[P19-GPT-0360]`:
 
 | Region | `Pending` Rows | `Pending` Amount | `Paid` Rows | `Paid` Amount | All Rows | All Amount |
@@ -99,7 +99,7 @@ Pro 21 ([21-front-end-round3.zip](../../../architecture/review-2026-11/pro/21-fr
 | `N02` | [Pro 21 N02](http://127.0.0.1:8720/p21/notebook.html#N02) | `notebook.html` | **Budget · a pipeline across sheets** — Inputs → Monthly → Summary, without changing calculation order. *(Original retained · 4 callouts · normal / exception)* | Part VI (Notebook) |
 | `NC01` | [Pro 21 NC01](http://127.0.0.1:8720/p21/notebook-compute.html#NC01) | `notebook-compute.html` | **Formula, result, next formula** — Sales begins with FILTER, then grouped and pivoted totals, a ranked result and its chart. *(New in round 3 · 5 callouts · normal / exception)* | Part VI (Notebook) |
 | `NC02` | [Pro 21 NC02](http://127.0.0.1:8720/p21/notebook-compute.html#NC02) | `notebook-compute.html` | **Write the formula; name its result** — Completion and signature help keep the Excel source beside its immediate result. *(New in round 3 · 5 callouts · normal / exception)* | Part VI (Notebook) |
-| `NC03` | [Pro 21 NC03](http://127.0.0.1:8720/p21/notebook-compute.html#NC03) | `notebook-compute.html` | **Change one input; follow every result** — Region, status and date controls are ordinary Analysis cells; outputs, chart and prose react in place. *(New in round 3 · 5 callouts · normal / exception)* | Part VI (Notebook) |
+| `NC03` | [Pro 21 NC03](http://127.0.0.1:8720/p21/notebook-compute.html#NC03) | `notebook-compute.html` | **Change one input; follow every result** — Region, status and date controls are ordinary worksheet cells; outputs, chart and prose react in place. *(New in round 3 · 5 callouts · normal / exception)* | Part VI (Notebook) |
 | `NC04` | [Pro 21 NC04](http://127.0.0.1:8720/p21/notebook-compute.html#NC04) | `notebook-compute.html` | **A live tree, inside the chain** — Expand LET bindings and use the latest price from the same Report RTD topic. *(New in round 3 · 6 callouts · normal / exception)* | Part VI (Notebook) |
 | `NC05` | [Pro 21 NC05](http://127.0.0.1:8720/p21/notebook-compute.html#NC05) | `notebook-compute.html` | **A function is a workbook name** — Define MarginPct once, then call it from ordinary Budget computation cells. *(New in round 3 · 5 callouts · normal / exception)* | Part VI (Notebook) |
 | `NC06` | [Pro 21 NC06](http://127.0.0.1:8720/p21/notebook-compute.html#NC06) | `notebook-compute.html` | **A spill conflict, made concrete** — The notebook and Classic show the same anchors while a growing FILTER reaches the next formula. *(New in round 3 · 6 callouts · normal / exception)* | Part VI (Notebook) |

@@ -3,9 +3,10 @@
 
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::{
-    ChartChoice, ChartEdit, ChartSide, DrawingKind, DrawingObject, LabelPlace, LegendPlace, ModelChange, Selection, SourceRef, WorksheetObjects,
+    ChartChoice, ChartEdit, ChartLines, ChartSide, DrawingKind, DrawingObject, ErrorBars, LabelPlace, LegendPlace, ModelChange, Selection,
+    SourceRef, Trendline, TrendlineKind, WorksheetObjects,
 };
-use dna_kit::charts::{self, ActiveChart, SelectedChart};
+use dna_kit::charts::{self, ActiveChart, AskedTrendline, SelectedChart};
 use dna_kit::commands::{Args, ChartState, StateBinding};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -14,7 +15,7 @@ use serde_json::json;
 use super::{model_batch, object_draw, paging, selected_areas};
 
 /// Entries that set one thing.
-const SETS: [(&str, &str, ChartState); 18] = [
+const SETS: [(&str, &str, ChartState); 31] = [
     ("grid.chart-title-none", "None", ChartState::Title(false)),
     ("grid.chart-title-above", "Above Chart", ChartState::Title(true)),
     ("grid.chart-legend-none", "None", ChartState::Legend(None)),
@@ -33,6 +34,27 @@ const SETS: [(&str, &str, ChartState); 18] = [
     ("grid.chart-labels-inside-base", "Inside Base", ChartState::Labels(Some(LabelPlace::InsideBase))),
     ("grid.chart-labels-outside-end", "Outside End", ChartState::Labels(Some(LabelPlace::OutsideEnd))),
     ("grid.chart-labels-best-fit", "Best Fit", ChartState::Labels(Some(LabelPlace::BestFit))),
+    ("grid.chart-data-table-none", "None", ChartState::DataTable(None)),
+    ("grid.chart-data-table-legend-keys", "With Legend Keys", ChartState::DataTable(Some(true))),
+    ("grid.chart-data-table-no-legend-keys", "No Legend Keys", ChartState::DataTable(Some(false))),
+    ("grid.chart-error-bars-none", "None", ChartState::ErrorBars(None)),
+    ("grid.chart-error-bars-standard-error", "Standard Error", ChartState::ErrorBars(Some(ErrorBars::StandardError))),
+    ("grid.chart-error-bars-percentage", "Percentage", ChartState::ErrorBars(Some(ErrorBars::Percentage))),
+    ("grid.chart-error-bars-standard-deviation", "Standard Deviation", ChartState::ErrorBars(Some(ErrorBars::StandardDeviation))),
+    ("grid.chart-lines-none", "None", ChartState::Lines(ChartLines::None)),
+    ("grid.chart-lines-drop", "Drop Lines", ChartState::Lines(ChartLines::Drop)),
+    ("grid.chart-lines-high-low", "High-Low Lines", ChartState::Lines(ChartLines::HighLow)),
+    ("grid.chart-trendline-none", "None", ChartState::NoTrendline),
+    ("grid.chart-up-down-bars-none", "None", ChartState::UpDownBars(false)),
+    ("grid.chart-up-down-bars-show", "Up/Down Bars", ChartState::UpDownBars(true)),
+];
+
+/// Entries that add a trendline: each kind, and how many periods it goes on after the data.
+const TRENDLINES: [(&str, &str, TrendlineKind, Option<&str>); 4] = [
+    ("grid.chart-trendline-linear", "Linear", TrendlineKind::Linear, None),
+    ("grid.chart-trendline-exponential", "Exponential", TrendlineKind::Exponential, None),
+    ("grid.chart-trendline-forecast", "Linear Forecast", TrendlineKind::Linear, Some("2")),
+    ("grid.chart-trendline-moving-average", "Moving Average", TrendlineKind::MovingAverage(2), None),
 ];
 
 /// Entries that show a part or take it away. A horizontal gridline starts at the axis that stands upright.
@@ -79,6 +101,11 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
             .when("!editing && writable")
             .state(StateBinding::Chart(state))
     }));
+    commands.extend(TRENDLINES.into_iter().map(|(id, label, kind, forward)| {
+        ViewCommand::new(view, id, label, &[], move |_| trendline(session, label, kind, forward))
+            .when("!editing && writable")
+            .state(StateBinding::Chart(ChartState::Trendline))
+    }));
     commands
 }
 
@@ -100,7 +127,25 @@ fn edit(state: ChartState, chart: &SelectedChart) -> ChartEdit {
         }
         ChartState::Legend(place) => ChartEdit::Legend(place),
         ChartState::Labels(place) => ChartEdit::Labels(place),
+        ChartState::Lines(lines) => ChartEdit::Lines(lines),
+        ChartState::DataTable(keys) => ChartEdit::DataTable(keys),
+        ChartState::UpDownBars(shown) => ChartEdit::UpDownBars(shown),
+        ChartState::ErrorBars(bars) => ChartEdit::ErrorBars(bars),
+        ChartState::NoTrendline | ChartState::Trendline => ChartEdit::Trendline(None),
     }
+}
+
+/// Adds a trendline to the only series that can have one. Of several the dialog asks for one.
+fn trendline(session: Session, label: &str, kind: TrendlineKind, forward: Option<&str>) -> Result<(), String> {
+    let chart = session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?;
+    let mut can = chart.facts.series.iter().enumerate().filter(|(_, series)| series.trendlines.is_some()).map(|(at, _)| at);
+    let series = can.next().ok_or("This kind of chart has no trendlines.")?;
+    if can.next().is_some() {
+        session.local::<AskedTrendline>().0.set(Some((kind, forward.map(str::to_owned))));
+        return session.command("classic.chart-trendline").map(|_| ()).map_err(|_| "Add Trendline is not available now.".into());
+    }
+    let line = Trendline { series: series as u32, kind, forward: forward.map(str::to_owned), backward: None, intercept: None };
+    design(session, label, |_| ChartEdit::Trendline(Some(line)))
 }
 
 fn design(session: Session, label: &str, change: impl FnOnce(&SelectedChart) -> ChartEdit) -> Result<(), String> {

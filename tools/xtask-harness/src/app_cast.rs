@@ -668,27 +668,27 @@ fn sales_workbook(sheets: &[&str], price: &str) -> Result<Fixture, Box<dyn std::
 }
 
 fn sales_notebook() -> BuildResult {
-    sales_analysis(false)
+    sales_chain(false)
 }
 
 fn sales_blocked() -> BuildResult {
-    sales_analysis(true)
+    sales_chain(true)
 }
 
-fn sales_analysis(blocked: bool) -> BuildResult {
+fn sales_chain(blocked: bool) -> BuildResult {
     const REPORT: usize = 1;
-    const ANALYSIS: usize = 3;
+    const NOTEBOOK: usize = 3;
     let mut w = sales_workbook(
-        &["Orders", "Report", "Pivot", "Analysis"],
+        &["Orders", "Report", "Pivot", "Notebook"],
         r#"RTD("DnaCalc.Price",,"LARK","last")"#,
     )?;
     for (row, label) in [(2, "Region"), (3, "Status"), (4, "First day"), (5, "Last day"), (6, "Held units")] {
-        w.text(ANALYSIS, row, 1, label);
+        w.text(NOTEBOOK, row, 1, label);
     }
-    w.text(ANALYSIS, 2, 2, if blocked { "West" } else { "All" });
-    w.text(ANALYSIS, 3, 2, "Pending");
+    w.text(NOTEBOOK, 2, 2, if blocked { "West" } else { "All" });
+    w.text(NOTEBOOK, 3, 2, "Pending");
     for (row, number) in [(4, 1.), (5, 28.), (6, 40.)] {
-        w.number(ANALYSIS, row, 2, number);
+        w.number(NOTEBOOK, row, 2, number);
     }
     let define = |name: &str, formula: &str| WorkbookOp::SetNameFormula {
         name: name.into(),
@@ -696,11 +696,11 @@ fn sales_analysis(blocked: bool) -> BuildResult {
         formula: Some(formula.into()),
     };
     if blocked {
-        w.formula(ANALYSIS, 16, 1, r#""Review with Sam""#);
-        w.edits.push(define("reviewNote", "Analysis!$A$16"));
-        w.text(ANALYSIS, 10, 25, "Reserved");
+        w.formula(NOTEBOOK, 16, 1, r#""Review with Sam""#);
+        w.edits.push(define("reviewNote", "Notebook!$A$16"));
+        w.text(NOTEBOOK, 10, 25, "Reserved");
     } else {
-        w.text(ANALYSIS, 10, 25, "Review with Sam");
+        w.text(NOTEBOOK, 10, 25, "Review with Sam");
     }
     let spill = [
         (1, 7, "scopeOrders", "$A$10", r#"_xlfn._xlws.FILTER(Orders,((Orders[Region]=$B$2)+($B$2="All"))*((Orders[Status]=$B$3)+($B$3="All"))*(Orders[Date]>=DATE(2026,11,$B$4))*(Orders[Date]<=DATE(2026,11,$B$5)))"#),
@@ -718,51 +718,59 @@ fn sales_analysis(blocked: bool) -> BuildResult {
         (5, "Last November day", serde_json::json!({"type":"integer", "min":1, "max":28})),
     ] {
         let anchor = AnchorId(NonZeroU128::new(cells.len() as u128 + 1).unwrap());
-        part = part.with_anchor(calc_doc::model::ViewAnchor::cells(anchor, GridArea::cell(w.at(ANALYSIS, row, 2))));
-        cells.push(serde_json::json!({"id":anchor, "kind":"control", "label":label, "address":format!("Analysis!B{row}"), "control":control}));
+        part = part.with_anchor(calc_doc::model::ViewAnchor::cells(anchor, GridArea::cell(w.at(NOTEBOOK, row, 2))));
+        cells.push(serde_json::json!({"id":anchor, "kind":"control", "label":label, "address":format!("Notebook!B{row}"), "control":control}));
     }
     let mut chart_data = None;
     for (column, width, name, address, formula) in spill {
         let anchor = AnchorId(NonZeroU128::new(cells.len() as u128 + 1).unwrap());
         if name == "chartData" { chart_data = Some(anchor); }
-        w.spill(ANALYSIS, 10, column, formula);
-        w.edits.push(define(name, &format!("_xlfn.ANCHORARRAY(Analysis!{address})")));
-        part = part.with_anchor(calc_doc::model::ViewAnchor::spill(anchor, w.at(ANALYSIS, 10, column)));
+        w.spill(NOTEBOOK, 10, column, formula);
+        w.edits.push(define(name, &format!("_xlfn.ANCHORARRAY(Notebook!{address})")));
+        part = part.with_anchor(calc_doc::model::ViewAnchor::spill(anchor, w.at(NOTEBOOK, 10, column)));
         cells.push(serde_json::json!({"id": anchor, "kind": "formula", "owned": true, "lane_columns": width, "output_name": name}));
     }
-    w.formula(ANALYSIS, 2, 10, "IF(ISERROR($A$10),$A$10,_xlfn.LET(items,scopeOrders,amounts,_xlfn.CHOOSECOLS(items,7),SUM(amounts)))");
-    w.formula(ANALYSIS, 5, 10, "Report!E2*$B$6");
+    w.formula(NOTEBOOK, 2, 10, "IF(ISERROR($A$10),$A$10,_xlfn.LET(items,scopeOrders,amounts,_xlfn.CHOOSECOLS(items,7),SUM(amounts)))");
+    w.formula(NOTEBOOK, 5, 10, "Report!E2*$B$6");
     for (sheet, row, column, name, address) in [
-        (ANALYSIS, 2, 10, "scopeTotal", "Analysis!$J$2"),
+        (NOTEBOOK, 2, 10, "scopeTotal", "Notebook!$J$2"),
         (REPORT, 2, 5, "latestPrice", "Report!$E$2"),
-        (ANALYSIS, 5, 10, "positionValue", "Analysis!$J$5"),
+        (NOTEBOOK, 5, 10, "positionValue", "Notebook!$J$5"),
     ] {
         let anchor = AnchorId(NonZeroU128::new(cells.len() as u128 + 1).unwrap());
         w.edits.push(define(name, address));
         let area = GridArea::cell(w.at(sheet, row, column));
         part = part.with_anchor(calc_doc::model::ViewAnchor::cells(anchor, area));
-        cells.push(serde_json::json!({"id": anchor, "kind": "formula", "owned": sheet == ANALYSIS, "output_name": name}));
+        cells.push(serde_json::json!({"id": anchor, "kind": "formula", "owned": sheet == NOTEBOOK, "output_name": name}));
     }
-    w.edits.push(define("Chart.Region", "Analysis!$U$10:INDEX(Analysis!$U:$U,9+ROWS(rankedOrders))"));
-    w.edits.push(define("Chart.Amount", "Analysis!$V$10:INDEX(Analysis!$V:$V,9+ROWS(rankedOrders))"));
-    let sheet = w.at(ANALYSIS, 1, 1).sheet();
+    w.edits.push(define("Chart.Region", "Notebook!$U$10:INDEX(Notebook!$U:$U,9+ROWS(rankedOrders))"));
+    w.edits.push(define("Chart.Amount", "Notebook!$V$10:INDEX(Notebook!$V:$V,9+ROWS(rankedOrders))"));
+    let sheet = w.at(NOTEBOOK, 1, 1).sheet();
     let chart_part = w.workbook.available_part_name("charts/dnaChart", "xml", &[]);
     w.edits.push(WorkbookOp::SetCharts { sheet, charts: vec![sales_chart(chart_part)] });
     let chart = AnchorId(NonZeroU128::new(cells.len() as u128 + 1).unwrap());
-    let location = w.model().sheets()[ANALYSIS].key();
+    let location = w.model().sheets()[NOTEBOOK].key();
     part = part.with_anchor(calc_doc::model::ViewAnchor::object(chart, location, "SalesByRegion".into()));
     cells.push(serde_json::json!({
-        "id": chart, "kind": "chart", "address": "obj:Analysis/SalesByRegion",
+        "id": chart, "kind": "chart", "address": "obj:Notebook/SalesByRegion",
         "requires": chart_data,
     }));
     let prose = AnchorId(NonZeroU128::new(cells.len() as u128 + 1).unwrap());
     cells.push(serde_json::json!({"id": prose, "kind": "prose", "markdown": "### Sales in scope\nAmount: {=scopeTotal}"}));
+    // The Notebook's own sheet, as the Notebook makes it: hidden, and marked by an anchor.
+    let home = AnchorId(NonZeroU128::new(cells.len() as u128 + 1).unwrap());
+    part = part.with_anchor(calc_doc::model::ViewAnchor::cells(
+        home, GridArea::new(w.at(NOTEBOOK, 1, 1), w.at(NOTEBOOK, 1_048_576, 16_384))?,
+    ));
+    w.edits.push(WorkbookOp::EditSheet(calc_doc::model::SheetEdit::SetVisibility {
+        sheet, visibility: calc_doc::model::SheetVisibility::Hidden,
+    }));
     let document = calc_doc::model::ViewDocument {
         id: DocId(NonZeroU128::new(1).unwrap()),
         view: "notebook".into(),
         sheet: None,
         schema: 1,
-        body: serde_json::to_string(&serde_json::json!({"layout": "vertical", "cells": cells}))?,
+        body: serde_json::to_string(&serde_json::json!({"layout": "vertical", "cells": cells, "home": home}))?,
     };
     w.edits.push(WorkbookOp::EditView(Arc::new(part.with_document(document))));
     w.finish()
@@ -794,6 +802,7 @@ fn cast_chart(
     Chart {
         part,
         name: name.into(),
+        description: None,
         hidden: false,
         prints: true,
         anchor: ChartAnchor::TwoCell {

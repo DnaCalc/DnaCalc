@@ -3207,8 +3207,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-notebook-output-name='scopeTotal']", "aria-current", "true")),
             Action::Click("[data-notebook-output-name='byRegion'] [data-notebook-formula] [data-command='notebook.follow-source']"),
             Action::Click("[data-command='notebook.inserter']"),
-            Action::Choose("[data-command='notebook.chart-sheet']", "Analysis"),
-            Action::WaitWorkbook(Check::Attr("#notebook-charts option[label='Sales by region']", "value", "Analysis!\"SalesByRegion\"")),
+            Action::Choose("[data-command='notebook.chart-sheet']", "Notebook"),
+            Action::WaitWorkbook(Check::Attr("#notebook-charts option[label='Sales by region']", "value", "Notebook!\"SalesByRegion\"")),
             Action::Click("[aria-label='Insert Notebook block'] [data-command='notebook.inserter']"),
         ],
         checks: &[
@@ -3327,7 +3327,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Notebook NC05 defines MarginPct and invokes it from the Budget analysis sheet",
+        name: "Notebook NC05 defines MarginPct and invokes it from the Notebook sheet",
         actions: &[
             Action::WriteCast("Budget"),
             Action::UploadDownloadTo("Budget.xlsx", "open-file"),
@@ -3361,13 +3361,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.notebook']"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "4200")),
             Action::Choose("[data-page-control='Region'] select", "All"),
-            Action::WaitWorkbook(Check::TextContains("[aria-label='Blocked spill']", "Analysis!G4156")),
+            Action::WaitWorkbook(Check::TextContains("[aria-label='Blocked spill']", "Notebook!G4156")),
             Action::Into("[aria-label='Blocked spill'] form input", "Y10"),
             Action::Click("[aria-label='Blocked spill'] [data-command='notebook.move-obstruction']"),
             Action::Wait(Check::TextContains("strip", "destination is occupied")),
             Action::Into("[aria-label='Blocked spill'] form input", "Y12"),
             Action::Click("[aria-label='Blocked spill'] [data-command='notebook.move-obstruction']"),
-            Action::Wait(Check::TextContains("seam-review", "Analysis!Y12")),
+            Action::Wait(Check::TextContains("seam-review", "Notebook!Y12")),
             Action::Click("[data-command='edit.apply-review']"),
         ],
         checks: &[
@@ -3381,7 +3381,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[Action::Click("[data-command='edit.undo']")],
         checks: &[
             Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "#SPILL!"),
-            Check::TextContains("[aria-label='Blocked spill']", "Analysis!A16"),
+            Check::TextContains("[aria-label='Blocked spill']", "Notebook!A16"),
             Check::Absent("[alt='Sales by region']"),
         ],
     },
@@ -13022,7 +13022,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     const frame = document.querySelector("[data-print-picture='Pic PNG rot 30 outlined']");
                     const edge = frame?.parentElement.getBoundingClientRect().right;
                     const rect = frame?.getBoundingClientRect();
-                    return rect?.left < edge && rect.right > edge && getComputedStyle(frame.parentElement).overflow === "hidden";
+                    return rect?.left < edge && rect.right > edge && getComputedStyle(frame.parentElement.parentElement).overflow === "hidden";
                 })()"#)),
             Action::Wait(Check::Js("print uses the loaded grid picture, cropped to the frame", r#"
                 (() => {
@@ -23788,6 +23788,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
             Action::Wait(Check::Js("the one note is closed", "document.querySelector('[data-note=B2]') === null")),
+            // Show All Notes switched off closes a note that stood open by itself too, as in Excel.
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-note=B2]", true)),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowAllCommentsLegacy"]),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowAllCommentsLegacy"]),
+            Action::Wait(Check::Js("no note stands open", "document.querySelector('[data-note=B2]') === null")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
@@ -24825,6 +24831,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Review > Show Comments lists the sheet's comments and leads to those of the other sheets",
         actions: &[
+            Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "\u{e009}\u{e008}\u{e032}\u{e000}"),
             Action::Wait(Check::Rendered("[data-dialog='cell-comment'][data-dialog-ready=true]", true)),
             Action::Into("[data-field='review.author']", "Pat"),
@@ -25356,10 +25363,126 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Alt Text of a shape is written in its window, read back there and told to a screen reader",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertIllustrations.ShapesInsertGallery", "TabInsert.GroupInsertIllustrations.ShapesInsertGallery.ellipse"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=draw-surface]", true)),
+            Action::Drag("[data-cell=B3]", "[data-cell=D8]"),
+            Action::Wait(Check::Rendered("[data-worksheet-shape^='Oval'][data-object-selected=true]", true)),
+            Action::Ribbon("shape-format", &["TabSetDrawingTools.TabDrawingToolsFormat.GroupAltText.AltTextPaneRibbon"]),
+            Action::Wait(Check::Rendered("[data-dialog='alt-text'][data-dialog-ready=true]", true)),
+            Action::Keys("[data-field='alt-text.text']", "The goal"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-worksheet-shape^='Oval'][aria-label='The goal']", true)),
+            Action::ContextClick("[data-worksheet-shape^='Oval']", false),
+            Action::Click("[data-dnacalc=worksheet-object-menu] [data-command='classic.alt-text']"),
+            Action::Wait(Check::Rendered("[data-dialog='alt-text'][data-dialog-ready=true]", true)),
+            Action::Wait(Check::Value("[data-field='alt-text.text']", "The goal")),
+            Action::Click("dialog-cancel"),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Data > Group > Auto Outline groups the detail of a sum, and says so when there is none",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Ribbon("a", &["a-g", "TabData.GroupOutline.OutlineGroupMenu.OutlineAuto"]),
+            Action::Wait(Check::TextContains("strip", "Cannot create an outline")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}=SUM(A1:A2)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Ribbon("a", &["a-g", "TabData.GroupOutline.OutlineGroupMenu.OutlineAuto"]),
+            Action::Wait(Check::Js("two levels of rows", "document.querySelectorAll('[data-dnacalc=outline-level][data-axis=row]').length === 2")),
+        ],
+        checks: &[],
+    },
+    Case {
+        name: "Add Chart Element gives a line chart trendlines, error bars, high-low lines and up/down bars and a data table, and takes them away",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e007}East\u{e004}4\u{e004}6\u{e007}West\u{e004}9\u{e004}2\u{e007}North\u{e004}5\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "7")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.line"]),
+            Action::Wait(Check::Rendered("[data-worksheet-chart][data-object-selected=true]", true)),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=chart]", true)),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars.show",
+            ]),
+            Action::Wait(Check::Js("each area has a bar", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-up-down-bar') === 3; })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.high-low",
+            ]),
+            Action::Wait(Check::Js("and a line from the highest point to the lowest", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-high-low') === 3; })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.standard-error",
+            ]),
+            Action::Wait(Check::Js("every point has an error bar", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-error-bar') === 6; })()")),
+            // Of two series the dialog asks for one, with the kind of the menu.
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.moving-average",
+            ]),
+            Action::Wait(Check::Rendered("[data-dialog='chart-trendline'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("it is a moving average", "document.querySelector(\"[data-field='chart-trendline.kind']\").value === 'moving-average'")),
+            Action::Click("[data-field='chart-trendline.series'] option[value='1']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='chart-trendline']")),
+            Action::Wait(Check::Js("the second series has it, and the legend names it", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-trendline') === 1 && svg.includes('2 per. Mov. Avg. (Q2)'); })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.options",
+            ]),
+            Action::Wait(Check::Rendered("[data-dialog='chart-trendline'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='chart-trendline.kind']", "polynomial"),
+            Action::Into("[data-field='chart-trendline.order']", "9"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::TextContains("[data-dialog='chart-trendline']", "The order must be a whole number between 2 and 6.")),
+            Action::Into("[data-field='chart-trendline.order']", "2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='chart-trendline']")),
+            Action::Wait(Check::Js("there are two trendlines", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-trendline') === 2; })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.none",
+            ]),
+            Action::Wait(Check::Js("both are gone", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-trendline') === 0; })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.none",
+            ]),
+            Action::Wait(Check::Js("and the error bars", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-error-bar') === 0; })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable.legend-keys",
+            ]),
+            Action::Wait(Check::Js("the numbers stand under it", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); return svg.includes('data-dnacalc=\"chart-data-table'); })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable.none",
+            ]),
+            Action::Wait(Check::Js("and go again", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); return !svg.includes('data-dnacalc=\"chart-data-table'); })()")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 666;
+const DIALOG_CASES: usize = 669;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29957,4 +30080,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-navigation-pane", 663),
     dialog_single_case("classic-cell-checkbox", 664),
     dialog_single_case("classic-convert-notes", 665),
+    dialog_single_case("classic-alt-text", 666),
+    dialog_single_case("classic-auto-outline", 667),
+    dialog_single_case("classic-chart-elements", 668),
 ];

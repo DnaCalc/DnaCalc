@@ -33,6 +33,7 @@
 .dna-view-menu [aria-checked="true"]::before { content: "✓"; }
 .dna-book-found { display: contents; list-style: none; }
 .dna-book-found li { display: contents; }
+.dna-book-found small, .dna-book-found kbd { margin-inline-start: var(--dna-gap-2); font-size: 0.75rem; color: var(--dna-ink-2); }
 .dna-book-declined, .dna-book-simplified { padding: var(--dna-gap-3); }
 /* A window that nothing can open in shows the reason and nothing else. */
 .dna-workbook[data-closed] > :not(:has([data-dnacalc=nothing-opens])) { display: none; }
@@ -86,7 +87,8 @@
     color: var(--dna-chrome-ink);
     text-align: center;
 }
-.dna-workbook :is(button, input, .dna-book-formula, .dna-sheet):focus-visible {
+/* The worksheet shows by its active cell where the keys go, as Excel does. */
+.dna-workbook :is(button, input, .dna-book-formula):focus-visible {
     outline: 2px solid var(--dna-accent-ink);
     outline-offset: -2px;
 }
@@ -157,9 +159,28 @@
     height: 100%;
     min-width: 0;
     min-height: 0;
-    accent-color: var(--dna-ink-2);
+    border: 0;
+    border-radius: 0;
+    appearance: none;
+    background: none;
     touch-action: none;
 }
+.dna-sheet-scrollbar input::-webkit-slider-thumb {
+    appearance: none;
+    inline-size: 3rem;
+    block-size: 9px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--dna-ink-2) 45%, var(--dna-paper-2));
+}
+.dna-sheet-scrollbar input::-moz-range-thumb {
+    inline-size: 3rem;
+    block-size: 9px;
+    border: 0;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--dna-ink-2) 45%, var(--dna-paper-2));
+}
+.dna-sheet-scrollbar input:is(:hover, :active)::-webkit-slider-thumb { background: var(--dna-ink-2); }
+.dna-sheet-scrollbar input:is(:hover, :active)::-moz-range-thumb { background: var(--dna-ink-2); }
 .dna-sheet-scrollbar[data-axis=row] input { writing-mode: vertical-lr; direction: ltr; }
 .dna-sheet-scrollbar input:disabled { visibility: hidden; }
 .dna-sheet-scroll-tip {
@@ -820,7 +841,7 @@
     inline-size: max-content;
     padding: 0.125rem 0.375rem;
     color: var(--dna-paper);
-    background: var(--dna-ink-1);
+    background: var(--dna-ink);
     pointer-events: none;
 }
 
@@ -838,27 +859,45 @@
     padding: 0.25rem;
     border: 1px solid var(--dna-ink-3);
     background: var(--dna-paper);
-    color: var(--dna-ink-1);
+    color: var(--dna-ink);
 }
-.dna-worksheet-menu button { text-align: start; padding: 0.3rem 0.55rem; }
-.dna-worksheet-menu button[aria-haspopup="menu"]::after { content: "▸"; float: right; margin-inline-start: 1rem; }
-.dna-worksheet-menu button[aria-expanded="true"] { background: var(--dna-ink-3); }
+.dna-worksheet-menu :is([role^="menuitem"], [role="option"]) {
+    position: relative;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    text-align: start;
+}
+.dna-worksheet-menu :is([role^="menuitem"], [role="option"]):is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) { background: var(--dna-paper-2); }
+.dna-worksheet-menu :is([role^="menuitem"], [role="option"]):disabled { opacity: 0.5; }
+.dna-worksheet-menu [aria-haspopup="menu"]::after { content: "▸"; float: right; margin-inline-start: 1rem; }
+/* The first command of each group of the cell menu has a line above it. */
+.dna-worksheet-menu > :is([data-command="classic.insert"], [data-command="grid.quick-analysis"], [data-command="grid.get-data-from-table"], [data-command="classic.cell-comment"], [data-command="classic.format-cells"], [data-command="classic.hyperlink"]):not(:first-child) {
+    margin-block-start: 0.45rem;
+}
+.dna-worksheet-menu > :is([data-command="classic.insert"], [data-command="grid.quick-analysis"], [data-command="grid.get-data-from-table"], [data-command="classic.cell-comment"], [data-command="classic.format-cells"], [data-command="classic.hyperlink"]):not(:first-child)::before {
+    content: "";
+    position: absolute;
+    inset: -0.3rem 0 auto;
+    border-block-start: 1px solid var(--dna-line);
+}
 .dna-column-entry-list {
     grid-auto-rows: min-content;
     max-block-size: min(16rem, 100vh);
     max-inline-size: min(22rem, 100vw);
     overflow: auto;
 }
-.dna-column-entry-list button[aria-selected="true"] {
-    background: var(--dna-ink-1);
+.dna-worksheet-menu.dna-column-entry-list:focus { outline: none; }
+.dna-worksheet-menu.dna-column-entry-list [role="option"][aria-selected="true"] {
+    background: var(--dna-ink);
     color: var(--dna-paper);
 }
 .dna-filter-menu { max-block-size: calc(100vh - 1px); max-inline-size: min(22rem, 100vw - 1px); overflow: auto; }
 .dna-filter-menu hr { inline-size: 100%; margin: 0.2rem 0; border: 0; border-block-start: 1px solid var(--dna-line); }
 .dna-filter-menu > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dna-filter-menu button { padding-inline-start: 1.4rem; }
-.dna-filter-menu button:disabled { color: var(--dna-ink-3); background: transparent; }
-.dna-filter-menu button[aria-expanded="true"] { color: var(--dna-paper); }
 .dna-filter-menu:focus { outline: none; }
 .dna-filter-menu button[data-current="true"] { position: relative; }
 .dna-filter-menu button[data-current="true"]::before { content: "✓"; position: absolute; inset-inline-start: 0.4rem; }
@@ -1729,7 +1768,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-ribbon-line { display: flex; align-items: center; }
 .dna-ribbon-block[data-form=three] > .dna-ribbon-line { block-size: 1.5rem; }
 .dna-workbook .dna-ribbon-block[data-form=three] > .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { padding-block: 0.1rem; }
-.dna-ribbon-line > [data-kind=menu] > .dna-bar-item::after { content: " ▾"; font-size: 0.75em; }
+.dna-ribbon-line > [data-kind=menu] > .dna-bar-item::after { content: "▾"; margin-inline-start: 0.25em; font-size: 0.75em; }
 /* A tall button: its picture, its name in one or two lines, and a split's arrow under both. */
 .dna-ribbon-block[data-form=tall] > .dna-ribbon-line, .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex: 1; align-items: stretch; }
 .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex-direction: column; }
@@ -1748,7 +1787,8 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 /* A tab's groups stand in one row. A group the window has no room for is one button with its name
    (command_bar::ribbon_with decides which); the button opens the whole group below it. When even the buttons
    have no room, the row goes on in a second one. */
-.dna-ribbon-panel { flex-wrap: nowrap; overflow-x: clip; }
+/* Every tab is as high as the highest, so the worksheet stays where it is when the tab changes. */
+.dna-ribbon-panel { box-sizing: border-box; min-block-size: 7.35rem; flex-wrap: nowrap; overflow-x: clip; }
 .dna-ribbon-panel[data-crowded=true] { flex-wrap: wrap; }
 .dna-ribbon-panel > .dna-ribbon-group { flex: none; }
 .dna-workbook .dna-ribbon-group-button { flex: 1; min-block-size: 1.7rem; padding: 0.2rem 0.6rem; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: default; }
@@ -1775,6 +1815,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-ribbon-group[data-form~=slim] > .dna-bar .dna-bar-box[data-wide=true] { inline-size: 6.2rem; }
 /* A low window has no room for three lines: every group is one line there, without its name. */
 @media (max-height: 38rem) {
+    .dna-ribbon-panel { min-block-size: 0; }
     .dna-ribbon-panel .dna-bar { min-block-size: 1.7rem; }
     .dna-ribbon-panel .dna-ribbon-line > [data-unbuilt], .dna-ribbon-panel > .dna-ribbon-group:not(:has(.dna-ribbon-line > :not([data-unbuilt]))) { display: none; }
     .dna-workbook .dna-ribbon-tabs button { padding: 0.15rem 0.5rem; }

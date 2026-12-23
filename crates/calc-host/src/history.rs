@@ -269,9 +269,10 @@ pub(crate) fn inverse_coordinates(
     }
 }
 
-/// The areas each edit touches, in order.
+/// The areas each edit touches, each once, in order.
 fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
     let mut areas: Vec<GridArea> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for edit in edits {
         let area = match edit {
             CellEdit::Set { at, .. } => GridArea::cell(*at),
@@ -314,7 +315,7 @@ fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             | CellEdit::RestoreNames(_)
             | CellEdit::SetIteration(_) => continue,
         };
-        if !areas.contains(&area) {
+        if seen.insert(area) {
             areas.push(area);
         }
     }

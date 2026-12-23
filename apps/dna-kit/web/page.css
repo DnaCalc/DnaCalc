@@ -84,6 +84,7 @@
 .dna-name-manager fieldset { display: grid; gap: var(--dna-gap-2); border: 1px solid var(--dna-line); }
 .dna-name-manager label { display: grid; gap: var(--dna-gap-1); }
 .dna-sort-level { display: flex; align-items: end; flex-wrap: wrap; gap: var(--dna-gap-2); }
+.dna-sort-level label { display: grid; gap: var(--dna-gap-1); }
 .dna-symbols { display: grid; grid-template-columns: repeat(16, 24px); max-height: 12rem; overflow: auto; border: 1px solid var(--dna-line); }
 .dna-symbols button { width: 24px; height: 24px; padding: 0; border: 0; background: none; font-size: 15px; }
 .dna-symbols button[aria-selected=true] { outline: 2px solid var(--dna-accent, #217346); outline-offset: -2px; }
@@ -111,14 +112,8 @@
 .dna-split-preview table { border-collapse: collapse; }
 .dna-split-preview td { border-right: 1px solid var(--dna-line); padding: 1px 6px; white-space: pre; }
 .dna-column-choices { display: grid; gap: var(--dna-gap-1); max-height: 12rem; overflow: auto; }
-.dna-sort-level label { display: grid; gap: var(--dna-gap-1); }
-[data-dialog="sort"] select {
-    max-inline-size: min(12rem, 100%);
-    font: inherit;
-    border: 1px solid var(--dna-line);
-    color: var(--dna-ink);
-    background: var(--dna-paper);
-}
+[data-dialog="sort"] .dna-dialog-panel:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+[data-dialog="sort"] select { inline-size: 12rem; }
 .dna-scenario-manager ul { list-style: none; padding-inline-start: 0; }
 .dna-scenario-manager li + li { margin-block-start: var(--dna-gap-1); }
 .dna-scenario-manager button[aria-pressed="true"] { font-weight: 600; }
@@ -225,14 +220,33 @@
 /* Classic dialogs on the one dialog frame (dna_kit::dialog). */
 .dna-dialog form { display: grid; gap: var(--dna-gap-3); }
 .dna-dialog-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-block-end: 1px solid var(--dna-line); }
-.dna-dialog-tabs [role="tab"] {
+.dna-dialog.dna-dialog .dna-dialog-tabs [role="tab"] {
     border: 1px solid transparent;
     border-block-end: 0;
-    background: transparent;
+    border-radius: 0;
+    background: none;
     color: inherit;
     padding: var(--dna-gap-1) var(--dna-gap-3);
 }
-.dna-dialog-tabs [role="tab"][aria-selected="true"] { border-color: var(--dna-line); background: var(--dna-paper); font-weight: 600; }
+.dna-dialog.dna-dialog .dna-dialog-tabs [role="tab"]:hover { background: var(--dna-paper-2); }
+.dna-dialog.dna-dialog .dna-dialog-tabs [role="tab"][aria-selected="true"] {
+    border-color: var(--dna-line);
+    background: var(--dna-paper);
+    box-shadow: inset 0 2px var(--dna-accent-ink);
+    font-weight: 600;
+}
+.dna-dialog h2 { font-size: 1.15rem; }
+.dna-dialog select { padding: 0.1rem 0.2rem; border: 1px solid var(--dna-line); border-radius: var(--dna-radius-chip); background: var(--dna-paper); color: inherit; font: inherit; }
+.dna-dialog select[size] option { padding: 0.1rem 0.35rem; }
+.dna-dialog .dna-dialog-panel button { justify-self: start; }
+/* The windows that ask one or two things are narrow. */
+.dna-dialog:is([data-dialog$="-width"], [data-dialog$="-bands"], [data-dialog="row-height"], [data-dialog="insert"], [data-dialog="delete"], [data-dialog="goal-seek"], [data-dialog="go-to"], [data-dialog="zoom"],
+    [data-dialog="create-names"], [data-dialog="create-table"], [data-dialog="convert-table"], [data-dialog="resize-table"], [data-dialog="data-table"], [data-dialog="outline-settings"], [data-dialog="paste-name"],
+    [data-dialog="move-copy"], [data-dialog="unhide-sheet"], [data-dialog="protect-sheet"], [data-dialog="protect-workbook"], [data-dialog="alt-text"], [data-dialog="fill-across"], [data-dialog="pivot-show-detail"]) {
+    inline-size: min(24rem, calc(100vw - 2rem));
+}
+.dna-dialog footer button { min-inline-size: 5.5rem; padding-block: 0.25rem; }
+.dna-dialog footer button[type="submit"]:not(:disabled) { border-color: var(--dna-accent-ink); }
 .dna-dialog-body { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .dna-dialog-panel:not([hidden]) {
     display: grid;
@@ -244,6 +258,8 @@
 .dna-dialog-group { border: 1px solid var(--dna-line); padding: var(--dna-gap-2) var(--dna-gap-3); margin: 0; }
 .dna-dialog-field:not([hidden]) { display: grid; gap: var(--dna-gap-1); }
 .dna-dialog-field[hidden], .dna-dialog-panel[hidden] { display: none; }
+/* A group of which nothing is asked now is not there. */
+.dna-dialog-group:not(:has(> :not(legend, [hidden]))) { display: none; }
 .dna-dialog-check:not([hidden]) { display: flex; align-items: center; gap: var(--dna-gap-2); }
 .dna-dialog-options { border: 0; margin: 0; padding: 0; }
 .dna-dialog-options label { display: flex; align-items: center; gap: var(--dna-gap-2); }
@@ -383,3 +399,12 @@
 .dna-live-tree tr + tr td { border-block-start: 1px solid var(--dna-line); }
 .dna-live-tree td + td { overflow-wrap: anywhere; }
 .dna-live-tree p { margin-block: var(--dna-gap-2) 0; color: var(--dna-ink-2); }
+
+/* Format Cells > Font: the font, its style and its size stand side by side. */
+@media (min-width: 40rem) {
+    #dna-dialog-panel-font:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+    #dna-dialog-panel-font > .dna-dialog-fields:first-child { grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) minmax(0, 3fr); }
+    #dna-dialog-panel-font :is(input:not([type="checkbox"], [type="color"]), select) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; }
+}
+#dna-dialog-panel-rules .dna-dialog-fields { grid-template-columns: repeat(5, max-content) 1fr; }
+#dna-dialog-panel-rules label.dna-dialog-field { grid-column: 1 / -1; }
