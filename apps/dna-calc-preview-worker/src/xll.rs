@@ -1,6 +1,6 @@
 //! Add-ins written against the Excel C API and rebuilt as one `.wasm` file.
 
-use calc_host::CallableTable;
+use calc_host::{CallableTable, value::CalcValue};
 use calc_xll_page::{AddinLink, PageXll};
 use std::rc::Rc;
 
@@ -51,6 +51,11 @@ impl XllAddins {
         let told = (addin.names(), addin.notes());
         self.loaded.push(Loaded { id: id.into(), addin, functions: own });
         Ok(told)
+    }
+
+    /// The results of asynchronous functions, by the request that waits for each.
+    pub(crate) fn take_settled(&self) -> Vec<(u64, CalcValue)> {
+        self.loaded.iter().flat_map(|loaded| loaded.addin.take_settled()).collect()
     }
 
     /// Take the add-in out. The page publishes [`Self::add_to`] again and then closes what this returns.

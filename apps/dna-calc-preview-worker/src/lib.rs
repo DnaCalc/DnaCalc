@@ -90,6 +90,24 @@ impl Hosted {
         })
     }
 
+    /// Hand over what asynchronous add-in functions have answered since. Returns whether the workbook has
+    /// something to calculate with it. A result whose formula no longer waits is dropped.
+    pub fn deliver_addin_results(&self) -> bool {
+        let mut settled = self.office.borrow().take_settled();
+        settled.extend(self.xll.borrow().take_settled());
+        if settled.is_empty() {
+            return false;
+        }
+        self.host.with_session(calc_skin::SelectionCause::Open, |session| {
+            for (request, value) in settled {
+                if let Some(token) = session.host().pending_async().into_iter().find(|token| token.request == request) {
+                    session.complete_async(&token, value);
+                }
+            }
+        });
+        self.host.has_pending_calculation()
+    }
+
     /// Run one `Application.OnTime` macro that is due, once the workbook has finished calculating. Returns
     /// whether one ran. A failure joins the workbook's event failures, as `dnacalc serve` reports it.
     pub fn run_due_macro(&self) -> bool {

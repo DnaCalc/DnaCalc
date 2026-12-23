@@ -1,9 +1,9 @@
 use crate::{
     DataType, Dimensionality, FunctionSpec, FunctionsMetadata, JsArgument, JsEngine, JsHostError,
-    JsInvocation, Parameter,
+    JsInvocation, JsStart, Parameter,
 };
 use calc_fml::{CallableDescriptor, CallableParameter, CallableProvider, CallableTable};
-use calc_func::{UserFunction, UserFunctionContext};
+use calc_func::{UserFunction, UserFunctionContext, UserFunctionInvocation, UserFunctionStep, UserInvocationFrame, new_async_request};
 use calc_value::{CalcArray, CalcValue, CellKey, CoreRef, GridArea, WorksheetErrorCode as W};
 use std::{
     cell::RefCell,
@@ -15,7 +15,7 @@ type Engine = RefCell<Box<dyn JsEngine>>;
 /// A loaded add-in. Dropping the owner revokes its callables, including previously published tables.
 #[derive(Debug)]
 pub struct JsAddin {
-    _engine: Rc<Engine>,
+    engine: Rc<Engine>,
     table: CallableTable,
 }
 
@@ -66,7 +66,7 @@ impl JsAddin {
                 .map_err(JsHostError::Registration)?;
         }
         Ok(Self {
-            _engine: engine,
+            engine,
             table,
         })
     }
@@ -74,6 +74,14 @@ impl JsAddin {
     /// Merge these registrations into the application's ordinary `CallableTable`.
     pub fn callables(&self) -> &CallableTable {
         &self.table
+    }
+
+    /// The results of functions that returned a Promise, for the calls that wait under these requests. A
+    /// Promise that was rejected without a `CustomFunctions.Error` gives #VALUE!.
+    pub fn take_settled(&self) -> Vec<(u64, CalcValue)> {
+        let Ok(mut engine) = self.engine.try_borrow_mut() else { return Vec::new() };
+        let value = |result: Result<CalcValue, JsHostError>| result.unwrap_or_else(|_| CalcValue::error(W::Value));
+        engine.take_settled().into_iter().map(|settled| (settled.request, value(settled.result))).collect()
     }
 }
 
@@ -90,7 +98,8 @@ impl JsCallable {
         &self,
         args: &[CalcValue],
         invocation: &JsInvocation,
-    ) -> Result<CalcValue, JsHostError> {
+        request: Option<u64>,
+    ) -> Result<JsStart, JsHostError> {
         for (flag, reason, owner) in [
             (
                 self.spec.options.stream,
@@ -98,7 +107,7 @@ impl JsCallable {
                 "dc-26wtr.7",
             ),
             (
-                self.spec.options.cancelable,
+                self.spec.options.cancelable && request.is_none(),
                 "cancelable JavaScript custom functions",
                 "dc-26wtr.6",
             ),
@@ -125,16 +134,71 @@ impl JsCallable {
             };
             match packed {
                 Ok(argument) => prepared.push(argument),
-                Err(code) => return Ok(CalcValue::error(code)),
+                Err(code) => return Ok(JsStart::Value(CalcValue::error(code))),
             }
         }
         if input.next().is_some() {
-            return Ok(CalcValue::error(W::Value));
+            return Ok(JsStart::Value(CalcValue::error(W::Value)));
         }
-        engine
-            .try_borrow_mut()
-            .map_err(|_| JsHostError::Execution("reentrant custom function call".into()))?
-            .invoke_sync(&self.spec, &prepared, invocation)
+        let mut engine =
+            engine.try_borrow_mut().map_err(|_| JsHostError::Execution("reentrant custom function call".into()))?;
+        match request {
+            Some(request) => engine.invoke_async(&self.spec, &prepared, invocation, request),
+            None => engine.invoke_sync(&self.spec, &prepared, invocation).map(JsStart::Value),
+        }
+    }
+
+    /// Call the function to its end. A Promise is then a typed refusal.
+    fn invoke_now(&self, args: &[CalcValue], invocation: &JsInvocation) -> Result<CalcValue, JsHostError> {
+        match self.invoke(args, invocation, None)? {
+            JsStart::Value(value) => Ok(value),
+            JsStart::Pending => unreachable!("a synchronous call has no request to wait under"),
+        }
+    }
+
+    /// The values and the invocation information the function gets from the calling formula.
+    fn gather(
+        &self,
+        args: &[CalcValue],
+        context: &mut dyn UserFunctionContext,
+    ) -> Result<(Vec<CalcValue>, JsInvocation), String> {
+        let mut invocation = self.invocation();
+        if self.spec.options.requires_address {
+            let cell = context
+                .caller()
+                .ok_or("custom function needs a worksheet caller")?;
+            invocation.address = Some(area_address(context, GridArea::cell(cell))?);
+        }
+        if self.spec.options.requires_parameter_addresses {
+            invocation.parameter_addresses = Some(
+                args.iter()
+                    .map(|arg| {
+                        let Some(reference) = arg.as_reference() else {
+                            return Ok(None);
+                        };
+                        if let [area] = reference.areas() {
+                            area_address(context, *area).map(Some)
+                        } else {
+                            Err(context.refuse_by(
+                                "Office.js addresses for discontiguous or 3-D references",
+                                "dc-17spk.22",
+                            ))
+                        }
+                    })
+                    .collect::<Result<_, _>>()?,
+            );
+        }
+        if self.spec.options.volatile {
+            context.set_volatile(true);
+        }
+        let args = args
+            .iter()
+            .map(|argument| match argument.as_reference() {
+                Some(reference) => context.argument_values_of(reference),
+                None => Ok(argument.clone()),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok((args, invocation))
     }
 
     fn prepare(&self, parameter: &Parameter, argument: Option<&CalcValue>) -> Result<CalcValue, W> {
@@ -198,7 +262,7 @@ impl UserFunction for JsCallable {
         if self.spec.options.requires_address || self.spec.options.requires_parameter_addresses {
             return Err("custom function needs a worksheet address context".into());
         }
-        self.invoke(args, &self.invocation())
+        self.invoke_now(args, &self.invocation())
             .map_err(|e| e.to_string())
     }
 
@@ -207,47 +271,71 @@ impl UserFunction for JsCallable {
         args: &[CalcValue],
         context: &mut dyn UserFunctionContext,
     ) -> Result<CalcValue, String> {
-        let mut invocation = self.invocation();
-        if self.spec.options.requires_address {
-            let cell = context
-                .caller()
-                .ok_or("custom function needs a worksheet caller")?;
-            invocation.address = Some(area_address(context, GridArea::cell(cell))?);
+        let (args, invocation) = self.gather(args, context)?;
+        self.invoke_now(&args, &invocation).map_err(|error| told(error, context))
+    }
+
+    /// A function says that it is asynchronous only by returning a Promise, so an engine that can wait for one
+    /// starts every function here.
+    fn begin_call(
+        &self,
+        args: &[CalcValue],
+        _frame: UserInvocationFrame,
+        context: &mut dyn UserFunctionContext,
+    ) -> Result<Option<Box<dyn UserFunctionInvocation>>, String> {
+        let waits = self.engine.upgrade().is_some_and(|engine| engine.try_borrow().is_ok_and(|it| it.waits_for_promises()));
+        if !waits || self.spec.options.stream {
+            return Ok(None);
         }
-        if self.spec.options.requires_parameter_addresses {
-            invocation.parameter_addresses = Some(
-                args.iter()
-                    .map(|arg| {
-                        let Some(reference) = arg.as_reference() else {
-                            return Ok(None);
-                        };
-                        if let [area] = reference.areas() {
-                            area_address(context, *area).map(Some)
-                        } else {
-                            Err(context.refuse_by(
-                                "Office.js addresses for discontiguous or 3-D references",
-                                "dc-17spk.22",
-                            ))
-                        }
-                    })
-                    .collect::<Result<_, _>>()?,
-            );
+        let (args, invocation) = self.gather(args, context)?;
+        let request = new_async_request();
+        let call = match self.invoke(&args, &invocation, Some(request)).map_err(|error| told(error, context))? {
+            JsStart::Value(value) => StartedCall { value: Some(value), waiting: None },
+            JsStart::Pending => StartedCall { value: None, waiting: Some((request, self.engine.clone())) },
+        };
+        Ok(Some(Box::new(call)))
+    }
+}
+
+fn told(error: JsHostError, context: &mut dyn UserFunctionContext) -> String {
+    match error {
+        JsHostError::Deferred { reason, owner } => context.refuse_by(reason, owner),
+        error => error.to_string(),
+    }
+}
+
+/// A call that has started. Dropped while it waits, because its formula was calculated anew, edited or
+/// removed, it cancels the function.
+#[derive(Debug)]
+struct StartedCall {
+    value: Option<CalcValue>,
+    waiting: Option<(u64, Weak<Engine>)>,
+}
+
+impl UserFunctionInvocation for StartedCall {
+    fn resume(&mut self, context: &mut dyn UserFunctionContext, _quantum: u64) -> Result<UserFunctionStep, String> {
+        if let Some(value) = self.value.take() {
+            return Ok(UserFunctionStep::Complete(value));
         }
-        if self.spec.options.volatile {
-            context.set_volatile(true);
+        let request = self.waiting.as_ref().ok_or("the custom function has already answered")?.0;
+        Ok(match context.take_async_result(request) {
+            Some(value) => {
+                self.waiting = None;
+                UserFunctionStep::Complete(value)
+            }
+            None => UserFunctionStep::Awaiting { request },
+        })
+    }
+}
+
+impl Drop for StartedCall {
+    fn drop(&mut self) {
+        if let Some((request, engine)) = self.waiting.take()
+            && let Some(engine) = engine.upgrade()
+            && let Ok(mut engine) = engine.try_borrow_mut()
+        {
+            engine.cancel(request);
         }
-        let args = args
-            .iter()
-            .map(|argument| match argument.as_reference() {
-                Some(reference) => context.argument_values_of(reference),
-                None => Ok(argument.clone()),
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        self.invoke(&args, &invocation)
-            .map_err(|error| match error {
-                JsHostError::Deferred { reason, owner } => context.refuse_by(reason, owner),
-                error => error.to_string(),
-            })
     }
 }
 
