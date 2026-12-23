@@ -727,12 +727,22 @@ pub struct WorksheetGeometry {
     /// Each table's full rectangle and its data body, excluding headers and totals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_bounds: Vec<(Area, Option<Area>)>,
+    /// The worksheet's tables, as the Table Design tab shows them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<TableFacts>,
     /// Outline groups of rows, each with its summary row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_groups: Vec<OutlineBand>,
     /// Outline groups of columns, each with its summary column.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub column_groups: Vec<OutlineBand>,
+}
+
+impl WorksheetGeometry {
+    /// The table that holds the cell `at` of this worksheet.
+    pub fn table_at(&self, at: Key) -> Option<&TableFacts> {
+        self.tables.iter().find(|table| table.area.area().zip(at.cell()).is_some_and(|(area, at)| area.contains(at)))
+    }
 }
 
 /// A contiguous run of rows or columns at one outline level; its control is on the summary band
@@ -1560,6 +1570,8 @@ pub enum ModelChange {
         selected: Area,
         shift: TableShift,
     },
+    /// Table Design: changes the table that holds `at`. New in 1.38.
+    ChangeTable { at: Key, change: TableEdit },
     /// Insert > Charts: a new chart over the selected cells (the current region of a single cell), in the middle of
     /// `shown`, the cells the window shows. New in 1.32.
     InsertChart {
@@ -1953,6 +1965,39 @@ pub enum ChartChoice {
     Scatter,
     /// Columns, with the last series as a line on a secondary axis.
     Combo,
+}
+
+/// What the Table Design tab does to a table.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TableEdit {
+    /// Its new name, which the workbook's formulas follow.
+    Rename(String),
+    /// Its new range. The header row stays where it is and the new range meets the old one.
+    Resize(Area),
+    /// The table goes, its cells and their contents stay.
+    ConvertToRange,
+    Set { option: TableOption, on: bool },
+}
+
+/// Table Style Options.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TableOption {
+    HeaderRow,
+    TotalRow,
+    BandedRows,
+    FirstColumn,
+    LastColumn,
+    BandedColumns,
+    FilterButton,
+}
+
+/// What the Table Design tab shows of a table.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableFacts {
+    pub name: String,
+    pub area: Area,
+    /// The options that are on.
+    pub options: Vec<TableOption>,
 }
 
 /// What happens to the rows or columns of a table. The rest of the table's cells move, not the whole worksheet's.

@@ -2851,8 +2851,15 @@ fn worksheet(
                     _ => None,
                 }
             });
-            let cell = || at_active.with(Option::is_some).then(|| vec!["sparkline".to_owned()]);
-            session.set_selection_targets(kinds.or_else(cell).unwrap_or_default());
+            let cell = || at_active.with(Option::is_some).then(|| "sparkline".to_owned());
+            // Excel shows the tabs of a sparkline in a table beside the table's.
+            let table = || {
+                let at = session.active()?;
+                let Live::Ready(geometry) = session.worksheet_geometry() else { return None };
+                geometry.body.table_at(at).map(|_| "table".to_owned())
+            };
+            let cells = || table().into_iter().chain(cell()).collect();
+            session.set_selection_targets(kinds.unwrap_or_else(cells));
         });
         on_cleanup(move || {
             session.set_selection_targets(Vec::new());

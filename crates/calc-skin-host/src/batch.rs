@@ -1723,6 +1723,16 @@ fn prepare_one(
                     edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                     filter_sheets.insert(at.sheet());
                 }
+                ModelChange::ChangeTable { at, change } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change a table as one workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session(); let host = held.host();
+                    edits.extend(crate::tables::prepare(&held, host, at, change)?);
+                    filter_sheets.insert(at.sheet());
+                }
                 ModelChange::ShiftTable { selected, shift } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

@@ -3550,6 +3550,61 @@
    "kind": "toggle",
    "command": "classic.sparkline-maximum",
    "state": "sparkline-maximum:value"
+  },
+  "TableName": {
+   "kind": "combo",
+   "command": "grid.table-name",
+   "state": "table-name"
+  },
+  "TableResize": {
+   "kind": "button",
+   "command": "classic.resize-table"
+  },
+  "TableConvertToRange": {
+   "kind": "button",
+   "command": "classic.convert-table"
+  },
+  "TableStylesGalleryExcel": {
+   "kind": "menu"
+  },
+  "TableStyleClear": {
+   "kind": "button",
+   "command": "grid.table-style-clear"
+  },
+  "TableStyleHeaderRow": {
+   "kind": "toggle",
+   "command": "grid.table-header-row",
+   "state": "table-header-row"
+  },
+  "TableStyleTotalsRow": {
+   "kind": "toggle",
+   "command": "grid.table-total-row",
+   "state": "table-total-row"
+  },
+  "TableStyleBandedRows": {
+   "kind": "toggle",
+   "command": "grid.table-banded-rows",
+   "state": "table-banded-rows"
+  },
+  "TableStyleFirstColumn": {
+   "kind": "toggle",
+   "command": "grid.table-first-column",
+   "state": "table-first-column"
+  },
+  "TableStyleLastColumn": {
+   "kind": "toggle",
+   "command": "grid.table-last-column",
+   "state": "table-last-column"
+  },
+  "TableStyleBandedColumns": {
+   "kind": "toggle",
+   "command": "grid.table-banded-columns",
+   "state": "table-banded-columns"
+  },
+  "TableStyleFilterButton": {
+   "kind": "toggle",
+   "command": "grid.table-filter-button",
+   "state": "table-filter-button"
   }
  },
  "backstage": [
@@ -5314,6 +5369,35 @@
   }
  ],
  "contextual_sets": [
+  {
+   "key": "TabSetTableToolsExcel",
+   "label": "Table Tools",
+   "when": "target:table",
+   "tabs": [
+    {
+     "key": "table",
+     "ref": "TabTableToolsDesignExcel",
+     "children": [
+      {
+       "key": "TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStylesExcel",
+       "ref": "GroupTableStylesExcel",
+       "children": [
+        {
+         "key": "TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStylesExcel.TableStylesGalleryExcel",
+         "ref": "TableStylesGalleryExcel",
+         "children": [
+          {
+           "key": "TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStylesExcel.TableStylesGalleryExcel.first",
+           "ref": "dna:table-style.default"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
   {
    "key": "TabSetSparkline",
    "label": "Sparkline",
