@@ -10,9 +10,12 @@
 //!   scope, and before a call of a LET-bound function whose name is no built-in function's); an
 //!   optional LAMBDA parameter `[y]` as `_xlop.y`;
 //! - the spilled-range operator `A1#` is written `_xlfn.ANCHORARRAY(A1)`, and the implicit
-//!   intersection operator `@x` is written `_xlfn.SINGLE(x)`, except at the top of the formula,
-//!   where it is dropped and the formula is stored as an ordinary one (Excel's legacy formulas
-//!   intersect implicitly);
+//!   intersection operator `@x` is written `_xlfn.SINGLE(x)`. An ordinary formula leaves it out at
+//!   its top and at an operator's operand where `x` may be several values and is not in brackets,
+//!   since it intersects there by itself: `=@Rng` is stored as `Rng`, but `=@(Rng*1)`, whose
+//!   operator makes it an array formula, as `_xlfn.SINGLE((Rng*1))`, and `=@A1`, `=@SUM(Rng)` and
+//!   `=@(Rng)` as ordinary formulas with `_xlfn.SINGLE` (Excel 16.0.20625, 2026-12-23,
+//!   `excel-array-form-review.tsv`);
 //! - a function named where a LAMBDA value is taken (`GROUPBY(A1:A3,B1:B3,SUM)`, `=SUM` alone) is
 //!   written `_xleta.` before its name and no other prefix (`_xleta.STDEV.S`, `_xleta.CONCAT`),
 //!   and is no array (dc-h9u, Excel 16.0.20527 through COM on 2026-10-30, 11 formulas entered
@@ -35,8 +38,8 @@
 
 use calc_doc_model::{DefinedName, FormulaText};
 pub use calc_fml::array_form::FileFormError;
-use calc_fml::array_form::{Question, walk};
-use calc_fml::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, Token, TokenKind, parse_formula};
+use calc_fml::array_form::{Question, intersection_edits, walk};
+use calc_fml::syntax::{SyntaxChild, SyntaxKind, TokenKind, parse_formula};
 
 /// A formula in file form.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,13 +48,6 @@ pub struct FileForm {
     pub text: Vec<u16>,
     /// Whether Excel stores the formula as a dynamic-array formula.
     pub dynamic: bool,
-}
-
-fn first_token(node: &SyntaxNode) -> Option<&Token> {
-    node.children().iter().find_map(|child| match child {
-        SyntaxChild::Token(token) => Some(token),
-        SyntaxChild::Node(_) => None,
-    })
 }
 
 /// The file form of `formula`, which a user authored: its text with the prefixes Excel writes,
@@ -133,43 +129,33 @@ fn walked_file_form<'d>(
     let Some(expression) = tree.expression() else {
         return Err(FileFormError::Unreadable);
     };
-    // A top-level @ can be dropped when choosing legacy intersection. An explicitly
-    // dynamic formula retains SINGLE: removing it would change the expression into a spill.
-    // So does one whose operand holds a place where a legacy formula would intersect a range
-    // (a range meeting an operator or a single-value argument): there @ takes the first element of
-    // the computed array, not the intersection (Excel 16.0.20625, batch c12 of 2026-12-18:
-    // `=@(B2:C2*1)` at AC1 is B2's value where legacy intersection gives #VALUE!, and in E110 over
-    // B110:E110 it is B110's). An operand that only may give an array (`@(AsyncEcho(A1)+2)`, a
-    // UDF's result) drops it: legacy evaluation and @ both take the first element there.
-    let (expression, dropped) = match (expression.kind(), first_token(expression)) {
-        (SyntaxKind::PrefixExpr, Some(token))
-            if token.kind() == TokenKind::At
-                && !(formula.is_form_explicit()
-                    && formula.form() == calc_doc_model::FormulaForm::Dynamic) =>
-        {
-            let span = token.span();
-            match expression.child_nodes().next() {
-                Some(operand) => {
-                    let inside = walk(operand, question, name_formula, &links)?;
-                    if inside.intersects {
-                        (expression, None)
-                    } else {
-                        (operand, Some(span))
-                    }
-                }
-                None => (expression, None),
-            }
-        }
-        _ => (expression, None),
+    let walked = walk(expression, question, name_formula, &links)?;
+    // Whether the formula under a typed `@` is an array formula is the evaluator's question.
+    let typed_intersection = expression.kind() == SyntaxKind::PrefixExpr
+        && matches!(expression.children().first(), Some(SyntaxChild::Token(token)) if token.kind() == TokenKind::At);
+    let dynamic = if typed_intersection {
+        let asked = walk(expression, Question::ReadsWhole, name_formula, &links)?;
+        asked.inside || asked.several
+    } else {
+        walked.inside || walked.several
     };
-    let mut walked = walk(expression, question, name_formula, &links)?;
-    let dynamic = dropped.is_none() && (walked.inside || walked.several);
-    if let Some(span) = dropped {
-        walked.edits.push((span.start, span.end(), String::new()));
+    // An ordinary formula intersects by itself where an implied `@` stands. An array formula does not,
+    // so there it is written.
+    let array = if formula.is_form_explicit() {
+        formula.form() == calc_doc_model::FormulaForm::Dynamic
+    } else {
+        dynamic
+    };
+    let mut edits = walked.edits;
+    for (at, end) in walked.implied {
+        if array {
+            edits.extend(intersection_edits(at, end));
+        } else {
+            edits.push((at.start, at.end(), String::new()));
+        }
     }
     // Apply the edits to the source's UTF-16 code units, then drop the leading `=`.
     let source_units: Vec<u16> = source.encode_utf16().collect();
-    let mut edits = walked.edits;
     edits.sort_by_key(|(start, end, _)| (*start, *end));
     let mut out = Vec::with_capacity(source_units.len() + 16);
     let mut at = 0;
