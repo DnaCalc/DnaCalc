@@ -59,6 +59,9 @@ pub struct ChartObject {
     /// Its place among the sheet's charts and drawings, from the bottom to the top.
     #[serde(default)]
     pub layer: u32,
+    /// Its alternative text. New in 1.58.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// What the Chart Design tab shows of it. New in 1.41.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design: Option<Box<ChartFacts>>,
@@ -83,6 +86,41 @@ pub struct ChartFacts {
     /// Its series in their order. New in 1.52.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub series: Vec<ChartSeriesFacts>,
+    /// The lines it can have beside none, and those it has, where it has one of these. New in 1.58.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub line_choices: Vec<crate::ChartLines>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lines: Option<crate::ChartLines>,
+    /// Whether it has up/down bars, or none where it cannot have them. New in 1.58.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub up_down_bars: Option<bool>,
+    /// What it shows of error bars, or none where it cannot have them. New in 1.58.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_bars: Option<ErrorBarFacts>,
+    /// The table of the numbers under it, or none where its kind cannot have one. New in 1.58.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_table: Option<DataTableFacts>,
+}
+
+/// The data table of a chart. New in 1.58.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DataTableFacts {
+    None,
+    /// With a key of each series beside its name.
+    LegendKeys,
+    NoLegendKeys,
+}
+
+/// The error bars of a chart. New in 1.58.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ErrorBarFacts {
+    None,
+    /// Every series has these.
+    All(crate::ErrorBars),
+    /// The series differ, or have bars of their own.
+    Other,
 }
 
 /// One series of a chart as Change Chart Type > Combo lists it. New in 1.52.
@@ -91,6 +129,9 @@ pub struct ChartSeriesFacts {
     pub name: String,
     /// How it is drawn, where a combination chart can have that.
     pub look: Option<crate::SeriesLook>,
+    /// How many trendlines it has, or none where it cannot have any. New in 1.58.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trendlines: Option<u32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +200,9 @@ pub enum DrawingKind {
 pub struct DrawingObject {
     pub id: u32,
     pub name: String,
+    /// Its alternative text. New in 1.58.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     pub kind: DrawingKind,
     pub frame: Option<ObjectFrame>,
     pub hidden: bool,

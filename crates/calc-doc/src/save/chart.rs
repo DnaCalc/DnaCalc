@@ -13,6 +13,7 @@ use crate::{
 use calc_doc_model::{Chart, ChartBorder, ChartData, ChartLabels, ChartPlot, ChartSeries, ModelRoot};
 const C: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
+mod analysis;
 pub(crate) mod cache;
 mod colour;
 mod copied;
@@ -128,9 +129,10 @@ pub(crate) fn check_unique_chart_part(base: &ModelRoot, part: &str) -> Result<()
 pub(crate) fn content_changed(before: &Chart, after: &Chart) -> bool {
     let mut same = after.clone();
     same.anchor = before.anchor;
-    // The frame's name and visibility are patched into the drawing, not the chart part.
+    // The frame's name, visibility and alternative text are patched into the drawing, not the chart part.
     same.name = before.name.clone();
     same.hidden = before.hidden;
+    same.description = before.description.clone();
     same != *before
 }
 
@@ -241,6 +243,7 @@ fn source_with_xml(
     retained.anchor = before.anchor;
     retained.name = before.name.clone();
     retained.hidden = before.hidden;
+    retained.description = before.description.clone();
     retained.title = before.title.clone();
     retained.title_formula = before.title_formula.clone();
     retained.auto_title_deleted = before.auto_title_deleted;
@@ -295,6 +298,9 @@ fn source_with_xml(
         retained.kind = old.kind.clone();
         retained.bar_direction = old.bar_direction.clone();
         retained.grouping = old.grouping.clone();
+        if old.kind != "stockChart" && (new.kind == "lineChart" || !new.high_low_lines && !new.up_down_bars && (new.kind == "areaChart" || !new.drop_lines)) {
+            (retained.drop_lines, retained.high_low_lines, retained.up_down_bars) = (old.drop_lines, old.high_low_lines, old.up_down_bars);
+        }
         // The gap, the overlap and a doughnut's hole follow a change of type; alone they are not saved.
         if plot_type_changed(old, new) {
             retained.hole = old.hole;
@@ -363,6 +369,12 @@ fn source_with_xml(
                 keep.show_values = original.show_values;
                 keep.value_labels_source_linked = original.value_labels_source_linked;
                 keep.filtered = original.filtered;
+                let holds = series_child(&new.kind, "trendline") || matches!(new.kind.as_str(), "scatterChart" | "bubbleChart");
+                if holds || series.trendlines.is_empty() && series.error_bars.is_empty() {
+                    analysis::check_series(original, series).map_err(invalid)?;
+                    keep.trendlines.clone_from(&original.trendlines);
+                    keep.error_bars.clone_from(&original.error_bars);
+                }
                 // A plot of another kind states its series' looks anew ([`series_looks`]).
                 if old.kind != new.kind {
                     (keep.smooth, keep.invert) = (original.smooth, original.invert);
@@ -1234,6 +1246,7 @@ fn plot_series(
     let mut overlap = false;
     let mut late = None;
     let mut extension = None;
+    let mut others = Vec::new();
     let close = loop {
         match reader.expect()? {
             (XmlEvent::Start(e), span) if e.name.is(C, "ser") => {
@@ -1285,6 +1298,10 @@ fn plot_series(
                 }
                 if e.name.is(C, "extLst") {
                     extension.get_or_insert(span.0);
+                }
+                // What another kind does not have goes below.
+                if e.name.namespace.as_deref() == Some(C) && (!converted || plot_child(&after.kind, &e.name.local)) {
+                    others.push((e.name.local.clone(), (span.0, end)));
                 }
                 if changed && ["barDir", "grouping"].iter().any(|n| e.name.is(C, n)) {
                     patches.push(((span.0, end), Vec::new()));
@@ -1351,6 +1368,7 @@ fn plot_series(
         if let Some(labels) = s.labels.as_ref() {
             added.extend(labels_xml(labels, &[]));
         }
+        added.extend(analysis::fresh_series(s));
         for (slot, data) in [
             (
                 if numbers {
@@ -1397,6 +1415,7 @@ fn plot_series(
             ),
         ));
     }
+    analysis::patch_plot(&others, close, before, after, patches);
     if before.kind == "pieChart" && after.kind == "doughnutChart" {
         let at = extension.unwrap_or(close);
         patches.push(((at, at), fresh_number("holeSize", "50")));
@@ -1772,6 +1791,8 @@ fn series_source(
         }
     }
     let numbers = matches!(kind, "scatterChart" | "bubbleChart");
+    // Where among the patches the look of another kind goes: after a new `c:spPr`, before the labels.
+    let mut look_at = patches.len();
     let rank = |name: &str| match name {
         "idx" => 0,
         "order" => 1,
@@ -1822,7 +1843,12 @@ fn series_source(
                     .map_or(close, |(_, s)| s.0);
                 patches.push(((at, at), colour::fresh_series(after.fill.as_deref(), &after.line)));
             }
+            look_at = patches.len();
             patches.extend(fresh_labels.take());
+            // Another kind takes its own away with the rest that only the old one has.
+            if kind == next_kind || series_child(next_kind, "trendline") {
+                analysis::patch_series(&children, close, before, after, patches);
+            }
         }
         if old == new {
             continue;
@@ -1860,11 +1886,11 @@ fn series_source(
             match children.iter().find(|(n, _)| chart(n) && !shared(&n.local)) {
                 Some((name, span)) if dropped(&name.local) => {
                     replaced = Some(*span);
-                    patches.push((*span, look));
+                    patches.insert(look_at, (*span, look));
                 }
                 next => {
                     let at = next.map_or(close, |(_, span)| span.0);
-                    patches.push(((at, at), look));
+                    patches.insert(look_at, ((at, at), look));
                 }
             }
         }

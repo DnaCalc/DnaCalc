@@ -65,6 +65,7 @@ pub(crate) fn change(edit: &DrawingEdit) -> Result<DrawingChange, Refusal> {
         DrawingEdit::Group => DrawingChange::Group,
         DrawingEdit::Ungroup => DrawingChange::Ungroup,
         DrawingEdit::Text(text) => DrawingChange::Text(text.clone()),
+        DrawingEdit::AltText(text) => DrawingChange::AltText(text.clone()),
         DrawingEdit::Fill(wanted) => DrawingChange::Fill(shown(wanted)?),
         DrawingEdit::Outline(wanted) => DrawingChange::Outline(shown(wanted)?),
         DrawingEdit::OutlineWidth(quarters) => DrawingChange::OutlineWidth(f64::from(*quarters) / 4.0),

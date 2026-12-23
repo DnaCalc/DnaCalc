@@ -20,16 +20,7 @@ const COMMANDS: [&str; 11] = [
 fn element(prefix: &str, protection: &SheetProtectionSave) -> Vec<u8> {
     let file = &protection.file;
     let mut out = format!("<{prefix}sheetProtection");
-    let password = &file.password;
-    if !password.legacy.is_empty() {
-        out += &format!(" password=\"{}\"", password.legacy);
-    }
-    if !password.hash.is_empty() {
-        out += &format!(
-            " algorithmName=\"{}\" hashValue=\"{}\" saltValue=\"{}\" spinCount=\"{}\"",
-            password.algorithm, password.hash, password.salt, password.spin_count
-        );
-    }
+    out += &file.password.attributes();
     for (name, on) in [("sheet", protection.contents), ("objects", file.objects), ("scenarios", file.scenarios)] {
         if on {
             out += &format!(" {name}=\"1\"");
@@ -51,18 +42,38 @@ fn element(prefix: &str, protection: &SheetProtectionSave) -> Vec<u8> {
 
 /// `xml` with its `sheetProtection` replaced by `protection`, or removed when `None`.
 pub(super) fn rewrite(xml: &XmlPart, protection: Option<&SheetProtectionSave>) -> Result<Vec<u8>, SaveRefusal> {
+    replace(xml, "sheetProtection", |prefix| protection.map(|protection| element(prefix, protection)))
+}
+
+/// `xml` with its `protectedRanges` replaced by `ranges`, or removed when there are none.
+pub(super) fn rewrite_ranges(xml: &XmlPart, ranges: &[crate::EditRange]) -> Result<Vec<u8>, SaveRefusal> {
+    replace(xml, "protectedRanges", |prefix| {
+        let quoted = super::controls::quoted;
+        let items: String = ranges.iter().map(|range| {
+            let security = range.security.as_deref().map_or_else(String::new, |text| format!(" securityDescriptor=\"{}\"", quoted(text)));
+            format!(
+                "<{prefix}protectedRange{} sqref=\"{}\" name=\"{}\"{security}/>",
+                range.password.attributes(), super::conditional::sqref(&range.areas), quoted(&range.name)
+            )
+        }).collect();
+        (!ranges.is_empty()).then(|| format!("<{prefix}protectedRanges>{items}</{prefix}protectedRanges>").into_bytes())
+    })
+}
+
+/// `xml` with the worksheet's child `name` replaced by what `make` writes, given the part's prefix.
+fn replace(xml: &XmlPart, name: &str, make: impl FnOnce(&str) -> Option<Vec<u8>>) -> Result<Vec<u8>, SaveRefusal> {
     let mut r = Reader::new(xml);
     let (_, root) = r.root("worksheet")?;
     let tag = RawTag::parse(&xml.bytes()[root.0..root.1]);
-    let prefix = String::from_utf8_lossy(tag.prefix()).into_owned();
-    let after = super::page_setup::rank("worksheet", "sheetProtection");
+    let new = make(&String::from_utf8_lossy(tag.prefix()));
+    let after = super::page_setup::rank("worksheet", name);
     // The byte range of the old element, and where a new one goes when there is none.
     let (mut old, mut insert_at) = (None, None);
     let closing = loop {
         match r.expect()? {
             (XmlEvent::Start(e), span) => {
                 let end = r.element_end()?;
-                if e.name.is(MAIN_NAMESPACE, "sheetProtection") {
+                if e.name.is(MAIN_NAMESPACE, name) {
                     old = Some((span.0, end));
                 } else if insert_at.is_none()
                     && e.name.namespace.as_deref() == Some(MAIN_NAMESPACE)
@@ -76,24 +87,11 @@ pub(super) fn rewrite(xml: &XmlPart, protection: Option<&SheetProtectionSave>) -
         }
     };
     let bytes = xml.bytes();
-    let mut out = Vec::with_capacity(bytes.len() + 128);
-    match (old, protection) {
-        (Some((start, end)), replacement) => {
-            out.extend_from_slice(&bytes[..start]);
-            if let Some(protection) = replacement {
-                out.extend(element(&prefix, protection));
-            }
-            out.extend_from_slice(&bytes[end..]);
-        }
-        (None, Some(protection)) => {
-            let at = insert_at.unwrap_or(closing);
-            out.extend_from_slice(&bytes[..at]);
-            out.extend(element(&prefix, protection));
-            out.extend_from_slice(&bytes[at..]);
-        }
-        (None, None) => out.extend_from_slice(bytes),
-    }
-    Ok(out)
+    let (start, end) = old.unwrap_or_else(|| {
+        let at = insert_at.unwrap_or(closing);
+        (at, at)
+    });
+    Ok([&bytes[..start], new.as_deref().unwrap_or_default(), &bytes[end..]].concat())
 }
 
 /// The workbook part `xml` with its `workbookProtection` set to `protection`, or removed when `None`. The attributes

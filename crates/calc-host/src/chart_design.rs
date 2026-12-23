@@ -1,7 +1,7 @@
 //! The changes the page makes to a selected chart (the Chart Design tab) and to selected drawing objects: deleting
 //! them, moving them and changing their size. The chart changes go through the preparations the object model uses.
 
-use calc_doc_model::{Chart, ChartLabels};
+use calc_doc_model::{Chart, ChartErrorBars, ChartLabels, ChartPlot, ChartTrendline};
 use calc_value::{GridArea, SheetId};
 
 use crate::chart::SourceShape;
@@ -59,6 +59,44 @@ pub enum ChartDesign {
     Labels(Option<Option<String>>),
     /// Change Chart Type > Combo: the plot of each series, in the order of the series.
     Series(Vec<SeriesPlot>),
+    /// The lines between the points of a line or area chart and its axis, or between its highest and lowest points.
+    Lines {
+        /// From each point down to the category axis.
+        drop: bool,
+        /// From the highest to the lowest point of each category.
+        high_low: bool,
+    },
+    /// Bars between the first and the last series of a line chart.
+    UpDownBars(bool),
+    /// The error bars of every series: none, or `stdErr`, `percentage` or `stdDev` with its amount.
+    ErrorBars(Option<(&'static str, Option<String>)>),
+    /// A further trendline of the series at this place in the order of the series.
+    Trendline {
+        /// The place of the series.
+        series: usize,
+        /// Its kind and what that needs. The color is the series'.
+        line: ChartTrendline,
+    },
+    /// No trendlines at all.
+    NoTrendlines,
+}
+
+/// Whether a plot can have lines and bars between its points: drop lines, high-low lines and up/down bars.
+pub fn plot_lines(plot: &ChartPlot) -> [bool; 3] {
+    let plain = matches!(plot.grouping.as_deref(), None | Some("standard"));
+    let line = plain && plot.kind == "lineChart";
+    [line || plain && plot.kind == "areaChart", line, line]
+}
+
+/// Whether the series of a plot can have error bars, and whether they can have trendlines.
+pub fn series_lines(plot: &ChartPlot) -> [bool; 2] {
+    let points = matches!(plot.kind.as_str(), "scatterChart" | "bubbleChart");
+    let marks = matches!(plot.kind.as_str(), "barChart" | "lineChart" | "areaChart");
+    let grouping = plot.grouping.as_deref();
+    [
+        points || marks && grouping != Some("percentStacked"),
+        points || marks && !matches!(grouping, Some("stacked" | "percentStacked")),
+    ]
 }
 
 /// The plot of one series in a combination chart.
@@ -112,8 +150,9 @@ pub fn primary_axis(chart: &Chart, vertical: bool) -> Option<&calc_doc_model::Ch
     on(true).or_else(|| on(false))
 }
 
-/// A kind without a data table loses it. Labels at a place the plot does not offer go to its own place. Excel does not open a file that names another.
-fn fit_labels(chart: &mut Chart) {
+/// Takes away what the plots cannot have: trendlines, error bars and lines of another kind of chart. Labels at a place
+/// the plot does not offer go to its own place. Excel does not open a file that names another.
+fn fit_marks(chart: &mut Chart) {
     if !calc_doc_model::ChartDataTable::offered(&chart.plots) {
         chart.data_table = None;
     }
@@ -122,6 +161,21 @@ fn fit_labels(chart: &mut Chart) {
         if plot.kind.starts_with("cx:") {
             // These say their places in their own way.
             continue;
+        }
+        let line = plot.kind == "lineChart";
+        if plot.kind != "stockChart" {
+            plot.drop_lines &= line || plot.kind == "areaChart";
+            plot.high_low_lines &= line;
+            plot.up_down_bars &= line;
+        }
+        let [bars, trends] = series_lines(plot);
+        for series in &mut plot.series {
+            if !bars && plot.grouping.as_deref() != Some("percentStacked") {
+                series.error_bars.clear();
+            }
+            if !trends && plot.kind != "stockChart" {
+                series.trendlines.clear();
+            }
         }
         for labels in plot.series.iter_mut().filter_map(|series| series.labels.as_mut()) {
             let points = labels.points.iter_mut().map(|(_, labels)| &mut labels.position);
@@ -236,7 +290,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
         if let Ok(edits) = rewritten {
             let Some(CellEdit::Charts { charts, .. }) = edits.into_iter().next() else { return Ok(Vec::new()) };
             let mut changed = charts.into_iter().find(|chart| chart.part == held.part).ok_or("The chart no longer exists.")?;
-            fit_labels(&mut changed);
+            fit_marks(&mut changed);
             return replaced(host, sheet, &held.part, changed);
         }
     }
@@ -423,7 +477,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
     if changed.legend.is_none() {
         changed.element_text.remove("legend");
     }
-    fit_labels(&mut changed);
+    fit_marks(&mut changed);
     replaced(host, sheet, &held.part, changed)
 }
 
@@ -493,7 +547,7 @@ fn combined(host: &HostState, sheet: SheetId, held: &Chart, looks: &[SeriesPlot]
     } else {
         changed.axes.retain(|axis| axis.id <= 2);
     }
-    fit_labels(&mut changed);
+    fit_marks(&mut changed);
     replaced(host, sheet, &held.part, changed)
 }
 
@@ -579,6 +633,87 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                         axis.major_gridline_color = None;
                     }
                 }
+            }
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::Lines { drop, high_low } => {
+            let mut changed = held.clone();
+            let wanted = |[can_drop, can_span, _]: [bool; 3]| (!drop || can_drop) && (!high_low || can_span);
+            if (*drop || *high_low) && !held.plots.iter().any(|plot| wanted(plot_lines(plot))) {
+                return Err("This kind of chart has no such lines.".into());
+            }
+            for plot in changed.plots.iter_mut().filter(|plot| plot.kind != "stockChart" && wanted(plot_lines(plot))) {
+                (plot.drop_lines, plot.high_low_lines) = (*drop, *high_low);
+            }
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::UpDownBars(shown) => {
+            let mut changed = held.clone();
+            let mut found = false;
+            for plot in changed.plots.iter_mut().filter(|plot| plot_lines(plot)[2] && (plot.series.len() > 1 || !shown)) {
+                (plot.up_down_bars, found) = (*shown, true);
+            }
+            if *shown && !found {
+                return Err("Up/down bars need a line chart with two series or more.".into());
+            }
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::ErrorBars(amount) => {
+            let mut changed = held.clone();
+            if amount.is_some() && !held.plots.iter().any(|plot| series_lines(plot)[0]) {
+                return Err("This kind of chart has no error bars.".into());
+            }
+            for plot in changed.plots.iter_mut().filter(|plot| series_lines(plot)[0]) {
+                // Points have them both ways.
+                let ways: &[Option<&str>] = if matches!(plot.kind.as_str(), "scatterChart" | "bubbleChart") { &[Some("x"), Some("y")] } else { &[None] };
+                for series in &mut plot.series {
+                    series.error_bars = amount.iter().flat_map(|(kind, value)| ways.iter().map(|way| ChartErrorBars {
+                        direction: way.map(str::to_owned),
+                        kind: Some("both".into()),
+                        value_type: Some((*kind).to_owned()),
+                        value: value.clone(),
+                        ..Default::default()
+                    })).collect();
+                }
+            }
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::NoTrendlines => {
+            let mut changed = held.clone();
+            changed.plots.iter_mut().flat_map(|plot| &mut plot.series).for_each(|series| series.trendlines.clear());
+            replaced(host, sheet, part, changed)
+        }
+        ChartDesign::Trendline { series: place, line } => {
+            let mut order: Vec<_> = held.plots.iter().enumerate().flat_map(|(at, plot)| plot.series.iter().map(move |series| (series.index, at))).collect();
+            order.sort_unstable();
+            let (index, at) = *order.get(*place).ok_or("The series no longer exists.")?;
+            if !series_lines(&held.plots[at])[1] {
+                return Err("A trendline cannot be added to this kind of series.".into());
+            }
+            let points = held.plots[at].series.iter().find(|series| series.index == index)
+                .and_then(|series| series.values.as_ref()).map_or(0, |values| values.cache.len());
+            let number = |text: &Option<String>| text.as_ref().is_none_or(|text| text.parse::<f64>().is_ok_and(f64::is_finite));
+            let distance = |text: &Option<String>| number(text) && text.as_ref().is_none_or(|text| !text.starts_with('-'));
+            match line.kind.as_str() {
+                "poly" if !line.order.is_some_and(|order| (2..=6).contains(&order)) => return Err("The order must be a whole number between 2 and 6.".into()),
+                "movingAvg" if !line.period.is_some_and(|period| period >= 2 && period as usize <= points.max(2)) => {
+                    return Err(format!("The period must be a whole number between 2 and {}.", points.max(2)));
+                }
+                "linear" | "exp" | "log" | "power" | "poly" | "movingAvg" => {}
+                _ => return Err("Choose one of the kinds of trendline.".into()),
+            }
+            if !distance(&line.forward) || !distance(&line.backward) {
+                return Err("The forecast must be a number that is not negative.".into());
+            }
+            if !number(&line.intercept) {
+                return Err("The intercept must be a number.".into());
+            }
+            let mut changed = held.clone();
+            for series in changed.plots[at].series.iter_mut().filter(|series| series.index == index) {
+                // It has the series' own color, which a file states.
+                let color = series.fill.clone().filter(|fill| fill.bytes().all(|b| b.is_ascii_alphanumeric()))
+                    .or_else(|| (index < 6).then(|| format!("accent{}", index + 1)));
+                series.trendlines.push(ChartTrendline { colour: color, ..line.clone() });
             }
             replaced(host, sheet, part, changed)
         }

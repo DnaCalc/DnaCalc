@@ -72,7 +72,7 @@ fn entries(session: Session, own: bool, place: Option<&str>, profile: &str, fold
         }));
     } else {
         let control = place.and_then(|place| RibbonProfile::resolved(profile)?.control(place));
-        let command = control.filter(|control| matches!(control.kind, ControlKind::Button | ControlKind::Toggle | ControlKind::Split))
+        let command = control.filter(|control| matches!(control.kind, ControlKind::Button | ControlKind::Toggle | ControlKind::CheckBox | ControlKind::Split))
             .and_then(|control| Some((control.command.clone()?, control.args.clone())))
             .filter(|(command, _)| session.command_known(&CommandId::from(command.as_str())));
         // One that is there already is not offered again.
