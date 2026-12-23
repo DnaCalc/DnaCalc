@@ -12008,7 +12008,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
             Action::Wait(Check::Computed("[data-cell=A1]", "text-align:right")),
-            Action::Wait(Check::Computed("[data-cell=A1]", "vertical-align:top")),
+            Action::Wait(Check::Computed("[data-cell=A1]", "align-content:start")),
             Action::Wait(Check::Js("one indent is nine pixels", r#"(() => {
                 const right = at => parseFloat(getComputedStyle(document.querySelector('[data-cell='+at+']')).paddingRight);
                 return right('A1') - right('B1') === 9;
@@ -12019,7 +12019,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Choose("[data-field='align.vertical']", "center"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dnacalc='dialog']")),
-            Action::Wait(Check::Computed("[data-cell=A1]", "vertical-align:middle")),
+            Action::Wait(Check::Computed("[data-cell=A1]", "align-content:center")),
             Action::Wait(Check::Js("Fill repeats the whole entry", "/^X{2,}$/.test(document.querySelector('[data-cell=A1]').textContent)")),
             Action::Wait(Check::Value("formula-bar", "X")),
             Action::Click("[data-command='edit.undo']"),
@@ -12027,7 +12027,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Computed("[data-cell=A1]", "text-align:right"),
-            Check::Computed("[data-cell=A1]", "vertical-align:top"),
+            Check::Computed("[data-cell=A1]", "align-content:start"),
             Check::Value("formula-bar", "X"),
         ],
     },
