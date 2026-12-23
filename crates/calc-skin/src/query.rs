@@ -543,12 +543,37 @@ pub struct ColumnEntryChoices {
     pub filter: Option<ColumnFilterChoices>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColumnFilterChoices {
     /// Each displayed value and whether the current filter includes it.
     pub values: Vec<(String, bool)>,
     /// Whether the filter includes blank cells, when a blank appears in the data.
     pub blank: Option<bool>,
+    /// What the cells show for each value, where one of them shows its value in another way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    /// The header's text.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub content: crate::FilterContent,
+    /// The fills and the font colors of the data cells. A table's style does not count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<crate::FilterColor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<crate::FilterColor>,
+    /// Why the colors are unknown, when they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors_unread: Option<String>,
+    /// Whether the column has a filter now.
+    #[serde(default)]
+    pub filtered: bool,
+    /// The color of a filter by color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<crate::ChosenColor>,
+    /// The column's filter, where it is one of these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<crate::ColumnFilter>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

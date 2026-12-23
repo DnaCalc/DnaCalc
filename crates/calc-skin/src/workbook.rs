@@ -1629,6 +1629,12 @@ pub enum ModelChange {
         blank: bool,
         clear: bool,
     },
+    /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
+    /// worksheet or table header.
+    FilterColumn {
+        at: Key,
+        filter: crate::ColumnFilter,
+    },
     SetValidation {
         selected: Area,
         settings: ValidationSettings,

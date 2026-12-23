@@ -23965,10 +23965,80 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("centring from the file's own group was one edit", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    Case {
+        name: "A click on a filter arrow opens Excel's menu: search, conditions, colors, sort and clear",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Item\u{e007}Nut\u{e007}Bolt\u{e007}Nail\u{e007}Hook\u{e007}"),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "Count\u{e007}10\u{e007}9\u{e007}100\u{e007}7\u{e007}"),
+            Action::Click("[data-cell=A3]"),
+            Action::Ribbon("h", &["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.CellFillColorPicker.light-green"]),
+            Action::Into("name-box", "A1:B5"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "data-filter-header", "true")),
+            Action::Wait(Check::Js("this case reads the rows shown", "(() => { \
+                window.shownItems = () => [2, 3, 4, 5].map(row => document.querySelector(`[data-cell=A${row}]`)?.textContent ?? '').filter(Boolean).join(); \
+                window.arrow = column => { const cell = document.querySelector(`[data-cell=${column}1]`), box = cell.getBoundingClientRect(); \
+                    const at = { bubbles: true, cancelable: true, clientX: box.right - 6, clientY: box.bottom - 6, button: 0, pointerId: 1, isPrimary: true }; \
+                    cell.dispatchEvent(new PointerEvent('pointerdown', at)); cell.dispatchEvent(new PointerEvent('pointerup', at)); cell.dispatchEvent(new MouseEvent('click', at)); return true; }; \
+                return window.shownItems() === 'Nut,Bolt,Nail,Hook'; })()")),
+            // Search narrows the list, and OK keeps only what was found.
+            Action::Wait(Check::Js("the arrow of Item is clicked", "window.arrow('A')")),
+            Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+            Action::Wait(Check::Js("the menu has Excel's entries for texts", "[...document.querySelectorAll('[role=dialog][aria-label=AutoFilter] > button')].map(entry => entry.textContent).join('|') \
+                === 'Sort A to Z|Sort Z to A|Sort by Color|Clear Filter From \"Item\"|Filter by Color|Text Filters'")),
+            Action::Into("[aria-label=AutoFilter] input[type=search]", "n"),
+            Action::Wait(Check::Js("two values are found", "[...document.querySelectorAll('[aria-label=\"Filter values\"] label:not([hidden])')].map(value => value.textContent).join() === 'Nail,Nut'")),
+            Action::Click("[data-command='grid.apply-column-filter']"),
+            Action::Wait(Check::Js("the two rows found stay", "window.shownItems() === 'Nut,Nail'")),
+            Action::Wait(Check::Js("the arrow of Item is clicked again", "window.arrow('A')")),
+            Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+            Action::Click("[data-filter-entry=clear]"),
+            Action::Wait(Check::Js("every row is back", "window.shownItems() === 'Nut,Bolt,Nail,Hook'")),
+            // Filter by Color, by keyboard.
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e00a}", "\u{e015}"),
+            Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+            Action::Keys("[role=dialog][aria-label=AutoFilter]", "i"),
+            Action::Wait(Check::Js("the first color has the keys", "document.activeElement?.closest('[role=menu]')?.getAttribute('aria-label') === 'Filter by Color'")),
+            Action::Wait(Check::Js("the column's one fill and No Fill are offered", "[...document.querySelectorAll('[aria-label=\"Filter by Cell Color\"] button')].length === 2")),
+            Action::Click("[aria-label='Filter by Cell Color'] button:first-of-type"),
+            Action::Wait(Check::Js("the filled row stays", "window.shownItems() === 'Bolt'")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("Undo brings the rows back", "window.shownItems() === 'Nut,Bolt,Nail,Hook'")),
+            // Between asks for its two numbers in Custom AutoFilter, which shows them again.
+            Action::Click("[data-cell=B1]"),
+            Action::KeyChord("\u{e00a}", "\u{e015}"),
+            Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+            Action::Click("[data-branch=Conditions]"),
+            Action::Wait(Check::Rendered("[role=menu][aria-label=Conditions]", true)),
+            Action::Wait(Check::Js("Between is chosen", "(() => { const entry = [...document.querySelectorAll('[aria-label=Conditions] button')].find(entry => entry.textContent === 'Between…'); entry?.click(); return !!entry; })()")),
+            Action::Wait(Check::Rendered("[data-dialog='custom-column-filter'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='column-filter.first']", "greater-or-equal")),
+            Action::Into("[data-field='column-filter.first-value']", "9"),
+            Action::Into("[data-field='column-filter.second-value']", "10"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("9 and 10 stay", "window.shownItems() === 'Nut,Bolt'")),
+            // Top 10 in place of it.
+            Action::Click("[data-cell=B1]"),
+            Action::KeyChord("\u{e00a}", "\u{e015}"),
+            Action::Wait(Check::Rendered("[data-branch=Conditions][data-current=true]", true)),
+            Action::Click("[data-branch=Conditions]"),
+            Action::Wait(Check::Js("Top 10 is chosen", "(() => { const entry = [...document.querySelectorAll('[aria-label=Conditions] button')].find(entry => entry.textContent === 'Top 10…'); entry?.click(); return !!entry; })()")),
+            Action::Wait(Check::Rendered("[data-dialog='top-column-filter'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='column-filter.count']", "1"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the highest number stays", "window.shownItems() === 'Nail'")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 630;
+const DIALOG_CASES: usize = 631;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28530,4 +28600,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("protected-cell-menu", 627),
     dialog_single_case("classic-sparkline-dialogs", 628),
     dialog_single_case("excel-own-export", 629),
+    dialog_single_case("classic-filter-menu", 630),
 ];

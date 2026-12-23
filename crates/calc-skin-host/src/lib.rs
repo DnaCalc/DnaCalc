@@ -6,6 +6,7 @@ mod file_grants;
 mod batch;
 mod calculation;
 mod cell_format;
+mod column_filter;
 mod conditional;
 mod find;
 mod special_cells;

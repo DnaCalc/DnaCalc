@@ -38,6 +38,7 @@ mod charts;
 mod reviews;
 mod column_completion;
 mod column_entries;
+mod filter_menu;
 mod edit_cell;
 mod excerpt;
 mod fill_handle;
@@ -3980,6 +3981,9 @@ fn worksheet(
                                 });
                             } else {
                                 select_drawn();
+                                if editable {
+                                    column_entries::on_arrow(session, &event);
+                                }
                             }
                         }
                         on:dblclick=move |event: leptos::ev::MouseEvent| {

@@ -763,12 +763,28 @@
     background: var(--dna-ink-1);
     color: var(--dna-paper);
 }
+.dna-filter-menu { max-block-size: calc(100vh - 1px); max-inline-size: min(22rem, 100vw - 1px); overflow: auto; }
+.dna-filter-menu hr { inline-size: 100%; margin: 0.2rem 0; border: 0; border-block-start: 1px solid var(--dna-line); }
+.dna-filter-menu > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-filter-menu button { padding-inline-start: 1.4rem; }
+.dna-filter-menu button:disabled { color: var(--dna-ink-3); background: transparent; }
+.dna-filter-menu button[aria-expanded="true"] { color: var(--dna-paper); }
+.dna-filter-menu:focus { outline: none; }
+.dna-filter-menu button[data-current="true"] { position: relative; }
+.dna-filter-menu button[data-current="true"]::before { content: "✓"; position: absolute; inset-inline-start: 0.4rem; }
+.dna-filter-menu [role="group"][aria-label$="Color"] { display: grid; }
+.dna-filter-title { margin: 0; padding: 0.3rem 0.55rem; background: var(--dna-paper-2); font-weight: 600; }
+.dna-filter-swatch { display: block; inline-size: 100%; min-inline-size: 6rem; block-size: 1rem; border: 1px solid var(--dna-line); }
+.dna-filter-choices { display: grid; gap: 0.25rem; padding: 0.25rem 0.55rem; }
 .dna-filter-value-list {
-    display: grid;
     max-block-size: 12rem;
     overflow: auto;
     padding: 0.25rem;
+    border: 1px solid var(--dna-line);
 }
+.dna-filter-value-list label[hidden] { display: none; }
+.dna-filter-menu .dna-filter-list-buttons { justify-content: end; }
+.dna-filter-menu .dna-filter-list-buttons button { padding-inline: 0.9rem; }
 .dna-filter-value-list label,
 .dna-filter-list-buttons {
     display: flex;
