@@ -6589,6 +6589,85 @@ fn dc_sei2d__create_sparklines_gives_each_cell_its_row_or_column() {
     assert_eq!(groups().iter().map(|(kind, _)| kind.as_deref()).collect::<Vec<_>>(), [None, Some("column")]);
 }
 
+/// Excel's Sparkline tab works on every group with a sparkline in the selection; each change is one step of Undo.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_zjsg_7__the_selected_sparklines_change_group_and_clear() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, (1..=3).flat_map(|row| (1..=4).map(move |column| (row, column)))
+        .map(|(row, column)| enter(at(row, column), &(i64::from(row) * 10 - i64::from(column) * 7).to_string())).collect());
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    while host.advance() {}
+    let number = std::cell::Cell::new(1);
+    let commit = |change| {
+        number.set(number.get() + 1);
+        let done = operator.commit(revised(number.get(), stamp(), change));
+        while host.advance() {}
+        done
+    };
+    let range = Area(at(1, 1), at(3, 4));
+    let (rows, columns) = (Area(at(1, 6), at(3, 6)), Area(at(5, 1), at(5, 4)));
+    commit(ModelChange::InsertSparklines { data: range, cells: rows, kind: SparklineKind::Line }).unwrap();
+    commit(ModelChange::InsertSparklines { data: range, cells: columns, kind: SparklineKind::Column }).unwrap();
+    let edit = |selected: &[Area], change| commit(ModelChange::EditSparklines { selected: selected.to_vec(), active: selected[0].0, change });
+    let shown = |row, column| {
+        let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(row, column), at(row, column))) }).cells;
+        cells.into_iter().next().and_then(|cell| cell.mark.and_then(|mark| mark.sparkline))
+    };
+    let groups = || host.with_session(SelectionCause::Open, |session| {
+        session.host().model().definitions().sparklines(sheet.id()).iter().map(|group| group.sparklines.len()).collect::<Vec<_>>()
+    });
+    let one = |row, column| Area(at(row, column), at(row, column));
+
+    // One cell of a group is enough; the other group stays as it was.
+    edit(&[one(2, 6)], SparklineEdit::Show { point: SparklinePoint::High, on: true }).unwrap();
+    edit(&[one(2, 6)], SparklineEdit::Color { point: Some(SparklinePoint::High), color: FormatColor::Rgb([255, 0, 0]) }).unwrap();
+    edit(&[one(2, 6)], SparklineEdit::Color { point: None, color: FormatColor::Theme { index: 5, tint: 0 } }).unwrap();
+    edit(&[one(2, 6)], SparklineEdit::Weight(2.25)).unwrap();
+    let line = shown(3, 6).unwrap();
+    assert_eq!((line.high, line.weight), (Some([255, 0, 0]), 2.25));
+    assert_ne!(line.series, shown(5, 1).unwrap().series);
+    assert_eq!(shown(5, 1).unwrap().high, None);
+    let refused = edit(&[one(2, 6)], SparklineEdit::Color { point: None, color: FormatColor::Automatic });
+    assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
+
+    // Both groups at once.
+    edit(&[rows, columns], SparklineEdit::Axis(true)).unwrap();
+    edit(&[rows, columns], SparklineEdit::Lowest(SparklineEnd::Value(-50.0))).unwrap();
+    edit(&[rows, columns], SparklineEdit::Highest(SparklineEnd::Group)).unwrap();
+    for (row, column) in [(1, 6), (5, 4)] {
+        let line = shown(row, column).unwrap();
+        assert!(line.axis.is_some());
+        assert_eq!((line.min, line.lowest, line.highest), (-50.0, SparklineEnd::Value(-50.0), SparklineEnd::Group));
+    }
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(shown(1, 6).unwrap().highest, SparklineEnd::Each);
+
+    // The new group has the settings of the active cell's.
+    edit(&[rows, columns], SparklineEdit::Group).unwrap();
+    assert_eq!(groups(), [7]);
+    let joined = shown(5, 1).unwrap();
+    assert_eq!((joined.kind, joined.high, joined.weight), (SparklineKind::Line, Some([255, 0, 0]), 2.25));
+    edit(&[one(1, 6)], SparklineEdit::Kind(SparklineKind::WinLoss)).unwrap();
+    assert_eq!(shown(5, 4).unwrap().kind, SparklineKind::WinLoss);
+
+    // Clear takes the selected cells alone, Clear Groups the whole group.
+    edit(&[one(1, 6), one(5, 2)], SparklineEdit::Clear).unwrap();
+    assert!(shown(1, 6).is_none() && shown(5, 2).is_none() && shown(2, 6).is_some());
+    assert_eq!(groups(), [5]);
+    edit(&[one(2, 6)], SparklineEdit::Ungroup).unwrap();
+    assert_eq!(groups(), [1; 5]);
+    edit(&[one(2, 6), columns], SparklineEdit::ClearGroups).unwrap();
+    assert_eq!(groups(), [1]);
+    let refused = edit(&[one(9, 9)], SparklineEdit::Clear);
+    assert!(refused.is_err(), "{refused:?}");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_coi23__table_rows_and_columns_come_and_go_in_the_table_alone() {

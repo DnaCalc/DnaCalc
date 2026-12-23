@@ -23564,10 +23564,40 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    Case {
+        name: "A cell with a sparkline brings Excel's Sparkline tab, which changes and clears it",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "3\u{e007}-4\u{e007}5\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Wait(Check::Js("no Sparkline tab yet", "!document.querySelector('[data-ribbon-tab=sparkline]')")),
+            Action::Ribbon("n", &["TabInsert.GroupSparklinesInsert.SparklineColumnInsert"]),
+            Action::Wait(Check::Rendered("[data-dialog='create-column-sparklines'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='create-sparklines.data']", "A1:A3\u{e007}"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=sparkline]", true)),
+            Action::Click("[data-ribbon-tab=sparkline]"),
+            Action::Wait(Check::Js("Column is pressed", "document.querySelector(\"[data-node$='SparklineConvertToColumn']\")?.getAttribute('aria-pressed') === 'true'")),
+            Action::Wait(Check::Js("the picture is kept", "(window.before = getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage, true)")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineType.SparklineConvertToLine"]),
+            Action::Wait(Check::Js("Line is pressed and drawn", "document.querySelector(\"[data-node$='SparklineConvertToLine']\")?.getAttribute('aria-pressed') === 'true' \
+                && getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage !== window.before")),
+            Action::Wait(Check::Js("the picture is kept", "(window.before = getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage, true)")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDetailsShow.SparklineToggleHighPoint"]),
+            Action::Wait(Check::Js("the high point is drawn", "document.querySelector(\"[data-node$='SparklineToggleHighPoint']\")?.getAttribute('aria-pressed') === 'true' \
+                && getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage !== window.before")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker", "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.green"]),
+            Action::Wait(Check::Js("the line is green", "/00B050/i.test(decodeURIComponent(getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage))")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineHorizontalAxisToggle"]),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineClearMenu"]),
+            Action::Wait(Check::Js("the sparkline and its tab are gone", "!document.querySelector('[data-ribbon-tab=sparkline]') \
+                && !getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage.includes('svg')")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 615;
+const DIALOG_CASES: usize = 616;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28114,4 +28144,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-note-navigation", 612),
     dialog_single_case("classic-goal-seek", 613),
     dialog_single_case("classic-chart-pages", 614),
+    dialog_single_case("classic-sparkline-tab", 615),
 ];

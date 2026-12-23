@@ -18,7 +18,7 @@ use calc_skin::{
 use dna_formula_ui::formula_field::{
     FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding,
 };
-use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}, dialogs::protection};
+use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}, dialogs::protection, sparklines::ActiveSparkline};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
@@ -62,6 +62,7 @@ mod hyperlinks;
 mod merged;
 mod scrollbars;
 mod sparkline;
+mod sparkline_commands;
 pub mod stage;
 mod trace;
 
@@ -1906,6 +1907,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(clear::commands(view, session));
     commands.extend(styles::commands(view, session));
     commands.extend(tables::commands(view, session));
+    commands.extend(sparkline_commands::commands(view, session));
     commands.extend(charts::commands(view, session));
     commands.extend(reviews::commands(view, session));
     commands.extend(border_pen::commands(view, session));
@@ -2812,7 +2814,29 @@ fn worksheet(
     });
     let worksheet_objects = (editable || excerpt.is_some()).then(|| session.following_with_budget::<query::Objects>(dna_kit::DRAWING_BUDGET));
     // The kinds of the selected objects, for a ribbon's contextual tabs. Cells give none.
+    // One sparkline in the active cell does.
     if let (Some(watch), true, true) = (worksheet_objects, editable, excerpt.is_none()) {
+        let sparkline = session.local::<ActiveSparkline>().0;
+        // It stays known while its cell is scrolled out of the window.
+        let held = Memo::new(move |previous: Option<&Option<(Key, Option<std::sync::Arc<calc_skin::Sparkline>>)>>| {
+            let at = session.active()?;
+            let shown = worksheet_window.with(|shown| {
+                let cell = shown.as_ref()?.window.cells.iter().find(|cell| cell.at == at)?;
+                Some(cell.mark.as_ref().and_then(|mark| mark.sparkline.as_deref()).cloned().map(std::sync::Arc::new))
+            });
+            let before = || previous.and_then(Option::as_ref).filter(|before| before.0 == at);
+            let inside = || worksheet_window.with(|shown| shown.as_ref().is_some_and(|shown| {
+                shown.window.areas.iter().any(|area| (area.0.0, area.0.1) == (at.0, at.1)
+                    && (area.0.2..=area.1.2).contains(&at.2) && (area.0.3..=area.1.3).contains(&at.3))
+            }));
+            match shown {
+                Some(sparkline) => Some((at, sparkline)),
+                None if inside() => Some((at, None)),
+                None => before().cloned(),
+            }
+        });
+        let at_active = Memo::new(move |_| held.with(|held| held.as_ref()?.1.clone()));
+        Effect::new(move |_| sparkline.set(at_active.get()));
         Effect::new(move |_| {
             let kinds = session.selection().and_then(|selection| {
                 let (sheet, names) = selection.target.object_names()?;
@@ -2821,9 +2845,13 @@ fn worksheet(
                     _ => None,
                 }
             });
-            session.set_selection_targets(kinds.unwrap_or_default());
+            let cell = || at_active.with(Option::is_some).then(|| vec!["sparkline".to_owned()]);
+            session.set_selection_targets(kinds.or_else(cell).unwrap_or_default());
         });
-        on_cleanup(move || session.set_selection_targets(Vec::new()));
+        on_cleanup(move || {
+            session.set_selection_targets(Vec::new());
+            sparkline.set(None);
+        });
     }
     let chart_scroll = RwSignal::new((0, 0));
     let selected = Memo::new(move |_| if excerpt.is_some() { Vec::new() } else { selected_areas(session) });

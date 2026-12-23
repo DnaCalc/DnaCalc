@@ -526,6 +526,34 @@ pub enum SparklineChange {
         /// Cell whose sparkline's group is taken apart.
         cell: CellKey,
     },
+    /// The groups of the sparklines in the selection made one, with the settings of the group that holds the sparkline
+    /// in `cell`, or of the first where it holds none. Only inside [`SparklineChange::Selected`].
+    Group {
+        /// The active cell.
+        cell: CellKey,
+    },
+    /// The group holding the sparkline in `cell` deleted whole.
+    DeleteGroup {
+        /// Cell whose sparkline's group is deleted.
+        cell: CellKey,
+    },
+    /// The color of one part of a group, as [`SparklineChange::Colour`] names the parts, also a color of the theme.
+    Paint {
+        /// Cell whose sparkline group is colored.
+        cell: CellKey,
+        /// The part colored.
+        part: String,
+        /// The color.
+        color: calc_doc_model::StyleColor,
+    },
+    /// `change` made to every group with a sparkline in `areas`, as one edit: Excel's Sparkline tab works on them all.
+    /// [`SparklineChange::Delete`] takes the selected sparklines alone. The cell inside `change` is the active one.
+    Selected {
+        /// The selected cells.
+        areas: Vec<calc_doc_model::value::GridArea>,
+        /// What changes.
+        change: Box<SparklineChange>,
+    },
     /// The sparkline in `cell` deleted (its group with it when it was the last).
     Delete {
         /// Cell whose sparkline should be removed.
@@ -689,6 +717,79 @@ pub(crate) fn prepare(
         return Err(refusal("Save as XLSX and reopen before editing sparklines"));
     }
     let mut groups = host.model.definitions().sparklines(sheet).to_vec();
+    match change {
+        SparklineChange::Selected { areas, change } => apply_to_selected(host, sheet, &mut groups, &areas, &change)?,
+        change => apply(host, sheet, &mut groups, change)?,
+    }
+    Ok(vec![crate::CellEdit::Sparklines { sheet, groups }])
+}
+
+/// See [`SparklineChange::Selected`].
+fn apply_to_selected(
+    host: &HostState,
+    sheet: SheetId,
+    groups: &mut Vec<SparklineGroup>,
+    areas: &[calc_doc_model::value::GridArea],
+    change: &SparklineChange,
+) -> Result<(), String> {
+    let selected = |group: &SparklineGroup| -> Vec<CellKey> {
+        group.sparklines.iter().filter_map(|line| cell_of(host, sheet, line))
+            .filter(|cell| areas.iter().any(|area| area.contains(*cell))).collect()
+    };
+    let touched: Vec<Vec<CellKey>> = groups.iter().map(selected).filter(|cells| !cells.is_empty()).collect();
+    if touched.is_empty() {
+        return Err(refusal("Select a cell that holds a sparkline"));
+    }
+    if let SparklineChange::Group { cell } = change {
+        let first = touched.iter().position(|cells| cells.contains(cell)).unwrap_or(0);
+        let mut kept = None;
+        let (mut sparklines, mut whole) = (Vec::new(), SparklineGroup::default());
+        let mut rest = Vec::with_capacity(groups.len());
+        let mut seen = 0;
+        for group in groups.drain(..) {
+            if selected(&group).is_empty() {
+                rest.push(group);
+                continue;
+            }
+            kept.get_or_insert(rest.len());
+            sparklines.extend(group.sparklines.iter().cloned());
+            if seen == first {
+                whole = group;
+            }
+            seen += 1;
+        }
+        rest.insert(kept.unwrap_or(0), SparklineGroup { sparklines, ..whole });
+        *groups = rest;
+        return Ok(());
+    }
+    for cells in touched {
+        let each = if matches!(change, SparklineChange::Delete { .. }) { &cells[..] } else { &cells[..1] };
+        for cell in each {
+            apply(host, sheet, groups, change.clone().at(*cell))?;
+        }
+    }
+    Ok(())
+}
+
+impl SparklineChange {
+    /// The same change to the sparkline in another cell.
+    fn at(mut self, to: CellKey) -> Self {
+        match &mut self {
+            Self::Kind { cell, .. } | Self::Show { cell, .. } | Self::Colour { cell, .. } | Self::Option { cell, .. }
+            | Self::Data { cell, .. } | Self::Ungroup { cell } | Self::Group { cell } | Self::DeleteGroup { cell }
+            | Self::Paint { cell, .. } | Self::Delete { cell } | Self::Add { cell, .. } => *cell = to,
+            Self::AddGroup { .. } | Self::Selected { .. } => {}
+        }
+        self
+    }
+}
+
+fn apply(
+    host: &HostState,
+    sheet: SheetId,
+    groups: &mut Vec<SparklineGroup>,
+    change: SparklineChange,
+) -> Result<(), String> {
     let find = |groups: &[SparklineGroup], cell: CellKey| -> Option<(usize, usize)> {
         groups.iter().enumerate().find_map(|(g, group)| {
             group
@@ -715,7 +816,7 @@ pub(crate) fn prepare(
                     "A sparkline in one cell takes one row or one column of data",
                 ));
             }
-            if find(&groups, cell).is_some() {
+            if find(groups, cell).is_some() {
                 return Err(refusal("The cell already holds a sparkline"));
             }
             // The model holds sparklines in the loaded workbook's positions (each read through the session's row and
@@ -730,7 +831,7 @@ pub(crate) fn prepare(
             }
             let mut sparklines = Vec::new();
             for (cell, data) in shares(data, cells)? {
-                if let Some((g, l)) = find(&groups, cell) {
+                if let Some((g, l)) = find(groups, cell) {
                     groups[g].sparklines.remove(l);
                     if groups[g].sparklines.is_empty() {
                         groups.remove(g);
@@ -743,12 +844,12 @@ pub(crate) fn prepare(
         }
         SparklineChange::Kind { cell, kind } => {
             let (g, _) =
-                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+                find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             groups[g].kind = kind_of(kind)?;
         }
         SparklineChange::Show { cell, point, on } => {
             let (g, _) =
-                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+                find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             let group = &mut groups[g];
             let flag = match point.as_str() {
                 "markers" => &mut group.markers,
@@ -766,8 +867,19 @@ pub(crate) fn prepare(
             *flag = on;
         }
         SparklineChange::Colour { cell, part, rgb } => {
+            let hex = rgb.trim().trim_start_matches('#');
+            if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(refusal("Use a colour of six hexadecimal digits, RRGGBB"));
+            }
+            let color = calc_doc_model::StyleColor {
+                rgb: Some(format!("FF{}", hex.to_ascii_uppercase())),
+                ..Default::default()
+            };
+            return apply(host, sheet, groups, SparklineChange::Paint { cell, part, color });
+        }
+        SparklineChange::Paint { cell, part, color: colour } => {
             let (g, _) =
-                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+                find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             let name = match part.as_str() {
                 "series" => "colorSeries",
                 "negative" => "colorNegative",
@@ -783,14 +895,6 @@ pub(crate) fn prepare(
                     ));
                 }
             };
-            let hex = rgb.trim().trim_start_matches('#');
-            if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(refusal("Use a colour of six hexadecimal digits, RRGGBB"));
-            }
-            let colour = calc_doc_model::StyleColor {
-                rgb: Some(format!("FF{}", hex.to_ascii_uppercase())),
-                ..Default::default()
-            };
             let colours = &mut groups[g].colours;
             match colours.iter_mut().find(|(n, _)| n == name) {
                 Some((_, c)) => *c = colour,
@@ -799,7 +903,7 @@ pub(crate) fn prepare(
         }
         SparklineChange::Option { cell, name, value } => {
             let (g, _) =
-                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+                find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             let group = &mut groups[g];
             let switch = |value: &str| match value {
                 "on" => Ok(true),
@@ -868,7 +972,7 @@ pub(crate) fn prepare(
         }
         SparklineChange::Data { cell, data } => {
             let (g, l) =
-                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+                find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             if data.row_count() > 1 && data.column_count() > 1 {
                 return Err(refusal(
                     "A sparkline in one cell takes one row or one column of data",
@@ -878,7 +982,7 @@ pub(crate) fn prepare(
         }
         SparklineChange::Ungroup { cell } => {
             let (g, _) =
-                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+                find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             let group = groups.remove(g);
             let apart: Vec<SparklineGroup> = group
                 .sparklines
@@ -892,12 +996,20 @@ pub(crate) fn prepare(
         }
         SparklineChange::Delete { cell } => {
             let (g, l) =
-                find(&groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+                find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             groups[g].sparklines.remove(l);
             if groups[g].sparklines.is_empty() {
                 groups.remove(g);
             }
         }
+        SparklineChange::DeleteGroup { cell } => {
+            let (g, _) =
+                find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            groups.remove(g);
+        }
+        SparklineChange::Group { .. } | SparklineChange::Selected { .. } => {
+            return Err(refusal("Give the selected cells once"));
+        }
     }
-    Ok(vec![crate::CellEdit::Sparklines { sheet, groups }])
+    Ok(())
 }
