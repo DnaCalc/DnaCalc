@@ -437,7 +437,7 @@ pub fn encode_batch(batch: &OpBatch, root: &ModelRoot) -> Result<Vec<u8>, Encode
         }
         if matches!(
             operation,
-            WorkbookOp::SetAxisFormat(_) | WorkbookOp::SetDefaultRowHeight { .. } | WorkbookOp::SetDefaultColumnWidth { .. }
+            WorkbookOp::SetAxisFormat(_) | WorkbookOp::SetDefaultRowHeight { .. } | WorkbookOp::SetRowsHiddenByDefault { .. } | WorkbookOp::SetDefaultColumnWidth { .. }
         ) {
             return Err(EncodeError::AxisFormat { operation: index });
         }

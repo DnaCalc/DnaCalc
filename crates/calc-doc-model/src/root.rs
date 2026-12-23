@@ -912,6 +912,9 @@ impl ModelRoot {
         let mut panes = Vec::new();
         let mut axis_formats = Vec::new();
         let mut default_row_heights = Vec::new();
+        let mut rows_hidden = Vec::new();
+        // The rows a cell or array is written to: where the rows are hidden by default, each has an entry.
+        let mut filled = Vec::new();
         let mut default_column_widths = Vec::new();
         // The defined names' formulas the batch sets, as the names will read.
         let mut names: Option<crate::NameTable> = None;
@@ -1040,6 +1043,7 @@ impl ModelRoot {
                     }
                     added.retain(|(_, array)| array.anchor() != *at);
                     let sheet = self.position_of(operation, at.sheet())?;
+                    filled.push((at.sheet(), at.row(), at.row()));
                     self.set_into(&mut touched, sheet, *at, input);
                 }
                 WorkbookOp::Clear { area } => {
@@ -1062,6 +1066,7 @@ impl ModelRoot {
                     }
                     added.retain(|(_, earlier)| !meets(earlier.area(), area));
                     let sheet = self.position_of(operation, area.sheet())?;
+                    filled.push((area.sheet(), area.first().row(), area.last().row()));
                     self.clear_into(&mut touched, sheet, area);
                     self.set_into(&mut touched, sheet, array.anchor(), input);
                     added.push((operation, *array));
@@ -1149,6 +1154,10 @@ impl ModelRoot {
                     }
                     default_row_heights.push((*sheet, *height));
                 }
+                WorkbookOp::SetRowsHiddenByDefault { sheet, hidden } => {
+                    self.position_of(operation, *sheet)?;
+                    rows_hidden.push((*sheet, *hidden));
+                }
                 WorkbookOp::SetDefaultColumnWidth { sheet, width } => {
                     self.position_of(operation, *sheet)?;
                     if width.is_some_and(|width| width.get() <= 0.0) {
@@ -1212,6 +1221,20 @@ impl ModelRoot {
                 });
             }
         }
+        for (sheet, first, last) in filled {
+            let layouts = self.definitions.axis_layouts();
+            let hidden = rows_hidden.iter().rev().find(|(edited, _)| *edited == sheet)
+                .map_or(layouts.rows_hidden_by_default(sheet), |(_, hidden)| *hidden);
+            for row in (first..=last).filter(|row| hidden && !layouts.lists_row(sheet, *row)) {
+                let format = crate::AxisFormat::default().with_hidden(true);
+                let edit = crate::AxisFormatEdit::new(sheet, crate::Axis::Rows, row, format).expect("a row of the sheet");
+                if !axis_formats.iter().any(|listed: &crate::AxisFormatEdit| {
+                    listed.sheet() == sheet && listed.axis() == crate::Axis::Rows && listed.index() == row
+                }) {
+                    axis_formats.push(edit);
+                }
+            }
+        }
         let added: Vec<ArrayFormula> = added.into_iter().map(|(_, array)| array).collect();
         let mut definitions = match self.definitions.after_edits(touched_anchor, &added) {
             Some(definitions) => Arc::new(definitions),
@@ -1241,6 +1264,7 @@ impl ModelRoot {
             || !panes.is_empty()
             || !axis_formats.is_empty()
             || !default_row_heights.is_empty()
+            || !rows_hidden.is_empty()
             || !default_column_widths.is_empty()
             || names.is_some()
             || iteration.is_some_and(|settings| settings != definitions.iteration())
@@ -1305,6 +1329,9 @@ impl ModelRoot {
             }
             for (sheet, rules) in conditional {
                 next = next.with_conditional_rules(sheet, rules);
+            }
+            for (sheet, hidden) in rows_hidden {
+                next = next.with_rows_hidden_by_default(sheet, hidden);
             }
             next = next.with_axis_formats(axis_formats);
             for (sheet, height) in default_row_heights {

@@ -76,6 +76,15 @@ fn local_source_references_preserve_sheet_quoting_and_refuse_ambiguous_names() {
     );
     let spill = SourceRef::parse("R[-1]C[3]#", Notation::R1C1, &book).unwrap();
     assert_eq!(spill.display(&book).as_deref(), Some("'Jo''s data!'!F2#"));
+    // Whole rows and columns, as the Name Box takes them.
+    for (typed, cells) in [("20:30", "A20:XFD30"), ("$30:$20", "A20:XFD30"), ("c:$B", "B1:C1048576"), ("20:1048576,D:D", "A20:XFD1048576,D1:D1048576")] {
+        let parse = |text| SourceRef::parse(text, Notation::A1, &book);
+        assert_eq!(parse(typed), parse(cells), "{typed}");
+        assert!(parse(typed).is_ok());
+    }
+    for wrong in ["0:5", "20:1048577", "20:B", "A:XFE", "20", ":"] {
+        assert!(SourceRef::parse(wrong, Notation::A1, &book).is_err(), "{wrong}");
+    }
     assert_eq!(
         SourceRef::parse("Rate", Notation::A1, &book),
         Err(AddressError::AmbiguousName)

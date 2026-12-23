@@ -442,6 +442,8 @@ pub(crate) fn find(
         }
         SpecialCells::LastCell => {
             let last = used.ok_or_else(none)?.last();
+            // Copying whole rows or columns as text asks where the cells end, hidden ones included.
+            let last = if single { host.used_end(sheet).unwrap_or(last) } else { last };
             found(vec![GridArea::cell(last)])
         }
         SpecialCells::VisibleCellsOnly => {
@@ -453,8 +455,21 @@ pub(crate) fn find(
             let mut areas = Vec::new();
             for area in &selected {
                 let (top, left, bottom, right) = bounds(*area);
-                let hidden_rows = definitions.hidden_rows(sheet, top, bottom).map(|(row, _)| row);
-                let rows = visible_bands(top, bottom, hidden_rows, &mut work)?;
+                let rows = if layout.rows_hidden_by_default(sheet) {
+                    let mut rows: Vec<(u32, u32)> = Vec::new();
+                    let listed = layout.bands(sheet, Axis::Rows).filter(|(row, format)| (top..=bottom).contains(row) && !format.hidden());
+                    for (row, _) in listed {
+                        work(1)?;
+                        match rows.last_mut() {
+                            Some((_, last)) if *last + 1 == row => *last = row,
+                            _ => rows.push((row, row)),
+                        }
+                    }
+                    rows
+                } else {
+                    let hidden_rows = definitions.hidden_rows(sheet, top, bottom).map(|(row, _)| row);
+                    visible_bands(top, bottom, hidden_rows, &mut work)?
+                };
                 let first_hidden = hidden_columns.partition_point(|&column| column < left);
                 let after_hidden = hidden_columns.partition_point(|&column| column <= right);
                 let hidden = hidden_columns[first_hidden..after_hidden].iter().copied();
