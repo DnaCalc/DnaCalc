@@ -1,0 +1,43 @@
+{
+  "case": "part-of-an-old-array-filled-under-manual-calculation",
+  "description": "after step 2 [\"fill-down\",\"L!D4:E6\"]: L!D5 =A5:A8*B5:B8 shows None, stale, never calculated (AwaitingRecalc)",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "part-of-an-old-array-filled-under-manual-calculation",
+    "detail": "after step 2 [\"fill-down\",\"L!D4:E6\"]: L!D5 =A5:A8*B5:B8 shows None, stale, never calculated (AwaitingRecalc)",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "settled",
+    "seed": 53,
+    "signature": "settled | no value under manual calculation | calc-mode fill-down | =R*R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "fill-down",
+      "L!D4:E6"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "arrays": [
+          [
+            "D1:D4",
+            "=A1:A4*B1:B4"
+          ]
+        ],
+        "cells": {},
+        "name": "L"
+      }
+    ]
+  }
+}

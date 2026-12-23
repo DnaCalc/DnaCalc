@@ -3,8 +3,11 @@
 use crate::{Placement, ProjectGrant, VbaAddin};
 use calc_host::CallableTable;
 
-/// The most steps one call of an add-in's code may take, when the program sets nothing else.
-pub const ADDIN_STEPS: u64 = 50_000_000;
+/// The most steps one call of a workbook's or an add-in's code may take in the program's windows. A running
+/// macro cannot be stopped there, so this is what ends an endless loop: after 2 to 6 seconds of plain VBA
+/// (measured on Linux and in WebAssembly, 2026-12-23), and later where each round works on cells. A loop of
+/// a million rounds takes 3 to 5 million steps.
+pub const MACRO_STEPS: u64 = 50_000_000;
 
 /// Whether a file name is a VBA add-in's.
 pub fn is_vba_addin(name: &str) -> bool {

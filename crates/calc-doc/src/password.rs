@@ -16,6 +16,33 @@ pub struct PasswordHash {
 }
 
 impl PasswordHash {
+    /// The hash that `element` states in its attributes, as `sheetProtection` and `protectedRange` do.
+    pub(crate) fn of(element: &crate::xml::XmlElement) -> Self {
+        let text = |name: &str| element.attribute(name).unwrap_or_default().to_owned();
+        Self {
+            algorithm: text("algorithmName"),
+            hash: text("hashValue"),
+            salt: text("saltValue"),
+            spin_count: element.attribute("spinCount").and_then(|v| v.parse().ok()).unwrap_or(0),
+            legacy: text("password"),
+        }
+    }
+
+    /// The same attributes in Excel's order, each after a space; nothing without a password.
+    pub(crate) fn attributes(&self) -> String {
+        let mut out = String::new();
+        if !self.legacy.is_empty() {
+            out += &format!(" password=\"{}\"", self.legacy);
+        }
+        if !self.hash.is_empty() {
+            out += &format!(
+                " algorithmName=\"{}\" hashValue=\"{}\" saltValue=\"{}\" spinCount=\"{}\"",
+                self.algorithm, self.hash, self.salt, self.spin_count
+            );
+        }
+        out
+    }
+
     /// The hash Excel writes for `password`: SHA-512 spun 100,000 times over 16 bytes of `salt`.
     pub fn new(password: &str, salt: [u8; 16]) -> Self {
         let spin_count = 100_000;

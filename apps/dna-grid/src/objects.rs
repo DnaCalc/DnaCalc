@@ -302,7 +302,7 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
         (chart.layer, PaintedObject {
             source: chart.source,
             bounds: chart.frame,
-            description: chart.image.label,
+            description: chart.description.filter(|text| !text.is_empty()).unwrap_or(chart.image.label),
             title,
             visual: Visual::Image { url: chart.image.data_url, picture: None },
         })
@@ -315,14 +315,14 @@ fn paintable(objects: WorksheetObjects, sheet: Sheet) -> Vec<PaintedObject> {
             return Some((shape.layer, PaintedObject {
                 source: SourceRef::Object { sheet, name: shape.name.clone() },
                 bounds: shape.frame?,
-                description: shape.name.clone(),
+                description: shape.description.filter(|text| !text.is_empty()).unwrap_or_else(|| shape.name.clone()),
                 title: shape.name,
                 visual: Visual::Shape { drawn: shape.appearance?, images },
             }));
         }
         let style = PictureStyle::of(&shape)?;
         let data = shape.picture?;
-        let description = data.description.filter(|text| !text.is_empty())
+        let description = shape.description.filter(|text| !text.is_empty())
             .unwrap_or_else(|| shape.name.clone());
         Some((shape.layer, PaintedObject {
             source: SourceRef::Object { sheet, name: shape.name.clone() },

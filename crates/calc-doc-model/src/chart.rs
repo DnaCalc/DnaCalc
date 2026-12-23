@@ -235,8 +235,15 @@ pub struct ChartPlot {
     pub bubble_width: bool,
     /// A stock or line plot's `c:hiLowLines` and a stock plot's `c:upDownBars` (dc-zjsg.6).
     pub high_low_lines: bool,
+    /// The outline of the high-low lines as the file states it.
+    pub high_low_paint: ChartPaint,
     /// A line or area plot's `c:dropLines` (dc-zjsg.6).
     pub drop_lines: bool,
+    /// The outline of the drop lines as the file states it.
+    pub drop_paint: ChartPaint,
+    /// `c:upBars` and `c:downBars`, as the file paints them.
+    pub up_paint: ChartPaint,
+    pub down_paint: ChartPaint,
     /// What the plot's `c:dLbls` shows, for drawing (dc-zjsg.6).
     pub labels: Option<ChartLabels>,
     /// An Excel 2016 waterfall's subtotal points (`cx:subtotals`), by index (dc-zjsg.6).
@@ -299,6 +306,8 @@ pub struct Chart {
     pub part: String,
     /// The frame's name (`xdr:cNvPr name`, e.g. `Chart 1`).
     pub name: String,
+    /// The alternative text of the frame, `xdr:cNvPr descr`.
+    pub description: Option<String>,
     /// Whether the frame's `xdr:cNvPr` carries `hidden="1"` (`ChartObject.Visible = False`, dc-oxh8w.3).
     pub hidden: bool,
     /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.

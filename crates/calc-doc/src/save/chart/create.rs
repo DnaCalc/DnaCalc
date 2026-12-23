@@ -72,7 +72,11 @@ fn outline(color: Option<&str>, paint: &calc_doc_model::ChartPaint) -> Vec<u8> {
 
 /// The major or minor gridlines of an axis; `namespace` is the declaration they need where they are spliced in.
 pub(super) fn gridlines(minor: bool, color: Option<&str>, paint: &calc_doc_model::ChartPaint, namespace: &str) -> Vec<u8> {
-    let name = if minor { "minorGridlines" } else { "majorGridlines" };
+    lines(if minor { "minorGridlines" } else { "majorGridlines" }, color, paint, namespace)
+}
+
+/// The lines of this name in a plot or an axis.
+pub(super) fn lines(name: &str, color: Option<&str>, paint: &calc_doc_model::ChartPaint, namespace: &str) -> Vec<u8> {
     let look = outline(color, paint);
     if look.is_empty() {
         return format!("<c:{name}{namespace}/>").into_bytes();
@@ -429,6 +433,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if let Some(labels) = s.labels.as_ref() {
                 series.extend(super::labels_xml(labels, &[]));
             }
+            series.extend(analysis::fresh_series(s));
             for (slot, data) in [
                 (if scatter { "xVal" } else { "cat" }, s.categories.as_ref()),
                 (if scatter { "yVal" } else { "val" }, s.values.as_ref()),
@@ -461,6 +466,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 bytes.extend(b"<c:showLeaderLines val=\"1\"/>");
             }
             bytes.extend(b"</c:dLbls>");
+        }
+        bytes.extend(analysis::fresh_plot(p));
+        if excel {
             if p.kind == "lineChart" {
                 bytes.extend(fresh_number("smooth", "0"));
             }
@@ -471,12 +479,6 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         if bubble {
             bytes.extend(fresh_number("bubbleScale", &p.bubble_scale.unwrap_or(100).to_string()));
             bytes.extend(fresh_number("showNegBubbles", "0"));
-        }
-        if p.high_low_lines && stock {
-            bytes.extend(b"<c:hiLowLines/>");
-        }
-        if p.up_down_bars && stock {
-            bytes.extend(b"<c:upDownBars><c:gapWidth val=\"150\"/><c:upBars/><c:downBars/></c:upDownBars>");
         }
         if p.kind == "barChart" {
             bytes.extend(fresh_number("gapWidth", "150"));
@@ -686,6 +688,10 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
     let open = format!("<xdr:{tag} xmlns:xdr=\"{XDR}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\"{edit_as}>{anchor}");
     let mut bytes = format!("<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=").into_bytes();
     super::super::text::attribute_value(&chart.name, &mut bytes);
+    if let Some(text) = &chart.description {
+        bytes.extend(b" descr=");
+        super::super::text::attribute_value(text, &mut bytes);
+    }
     if chart.hidden {
         bytes.extend(b" hidden=\"1\"");
     }
@@ -754,6 +760,7 @@ fn empty(part: String) -> Chart {
         looks: Default::default(),
         part,
         name: "Chart 1".into(),
+        description: None,
         hidden: false,
         prints: true,
         anchor: ChartAnchor::Absolute { x: 0, y: 0, width: 9_293_678, height: 6_000_000 },
@@ -855,7 +862,7 @@ pub(super) fn finish(
             .iter()
             .copied()
             .zip(kept.iter().copied())
-            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden)
+            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden || old.description != now.description)
             .collect();
         let plan = super::stored::plan(before.definitions().shapes(sheet), after.definitions().shapes(sheet))?;
         if new.is_empty() && plan.is_empty() && chart_anchors.is_empty() && moved_in.is_empty() && removed.is_empty() {
@@ -993,6 +1000,7 @@ pub(crate) fn add_with(
                     anchor: (old.anchor != now.anchor).then_some(now.anchor),
                     name: (old.name != now.name).then(|| now.name.clone()),
                     hidden: (old.hidden != now.hidden).then_some(now.hidden),
+                    description: (old.description != now.description).then(|| now.description.clone().unwrap_or_default()),
                 },
             );
         }

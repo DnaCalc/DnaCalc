@@ -25,7 +25,7 @@ mod forms;
 mod trust;
 pub use calc_vba::policy::OutsideCall;
 pub use addin::{VbaAddin, excel_path};
-pub use addins::{ADDIN_STEPS, LoadedVbaAddin, VbaAddinFile, VbaAddins, is_vba_addin};
+pub use addins::{MACRO_STEPS, LoadedVbaAddin, VbaAddinFile, VbaAddins, is_vba_addin};
 pub use calc_doc::{RibbonDocument, RibbonElement, RibbonKind};
 pub use ribbon::RibbonInput;
 pub use calc_vba::{Backend, JitDecline, JitReport};

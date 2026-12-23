@@ -1,0 +1,44 @@
+{
+  "case": "name-that-becomes-a-cell",
+  "description": "=Rate entered again in T-2!A5: formula of T-2!A5: Some(\"=@Rate\"), not Some(\"=Rate\")",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "name-that-becomes-a-cell",
+    "detail": "=Rate entered again in T-2!A5: formula of T-2!A5: Some(\"=@Rate\"), not Some(\"=Rate\")",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "reentry",
+    "seed": 52,
+    "signature": "reentry | formula | formula name | =R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "name",
+      "Rate",
+      "=OFFSET('T-2'!$A$5,1,0)"
+    ],
+    [
+      "formula",
+      "T-2!A5",
+      "=Rate"
+    ],
+    [
+      "name",
+      "Rate",
+      "='T-2'!$B$12:$B$12"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "T-2"
+      }
+    ]
+  }
+}

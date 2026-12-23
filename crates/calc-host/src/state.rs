@@ -268,6 +268,10 @@ pub struct HostState {
     /// Sheet protection a macro set (`Some`) or removed (`None`), saved as `sheetProtection` (dc-9b7zd).
     pub(crate) sheet_protection_saves:
         std::collections::BTreeMap<SheetId, Option<crate::sheet_protection::HeldProtection>>,
+    /// The ranges that may be changed on a protected sheet, for the sheets where they were changed since the file was
+    /// opened, and the ranges whose password was given.
+    pub(crate) edit_ranges: std::collections::BTreeMap<SheetId, crate::edit_ranges::HeldRanges>,
+    pub(crate) unlocked_ranges: std::collections::BTreeSet<(SheetId, String)>,
     /// Structure protection set (`Some(Some(..))`) or removed (`Some(None)`) since the file was opened.
     pub(crate) book_protection: Option<Option<calc_doc::BookProtection>>,
     /// Who the edit under way comes from (dc-l74t0): a program inside an object-model write, else a person.
@@ -784,6 +788,8 @@ impl HostState {
             application: Some(crate::facts::excel_application()),
             sheet_view_overrides: Default::default(),
             sheet_protection_saves: std::collections::BTreeMap::new(),
+            edit_ranges: std::collections::BTreeMap::new(),
+            unlocked_ranges: std::collections::BTreeSet::new(),
             book_protection: None,
             editor: crate::Editor::Person,
             display_objects: None,
@@ -813,6 +819,8 @@ impl HostState {
         ));
         host.sheet_view_overrides = std::cell::RefCell::new(std::rc::Rc::new(std::cell::RefCell::new(self.overrides().borrow().clone())));
         host.sheet_protection_saves = self.sheet_protection_saves.clone();
+        host.edit_ranges = self.edit_ranges.clone();
+        host.unlocked_ranges = self.unlocked_ranges.clone();
         host.book_protection = self.book_protection.clone();
         host.display_objects = self.display_objects;
         host.vba_project = self.vba_project.clone();

@@ -563,7 +563,7 @@ fn new_sheet_placement_is_typed_and_does_not_create_the_sheet() {
     let (host, original) = workbook();
     let port = port(&host);
     let proposal = query::NewSheetPlacement {
-        name: "Analysis".into(),
+        name: "Notebook".into(),
         kind: PlacementKind::Array,
         shape: Some(PlacementShape { rows: 5, columns: 7 }),
     };
@@ -1944,11 +1944,11 @@ fn the_view_part_answer_decodes_to_its_query_type() {
 fn a_first_entry_on_a_new_sheet_keeps_its_apostrophe() {
     let (host, _) = workbook();
     let connection = port(&host);
-    let placement = query::NewSheetPlacement { name: "Analysis".into(), kind: PlacementKind::Scalar, shape: None };
+    let placement = query::NewSheetPlacement { name: "Notebook".into(), kind: PlacementKind::Scalar, shape: None };
     let placed = query::NewSheetPlacement::decode(connection.ask(placement.request(), BUDGET).unwrap()).unwrap();
     let (at, label) = (placed.body.at, placed.body.label.unwrap());
     let mut edit = batch(1, vec![
-        Change::Model(ModelChange::InsertWorksheet { name: "Analysis".into(), sheet: Sheet(at.0, at.1), hidden: false }),
+        Change::Model(ModelChange::InsertWorksheet { name: "Notebook".into(), sheet: Sheet(at.0, at.1), hidden: false }),
         enter(label, "'2026"),
         enter(at, "12"),
     ]);
@@ -7032,6 +7032,62 @@ fn dc_sei2d__shapes_text_boxes_lines_and_pictures_are_inserted_and_changed() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__alt_text_of_shapes_pictures_and_charts_stays_in_the_file() {
+    use calc_skin::{DrawingEdit, NewDrawing};
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/layers.xlsx"));
+    let connection = port(&host);
+    let batch = std::cell::Cell::new(0);
+    let run = |change| {
+        batch.set(batch.get() + 1);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(batch.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    let described = |host: &SkinHost, sheet| {
+        let objects = read_objects(&port(host), sheet);
+        let charts = objects.charts.into_iter().map(|chart| match chart.source {
+            SourceRef::Object { name, .. } => (name, chart.description),
+            other => panic!("{other:?}"),
+        });
+        charts.chain(objects.drawings.into_iter().map(|drawing| (drawing.name, drawing.description))).collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let describe = |names: &[&str], text: &str| {
+        let names = names.iter().map(|name| (*name).to_owned()).collect();
+        run(ModelChange::ChangeDrawings { sheet, names, change: DrawingEdit::AltText(text.into()) })
+    };
+    let chart = read_objects(&connection, sheet).charts.into_iter().find_map(|chart| match chart.source {
+        SourceRef::Object { name, .. } => Some(name),
+        _ => None,
+    }).unwrap();
+    let frame = ObjectFrame::Absolute { x: 10.0, y: 40.0, width: 96.0, height: 48.0 };
+    run(ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "ellipse".into(), caption: "Oval".into() }, frame }).unwrap();
+    let oval = described(&host, sheet).into_keys().find(|name| name.starts_with("Oval ")).unwrap();
+
+    // An object of the file, a chart of the file and a new object.
+    let text = "Sales \"up\" & <rising>\nsince March";
+    for name in ["Badge", &chart, &oval] {
+        describe(&[name], text).unwrap();
+        assert_eq!(described(&host, sheet)[name].as_deref(), Some(text), "{name}");
+    }
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!(described(&host, sheet)[&oval], None);
+    connection.run(Operation::Redo).unwrap();
+    assert!(describe(&["Badge", &oval], "two").is_err());
+    assert!(describe(&["Nothing"], "none").is_err());
+
+    let mut saved = Vec::new();
+    host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+    let (again, own) = object_fixture(&saved);
+    let kept = described(&again, own);
+    assert!(["Badge", &chart, &oval].iter().all(|name| kept[*name].as_deref() == Some(text)), "{kept:?}");
+    // Empty text takes it away.
+    describe(&["Badge"], "").unwrap();
+    assert_eq!(described(&host, sheet)["Badge"], None);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__a_typed_formula_gets_the_closing_parentheses_it_lacks() {
     let (host, sheet) = workbook();
     let operator = port(&host);
@@ -7878,6 +7934,7 @@ fn saved_chart_tab_opens_and_can_be_reselected_without_a_model_edit() {
             sheets: Default::default(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -8046,6 +8103,45 @@ fn outline_level_buttons_expand_to_the_chosen_level_in_one_edit() {
     assert!(hidden(3) && hidden(4) && !hidden(2));
     let refused = operator.commit(revised(6, stamp(), level(9)));
     assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__auto_outline_groups_the_detail_of_summary_formulas() {
+    use std::collections::BTreeSet;
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let auto = |area| ModelChange::AutoOutline { sheet, area };
+    let groups = || {
+        let geometry = ask(&operator, query::Geometry { sheet });
+        let of = |bands: &[calc_skin::OutlineBand]| bands.iter().map(|band| (band.level, band.first, band.last)).collect::<BTreeSet<_>>();
+        (of(&geometry.row_groups), of(&geometry.column_groups))
+    };
+    // Two subtotals and their total, and a total of each row beside it.
+    let texts = [
+        [(1, "1"), (2, "2"), (3, "=SUM(A1:B1)")], [(1, "3"), (2, "4"), (3, "=A2+B2")], [(1, "=SUM(A1:A2)"), (2, "=SUM(B1:B2)"), (3, "=SUM(A3:B3)")],
+        [(1, "5"), (2, "6"), (3, "=SUM(A4:B4)")], [(1, "7"), (2, "8"), (3, "=SUM(A5:B5)")], [(1, "=SUM(A4:A5)"), (2, "=SUM(B4:B5)"), (3, "=SUM(A6:B6)")],
+        [(1, "=A3+A6"), (2, "=B3+B6"), (3, "=SUM(A7:B7)")],
+    ];
+    let cells = (1..).zip(texts).flat_map(|(row, texts)| texts.map(move |(column, text)| enter(at(row, column), text))).collect();
+    let mut data = batch(1, cells);
+    (data.workbook, data.base) = (Some(stamp().workbook), Some(stamp().model));
+    operator.commit(data).unwrap();
+    while host.advance() {}
+    operator.commit(revised(2, stamp(), ModelChange::GroupBands { sheet, rows: true, first: 20, last: 22, group: true })).unwrap();
+    operator.commit(revised(3, stamp(), auto(None))).unwrap();
+    // The group that was there is gone.
+    assert_eq!(groups(), (BTreeSet::from([(1, 1, 6), (2, 1, 2), (2, 4, 5)]), BTreeSet::from([(1, 1, 2)])));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(groups().0, BTreeSet::from([(1, 20, 22)]));
+    operator.commit(revised(4, stamp(), auto(Some(Area(at(1, 1), at(3, 2)))))).unwrap();
+    assert_eq!(groups(), (BTreeSet::from([(1, 1, 2)]), BTreeSet::new()));
+    // Without a summary formula nothing changes.
+    let refused = operator.commit(revised(5, stamp(), auto(Some(Area(at(1, 1), at(2, 2))))));
+    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason == "Cannot create an outline."), "{refused:?}");
+    assert_eq!(groups().0, BTreeSet::from([(1, 1, 2)]));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -10503,7 +10599,7 @@ fn dc_1u7pt__a_page_makes_a_data_table() {
     part.workbook = Some(stamp().workbook);
     part.base = Some(stamp().model);
     let refused = operator.commit(part);
-    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason.contains("Cannot change part of a data table.")), "{refused:?}");
+    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason.contains("Can't change part of a data table.")), "{refused:?}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -10747,6 +10843,14 @@ fn dc_971p_57__open_notes_keep_their_box_and_print_where_they_stand() {
     assert!(shown.plan.pages.len() > pages, "the note's box lies on a page of its own");
     let [open] = &shown.open_notes[..] else { panic!("only the note that stays open prints") };
     assert_eq!((open.at, open.text.as_str(), &open.look), (at(60, 2), "Far below", &below));
+
+    // Show All Notes prints them all; switched off, it closes also the one that stayed open by itself.
+    change(&host, 5, ModelChange::ShowAllNotes { shown: true });
+    assert_eq!(print(&host, sheet).open_notes.iter().map(|note| note.at).collect::<Vec<_>>(), [at(1, 1), at(60, 2)]);
+    change(&host, 6, ModelChange::ShowAllNotes { shown: false });
+    assert!(print(&host, sheet).open_notes.is_empty());
+    change(&host, 7, ModelChange::ShowAllNotes { shown: false });
+    change(&host, 8, ModelChange::ReviewCell { at: at(60, 2), change: ReviewChange::ShowNote { shown: true } });
 
     // Rows inserted inside the box make it longer, and the file says the same.
     host.with_session(SelectionCause::History, |session| {

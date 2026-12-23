@@ -186,7 +186,7 @@ mod drawing_edit;
 mod object_copy;
 pub use object_copy::{ChartDestination, ObjectCopy};
 pub use drawing_edit::{DrawingChange, NewObject};
-pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_secondary, primary_axis};
+pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 mod chart_source;
 mod command;
 mod domain;
@@ -329,6 +329,8 @@ pub use calc_fml::{
 pub use calc_fml::reference::TextReference as ReferenceTarget;
 
 mod presentation_commands;
+mod edit_ranges;
+pub use edit_ranges::{EditRangeTo, RangePassword};
 mod sheet_protection;
 pub use sheet_protection::{Allow, Editor, ProtectSheet, ProtectedEdit, ProtectionRefusal, SheetProtection};
 pub use calc_engine::{
@@ -364,7 +366,7 @@ pub use sparkline_styles::{SPARKLINE_COLORS, SparklineStyle, sparkline_style_of,
 pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineSources, SparklineView};
 mod review;
 pub use calc_doc_model::NoteStylePatch;
-pub use review::{ReviewAction, note_frame, prepare_convert_notes};
+pub use review::{ReviewAction, note_frame, prepare_convert_notes, prepare_show_notes};
 
 mod copy_metadata;
 

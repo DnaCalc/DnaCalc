@@ -1,7 +1,9 @@
 //! Outline commands use the existing axis edit, history and visibility path.
-use crate::{CellEdit, HostState};
+use crate::{CellEdit, CellInput, HostState};
 use calc_doc_model::{Axis, AxisFormatEdit};
-use calc_value::{CellKey, SheetId};
+use calc_value::{CellKey, GridArea, SheetId};
+use std::collections::{BTreeMap, BTreeSet};
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// Change the grouping or visibility of rows or columns on one worksheet.
 pub enum OutlineChange {
@@ -35,9 +37,65 @@ pub enum OutlineChange {
     ShowLevel(u8),
     /// Remove every group while preserving hidden detail.
     Clear,
+    /// Replace every group by those the formulas inside this area show, as [`detail_of_formulas`] finds them.
+    Auto(GridArea),
     /// Put summaries after the detail when true or before it when false.
     SummaryAfter(bool),
 }
+/// The most levels of groups a worksheet has.
+const LEVELS: u8 = 7;
+
+/// Data > Group > Auto Outline: the level of each row or column that is detail of a summary formula. Microsoft's page
+/// "Outline (group) data in a worksheet" asks for summary formulas beside their detail. Here a formula is one when
+/// everything it reads stands in its own column (for rows; in its own row for columns), all on the side where the
+/// outline has its detail, and reaches the cell next to it. Its detail is everything from there to the farthest cell it
+/// reads; where that is itself a summary, its own detail belongs to it, so a total of subtotals takes in all of it.
+fn detail_of_formulas(host: &HostState, rows: bool, within: GridArea, after: bool) -> BTreeMap<u32, u8> {
+    let along = |at: CellKey| if rows { at.row() } else { at.column() };
+    let across = |at: CellKey| if rows { at.column() } else { at.row() };
+    let sheet = within.sheet();
+    let mut found = BTreeSet::new();
+    for (at, input) in host.model().sheet_cells(sheet).into_iter().flatten() {
+        if !matches!(input, CellInput::Formula(_)) || !within.contains(at) {
+            continue;
+        }
+        let read = host.precedents(at).unwrap_or_default();
+        let beside = |area: &GridArea| {
+            area.sheet() == sheet && across(area.first()) == across(at) && across(area.last()) == across(at)
+        };
+        let (Some(first), Some(last)) = (
+            read.iter().map(|area| along(area.first())).min(), read.iter().map(|area| along(area.last())).max(),
+        ) else { continue };
+        let reaches = if after { last + 1 == along(at) } else { first == along(at) + 1 };
+        if reaches && read.iter().all(beside) {
+            found.insert((first, last));
+        }
+    }
+    // A summary stands at the open end of its detail. Each round reaches one level of summaries further.
+    for _ in 0..LEVELS {
+        let all = found.clone();
+        let farthest = |edge: u32| if after {
+            all.iter().filter(|(_, last)| last + 1 == edge).map(|(first, _)| *first).min()
+        } else {
+            all.iter().filter(|(first, _)| *first == edge + 1).map(|(_, last)| *last).max()
+        };
+        found = all.iter().map(|&(first, last)| if after {
+            (farthest(first).unwrap_or(first), last)
+        } else {
+            (first, farthest(last).unwrap_or(last))
+        }).collect();
+        if found == all {
+            break;
+        }
+    }
+    let mut levels = BTreeMap::new();
+    for index in found.iter().flat_map(|&(first, last)| first..=last) {
+        let level = levels.entry(index).or_insert(0);
+        *level = (*level + 1).min(LEVELS);
+    }
+    levels
+}
+
 pub(crate) fn prepare(
     host: &HostState,
     sheet: SheetId,
@@ -143,7 +201,7 @@ pub(crate) fn prepare(
         }
         // Documented Excel behaviour: hidden rows and columns stay hidden.
         // https://support.microsoft.com/en-us/office/outline-group-data-in-a-worksheet-08ce98c4-0063-4d42-8ac7-8278c49e9aff
-        OutlineChange::Clear => {
+        OutlineChange::Clear | OutlineChange::Auto(_) => {
             let hidden = old.outlined();
             for (index, f) in old.bands(sheet, axis) {
                 if f.outline_level() > 0 || f.collapsed() != 0 {
@@ -152,6 +210,11 @@ pub(crate) fn prepare(
                         let f = next.get(sheet, axis, index).with_hidden(true);
                         next.set(AxisFormatEdit::new(sheet, axis, index, f).expect("outline coordinate"));
                     }
+                }
+            }
+            if let OutlineChange::Auto(within) = change {
+                for (index, level) in detail_of_formulas(host, rows, within, old.summary_after(sheet, axis)) {
+                    put(&mut next, index, level, 0);
                 }
             }
         }
@@ -250,7 +313,7 @@ pub(crate) fn prepare(
             }
         }
     }
-    let indices: std::collections::BTreeSet<_> = old
+    let indices: BTreeSet<_> = old
         .bands(sheet, axis)
         .chain(next.bands(sheet, axis))
         .map(|(i, _)| i)

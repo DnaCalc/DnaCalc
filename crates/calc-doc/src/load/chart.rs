@@ -107,12 +107,13 @@ pub(crate) fn read_charts(
             return read;
         }
     };
-    for Frame { name, anchor, id, edit_as, hidden, prints } in frames {
+    for Frame { name, description, anchor, id, edit_as, hidden, prints } in frames {
         let chart = related(package, &drawing, Some(&id), CHART)
             .and_then(|part| read_chart(package, &part, name, anchor, budget).ok())
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
+                chart.description = description;
                 chart.prints = prints;
                 chart
             });
@@ -122,12 +123,13 @@ pub(crate) fn read_charts(
         }
     }
     // Excel 2016's charts, after the others (dc-zjsg.6).
-    for Frame { name, anchor, id, edit_as, hidden, prints } in super::chartex::frames(package, &drawing) {
+    for Frame { name, description, anchor, id, edit_as, hidden, prints } in super::chartex::frames(package, &drawing) {
         match related(package, &drawing, Some(&id), super::chartex::CHARTEX)
             .and_then(|part| super::chartex::read(package, &part, name, anchor, budget))
             .map(|mut chart| {
                 chart.edit_as = edit_as;
                 chart.hidden = hidden;
+                chart.description = description;
                 chart.prints = prints;
                 chart
             })
@@ -146,6 +148,7 @@ fn number(text: &str) -> i64 {
 /// A chart's frame in a drawing part.
 pub(super) struct Frame {
     pub name: String,
+    pub description: Option<String>,
     pub anchor: ChartAnchor,
     /// The relationship that leads to the chart part.
     pub id: String,
@@ -203,6 +206,7 @@ fn read_drawing(
         let mut frame = false;
         let mut unsupported = false;
         let mut prints = true;
+        let mut description = None;
         loop {
             match events.next()? {
                 Some(XmlEvent::Start(child)) => {
@@ -222,6 +226,7 @@ fn read_drawing(
                         "graphicFrame" => frame = true,
                         "cNvPr" if frame => {
                             name = child.attribute("name").unwrap_or_default().to_owned();
+                            description = child.attribute("descr").map(str::to_owned);
                             hidden = matches!(child.attribute("hidden"), Some("1" | "true"));
                         }
                         "chart" if child.name.is(CHART_NAMESPACE, "chart") => {
@@ -279,7 +284,7 @@ fn read_drawing(
                 height,
             },
         };
-        frames.push(Frame { name, anchor, id, edit_as, hidden, prints });
+        frames.push(Frame { name, description, anchor, id, edit_as, hidden, prints });
     }
     Ok((frames, other_objects))
 }
@@ -341,6 +346,7 @@ fn read_chart_xml_within(
         edit_as: None,
         part: part.to_owned(),
         name,
+        description: None,
         hidden: false,
         prints: true,
         anchor,
@@ -1595,6 +1601,22 @@ mod tests {
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dc_zjsg_6__the_paint_of_the_lines_and_bars_of_a_stock_chart_is_read() {
+        let line = |color: &str| format!(r#"<c:spPr><a:solidFill><a:srgbClr val="{color}"/></a:solidFill><a:ln w="19050"><a:solidFill><a:srgbClr val="{color}"/></a:solidFill></a:ln></c:spPr>"#);
+        let text = format!(
+            r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea><c:stockChart><c:dropLines>{}</c:dropLines><c:hiLowLines>{}</c:hiLowLines><c:upDownBars><c:upBars>{}</c:upBars><c:downBars>{}</c:downBars></c:upDownBars></c:stockChart></c:plotArea></c:chart></c:chartSpace>"#,
+            line("0000A1"), line("0000A2"), line("0000A3"), line("0000A4")
+        );
+        let xml = XmlPart::new("chart.xml".into(), text.into_bytes(), crate::xml::XmlLimits::default());
+        let chart = read_chart_xml(&xml, "chart.xml", "Chart".into(), ChartAnchor::Absolute { x: 0, y: 0, width: 100, height: 100 }).unwrap();
+        let plot = &chart.plots[0];
+        for (paint, color) in [(&plot.drop_paint, "0000A1"), (&plot.high_low_paint, "0000A2"), (&plot.up_paint, "0000A3"), (&plot.down_paint, "0000A4")] {
+            assert_eq!((paint.fill.as_deref(), paint.line.as_deref(), paint.width), (Some(color), Some(color), Some(19050)));
+        }
+    }
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn value_labels_accept_only_an_unambiguous_show_value_flag() {
         for (labels, expected, linked) in [
             (r#"<c:showVal val="1"/>"#, Some(true), false),
@@ -1815,6 +1837,15 @@ fn read_paint(
             (["chart", "plotArea", "dTable", "spPr", rest @ ..], _) => (chart.data_table.as_mut().map(|table| &mut table.paint), rest),
             (["spPr", rest @ ..], _) => (Some(&mut chart.area_paint), rest),
             (["chart", "plotArea", "spPr", rest @ ..], _) => (Some(&mut chart.plot_paint), rest),
+            (["chart", "plotArea", plot, "hiLowLines", "spPr", rest @ ..], _) if plot.ends_with("Chart") => {
+                (chart.plots.last_mut().map(|plot| &mut plot.high_low_paint), rest)
+            }
+            (["chart", "plotArea", plot, "dropLines", "spPr", rest @ ..], _) if plot.ends_with("Chart") => {
+                (chart.plots.last_mut().map(|plot| &mut plot.drop_paint), rest)
+            }
+            (["chart", "plotArea", plot, "upDownBars", bars @ ("upBars" | "downBars"), "spPr", rest @ ..], _) if plot.ends_with("Chart") => {
+                (chart.plots.last_mut().map(|plot| if *bars == "upBars" { &mut plot.up_paint } else { &mut plot.down_paint }), rest)
+            }
             (["chart", "plotArea", axis, "spPr", rest @ ..], _) if axis.ends_with("Ax") => {
                 (chart.axes.last_mut().map(|axis| &mut axis.paint), rest)
             }

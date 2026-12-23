@@ -506,7 +506,10 @@ impl Walk<'_, '_> {
         let formula = (self.name_formula)(sheet, text);
         let vector = formula.map(named_vector).unwrap_or_default();
         Shape {
-            multi: vector != VectorShape::Single && formula.is_none_or(|formula| !is_constant(formula)),
+            // One cell written as a range, `$B$12:$B$12`, is a range (Excel 16.0.20625, dc-v3ikr.50).
+            multi: formula.is_none_or(|formula| {
+                (vector != VectorShape::Single || formula.contains(':')) && !is_constant(formula)
+            }),
             vector,
             ..Shape::default()
         }

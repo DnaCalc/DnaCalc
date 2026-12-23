@@ -263,8 +263,16 @@ pub struct PlotView {
     pub bubble_width: bool,
     /// Whether a stock or line plot shows high-low lines.
     pub high_low_lines: bool,
+    /// Their outline, as the file states it.
+    pub high_low_paint: PaintView,
     /// Whether line or area points are connected to their category axis by drop lines.
     pub drop_lines: bool,
+    /// Their outline, as the file states it.
+    pub drop_paint: PaintView,
+    /// How the file paints the bars from the opening to a higher and to a lower closing price.
+    pub up_paint: PaintView,
+    /// The bars down to a lower closing price.
+    pub down_paint: PaintView,
     /// A waterfall's subtotal points, by index.
     pub subtotals: Vec<u32>,
     /// A box and whisker's quartile method (inclusive or exclusive) and what it shows: mean markers, mean line,
@@ -327,6 +335,8 @@ impl ChartDefaults {
 pub struct ChartView {
     /// The frame's name (`Chart 1`).
     pub name: String,
+    /// The frame's alternative text.
+    pub description: Option<String>,
     /// Package part path identifying this chart.
     pub part: String,
     /// Position and sizing behavior on the worksheet.
@@ -631,7 +641,11 @@ impl HostState {
                         },
                         bubble_width: plot.bubble_width,
                         high_low_lines: plot.high_low_lines,
+                        high_low_paint: painted(&plot.high_low_paint),
                         drop_lines: plot.drop_lines,
+                        drop_paint: painted(&plot.drop_paint),
+                        up_paint: painted(&plot.up_paint),
+                        down_paint: painted(&plot.down_paint),
                         subtotals: plot.subtotals.clone(),
                         box_inclusive: plot.box_inclusive,
                         binning: plot.binning.clone(),
@@ -780,6 +794,7 @@ impl HostState {
                                 let paint = framed(&series.paint, &series.fill, &series.line);
                                 let marked = match plot.kind.as_str() {
                                     "lineChart" => plot.markers || series.marker.is_some(),
+                                    "stockChart" => series.marker.is_some(),
                                     "scatterChart" => true,
                                     "radarChart" => plot.style.as_deref() == Some("marker"),
                                     _ => false,
@@ -871,6 +886,7 @@ impl HostState {
             let title = self.shown_chart_title(sheet, chart);
             views.push(ChartView {
                 name: chart.name.clone(),
+                description: chart.description.clone(),
                 part: chart.part.clone(),
                 size: self.place_size(&place),
                 place,
@@ -1763,17 +1779,19 @@ pub struct AxisFit {
 impl AxisFit {
     /// The fit of a plot of `kind` in a chart `size` points across and high whose value axis labels are `font`
     /// points, as Excel 16.0 fits them (lane ww4's 145 readings, 2026-11-22;
-    /// docs/plan/windows-evidence/ww4-chart-axis): a column, line or area chart's vertical axis aims at
+    /// docs/plan/windows-evidence/ww4-chart-axis): a column, line, area or stock chart's vertical axis aims at
     /// one interval per one and a half label sizes of the chart's height less 38 pt, at most 10.1 (10 to 10.2 by the
     /// charts of docs/research/charts-2026-12-23, 7c and r3d; the rest is fitted to charts
     /// 100 to 360 pt high with labels of 10, 12 and 16 pt; every reading's window is met, the narrowest by about 1%,
-    /// so the constants are pinned only that closely); a bar chart's horizontal axis at 6.7 and a radar's at 7.25
-    /// (measured at 360 x 216 pt, and the bars at 378 x 236 pt too: 6.3 to 7.1). Other kinds, and a chart of unknown size, keep 8.
+    /// so the constants are pinned only that closely); a radar's at 7.25 (measured at 360 x 216 pt). A bar chart's horizontal axis aims at a whole number of
+    /// intervals, at most 10: one per 4.14 label sizes of `size`'s width, which leaves out a legend beside the plot
+    /// (15 charts 200 to 720 pt wide with labels of 9, 10 and 14 pt on 23 December 2026: 4.0 to 4.29 meets them all;
+    /// height, number format and data table count for nothing). Other kinds, and a chart of unknown size, keep 8.
     pub fn for_plot(kind: &ChartKind, size: Option<(f64, f64)>, font: f64) -> AxisFit {
         let intervals = match (kind, size) {
-            (ChartKind::Bar, _) => 6.7,
+            (ChartKind::Bar, Some((width, _))) => (width / (4.14 * font)).floor().clamp(1.0, 10.0),
             (ChartKind::Radar, _) => 7.25,
-            (ChartKind::Column | ChartKind::Line | ChartKind::Area, Some((_, height))) => {
+            (ChartKind::Column | ChartKind::Line | ChartKind::Area | ChartKind::Stock, Some((_, height))) => {
                 ((height - 38.0) / (1.5 * font)).clamp(1.0, 10.1)
             }
             _ => 8.0,
@@ -2428,18 +2446,29 @@ pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, 
         low,
         high,
         Some(axis),
-        // Shares end at 100%: no room is left past them. Along a bar chart they had steps of 20% from -60% to 100%
-        // (docs/research/charts-2026-12-23, 7b), more than the six a bar chart's other axes were measured with.
+        // Shares end at 100%: no room is left past them.
         Some({
             let shares = sharing().any(|p| p.percent);
-            let fit = AxisFit::for_plot(kind, chart.size, font);
+            let fit = AxisFit::for_plot(kind, chart.size.map(|(width, height)| (width - legend_room(chart), height)), font);
             AxisFit {
                 bubble_room: None,
                 pad_maximum: *kind != ChartKind::Radar && !shares,
-                intervals: if shares && *kind == ChartKind::Bar { 8. } else { fit.intervals },
+                intervals: fit.intervals,
             }
         }),
     )
+}
+
+/// About how many points of a chart's width a legend beside its plot takes: its longest name, its key and the space
+/// around them.
+fn legend_room(chart: &ChartView) -> f64 {
+    if chart.legend_over || !matches!(chart.legend.as_deref(), Some(position) if !matches!(position, "t" | "b")) {
+        return 0.;
+    }
+    let size = chart.element_text.get("legend").and_then(|text| text.size).or(chart.text_style.size)
+        .filter(|n| (100..=40900).contains(n)).map_or(10., |n| f64::from(n) / 100.);
+    let longest = chart.plots.iter().flat_map(|plot| &plot.series).map(|series| series.name.chars().count()).max().unwrap_or(0);
+    longest as f64 * size * 0.55 + 25.
 }
 
 /// The size in points of an axis' labels.
@@ -3953,6 +3982,7 @@ pub(crate) fn assemble(
         looks: calc_doc_model::ChartLooks { titled, ..Default::default() },
         part,
         name,
+        description: None,
         hidden: false,
         prints: true,
         anchor: new.anchor,
@@ -4083,6 +4113,18 @@ pub(crate) fn prepare_frame_visible(
     host.loaded()
         .check_chart_set_on(sheet, &charts, is_chart_sheet(host, sheet))
         .map_err(|e| e.to_string())?;
+    Ok(vec![crate::CellEdit::Charts { sheet, charts }])
+}
+
+pub(crate) fn prepare_description(host: &HostState, sheet: SheetId, part: &str, text: &str) -> Result<Vec<crate::CellEdit>, String> {
+    editable(host, sheet, &|reason: &str| reason.to_owned())?;
+    let mut charts = host.model().definitions().charts(sheet).to_vec();
+    let chart = charts.iter_mut().find(|chart| chart.part == part).ok_or("The chart no longer exists")?;
+    let description = Some(text.to_owned()).filter(|text| !text.is_empty());
+    if chart.description == description {
+        return Ok(Vec::new());
+    }
+    chart.description = description;
     Ok(vec![crate::CellEdit::Charts { sheet, charts }])
 }
 
