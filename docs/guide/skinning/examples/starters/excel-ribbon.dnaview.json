@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "492ffcb40e6d3c14",
+      "revision": "ed9013c47bb4792e",
       "tabs": [
         {
           "command": "file.page",
@@ -4150,7 +4150,9 @@
               "label": "Sheet Options"
             },
             {
+              "captioned": true,
               "command": "grid.toggle-gridlines",
+              "icon": "check-box",
               "id": "TabPageLayoutExcel.GroupPageLayoutSheetOptions.ViewSheetGridlines",
               "keytip": "Y V G",
               "kind": "toggle",
@@ -4158,7 +4160,9 @@
               "line": "second-of-three"
             },
             {
+              "captioned": true,
               "command": "classic.print-gridlines",
+              "icon": "check-box",
               "id": "TabPageLayoutExcel.GroupPageLayoutSheetOptions.SheetPrintGridlines",
               "keytip": "Y P G",
               "kind": "toggle",
@@ -4166,7 +4170,9 @@
               "line": "third-of-three"
             },
             {
+              "captioned": true,
               "command": "grid.toggle-headings",
+              "icon": "check-box",
               "id": "TabPageLayoutExcel.GroupPageLayoutSheetOptions.ViewSheetHeadings",
               "keytip": "Y V H",
               "kind": "toggle",
@@ -4174,7 +4180,9 @@
               "line": "second-of-three"
             },
             {
+              "captioned": true,
               "command": "classic.print-headings",
+              "icon": "check-box",
               "id": "TabPageLayoutExcel.GroupPageLayoutSheetOptions.SheetPrintHeadings",
               "keytip": "Y P H",
               "kind": "toggle",
@@ -6700,7 +6708,9 @@
               }
             },
             {
+              "captioned": true,
               "command": "grid.toggle-gridlines",
+              "icon": "check-box",
               "id": "w-v-g",
               "keytip": "V G",
               "kind": "toggle",
@@ -6708,7 +6718,9 @@
               "line": "second-of-three"
             },
             {
+              "captioned": true,
               "command": "shell.show-formula-bar",
+              "icon": "check-box",
               "id": "TabView.GroupViewShowHide.ViewFormulaBar",
               "keytip": "V F",
               "kind": "toggle",
@@ -6716,7 +6728,9 @@
               "line": "third-of-three"
             },
             {
+              "captioned": true,
               "command": "grid.toggle-headings",
+              "icon": "check-box",
               "id": "TabView.GroupViewShowHide.ViewHeadings",
               "keytip": "V H",
               "kind": "toggle",
