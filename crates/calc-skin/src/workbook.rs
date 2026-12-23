@@ -496,6 +496,9 @@ pub struct WorksheetPrint {
     /// The form controls that print, which lie over the drawings.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub controls: Vec<crate::FormControlObject>,
+    /// The notes that stay open on the sheet and print there, over everything else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_notes: Vec<OpenNote>,
     pub settings: crate::print::PageSettings,
     pub geometry: WorksheetGeometry,
     pub cells: CellWindow,
@@ -1220,6 +1223,94 @@ pub struct CellReview {
     /// The note stands open beside its cell.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shown: bool,
+    /// Where the box of a note stands when it is open, and how it looks. `None` for a comment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub look: Option<Box<NoteLook>>,
+}
+
+/// A note in its box on the sheet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenNote {
+    pub at: Key,
+    pub text: String,
+    pub look: NoteLook,
+}
+
+/// The box of a note: its corners, its color and the parts of its text that look different.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteLook {
+    pub from: NoteCorner,
+    pub to: NoteCorner,
+    /// `RRGGBB`, or `none` for a box without a fill. `None` is the color of a new note.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<NoteRun>,
+}
+
+/// A corner of a note's box in a cell, with the offset in that cell in pixels at 100 %.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteCorner {
+    pub cell: Key,
+    pub dx: u32,
+    pub dy: u32,
+}
+
+/// Part of a note's text, from one UTF-16 position to another, that does not look like the rest.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteRun {
+    pub start: u32,
+    pub end: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bold: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub italic: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strike: bool,
+    /// `RRGGBB`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// In points.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<String>,
+}
+
+impl NoteLook {
+    pub fn frame(&self) -> crate::ObjectFrame {
+        let corner = |corner: NoteCorner| crate::ObjectCorner {
+            cell: corner.cell,
+            dx: f64::from(corner.dx),
+            dy: f64::from(corner.dy),
+        };
+        crate::ObjectFrame::Cells { from: corner(self.from), to: corner(self.to) }
+    }
+
+    pub fn retained_bytes(&self) -> usize {
+        256 + 192 * self.runs.len()
+    }
+
+    /// The text in pieces of one look; `None` for the look of a new note's text.
+    pub fn pieces(&self, text: &str) -> Vec<(String, Option<&NoteRun>)> {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let mut pieces = Vec::new();
+        let mut at = 0;
+        let mut push = |from: usize, to: usize, run| {
+            if from < to {
+                pieces.push((String::from_utf16_lossy(&units[from..to]), run));
+            }
+        };
+        for run in &self.runs {
+            let start = (run.start as usize).clamp(at, units.len());
+            let end = (run.end as usize).clamp(start, units.len());
+            push(at, start, None);
+            push(start, end, Some(run));
+            at = end;
+        }
+        push(at, units.len(), None);
+        pieces
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

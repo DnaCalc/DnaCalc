@@ -110,6 +110,18 @@ pub fn print_areas(
             right = right.max(metrics.col_at(x - 1e-7, calc_value::MAX_COLUMNS));
         }
     }
+    // Notes that print where they stand open are objects of the sheet too.
+    let setup = host.model().definitions().page_setup(sheet);
+    if setup.get("pageSetup", "cellComments") == Some("asDisplayed") && shown {
+        let metrics = std::cell::OnceCell::new();
+        for note in host.model().definitions().review_notes(sheet).iter().filter(|note| note.shown) {
+            let metrics = metrics.get_or_init(|| calc_session_types::metrics::sheet_metrics(Some(geometry.bands())));
+            let [.., right_cell, dx, bottom_cell, dy] = crate::note_frame(note).anchor(note.at);
+            let (x, y) = (metrics.col_start(right_cell + 1) + f64::from(dx), metrics.row_start(bottom_cell + 1) + f64::from(dy));
+            bottom = bottom.max(metrics.row_at(y - 1e-7, calc_value::MAX_ROWS));
+            right = right.max(metrics.col_at(x - 1e-7, calc_value::MAX_COLUMNS));
+        }
+    }
     if let Some(a) = host.used_area(sheet) {
         bottom = bottom.max(a.last().row());
         right = right.max(a.last().column());

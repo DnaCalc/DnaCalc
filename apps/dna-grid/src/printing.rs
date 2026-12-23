@@ -823,7 +823,7 @@ fn region(
     let first = region.area.0;
     let last = region.area.1;
     // Use worksheet coordinates for each fragment before page scaling.
-    let drawings = (!doc.charts.is_empty() || !doc.pictures.is_empty() || !doc.controls.is_empty()).then(|| {
+    let drawings = (!doc.charts.is_empty() || !doc.pictures.is_empty() || !doc.controls.is_empty() || !doc.open_notes.is_empty()).then(|| {
         let left = |x| px(x - layout.col_start(first.3));
         let top = |y| px(y - layout.row_start(first.2));
         let charts = doc.charts.iter().enumerate().filter_map(|(index, (frame, image))| {
@@ -890,9 +890,21 @@ fn region(
                     use:styled=super::objects::control_face(control, rect.width, rect.height, 1.) />
             })
         }).collect_view();
+        let notes = doc.open_notes.iter().filter_map(|note| {
+            let rect = note.look.frame().rect(&layout, 1.);
+            rect.intersects(&layout, region).then(|| {
+                let (x, y) = (layout.col_start(first.3), layout.row_start(first.2));
+                let place = super::reviews::NotePlace {
+                    rect: calc_skin::ObjectRect { x: rect.x - x, y: rect.y - y, ..rect },
+                    corner: (layout.col_start(note.at.3 + 1) - x, layout.row_start(note.at.2) - y),
+                    scale: 1.,
+                };
+                super::reviews::open_note(note.at, &note.text, &note.look, place)
+            })
+        }).collect_view();
         view! { <div style:position="absolute" style:left="0" style:top="0" style:overflow="hidden"
             style:width=px(region.width) style:height=px(region.height)
-            style:filter=monochrome.then_some("grayscale(1)")>{drawn}{controls}</div> }
+            style:filter=monochrome.then_some("grayscale(1)")>{drawn}{controls}{notes}</div> }
     });
     let rows = (first.2..=last.2)
         .filter(|&r| layout.height(r) > 0.)

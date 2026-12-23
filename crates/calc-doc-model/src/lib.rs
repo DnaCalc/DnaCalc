@@ -75,6 +75,7 @@ mod scenario;
 pub use scenario::{ScenarioInput, WorksheetScenario, WorksheetScenarios};
 mod review;
 pub use review::{
+    NoteCorner, NoteFrame,
     NoteSpan, NoteStyle, NoteStylePatch, ReviewLink, ReviewNote, ReviewSource, note_segments,
     review_thread_text,
 };
