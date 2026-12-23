@@ -246,6 +246,8 @@ pub enum WorkbookQuery {
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
     /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.39.
     PivotDetail { at: Key },
+    /// The item whose row label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
+    PivotLabel { at: Key },
     InputCandidates {
         scope: SourceRef,
     },
@@ -763,6 +765,15 @@ pub struct AutoFitContents {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub normal_face: Option<crate::CellFace>,
     pub samples: Vec<AutoFitSample>,
+}
+
+/// The item whose row label is in a cell of a PivotTable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotLabel {
+    /// Whether the items under it show; nothing for an item of the innermost field.
+    pub expanded: Option<bool>,
+    /// For an item of the innermost field, the source fields that can go under it, each with its name.
+    pub fields: Vec<(u32, String)>,
 }
 
 /// What the columns of a Show Details sheet are fitted to. A sample's `band` is its column, from 1.
@@ -1656,6 +1667,11 @@ pub enum ModelChange {
     /// widths of its columns in digits, from `PivotDetailColumns`; a column without one has the ordinary width. New in
     /// 1.39.
     ShowPivotDetail { at: Key, widths: Vec<f64> },
+    /// Show or hide the items under the PivotTable row label at `at`. New in 1.40.
+    ExpandPivotItem { at: Key, expand: bool },
+    /// Put a source field (`PivotLabel::fields`) under the PivotTable row label at `at`, as the innermost field of the
+    /// rows, and show its items under that label only. New in 1.40.
+    AddPivotInnerField { at: Key, field: u32 },
     SetValidation {
         selected: Area,
         settings: ValidationSettings,

@@ -1,7 +1,7 @@
 //! Show Details: a double-click on a value of a PivotTable puts its source rows on a new sheet (dc-b4k8c).
 use calc_skin::grid::{Area, Key};
-use calc_skin::{Batch, Change, ModelChange, PivotDetailColumns, Refusal, query};
-use dna_kit::{InputMode, Session};
+use calc_skin::{Batch, Change, ModelChange, PivotDetailColumns, PivotLabel, Refusal, query};
+use dna_kit::{CommandId, InputMode, Invocation, Session};
 use leptos::prelude::GetUntracked;
 use web_sys::HtmlElement;
 
@@ -12,8 +12,47 @@ pub(crate) fn covers(tables: &[Area], at: Key) -> bool {
     })
 }
 
-/// Make the sheet with the rows behind the value at `at`. A cell for which Excel does nothing does nothing here.
+/// What a double-click on `at` does. The label of an item opens or closes it, and one of the innermost field asks for
+/// the field to show under it. A value gets a sheet with its rows. Any other cell does nothing.
 pub(crate) fn show(session: Session, at: Key) {
+    session.ask_once(query::PivotLabelAt { at }, move |result| {
+        let answer = match result {
+            Ok(answer) => answer,
+            Err(reason) => return session.refuse(reason),
+        };
+        if session.stamp() != Some(answer.stamp) || session.mode() != InputMode::Ready || session.active() != Some(at) {
+            return;
+        }
+        match answer.body {
+            None => show_rows(session, at),
+            Some(PivotLabel { expanded: Some(expanded), .. }) => {
+                submit(session, answer.stamp, ModelChange::ExpandPivotItem { at, expand: !expanded });
+            }
+            Some(PivotLabel { expanded: None, fields }) if !fields.is_empty() => {
+                let _ = session.run(&Invocation {
+                    command: CommandId::new(dna_kit::dialogs::pivot_detail::SHOW_DETAIL),
+                    args: serde_json::Value::Null,
+                });
+            }
+            Some(_) => {}
+        }
+    });
+}
+
+fn submit(session: Session, stamp: calc_skin::Stamp, change: ModelChange) {
+    session.submit(Batch {
+        id: String::new(),
+        workbook: Some(stamp.workbook),
+        base: Some(stamp.model),
+        expects: Vec::new(),
+        selection_seq: None,
+        label: Some(dna_kit::dialogs::pivot_detail::LABEL.into()),
+        changes: vec![Change::Model(change)],
+    });
+}
+
+/// Make the sheet with the rows behind the value at `at`.
+fn show_rows(session: Session, at: Key) {
     let budget = calc_skin::Budget { cells: 1 << 20, millis: 500, ..dna_kit::PAGE_BUDGET };
     session.ask_once_with_budget(query::PivotDetailAt { at }, budget, move |result| {
         let answer = match result {
@@ -32,16 +71,7 @@ pub(crate) fn show(session: Session, at: Key) {
         let Some(widths) = grid.and_then(|grid| widths(&grid, digit, &columns)) else {
             return session.refuse(Refusal::StaleSelection);
         };
-        session.submit(Batch {
-            id: String::new(),
-            workbook: Some(answer.stamp.workbook),
-            base: Some(answer.stamp.model),
-            expects: Vec::new(),
-            selection_seq: None,
-            // Excel's entry in the Undo list.
-            label: Some("Show/Hide Detail".into()),
-            changes: vec![Change::Model(ModelChange::ShowPivotDetail { at, widths })],
-        });
+        submit(session, answer.stamp, ModelChange::ShowPivotDetail { at, widths });
     });
 }
 

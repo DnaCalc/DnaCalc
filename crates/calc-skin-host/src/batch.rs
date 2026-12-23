@@ -88,7 +88,7 @@ pub(crate) fn detail_refusal(refused: calc_host::DetailRefusal) -> Refusal {
     use calc_host::DetailRefusal::{Label, NoValue, Refused};
     match refused {
         NoValue => invalid("Choose a value of the PivotTable"),
-        Label => Refusal::NotModelled { owner: "dc-b4k8c".into(), what: "Choosing a field to show under a label of a PivotTable".into() },
+        Label => Refusal::NotModelled { owner: "dc-b4k8c".into(), what: "Showing details under this label of a PivotTable".into() },
         Refused(reason) => Refusal::Excel { reason },
     }
 }
@@ -2290,6 +2290,29 @@ fn prepare_one(
                         edits.extend(filtered);
                         areas.push(GridArea::cell(at));
                         pivot_cache = calc_host::pivot_cache_at(host, at);
+                    }
+                }
+                ModelChange::ExpandPivotItem { at, .. } | ModelChange::AddPivotInnerField { at, .. } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Show or hide the items of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotDetail)?;
+                    let laid_out = match change {
+                        ModelChange::ExpandPivotItem { expand, .. } => calc_host::prepare_pivot_expand(host, at, *expand),
+                        ModelChange::AddPivotInnerField { field, .. } => {
+                            calc_host::prepare_pivot_inner_field(host, at, *field as usize)
+                        }
+                        _ => unreachable!("only a label's changes enter this arm"),
+                    }.map_err(|reason| Refusal::Excel { reason })?;
+                    if !laid_out.is_empty() {
+                        edits.extend(laid_out);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = before.definitions().pivots().tables().find(|table| table.area.contains(at))
+                            .map(|table| table.cache_id);
                     }
                 }
                 ModelChange::SortOnTop { selected, at, by } => {

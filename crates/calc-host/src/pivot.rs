@@ -1606,7 +1606,7 @@ pub(crate) fn prepare_item_by_shift(
             ));
         }
         let part = table.part.clone();
-        let edits = relayout_one(host, before, table, None, |changed, cache| {
+        let edits = relayout_one(host, before, table, None, None, |changed, cache| {
             add_blank_calculated_item(changed, cache, field, position)
         });
         // The new item shows in the row inserted at (measured before North; other rows follow the same item order).
@@ -1627,7 +1627,7 @@ pub(crate) fn prepare_item_by_shift(
             }
         }));
     }
-    Some(relayout_one(host, before, table, None, |changed, _| {
+    Some(relayout_one(host, before, table, None, None, |changed, _| {
         let shown = changed.fields[field]
             .items
             .iter()
@@ -1705,6 +1705,7 @@ fn add_blank_calculated_item(
             hidden: false,
             missing: false,
             calculated: true,
+            collapsed: false,
             caption: None,
         },
     );
@@ -1774,19 +1775,21 @@ fn rename_item(
     if shown(renamed).as_deref() == Some(caption.as_str()) {
         return Err(fail("The item already has that name"));
     }
-    relayout_one(host, before, table, None, |changed, _| {
+    relayout_one(host, before, table, None, None, |changed, _| {
         changed.fields[field].items[position].caption = Some(caption);
         Ok(())
     })
 }
 
 /// A change to one pivot, laid out again from its cache (the refreshed records, or the saved ones) with every other
-/// pivot of that cache; the old outputs are cleared. `let_through` is the sheet whose protection allows the change. A pivot left without room is not measured for these changes.
+/// pivot of that cache; the old outputs are cleared. `let_through` is the sheet whose protection allows the change, and
+/// `added` the source field it puts on an axis. A pivot left without room is not measured for these changes.
 pub(crate) fn relayout_one(
     host: &HostState,
     before: &PivotState,
     table: &PivotTable,
     let_through: Option<SheetId>,
+    added: Option<usize>,
     change: impl FnOnce(&mut PivotTable, &mut PivotCache) -> Result<(), String>,
 ) -> Result<Vec<CellEdit>, String> {
     let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
@@ -1807,6 +1810,7 @@ pub(crate) fn relayout_one(
         .chain(&table.column_fields)
         .filter_map(|&f| usize::try_from(f).ok())
         .chain(table.page_fields.iter().map(|page| page.field as usize))
+        .chain(added)
         .collect();
     let (area, cache) = layout_cache(
         host,

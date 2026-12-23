@@ -155,7 +155,7 @@ pub fn prepare_pivot_filter(
     let all = shown.len() == choices.items.len();
     // A report filter with one item keeps it as its choice; with several it hides the others.
     let single = (page.is_some() && !all && shown.len() == 1).then(|| shown[0]);
-    let mut edits = relayout_one(host, host.model().definitions().pivots(), table, Some(at.sheet()), |changed, _| {
+    let mut edits = relayout_one(host, host.model().definitions().pivots(), table, Some(at.sheet()), None, |changed, _| {
         let saved = &mut changed.fields[field];
         for (position, item) in saved.items.iter_mut().enumerate().filter(|(_, item)| item.kind == "data") {
             item.hidden = single.is_none() && !shown.contains(&position);

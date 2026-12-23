@@ -3,7 +3,7 @@
 use calc_host::value::{CellKey, GridArea};
 use calc_host::{
     CellInput, DetailRefusal, DetailSheet, HostOptions, HostSession, MemorySource, OpenPolicy, PackageRead,
-    SavePolicy, SkinIntent, pivot_detail,
+    PivotLabel, SavePolicy, SkinIntent, pivot_detail, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field,
 };
 use std::sync::Arc;
 
@@ -145,4 +145,94 @@ fn dc_b4k8c_a_pivot_table_saved_without_its_rows_says_so() {
     let refused = pivot_detail(book.host(), at(&book, "Out", 6, 4));
     let message = "The PivotTable report was saved without the underlying data. Use the Refresh Data command to update the report.";
     assert_eq!(refused, Err(DetailRefusal::Refused(message.into())));
+}
+
+/// The table on `Out` as the recordings write it: the cells of a row joined by ` | `, the rows by ` // `.
+fn table_text(book: &HostSession) -> String {
+    let sheet = at(book, "Out", 1, 1).sheet();
+    let area = book.host().model().definitions().pivots().sheet(sheet).unwrap().tables[0].area;
+    let (first, last) = (area.first(), area.last());
+    let cells = (first.row()..=last.row())
+        .flat_map(|row| (first.column()..=last.column()).map(move |column| CellKey::new(sheet, row, column).unwrap()))
+        .collect::<Vec<_>>();
+    let shown = calc_host::project(book.host(), &calc_host::ProjectionRequest { cells }).unwrap();
+    let text = |cell: &calc_host::ProjectedCell| match cell.value().shown() {
+        Some(value) => match value.core_ref() {
+            calc_host::value::CoreRef::Number(number) => number.to_string(),
+            calc_host::value::CoreRef::Text(text) => text.to_string_lossy(),
+            _ => String::new(),
+        },
+        None => String::new(),
+    };
+    let texts: Vec<String> = shown.cells().iter().map(text).collect();
+    let width = (last.column() - first.column() + 1) as usize;
+    let letter = |column: u32| char::from(b'A' + column as u8 - 1);
+    let corner = format!("{}{}", letter(first.column()), first.row());
+    let end = format!("{}{}", letter(last.column()), last.row());
+    format!("{} at {corner}:{end}", texts.chunks(width).map(|row| row.join(" | ")).collect::<Vec<_>>().join(" // "))
+}
+
+#[test]
+/// Native-only: opens the workbook file Excel saved.
+fn dc_b4k8c_a_field_goes_under_a_label_and_the_labels_open_and_close_like_excels() {
+    let quarter: serde_json::Value = serde_json::from_str(include_str!("fixtures/pivot/show-details/label-quarter.json")).unwrap();
+    let units: serde_json::Value = serde_json::from_str(include_str!("fixtures/pivot/show-details/label.json")).unwrap();
+    let excel = |answers: &serde_json::Value, case: &str, step: &str| {
+        let case = answers["cases"].as_array().unwrap().iter().find(|held| held["case"] == case).unwrap();
+        case[step]["table"].as_str().unwrap().to_owned()
+    };
+    let edit = |book: &mut HostSession, edits: Result<Vec<calc_host::CellEdit>, String>| {
+        let receipt = book.dispatch(SkinIntent::Edit { edits: edits.unwrap() });
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    let mut book = open(CLICKED);
+    let label = |book: &HostSession, row| pivot_label(book.host(), at(book, "Out", row, 2));
+    let turn = |book: &mut HostSession, row| {
+        let cell = at(book, "Out", row, 2);
+        let expanded = pivot_label(book.host(), cell).unwrap().expanded.unwrap();
+        edit(book, prepare_pivot_expand(book.host(), cell, !expanded));
+    };
+    let steps = |step: &str| excel(&quarter, "Quarter then Units", step);
+    assert_eq!(table_text(&book), steps("before"));
+    let east = label(&book, 6).unwrap();
+    assert_eq!(east.expanded, None);
+    let names = |label: &PivotLabel| label.fields.iter().map(|field| field.1.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&east), ["Quarter", "Units", "Amount", "Day"]);
+    assert_eq!(label(&book, 5), None);
+    assert_eq!(label(&book, 8), None, "the grand total");
+    let cell = at(&book, "Out", 6, 2);
+    assert!(prepare_pivot_expand(book.host(), cell, true).is_err());
+    let edits = prepare_pivot_inner_field(book.host(), cell, 1);
+    edit(&mut book, edits);
+    assert_eq!(table_text(&book), steps("after1 Quarter"));
+    assert_eq!(names(&label(&book, 6).unwrap()), ["Units", "Amount", "Day"]);
+    turn(&mut book, 5);
+    assert_eq!(table_text(&book), steps("after2 second double-click"));
+    turn(&mut book, 5);
+    assert_eq!(table_text(&book), steps("after3 third double-click"));
+    turn(&mut book, 8);
+    assert_eq!(table_text(&book), steps("after4 West"));
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(table_text(&book), steps("after undo"));
+
+    // The file says which items are closed, and a refresh keeps them so.
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    let mut book = open(&bytes);
+    assert_eq!(table_text(&book), steps("after3 third double-click"));
+    assert_eq!([5, 8].map(|row| label(&book, row).unwrap().expanded), [Some(true), Some(false)]);
+    let sheet = at(&book, "Out", 1, 1).sheet();
+    let part = book.host().model().definitions().pivots().sheet(sheet).unwrap().tables[0].part.clone();
+    let edits = book.prepare_pivot_refresh(sheet, &part).map_err(|error| error.to_string());
+    edit(&mut book, edits);
+    assert_eq!(table_text(&book), steps("after3 third double-click"));
+    // West's rows are behind its closed row.
+    assert_eq!(pivot_detail(book.host(), at(&book, "Out", 8, 3)).unwrap().rows.len(), 3);
+
+    let mut book = open(CLICKED);
+    let edits = prepare_pivot_inner_field(book.host(), at(&book, "Out", 6, 2), 2);
+    edit(&mut book, edits);
+    assert_eq!(table_text(&book), excel(&units, "Units", "after1 Units"));
+    turn(&mut book, 6);
+    assert_eq!(table_text(&book), excel(&units, "Units", "after2"));
 }

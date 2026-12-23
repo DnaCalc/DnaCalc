@@ -567,7 +567,7 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
         WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. }
-        | WorkbookQuery::PivotDetail { .. } => authored || recalculated,
+        | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -1559,6 +1559,19 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
             query::PivotDetailAt::encode(&pivot_detail(host, at, &mut meter)?)?
+        }
+        WorkbookQuery::PivotLabel { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            let area = calc_host::value::GridArea::cell(at);
+            let label = batch::allowed(host, area, calc_host::ProtectedEdit::PivotDetail).ok()
+                .and_then(|()| calc_host::pivot_label(host, at))
+                .map(|label| PivotLabel {
+                    expanded: label.expanded,
+                    fields: label.fields.into_iter().map(|(field, name)| (field as u32, name)).collect(),
+                });
+            meter.charge_bytes(&label)?;
+            query::PivotLabelAt::encode(&label)?
         }
         WorkbookQuery::InputCandidates { scope } => {
             query::InputCandidates::encode(&structure::inputs(state, scope, &mut meter)?)?

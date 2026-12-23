@@ -651,3 +651,43 @@ fn dc_b4k8c__a_double_click_on_a_pivot_tables_value_puts_its_rows_on_a_new_sheet
     });
     assert_eq!(names(&page), before);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b4k8c__a_double_click_on_a_label_offers_the_other_fields_and_then_opens_and_closes_it() {
+    let page = with_pivot();
+    let sheet = page.sheet();
+    let geometry = query::Geometry { sheet };
+    let table = query::Geometry::decode(page.port.ask(geometry.request(), BUDGET).unwrap()).unwrap().body.pivot_tables;
+    let corner = table[0].0;
+    let at = |row: u32| key(sheet, corner.2 + row, corner.3);
+    let label = |at: Key| {
+        let label = query::PivotLabelAt { at };
+        query::PivotLabelAt::decode(page.port.ask(label.request(), BUDGET).unwrap()).unwrap().body
+    };
+    let texts = || (1..=5).map(|row| page.input(corner.2 + row, corner.3)).collect::<Vec<_>>();
+    assert_eq!(label(at(0)), None);
+    assert_eq!(label(at(3)), None, "the grand total");
+    let west = label(at(2)).unwrap();
+    assert_eq!((west.expanded, west.fields), (None, vec![(1, "Units".to_owned())]));
+
+    let add = ModelChange::AddPivotInnerField { at: at(2), field: 1 };
+    page.protect(ProtectionTarget::Sheet(sheet), SheetAllowance::default(), None).unwrap();
+    assert_eq!(label(at(2)), None);
+    assert!(matches!(page.commit(add.clone()), Err(Refusal::Protected(_))));
+    page.unprotect(ProtectionTarget::Sheet(sheet), None).unwrap();
+    page.protect(ProtectionTarget::Sheet(sheet), SheetAllowance { pivot: true, ..Default::default() }, None).unwrap();
+    page.commit(add).unwrap();
+    assert_eq!(texts(), ["East", "West", "2", "7", "Grand Total"]);
+    assert_eq!([label(at(1)), label(at(2))].map(|label| label.unwrap().expanded), [Some(false), Some(true)]);
+    page.commit(ModelChange::ExpandPivotItem { at: at(1), expand: true }).unwrap();
+    assert_eq!(texts(), ["East", "5", "West", "2", "7"]);
+    page.commit(ModelChange::ExpandPivotItem { at: at(3), expand: false }).unwrap();
+    assert_eq!(texts(), ["East", "5", "West", "Grand Total", ""]);
+    page.host.with_session(SelectionCause::History, |book| {
+        for _ in 0..3 {
+            assert!(book.dispatch(calc_host::SkinIntent::Undo).accepted());
+        }
+    });
+    assert_eq!(texts(), ["East", "West", "Grand Total", "", ""]);
+}

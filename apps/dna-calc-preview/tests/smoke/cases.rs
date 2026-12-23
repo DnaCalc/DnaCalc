@@ -24030,10 +24030,39 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-b4k8c: the dialog on a row label, then the label opens and closes.
+    Case {
+        name: "A double-click on a PivotTable's row label asks for a field, and the next one closes the label",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
+            Action::DoubleClick("[data-cell=B4]"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-show-detail'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("OK is grey with nothing chosen", "document.querySelector('[data-dnacalc=dialog-ok]').disabled")),
+            Action::Choose("[data-field='pivot-detail.field']", "Quarter"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=B2]", "Row Labels")),
+            Action::Wait(Check::Text("[data-cell=B3]", "East")),
+            Action::Wait(Check::Text("[data-cell=B4]", "Q1")),
+            Action::Wait(Check::Text("[data-cell=B6]", "West")),
+            Action::DoubleClick("[data-cell=B3]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B5]", "Grand Total"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 632;
+const DIALOG_CASES: usize = 633;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28597,4 +28626,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("excel-own-export", 629),
     dialog_single_case("pivot-filter", 630),
     dialog_single_case("pivot-detail", 631),
+    dialog_single_case("pivot-label", 632),
 ];

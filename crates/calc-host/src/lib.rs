@@ -347,8 +347,10 @@ pub use calc_doc_model::note_segments;
 
 mod pivot;
 mod pivot_detail;
+mod pivot_expand;
 mod pivot_filter;
 mod pivot_style;
+pub use pivot_expand::{PivotLabel, pivot_label, prepare_pivot_expand, prepare_pivot_inner_field};
 pub use pivot_detail::{DetailRefusal, DetailSheet, PivotDetail, PivotDetailSheet, pivot_detail};
 pub use pivot_filter::{PivotArrow, PivotFieldChoices, pivot_arrows, pivot_field_choices, pivot_cache_at, prepare_pivot_filter};
 pub use pivot_style::PivotStyleLook;

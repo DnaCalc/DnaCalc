@@ -25,6 +25,7 @@ pub(crate) mod insert_function;
 pub mod merge;
 pub mod create_table;
 pub mod outline_group;
+pub mod pivot_detail;
 pub mod number_format;
 pub mod page_setup;
 pub(crate) mod paste_name;
@@ -51,6 +52,7 @@ pub const FAMILIES: &[&Family] = &[
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,
     &outline_group::HIDE_DETAIL_FAMILY,
+    &pivot_detail::FAMILY,
     &go_to::FAMILY,
     &hyperlink::FAMILY,
     &review::NOTE,
