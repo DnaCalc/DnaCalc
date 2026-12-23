@@ -1,6 +1,5 @@
 # Faults the workbook fuzzer finds that have a bead: the signature it reports, a tab, the bead. A signature that
 # ends with * stands for all that begin so. The repair of a fault takes its lines out.
-slices | panic at crates/calc-fml/src/eval/run.rs:1735	dc-v3ikr.30
 loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
 reentry | refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas*	dc-v3ikr.36
 modelled | a formula still to be evaluated put into the next wave*	dc-v3ikr.34
