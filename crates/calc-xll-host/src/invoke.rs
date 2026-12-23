@@ -550,6 +550,7 @@ impl XllFunction {
                         inputs.insert(lease);
                     }
                 }
+                r.origin.rtd_providers.borrow_mut().insert(provider);
                 service.finish_call(
                     provider,
                     caller,

@@ -62,6 +62,11 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         "The lists the fill handle continues, such as the days of the week",
     ));
     found.push((
+        dna_kit::dialogs::add_ins::OPEN,
+        "Add-ins…",
+        "The add-ins whose functions your workbooks can use",
+    ));
+    found.push((
         "shell.help",
         "Keyboard shortcuts",
         "The keys of the view on show",

@@ -383,7 +383,11 @@ impl XllHost {
             let Some(registration) = state.registrations.get(id) else {
                 continue;
             };
-            if registration.uses.get() == 0 || registration.info.macro_type == 2 {
+            if registration.uses.get() == 0
+                || registration.info.macro_type == 2
+                || registration.origin.withdrawn.get()
+                || registration.module.withdrawn.get()
+            {
                 continue;
             }
             let adapter = Rc::new(XllFunction {
@@ -660,6 +664,38 @@ impl XllHost {
         let module = self.find_module(path)?;
         self.unload_module(&module, true)
     }
+    /// Leave the functions of the XLL at `path` out of the tables [`Self::functions`] gives from now on, or put
+    /// them back. An owner withdraws them before it removes the XLL: the cells that call them recalculate without
+    /// them, and what those calls held (asynchronous handles, RTD topics) ends.
+    pub fn withdraw(&self, path: &Path, withdrawn: bool) -> Result<(), String> {
+        self.find_module(path)?.withdrawn.set(withdrawn);
+        Ok(())
+    }
+    /// Whether the XLL at `path` cannot be removed yet: an RTD server runs, or a call of its own waits for its
+    /// asynchronous result. Once it is withdrawn, asking also ends what its earlier calls declared.
+    pub fn in_use(&self, path: &Path) -> Result<bool, String> {
+        self.reap_cancelled_async();
+        let module = self.find_module(path)?;
+        if module.withdrawn.get() {
+            let service = self.state.borrow().rtd.clone();
+            if let Some(service) = service {
+                service.end_calls(&module.rtd_providers.borrow())?;
+            }
+        }
+        Ok(self.removal_waits(&module).is_some())
+    }
+    /// What the removal of `module` waits for.
+    fn removal_waits(&self, module: &Rc<Module>) -> Option<&'static str> {
+        let service = self.state.borrow().rtd.clone();
+        if service.is_some_and(|service| service.has_live_servers()) {
+            return Some("dc-snz.23: XLL removal waits for RTD server termination");
+        }
+        let waits = self.state.borrow().pending_async.values().any(|pending| {
+            pending.registration.origin.handle == module.handle
+                || pending.registration.module.handle == module.handle
+        });
+        waits.then_some("dc-snz.23: XLL removal waits for outstanding native async handles")
+    }
     fn find_module(&self, path: &Path) -> Result<Rc<Module>, String> {
         let target = std::fs::canonicalize(path).map_err(|e| e.to_string())?;
         self.state
@@ -672,15 +708,8 @@ impl XllHost {
     }
     fn unload_module(&self, module: &Rc<Module>, manager_removal: bool) -> Result<(), String> {
         self.reap_cancelled_async();
-        let service = self.state.borrow().rtd.clone();
-        if service.is_some_and(|service| service.has_live_servers()) {
-            return Err("dc-snz.23: XLL removal waits for RTD server termination".into());
-        }
-        if self.state.borrow().pending_async.values().any(|pending| {
-            pending.registration.origin.handle == module.handle
-                || pending.registration.module.handle == module.handle
-        }) {
-            return Err("dc-snz.23: XLL removal waits for outstanding native async handles".into());
+        if let Some(why) = self.removal_waits(module) {
+            return Err(why.into());
         }
         if module.measured_xloil {
             // Retain this process-lifetime fact even if teardown only partly succeeds.

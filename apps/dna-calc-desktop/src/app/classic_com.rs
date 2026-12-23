@@ -45,8 +45,9 @@ impl App {
         }
         drop(self.provisional.replace(None));
         self.classic_seen.replace(None);
-        if self.publish_automation.replace(false) {
-            let projection = self.addins.borrow().projection_handle();
+        if self.publish_automation.get() {
+            let projection = self.addins.try_borrow().map_err(|_| "an add-in is loading")?.projection_handle();
+            self.publish_automation.set(false);
             *self.automation_server.borrow_mut() =
                 Some(calc_com_host::LocalAutomation::publish(projection)?);
         }

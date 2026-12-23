@@ -3740,7 +3740,21 @@ fn bind<'a>(
             if plan.calls().any(|target| target.traits().is_subtotal) {
                 state.subtotal_cells.insert(at);
             }
-            prerequisites(instance)
+            let mut placed = prerequisites(instance);
+            // A call of a function nobody publishes compiles to #NAME? without its arguments, and the
+            // formula still names their cells (dc-6c98a).
+            if calls_unknown(plan) {
+                for written in written_prerequisites(inputs, text, source, source_anchor, anchor) {
+                    if !placed.contains(&written) {
+                        placed.push(written);
+                    }
+                }
+            }
+            placed
+        }
+        // The same where such a call, or anything else not modelled, leaves the formula without a value.
+        Binding::Refused(NotModeled::Compile(calc_fml::CompileError::NotModelled { .. })) => {
+            written_prerequisites(inputs, text, source, source_anchor, anchor)
         }
         Binding::Refused(_) | Binding::DataTable(_) => Vec::new(),
     };
@@ -3822,20 +3836,62 @@ fn prerequisites(instance: &FormulaInstance) -> Vec<Prerequisite> {
         let Ok(area) = placed else {
             continue;
         };
-        let prerequisite = match operand.shape {
-            ReferenceShape::Rows { .. } => Prerequisite::AxisValue(axis_of(*area, Axis::Rows)),
-            ReferenceShape::Columns { .. } => {
-                Prerequisite::AxisValue(axis_of(*area, Axis::Columns))
-            }
-            ReferenceShape::Cell(_) | ReferenceShape::Area { .. } | ReferenceShape::Deleted => {
-                area_prerequisite(*area)
-            }
-        };
+        let prerequisite = shaped_prerequisite(&operand.shape, *area);
         if !out.contains(&prerequisite) {
             out.push(prerequisite);
         }
     }
     out
+}
+
+/// Whether the plan holds a call of a function nobody publishes.
+fn calls_unknown(plan: &CompiledPlan) -> bool {
+    plan.callable_bindings().iter().any(|proof| proof.bound.is_none())
+}
+
+/// Those of a node's `placed` prerequisites its evaluation can read: not the cells named only in the
+/// arguments of an unknown call, which make no circular reference in Excel (dc-6c98a).
+fn read_prerequisites<'p>(
+    state: &EngineState,
+    node: NodeId,
+    placed: &'p [Prerequisite],
+) -> std::borrow::Cow<'p, [Prerequisite]> {
+    match state.bindings.get(&node) {
+        Some(Binding::Placed(instance, _)) if calls_unknown(instance.plan()) => prerequisites(instance).into(),
+        _ => placed.into(),
+    }
+}
+
+/// The cells a formula's text names, read as `source` stands at `source_anchor` and placed at `anchor`.
+fn written_prerequisites(
+    inputs: &ModelRoot,
+    text: &FormulaText,
+    source: &ExcelText,
+    source_anchor: FormulaAnchor,
+    anchor: FormulaAnchor,
+) -> Vec<Prerequisite> {
+    let tree = parse_formula(&source.to_string_lossy());
+    let snapshot = SnapshotCatalog::new(inputs);
+    let catalog = snapshot.for_formula(text);
+    let mut out = Vec::new();
+    for site in calc_fml::bind_references(&tree, ReferenceNotation::A1, source_anchor, &catalog) {
+        let Ok(operand) = site.binding else { continue };
+        let Ok(area) = operand.instantiate(anchor) else { continue };
+        let prerequisite = shaped_prerequisite(&operand.shape, area);
+        if !out.contains(&prerequisite) {
+            out.push(prerequisite);
+        }
+    }
+    out
+}
+
+/// What a formula reads through one placed reference.
+fn shaped_prerequisite(shape: &ReferenceShape, area: GridArea) -> Prerequisite {
+    match shape {
+        ReferenceShape::Rows { .. } => Prerequisite::AxisValue(axis_of(area, Axis::Rows)),
+        ReferenceShape::Columns { .. } => Prerequisite::AxisValue(axis_of(area, Axis::Columns)),
+        ReferenceShape::Cell(_) | ReferenceShape::Area { .. } | ReferenceShape::Deleted => area_prerequisite(area),
+    }
 }
 
 /// One cell's prerequisite, or a rectangle's.
@@ -4803,7 +4859,7 @@ fn schedule(
                                 .node(*reader)
                                 .and_then(|record| record.prerequisites())
                                 .is_some_and(|placed| {
-                                    placed.iter().any(|prerequisite| {
+                                    read_prerequisites(state, *reader, placed).iter().any(|prerequisite| {
                                         prerequisite.covers(anchor)
                                             || node_areas
                                                 .iter()

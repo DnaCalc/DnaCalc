@@ -12,6 +12,8 @@
 //! Each exports its own `MdCallBack12` and carries its own version resource.
 #[cfg(target_arch = "wasm32")]
 compile_error!("dna-calc-desktop is native-only");
+#[cfg(any(windows, test))]
+mod addins;
 #[cfg(windows)]
 mod app;
 #[cfg(windows)]
@@ -30,8 +32,6 @@ mod carrier;
 mod journal;
 mod file_import;
 mod origin;
-#[cfg(any(windows, test))]
-mod vba_addins;
 mod vba_debug;
 #[cfg(any(windows, test))]
 mod xlc;
@@ -58,22 +58,6 @@ pub unsafe extern "system" fn MdCallBack12(
     result: *mut calc_xll_abi::XlOper12,
 ) -> i32 {
     unsafe { calc_xll_host::dispatch(function, count, args, result) }
-}
-
-/// Loads one add-in file: a VBA add-in (`.xlam`) into `vba`, in the program's runtime, or else an
-/// `.xll` into `set`. Returns what the add-in's workbook events reported, for the caller to show.
-#[cfg(windows)]
-pub(crate) fn load_addin(
-    set: &mut calc_addin_host::AddinHost,
-    vba: &mut vba_addins::VbaAddins,
-    level: calc_macro_security::MacroSecurity,
-    path: &std::path::Path,
-) -> Result<Vec<String>, String> {
-    if vba_addins::is_vba_addin(path) {
-        return vba.load(&calc_host::automation::HostRuntime::thread_default(), level, path);
-    }
-    set.load(path)?;
-    Ok(Vec::new())
 }
 
 #[cfg(windows)]
@@ -250,9 +234,11 @@ fn run() -> Result<(), String> {
         .set_workbook_event_observer(Some(observer));
     addins.bind_sheet(opened.sheet, &opened.sheet_name);
     addins.set_active_sheet(&opened.sheet_name)?;
-    let mut vba_addins = vba_addins::VbaAddins::default();
+    let mut vba_addins = calc_host_vba::VbaAddins::default();
     for xll in &xlls {
-        for note in load_addin(&mut addins, &mut vba_addins, policy.level(), xll)? {
+        for note in addins::load_named(
+            &mut addins, &mut vba_addins, &calc_host::automation::HostRuntime::thread_default(), policy.level(), xll,
+        )? {
             eprintln!("dna-calc-desktop: {}: {note}", xll.display());
         }
     }
