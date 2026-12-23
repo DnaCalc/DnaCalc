@@ -12,6 +12,10 @@ portability = "native-only"
 
 [dependencies]
 calc-vba = { path = "../calc-vba" }
+
+# For wasm32 the crate gives its own refusal, before the agent's native code fails there. The agent's
+# JIT would also be switched on for every wasm32 package that shares its host crate (dc-251t0).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 calcvba-debug-agent = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "b9f6845d42c2dbbc26a9059ea9257f676b13682a" }
 
 [dev-dependencies]
