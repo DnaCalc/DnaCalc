@@ -7188,8 +7188,43 @@ fn queue_certificate_repairs(
     if work.failure.is_some() {
         return false;
     }
-    let invalid: Vec<_> = work
-        .progress
+    loop {
+        let invalid = invalid_certificates(state, inputs, work);
+        if invalid.is_empty() {
+            return false;
+        }
+        let pure = invalid.iter().all(|node| {
+            matches!(state.bindings.get(node),
+            Some(Binding::Placed(instance, _)) if !instance.plan().has_user_calls())
+        });
+        if pure && work.waves < MAX_WAVES {
+            work.repairing_certificates = true;
+            work.rewave.extend(invalid);
+            return true;
+        }
+        // A bounded unsupported topology is local to its targets. It cannot publish a
+        // provisional value, and cannot erase independently certified results in the command.
+        let refusal = NotModeled::Evaluation(EvalFault::NotModelled {
+            construct: "dependency or occupancy certificates that did not stabilize within the bounded recalculation",
+            owner: "dc-hsa5",
+        });
+        #[cfg(feature = "schedule-trace")]
+        schedule_trace::record(work, || ScheduleStep::Reject(schedule_trace::slots(&invalid)));
+        for node in invalid {
+            let done = refused(work, refusal.clone());
+            stage(state, inputs, work, node, done);
+        }
+        if !work.rewave.is_empty() {
+            return true;
+        }
+        // A result that read a formula refused just now is no longer certified either (dc-v3ikr.38). A refused
+        // formula has no certificate, so each turn leaves fewer.
+    }
+}
+
+/// The formulas whose staged results read something that has changed since.
+fn invalid_certificates(state: &EngineState, inputs: &ModelRoot, work: &RecalcWork) -> Vec<NodeId> {
+    work.progress
         .staged_results()
         .filter_map(|(node, result)| {
             let stamp = result.stamp()?;
@@ -7209,32 +7244,7 @@ fn queue_certificate_repairs(
             ))
             .then_some(node)
         })
-        .collect();
-    if invalid.is_empty() {
-        return false;
-    }
-    let pure = invalid.iter().all(|node| {
-        matches!(state.bindings.get(node),
-        Some(Binding::Placed(instance, _)) if !instance.plan().has_user_calls())
-    });
-    if !pure || work.waves >= MAX_WAVES {
-        // A bounded unsupported topology is local to its targets. It cannot publish a
-        // provisional value, and cannot erase independently certified results in the command.
-        let refusal = NotModeled::Evaluation(EvalFault::NotModelled {
-            construct: "dependency or occupancy certificates that did not stabilize within the bounded recalculation",
-            owner: "dc-hsa5",
-        });
-        #[cfg(feature = "schedule-trace")]
-        schedule_trace::record(work, || ScheduleStep::Reject(schedule_trace::slots(&invalid)));
-        for node in invalid {
-            let done = refused(work, refusal.clone());
-            stage(state, inputs, work, node, done);
-        }
-        return !work.rewave.is_empty();
-    }
-    work.repairing_certificates = true;
-    work.rewave.extend(invalid);
-    true
+        .collect()
 }
 
 /// Whether the formula at `node` is volatile after an evaluation that ended with `request`:

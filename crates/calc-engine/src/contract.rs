@@ -347,6 +347,9 @@ pub struct SpanVersions {
     pub boundary_cache: u64,
     /// Latest version observed from a value loaded with the workbook.
     pub imported_cache: u64,
+    /// The formulas in the span that are refused. A refusal has no producing pass, so `value`, the latest of the
+    /// others, does not show that a formula read as a value was refused afterwards.
+    pub refused: u64,
 }
 /// Dependency read over a sheet-qualified region.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -1099,6 +1102,12 @@ pub(crate) fn span_versions_at(
             current.value_version = None;
             versions.uncertified += 1;
             versions.legacy_tick = versions.legacy_tick.max(calculation.tick().get());
+        } else if let Some(FormulaResult::NotModeled { .. }) = result {
+            if progress.is_evaluated(node) {
+                current.satisfied = current.required;
+            }
+            current.value_version = None;
+            versions.refused += 1;
         }
         if !progress.is_evaluated(node)
             && (current.required != current.satisfied || progress.is_scheduled(node))

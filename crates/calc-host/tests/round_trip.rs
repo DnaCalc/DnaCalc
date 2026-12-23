@@ -34931,3 +34931,44 @@ fn dc_utpc6__sort_and_filter_take_the_values_shown_under_manual_calculation() {
     let filter = book.host().model().definitions().auto_filter(s).unwrap();
     assert_eq!(filter.filtered_rows.iter().copied().collect::<Vec<_>>(), [2]);
 }
+
+/// Under Manual calculation, undoing a deletion brings the deleted formulas back with the values they showed, and
+/// the cells a spill filled beside its first cell; a spill below a deleted row moves back whole.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_37__undoing_a_deletion_under_manual_calculation_brings_the_values_back() {
+    use calc_doc_model::{SheetEdit, SheetKey, SheetName};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    let insert = SheetEdit::Insert {
+        key: SheetKey::new(2),
+        name: SheetName::new(calc_value::ExcelText::from_interop_assignment("Other")).unwrap(),
+        position: std::num::NonZeroU32::new(2).unwrap(),
+    };
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Sheet(insert)] }).accepted());
+    for (cell, text) in [("C2", "2"), ("C3", "3"), ("C4", "4"), ("A8", "=C2*10"), ("H8", "=C2:C4+1"), ("A6", "=C4*7")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let rows = |first| CellEdit::Axis(AxisEdit::new(s, Axis::Rows, AxisChange::Delete, first, 1).unwrap());
+    let columns = CellEdit::Axis(AxisEdit::new(s, Axis::Columns, AxisChange::Delete, 8, 1).unwrap());
+    for opened in [false, true] {
+        for edit in [CellEdit::Sheet(SheetEdit::Remove { sheet: s }), rows(8), rows(6), rows(1), columns.clone()] {
+            let mut book = session(&saved);
+            if !opened {
+                assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+            }
+            for again in [false, true] {
+                let step = if again { SkinIntent::Redo } else { SkinIntent::Edit { edits: vec![edit.clone()] } };
+                assert!(book.dispatch(step).accepted(), "{edit:?}");
+                assert!(book.dispatch(SkinIntent::Undo).accepted(), "{edit:?}");
+                for (cell, expected) in [("A8", 20.), ("H8", 3.), ("H9", 4.), ("H10", 5.), ("A6", 28.)] {
+                    let shown = session_value(&book, at(s, cell)).shown().map(|value| value.into_owned());
+                    assert_eq!(shown, Some(CalcValue::number(expected)), "{cell} after {edit:?}, opened: {opened}, again: {again}");
+                }
+            }
+        }
+    }
+}

@@ -1623,13 +1623,16 @@ fn stage_slice<T>(
 /// ([`calc_doc_model::ModelRoot::restored`]), with the engine state built afresh for it
 /// ([`calc_engine::EngineState::rebuilt`]: every formula pending, nothing published) and
 /// `axis_edits` as the axis edits since the workbook was opened that lead to it. This undoes an
-/// edit no batch inverts, a structural one. A recalculation in progress is superseded on its next step.
+/// edit no batch inverts, a structural one. The formulas it brings back show what `deleted` holds for them. A recalculation in progress is superseded on its next step.
 pub(crate) fn restore(
     host: &mut HostState,
     earlier: &Arc<ModelRoot>,
     axis_edits: Vec<AxisEdit>,
+    deleted: &calc_engine::DeletedResults,
 ) -> Result<CommandReceipt, CommandError> {
-    restore_inner(host, earlier, axis_edits, None)
+    let receipt = restore_inner(host, earlier, axis_edits, None)?;
+    host.engine.hold_deleted(deleted);
+    Ok(receipt)
 }
 
 /// Source rebasing leaves live coordinates unchanged and retains honest held values.

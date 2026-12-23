@@ -3398,7 +3398,10 @@ impl HostSession {
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let before = self.shown();
-        let inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
+        let mut inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
+        if let Ok(inverse) = &mut inverse {
+            inverse.keep_deleted(&self.host.engine, &edits);
+        }
         self.commit_moves(&edits, &coordinates, receipt)?;
         // Keep the inverse with this entry's Change even when recalculation defers delivery.
         let undo_entry = self
@@ -3596,6 +3599,7 @@ impl HostSession {
             model: self.host.model.clone(),
             axis_edits: self.host.axis_edits.clone(),
             source: Some(self.host.loaded.clone()),
+            deleted: Default::default(),
         });
         self.restore_template_source(source.clone(), receipt)?;
         for sheet in self.host.model.sheets() {
@@ -3681,7 +3685,8 @@ impl HostSession {
                 model,
                 axis_edits,
                 source,
-            } => self.restore_history_model(model, axis_edits, source, receipt),
+                deleted,
+            } => self.restore_history_model(model, axis_edits, source, &deleted, receipt),
             Inverse::MacroCheckpoint(saved) => {
                 if checkpoint.is_none() {
                     let label = step
@@ -3693,7 +3698,7 @@ impl HostSession {
                     self.history.restore_undo(step);
                     return Err(IntentError::MacroCheckpointRequired(label));
                 }
-                self.restore_history_model(saved.model, saved.axis_edits, None, receipt)
+                self.restore_history_model(saved.model, saved.axis_edits, None, &Default::default(), receipt)
                     .map(|()| {
                         self.host.options.calc_mode = saved.calc_mode;
                         self.set_workbook_events_enabled(saved.enable_events);
@@ -3719,6 +3724,7 @@ impl HostSession {
         model: Arc<calc_doc_model::ModelRoot>,
         axis_edits: Vec<AxisEdit>,
         source: Option<calc_doc::LoadedWorkbook>,
+        deleted: &calc_engine::DeletedResults,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let refreshed = source.is_some();
@@ -3728,7 +3734,7 @@ impl HostSession {
         let committed = if let Some(source) = &source {
             crate::command::restore_package_source(&mut self.host, &model, source)
         } else {
-            crate::command::restore(&mut self.host, &model, axis_edits.clone())
+            crate::command::restore(&mut self.host, &model, axis_edits.clone(), deleted)
         }
         .map_err(IntentError::Command)?;
         if let Some(source) = source {
@@ -3748,7 +3754,11 @@ impl HostSession {
                 "Workbook history is unavailable during a macro run.".into(),
             ));
         }
-        let step = self.history.pop_redo().ok_or(IntentError::NothingToRedo)?;
+        let mut step = self.history.pop_redo().ok_or(IntentError::NothingToRedo)?;
+        // The formulas may have been calculated since the step was undone.
+        if let Ok(inverse) = &mut step.inverse {
+            inverse.keep_deleted(&self.host.engine, &step.forward);
+        }
         let result = if let Some(source) = &step.imported {
             self.restore_template_source(source.clone(), receipt)
         } else if self.host.model.view_part().trail().is_some()
