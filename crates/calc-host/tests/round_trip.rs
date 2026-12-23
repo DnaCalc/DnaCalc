@@ -42,6 +42,7 @@ fn dc_971p__format_cells_is_atomic_undoable_and_round_trips_styles() {
             book.host().model().cell(b).cloned(),
         ];
         let patch = FormatPatch {
+            checkbox: None,
             number_format: Some("0.0000 \"units\"".into()),
             regional_red_currency: false,
             horizontal: Some("right".into()),

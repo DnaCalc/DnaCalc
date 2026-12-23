@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "6cf9e2536c4e3e7b",
+      "revision": "5f500f86a8d85f5e",
       "tabs": [
         {
           "command": "file.page",
@@ -3517,16 +3517,13 @@
             },
             {
               "captioned": true,
+              "command": "grid.insert-checkboxes",
               "icon": "check-box-ticked",
               "id": "TabInsert.GroupCellControls.InsertInCellCheckbox",
               "keytip": "C B",
               "kind": "button",
               "label": "Checkbox",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "id": "TabInsert.GroupInsertText",
@@ -6439,14 +6436,11 @@
                   "label": "Show All Notes"
                 },
                 {
+                  "command": "classic.convert-notes",
                   "id": "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ConvertComments",
                   "keytip": "C",
                   "kind": "button",
-                  "label": "Convert to Comments",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Convert to Comments"
                 }
               ],
               "icon": "note",
@@ -6679,16 +6673,13 @@
             },
             {
               "captioned": true,
+              "command": "grid.navigation",
               "icon": "navigation",
               "id": "TabView.GroupViewShowHide.NavigationPaneExcelFeature",
               "keytip": "K",
               "kind": "toggle",
               "label": "Navigation",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "captioned": true,
