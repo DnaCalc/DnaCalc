@@ -320,7 +320,7 @@ pub(crate) const TYPED_RANGE_IID: calcvba_host_api::InterfaceId = descriptor::TY
 impl SpreadsheetHost {
     pub(super) fn application_events(&self) -> Result<crate::events::EventSource, String> {
         let model = self.model().map_err(|error| error.to_string())?;
-        crate::events::EventSource::application(self.model_id, model)
+        crate::events::EventSource::for_object(model.clone(), model.application())
     }
 
     pub(crate) fn typed_range(self: &Arc<Self>, range: Range) -> calcvba_host_api::HostObject {
@@ -477,7 +477,6 @@ impl SpreadsheetHost {
         let host_obj = projection::wrap_object(
             model,
             ModelObjectRef::new(range_iface, key),
-            None,
             None,
         );
         Ok(Variant::from_object_ref(host_obj.object_ref()))
@@ -863,7 +862,7 @@ impl ComHal for SpreadsheetHost {
         {
             let model = self.model()?;
             let app = model.application();
-            let host_obj = projection::wrap_object(model, app, None, None);
+            let host_obj = projection::wrap_object(model, app, None);
             return Ok(Variant::from_object_ref(host_obj.object_ref()));
         }
         // Another library's application object (DAO's DBEngine behind an unqualified
@@ -888,7 +887,7 @@ impl ComHal for SpreadsheetHost {
             let made = entry
                 .create(model.as_ref())
                 .map_err(|e| fault(429, format!("ActiveX component can't create object: {e:?}")))?;
-            let host_obj = projection::wrap_object(model, made, None, None);
+            let host_obj = projection::wrap_object(model, made, None);
             return Ok(Variant::from_object_ref(host_obj.object_ref()));
         }
         match &self.com {

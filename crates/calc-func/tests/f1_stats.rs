@@ -2762,7 +2762,7 @@ fn trend_matrix_histories_reject_nonnumeric_scalar_new_x() {
 fn trend_matrix_histories_accept_numeric_scalar_new_x() {
     let y = arr(vec![vec![2.0, 4.0], vec![6.0, 8.0]]);
     let x = arr(vec![vec![1.0, 2.0], vec![3.0, 4.0]]);
-    close(call("TREND", vec![y, x, n(5.0)]), 10.0, 1e-12);
+    close(one_element(call("TREND", vec![y, x, n(5.0)])), 10.0, 1e-12);
 }
 
 /// A scalar history against 2x2 predictors: an error given directly comes first, in argument
@@ -2789,7 +2789,7 @@ fn trend_matrix_histories_keep_scalar_cell_shape() {
     let number = sheet.area(1, 1, 1, 1);
     let text = sheet.area(2, 1, 2, 1);
     let held_error = sheet.area(3, 1, 3, 1);
-    close(call_on(&mut sheet, "TREND", vec![y.clone(), x.clone(), number.clone()]), 10.0, 1e-12);
+    close(one_element(call_on(&mut sheet, "TREND", vec![y.clone(), x.clone(), number.clone()])), 10.0, 1e-12);
     // Excel 16.0.20625 (lane cf-stats): `=TREND({2,4;6,8},{1,2;3,4},A2,#REF!)` with "bad" in A2
     // is #REF!: the const given directly comes first.
     error(call_on(&mut sheet, "TREND", vec![y, x.clone(), text, e(Ref)]), Ref);
@@ -2837,7 +2837,7 @@ fn trend_uses_the_row_history_observation_axis() {
 fn trend_and_growth_keep_single_observation_predictor_axis() {
     let x = col(&[1.0, 2.0, 3.0]);
     for name in ["TREND", "GROWTH"] {
-        exact(call(name, vec![n(2.0), x.clone(), col(&[4.0, 5.0, 6.0])]), 2.0);
+        exact(one_element(call(name, vec![n(2.0), x.clone(), col(&[4.0, 5.0, 6.0])])), 2.0);
         error(call(name, vec![n(2.0), x.clone(), arr(vec![vec![4.0, 5.0, 6.0]])]), Ref);
         let new_x = arr(vec![vec![4.0, 7.0], vec![5.0, 8.0], vec![6.0, 9.0]]);
         assert_eq!(array(call(name, vec![n(2.0), x.clone(), new_x])), (1, 2, vec![2.0, 2.0]));
@@ -6654,10 +6654,10 @@ fn regressions() {
         (cells[0] - 1.0).abs() < 1e-14 && cells[1].abs() < 1e-14,
         "{cells:?}"
     );
-    close(call("TREND", vec![y, x.clone(), n(4.0)]), 4.0, 1e-14);
+    close(one_element(call("TREND", vec![y, x.clone(), n(4.0)])), 4.0, 1e-14);
     let g = arr(vec![vec![2.0], vec![4.0], vec![8.0]]);
     close(
-        call("GROWTH", vec![g.clone(), x.clone(), n(4.0)]),
+        one_element(call("GROWTH", vec![g.clone(), x.clone(), n(4.0)])),
         16.0,
         1e-13,
     );
@@ -13564,7 +13564,7 @@ fn growth_subnormal_power_term_flushes_to_zero_dc_j9k_804() {
     for (y, want) in [(&y1[..], &want1[..]), (&y2[..], &want2[..])] {
         let x: Vec<f64> = (1..=y.len()).map(|i| i as f64).collect();
         for (k, w) in want.iter().enumerate() {
-            let got = number(call("GROWTH", vec![col(y), col(&x), n((k + 1) as f64)]));
+            let got = number(one_element(call("GROWTH", vec![col(y), col(&x), n((k + 1) as f64)])));
             assert_eq!(got.to_bits(), *w, "GROWTH at x = {}", k + 1);
         }
     }

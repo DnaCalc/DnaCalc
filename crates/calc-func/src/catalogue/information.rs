@@ -325,15 +325,15 @@ pub(super) fn each(
 }
 
 /// `worked`, what a function that reads its argument itself worked out element by element over
-/// `array`: given no one value over a box or such an array, a value box over a value box, and
-/// marked as worked out element by element otherwise (see `CalcArray::over_box`).
+/// `array`: given no one value over a box or such an array, a value box over a value box (see
+/// `CalcArray::over_box`).
 pub(super) fn over_array(array: &CalcArray, worked: CalcArray) -> CalcArray {
     if array.is_value_boxed() {
         worked.value_boxed()
     } else if array.is_boxed() || array.is_over_box() {
         worked.over_box()
     } else {
-        worked.computed_for_group_index()
+        worked
     }
 }
 
@@ -386,11 +386,9 @@ fn type_of(
     let site = Site::new(TYPE, services);
     let argument = &arguments[0];
     let step = match argument.core_ref() {
-        // A boxed array (dc-h9u) is typed by its first element: Excel 16.0.20527 gives
-        // TYPE(INDEX(GROUPBY(k,v,LAMBDA(x,x)),1,2)) 1.
-        CoreRef::Array(array) if array.is_boxed() => {
-            type_code(&site, array.get(0, 0).expect("a non-empty array"))
-        }
+        // Any array, one of one value too; where TYPE takes an array a group's cell holds as one
+        // value, calc-fml gives it that value (Excel 16.0.20625, eval1 q12 and q15, B the box
+        // {3,9,4}: `=TYPE(B)` 1, `=SUMPRODUCT(TYPE(B))` and `=SUMPRODUCT(TYPE(INDEX(5,0,0)))` 64).
         CoreRef::Array(_) => Ok(64.0),
         CoreRef::Reference(reference) if reference.area_count() > 1 => Ok(16.0),
         CoreRef::Reference(reference) => match one_cell(reference) {

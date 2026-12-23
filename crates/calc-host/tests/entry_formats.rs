@@ -238,9 +238,7 @@ fn dc_lsljd__formulas_take_the_format_of_what_they_call_and_read() {
             differences.extend(difference.map(|difference| format!("{} {:?}: {difference}", row[0], row[1])));
         }
     }
-    // Column N is taken for the function N when the formula is stored (dc-rypkt).
-    let known = ["Formula \"=SUM(In!N:N)\": format General, Excel #,##0"];
-    assert_eq!(differences, known, "of {compared}");
+    assert_eq!(differences, [] as [String; 0], "of {compared}");
     assert_eq!(compared, 1839);
 }
 

@@ -21,6 +21,7 @@ mod ordinary;
 mod queue;
 mod shrink;
 mod store;
+pub(crate) mod table;
 mod visit;
 
 use super::domain::DomainSpec;
@@ -38,14 +39,13 @@ const USAGE: &str = "\
 cargo xtask fuzz smart run [--minutes N] [--excel-seconds N] [--folder F] [--endpoint E] [--culture en-ZA] [--reserved FILE] [--seed N] [FUNCTION...]
 cargo xtask fuzz smart explore [--looks N] [--seed N] [FUNCTION...]    our side alone: what would be asked
 cargo xtask fuzz smart recheck [--folder F]    judges the findings again with today's code
-cargo xtask fuzz smart keep [--folder F] [FUNCTION...]    makes the findings permanent tests
+cargo xtask fuzz smart keep [--folder F] [FUNCTION...]    makes the findings permanent tests, and writes fuzz-status.tsv
 cargo xtask fuzz smart status [--folder F]
 F is ~/function-fuzzer unless given; nothing is asked while a file PAUSE is in it, or while the --reserved file is there
 (~/codex-runs/EXCEL-RESERVED unless given)";
 
-/// After this many questions that kept Excel busy or ended it, the run ends: six within an hour close the
-/// service to everyone.
-const COSTLY: usize = 2;
+/// After this many missed deadlines the run ends: six within an hour close the service to everyone.
+const MISSES: usize = 3;
 
 /// How long a run waits when the service has trouble.
 const PAUSE: Duration = Duration::from_secs(180);
@@ -196,6 +196,7 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         eprintln!("this build does not count what our code reaches, so cases are chosen by their answers alone");
     }
     let store = Store::open(options.folder.clone())?;
+    let _lock = store.alone()?;
     let hints = super::hints::load_default_hints()?;
     let known = queue::read_order(root)?;
     let designed = make::designed(root)?;
@@ -208,7 +209,7 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
     }
     let mut excel = excel::Live::new(client, &options.culture, holds, PAUSE)?;
     let (engine, started) = (engine(root), Instant::now());
-    let (mut costly, mut waits, mut turn) = (0, 0, 0);
+    let (mut waits, mut turn) = (0, 0);
     let mut done = std::collections::BTreeSet::new();
     loop {
         let spent = excel::Excel::spent(&excel);
@@ -235,27 +236,26 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         let mut arms = store.arms();
         let (visit, stop) = visit::visit(&setting, &mut excel, &mut arms);
         println!(
-            "{function}: {} asked, {} agreed, {} differ, {} in the last bits, {} not read, {} new findings, {} of {} behaviours settled, Excel {:.0} s of {:.0} s {}",
-            visit.asked, visit.agreed, visit.differed, visit.last_bits, visit.unread, visit.findings, visit.settled,
+            "{function}: {} asked, {} agreed, {} differ, {} in the last bits, {} not read, {} more to make differences simple, {} new findings, {} of {} behaviours settled, Excel {:.0} s of {:.0} s {}",
+            visit.asked, visit.agreed, visit.differed, visit.last_bits, visit.unread, visit.cuts, visit.findings, visit.settled,
             visit.seen, visit.excel_seconds, visit.seconds, visit.note
         );
         for record in store.findings().iter().skip(before) {
             println!("  {} {}\n      {}", if record.ordinary { "EVERYDAY" } else { "odd" }, record.finding.case, record.finding.detail);
         }
+        let misses = excel::Excel::misses(&excel);
+        if misses >= MISSES {
+            println!("{misses} deadlines missed: the run ends");
+            break;
+        }
         match stop {
-            None => {}
-            Some(Stop::Costly) => {
-                costly += 1;
-                if costly == COSTLY {
-                    println!("{COSTLY} questions kept Excel busy or ended it: the run ends");
-                    break;
-                }
-            }
+            None | Some(Stop::Costly) => {}
             // A machine under load can miss a question or two; a service that takes no more this hour stays so.
             Some(Stop::Service(why)) if waits < 3 && !matches!(why, Failure::Busy(_) | Failure::Refused(_)) => {
                 waits += 1;
                 println!("{why}: the run goes on in {} s", PAUSE.as_secs());
                 std::thread::sleep(PAUSE);
+                done.remove(&function);
             }
             Some(Stop::Service(why)) => {
                 println!("{why}: the run ends");
@@ -267,23 +267,26 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
     Ok(())
 }
 
+/// The findings today's code still answers differently from Excel, with its answers.
+fn still_open(store: &Store) -> Vec<(Record, serde_json::Value)> {
+    let judged = store.findings().into_iter().map(|record| {
+        let ours = excel::ours_alone(&record.cells, &record.formula, &record.settings);
+        (record, ours)
+    });
+    judged.filter(|(record, ours)| excel::judge(&record.excel, ours) != excel::Verdict::Same).collect()
+}
+
 fn recheck(options: &Options) -> Result<(), String> {
     let store = Store::open(options.folder.clone())?;
-    let (mut open, mut repaired) = (0, 0);
-    for record in store.findings() {
-        let ours = excel::ours_alone(&record.cells, &record.formula, &record.settings);
-        if excel::judge(&record.excel, &ours) == excel::Verdict::Same {
-            repaired += 1;
-            continue;
-        }
-        open += 1;
+    let open = still_open(&store);
+    for (record, ours) in &open {
         println!(
             "{}\t{}\t{}\tExcel {}\tours {}",
             record.function, if record.ordinary { "everyday" } else { "odd" }, record.finding.case,
-            crate::cell_ask::shown(&record.excel), crate::cell_ask::shown(&ours)
+            crate::cell_ask::shown(&record.excel), crate::cell_ask::shown(ours)
         );
     }
-    println!("{open} open, {repaired} repaired since they were found");
+    println!("{} open, {} repaired since they were found", open.len(), store.findings().len() - open.len());
     Ok(())
 }
 
@@ -314,7 +317,12 @@ fn keep(root: &Path, options: &Options) -> Result<(), String> {
         store.publish(&records.iter().map(|r| r.finding.signature.clone()).collect::<Vec<_>>())?;
         println!("{} findings in {file}, here and in the evidence repository", records.len());
     }
-    Ok(())
+    let mut open: BTreeMap<String, u64> = BTreeMap::new();
+    for (record, _) in still_open(&store) {
+        *open.entry(record.function).or_default() += 1;
+    }
+    let lines = table::lines(&store.visits(), &open);
+    std::fs::write(root.join(table::PATH), table::text(&lines)).map_err(|e| format!("{}: {e}", table::PATH))
 }
 
 fn status(options: &Options) -> Result<(), String> {

@@ -513,7 +513,9 @@ fn compile_analyzed_as(
     };
     let sites = sites(tree, notation, anchor, catalog);
     lowering.lower_root(expression, sites, 0, true, Place::Value)?;
+    let whole = lowering.whole_blocks(expression)?;
     let mut plan = CompiledPlan {
+        whole,
         blocks: lowering
             .blocks
             .into_iter()
@@ -677,6 +679,49 @@ enum Task<'t> {
 }
 
 impl<'c> Lowering<'c> {
+    /// Which blocks read an array held in a cell whole ([`CompiledPlan::reads_whole`]), for the
+    /// formula `expression`.
+    fn whole_blocks(&self, expression: &SyntaxNode) -> Result<Box<[bool]>, CompileError> {
+        let names = |wanted: fn(&str) -> bool| {
+            self.blocks.iter().flatten().any(|instruction| match instruction {
+                Instruction::Call { target, .. }
+                | Instruction::LazyCall { target, .. }
+                | Instruction::Function(target) => wanted(target.0.spelling()),
+                _ => false,
+            })
+        };
+        // INDEX boxes a single value it gives as a whole row or column.
+        if !names(|spelling| matches!(spelling, "GROUPBY" | "PIVOTBY" | "INDEX")) {
+            return Ok(Box::default());
+        }
+        let definition = |_: Option<&str>, name: &str| {
+            let folded = calc_func::value::fold_workbook_name(name);
+            self.names.keys().find(|key| key.0 == folded).map(|key| key.1.as_str())
+        };
+        let everywhere = names(calc_catalogue::arguments::shows_answer_over_whole)
+            || self.form == FormulaForm::Dynamic
+                && crate::array_form::walk(expression, crate::array_form::Question::ReadsWhole, &definition, &[])
+                    .map(|walked| walked.inside || walked.several)
+                    .map_err(|_| unsupported(expression.span(), "a formula nested more deeply than this package walks", OWNER))?;
+        let mut whole = vec![everywhere; self.blocks.len()];
+        // A LAMBDA's body, and the blocks below it.
+        let mut below: Vec<usize> = Vec::new();
+        for instruction in self.blocks.iter().flatten() {
+            if let Instruction::Lambda { block, .. } = instruction {
+                below.push(*block);
+            }
+        }
+        while let Some(block) = below.pop() {
+            whole[block] = true;
+            for instruction in &self.blocks[block] {
+                if let Instruction::LazyCall { first_block, argc, .. } = instruction {
+                    below.extend(*first_block..first_block + argc);
+                }
+            }
+        }
+        Ok(whole.into_boxed_slice())
+    }
+
     /// Resolve one name through the catalogue and the caller-owned layers in Excel's order.
     fn resolve(&mut self, text: &str, position: Position, span: TextSpan) -> Resolved {
         let function = catalogue()
@@ -741,7 +786,10 @@ impl<'c> Lowering<'c> {
     /// How a call at `place` admits a range or an array given to a single-value parameter.
     fn admission(&self, place: Place) -> Admission {
         match self.form {
-            FormulaForm::Dynamic => Admission::Lift,
+            FormulaForm::Dynamic => match place {
+                Place::Array | Place::ArrayAggregate | Place::Lambda => Admission::Lift,
+                Place::Value | Place::Aggregate | Place::Unknown => Admission::LiftUnlessHeld,
+            },
             FormulaForm::Legacy => place.admission(),
         }
     }
@@ -1229,7 +1277,7 @@ impl<'c> Lowering<'c> {
                     },
                 });
                 for argument in arguments.into_iter().rev() {
-                    self.lower_given_value(argument, block, tasks);
+                    self.lower_given_value(argument, block, Place::Unknown, tasks);
                 }
                 tasks.push(Task::Lower {
                     node: callee,
@@ -1453,14 +1501,6 @@ impl<'c> Lowering<'c> {
                 .flatten()
                 .map(|instructions| instructions.len() - 1)
                 .sum();
-            if target.0.id() == calc_catalogue::ported::host_facts::TRANSPOSE
-                && forms.first().is_some_and(|form| form.is_reference_operand())
-            {
-                tasks.push(Task::Emit {
-                    block,
-                    instruction: Instruction::NewArray,
-                });
-            }
             // A function that answers per cell, row or column of its reference, as an array of its
             // shape (the catalogue's `shaped_by_reference`: FORMULATEXT, ISFORMULA, ROW and COLUMN),
             // keeps that shape where a formula takes an array (ROWS's,
@@ -1512,8 +1552,7 @@ impl<'c> Lowering<'c> {
                 if index == 0 && target.0.id() == calc_catalogue::lookup::INDEX {
                     tasks.push(Task::IndexSource { block });
                 }
-                if self.form == FormulaForm::Legacy
-                    && place != Place::Lambda
+                if place != Place::Lambda
                     && target
                         .0
                         .legacy_place(index)
@@ -1695,7 +1734,7 @@ impl<'c> Lowering<'c> {
             },
         });
         for argument in arguments.iter().rev() {
-            self.lower_given_value(argument, block, tasks);
+            self.lower_given_value(argument, block, Place::Unknown, tasks);
         }
         Ok(())
     }
@@ -1708,6 +1747,7 @@ impl<'c> Lowering<'c> {
         &mut self,
         node: &'t SyntaxNode,
         block: usize,
+        place: Place,
         tasks: &mut Vec<Task<'t>>,
     ) {
         let span = node.span();
@@ -1725,7 +1765,7 @@ impl<'c> Lowering<'c> {
             node,
             tail: false,
             block,
-            place: Place::Unknown,
+            place,
         });
     }
 
@@ -1932,9 +1972,15 @@ impl<'c> Lowering<'c> {
         if argc < 3 || argc.is_multiple_of(2) {
             return Err(grammar(span, GrammarRule::BindingArguments));
         }
-        // Where a legacy formula's LET intersects is not measured: refused there.
-        let _ = place;
-        let inner = Place::Unknown;
+        // Where a legacy formula's LET intersects is not measured: refused there. In a formula stored
+        // as a dynamic array LET's calculation is at a place of its own, as the formula's root is, also
+        // below a place that takes an array (Excel 16.0.20625, eval1 q15, q16, B the array {3;9;4} a
+        // group's cell holds: `=LET(b,B,SUMPRODUCT(TYPE(b)))` 64, `=SUMPRODUCT(LET(b,B,TYPE(b)))` 1).
+        let place = match (self.form, place) {
+            (FormulaForm::Legacy, _) => Place::Unknown,
+            (FormulaForm::Dynamic, Place::Lambda) => Place::Lambda,
+            (FormulaForm::Dynamic, _) => Place::Value,
+        };
         let pairs = argc / 2;
         tasks.push(Task::Unbind(pairs));
         tasks.push(Task::Emit {
@@ -1943,7 +1989,7 @@ impl<'c> Lowering<'c> {
         });
         // LET's result is not adjusted: `=LET(a,1,(1+7*POWER(2,-52))-a)` is 7*2^-52 (dc-b1l).
         let _ = tail;
-        self.lower_given_value(arguments[argc - 1], block, tasks);
+        self.lower_given_value(arguments[argc - 1], block, place, tasks);
         for pair in (0..pairs).rev() {
             let name = self.declared_name(arguments[2 * pair])?;
             if name.1 {
@@ -1960,7 +2006,7 @@ impl<'c> Lowering<'c> {
                 node: arguments[2 * pair + 1],
                 tail: false,
                 block,
-                place: inner,
+                place: Place::Unknown,
             });
         }
         Ok(())

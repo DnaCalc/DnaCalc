@@ -1616,6 +1616,11 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-arrange-end { display: flex; gap: var(--dna-gap-2); margin-block-start: var(--dna-gap-2); }
 
 /* The Quick Access Toolbar (dc-sun2w): in the title bar, or in a row of its own under the ribbon. */
-.dna-quick-access { display: inline-flex; align-items: center; min-width: 0; }
-.dna-quick-access .dna-bar { border: 0; padding: 0; background: none; }
+/* The toolbar asks for the room of all its buttons (the bar measures it) and gives way when the row is too narrow;
+   the bar then moves what does not fit under More. */
+.dna-quick-access { display: inline-flex; align-items: center; min-width: 4rem; flex: 0 1000 auto; }
+/* It gives way before the workbook's name does. Its measuring row takes no room in the title bar. */
+.dna-quick-access .dna-bar-measure { inline-size: 0; overflow: hidden; }
+.dna-quick-access .dna-bar-measure > * { flex: none; }
+.dna-quick-access .dna-bar { border: 0; padding: 0; background: none; flex: 0 1 auto; inline-size: var(--dna-bar-natural, auto); min-width: 0; }
 .dna-quick-access[data-position=below] { flex: 1 0 100%; }
