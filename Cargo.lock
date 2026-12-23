@@ -557,6 +557,7 @@ dependencies = [
  "calc-catalogue",
  "calc-func",
  "calc-value",
+ "libc",
 ]
 
 [[package]]

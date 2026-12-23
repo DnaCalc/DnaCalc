@@ -1,6 +1,5 @@
 //! DNA Calc as a C library, `include/dnacalc.h`. It translates only (HOSTING_API.md, rule 1): workbooks are
 //! `HostSession`s of one `HostRuntime`, and object model calls are members of `WorkbookAutomation`.
-#![cfg(not(target_arch = "wasm32"))]
 #![allow(clippy::missing_safety_doc)]
 
 mod value;
