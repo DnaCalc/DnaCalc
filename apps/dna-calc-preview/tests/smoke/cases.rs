@@ -24526,7 +24526,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery",
                 "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery.major-horizontal",
             ]),
-            Action::Wait(Check::Js("lines stand between the names", "(() => { const svg = atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]); return svg.includes('chart-gridline') && svg.includes('axis:1'); })()")),
+            Action::Wait(Check::Js("a funnel takes gridlines and shows none, as in Excel", "(() => { const svg = atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]); return !svg.includes('chart-gridline') && svg.includes('axis:1'); })()")),
             Action::Ribbon("chart", &[
                 "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
                 "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxesGallery",
