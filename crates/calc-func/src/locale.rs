@@ -595,7 +595,8 @@ const fn currency_negative_pattern(id: LocaleId) -> CurrencyNegativePattern {
     }
 }
 
-/// Return the built-in format settings for the locale identity.
+/// Return the built-in format settings for the locale identity. A thousands separator is the one Excel works
+/// with ([`working_separator`]): a space where Windows names a no-break one, so VALUE reads what DOLLAR writes.
 pub const fn format_profile(id: LocaleId) -> FormatProfile {
     match id {
         LocaleId::EnUs => FormatProfile {
@@ -706,7 +707,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::EnZa => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ",",
             currency_symbol: "R",
             date_separator: "/",
@@ -853,7 +854,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::RuRu => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "\u{20BD}",
             date_separator: ".",
@@ -874,7 +875,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::FiFi => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "\u{20AC}",
             date_separator: ".",
@@ -895,7 +896,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::EtEe => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "\u{20AC}",
             date_separator: ".",
@@ -916,7 +917,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::LvLv => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "\u{20AC}",
             date_separator: ".",
@@ -937,7 +938,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::LtLt => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "\u{20AC}",
             date_separator: "-",
@@ -958,7 +959,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::SkSk => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "\u{20AC}",
             date_separator: ".",
@@ -979,7 +980,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::CsCz => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "K\u{010D}",
             date_separator: ".",
@@ -1000,7 +1001,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::NbNo | LocaleId::NnNo => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "kr",
             date_separator: ".",
@@ -1021,7 +1022,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::FrFr => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{202F}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "\u{20AC}",
             date_separator: "/",
@@ -1063,7 +1064,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::PtPt => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "\u{20AC}",
             date_separator: "/",
@@ -1126,7 +1127,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::PlPl => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "z\u{0142}",
             date_separator: ".",
@@ -1231,7 +1232,7 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
         LocaleId::HuHu => FormatProfile {
             id,
             decimal_separator: ",",
-            thousands_separator: "\u{00A0}",
+            thousands_separator: " ",
             list_separator: ";",
             currency_symbol: "Ft",
             date_separator: ".",
