@@ -24460,8 +24460,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[data-dialog='chart-data']")),
             Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartType.ChartChangeType"]),
             Action::Wait(Check::Rendered("[data-dialog='chart-kind'][data-dialog-ready='true']", true)),
-            Action::Click("dialog-cancel"),
+            Action::Choose("[data-field='chart.kind']", "Treemap"),
+            Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='chart-kind']")),
+            Action::Wait(Check::Js("it has tiles and no gridlines", "[...document.querySelectorAll('[data-worksheet-chart] img')].some((img) => { const svg = atob(img.src.split(',')[1] ?? '') + decodeURIComponent(img.src); return svg.includes('chart-mark') && !svg.includes('chart-gridline'); })")),
             Action::Ribbon("chart", &[
                 "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
                 "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTitle",

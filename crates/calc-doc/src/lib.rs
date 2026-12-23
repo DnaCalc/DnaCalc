@@ -204,6 +204,21 @@ impl OpenedDocument {
     }
 }
 
+/// The files of any ZIP archive, by name, without its folders: for a package that is not a workbook.
+pub fn archive_files(bytes: Vec<u8>, limits: &PackageLimits) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let source = MemorySource::new(bytes);
+    let archive = zip::read_archive(&source, limits).map_err(|why| why.to_string())?;
+    archive
+        .entries
+        .iter()
+        .filter(|entry| !entry.is_directory())
+        .map(|entry| {
+            let content = zip::read_content(&source, entry).map_err(|why| format!("{}: {why}", entry.name))?;
+            Ok((entry.name.clone(), content))
+        })
+        .collect()
+}
+
 /// Opens the package in `source` under `policy`. The document keeps `source` and reads part
 /// payloads from it lazily and when it is saved.
 pub fn open(

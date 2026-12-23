@@ -973,7 +973,7 @@ impl HostState {
         let (mut bottom, mut right) = (0, 0);
         for data in series
             .iter()
-            .flat_map(|s| [&s.name, &s.categories, &s.values])
+            .flat_map(|s| [&s.name, &s.categories, &s.values, &s.bubble_sizes])
         {
             let Some(area) = area_of(data) else { continue };
             if area.sheet() != values.sheet() {
@@ -2873,6 +2873,14 @@ pub(crate) fn prepare_type(
     }
     p.kind = next.into();
     p.bar_direction = direction.map(str::to_owned);
+    if next == "barChart" {
+        // An area's edges stand on the first and last category; bars need the room around them.
+        for axis in chart.axes.iter_mut().filter(|axis| axis.kind == "valAx" && p.axis_ids.contains(&axis.id)) {
+            if axis.cross_between.as_deref() == Some("midCat") {
+                axis.cross_between = Some("between".into());
+            }
+        }
+    }
     let bars = next == "barChart";
     // As the change is saved: a stack's bars lie on each other, others side by side.
     if !bars {
@@ -3068,6 +3076,15 @@ fn interface_axis(axis: &mut ChartAxis) {
     }
 }
 
+/// The look of gridlines the page adds to a chart: those of a new chart, and fainter minor ones.
+pub(crate) fn gridline_look(minor: bool) -> calc_doc_model::ChartPaint {
+    calc_doc_model::ChartPaint {
+        line: Some(if minor { "F2F2F2" } else { INTERFACE_GRID }.into()),
+        width: Some(INTERFACE_HAIRLINE),
+        ..Default::default()
+    }
+}
+
 /// How a kind of chart reads the lines of its source after the categories.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SourceShape {
@@ -3094,6 +3111,17 @@ impl SourceShape {
             "histogram" => Self::Counted,
             "treemap" | "sunburst" => Self::Levels,
             _ => Self::Series,
+        }
+    }
+
+    /// How the chart of `plot` reads its cells.
+    pub(crate) fn of_plot(plot: &calc_doc_model::ChartPlot) -> Self {
+        match plot.kind.as_str() {
+            "cx:waterfall" | "cx:funnel" => Self::First,
+            "cx:treemap" | "cx:sunburst" => Self::Levels,
+            "cx:clusteredColumn" if plot.pareto => Self::First,
+            "cx:clusteredColumn" => Self::Counted,
+            kind => Self::of(kind),
         }
     }
 }
@@ -3563,23 +3591,23 @@ fn modern_looks(plot: &mut calc_doc_model::ChartPlot, kind: &str) {
     if kind == "histogram" || kind == "pareto" && !named {
         plot.binning = Some(calc_doc_model::Binning::default());
     }
-    let labels = match kind {
-        "waterfall" => Some((Some("outEnd"), true)),
-        "funnel" => Some((None, true)),
-        "treemap" => Some((Some("inEnd"), false)),
-        "sunburst" => Some((Some("ctr"), false)),
-        _ => None,
-    };
-    if let Some((position, value)) = labels {
+    if matches!(kind, "waterfall" | "funnel" | "treemap" | "sunburst") {
+        let labels = plain_labels(&plot.kind);
         for series in &mut plot.series {
-            series.labels = Some(calc_doc_model::ChartLabels {
-                value,
-                category: !value,
-                position: position.map(str::to_owned),
-                ..Default::default()
-            });
+            series.labels = Some(labels.clone());
         }
     }
+}
+
+/// The labels a plot of `kind`, by its name in the file, has at first: names in a treemap or sunburst, values in others.
+pub(crate) fn plain_labels(kind: &str) -> calc_doc_model::ChartLabels {
+    let (position, value) = match kind {
+        "cx:waterfall" => (Some("outEnd"), true),
+        "cx:treemap" => (Some("inEnd"), false),
+        "cx:sunburst" => (Some("ctr"), false),
+        _ => (None, true),
+    };
+    calc_doc_model::ChartLabels { value, category: !value, position: position.map(str::to_owned), ..Default::default() }
 }
 
 pub(crate) fn assemble(
@@ -3859,7 +3887,8 @@ pub(crate) fn assemble(
     let mut element_text = std::collections::BTreeMap::new();
     let titled = !macro_made && new.title.is_none() && !new.auto_title_deleted;
     if titled || !macro_made && new.title.is_some() {
-        let title = calc_doc_model::ChartTextStyle { size: Some(1400), bold: Some(false), ..Default::default() };
+        let color = (!modern).then(|| INTERFACE_AXIS.to_owned());
+        let title = calc_doc_model::ChartTextStyle { size: Some(1400), bold: Some(false), color, ..Default::default() };
         element_text.insert("title".to_owned(), title);
     }
     let area_border = calc_doc_model::ChartBorder {
@@ -3894,7 +3923,12 @@ pub(crate) fn assemble(
         },
         plots,
         axes,
-        text_style: Default::default(),
+        // The charts of 2016 have their texts' look in a part of its own.
+        text_style: if macro_made || modern {
+            Default::default()
+        } else {
+            calc_doc_model::ChartTextStyle { size: Some(900), color: Some(INTERFACE_AXIS.into()), ..Default::default() }
+        },
         element_text,
         area_fill: None,
         area_paint: Default::default(),

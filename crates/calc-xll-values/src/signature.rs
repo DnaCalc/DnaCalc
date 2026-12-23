@@ -48,6 +48,24 @@ impl XllType {
     pub fn allows_reference(self) -> bool {
         matches!(self, Self::OperReference | Self::Oper12Reference)
     }
+    /// The one value type an argument of this type is converted to before the call, if it takes just one.
+    pub fn scalar(self) -> Option<u32> {
+        match self {
+            Self::Double
+            | Self::DoublePointer
+            | Self::UShort
+            | Self::Short
+            | Self::ShortPointer
+            | Self::Int
+            | Self::IntPointer => Some(crate::XL_NUM),
+            Self::Boolean | Self::BooleanPointer => Some(crate::XL_BOOL),
+            Self::WideString
+            | Self::WideCountedString
+            | Self::WideStringInPlace
+            | Self::WideCountedStringInPlace => Some(crate::XL_STR),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,8 +200,8 @@ impl XllSignature {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Native-only: registration signatures belong to the native-only XLL adapter.
-    #[test]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn x0_observed_signatures_and_invalid_combinations() {
         for signature in [
             "QD%", "QE$", "QU#", "Q#", "Q", ">EX", ">B", "BBB", "QK%", "1F%MM",

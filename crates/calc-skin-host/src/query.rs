@@ -6,6 +6,7 @@ use calc_doc_model::{CellInput, SheetKind, SheetVisibility};
 use calc_host::value::{CalcValue, CellKey, CoreValue, GridArea};
 use calc_host::{HostState, ProjectedCell, ProjectedValue, ProjectionRequest, search::{edited_text, entry_text}};
 use calc_skin::grid::{Area, Key, Sheet};
+use calc_skin::print::PrintLimits;
 use calc_skin::query::Query;
 use calc_skin::*;
 use serde::Serialize;
@@ -1004,6 +1005,11 @@ pub(crate) fn project_areas(
     budget: Budget,
 ) -> Result<calc_host::ProjectionPage, Refusal> {
     area_size(areas, budget)?;
+    project_checked(host, areas)
+}
+
+/// The cells of areas whose size the caller has checked.
+fn project_checked(host: &HostState, areas: &[GridArea]) -> Result<calc_host::ProjectionPage, Refusal> {
     let mut keys = BTreeSet::new();
     for area in areas {
         for row in area.first().row()..=area.last().row() {
@@ -2158,7 +2164,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 WorkbookQuery::PrintIgnoringArea { .. } => PrintScope::IgnoreArea,
                 _ => PrintScope::Sheet,
             };
-            query::PrintPreviewOf::encode(&print_preview(state, host, *sheet, selected, &mut meter)?)?
+            query::PrintPreviewOf::encode(&print_preview(state, host, *sheet, selected, PrintLimits::PREVIEW, &mut meter)?)?
         }
         WorkbookQuery::PrintPlan { source } => {
             let (sheet, selected) = match source {
@@ -2166,7 +2172,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 SourceRef::Cells { sheet, areas } => (*sheet, PrintScope::Selection(areas)),
                 _ => return Err(unavailable("dc-971p.57", "Print plan outside a worksheet or cell selection")),
             };
-            query::PrintPlanOf::encode(&print_plan(host, checked_sheet(host, sheet)?, selected)?)?
+            query::PrintPlanOf::encode(&print_plan(host, checked_sheet(host, sheet)?, selected, PrintLimits::PREVIEW)?)?
         }
     };
     let bytes = serde_json::to_vec(&body)
@@ -2194,6 +2200,18 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
     Ok(answer)
 }
 
+/// A sheet to print to a file, within the limits of one and not of a query from a window.
+pub(crate) fn print_sheet(state: &State, sheet: Sheet) -> Result<WorksheetPrint, Refusal> {
+    let session = state.session();
+    let none = Budget { cells: 0, nodes: 0, edges: 0, bytes: 0, millis: 0 };
+    let mut meter = QueryWork {
+        limit: Budget { cells: u64::MAX, nodes: u64::MAX, edges: u64::MAX, bytes: u64::MAX, millis: u64::MAX },
+        alternative: "Print a smaller area",
+        ..QueryWork::scan(none, "")
+    };
+    print_preview(state, session.host(), sheet, PrintScope::Sheet, PrintLimits::FILE, &mut meter)
+}
+
 enum PrintScope<'a> {
     Sheet,
     IgnoreArea,
@@ -2204,6 +2222,7 @@ fn print_plan(
     host: &HostState,
     id: calc_host::value::SheetId,
     scope: PrintScope<'_>,
+    limits: PrintLimits,
 ) -> Result<calc_skin::print::PrintPlan, Refusal> {
     let layout = calc_host::print_plan::print_geometry(host, id);
     match scope {
@@ -2212,11 +2231,11 @@ fn print_plan(
                 return Err(invalid("Choose between 1 and 200 worksheet areas to print."));
             }
             let ranges = areas.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
-            calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges)
+            calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges, limits)
         }
         PrintScope::IgnoreArea => calc_host::print_plan::print_areas(host, id, "", &layout, (0, 0))
-            .and_then(|ranges| calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges)),
-        PrintScope::Sheet => calc_host::print_plan::print_plan(host, id, &layout, (0, 0)),
+            .and_then(|ranges| calc_host::print_plan::plan_for_areas(host, id, &layout, &ranges, limits)),
+        PrintScope::Sheet => calc_host::print_plan::print_plan(host, id, &layout, (0, 0), limits),
     }
     .map_err(|reason| match reason.strip_suffix(" (dc-971p.57)") {
         Some(what) => unavailable("dc-971p.57", what),
@@ -2245,6 +2264,7 @@ fn print_preview(
     host: &HostState,
     sheet: Sheet,
     scope: PrintScope<'_>,
+    limits: PrintLimits,
     meter: &mut QueryWork,
 ) -> Result<WorksheetPrint, Refusal> {
     let id = checked_sheet(host, sheet)?;
@@ -2265,7 +2285,7 @@ fn print_preview(
         PrintScope::Sheet => calc_host::print_name(host, id, "_xlnm.Print_Area").is_some_and(|area| !area.is_empty()),
         PrintScope::IgnoreArea => false,
     };
-    let plan = print_plan(host, id, scope)?;
+    let plan = print_plan(host, id, scope, limits)?;
     let geometry = geometry_with_plan(host, id, Some(&plan));
     let layout = worksheet_metrics(&geometry);
     let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
@@ -2290,7 +2310,7 @@ fn print_preview(
     if comments == "atEnd" {
         meter.work(0, host.model().definitions().review_notes(id).len() as u64, 0)?;
         let printed = plan.note_pages.iter().flatten().copied().collect::<BTreeSet<_>>();
-        let pages = calc_host::print_plan::note_pages(host, id, &plan, |at| printed.contains(&Key::of(at)))
+        let pages = calc_host::print_plan::note_pages(host, id, &plan, limits, |at| printed.contains(&Key::of(at)))
             .map_err(|reason| Refusal::Excel { reason })?;
         for entry in pages.into_iter().flatten() {
             let mut marks = PrintNoteMarks { continued: entry.continued, ..Default::default() };
@@ -2322,7 +2342,11 @@ fn print_preview(
     }
     let areas = plan.pages.iter().flat_map(|page| &page.regions)
         .map(|region| grid_area(region.area)).collect::<Result<Vec<_>, _>>()?;
-    let page = project_areas(host, &areas, budget)?;
+    let count = areas.iter().fold(0u64, |count, area| count.saturating_add(area.cell_count()));
+    if count > budget.cells.min(limits.cells) {
+        return Err(over_budget(count, 0));
+    }
+    let page = project_checked(host, &areas)?;
     let mut circular_holds = false;
     let mut external_caches = false;
     for cell in page.cells() {
@@ -2399,7 +2423,7 @@ fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometr
         Some(calc_host::SheetViewMode::PageBreakPreview | calc_host::SheetViewMode::PageLayout));
     let plan = if paged {
         let print = calc_host::print_plan::print_geometry(host, id);
-        calc_host::print_plan::print_plan(host, id, &print, (0, 0)).ok()
+        calc_host::print_plan::print_plan(host, id, &print, (0, 0), PrintLimits::PREVIEW).ok()
     } else {
         None
     };

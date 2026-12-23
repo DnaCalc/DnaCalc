@@ -15,6 +15,9 @@ mod v8_engine;
 #[cfg(all(feature = "engine-browser", target_arch = "wasm32"))]
 mod browser_engine;
 
+#[cfg(all(feature = "engine-browser", target_arch = "wasm32"))]
+mod browser_guest;
+
 #[cfg(all(feature = "engine-boa", not(target_arch = "wasm32")))]
 mod boa_backend;
 
@@ -30,5 +33,7 @@ pub use quickjs::QuickJs;
 pub use v8_engine::V8;
 #[cfg(all(feature = "engine-browser", target_arch = "wasm32"))]
 pub use browser_engine::BrowserWorker;
+#[cfg(all(feature = "engine-browser", target_arch = "wasm32"))]
+pub use browser_guest::BrowserGuest;
 #[cfg(all(feature = "engine-boa", not(target_arch = "wasm32")))]
 pub use boa_backend::Boa;

@@ -1,5 +1,8 @@
 import init from "./dna-calc-preview-worker-web.js";
 
+// The add-ins' own Worker script, for calc-js-host.
+self.__dnaAddinWorker = new URL("./browser_worker.js", import.meta.url).href;
+
 const pending = [];
 const queue = event => pending.push(event);
 self.addEventListener("message", queue);

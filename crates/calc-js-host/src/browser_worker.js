@@ -1,10 +1,15 @@
-// The sub-Worker that runs one add-in for the engine-browser backend (dc-yx5hx).
+// The sub-Worker that runs one add-in for the engine-browser backend (dc-yx5hx): a script of Office.js
+// custom functions, or a guest (`BrowserGuest`) whose script reads and answers requests that are bytes.
+// A page serves this file as it is, with a content policy of its own (`BrowserWorker::serve_from`).
 // The host blocks in Atomics.wait on the reply flag, so every reply goes through the shared
 // buffer: flags[0] counts replies, flags[1] is the payload length, the payload starts at byte 16.
 // Payload: kind u8 (0 value or ok, 1 execution error, 2 deferred promise, 3 registration error),
 // then a value (kind 0 of a call) or text (u32 length, UTF-16 units). Values: 0 number f64,
 // 1 boolean u8, 2 empty, 3 text, 4 error (u8 index; 7 is #CALC!), 5 matrix (u32 rows, u32 columns,
 // then the cells). Arguments use the same values, with an error spelled as text.
+// A guest's reply has raw bytes after its kind, and it can ask the host something first (kind 5, raw bytes).
+// The host then answers in the same buffer: flags[2] counts its answers, flags[3] is the length after the kind
+// at byte 16, which is 0 for an answer, 1 for another request to work on meanwhile, 2 for a failure's text.
 (() => {
     "use strict";
     const listen = self.addEventListener.bind(self);
@@ -17,7 +22,7 @@
     const isFinite_ = Number.isFinite;
     const stringOf = String;
     const parse = JSON.parse.bind(JSON);
-    const helpers = globalEval(__OFFICE_API__);
+    let helpers;
     const CODES = ["#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A"];
     const MAX_TEXT = 32767, MAX_ROWS = 1048576, MAX_COLUMNS = 16384;
     // The add-in gets no I/O: take the network and messaging surface off the global object.
@@ -28,7 +33,7 @@
             try { delete o[name]; } catch (_) { /* a non-configurable name stays */ }
         }
     }
-    let flags, dv, out = 16;
+    let flags, dv, shared, guest, out = 16;
     const need = n => {
         if (out + n > dv.byteLength) throw new RangeError("result exceeds the browser bridge buffer");
     };
@@ -42,6 +47,7 @@
         need(s.length * 2);
         for (let i = 0; i < s.length; ++i) { dv.setUint16(out, s.charCodeAt(i), true); out += 2; }
     };
+    const raw = bytes => { need(bytes.length); shared.set(bytes, out); out += bytes.length; };
     const describe = e => {
         try { return e && e.message !== undefined ? stringOf(e.message) : stringOf(e); } catch (_) { return "JavaScript threw"; }
     };
@@ -163,13 +169,35 @@
         finish(0, () => writeOutput(value, m.matrix));
     };
 
+    // Block until the host has answered. Its reading of the workbook happens while this Worker waits.
+    const ask = bytes => {
+        if (bytes.length + 1 > dv.byteLength - 16) throw new RangeError("the request exceeds the browser bridge buffer");
+        let seen = A.load(flags, 2);
+        finish(5, () => raw(bytes));
+        for (;;) {
+            while (A.load(flags, 2) === seen) A.wait(flags, 2, seen);
+            seen = A.load(flags, 2);
+            const kind = shared[16], answer = shared.slice(17, 17 + A.load(flags, 3));
+            if (kind === 0) return answer;
+            if (kind === 2) throw new Error(new TextDecoder().decode(answer));
+            serve(answer);
+        }
+    };
+    const serve = bytes => {
+        let reply;
+        try { reply = guest.request(bytes); } catch (e) { return fail(1, e); }
+        finish(0, () => raw(reply));
+    };
+
     listen("message", event => {
         const m = event.data;
         try {
             switch (m.op) {
                 case "init":
+                    helpers = globalEval(m.api);
                     flags = new Int32Array(m.sab);
                     dv = new DataView(m.sab);
+                    shared = new Uint8Array(m.sab);
                     finish(0);
                     tell(1);
                     return;
@@ -189,6 +217,17 @@
                     return finish(0);
                 case "call":
                     return invoke(m);
+                case "guest": {
+                    const made = globalEval(m.source)(m.bytes, ask);
+                    if (made instanceof Pending) {
+                        made.then(value => { guest = value; finish(0); }, e => fail(3, e));
+                        return;
+                    }
+                    guest = made;
+                    return finish(0);
+                }
+                case "request":
+                    return serve(m.bytes);
             }
         } catch (e) {
             fail(m.op === "call" ? 1 : 3, e);

@@ -335,7 +335,7 @@ impl WorkbookAutomation {
         let host = s.host();
         let manual = Self::manual_lines(s, sheet, horizontal);
         let geometry = print_plan::print_geometry(host, sheet);
-        let plan = print_plan::print_plan(host, sheet, &geometry, (0, 0))
+        let plan = print_plan::print_plan(host, sheet, &geometry, (0, 0), crate::printing::PrintLimits::FILE)
             .map_err(|e| AutoError::not_modelled(format!("page breaks: {e}"), "dc-oxh8w"))?;
         // Excel calls a break partial when the print range does not start in the first column (row) of the sheet.
         let partial = if horizontal {

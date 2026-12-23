@@ -1,54 +1,8 @@
 use super::*;
 use calc_value::{
-    ArrayShape, CalcArray, CalcValue, CellKey, CoreRef, ExcelText, GridArea, ReferenceLike,
+    ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, GridArea, ReferenceLike,
     SheetId, WorksheetErrorCode,
 };
-use std::collections::BTreeMap;
-
-/// Opaque nonzero C API sheet identities. Generational DNA identities never become pointers.
-#[derive(Clone, Default, Debug)]
-pub struct SheetMap {
-    sheets: BTreeMap<SheetId, usize>,
-    /// `by_handle[h - 1]` is the sheet with handle `h`: decode is an index, not a scan.
-    by_handle: Vec<SheetId>,
-}
-impl SheetMap {
-    pub fn encode(&mut self, sheet: SheetId) -> usize {
-        let next = self.sheets.len() + 1;
-        let handle = *self.sheets.entry(sheet).or_insert(next);
-        if handle == next {
-            self.by_handle.push(sheet);
-        }
-        handle
-    }
-    pub fn decode(&self, handle: usize) -> Option<SheetId> {
-        handle
-            .checked_sub(1)
-            .and_then(|index| self.by_handle.get(index).copied())
-    }
-}
-
-#[cfg(test)]
-mod sheet_map_tests {
-    use super::*;
-
-    #[cfg_attr(not(target_arch = "wasm32"), test)]
-    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn encode_and_decode_round_trip_and_reject_out_of_range_handles() {
-        let mut ids = calc_value::IdAllocator::<SheetId>::new();
-        let mut map = SheetMap::default();
-        let sheets: Vec<SheetId> = (0..1000).map(|_| ids.issue().unwrap()).collect();
-        for (index, sheet) in sheets.iter().enumerate() {
-            assert_eq!(map.encode(*sheet), index + 1);
-        }
-        for (index, sheet) in sheets.iter().enumerate() {
-            assert_eq!(map.encode(*sheet), index + 1, "re-encoding keeps the handle");
-            assert_eq!(map.decode(index + 1), Some(*sheet));
-        }
-        assert_eq!(map.decode(0), None);
-        assert_eq!(map.decode(1001), None);
-    }
-}
 
 /// All allocations survive moves of the arena and subsequent allocations. The host owns one
 /// arena per invocation and one per live callback result, released with xlFree.
@@ -219,40 +173,8 @@ impl Arena {
     }
 }
 
-pub fn error_number(error: WorksheetErrorCode) -> Option<i32> {
-    Some(match error {
-        WorksheetErrorCode::Null => 0,
-        WorksheetErrorCode::Div0 => 7,
-        WorksheetErrorCode::Value => 15,
-        WorksheetErrorCode::Ref => 23,
-        WorksheetErrorCode::Name => 29,
-        WorksheetErrorCode::Num => 36,
-        WorksheetErrorCode::NA => 42,
-        WorksheetErrorCode::GettingData => 43,
-        _ => return None,
-    })
-}
-
-fn rectangle(rect: XlRef12, sheet: SheetId) -> Result<GridArea, String> {
-    if rect.row_first > rect.row_last || rect.col_first > rect.col_last {
-        return Err("inverted XLL rectangle".into());
-    }
-    let cell = |row: i32, col: i32| {
-        let row = u32::try_from(row)
-            .map_err(|_| "negative XLL row")?
-            .checked_add(1)
-            .ok_or("XLL row overflow")?;
-        let col = u32::try_from(col)
-            .map_err(|_| "negative XLL column")?
-            .checked_add(1)
-            .ok_or("XLL column overflow")?;
-        CellKey::new(sheet, row, col).map_err(|e| e.to_string())
-    };
-    GridArea::new(
-        cell(rect.row_first, rect.col_first)?,
-        cell(rect.row_last, rect.col_last)?,
-    )
-    .map_err(|e| e.to_string())
+fn area(rect: XlRef12, sheet: SheetId) -> Result<GridArea, String> {
+    rectangle([rect.row_first, rect.row_last, rect.col_first, rect.col_last], sheet)
 }
 
 /// Copy an XLOPER12 recursively, ignoring ownership flags (the host releases the original).
@@ -365,7 +287,7 @@ unsafe fn read(
             }
             let ptr = unsafe { reference.table.cast::<u8>().add(4).cast::<XlRef12>() };
             let areas = (0..count)
-                .map(|i| rectangle(unsafe { ptr.add(i).read_unaligned() }, sheet))
+                .map(|i| area(unsafe { ptr.add(i).read_unaligned() }, sheet))
                 .collect::<Result<Vec<_>, _>>()?;
             CalcValue::reference(ReferenceLike::from_areas(areas).map_err(|e| e.to_string())?)
         }
@@ -374,7 +296,7 @@ unsafe fn read(
             if reference.count != 1 {
                 return Err("SRef count must be one".into());
             }
-            CalcValue::reference(ReferenceLike::area(rectangle(
+            CalcValue::reference(ReferenceLike::area(area(
                 reference.rectangle,
                 current_sheet.ok_or("SRef without current sheet")?,
             )?))
@@ -390,6 +312,7 @@ unsafe fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use calc_value::CellKey;
     /// Native-only: reproduces xlw's packed temporary operands without aligned references.
     #[test]
     fn packed_operands_and_array_elements_are_copied() {

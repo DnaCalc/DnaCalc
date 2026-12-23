@@ -926,6 +926,12 @@ impl SkinHost {
         }
     }
 
+    /// A whole sheet as it prints, for a program that writes the pages to a file. A window asks for its preview through
+    /// a query, whose limits are narrower.
+    pub fn print_sheet(&self, sheet: Sheet) -> Result<calc_skin::WorksheetPrint, Refusal> {
+        query::print_sheet(&self.state.borrow(), sheet)
+    }
+
     /// Lets the native application perform its existing file or automation operation on this session.
     pub fn with_session<R>(
         &self,

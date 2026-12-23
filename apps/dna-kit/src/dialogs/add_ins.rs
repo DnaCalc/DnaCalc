@@ -211,7 +211,7 @@ fn contents(session: Session, _: FieldId) -> AnyView {
             </Show>
             <ul data-dnacalc="add-ins"><For each=ids key=Clone::clone children=move |id| line(session, list, id)/></ul>
             // XLLs are on offer too, so that choosing one says why a page cannot run it.
-            <input type="file" hidden=true accept=".xlam,.xla,.xll" node_ref=input data-dnacalc="add-in-file"
+            <input type="file" hidden=true accept=".xlam,.xla,.xll,.zip,.wasm" node_ref=input data-dnacalc="add-in-file"
                 on:change=move |event| crate::files::read(session, &event, move |read| match read {
                     Ok(files) => for (name, bytes) in files { send(session, name, bytes) },
                     Err(why) => local.said.set(Some(why)),

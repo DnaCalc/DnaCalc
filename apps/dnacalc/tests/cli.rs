@@ -2281,3 +2281,15 @@ fn print_says_what_it_needs() {
     }
     assert!(!Path::new(&out).exists());
 }
+
+/// A sheet longer than the print preview takes (dc-bh2hz).
+#[test]
+fn print_goes_past_the_limits_of_the_preview() {
+    let book = root().join("crates/calc-host/tests/fixtures/dc_6yw/conditional-formats.xlsx").to_string_lossy().into_owned();
+    let (long, out) = (temp("long.xlsx"), temp("long.pdf"));
+    let (_, code, text) = dnacalc(&["set", &book, "A12000", "1", "--out", &long]);
+    assert_eq!(code, 0, "{text}");
+    let (report, code, text) = dnacalc(&["print", &long, "--out", &out, "--json"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(count(&report, "pages") > 500, "{text}");
+}

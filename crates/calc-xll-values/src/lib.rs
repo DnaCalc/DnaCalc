@@ -1,0 +1,13 @@
+//! The meaning of the Excel C API's values and callbacks, apart from how an operand is laid out in memory:
+//! the published numbers, registration type strings and the conversions both add-in hosts apply. The native
+//! host (`calc-xll-host`) and the page's host (`calc-xll-page`) use the same ones.
+
+mod numbers;
+mod registration;
+mod signature;
+mod values;
+
+pub use numbers::*;
+pub use registration::{RegistrationDocs, registration_docs};
+pub use signature::{XllSignature, XllType};
+pub use values::*;
