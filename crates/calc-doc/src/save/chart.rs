@@ -38,7 +38,7 @@ pub(crate) fn check_frames(
 pub(crate) fn check_shapes(
     package: &Package,
     base: &ModelRoot,
-    source: Option<&crate::load::LoadedSheet>,
+    source: &crate::load::LoadedSheet,
     original: &[calc_doc_model::Shape],
     shapes: &[calc_doc_model::Shape],
 ) -> Result<(), SaveRefusal> {
@@ -46,11 +46,6 @@ pub(crate) fn check_shapes(
     if plan.is_empty() {
         return Ok(());
     }
-    let source = source.ok_or_else(|| SaveRefusal::ChartNotModelled {
-        part: "drawing".into(),
-        detail: "Save and reopen the new worksheet before adding a shape".into(),
-        owner: "dc-zjsg.4",
-    })?;
     create::add_with(package, base, source, &[], &[], &plan.new, Some(&plan), &mut Changes::default(), None, None, create::Moves::default())
 }
 

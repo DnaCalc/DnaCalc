@@ -353,6 +353,15 @@ impl DataTable {
         self.inputs
     }
 
+    /// Its cells, row by row.
+    pub fn cells(&self) -> impl Iterator<Item = CellKey> + use<> {
+        let (first, last) = (self.area.first(), self.area.last());
+        (first.row()..=last.row()).flat_map(move |row| {
+            (first.column()..=last.column())
+                .filter_map(move |column| CellKey::new(first.sheet(), row, column).ok())
+        })
+    }
+
     /// For the cell `at` of the table: the formula cell it calculates, and each input cell with
     /// the cell whose value it is set to. `None` when `at` is not in the table.
     pub fn what_if(&self, at: CellKey) -> Option<(CellKey, Vec<(CellKey, CellKey)>)> {
@@ -417,6 +426,8 @@ pub struct Definitions {
     scenarios: BTreeMap<SheetId, std::sync::Arc<crate::WorksheetScenarios>>,
     /// Authored merged areas per sheet; a sheet's entry (possibly empty) replaces the imported set.
     merges: BTreeMap<SheetId, Vec<GridArea>>,
+    /// The cells that Watch Window follows (`cellWatches`), by sheet, in the order they were added.
+    watches: BTreeMap<SheetId, Vec<CellKey>>,
     review: BTreeMap<SheetId, Vec<crate::ReviewNote>>,
     links: BTreeMap<SheetId, Vec<crate::ReviewLink>>,
     page_setups: BTreeMap<SheetId, crate::PageSetup>,
@@ -632,6 +643,20 @@ impl Definitions {
             self.validations.remove(&sheet);
         } else {
             self.validations.insert(sheet, rules);
+        }
+        self
+    }
+
+    /// The cells of the sheet that Watch Window follows.
+    pub fn watches(&self, sheet: SheetId) -> &[CellKey] {
+        self.watches.get(&sheet).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn with_watches(mut self, sheet: SheetId, cells: Vec<CellKey>) -> Self {
+        if cells.is_empty() {
+            self.watches.remove(&sheet);
+        } else {
+            self.watches.insert(sheet, cells);
         }
         self
     }
@@ -921,6 +946,7 @@ impl Definitions {
             validations: BTreeMap::new(),
             scenarios: BTreeMap::new(),
             merges: BTreeMap::new(),
+            watches: BTreeMap::new(),
             axis_layouts: crate::AxisLayouts::default(),
             panes: BTreeMap::new(),
             filters: BTreeMap::new(),
@@ -1145,6 +1171,7 @@ impl Definitions {
         self.validations.remove(&sheet);
         self.scenarios.remove(&sheet);
         self.merges.remove(&sheet);
+        self.watches.remove(&sheet);
         self.conditional.remove(&sheet);
         self.review.remove(&sheet);
         self.links.remove(&sheet);
@@ -1200,6 +1227,7 @@ impl Definitions {
             && self.tab_colors.is_empty()
             && self.validations.is_empty()
             && self.merges.is_empty()
+            && self.watches.is_empty()
             && self.conditional.is_empty()
             && self.axis_layouts.sheets().next().is_none()
             && self.panes.is_empty()
@@ -1353,27 +1381,38 @@ impl Definitions {
             )
     }
 
-    /// These definitions after cell edits that set or cleared the cells for which `touched`
-    /// answers true: an array formula whose anchor was touched is gone (the anchor now holds what
+    /// These definitions after cell edits that set or cleared the cells of `edited`: an array formula whose anchor was touched is gone (the anchor now holds what
     /// the edit put there, and the area it filled is free), and so is an unloaded cell that was
-    /// touched. `None` when nothing changed.
+    /// touched. A data table of which any cell was touched is gone too. `None` when nothing changed.
     ///
-    /// The arrays of `added`, which the edits authored, are then added.
+    /// The arrays of `added` and the data tables of `made`, which the edits authored, are then
+    /// added. A made table's cells are unloaded cells, as those of a table read from a file.
     pub(crate) fn after_edits(
         &self,
-        touched: impl Fn(CellKey) -> bool,
+        edited: &[GridArea],
         added: &[ArrayFormula],
+        made: &[DataTable],
     ) -> Option<Definitions> {
+        let touched = |at: CellKey| edited.iter().any(|area| area.contains(at));
+        let met = |table: &DataTable| edited.iter().any(|area| area.intersection(table.area).is_some());
+        let tables_gone = self.data_tables.iter().any(met);
         let arrays_gone = self.arrays.keys().any(|at| touched(*at));
         let unloaded_gone = self.unloaded.keys().any(|at| touched(*at));
         let text_gone = self.text_sources.keys().any(|at| touched(*at));
-        if !arrays_gone && !unloaded_gone && !text_gone && added.is_empty() {
+        if !arrays_gone && !unloaded_gone && !text_gone && !tables_gone && added.is_empty() && made.is_empty() {
             return None;
         }
         let mut next = self.clone();
         next.arrays.retain(|at, _| !touched(*at));
         next.unloaded.retain(|at, _| !touched(*at));
         next.text_sources.retain(|at, _| !touched(*at));
+        if tables_gone {
+            next.data_tables.retain(|table| !met(table));
+        }
+        for table in made {
+            next.data_tables.push(*table);
+            next.unloaded.extend(table.cells().map(|at| (at, UnloadedCell::DataTable)));
+        }
         for array in added {
             // What is entered in the area a dynamic array filled in the file now stands in its way (dc-v3ikr.16).
             let filled: Vec<CellKey> = next

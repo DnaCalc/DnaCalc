@@ -135,7 +135,7 @@ pub use sheet::{
     SHEET_NAME_MAX_UTF16_CODE_UNITS, SheetKey, SheetKind, SheetName, SheetNameError, SheetVisibility,
 };
 pub use structural::{
-    FormulaRewriter, StructuralChange, moved_area, moved_cell, moved_position, moved_run,
+    FormulaRewriter, StructuralChange, moved_anchor, moved_area, moved_cell, moved_position, moved_run,
     source_position,
 };
 pub use style::{

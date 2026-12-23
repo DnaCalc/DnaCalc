@@ -59,6 +59,7 @@ mod paging;
 mod pivot_detail;
 mod point_edge;
 mod comments_pane;
+mod watch_pane;
 mod point_marks;
 mod preferences;
 pub mod printing;
@@ -1924,6 +1925,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(object_arrange::commands(view, session));
     commands.extend(reviews::commands(view, session));
     commands.push(comments_pane::command(view, session));
+    commands.push(watch_pane::command(view, session));
     commands.push(reviews::show_all(view, session));
     commands.push(reviews::show_one(view, session));
     commands.extend(invalid_circles::commands(view, session));
@@ -2836,6 +2838,10 @@ fn worksheet(
     if let (Some(watch), true, true) = (worksheet_objects, editable, excerpt.is_none()) {
         let chart = session.local::<ActiveChart>().0;
         let drawing = session.mounted::<object_draw::ActiveDrawing>().0;
+        let drawn = session.mounted::<object_drag::Drawn>();
+        let size = Memo::new(move |_| drawn.selected_size(session));
+        let shown_size = session.local::<dna_kit::charts::ObjectSize>().0;
+        Effect::new(move |_| shown_size.set(size.get()));
         let sparkline = session.local::<ActiveSparkline>().0;
         // It stays known while its cell is scrolled out of the window.
         let held = Memo::new(move |previous: Option<&Option<(Key, Option<std::sync::Arc<calc_skin::Sparkline>>)>>| {

@@ -15,7 +15,8 @@ const ALL: &str = "shapes:";
 /// Before the outline's name in a node's icon.
 const ICON: &str = "shape:";
 
-const LIST: &str = include_str!("../data/shapes.tsv");
+// include_bytes!, not include_str!: the portable-package scan allows only the former.
+const LIST: &[u8] = include_bytes!("../data/shapes.tsv");
 
 /// The lines, which are no outlines: their name, their caption, and whether they have an arrowhead at each end.
 const LINES: [(&str, &str, bool, bool); 3] =
@@ -30,7 +31,7 @@ struct Entry {
 }
 
 fn entries() -> impl Iterator<Item = Result<Entry, &'static str>> {
-    LIST.lines().filter(|line| !line.is_empty()).map(|line| {
+    std::str::from_utf8(LIST).expect("the list is UTF-8").lines().filter(|line| !line.is_empty()).map(|line| {
         if let Some(heading) = line.strip_prefix("# ") {
             return Err(heading);
         }

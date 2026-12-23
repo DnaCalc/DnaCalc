@@ -195,3 +195,89 @@ fn dc_2y7n7__a_refresh_follows_the_filter_that_excel_saved() {
         assert_eq!(shown(&book), case.cells, "{}", case.name);
     }
 }
+
+/// Region on the rows, one field on the columns, one value field; every field in its own column.
+const CROSS: &[u8] = include_bytes!("fixtures/pivot/m5-structure/base-range.xlsx");
+
+/// What Excel 16.0.20625 shows and saves for such a table (23 December 2026, dc-2y7n7).
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__a_filter_that_leaves_nothing_shows_what_excel_does() {
+    let nothing = || label(PivotTest::Begins, "zz", None);
+    let whole = shown(&open(CROSS));
+    let lines: Vec<Vec<&str>> = whole.split_once(": ").unwrap().1.split(" / ").map(|line| line.split('|').collect()).collect();
+    let (value, across, down) = (lines[0][0], lines[0][1], lines[1][0]);
+    let empty = format!("{value}|{across} / {down}|Grand Total / Grand Total|");
+    let arrows = |book: &HostSession| -> Vec<(CellKey, usize)> {
+        calc_host::pivot_arrows(book.host(), area(book).first().sheet()).into_iter().map(|arrow| (arrow.at, arrow.fields[0])).collect()
+    };
+    let apply = |book: &mut HostSession, field: usize, rule: Option<PivotRule>| {
+        let at = arrows(book).into_iter().find(|arrow| arrow.1 == field).unwrap().0;
+        let edits = calc_host::prepare_pivot_rule(book.host(), at, field, rule).unwrap().unwrap();
+        commit(book, edits);
+    };
+    let table = open(CROSS).host().model().definitions().pivots().tables().next().unwrap().clone();
+    let (row, column) = (table.row_fields[0] as usize, table.column_fields[0] as usize);
+    let rows: Vec<&str> = lines[2..].iter().map(|line| line[0]).collect();
+    let kept_rows = format!("{value}|{across} / {down}|Grand Total / {}", rows.iter().map(|name| format!("{name}|")).collect::<Vec<_>>().join(" / "));
+    let kept_columns = format!("{} / {} / Grand Total{}", lines[0].join("|"), lines[1].join("|"), "|".repeat(lines[0].len() - 1));
+    let most = || self::value(0, PivotTest::Greater, "1e9", None);
+    let grand = "<rowItems count=\"1\"><i t=\"grand\"><x/></i></rowItems>";
+    for (rules, expected, row_items) in [
+        (vec![(row, nothing())], &empty, Some(grand)),
+        (vec![(column, nothing())], &empty, Some(grand)),
+        (vec![(row, nothing()), (column, nothing())], &empty, Some(grand)),
+        (vec![(column, most())], &kept_rows, None),
+        (vec![(row, most())], &kept_columns, Some(grand)),
+    ] {
+        let mut book = open(CROSS);
+        for (field, rule) in rules.clone() {
+            apply(&mut book, field, Some(rule));
+        }
+        let now = shown(&book);
+        assert_eq!(now.split_once(": ").unwrap().1, expected.as_str(), "{rules:?}");
+        let file = saved(&mut book);
+        let part = part_text(&file, PART);
+        if let Some(items) = row_items {
+            assert_eq!(tags(&part, "rowItems"), tags(items, "rowItems"), "{rules:?}");
+        }
+        if *expected != kept_columns {
+            assert_eq!(tags(&part, "colItems"), tags("<colItems count=\"1\"><i t=\"grand\"><x/></i></colItems>", "colItems"), "{rules:?}");
+        }
+        // It opens again, stays the same after a refresh, and is whole again without the filters.
+        let mut again = open(&file);
+        assert_eq!(shown(&again), now);
+        refresh(&mut again).unwrap();
+        assert_eq!(shown(&again), now, "{rules:?}");
+        for (field, _) in rules {
+            apply(&mut again, field, None);
+        }
+        assert_eq!(shown(&again), whole);
+    }
+}
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__two_value_filters_run_in_the_order_they_were_set() {
+    let outer = (0, value(0, PivotTest::Greater, "50", None));
+    let inner = (1, value(0, PivotTest::Greater, "20", None));
+    // North has 57 in all and 23 in its largest item.
+    for (rules, north) in [([outer.clone(), inner.clone()], true), ([inner, outer], false)] {
+        let mut book = open(PLAIN);
+        for (field, rule) in rules.clone() {
+            set(&mut book, field, Some(rule));
+        }
+        let now = shown(&book);
+        assert_eq!(now.contains("North"), north, "{now}");
+        assert!(now.contains("South") && !now.contains("East"), "{now}");
+        let file = saved(&mut book);
+        let filters: Vec<String> = part_text(&file, PART).split("<filter ").skip(1)
+            .map(|filter| filter.split(" iMeasureFld").next().unwrap().to_owned()).collect();
+        let expected: Vec<String> = rules.iter().zip(1..)
+            .map(|((field, _), id)| format!("fld=\"{field}\" type=\"valueGreaterThan\" evalOrder=\"-1\" id=\"{id}\"")).collect();
+        assert_eq!(filters, expected);
+        let mut again = open(&file);
+        refresh(&mut again).unwrap();
+        assert_eq!(shown(&again), now);
+    }
+}

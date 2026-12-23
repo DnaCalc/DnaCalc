@@ -803,6 +803,7 @@ fn cast_chart(
         edit_as: None,
         looks: Default::default(),
         drawing_id: None,
+        made: true,
         lang: None,
         unique_next: 3,
         title: Some(title.into()),

@@ -500,7 +500,7 @@ pub(super) fn layer(
         SourceRef::Object { name, .. } => Some((name.clone(), object.bounds.rect(layout, column_scale))),
         _ => None,
     }).collect();
-    session.mounted::<Drawn>().0.set_value(Placed::new(sheet, layout, column_scale, frames));
+    session.mounted::<Drawn>().put(Placed::new(sheet, layout, column_scale, frames));
     let mut named = BTreeSet::new();
     let mut panes = Vec::new();
     for row in rows {

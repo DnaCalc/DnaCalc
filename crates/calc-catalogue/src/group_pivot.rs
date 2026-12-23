@@ -19,8 +19,10 @@ pub const ENTRIES: &[WorksheetDeclaration] = &[WorksheetDeclaration {
     arity: CallableArityShape::exact(2),
     groups: None,
     parameters: &[
-        Parameter::value_or_reference("data_subset"),
-        Parameter::value_or_reference("data_all"),
+        // Excel stores a range under an operator here as an array formula, so an ordinary formula has only
+        // whole ranges and arrays to take, as SUM's has (`=PERCENTOF(CHOOSE({1,2},K1,K2),3)` 1, dc-i2k9s).
+        Parameter::value_or_reference("data_subset").legacy(super::LegacyPlace::AggregateAtRoot),
+        Parameter::value_or_reference("data_all").legacy(super::LegacyPlace::AggregateAtRoot),
     ],
     result: super::ResultForm::Value,
     demand: ArgumentDemand::Eager,

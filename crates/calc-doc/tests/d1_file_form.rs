@@ -577,7 +577,7 @@ fn xlookup_returns_a_row_or_column_from_a_rectangle() {
     }
 }
 
-/// How Excel 16.0.20625 stored 249 formulas entered through `Range.Formula2` (2026-12-23): the text
+/// How Excel 16.0.20625 stored 266 formulas entered through `Range.Formula2` (2026-12-23): the text
 /// and whether it is an array formula. The file's header says what the sheet and the names hold. The
 /// formulas of `open` are still stored otherwise here, under the bead that has them.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -608,7 +608,7 @@ fn array_form_review__stored_as_excel_stores_them() {
             wrong.push(format!("{entered}\n  Excel {stored} {array}\n  ours  {} {}", ours.0, ours.1));
         }
     }
-    assert_eq!(checked, 249);
+    assert_eq!(checked, 266);
     assert!(wrong.is_empty(), "{} are not as expected:\n{}", wrong.len(), wrong.join("\n"));
 }
 

@@ -94,6 +94,13 @@ pub enum CellEdit {
         /// The restored or edited catalog, or no catalog.
         records: Option<calc_doc_model::WorksheetScenarios>,
     },
+    /// Replace the cells of a sheet that Watch Window follows.
+    Watches {
+        /// Worksheet of the cells.
+        sheet: calc_value::SheetId,
+        /// Complete replacement set, in the order of the window.
+        cells: Vec<CellKey>,
+    },
     /// Replace the worksheet’s merged areas.
     Merges {
         /// The worksheet to edit.
@@ -184,6 +191,9 @@ pub enum CellEdit {
         /// The formula text stored at the anchor.
         formula: FormulaText,
     },
+    /// Make a what-if data table: its cells calculate from it, and what they held is gone
+    /// ([`calc_doc_model::WorkbookOp::SetDataTable`]).
+    SetDataTable(calc_doc_model::DataTable),
     /// Inserts or deletes rows or columns of a sheet ([`calc_doc::prepare_structural_edit`]):
     /// the cells and what moves with them shift, and every formula's and defined name's
     /// references adjust as Excel's do. A command holding one holds only axis edits.
@@ -272,6 +282,7 @@ impl CellEdit {
             },
             CellEdit::Layout(edit) => WorkbookOp::EditSkinLayout(edit.clone()),
             CellEdit::View(part) => WorkbookOp::EditView(part.clone()),
+            CellEdit::Watches { sheet, cells } => WorkbookOp::SetWatches { sheet: *sheet, cells: cells.clone() },
             CellEdit::Merges { sheet, areas } => WorkbookOp::SetMerges {
                 sheet: *sheet,
                 areas: areas.clone(),
@@ -323,6 +334,7 @@ impl CellEdit {
                 input: input.clone(),
             },
             CellEdit::Clear { area } => WorkbookOp::Clear { area: *area },
+            CellEdit::SetDataTable(table) => WorkbookOp::SetDataTable(*table),
             CellEdit::SetArray { array, formula } => WorkbookOp::SetArray {
                 array: *array,
                 input: CellInput::Formula(formula.clone()),
@@ -813,6 +825,9 @@ fn stage_slice<T>(
                 WorkbookOp::Clear { area } => kept().any(|t| t.area.intersection(*area).is_some()),
                 WorkbookOp::SetArray { array, .. } => {
                     kept().any(|t| t.area.intersection(array.area()).is_some())
+                }
+                WorkbookOp::SetDataTable(table) => {
+                    kept().any(|t| t.area.intersection(table.area()).is_some())
                 }
                 _ => false,
             };
@@ -1413,23 +1428,15 @@ fn stage_slice<T>(
                     owner: "dc-2g5fn",
                 });
             }
-            // A chart sheet holds no cell, so no chart series refers to it: renaming or removing one leaves the
-            // charts a session authored as they are (dc-oxh8w.23).
+            // The model rewrites the references of the charts this session made, and the save those of the file's.
             let on_chart_sheet = host
                 .model
                 .sheet_by_id(*sheet)
                 .is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart);
-            let authored_charts = !on_chart_sheet && host
-                .model
-                .definitions()
-                .all_charts()
-                .flat_map(|(_, charts)| charts)
-                .any(|chart| !crate::chart::file_held(host, &chart.part));
             if host.loaded.defined_names_outside_model() != 0
                 || !host.loaded.layout_warnings().is_empty()
                 || host.model.definitions().unloaded_cells().next().is_some()
                 || !host.loaded.sheet_reference_metadata_supported()
-                || authored_charts
                 || host.loaded.sheets().iter().any(|s| !host.loaded.sheet_rename_metadata_supported(s.id())
                     || s.conditional_formats().iter().any(|b| b.unread_container)
                     || s.charts().unread != 0 || s.is_macro_sheet()
@@ -1440,7 +1447,7 @@ fn stage_slice<T>(
                 || (is_remove && (
                     host.model.layout().blocks().iter().any(|b| b.anchor().is_some_and(|a| a.sheet() == *sheet))
                     || host.model.definitions().tables().iter().any(|t| t.sheet == *sheet)
-                    || !on_chart_sheet && !host.model.definitions().charts(*sheet).is_empty()))
+                    || !on_chart_sheet && host.model.definitions().charts(*sheet).iter().any(|chart| !chart.made)))
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Renaming or deleting sheets with layout, table, rule, chart or other package references is not modelled (dc-971p); nothing changed"
@@ -1655,6 +1662,7 @@ fn stage_slice<T>(
                 WorkbookOp::SetCell { at, .. } => Some(GridArea::cell(*at)),
                 WorkbookOp::Clear { area } => Some(*area),
                 WorkbookOp::SetArray { array, .. } => Some(array.area()),
+                WorkbookOp::SetDataTable(table) => Some(table.area()),
                 _ => None,
             })
             .collect(),

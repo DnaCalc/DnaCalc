@@ -20042,6 +20042,31 @@ fn dc_coi23__a_range_is_filled_across_worksheets() {
     assert!(fill(vec![AutoValue::Object(on(&one, "B2")), AutoValue::I4(9)]).is_err());
 }
 
+/// dc-1u7pt: Range.Table fills the range below its first row and right of its first column.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1u7pt__a_range_becomes_a_data_table() {
+    let (_host, model) = setup();
+    let sheet = obj(invoke_kind(&model, &worksheets(&model), "Add", InvokeKind::Method, vec![]).unwrap());
+    let sub = |a: &str| obj(invoke(&model, &sheet, "Range", vec![AutoValue::text(a)]).unwrap());
+    let formula = |a: &str| match invoke_kind(&model, &sub(a), "Formula", InvokeKind::Get, vec![]).unwrap() {
+        AutoValue::Text(text) => text.to_string_lossy(),
+        other => format!("{other:?}"),
+    };
+    for (cell, value) in [("A1", 3.0), ("C2", 1.0), ("C3", 2.0)] {
+        put_value(&model, &sub(cell), AutoValue::R8(value)).unwrap();
+    }
+    invoke_kind(&model, &sub("D1"), "Formula", InvokeKind::Put, vec![AutoValue::text("=A1*10")]).unwrap();
+    let table = |args| invoke_kind(&model, &sub("C1:D3"), "Table", InvokeKind::Method, args);
+    assert!(table(vec![]).is_err());
+    assert!(table(vec![AutoValue::Missing, AutoValue::Object(sub("A1:A2"))]).is_err());
+    table(vec![AutoValue::Missing, AutoValue::Object(sub("A1"))]).unwrap();
+    assert_eq!([formula("D2"), formula("D3")], ["=TABLE(,A1)", "=TABLE(,A1)"]);
+    assert!(put_value(&model, &sub("D2"), AutoValue::R8(1.0)).is_err(), "part of a data table");
+    invoke_kind(&model, &sub("D2:D3"), "ClearContents", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(formula("D2"), "");
+}
+
 /// dc-1g3je: Range.TextToColumns cuts at delimiters or after characters; FieldInfo says how each field is read, and a
 /// cell below the range that holds text stays.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

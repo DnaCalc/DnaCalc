@@ -295,6 +295,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         prints: true,
         anchor,
         drawing_id: None,
+        made: false,
         lang: None,
         unique_next: 0,
         title,

@@ -70,6 +70,14 @@ pub enum EditError {
         /// Cell anchoring the affected array formula.
         anchor: CellKey,
     },
+    /// The operation at this index changes some but not all of the results of the what-if data table
+    /// whose first cell is `anchor`, which Excel refuses.
+    DataTablePart {
+        /// Index of the operation in the batch.
+        operation: usize,
+        /// The table's first cell.
+        anchor: CellKey,
+    },
     /// The operation at this index sets an error constant Excel cannot hold in a cell: one of the
     /// newer errors (#SPILL!, #CALC!, #FIELD!, #BLOCKED!, #CONNECT!, #BUSY!, #GETTING_DATA).
     /// Excel stores the newer errors only as formula results (with value metadata); typed as a
@@ -131,6 +139,7 @@ impl fmt::Display for EditError {
                 anchor.row(),
                 anchor.column()
             ),
+            Self::DataTablePart { .. } => f.write_str("Cannot change part of a data table."),
             Self::NotAxisEdit { operation } => write!(
                 f,
                 "operation {operation} of a structural batch is not a row or column edit"
@@ -182,6 +191,7 @@ pub(crate) fn check_formula(formula: &FormulaText) -> Result<(), FormulaCheck> {
 /// syntax diagnostics or more than [`FORMULA_MAX_UTF16_CODE_UNITS`] UTF-16 code units.
 pub fn prepare_edit(model: &ModelRoot, batch: &OpBatch) -> Result<PreparedEdit, EditError> {
     check_arrays(model, batch)?;
+    check_data_tables(model, batch)?;
     let edited = model.apply(batch).map_err(EditError::Model)?;
     for (operation, op) in batch.operations.iter().enumerate() {
         if let WorkbookOp::SetCell {
@@ -224,6 +234,7 @@ fn check_arrays(model: &ModelRoot, batch: &OpBatch) -> Result<(), EditError> {
             WorkbookOp::SetCell { at, .. } => GridArea::cell(*at),
             WorkbookOp::Clear { area } => *area,
             WorkbookOp::SetArray { array, .. } => array.area(),
+            WorkbookOp::SetDataTable(table) => table.area(),
             _ => continue,
         };
         for array in definitions.arrays_meeting(area) {
@@ -245,6 +256,32 @@ fn check_arrays(model: &ModelRoot, batch: &OpBatch) -> Result<(), EditError> {
                 });
             }
         }
+    }
+    Ok(())
+}
+
+/// Refuse a partial edit of a data table's results. A Clear of all of them removes the table and
+/// releases its cells for later writes of the batch.
+fn check_data_tables(model: &ModelRoot, batch: &OpBatch) -> Result<(), EditError> {
+    let mut standing: Vec<GridArea> = model.definitions().data_tables().iter().map(|table| table.area()).collect();
+    if standing.is_empty() {
+        return Ok(());
+    }
+    for (operation, op) in batch.operations.iter().enumerate() {
+        let (area, clears) = match op {
+            WorkbookOp::SetCell { at, .. } => (GridArea::cell(*at), false),
+            WorkbookOp::Clear { area } => (*area, true),
+            WorkbookOp::SetArray { array, .. } => (array.area(), true),
+            WorkbookOp::SetDataTable(table) => (table.area(), true),
+            _ => continue,
+        };
+        for table in &standing {
+            let whole = clears && area.contains(table.first()) && area.contains(table.last());
+            if area.intersection(*table).is_some() && !whole {
+                return Err(EditError::DataTablePart { operation, anchor: table.first() });
+            }
+        }
+        standing.retain(|table| area.intersection(*table).is_none());
     }
     Ok(())
 }
@@ -449,6 +486,7 @@ pub fn prepare_sheet_edit(
             }
             WorkbookOp::SetCell { .. } => false,
             WorkbookOp::SetArray { array, .. } => initializing == Some(array.area().sheet()),
+            WorkbookOp::SetDataTable(table) => initializing == Some(table.area().sheet()),
             WorkbookOp::Clear { area } => initializing == Some(area.sheet()),
             WorkbookOp::EditAxis(_) => false,
             _ => initializing.is_some(),

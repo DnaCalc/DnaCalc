@@ -15,3 +15,15 @@ impl NoteDisplay {
         self.comments.with(|owner| owner.as_ref() == Some(view))
     }
 }
+
+/// The view that shows Watch Window.
+#[derive(Clone, Copy, Default)]
+pub struct WatchDisplay {
+    pub owner: RwSignal<Option<calc_skin::ViewId>>,
+}
+
+impl WatchDisplay {
+    pub fn beside(&self, view: &calc_skin::ViewId) -> bool {
+        self.owner.with(|owner| owner.as_ref() == Some(view))
+    }
+}

@@ -52,6 +52,7 @@ mod tables;
 mod validation;
 mod validation_rule;
 mod waiting_macro;
+mod watched;
 mod wire_session;
 
 pub use addins::{
