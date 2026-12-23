@@ -6,6 +6,7 @@
 //! by field name. The host encodes each answer from the same type, so the two sides cannot drift.
 
 use crate::grid::{Area, Direction, Key, Sheet};
+use crate::{PivotDetailColumns, PivotLabel};
 use crate::{
     Answer, CellWindow, Contributions, Dependencies, DependencyDirection, DependencyGrouping,
     Evidence, HistoryEntry, Interest, InventoryItem, InventoryKind, Issues,
@@ -103,6 +104,14 @@ query!(
     /// The list of a PivotTable's filter arrow, for one of the arrow's fields.
     PivotItemsAt { at: Key, field: Option<u32> } => PivotFilterChoices,
     |q: &PivotItemsAt| WorkbookQuery::PivotItems { at: q.at, field: q.field });
+query!(
+    /// What Show Details needs to know before it makes the sheet, or nothing where Excel does nothing.
+    PivotDetailAt { at: Key } => Option<PivotDetailColumns>,
+    |q: &PivotDetailAt| WorkbookQuery::PivotDetail { at: q.at });
+query!(
+    /// The item whose row label is at `at`, or nothing for any other cell and where details may not be shown.
+    PivotLabelAt { at: Key } => Option<PivotLabel>,
+    |q: &PivotLabelAt| WorkbookQuery::PivotLabel { at: q.at });
 
 query!(
     /// Certain signals of worksheet inputs, including workbook validation and protection.
@@ -547,12 +556,37 @@ pub struct ColumnEntryChoices {
     pub filter: Option<ColumnFilterChoices>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColumnFilterChoices {
     /// Each displayed value and whether the current filter includes it.
     pub values: Vec<(String, bool)>,
     /// Whether the filter includes blank cells, when a blank appears in the data.
     pub blank: Option<bool>,
+    /// What the cells show for each value, where one of them shows its value in another way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    /// The header's text.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub content: crate::FilterContent,
+    /// The fills and the font colors of the data cells. A table's style does not count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<crate::FilterColor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fonts: Vec<crate::FilterColor>,
+    /// Why the colors are unknown, when they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colors_unread: Option<String>,
+    /// Whether the column has a filter now.
+    #[serde(default)]
+    pub filtered: bool,
+    /// The color of a filter by color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<crate::ChosenColor>,
+    /// The column's filter, where it is one of these.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<crate::ColumnFilter>,
 }
 
 /// What a PivotTable's filter arrow lists.

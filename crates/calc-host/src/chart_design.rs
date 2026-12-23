@@ -4,6 +4,7 @@
 use calc_doc_model::{Chart, ChartLabels};
 use calc_value::{GridArea, SheetId};
 
+use crate::chart::SourceShape;
 use crate::chart_source::source_layout;
 use crate::{CellEdit, HostSession, HostState, Points, ShapeChange, chart, shapes};
 
@@ -114,12 +115,16 @@ fn replaced(host: &HostState, sheet: SheetId, chart: Chart) -> Result<Vec<CellEd
 /// that stays in its place keeps its look.
 fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows: Option<bool>) -> Result<Chart, String> {
     let layout = source_layout(host, area, rows, None);
-    let scatter = chart.plots.first().is_some_and(|plot| plot.kind == "scatterChart");
-    if scatter && layout.categories == 0 {
+    let kind = chart.plots.first().map_or("", |plot| plot.kind.as_str());
+    let shape = SourceShape::of(kind);
+    if own_shape(kind) {
+        return Err("The data of this kind of chart cannot be replaced yet (dc-sei2d).".into());
+    }
+    if shape == SourceShape::Points && layout.categories == 0 {
         return Err("Select X values beside the Y values for a scatter chart.".into());
     }
     let fail = |reason: &str| reason.to_owned();
-    let fresh = chart::make_series(host, area, scatter, layout.rows, layout.headers, layout.categories, &fail)?;
+    let fresh = chart::make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
     let [_] = chart.plots.as_slice() else {
         return Err("The data of a combination chart cannot be replaced yet (dc-sei2d).".into());
     };
@@ -163,9 +168,19 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
     Ok(changed)
 }
 
+/// Whether charts of this kind, by its name in the file or on the page, read their data in a way of their own.
+fn own_shape(kind: &str) -> bool {
+    kind.starts_with("cx:")
+        || matches!(kind, "stockChart" | "stock" | "bubbleChart" | "bubble" | "treemap" | "sunburst" | "histogram" | "pareto"
+            | "box-whisker" | "waterfall" | "funnel")
+}
+
 /// The chart as another kind. The interface makes the plots and axes anew for a chart of this session. One the file
 /// holds changes as far as the saver can rewrite it.
 fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result<Vec<CellEdit>, String> {
+    if own_shape(kind) || held.plots.iter().any(|plot| own_shape(&plot.kind)) {
+        return Err("Insert a new chart of that kind: a chart cannot change to or from it yet (dc-sei2d).".into());
+    }
     if chart::file_held(host, &held.part) {
         let (kind, stacked) = match kind.rsplit_once('-') {
             Some((kind, "stacked")) => (kind, true),
@@ -189,7 +204,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             return Err("Select X values beside the Y values for a scatter chart.".into());
         }
         let fail = |reason: &str| reason.to_owned();
-        let fresh = chart::make_series(host, area, kind == "scatter", layout.rows, layout.headers, layout.categories, &fail)?;
+        let fresh = chart::make_series(host, area, SourceShape::of(kind), layout.rows, layout.headers, layout.categories, &fail)?;
         for (series, fresh) in series.iter_mut().zip(fresh) {
             series.categories = fresh.categories;
             series.paint.no_line = fresh.paint.no_line;
@@ -214,6 +229,8 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
         title: held.title.clone(),
         auto_title_deleted: held.auto_title_deleted,
         legend: held.legend.is_some(),
+        // A chart made on the page states its looks, its border among them.
+        styled: held.area_border.color.is_some(),
     };
     let edits = chart::assemble(host, sheet, kind, series, count, categories, new, &fail)?;
     let Some(CellEdit::Charts { mut charts, .. }) = edits.into_iter().next() else { return Ok(Vec::new()) };

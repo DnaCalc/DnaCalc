@@ -244,6 +244,10 @@ pub enum WorkbookQuery {
     ColumnEntries { at: Key, use_validation: bool },
     /// The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. New in 1.38.
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
+    /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
+    PivotDetail { at: Key },
+    /// The item whose row label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
+    PivotLabel { at: Key },
     InputCandidates {
         scope: SourceRef,
     },
@@ -729,6 +733,9 @@ pub struct WorksheetGeometry {
     /// The cells with a PivotTable's filter arrow. New in 1.38.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pivot_arrows: Vec<Key>,
+    /// The areas of the sheet's PivotTables, without their report filters. New in 1.40.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pivot_tables: Vec<Area>,
     /// Each table's full rectangle and its data body, excluding headers and totals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_bounds: Vec<(Area, Option<Area>)>,
@@ -768,6 +775,25 @@ pub struct AutoFitContents {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub normal_face: Option<crate::CellFace>,
     pub samples: Vec<AutoFitSample>,
+}
+
+/// The item whose row label is in a cell of a PivotTable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotLabel {
+    /// Whether the items under it show; nothing for an item of the innermost field.
+    pub expanded: Option<bool>,
+    /// For an item of the innermost field, the source fields that can go under it, each with its name.
+    pub fields: Vec<(u32, String)>,
+}
+
+/// What the columns of a Show Details sheet are fitted to. A sample's `band` is its column, from 1.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PivotDetailColumns {
+    pub headers: AutoFitContents,
+    /// The longest texts of each column below its header.
+    pub rows: AutoFitContents,
+    /// No source row is behind the value, so the table gets one empty row.
+    pub empty: bool,
 }
 
 /// A displayed cell whose contents contribute to the size of a row or column.
@@ -1575,17 +1601,17 @@ pub enum ModelChange {
         selected: Area,
         shift: TableShift,
     },
-    /// Table Design: changes the table that holds `at`. New in 1.39.
+    /// Table Design: changes the table that holds `at`. New in 1.41.
     ChangeTable { at: Key, change: TableEdit },
-    /// Chart Design: changes the one chart of that name on the sheet. New in 1.39.
+    /// Chart Design: changes the one chart of that name on the sheet. New in 1.41.
     ChangeChart { sheet: Sheet, name: String, change: ChartEdit },
-    /// The charts, pictures and shapes of these names go. New in 1.39.
+    /// The charts, pictures and shapes of these names go. New in 1.41.
     DeleteObjects { sheet: Sheet, names: Vec<String> },
-    /// Moves and resizes charts, pictures and shapes: each gets a new frame. New in 1.39.
+    /// Moves and resizes charts, pictures and shapes: each gets a new frame. New in 1.41.
     PlaceObjects { sheet: Sheet, places: Vec<(String, crate::ObjectFrame)> },
-    /// Insert > Shapes, Text Box and Pictures: a new object in front of the others. New in 1.40.
+    /// Insert > Shapes, Text Box and Pictures: a new object in front of the others. New in 1.41.
     InsertDrawing { sheet: Sheet, drawing: NewDrawing, frame: crate::ObjectFrame },
-    /// Arrange and the Shape Format tab: changes the pictures and shapes of these names. New in 1.40.
+    /// Arrange and the Shape Format tab: changes the pictures and shapes of these names. New in 1.41.
     ChangeDrawings { sheet: Sheet, names: Vec<String>, change: DrawingEdit },
     /// Insert > Charts: a new chart over the selected cells (the current region of a single cell), in the middle of
     /// `shown`, the cells the window shows. New in 1.32.
@@ -1624,7 +1650,7 @@ pub enum ModelChange {
     },
     /// Data > Subtotal: at each change in the column `by` of the list, whose first row holds labels, a row with
     /// `function` of the rows of that value in each of `columns`, and one row for all of them, with the rows grouped.
-    /// Columns count from the list's first. `replace` takes the subtotals that are there out first. New in 1.39.
+    /// Columns count from the list's first. `replace` takes the subtotals that are there out first. New in 1.41.
     Subtotal {
         selected: Area,
         by: u32,
@@ -1634,7 +1660,7 @@ pub enum ModelChange {
         page_breaks: bool,
         below: bool,
     },
-    /// Remove All in the Subtotal dialog: the subtotals of the list go, with the grouping of its rows. New in 1.39.
+    /// Remove All in the Subtotal dialog: the subtotals of the list go, with the grouping of its rows. New in 1.41.
     RemoveSubtotals {
         selected: Area,
     },
@@ -1649,7 +1675,7 @@ pub enum ModelChange {
         replace: bool,
     },
     /// Consolidate: the ranges that `sources` names, brought together from the cell `to` on, by position or by the
-    /// labels in their first row or column. New in 1.39.
+    /// labels in their first row or column. New in 1.41.
     Consolidate {
         to: Key,
         sources: Vec<String>,
@@ -1658,7 +1684,7 @@ pub enum ModelChange {
         left_labels: bool,
     },
     /// New Cell Style: a style `name` with `parts` of the format of the cell at `at`. The cell does not get the style.
-    /// New in 1.39.
+    /// New in 1.41.
     AddCellStyle {
         at: Key,
         name: String,
@@ -1691,6 +1717,21 @@ pub enum ModelChange {
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
+    /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
+    /// worksheet or table header.
+    FilterColumn {
+        at: Key,
+        filter: crate::ColumnFilter,
+    },
+    /// Show the source rows behind the PivotTable value at `at` as a table on a new sheet beside it. `widths` are the
+    /// widths of its columns in digits, from `PivotDetailColumns`; a column without one has the ordinary width. New in
+    /// 1.40.
+    ShowPivotDetail { at: Key, widths: Vec<f64> },
+    /// Show or hide the items under the PivotTable row label at `at`. New in 1.40.
+    ExpandPivotItem { at: Key, expand: bool },
+    /// Put a source field (`PivotLabel::fields`) under the PivotTable row label at `at`, as the innermost field of the
+    /// rows, and show its items under that label only. New in 1.40.
+    AddPivotInnerField { at: Key, field: u32 },
     SetValidation {
         selected: Area,
         settings: ValidationSettings,
@@ -1983,6 +2024,20 @@ pub enum ChartChoice {
     Scatter,
     /// Columns, with the last series as a line on a secondary axis.
     Combo,
+    Radar,
+    RadarMarkers,
+    RadarFilled,
+    /// X values, then the Y values and the sizes of each series.
+    Bubble,
+    /// Three or four columns of prices, the closing one last.
+    Stock,
+    Treemap,
+    Sunburst,
+    Histogram,
+    Pareto,
+    BoxWhisker,
+    Waterfall,
+    Funnel,
 }
 
 /// A new object of a worksheet's drawing.

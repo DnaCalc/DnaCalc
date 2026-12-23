@@ -2680,27 +2680,15 @@
   },
   "ChartTypeHierarchyInsertGallery": {
    "kind": "menu",
-   "image": "chart-hierarchy",
-   "missing": {
-    "owner": "dc-zjsg.6",
-    "reason": "Not modelled yet"
-   }
+   "image": "chart-hierarchy"
   },
   "ChartTypeStatisticalInsertGallery": {
    "kind": "menu",
-   "image": "chart-statistic",
-   "missing": {
-    "owner": "dc-zjsg.6",
-    "reason": "Not modelled yet"
-   }
+   "image": "chart-statistic"
   },
   "ChartTypeWaterfallInsertChartGallery": {
    "kind": "menu",
-   "image": "chart-waterfall",
-   "missing": {
-    "owner": "dc-zjsg.6",
-    "reason": "Not modelled yet"
-   }
+   "image": "chart-waterfall"
   },
   "ChartTypeMapsInsertGallery": {
    "kind": "menu",
@@ -4138,6 +4126,90 @@
    "label": "6 pt",
    "command": "grid.shape-outline-weight",
    "args": 6
+  },
+  "dna:chart.bubble": {
+   "kind": "button",
+   "label": "Bubble",
+   "command": "grid.insert-chart",
+   "args": "bubble",
+   "image": "chart-bubble"
+  },
+  "dna:chart.treemap": {
+   "kind": "button",
+   "label": "Treemap",
+   "command": "grid.insert-chart",
+   "args": "treemap",
+   "image": "chart-treemap"
+  },
+  "dna:chart.sunburst": {
+   "kind": "button",
+   "label": "Sunburst",
+   "command": "grid.insert-chart",
+   "args": "sunburst",
+   "image": "chart-sunburst"
+  },
+  "dna:chart.histogram": {
+   "kind": "button",
+   "label": "Histogram",
+   "command": "grid.insert-chart",
+   "args": "histogram",
+   "image": "chart-histogram"
+  },
+  "dna:chart.pareto": {
+   "kind": "button",
+   "label": "Pareto",
+   "command": "grid.insert-chart",
+   "args": "pareto",
+   "image": "chart-pareto"
+  },
+  "dna:chart.box-whisker": {
+   "kind": "button",
+   "label": "Box and Whisker",
+   "command": "grid.insert-chart",
+   "args": "box-whisker",
+   "image": "chart-box-whisker"
+  },
+  "dna:chart.waterfall": {
+   "kind": "button",
+   "label": "Waterfall",
+   "command": "grid.insert-chart",
+   "args": "waterfall",
+   "image": "chart-waterfall"
+  },
+  "dna:chart.funnel": {
+   "kind": "button",
+   "label": "Funnel",
+   "command": "grid.insert-chart",
+   "args": "funnel",
+   "image": "chart-funnel"
+  },
+  "dna:chart.stock": {
+   "kind": "button",
+   "label": "Stock",
+   "command": "grid.insert-chart",
+   "args": "stock",
+   "image": "chart-stock"
+  },
+  "dna:chart.radar": {
+   "kind": "button",
+   "label": "Radar",
+   "command": "grid.insert-chart",
+   "args": "radar",
+   "image": "chart-radar"
+  },
+  "dna:chart.radar-markers": {
+   "kind": "button",
+   "label": "Radar with Markers",
+   "command": "grid.insert-chart",
+   "args": "radar-markers",
+   "image": "chart-radar-markers"
+  },
+  "dna:chart.radar-filled": {
+   "kind": "button",
+   "label": "Filled Radar",
+   "command": "grid.insert-chart",
+   "args": "radar-filled",
+   "image": "chart-radar-filled"
   }
  },
  "images": {
@@ -5411,6 +5483,10 @@
          "ref": "dna:chart.scatter"
         },
         {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.bubble",
+         "ref": "dna:chart.bubble"
+        },
+        {
          "key": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.more",
          "ref": "ChartTypeScatterInsertDialog"
         }
@@ -5427,6 +5503,80 @@
         {
          "key": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery.more",
          "ref": "ChartTypeComboInsertDialog"
+        }
+       ]
+      },
+      {
+       "key": "TabInsert.GroupInsertChartsExcel.ChartTypeHierarchyInsertGallery",
+       "ref": "ChartTypeHierarchyInsertGallery",
+       "children": [
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeHierarchyInsertGallery.treemap",
+         "ref": "dna:chart.treemap"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeHierarchyInsertGallery.sunburst",
+         "ref": "dna:chart.sunburst"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeHierarchyInsertGallery.more",
+         "ref": "ChartTypeHierarchyInsertDialog"
+        }
+       ]
+      },
+      {
+       "key": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery",
+       "ref": "ChartTypeStatisticalInsertGallery",
+       "children": [
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery.histogram",
+         "ref": "dna:chart.histogram"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery.pareto",
+         "ref": "dna:chart.pareto"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery.box-whisker",
+         "ref": "dna:chart.box-whisker"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery.more",
+         "ref": "ChartTypeStatisticalInsertDialog"
+        }
+       ]
+      },
+      {
+       "key": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery",
+       "ref": "ChartTypeWaterfallInsertChartGallery",
+       "children": [
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.waterfall",
+         "ref": "dna:chart.waterfall"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.funnel",
+         "ref": "dna:chart.funnel"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.stock",
+         "ref": "dna:chart.stock"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.radar",
+         "ref": "dna:chart.radar"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.radar-markers",
+         "ref": "dna:chart.radar-markers"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.radar-filled",
+         "ref": "dna:chart.radar-filled"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.more",
+         "ref": "ChartTypeStockInsertDialog"
         }
        ]
       }
@@ -6390,6 +6540,18 @@
           {
            "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker.ObjectFillMoreColorsDialog",
            "ref": "ObjectFillMoreColorsDialog"
+          },
+          {
+           "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker.ObjectPictureFill",
+           "ref": "ObjectPictureFill"
+          },
+          {
+           "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker.GradientGallery",
+           "ref": "GradientGallery"
+          },
+          {
+           "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker.ShapeFillTextureGallery",
+           "ref": "ShapeFillTextureGallery"
           }
          ]
         },
@@ -6484,8 +6646,24 @@
             {
              "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineWeightGallery.6",
              "ref": "dna:outline-weight.6"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineWeightGallery.LineStylesDialog",
+             "ref": "LineStylesDialog"
             }
            ]
+          },
+          {
+           "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.GallerySketchyShapes",
+           "ref": "GallerySketchyShapes"
+          },
+          {
+           "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery",
+           "ref": "OutlineDashesGallery"
+          },
+          {
+           "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.ArrowStyleGallery",
+           "ref": "ArrowStyleGallery"
           }
          ]
         }
@@ -6636,8 +6814,20 @@
             {
              "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineWeightGallery.6",
              "ref": "dna:outline-weight.6"
+            },
+            {
+             "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineWeightGallery.LineStylesDialog",
+             "ref": "LineStylesDialog"
             }
            ]
+          },
+          {
+           "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.GallerySketchyShapes",
+           "ref": "GallerySketchyShapes"
+          },
+          {
+           "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineDashesGallery",
+           "ref": "OutlineDashesGallery"
           }
          ]
         }

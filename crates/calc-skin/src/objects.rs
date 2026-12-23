@@ -59,7 +59,7 @@ pub struct ChartObject {
     /// Its place among the sheet's charts and drawings, from the bottom to the top.
     #[serde(default)]
     pub layer: u32,
-    /// What the Chart Design tab shows of it. New in 1.39.
+    /// What the Chart Design tab shows of it. New in 1.41.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub design: Option<Box<ChartFacts>>,
 }

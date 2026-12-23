@@ -8,7 +8,7 @@ pub fn picture(name: &str) -> Option<&'static str> {
     PICTURES.iter().find(|(known, _)| *known == name).map(|(_, inside)| *inside)
 }
 
-pub const PICTURES: [(&str, &str); 230] = [
+pub const PICTURES: [(&str, &str); 241] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),
     ("save", r#"<path d="M1.5 1.5h11l2 2v11h-13z M4.5 1.5v4h6v-4 M4 14.5v-5h8v5"/>"#),
@@ -53,6 +53,17 @@ pub const PICTURES: [(&str, &str); 230] = [
     ("chart-doughnut", r#"<circle cx="8" cy="8" r="6.5"/><circle cx="8" cy="8" r="3"/><path d="M8 1.5v3.5 M11 8h3.5"/>"#),
     ("chart-scatter", r#"<path d="M1.5 1.5v13h13"/><g fill="currentColor"><circle cx="5" cy="10.5" r="1"/><circle cx="7.5" cy="6" r="1"/><circle cx="10" cy="9" r="1"/><circle cx="12.5" cy="4" r="1"/></g>"#),
     ("chart-combo", r#"<path d="M1.5 1.5v13h13 M4 13v-4h2.5v4 M9.5 13v-6h2.5v6 M3 7l4-3 3 1.5 4-3.5"/>"#),
+    ("chart-bubble", r#"<path d="M1.5 1.5v13h13"/><circle cx="5.5" cy="10" r="1.5"/><circle cx="9" cy="5.5" r="2.5"/><circle cx="12.5" cy="10.5" r="1"/>"#),
+    ("chart-treemap", r#"<path d="M1.5 1.5h13v13h-13z M8.5 1.5v13 M8.5 8h6 M11.5 8v6.5 M1.5 10.5h7"/>"#),
+    ("chart-sunburst", r#"<circle cx="8" cy="8" r="6.5"/><circle cx="8" cy="8" r="2.5"/><path d="M8 1.5v4 M13.6 11.3l-3.4-2 M2.4 11.3l3.4-2"/>"#),
+    ("chart-histogram", r#"<path d="M1.5 1.5v13h13 M3.5 14v-3h2.5v3 M6 11v-6h2.5v9 M8.5 8h2.5v6 M11 11h2.5v3"/>"#),
+    ("chart-pareto", r#"<path d="M1.5 1.5v13h13 M3.5 14v-8h2.5v8 M6 9h2.5v5 M8.5 11h2.5v3 M11 12.5h2.5v1.5 M4.5 5l3-2 6-1"/>"#),
+    ("chart-box-whisker", r#"<path d="M1.5 1.5v13h13 M4 5h3v5h-3z M5.5 5v-2 M5.5 10v2 M4 8h3 M10 6.5h3v4h-3z M11.5 6.5v-3 M11.5 10.5v2 M10 8.5h3"/>"#),
+    ("chart-funnel", r#"<path d="M1.5 2h13v3h-13z M3.5 6.5h9v3h-9z M5.5 11h5v3h-5z"/>"#),
+    ("chart-stock", r#"<path d="M1.5 1.5v13h13 M4.5 4v7 M8 2.5v6 M11.5 5.5v7 M4.5 9h1.5 M8 5h1.5 M11.5 8h1.5"/>"#),
+    ("chart-radar", r#"<path d="M8 1.5l5.7 4.1-2.2 6.7h-7l-2.2-6.7z M8 5l2.5 2.5-1 3-3.5-.5-1-3z"/>"#),
+    ("chart-radar-markers", r#"<path d="M8 1.5l5.7 4.1-2.2 6.7h-7l-2.2-6.7z M8 5l2.5 2.5-1 3-3.5-.5-1-3z"/><g fill="currentColor"><circle cx="8" cy="5" r="0.8"/><circle cx="10.5" cy="7.5" r="0.8"/><circle cx="9.5" cy="10.5" r="0.8"/><circle cx="6" cy="10" r="0.8"/><circle cx="5" cy="7" r="0.8"/></g>"#),
+    ("chart-radar-filled", r#"<path d="M8 1.5l5.7 4.1-2.2 6.7h-7l-2.2-6.7z"/><path fill="currentColor" d="M8 5l2.5 2.5-1 3-3.5-.5-1-3z"/>"#),
     ("sparkline-line", r#"<path d="M1.5 10.5l3-5 3 4 3-6 4 5"/><path d="M1.5 14h13"/>"#),
     ("sparkline-column", r#"<path d="M1.5 14h13"/><path stroke-width="2" d="M3 12v-3 M6.5 12v-7 M10 12v-4 M13.5 12v-9"/>"#),
     ("sparkline-win-loss", r#"<path stroke-width="2" d="M3 7.5v-4 M6.5 8.5v4 M10 7.5v-4 M13.5 7.5v-4"/>"#),

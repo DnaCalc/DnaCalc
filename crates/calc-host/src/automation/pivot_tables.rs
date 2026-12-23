@@ -28,7 +28,9 @@ fn gone() -> AutoError {
 
 impl WorkbookAutomation {
     pub(super) fn register_pivot_tables(handlers: &mut Handlers<Self>) {
-        use InvokeKind::{Get, Method};
+        use InvokeKind::{Get, Method, Put};
+        handlers.on("Range", "ShowDetail", Get, Self::show_detail);
+        handlers.on("Range", "ShowDetail", Put, Self::put_show_detail);
         handlers.on("Worksheet", "PivotTables", Method, Self::sheet_pivot_tables);
         handlers.on("PivotTables", "Count", Get, Self::pivot_tables_count);
         handlers.on("PivotTables", "Item", Method, Self::pivot_tables_item);
@@ -36,6 +38,80 @@ impl WorkbookAutomation {
         handlers.on("PivotTable", "PivotCache", Method, Self::pivot_cache);
         handlers.on("PivotTable", "RefreshTable", Method, Self::pivot_refresh);
         handlers.on("PivotCache", "Refresh", Method, Self::pivot_refresh);
+    }
+
+    /// `Range.ShowDetail` of a row label of a PivotTable. An item of the innermost field is open.
+    fn show_detail(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.with_range(target, |access, _, range, _| {
+            let Access::Session(session, _) = access else {
+                return Err(AutoError::not_modelled("Range.ShowDetail inside a worksheet invocation", "dc-b4k8c"));
+            };
+            match range.areas() {
+                [area] if area.cell_count() == 1 => crate::pivot_label(session.host(), area.first()),
+                _ => None,
+            }
+            .map(|label| AutoValue::Bool(label.expanded.unwrap_or(true)))
+            .ok_or_else(|| AutoError::not_modelled("Range.ShowDetail outside the row labels of a PivotTable", "dc-b4k8c"))
+        })
+    }
+
+    /// `Range.ShowDetail = True` on a value of a PivotTable: the rows behind it on a new `Sheet1` (dc-b4k8c). On a
+    /// row label it opens or closes the item. The use on the summary rows of an outline is not here.
+    fn put_show_detail(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [value] = call.args.as_slice() else {
+            return Err(geometry::bad_count());
+        };
+        let show = geometry::boolean(value)?;
+        let failed = || AutoError::excel(1004, "Unable to set the ShowDetail property of the Range class");
+        let missing = |what: &str| AutoError::not_modelled(format!("Range.ShowDetail {what}"), "dc-b4k8c");
+        let (ObjectKey::Range(held) | ObjectKey::RangeView { reference: held, .. }) = &target.key else {
+            return Err(geometry::type_mismatch());
+        };
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let range = self.resolve(&mut Access::Session(session, false), held)?;
+            let at = range.areas()[0].first();
+            if !session.host().model().definitions().pivots().contains(at) {
+                return Err(missing("outside a PivotTable"));
+            }
+            if range.areas() != [GridArea::cell(at)] {
+                return Err(missing("for several cells"));
+            }
+            self.guard_edit_as(session, at.sheet(), crate::ProtectedEdit::PivotDetail, failed)?;
+            if let Some(crate::PivotLabel { expanded: Some(_), .. }) = crate::pivot_label(session.host(), at) {
+                let edits = crate::prepare_pivot_expand(session.host(), at, show)
+                    .map_err(|reason| AutoError::not_modelled(format!("Range.ShowDetail: {reason}"), "dc-b4k8c"))?;
+                if !edits.is_empty() {
+                    let receipt = session.execute(crate::SessionCommand::Edit { edits });
+                    if receipt.error.is_some() {
+                        return Err(failed());
+                    }
+                    Self::settle(session, receipt.recalc, call)?;
+                    self.context_changed(session);
+                }
+                return Ok(AutoValue::Empty);
+            }
+            if !show && crate::pivot_detail(session.host(), at) != Err(crate::DetailRefusal::Label) {
+                return Err(missing("with False"));
+            }
+            // Without a page no text can be measured, so the columns keep the ordinary width.
+            let detail = session.prepare_pivot_detail(at, crate::DetailSheet::Macro, &[]).map_err(|refused| match refused {
+                // A label without a field under it, which True and False both fail on in Excel.
+                crate::DetailRefusal::Label => failed(),
+                crate::DetailRefusal::NoValue => missing("on a heading of a PivotTable"),
+                crate::DetailRefusal::Refused(_) => failed(),
+            })?;
+            let receipt = session.execute(crate::SessionCommand::Edit { edits: detail.edits });
+            if receipt.error.is_some() {
+                return Err(failed());
+            }
+            self.select_announced(session, detail.selection);
+            Self::settle(session, receipt.recalc, call)?;
+            self.context_changed(session);
+            Ok(AutoValue::Empty)
+        })
     }
 
     fn sheet_pivot_tables(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {

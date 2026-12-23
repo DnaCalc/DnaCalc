@@ -6571,10 +6571,24 @@ fn dc_sei2d__insert_chart_plots_the_selection_in_the_middle_of_the_window() {
         operator.run(Operation::Undo).unwrap();
         assert_eq!(charts().len(), 1, "{chart:?}");
     }
+    // The kinds that read their data in their own way: names with one series, two, or prices.
+    for (number, chart, series) in [
+        (40, ChartChoice::Radar, 2), (41, ChartChoice::RadarMarkers, 2), (42, ChartChoice::RadarFilled, 2), (43, ChartChoice::Bubble, 1),
+        (44, ChartChoice::Treemap, 1), (45, ChartChoice::Sunburst, 1), (46, ChartChoice::Histogram, 1), (47, ChartChoice::Pareto, 1),
+        (48, ChartChoice::BoxWhisker, 2), (49, ChartChoice::Waterfall, 1), (50, ChartChoice::Funnel, 1),
+    ] {
+        insert(number, whole, chart).unwrap_or_else(|refusal| panic!("{chart:?}: {refusal:?}"));
+        assert_eq!(charts()[1].plots[0].series.len(), series, "{chart:?}");
+        let drawn = read_objects(&operator, sheet).charts;
+        assert_eq!(drawn[1].design.as_ref().unwrap().kind, Some(chart));
+        operator.run(Operation::Undo).unwrap();
+    }
+    // A stock chart needs three or four columns of prices.
+    assert!(matches!(insert(51, whole, ChartChoice::Stock), Err(Refusal::Excel { .. })));
     // Empty cells give an empty chart; one series is too few for a combination.
-    insert(30, Area(at(20, 5), at(20, 5)), ChartChoice::Line).unwrap();
+    insert(60, Area(at(20, 5), at(20, 5)), ChartChoice::Line).unwrap();
     assert!(charts()[1].plots[0].series.is_empty());
-    assert!(matches!(insert(31, Area(at(1, 1), at(4, 2)), ChartChoice::Combo), Err(Refusal::Excel { .. })));
+    assert!(matches!(insert(61, Area(at(1, 1), at(4, 2)), ChartChoice::Combo), Err(Refusal::Excel { .. })));
     // The charts are saved and read again.
     let mut saved = Vec::new();
     host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
@@ -9762,4 +9776,127 @@ fn dc_sei2d__table_design_changes_the_table_at_the_active_cell() {
     assert_eq!(texts(2), ["East", "4"]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!(facts()[0].name, "Orders");
+}
+
+/// The menu of a filter arrow: what it says of its column, and the filters by condition, rank, average and period.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__the_menu_of_a_filter_arrow_reads_and_filters_its_column() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || -> Vec<u32> {
+        ask(&operator, query::Geometry { sheet }).rows.iter().filter(|row| row.2).map(|row| row.0).collect()
+    };
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let columns = [
+        ["Name", "pear", "Apple", "apple", "fig", ""],
+        ["Amount", "10", "9", "100", "9", "7"],
+        ["Day", "2025-03-04", "2025-01-15", "2024-03-01", "2025-07-01", "2023-02-28"],
+    ];
+    let mut entries = Vec::new();
+    for (column, texts) in (1..).zip(&columns) {
+        for (row, text) in (1..).zip(texts) {
+            entries.push(enter(at(row, column), *text));
+        }
+    }
+    let mut data = batch(1, entries);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(6, 3)) })).unwrap();
+    let menu = |column| {
+        ask(&operator, query::ColumnEntries { at: at(1, column), use_validation: true }).filter.expect("a filter arrow")
+    };
+    let texts = |menu: &query::ColumnFilterChoices| menu.values.iter().map(|value| value.0.clone()).collect::<Vec<_>>();
+
+    // Small letters and capitals are one entry; numbers stand by size; dates show as their cells do.
+    let names = menu(1);
+    assert_eq!((names.name.as_str(), names.content, names.blank), ("Name", FilterContent::Text, Some(true)));
+    assert_eq!(texts(&names), ["Apple", "fig", "pear"]);
+    let amounts = menu(2);
+    assert_eq!((amounts.content, texts(&amounts)), (FilterContent::Number, ["7", "9", "10", "100"].map(String::from).to_vec()));
+    assert!(amounts.labels.is_empty() && !amounts.filtered && amounts.fills.len() == 1);
+    let days = menu(3);
+    assert_eq!((days.content, days.labels.len()), (FilterContent::Date, 5));
+    assert!(days.labels[0].contains("2023"), "{:?}", days.labels);
+
+    let mut id = 3;
+    let mut filter = |column, filter: ColumnFilter| {
+        operator.commit(revised(id, stamp(), ModelChange::FilterColumn { at: at(1, column), filter: filter.clone() })).unwrap();
+        let rows = hidden();
+        let now = menu(column);
+        assert!(now.filtered);
+        assert_eq!(now.current, Some(filter), "the menu states the filter it set");
+        operator.commit(revised(id + 1, stamp(), ModelChange::SetColumnFilter { at: at(1, column), values: vec![], blank: false, clear: true })).unwrap();
+        id += 2;
+        assert_eq!((hidden(), menu(column).filtered), (vec![], false));
+        rows
+    };
+    let one = |test, value: &str| ColumnFilter::Custom { and: true, conditions: vec![FilterCondition { test, value: value.into() }] };
+    assert_eq!(filter(1, one(FilterTest::BeginsWith, "a")), [2, 5, 6]);
+    assert_eq!(filter(1, one(FilterTest::NotContains, "p")), [2, 3, 4]);
+    assert_eq!(filter(1, one(FilterTest::EndsWith, "R")), [3, 4, 5, 6]);
+    assert_eq!(filter(2, one(FilterTest::GreaterThan, "9")), [3, 5, 6]);
+    let between = |and, low: &str, high: &str| ColumnFilter::Custom {
+        and,
+        conditions: vec![
+            FilterCondition { test: FilterTest::GreaterThanOrEqual, value: low.into() },
+            FilterCondition { test: FilterTest::LessThanOrEqual, value: high.into() },
+        ],
+    };
+    assert_eq!(filter(2, between(true, "9", "10")), [4, 6]);
+    assert_eq!(filter(2, between(false, "100", "7")), [2, 3, 5]);
+    assert_eq!(filter(2, ColumnFilter::Ranked { bottom: false, percent: false, count: 2 }), [3, 5, 6]);
+    assert_eq!(filter(2, ColumnFilter::Ranked { bottom: true, percent: false, count: 1 }), [2, 3, 4, 5]);
+    assert_eq!(filter(2, ColumnFilter::Average { below: false }), [2, 3, 5, 6]);
+    assert_eq!(filter(3, ColumnFilter::Period(FilterPeriod::InMonth(3))), [3, 5, 6]);
+    assert_eq!(filter(3, ColumnFilter::Period(FilterPeriod::InQuarter(3))), [2, 3, 4, 6]);
+    // A date is typed as a cell takes it, kept as its number and shown again as a date.
+    let label = days.labels[2].clone();
+    assert_eq!(filter(3, one(FilterTest::LessThan, &label)), [2, 3, 5]);
+
+    for refused in [
+        ColumnFilter::Ranked { bottom: false, percent: true, count: 101 },
+        ColumnFilter::Ranked { bottom: false, percent: false, count: 0 },
+        ColumnFilter::Period(FilterPeriod::InMonth(13)),
+        ColumnFilter::Custom { and: true, conditions: vec![] },
+    ] {
+        let answer = operator.commit(revised(90, stamp(), ModelChange::FilterColumn { at: at(1, 2), filter: refused }));
+        assert!(matches!(answer, Err(Refusal::Invalid { .. })), "{answer:?}");
+    }
+}
+
+/// The colors a filter arrow offers are those of the cells: a white fill counts, a table's style does not.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__a_filter_arrow_offers_the_colors_of_the_cells_and_not_of_the_table_style() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row| Key(sheet.0, sheet.1, row, 2);
+    let mut data = batch(1, vec![enter(at(1), "Label"), enter(at(2), "a"), enter(at(3), "b"), enter(at(4), "c"), enter(at(5), "d")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1), at(5)), headers: true, style: None })).unwrap();
+    let menu = || ask(&operator, query::ColumnEntries { at: at(1), use_validation: true }).filter.expect("a filter arrow");
+    let plain = menu();
+    assert_eq!((plain.fills.len(), plain.fonts.len(), plain.fills[0].color.as_ref()), (1, 1, None));
+    for (id, rows, color) in [(3, (3, 3), [255, 0, 0]), (4, (4, 4), [255, 255, 255])] {
+        operator.commit(format_cells(id, stamp(), vec![Area(at(rows.0), at(rows.1))], CellFormatting {
+            fill_color: Some(FormatColor::Rgb(color)), ..Default::default()
+        })).unwrap();
+    }
+    operator.commit(format_cells(5, stamp(), vec![Area(at(5), at(5))], CellFormatting {
+        font_color: Some(FormatColor::Rgb([0, 0, 255])), ..Default::default()
+    })).unwrap();
+    let shown = menu();
+    let colors = |list: &[FilterColor]| list.iter().map(|entry| (entry.color.clone(), entry.at.2)).collect::<Vec<_>>();
+    assert_eq!(colors(&shown.fills), [(Some("#ff0000".into()), 3), (Some("#ffffff".into()), 4), (None, 2)]);
+    assert_eq!(colors(&shown.fonts), [(Some("#0000ff".into()), 5), (None, 2)]);
+    operator.commit(revised(6, stamp(), ModelChange::FilterByCell { at: shown.fills[1].at, by: CellFilter::Fill })).unwrap();
+    assert_eq!(menu().color, Some(ChosenColor { by: CellFilter::Fill, color: Some("#ffffff".into()) }));
+    operator.commit(revised(7, stamp(), ModelChange::FilterByCell { at: shown.fonts[1].at, by: CellFilter::Font })).unwrap();
+    assert_eq!(menu().color, Some(ChosenColor { by: CellFilter::Font, color: None }));
 }

@@ -78,6 +78,19 @@ fn kind(chart: &Chart) -> Option<ChartChoice> {
         ("pieChart", _) => Of::Pie,
         ("doughnutChart", _) => Of::Doughnut,
         ("scatterChart", _) => Of::Scatter,
+        ("bubbleChart", _) => Of::Bubble,
+        ("stockChart", _) => Of::Stock,
+        ("radarChart", _) => match plot.style.as_deref() {
+            Some("filled") => Of::RadarFilled,
+            _ if plot.series.iter().all(|series| series.marker.as_ref().and_then(|marker| marker.symbol.as_deref()) == Some("none")) => Of::Radar,
+            _ => Of::RadarMarkers,
+        },
+        ("cx:treemap", _) => Of::Treemap,
+        ("cx:sunburst", _) => Of::Sunburst,
+        ("cx:clusteredColumn", _) => if plot.pareto { Of::Pareto } else { Of::Histogram },
+        ("cx:boxWhisker", _) => Of::BoxWhisker,
+        ("cx:waterfall", _) => Of::Waterfall,
+        ("cx:funnel", _) => Of::Funnel,
         _ => return None,
     })
 }

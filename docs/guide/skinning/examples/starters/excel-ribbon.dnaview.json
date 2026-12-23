@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "8085e22df6eb8706",
+      "revision": "20308017ff41c14a",
       "tabs": [
         {
           "command": "file.page",
@@ -3170,7 +3170,23 @@
             {
               "children": [
                 {
-                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeHierarchyInsertGallery.ChartTypeHierarchyInsertDialog",
+                  "args": "treemap",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-treemap",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeHierarchyInsertGallery.treemap",
+                  "kind": "button",
+                  "label": "Treemap"
+                },
+                {
+                  "args": "sunburst",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-sunburst",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeHierarchyInsertGallery.sunburst",
+                  "kind": "button",
+                  "label": "Sunburst"
+                },
+                {
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeHierarchyInsertGallery.more",
                   "keytip": "M",
                   "kind": "button",
                   "label": "More Hierarchy Charts...",
@@ -3190,7 +3206,31 @@
             {
               "children": [
                 {
-                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery.ChartTypeStatisticalInsertDialog",
+                  "args": "histogram",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-histogram",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery.histogram",
+                  "kind": "button",
+                  "label": "Histogram"
+                },
+                {
+                  "args": "pareto",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-pareto",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery.pareto",
+                  "kind": "button",
+                  "label": "Pareto"
+                },
+                {
+                  "args": "box-whisker",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-box-whisker",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery.box-whisker",
+                  "kind": "button",
+                  "label": "Box and Whisker"
+                },
+                {
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery.more",
                   "keytip": "M",
                   "kind": "button",
                   "label": "More Statistical Charts...",
@@ -3218,6 +3258,14 @@
                   "label": "Scatter"
                 },
                 {
+                  "args": "bubble",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-bubble",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.bubble",
+                  "kind": "button",
+                  "label": "Bubble"
+                },
+                {
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.more",
                   "keytip": "M",
                   "kind": "button",
@@ -3238,7 +3286,55 @@
             {
               "children": [
                 {
-                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.ChartTypeStockInsertDialog",
+                  "args": "waterfall",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-waterfall",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.waterfall",
+                  "kind": "button",
+                  "label": "Waterfall"
+                },
+                {
+                  "args": "funnel",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-funnel",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.funnel",
+                  "kind": "button",
+                  "label": "Funnel"
+                },
+                {
+                  "args": "stock",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-stock",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.stock",
+                  "kind": "button",
+                  "label": "Stock"
+                },
+                {
+                  "args": "radar",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-radar",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.radar",
+                  "kind": "button",
+                  "label": "Radar"
+                },
+                {
+                  "args": "radar-markers",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-radar-markers",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.radar-markers",
+                  "kind": "button",
+                  "label": "Radar with Markers"
+                },
+                {
+                  "args": "radar-filled",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-radar-filled",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.radar-filled",
+                  "kind": "button",
+                  "label": "Filled Radar"
+                },
+                {
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.more",
                   "keytip": "M",
                   "kind": "button",
                   "label": "More Stock Charts...",

@@ -38,6 +38,7 @@ mod charts;
 mod reviews;
 mod column_completion;
 mod column_entries;
+mod filter_menu;
 mod edit_cell;
 mod excerpt;
 mod fill_handle;
@@ -53,6 +54,7 @@ mod object_menu;
 mod objects;
 mod outline;
 mod paging;
+mod pivot_detail;
 mod point_edge;
 mod point_marks;
 mod preferences;
@@ -3972,7 +3974,16 @@ fn worksheet(
                                 if let Some(grid) = focus.get() { let _ = grid.focus(); }
                                 return;
                             }
-                            if editable && session.defer_grid_click(select_drawn) {
+                            let on_arrow = editable && column_entries::on_arrow(&element, &event);
+                            // A click made while the last change is still on its way takes effect after it, a filter
+                            // arrow's too.
+                            let click_drawn = move || {
+                                select_drawn();
+                                if on_arrow {
+                                    column_entries::open_at(session, key);
+                                }
+                            };
+                            if editable && session.defer_grid_click(click_drawn) {
                                 if let Some(grid) = focus.get() { let _ = grid.focus(); }
                                 return;
                             }
@@ -4014,9 +4025,8 @@ fn worksheet(
                                 }
                                 return;
                             }
-                            if editable && session.mode() == InputMode::Ready && column_entries::on_arrow(&element, &event) {
-                                select_drawn();
-                                column_entries::open_at(session, key);
+                            if on_arrow && session.mode() == InputMode::Ready {
+                                click_drawn();
                                 return;
                             }
                             if editable && preferences::cell_dragging(session).enabled()
@@ -4045,6 +4055,10 @@ fn worksheet(
                                         command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                         args: serde_json::Value::Null,
                                     });
+                                } else if matches!(session.worksheet_geometry(), Live::Ready(geometry)
+                                    if pivot_detail::covers(&geometry.body.pivot_tables, key))
+                                {
+                                    pivot_detail::show(session, key);
                                 } else if !preferences::direct_editing(session).enabled() {
                                     let _ = session.run(&Invocation {
                                         command: CommandId::new("grid.select-direct-precedents"),

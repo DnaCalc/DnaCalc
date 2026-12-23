@@ -4,7 +4,13 @@ use crate::{CellEdit, HostState, ProjectedValue, ProjectionRequest};
 pub use calc_doc_model::{AutoFilter, FilterCriteria, FilterOperator, FilterPredicate};
 pub use calc_object_model::command_bars::SelectedCellFilter;
 use calc_engine::{DetachedEvaluationContext, DetachedReadPolicy};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
+
+mod menu;
+pub use menu::{
+    ColumnColor, ColumnContent, FilterMenu, FilterValue, filter_menu, filter_operand, prepare_filter_criteria,
+    shown_filter_operand,
+};
 
 /// The block of non-empty cells around `at`, grown through every neighbouring non-empty cell (Excel's CurrentRegion).
 pub fn current_region(model: &calc_doc_model::ModelRoot, at: CellKey) -> GridArea {
@@ -1065,16 +1071,6 @@ pub fn filter_header_area(host: &HostState, at: CellKey) -> Option<GridArea> {
     filter_on_header(host, at).map(|(filter, _)| filter.area)
 }
 
-/// Get choices for a filter header, with a blank choice only when a data row is blank.
-pub fn filter_header_values(
-    host: &HostState,
-    at: CellKey,
-) -> Result<(Vec<(String, bool)>, Option<bool>), String> {
-    let (filter, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
-    let options = collect_filter_values(host, filter, table, at.column())?;
-    Ok((options.values, options.has_blank.then_some(options.blank)))
-}
-
 /// Prepare a worksheet or table's value choices through the existing AutoFilter command.
 pub fn prepare_filter_header(
     host: &HostState,
@@ -1083,17 +1079,7 @@ pub fn prepare_filter_header(
     blank: bool,
     clear: bool,
 ) -> Result<Vec<CellEdit>, String> {
-    let (_, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
-    prepare_for(
-        host,
-        at.sheet(),
-        host.revision().get(),
-        table,
-        FilterChange::Column {
-            column: at.column(),
-            criteria: (!clear).then_some(FilterCriteria::Values { values, blank }),
-        },
-    )
+    prepare_filter_criteria(host, at, (!clear).then_some(FilterCriteria::Values { values, blank }))
 }
 
 /// Distinct values the cells show, including rows excluded by other columns. A cell without a
@@ -1133,13 +1119,15 @@ pub fn filter_values_for(
     }
     .ok_or("Enable AutoFilter first")?;
     let options = collect_filter_values(host, f, table, column)?;
-    Ok((options.values, options.blank))
+    Ok((options.values.into_iter().map(|value| (value.text, value.chosen)).collect(), options.blank))
 }
 
 struct FilterValues {
-    values: Vec<(String, bool)>,
+    /// As Excel lists them: numbers by size, then texts, logical values and errors.
+    values: Vec<FilterValue>,
     blank: bool,
     has_blank: bool,
+    content: ColumnContent,
 }
 
 fn collect_filter_values(
@@ -1176,15 +1164,46 @@ fn collect_filter_values(
         ) => false,
         None => true,
     };
-    let mut values = BTreeMap::new();
+    // A filter does not tell small letters from capitals, so one entry stands for both.
+    let mut values: BTreeMap<(u8, String), (f64, FilterValue)> = BTreeMap::new();
     let mut has_blank = false;
+    let (mut texts, mut numbers, mut dates) = (0, 0, 0);
     for cell in page.cells() {
         let text = filter_value_text(cell.value())?;
+        let chosen = !excluded.contains(&cell.at().row());
         if !text.is_empty() {
-            values.insert(text, !excluded.contains(&cell.at().row()));
+            let shown = cell.value().shown();
+            let (kind, number) = match shown.as_ref().map(|value| value.core_ref()) {
+                Some(CoreRef::Number(number)) => {
+                    if crate::copy::date_format(host.number_format(cell.at()).unwrap_or("")) {
+                        dates += 1;
+                    } else {
+                        numbers += 1;
+                    }
+                    (0, number)
+                }
+                // TRUE and FALSE count with the numbers (Excel, dc-2y7n7).
+                Some(CoreRef::Logical(_)) => {
+                    numbers += 1;
+                    (2, 0.0)
+                }
+                Some(CoreRef::Error(_)) => (3, 0.0),
+                _ => {
+                    texts += 1;
+                    (1, 0.0)
+                }
+            };
+            match values.entry((kind, text.to_lowercase())) {
+                Entry::Occupied(mut held) => held.get_mut().1.chosen |= chosen,
+                Entry::Vacant(place) => {
+                    let label = if kind == 0 { crate::shown_text(host, cell) } else { String::new() };
+                    let label = if label.trim().is_empty() { text.clone() } else { label };
+                    place.insert((number, FilterValue { text, label, chosen }));
+                }
+            }
         } else {
             has_blank = true;
-            blank |= !excluded.contains(&cell.at().row());
+            blank |= chosen;
         }
         if values.len() > 10000 {
             return Err(refusal(
@@ -1192,11 +1211,16 @@ fn collect_filter_values(
             ));
         }
     }
-    Ok(FilterValues {
-        values: values.into_iter().collect(),
-        blank,
-        has_blank,
-    })
+    let mut values: Vec<_> = values.into_iter().collect();
+    values.sort_by(|((a, _), (x, _)), ((b, _), (y, _))| a.cmp(b).then(x.total_cmp(y)));
+    let content = if texts >= numbers.max(dates) {
+        ColumnContent::Text
+    } else if dates > numbers {
+        ColumnContent::Date
+    } else {
+        ColumnContent::Number
+    };
+    Ok(FilterValues { values: values.into_iter().map(|(_, (_, value))| value).collect(), blank, has_blank, content })
 }
 
 /// Whether the cell's own font is bold, without its conditional formats.

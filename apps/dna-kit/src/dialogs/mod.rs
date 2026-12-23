@@ -4,6 +4,7 @@ pub mod advanced_filter;
 pub mod axis_size;
 pub mod colors;
 mod cell_read;
+pub mod column_filter;
 pub mod conditional_formatting;
 mod create_names;
 pub mod custom_lists;
@@ -31,6 +32,7 @@ pub mod create_table;
 pub mod table_design;
 pub mod chart_design;
 pub mod outline_group;
+pub mod pivot_detail;
 pub mod number_format;
 pub mod page_setup;
 pub(crate) mod paste_name;
@@ -63,6 +65,7 @@ pub const FAMILIES: &[&Family] = &[
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,
     &outline_group::HIDE_DETAIL_FAMILY,
+    &pivot_detail::FAMILY,
     &go_to::FAMILY,
     &hyperlink::FAMILY,
     &review::NOTE,
@@ -132,6 +135,8 @@ pub const FAMILIES: &[&Family] = &[
     &sparklines::EDITS[4],
     &sparklines::EDITS[5],
     &sparklines::EDITS[6],
+    &column_filter::FAMILIES[0],
+    &column_filter::FAMILIES[1],
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
