@@ -487,12 +487,8 @@ fn d1_arrays__an_authored_array_formula_saves_and_is_checked() {
             ArrayKind::Dynamic { collapsed: false },
             "1"
         )),
-        Err(EditError::Model(
-            calc_doc::model::ApplyError::ArrayOverlap {
-                operation: 0,
-                anchor: at(calc, "A1"),
-            }
-        ))
+        // B2 lies in what the dynamic array at A1 fills: A1 then shows #SPILL! (dc-v3ikr.16).
+        Ok(())
     );
     assert_eq!(
         refused(WorkbookOp::SetArray {

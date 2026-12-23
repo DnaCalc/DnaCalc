@@ -1,7 +1,7 @@
 //! Workbook commands shared by every host client. Excel rules are prepared here before
 //! the session commits one transaction, records history and recalculates.
 use crate::filter::MarkKind;
-use crate::value::{CellKey, GridArea, SheetId};
+use crate::value::{CalcValue, CellKey, GridArea, SheetId};
 use crate::{Axis, CellEdit, HostState, SheetEdit, SheetKey, SheetName, SheetVisibility};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -2986,12 +2986,7 @@ fn sort_rows(
     let page =
         crate::project(host, &crate::ProjectionRequest { cells }).map_err(|e| e.to_string())?;
     if page.cells().iter().any(|cell| {
-        !matches!(
-            cell.value(),
-            crate::ProjectedValue::Empty
-                | crate::ProjectedValue::Literal(_)
-                | crate::ProjectedValue::Calculated { .. }
-        )
+        !matches!(cell.value(), crate::ProjectedValue::Empty) && cell.value().current().is_none()
     }) {
         return Err(unavailable(
             "keys without current calculated values; calculate the range first",
@@ -3103,6 +3098,13 @@ fn rows_with_mark_first(
     Ok(top.into_iter().chain(rest).map(|(row, _)| row).collect())
 }
 
+/// `formula` at `at` over the values the cells show, those the file holds among them.
+fn evaluate_shown(host: &HostState, formula: &str, at: CellKey) -> Result<CalcValue, calc_engine::NotModeled> {
+    let read = calc_engine::DetachedReadPolicy::DisplayedValues;
+    let context = calc_engine::DetachedEvaluationContext::new(&host.engine, host.model(), read)?;
+    calc_engine::DetachedFormula::compile_dynamic(host.model(), formula, at)?.evaluate_in(&context, at)
+}
+
 /// The data rows in the order of their keys' values, hidden rows included.
 fn value_order(
     host: &HostState,
@@ -3187,11 +3189,8 @@ fn value_order(
     if !fixed_rows.is_empty() && sort_arguments + 2 <= 255 {
         let hidden_labels: BTreeSet<_> = page.cells().iter().filter_map(|cell| {
             let row = cell.at().row();
-            match cell.value() {
-                crate::ProjectedValue::Literal(v) | crate::ProjectedValue::Calculated { value: v, .. }
-                    if fixed_rows.contains(&row) && v.as_text().is_some() => Some(row - first + 1),
-                _ => None,
-            }
+            let text = fixed_rows.contains(&row) && cell.value().current().is_some_and(|value| value.as_text().is_some());
+            text.then_some(row - first + 1)
         }).collect();
         let encode = |positions: &BTreeSet<u32>| {
             hidden_row_sort_key(positions, count, 8192 - length, &sequence, &xmatch)
@@ -3239,8 +3238,7 @@ fn value_order(
             formula.insert_str(first_key, &key);
         }
     }
-    let value = calc_engine::DetachedFormula::compile_dynamic(host.model(), &formula, data.first())
-        .and_then(|f| f.evaluate(&host.engine, host.model(), data.first()))
+    let value = evaluate_shown(host, &formula, data.first())
         .map_err(|e| format!("Sort could not calculate the row order (dc-971p): {e}"))?;
     let calc_value::CoreRef::Array(order) = value.core_ref() else {
         return Err(match value.core_ref() {
@@ -3515,12 +3513,8 @@ fn sort_option_keys(
     let mut widths = vec![0; keys.len()];
     if options.case_sensitive {
         for cell in compared() {
-            let value = match cell.value() {
-                crate::ProjectedValue::Literal(v)
-                | crate::ProjectedValue::Calculated { value: v, .. } => Some(v),
-                _ => None,
-            };
-            if let Some(text) = value.and_then(|v| v.as_text()) {
+            let value = cell.value().current();
+            if let Some(text) = value.as_deref().and_then(|v| v.as_text()) {
                 let units = text.utf16_code_units();
                 if units.len() > 52
                     || units
@@ -3572,8 +3566,7 @@ fn custom_order_list(host: &HostState, data: GridArea, order: &[String]) -> Resu
             .join(",")
     );
     let evaluate = |text: &str| {
-        calc_engine::DetachedFormula::compile_dynamic(host.model(), text, data.first())
-            .and_then(|f| f.evaluate(&host.engine, host.model(), data.first()))
+        evaluate_shown(host, text, data.first())
             .map_err(|e| format!("Custom order could not be calculated (dc-971p): {e}"))
     };
     let xmatch = file_call_name(calc_catalogue::lookup::XMATCH);

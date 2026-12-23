@@ -382,7 +382,7 @@ fn expand_dimension(raw: f64) -> Result<usize, DynamicArrayReshapeEvalError> {
 /// dimensions ([`expand_extent`]).
 pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArrayReshapeEvalError> {
     let array = materialize_array_arg(&args[0]);
-    let (target_rows, target_cols) = expand_extent(args)?;
+    let (target_rows, target_cols) = expand_extent(array_shape(&args[0]), &args[1..])?;
     let pad_cell = if let Some(arg) = args.get(3) {
         if matches!(arg.core_ref(), CoreRef::Array(_)) {
             return Err(DynamicArrayReshapeEvalError::Preparation(
@@ -406,20 +406,27 @@ pub fn eval_expand_prepared(args: &[CalcValue]) -> Result<CalcValue, DynamicArra
     build_array(target_rows, target_cols, cells)
 }
 
-/// EXPAND's rows and columns, read and checked before the pad is read at all: an error in a
+fn array_shape(value: &CalcValue) -> ArrayShape {
+    value.as_array().map_or(ArrayShape { rows: 1, cols: 1 }, CalcArray::shape)
+}
+
+/// EXPAND's rows and columns for an array of `shape`, read from `dimensions` and checked before a
+/// range given as the array, or the pad, is read at all: an error in a
 /// dimension, a dimension too small or too large is the result whatever the pad is (Excel
 /// 16.0.20625, cfr2 B15-arrays: `=EXPAND({1},#N/A,2,(A1,B1))` and `=EXPAND({1},#N/A,2,B1:B2)` are
 /// #N/A, while `=EXPAND({1,2},1,2,{3,4})` is #VALUE! from its array pad).
-pub fn expand_extent(args: &[CalcValue]) -> Result<(usize, usize), DynamicArrayReshapeEvalError> {
-    let shape = args[0].as_array().map_or(ArrayShape { rows: 1, cols: 1 }, CalcArray::shape);
+pub fn expand_extent(
+    shape: ArrayShape,
+    dimensions: &[CalcValue],
+) -> Result<(usize, usize), DynamicArrayReshapeEvalError> {
     let given = |index: usize| {
-        args.get(index)
+        dimensions.get(index)
             .filter(|value| !value.is_missing())
             .map(coerce_prepared_to_whole)
             .transpose()
             .map_err(DynamicArrayReshapeEvalError::Preparation)
     };
-    let (rows, cols) = (given(1)?, given(2)?);
+    let (rows, cols) = (given(0)?, given(1)?);
     let target_rows = rows.map(expand_dimension).transpose()?.unwrap_or(shape.rows);
     let target_cols = cols.map(expand_dimension).transpose()?.unwrap_or(shape.cols);
     if target_rows < shape.rows || target_cols < shape.cols {

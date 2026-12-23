@@ -34,7 +34,7 @@
 
 use super::{AxisRef, BindError, CellRef, FormulaAnchor, ReferenceOperand, ReferenceShape};
 use super::{ReferenceCatalog, SheetTarget};
-use calc_func::value::{GridArea, SheetId};
+use calc_func::value::{CellKey, GridArea, SheetId};
 
 /// A table (ListObject) as a [`ReferenceCatalog`] gives it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -463,6 +463,43 @@ pub(crate) fn bind_structured(
         },
     };
     Some(resolve(&parsed, &table))
+}
+
+/// `text`, the selector of a run of columns (`Sales[[Qty]:[Price]]`) in a cell at `at`, with each end whose column
+/// an edit deletes moved to the nearest column inside the run that stays, as the ends of a range move. `None` when
+/// both ends stay, or when no column of the run does. Assumed from Excel's rule for ranges, not measured.
+pub(super) fn without_columns(
+    text: &str,
+    at: CellKey,
+    catalog: &dyn ReferenceCatalog,
+    is_deleted: &dyn Fn(GridArea) -> bool,
+) -> Option<String> {
+    let mut parsed = parse(text)?;
+    let [first, last] = &parsed.columns[..] else { return None };
+    let found = match &parsed.table {
+        Some(name) => catalog.table(name),
+        None => catalog.table_containing(at),
+    };
+    let TableLookup::Found(table) = found else { return None };
+    let (first, last) = (table.column_index(first)?, table.column_index(last)?);
+    let area = table.area;
+    let stays = |index: &u32| {
+        let column = area.first().column() + index;
+        let cell = |row| CellKey::new(area.sheet(), row, column);
+        match (cell(area.first().row()), cell(area.last().row())) {
+            (Ok(top), Ok(bottom)) => GridArea::new(top, bottom).is_ok_and(|strip| !is_deleted(strip)),
+            _ => false,
+        }
+    };
+    let mut run = first.min(last)..=first.max(last);
+    let left = run.clone().find(stays)?;
+    let right = run.rfind(stays)?;
+    if (left, right) == (first.min(last), first.max(last)) {
+        return None;
+    }
+    let ends = if left == right { vec![left] } else { vec![left, right] };
+    parsed.columns = ends.into_iter().map(|index| table.columns[index as usize].clone()).collect();
+    Some(spelling(&parsed))
 }
 
 fn resolve(parsed: &Parsed, table: &TableInfo) -> Result<Bound, BindError> {

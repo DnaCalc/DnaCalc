@@ -3784,19 +3784,13 @@ fn dc_971p_5__values_require_current_results_and_spill_writes_are_whole() {
     assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
     assert_eq!(session.host().model().cell(at(s, "C1")), Some(&number(6.0)));
     assert!(enter(&mut session, at(s, "E1"), "=SEQUENCE(3)").accepted());
-    let revision = session.host().revision();
-    assert!(
-        values
-            .edits(
-                session.host(),
-                area("D2", "E2"),
-                PasteMode::All,
-                false,
-                None
-            )
-            .is_err()
+    // On a cell a dynamic array fills, a paste is taken as an entry is: the array then shows #SPILL! (dc-v3ikr.16).
+    let edits = values.edits(session.host(), area("D2", "E2"), PasteMode::Values, false, None).unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!(
+        session_calculated(&session, at(s, "E1")),
+        Some(CalcValue::error(calc_host::value::WorksheetErrorCode::Spill))
     );
-    assert_eq!(session.host().revision(), revision);
     assert!(
         session
             .dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Manual))
@@ -3846,6 +3840,10 @@ fn dc_971p_5__values_require_current_results_and_spill_writes_are_whole() {
         .unwrap(),
     }];
     assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    // An array formula entered over its cells is only ever changed whole.
+    let revision = session.host().revision();
+    assert!(values.edits(session.host(), area("K2", "K2"), PasteMode::All, false, None).is_err());
+    assert_eq!(session.host().revision(), revision);
     let legacy = CopySnapshot::capture(session.host(), area("K1", "K3")).unwrap();
     assert!(matches!(
         legacy.fill_edits(session.host(), area("K4", "K4"), true, false),
@@ -14025,7 +14023,7 @@ fn dc_971p__transpose_paste_preserves_formula_offsets_formats_history_and_xlsx()
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_or_partial_arrays() {
+fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_arrays() {
     use calc_host::{
         CopySnapshot, FormatPatch, PasteMode, PasteSource, WorkbookCommand as C,
         prepare_paste_oriented,
@@ -14141,7 +14139,6 @@ fn dc_971p__transpose_modes_keep_captured_values_and_refuse_unsupported_or_parti
     );
     let before = (book.host().revision(), book.history_depth());
     for target in [
-        GridArea::cell(at(sheet, "A1")),
         GridArea::new(at(sheet, "J10"), at(sheet, "M13")).unwrap(),
         GridArea::cell(at(sheet, "XFD1048576")),
     ] {
@@ -34611,4 +34608,122 @@ fn dc_c9oeh__precision_as_displayed_follows_the_format_and_the_save() {
         };
         assert_eq!(cache.value(), &cached_of(&CalcValue::number(expected)), "{address}");
     }
+}
+
+fn written_formula(book: &HostSession, at: CellKey) -> String {
+    match book.host().model().cell(at) {
+        Some(CellInput::Formula(formula)) => format!("={}", formula.text().to_string_lossy()),
+        other => panic!("{at:?} holds {other:?}"),
+    }
+}
+
+/// A formula that names a table and its columns keeps doing so when rows go in; only a deleted column changes it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_7__a_table_formula_keeps_its_table_when_rows_and_columns_move() {
+    use calc_doc_model::{Axis, AxisChange, AxisEdit};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (cell, text) in [("A1", "Qty"), ("B1", "Price"), ("C1", "Cost"), ("A2", "2"), ("B2", "3"), ("C2", "4")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let create = calc_host::TableChange::Create {
+        area: GridArea::new(at(s, "A1"), at(s, "C2")).unwrap(),
+        name: "Sales".into(),
+    };
+    assert!(table_action(&mut book, create).accepted());
+    let formulas = [("G1", "=SUM(Sales[Qty])"), ("H1", "=SUM(Sales[[Qty]:[Price]])"), ("I1", "=SUM(Sales[[Price]:[Cost]])")];
+    for (cell, text) in formulas {
+        enter(&mut book, at(s, cell), text);
+    }
+    let axis = |book: &mut HostSession, axis, change, first| {
+        let receipt = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(s, axis, change, first, 1).unwrap()));
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    // Above the only data row, then above the whole table.
+    axis(&mut book, Axis::Rows, AxisChange::Insert, 2);
+    for (cell, text) in formulas {
+        assert_eq!(written_formula(&book, at(s, cell)), text);
+    }
+    axis(&mut book, Axis::Rows, AxisChange::Insert, 1);
+    for (cell, text) in formulas {
+        assert_eq!(written_formula(&book, at(s, &cell.replace('1', "2"))), text);
+    }
+    assert_eq!(session_calculated(&book, at(s, "H2")), Some(CalcValue::number(5.)));
+    // The Price column goes: a run that ended there ends at its neighbour.
+    axis(&mut book, Axis::Columns, AxisChange::Delete, 2);
+    for (cell, text, value) in [("F2", "=SUM(Sales[Qty])", 2.), ("G2", "=SUM(Sales[Qty])", 2.), ("H2", "=SUM(Sales[Cost])", 4.)] {
+        assert_eq!(written_formula(&book, at(s, cell)), text);
+        assert_eq!(session_calculated(&book, at(s, cell)), Some(CalcValue::number(value)), "{cell}");
+    }
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = session(&saved);
+    assert_eq!(written_formula(&reopened, at(reopened.host().sheets()[0].id(), "H2")), "=SUM(Sales[Cost])");
+}
+
+/// A chart follows its sheet when two sheets pass their names round, and when a sheet takes a removed sheet's name.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_4__chart_series_follow_sheets_that_take_each_others_names() {
+    use calc_host::{SheetChange, WorkbookCommand};
+    let bytes = dc_1nbp_17_book_with_chart_naming_extra();
+    let change = |book: &mut HostSession, sheet, change| {
+        let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::Sheet { sheet: Some(sheet), change }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    let rename = |book: &mut HostSession, sheet, name: &str| change(book, sheet, SheetChange::Rename { name: name.into() });
+    let save = |book: &mut HostSession| {
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        ["xl/charts/chart1.xml", "xl/charts/chart2.xml"].map(|part| part_text(&saved, part))
+    };
+    // chart1 reads Extra, chart2 reads Data.
+    let mut book = session(&bytes);
+    let (data, extra) = (book.host().sheets()[0].id(), book.host().sheets()[1].id());
+    rename(&mut book, data, "Between");
+    rename(&mut book, extra, "Data");
+    rename(&mut book, data, "Extra");
+    let [first, second] = save(&mut book);
+    assert!(first.contains("<c:f>Data!") && !first.contains("<c:f>Extra!"), "{first}");
+    assert!(second.contains("<c:f>Extra!") && !second.contains("<c:f>Data!"), "{second}");
+    assert!(!first.contains("Renamed") && !second.contains("Renamed"));
+
+    let mut book = session(&bytes);
+    change(&mut book, extra, SheetChange::Remove);
+    rename(&mut book, data, "Extra");
+    let [first, second] = save(&mut book);
+    assert!(first.contains("<c:f>#REF!") && !first.contains("<c:f>Extra!"), "{first}");
+    assert!(second.contains("<c:f>Extra!") && !second.contains("<c:f>Data!"), "{second}");
+}
+
+/// Sorting works in a file whose cells carry the metadata of a newer error.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_14__an_opened_sheet_with_a_newer_error_sorts() {
+    use calc_host::{SortKey, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (cell, text) in [("E2", "1"), ("D2", "=A1:A3+0"), ("D1", "=SEQUENCE(1,3)"), ("A1", "3"), ("A2", "1"), ("A3", "2")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    enter(&mut book, at(s, "D3"), "5");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains(" vm=\""));
+    let mut book = session(&saved);
+    let s = book.host().sheets()[0].id();
+    let receipt = book.dispatch(SkinIntent::Command(W::SortRows {
+        area: GridArea::new(at(s, "A1"), at(s, "A3")).unwrap(),
+        keys: vec![SortKey { column: 1, descending: false }],
+        header: false,
+        revision: book.host().revision().get(),
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    for (cell, value) in [("A1", 1.), ("A2", 2.), ("A3", 3.)] {
+        assert_eq!(book.host().model().cell(at(s, cell)), Some(&number(value)));
+    }
+    let mut again = Vec::new();
+    book.save(&SavePolicy::default(), &mut again).unwrap();
+    assert_eq!(written_formula(&session(&again), at(s, "D2")), "=A1:A3+0");
 }

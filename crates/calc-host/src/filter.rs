@@ -256,8 +256,8 @@ fn shown_icon(
 fn filter_value_text(value: &ProjectedValue) -> Result<String, String> {
     let value = match value {
         ProjectedValue::Empty => return Ok(String::new()),
-        ProjectedValue::Literal(v) | ProjectedValue::Calculated { value: v, .. } => v,
-        _ => return Err(refusal("needs calculated values; calculate the range before opening its list")),
+        value => value.current()
+            .ok_or_else(|| refusal("needs calculated values; calculate the range before opening its list"))?,
     };
     Ok(match value.core_ref() {
         CoreRef::Text(t) => t.to_string_lossy(),

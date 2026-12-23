@@ -177,9 +177,13 @@ pub enum FileShapeRule {
     /// ROWS(GROUPBY(C1:C6,D1:D6,SUM)), ROWS(PIVOTBY(...)) and ROWS(TRIMRANGE(C1:C20)) as ordinary
     /// formulas (dc-h9u, 2026-10-30).
     TakesRanges,
+    /// OFFSET gives as many rows and columns as its height and width say, or, without one, as its
+    /// reference has.
+    OffsetSize,
 }
 
-const FILE_SHAPE_RULES: [(FunctionId, FileShapeRule); 5] = [
+const FILE_SHAPE_RULES: [(FunctionId, FileShapeRule); 6] = [
+    (offset::OFFSET, FileShapeRule::OffsetSize),
     (lookup::INDEX, FileShapeRule::IndexNumbers),
     (lookup::XLOOKUP, FileShapeRule::LookupRange),
     (ported::grouping::GROUPBY, FileShapeRule::TakesRanges),
@@ -2872,6 +2876,7 @@ mod tests {
             ("GROUPBY", TakesRanges),
             ("PIVOTBY", TakesRanges),
             ("TRIMRANGE", TakesRanges),
+            ("OFFSET", OffsetSize),
             ("SUM", Positions),
             ("index", Positions),
         ] {

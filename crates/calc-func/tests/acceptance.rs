@@ -16,7 +16,7 @@ use calc_func::value::{
     ArrayShape, CalcArray, CalcValue, CallableArityShape, CallableValue, CellKey, CoreRef,
     CoreValue, CubeValue, ExcelText, GridArea, GridError, IdAllocator, IdError, ImageFormat,
     ImageValue, MAX_COLUMNS, MAX_ROWS, NameId, NameKey, NameScope, NodeId, NumericMode,
-    NumericTargetId, OneValueOrder, OpaqueCallable, ReferenceError, ReferenceLike, Selection, SheetId, TableId,
+    NumericTargetId, OpaqueCallable, ReferenceError, ReferenceLike, Selection, SheetId, TableId,
     WorkbookId, WorksheetErrorCode,
 };
 use calc_func::{
@@ -353,7 +353,6 @@ send_sync_types![
     CoreValue,
     CoreRef<'static>,
     CalcArray,
-    OneValueOrder,
     ArrayShape,
     ExcelText,
     WorksheetErrorCode,

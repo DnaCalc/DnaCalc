@@ -1371,6 +1371,17 @@ impl Definitions {
         next.unloaded.retain(|at, _| !touched(*at));
         next.text_sources.retain(|at, _| !touched(*at));
         for array in added {
+            // What is entered in the area a dynamic array filled in the file now stands in its way (dc-v3ikr.16).
+            let filled: Vec<CellKey> = next
+                .arrays_meeting(array.area())
+                .filter(|kept| matches!(kept.kind(), ArrayKind::Dynamic { .. }))
+                .map(ArrayFormula::anchor)
+                .collect();
+            for at in filled {
+                if let Some(kept) = next.arrays.get_mut(&at) {
+                    kept.area = GridArea::cell(at);
+                }
+            }
             next.arrays.insert(array.anchor(), *array);
         }
         Some(next)
