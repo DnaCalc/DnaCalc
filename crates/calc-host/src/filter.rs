@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 mod menu;
 pub use menu::{
-    ColumnColor, ColumnContent, FilterMenu, FilterValue, filter_menu, filter_operand, prepare_filter_criteria,
+    ColumnColor, ColumnContent, ColumnIcon, FilterMenu, FilterValue, filter_menu, filter_operand, prepare_filter_criteria,
     shown_filter_operand,
 };
 
@@ -126,21 +126,18 @@ pub fn prepare_filter_by_cell(
     prepare_for(host, at.sheet(), host.revision().get(), table, change)
 }
 
-/// Keep the rows whose cell shows the same conditional format icon as `at`.
+/// Keep the rows whose cell shows the same conditional format icon as `at`, or no icon when `at` has none.
 pub fn prepare_filter_by_icon(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
     let (area, table) = selected_filter(host, at)?;
-    let CellMark::Icon(Some((set, index))) =
-        cell_marks(host, at.sheet(), &[at], MarkKind::Icon)?.remove(0)
-    else {
-        return Err("The selected cell has no icon.".into());
+    let criteria = match cell_marks(host, at.sheet(), &[at], MarkKind::Icon)?.remove(0) {
+        CellMark::Icon(Some((set, index))) => FilterCriteria::Icon { set, index: Some(index as u32) },
+        // The file needs the name of a set here too; which one does not matter.
+        _ => FilterCriteria::Icon { set: "3Arrows".into(), index: None },
     };
     let change = FilterChange::EnableColumn {
         area,
         column: at.column(),
-        criteria: Some(FilterCriteria::Icon {
-            set,
-            index: Some(index as u32),
-        }),
+        criteria: Some(criteria),
     };
     prepare_for(host, at.sheet(), host.revision().get(), table, change)
 }
@@ -666,9 +663,8 @@ pub(crate) fn apply(
         .values()
         .map(|c| match c {
             FilterCriteria::Values { values, .. } => values.len().max(1),
-            FilterCriteria::Dates { groups, values, .. } => {
-                (groups.len() * 6 + values.len()).max(1)
-            }
+            // The date groups are looked up, one lookup for each length of a group.
+            FilterCriteria::Dates { values, .. } => 6 + values.len(),
             FilterCriteria::Top { .. }
             | FilterCriteria::Color { .. }
             | FilterCriteria::Icon { .. }
@@ -892,43 +888,13 @@ pub(crate) fn apply(
                     if *blank { "TRUE" } else { "FALSE" }
                 )
             }
-            FilterCriteria::Dates {
-                groups,
-                values,
-                blank,
-            } => {
-                use calc_catalogue::ported::dates::{DAY, HOUR, MINUTE, MONTH, SECOND, YEAR};
-                let functions = [YEAR, MONTH, DAY, HOUR, MINUTE, SECOND].map(|id| {
-                    calc_catalogue::declaration(id)
-                        .expect("date part function declaration")
-                        .spelling()
-                });
-                let mut terms = groups
-                    .iter()
-                    .map(|g| {
-                        format!(
-                            "AND({})",
-                            g.iter()
-                                .zip(functions)
-                                .map(|(n, f)| format!("{f}({cell})={n}"))
-                                .collect::<Vec<_>>()
-                                .join(",")
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let dates = if terms.is_empty() {
-                    "FALSE".into()
-                } else {
-                    format!(
-                        "IFERROR(AND(ISNUMBER({cell}),OR({})),FALSE)",
-                        terms.join(",")
-                    )
-                };
-                terms = values
+            // A row the groups let through never comes to this formula.
+            FilterCriteria::Dates { values, blank, .. } => {
+                let mut terms = values
                     .iter()
                     .map(|v| format!("{}>0", count(format!("={}", literal(v)))))
-                    .collect();
-                terms.push(dates);
+                    .collect::<Vec<_>>();
+                terms.push("FALSE".into());
                 format!(
                     "IF(IFERROR({cell}=\"\",FALSE),{},OR({}))",
                     if *blank { "TRUE" } else { "FALSE" },
@@ -1004,11 +970,15 @@ pub(crate) fn apply(
         let plan = context
             .compile(&formula, origin, calc_fml::FormulaForm::Legacy)
             .map_err(|e| refusal(format!("could not compile its criteria: {e}")))?;
-        plans.push((*col, plan));
+        let groups: Option<BTreeSet<&[u16]>> = match criteria {
+            FilterCriteria::Dates { groups, .. } => Some(groups.iter().map(Vec::as_slice).collect()),
+            _ => None,
+        };
+        plans.push((*col, plan, groups));
     }
     let mut hidden = BTreeSet::new();
     for row in first..=filter.area.last().row() {
-        for (col, plan) in &plans {
+        for (col, plan, groups) in &plans {
             let at = CellKey::new(filter.area.sheet(), row, *col).unwrap();
             if host
                 .model()
@@ -1016,6 +986,13 @@ pub(crate) fn apply(
                 .not_available(at, host.model().cell(at).is_some())
             {
                 return Err(refusal("cannot read unloaded data"));
+            }
+            if let Some(groups) = groups
+                && let Some(number) = context.read_cell(at).map_err(refusal)?.as_number()
+                && let Some(date) = menu::date_parts(host, number)
+                && (1..=date.len()).any(|length| groups.contains(&date[..length]))
+            {
+                continue;
             }
             let result = plan
                 .evaluate_in(&context, at)
@@ -1079,7 +1056,12 @@ pub fn prepare_filter_header(
     blank: bool,
     clear: bool,
 ) -> Result<Vec<CellEdit>, String> {
-    prepare_filter_criteria(host, at, (!clear).then_some(FilterCriteria::Values { values, blank }))
+    if clear {
+        return prepare_filter_criteria(host, at, None);
+    }
+    let (filter, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
+    let listed = collect_filter_values(host, filter, table, at.column())?;
+    prepare_filter_criteria(host, at, Some(menu::chosen_criteria(&listed.values, values, blank)))
 }
 
 /// Distinct values the cells show, including rows excluded by other columns. A cell without a
@@ -1167,16 +1149,24 @@ fn collect_filter_values(
     // A filter does not tell small letters from capitals, so one entry stands for both.
     let mut values: BTreeMap<(u8, String), (f64, FilterValue)> = BTreeMap::new();
     let mut has_blank = false;
+    let mut timed = BTreeSet::new();
     let (mut texts, mut numbers, mut dates) = (0, 0, 0);
     for cell in page.cells() {
         let text = filter_value_text(cell.value())?;
         let chosen = !excluded.contains(&cell.at().row());
         if !text.is_empty() {
             let shown = cell.value().shown();
+            let mut date = Vec::new();
             let (kind, number) = match shown.as_ref().map(|value| value.core_ref()) {
                 Some(CoreRef::Number(number)) => {
                     if crate::copy::date_format(host.number_format(cell.at()).unwrap_or("")) {
                         dates += 1;
+                        if let Some(parts) = menu::date_parts(host, number) {
+                            if parts[3..] != [0; 3] {
+                                timed.insert([parts[0], parts[1], parts[2]]);
+                            }
+                            date = parts.to_vec();
+                        }
                     } else {
                         numbers += 1;
                     }
@@ -1198,7 +1188,7 @@ fn collect_filter_values(
                 Entry::Vacant(place) => {
                     let label = if kind == 0 { crate::shown_text(host, cell) } else { String::new() };
                     let label = if label.trim().is_empty() { text.clone() } else { label };
-                    place.insert((number, FilterValue { text, label, chosen }));
+                    place.insert((number, FilterValue { text, label, chosen, date }));
                 }
             }
         } else {
@@ -1212,6 +1202,12 @@ fn collect_filter_values(
         }
     }
     let mut values: Vec<_> = values.into_iter().collect();
+    // A day without times is listed whole.
+    for (_, (_, value)) in &mut values {
+        if value.date.get(..3).is_some_and(|day| !timed.iter().any(|timed| timed == day)) {
+            value.date.truncate(3);
+        }
+    }
     values.sort_by(|((a, _), (x, _)), ((b, _), (y, _))| a.cmp(b).then(x.total_cmp(y)));
     let content = if texts >= numbers.max(dates) {
         ColumnContent::Text
