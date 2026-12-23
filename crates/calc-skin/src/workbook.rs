@@ -2023,6 +2023,8 @@ pub enum ModelChange {
     Checkboxes { areas: Vec<Area>, change: CheckboxChange },
     /// Convert to Comments: every note of the worksheet becomes a comment. New in 1.55.
     ConvertNotes { sheet: Sheet },
+    /// Show All Notes: every note of the workbook stays open beside its cell, or none does. New in 1.57.
+    ShowAllNotes { shown: bool },
     /// Merge Across: each row of each area becomes one merged cell holding its first value.
     MergeAcross {
         areas: Vec<Area>,

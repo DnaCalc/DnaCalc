@@ -10748,6 +10748,14 @@ fn dc_971p_57__open_notes_keep_their_box_and_print_where_they_stand() {
     let [open] = &shown.open_notes[..] else { panic!("only the note that stays open prints") };
     assert_eq!((open.at, open.text.as_str(), &open.look), (at(60, 2), "Far below", &below));
 
+    // Show All Notes prints them all; switched off, it closes also the one that stayed open by itself.
+    change(&host, 5, ModelChange::ShowAllNotes { shown: true });
+    assert_eq!(print(&host, sheet).open_notes.iter().map(|note| note.at).collect::<Vec<_>>(), [at(1, 1), at(60, 2)]);
+    change(&host, 6, ModelChange::ShowAllNotes { shown: false });
+    assert!(print(&host, sheet).open_notes.is_empty());
+    change(&host, 7, ModelChange::ShowAllNotes { shown: false });
+    change(&host, 8, ModelChange::ReviewCell { at: at(60, 2), change: ReviewChange::ShowNote { shown: true } });
+
     // Rows inserted inside the box make it longer, and the file says the same.
     host.with_session(SelectionCause::History, |session| {
         let edit = AxisEdit::new(sheet.id(), Axis::Rows, AxisChange::Insert, 61, 2).unwrap();
