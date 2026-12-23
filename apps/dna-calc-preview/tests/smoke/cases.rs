@@ -23171,10 +23171,91 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-dmyvi: percent-delete.tsv in docs/research/formula-bar-2026-12-23.
+    Case {
+        name: "Delete takes the percent sign that came with a number, and Backspace a digit",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "50%\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "50%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "5"),
+            Action::Wait(Check::Js("the cell shows 5%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '5%'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e017}"),
+            Action::Wait(Check::Js("the cell shows 5", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '5'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "6"),
+            Action::Wait(Check::Js("the cell shows 56", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '56'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "5600%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "12"),
+            Action::Wait(Check::Js("the cell shows 12%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '12%'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e003}"),
+            Action::Wait(Check::Js("the cell shows 1%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '1%'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e003}"),
+            Action::Wait(Check::Js("the cell shows %", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '%'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "6"),
+            Action::Wait(Check::Js("the cell shows 6%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '6%'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "6%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "5"),
+            Action::Wait(Check::Js("the cell shows 5%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '5%'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e003}"),
+            Action::Wait(Check::Js("the cell shows %", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '%'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e017}"),
+            Action::Wait(Check::Js("the cell shows ", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === ''")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "6"),
+            Action::Wait(Check::Js("the cell shows 6", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '6'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "600%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "5%"),
+            Action::Wait(Check::Js("the cell shows 5%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '5%'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e003}"),
+            Action::Wait(Check::Js("the cell shows 5", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '5'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "500%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "5"),
+            Action::Wait(Check::Js("the cell shows 5%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '5%'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e010}\u{e003}"),
+            Action::Wait(Check::Js("the cell shows 5", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '5'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "6\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "5600%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e003}"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "5"),
+            Action::Wait(Check::Js("the cell shows 5", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '5'")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "500%")),
+            Action::Click("[data-cell=A1]"),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 604;
+const DIALOG_CASES: usize = 605;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27710,4 +27791,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("percent-entry", 601),
     dialog_single_case("classic-print-controls", 602),
     dialog_single_case("typed-apostrophe", 603),
+    dialog_single_case("percent-delete", 604),
 ];
