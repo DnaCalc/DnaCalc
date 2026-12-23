@@ -1578,7 +1578,10 @@ impl<'c> Lowering<'c> {
                 if index == 0 && target.0.id() == calc_catalogue::lookup::INDEX {
                     tasks.push(Task::IndexSource { block });
                 }
+                // SWITCH's and TAKE's answers are values there: `=TYPE(SWITCH(1,1,A1:A2))` and
+                // `=TYPE(TAKE(A1:A3,2))` are 64, stored as ordinary formulas (Excel 16.0.20625, dc-i2k9s).
                 if place != Place::Lambda
+                    && !gives_a_value(argument)
                     && target
                         .0
                         .legacy_place(index)
@@ -2675,6 +2678,25 @@ fn target(notation: Notation, token: &Token) -> Result<Target, CompileError> {
 /// The catalogue entry a named call written `name` calls: the entry of its spelling after the
 /// prefixes a file stores before a function's name ([`file_unprefixed`]). A refusal keeps the
 /// spelling as written.
+/// Whether `node` is a call whose answer Excel reads as a value that may hold a reference, not as a reference
+/// operand ([`calc_catalogue::ResultForm::is_reference_operand`]).
+fn gives_a_value(node: &SyntaxNode) -> bool {
+    let mut node = node;
+    while node.kind() == SyntaxKind::GroupingExpr
+        && let Some(inner) = node.child_nodes().next()
+    {
+        node = inner;
+    }
+    node.kind() == SyntaxKind::CallExpr
+        && node.tokens().iter().find(|token| !token.kind().is_trivia()).is_some_and(|name| {
+            calc_catalogue::named(&file_function(name.text()).to_ascii_uppercase()).is_some_and(|d| {
+                d.result().may_be_reference_or_callable()
+                    && d.result() != calc_catalogue::ResultForm::Unknown
+                    && !d.result().is_reference_operand()
+            })
+        })
+}
+
 fn call_target(name: &Token) -> Result<Target, CompileError> {
     let target = catalogue()
         .resolve_surface(Notation::Call, file_function(name.text()))

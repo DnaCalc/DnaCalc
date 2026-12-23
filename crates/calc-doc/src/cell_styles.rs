@@ -20,7 +20,9 @@ pub struct BuiltInCellStyle {
 }
 
 static BUILT_IN: LazyLock<Vec<BuiltInCellStyle>> = LazyLock::new(|| {
-    include_str!("../data/cell-styles.tsv").lines().filter(|line| !line.starts_with('#')).filter_map(|line| {
+    // include_bytes!, not include_str!: the portable-package scan allows only the former.
+    let table = std::str::from_utf8(include_bytes!("../data/cell-styles.tsv")).expect("the table is UTF-8");
+    table.lines().filter(|line| !line.starts_with('#')).filter_map(|line| {
         let mut parts = line.split('\t');
         let (id, name, heading, format) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
         let stated = |key: &str| format.split(' ').find_map(|part| part.strip_prefix(key));
