@@ -88,7 +88,7 @@ For the full list of Grid shortcuts, Point mode, Paste Special, Fill / Flash Fil
 
 ### Browser-specific limits
 
-- **Native XLL and COM add-ins:** Native `.xll` and `.xlam` add-in hosting is Windows x64 desktop only. In the browser, the **Add-ins** menu is disabled and reports: *"Add-ins (.xll, .xlam) load in the DNA Calc desktop app; this browser page cannot load them."*
+- **Native XLL and COM add-ins:** These are Windows programs, so only the DNA Calc desktop app loads them. In the browser, **File > Options > Add-ins…** loads VBA add-ins (`.xlam`, `.xla`) with macro security Guarded, and says why when you choose another kind.
 - **Direct file-system overwrite and external network access:** Under `connect-src 'self'`, the browser app cannot read files outside what you choose in the file picker or overwrite files in place on disk; every save is a browser download.
 
 ### Open workbook and UI gaps across the preview

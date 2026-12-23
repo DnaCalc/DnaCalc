@@ -133,6 +133,10 @@ pub(crate) struct Module {
     pub(crate) qualified_native_profile: bool,
     pub(crate) image_size: usize,
     pub(crate) delay_cleanup: Cell<bool>,
+    /// Its functions are left out of the published tables (`XllHost::withdraw`).
+    pub(crate) withdrawn: Cell<bool>,
+    /// Its functions that finished a call while RTD ran, as the owner's tables name them.
+    pub(crate) rtd_providers: std::cell::RefCell<std::collections::BTreeSet<crate::RtdProvider>>,
     /// A native async handle was issued for a function of this module (dc-1nbp.25). Its add-in
     /// thread may run module code after `xlAsyncReturn`, so the image stays loaded until process
     /// exit: `Drop` never calls `FreeLibrary`.
@@ -523,6 +527,8 @@ impl Module {
             qualified_native_profile,
             image_size,
             delay_cleanup: Cell::new(false),
+            withdrawn: Cell::new(false),
+            rtd_providers: Default::default(),
             async_issued: Cell::new(false),
             auto_free12: std::cell::OnceCell::new(),
             address_lookups: Cell::new(0),
@@ -577,6 +583,8 @@ impl Module {
             qualified_native_profile: false,
             image_size: 0,
             delay_cleanup: Cell::new(false),
+            withdrawn: Cell::new(false),
+            rtd_providers: Default::default(),
             async_issued: Cell::new(false),
             auto_free12: std::cell::OnceCell::new(),
             address_lookups: Cell::new(0),

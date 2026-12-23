@@ -124,6 +124,10 @@ pub enum WorkbookRequest {
     /// itself can be logged. The host replies [`WorkbookReply::SecretHeld`]. It keeps one at a time: the next takes
     /// its place, and [`Operation::Protect`] or [`Operation::Unprotect`] uses it up, refused or not.
     HoldSecret,
+    /// Give the program an add-in's file, the packet's bytes, to list and load. The host replies
+    /// [`WorkbookReply::Accepted`], or refuses a kind that it cannot load and a file that is loaded already.
+    /// New in 1.45.
+    OfferAddin { name: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -1,7 +1,9 @@
 //! Loopback browser carrier for Classic's native workbooks (dc-icq4.4): each page worker's skin
 //! channel is a workbook of the one runtime on the owner thread.
 //! The URL is a per-run capability: never include request paths in diagnostics.
-use crate::application_addins::{ApplicationAddins, VbaAddins, vba_path};
+use crate::application_addins::{ApplicationAddins, load_vba, vba_path};
+use calc_host_vba::VbaAddins;
+use calc_skin_host::AddinDesk;
 use crate::office_connection::OfficeConnection;
 use crate::office_page::{self, OfficePage};
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -191,7 +193,7 @@ impl Runner {
                     let addins = ApplicationAddins::load(&paths, level, &NO_DOCUMENT)?;
                     let mut vba = VbaAddins::default();
                     for path in paths.iter().filter(|path| vba_path(path)) {
-                        vba.load(path, &calc_host_vba::Placement::new_book_in(&runtime), level, addins.functions(), false, crate::session::MAX_VBA_STEPS)?;
+                        load_vba(&mut vba, path, &calc_host_vba::Placement::new_book_in(&runtime), level, addins.functions(), crate::session::MAX_VBA_STEPS)?;
                     }
                     let office = OfficePage::new(&addins.office.loaded)?;
                     Ok::<_, String>((runtime, addins, vba, office))
@@ -567,6 +569,8 @@ struct Owner {
     conns: BTreeMap<u64, Conn>,
     addins: ApplicationAddins,
     vba: VbaAddins,
+    /// What the pages see of the add-ins, and what a person asks of them there.
+    desk: Rc<AddinDesk>,
     /// The macro level of every workbook: the operator's pin, or Off for the person to choose per page.
     policy: MacroPolicy,
     /// The workbook channel the person last acted in, or last opened: the channel of the runtime's active
@@ -578,6 +582,34 @@ struct Owner {
     forms: Rc<userforms::BrowserForms>,
     /// Where the doors for agents are, without the secret of each.
     agents: String,
+}
+
+/// The list of add-ins that starts with what `--addin` loaded.
+fn startup_desk(vba: &VbaAddins, addins: &ApplicationAddins) -> Rc<AddinDesk> {
+    let desk = AddinDesk::new(calc_skin_host::page_addin_routes());
+    for addin in vba.iter() {
+        desk.set(startup_addin(calc_skin::AddinKind::Vba, addin.key(), calc_skin_host::vba_addin_features(addin)));
+    }
+    for (kind, path, functions) in addins.others() {
+        desk.set(startup_addin(kind, &path, calc_skin::AddinFeatures::of(functions, false)));
+    }
+    desk
+}
+
+fn startup_addin(kind: calc_skin::AddinKind, path: &str, features: calc_skin::AddinFeatures) -> calc_skin::AddinSummary {
+    let name = crate::session::file_name(path);
+    calc_skin::AddinSummary {
+        id: path.into(),
+        kind,
+        label: name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem).into(),
+        state: calc_skin::AddinState::Loaded,
+        origin: calc_skin::AddinOrigin::Startup,
+        place: path.into(),
+        features,
+        approval: None,
+        error: None,
+        notes: Vec::new(),
+    }
 }
 
 impl Owner {
@@ -595,6 +627,7 @@ impl Owner {
         let mut owner = Owner {
             runtime,
             conns: BTreeMap::new(),
+            desk: startup_desk(&vba, &addins),
             addins,
             vba,
             policy,
@@ -718,6 +751,7 @@ impl Owner {
         if let Some(rtd) = self.addins.rtd_connector() {
             skin.host().set_rtd_connector(rtd);
         }
+        skin.host().offer_addins(self.desk.clone());
         // The page hands over a file's name and bytes and nothing on where it came from.
         skin.host()
             .start_file_macros(calc_skin_host::MacroCarrier::Page, self.policy, calc_skin_host::FileOrigin::Unknown)
@@ -1013,7 +1047,29 @@ impl Owner {
         }
     }
 
+    /// Load or unload the add-in a page asked for last, for every page's workbook.
+    fn serve_addins(&mut self) {
+        // A macro that waits holds its workbook, and what is asked waits with it.
+        if !self.desk.waits() || self.runtime.macro_waits() {
+            return;
+        }
+        let conns = &self.conns;
+        self.desk.clone().serve(&mut calc_skin_host::PageAddins {
+            vba: &mut self.vba,
+            placement: calc_host_vba::Placement::new_book_in(&self.runtime),
+            base: self.addins.functions().clone(),
+            steps: crate::session::MAX_VBA_STEPS,
+            publish: &mut |functions| {
+                conns.values().flat_map(|conn| conn.channels.values()).try_for_each(|entry| match entry {
+                    Entry::Skin(skin, _) => skin.host().set_external_functions(functions.clone()),
+                    Entry::Office(_) => Ok(()),
+                })
+            },
+        });
+    }
+
     fn tick(&mut self, elapsed: Duration) {
+        self.serve_addins();
         self.deliver_addin_results();
         self.run_due_vba_macro();
         self.run_addin_macros();
@@ -1316,6 +1372,7 @@ mod tests {
         let mut owner = Owner {
             agents: String::new(),
             vba: VbaAddins::default(),
+            desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[office_path.into(), path.into()], level, &NO_DOCUMENT).unwrap(),
@@ -1377,6 +1434,7 @@ mod tests {
         let mut owner = Owner {
             agents: String::new(),
             vba: VbaAddins::default(),
+            desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
@@ -1458,6 +1516,7 @@ mod tests {
         let mut owner = Owner {
             agents: String::new(),
             vba: VbaAddins::default(),
+            desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
@@ -1507,6 +1566,7 @@ mod tests {
         let mut owner = Owner {
             agents: String::new(),
             vba: VbaAddins::default(),
+            desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
             conns: BTreeMap::new(),
             addins,
@@ -1559,6 +1619,7 @@ mod tests {
         let mut owner = Owner {
             agents: String::new(),
             vba: VbaAddins::default(),
+            desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
@@ -1604,6 +1665,7 @@ mod tests {
             let mut owner = Owner {
                 agents: String::new(),
                 vba: VbaAddins::default(),
+                desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
                 runtime,
                 conns: BTreeMap::new(),
                 addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
@@ -1645,13 +1707,14 @@ mod tests {
         runtime.set_scheduled_macro_clock(move || Some(clock.get()));
         let addins = ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap();
         let mut vba = VbaAddins::default();
-        vba.load(
-            path.to_str().unwrap(), &calc_host_vba::Placement::new_book_in(&runtime), level, addins.functions(), false,
-            crate::session::MAX_VBA_STEPS,
+        load_vba(
+            &mut vba, path.to_str().unwrap(), &calc_host_vba::Placement::new_book_in(&runtime), level,
+            addins.functions(), crate::session::MAX_VBA_STEPS,
         ).unwrap();
         std::fs::remove_dir_all(directory).unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            desk: startup_desk(&vba, &addins),
             vba,
             runtime,
             conns: BTreeMap::new(),
@@ -1834,6 +1897,7 @@ End Sub
             let mut owner = Owner {
                 agents: String::new(),
                 vba: VbaAddins::default(),
+                desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
                 runtime: american_runtime(),
                 conns: BTreeMap::new(),
                 addins: ApplicationAddins::load(&[], policy.level(), &NO_DOCUMENT).unwrap(),

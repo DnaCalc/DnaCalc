@@ -91,6 +91,21 @@
 .dna-statistics h3 { margin: 0 0 6px; font-size: inherit; }
 .dna-statistics dl { display: grid; grid-template-columns: auto auto; gap: 2px 12px; margin: 0; }
 .dna-statistics dd { margin: 0; text-align: right; }
+.dna-add-ins { max-inline-size: 36rem; }
+.dna-dialog-fields:has(.dna-add-ins) { grid-column: 1 / -1; }
+.dna-add-ins ul { list-style: none; margin: 0 0 var(--dna-gap-2); padding: 0; }
+.dna-add-ins [data-dnacalc="add-ins"] { max-height: 20rem; overflow: auto; }
+.dna-add-ins [data-add-in] {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 2px var(--dna-gap-2);
+    align-items: center;
+    padding-block: var(--dna-gap-1);
+    border-block-end: 1px solid var(--dna-line);
+}
+.dna-add-ins [data-add-in] label { font-weight: 600; }
+.dna-add-ins [data-add-in] p { grid-column: 1 / -1; margin: 0 0 0 1.6rem; overflow-wrap: anywhere; }
+.dna-add-in-place, .dna-add-in-state, .dna-add-ins-refused { font-size: 0.85em; }
 .dna-split-preview { max-height: 14rem; overflow: auto; border: 1px solid var(--dna-line); }
 .dna-dialog-fields:has(.dna-split-preview) { grid-column: 1 / -1; }
 .dna-split-preview table { border-collapse: collapse; }

@@ -3,7 +3,8 @@
 use crate::office_addins::OfficeAddins;
 use calc_addin_host::{CallableTable, Document};
 use calc_macro_security::MacroSecurity;
-use std::path::{Path, PathBuf};
+use calc_host_vba::{VbaAddinFile, VbaAddins};
+use std::path::Path;
 
 /// One loaded VBA add-in, as `dnacalc cells` reports it.
 #[derive(serde::Serialize)]
@@ -59,83 +60,49 @@ fn native_path(path: &str) -> bool {
 }
 
 pub(crate) fn vba_path(path: &str) -> bool {
-    Path::new(path).extension().and_then(|extension| extension.to_str())
-        .is_some_and(|extension| ["xla", "xlam"].iter().any(|kind| extension.eq_ignore_ascii_case(kind)))
+    calc_host_vba::is_vba_addin(path)
 }
 
 fn admit_vba(level: MacroSecurity) -> Result<calc_macro_security::VbaPolicy, String> {
     level.vba_policy().ok_or_else(|| "Choose Guarded or Unguarded to load an Excel VBA add-in".into())
 }
 
-#[derive(Default)]
-pub(crate) struct VbaAddins {
-    loaded: Vec<VbaEntry>,
-}
-
-struct VbaEntry {
-    path: PathBuf,
-    addin: calc_host_vba::VbaAddin,
-    notes: Vec<String>,
-}
-
-impl VbaAddins {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.loaded.is_empty()
-    }
-
-    pub(crate) fn load(
-        &mut self,
-        path: &str,
-        placement: &calc_host_vba::Placement,
-        level: MacroSecurity,
-        base: &CallableTable,
-        install: bool,
-        steps: u64,
-    ) -> Result<(), String> {
-        let policy = admit_vba(level)?;
-        let canonical = std::fs::canonicalize(path).map_err(|why| format!("{path}: {why}"))?;
-        if self.loaded.iter().any(|entry| entry.path == canonical) {
-            return Err(format!("{path} is already loaded"));
-        }
-        let name = crate::session::file_name(path);
-        let bytes = std::fs::read(&canonical).map_err(|why| format!("{path}: {why}"))?;
-        let by = format!("add-in load at {}", level.key());
-        let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
-        let location = placement.context().files()
+/// Load the `--addin` VBA add-in at `path`. The person named it, so its file's origin does not hold it.
+pub(crate) fn load_vba(
+    vba: &mut VbaAddins,
+    path: &str,
+    placement: &calc_host_vba::Placement,
+    level: MacroSecurity,
+    base: &CallableTable,
+    steps: u64,
+) -> Result<(), String> {
+    let policy = admit_vba(level)?;
+    let failed = |why: String| format!("{path}: {why}");
+    let canonical = std::fs::canonicalize(path).map_err(|why| failed(why.to_string()))?;
+    let file = VbaAddinFile {
+        key: &canonical.to_string_lossy(),
+        name: &crate::session::file_name(path),
+        full_name: &placement
+            .context()
+            .files()
             .and_then(|files| files.windows_path(&canonical))
-            .unwrap_or_else(|| calc_host_vba::excel_path(&canonical));
-        let addin = calc_host_vba::VbaAddin::prepare(placement, &name, &location, bytes, &grant, steps)
-            .map_err(|why| format!("{path}: {why}"))?;
-        self.functions(base)?.add_from(&addin.functions())?;
-        let notes = addin.install(install);
-        self.loaded.push(VbaEntry { path: canonical, addin, notes });
-        Ok(())
-    }
+            .unwrap_or_else(|| calc_host_vba::excel_path(&canonical)),
+        bytes: std::fs::read(&canonical).map_err(|why| failed(why.to_string()))?,
+    };
+    let by = format!("add-in load at {}", level.key());
+    let grant = calc_host_vba::ProjectGrant::trust_all(&by, policy);
+    vba.load(file, placement, &grant, base, false, steps).map(drop).map_err(failed)
+}
 
-    pub(crate) fn functions(&self, base: &CallableTable) -> Result<CallableTable, String> {
-        let mut functions = base.clone();
-        for entry in &self.loaded {
-            functions.add_from(&entry.addin.functions())?;
-        }
-        Ok(functions)
-    }
-
-    pub(crate) fn list(&self) -> impl Iterator<Item = LoadedAddin> + '_ {
-        self.loaded.iter().map(|entry| {
-            let functions = entry.addin.functions();
-            let names = functions.registrations()
-                .filter(|(provider, name)| provider.is_none() && !name.contains('.'))
-                .map(|(_, name)| name.to_owned())
-                .collect();
-            LoadedAddin {
-                path: entry.path.to_string_lossy().into(),
-                kind: "VBA".into(),
-                functions: names,
-                notes: entry.notes.clone(),
-            }
+pub(crate) fn list_vba(vba: &VbaAddins) -> Vec<LoadedAddin> {
+    vba.iter()
+        .map(|entry| LoadedAddin {
+            path: entry.key().into(),
+            kind: "VBA".into(),
+            functions: entry.functions(),
+            notes: entry.notes().to_vec(),
         })
-    }
-
+        .collect()
 }
 
 fn admit_native(level: MacroSecurity) -> Result<(), String> {
@@ -194,6 +161,22 @@ impl ApplicationAddins {
 
     pub(crate) fn functions(&self) -> &CallableTable {
         &self.functions
+    }
+
+    /// The native and Office add-ins: the kind, the file and the names of its worksheet functions. Two or more
+    /// Office add-ins share one table, which does not say whose a function is.
+    pub(crate) fn others(&self) -> Vec<(calc_skin::AddinKind, String, Vec<String>)> {
+        let single = self.office.loaded.len() == 1;
+        let names = || self.office.functions().registrations().map(|(_, name)| name.to_owned()).collect();
+        let mut all: Vec<_> = self.office.loaded.iter()
+            .map(|addin| (calc_skin::AddinKind::Office, addin.path.clone(), if single { names() } else { Vec::new() }))
+            .collect();
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            all.extend(host.xll_functions().into_iter()
+                .map(|(path, names)| (calc_skin::AddinKind::Xll, path.to_string_lossy().into_owned(), names)));
+        }
+        all
     }
 
     fn load_native(
