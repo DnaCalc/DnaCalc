@@ -132,6 +132,14 @@ pub enum CellEdit {
         /// The authored height, or no override to the imported default.
         height: Option<calc_doc_model::FiniteNumber>,
     },
+    /// Hide or show the rows that have no entry of their own ([`WorkbookOp::SetRowsHiddenByDefault`]); before the
+    /// batch's [`CellEdit::AxisFormat`]s.
+    RowsHiddenByDefault {
+        /// The worksheet to edit.
+        sheet: calc_value::SheetId,
+        /// Whether they are hidden.
+        hidden: bool,
+    },
     /// Change the width of the columns that have none of their own, or restore the imported default.
     DefaultColumnWidth {
         /// The worksheet to edit.
@@ -292,6 +300,10 @@ impl CellEdit {
             CellEdit::DefaultRowHeight { sheet, height } => WorkbookOp::SetDefaultRowHeight {
                 sheet: *sheet,
                 height: *height,
+            },
+            CellEdit::RowsHiddenByDefault { sheet, hidden } => WorkbookOp::SetRowsHiddenByDefault {
+                sheet: *sheet,
+                hidden: *hidden,
             },
             CellEdit::DefaultColumnWidth { sheet, width } => WorkbookOp::SetDefaultColumnWidth {
                 sheet: *sheet,
@@ -1471,6 +1483,7 @@ fn stage_slice<T>(
             op,
             WorkbookOp::SetAxisFormat(_)
                 | WorkbookOp::SetDefaultRowHeight { .. }
+                | WorkbookOp::SetRowsHiddenByDefault { .. }
                 | WorkbookOp::SetDefaultColumnWidth { .. }
                 | WorkbookOp::SetAutoFilter { .. }
         )

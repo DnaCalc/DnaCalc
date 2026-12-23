@@ -203,7 +203,8 @@ pub fn shared_size(geometry: &WorksheetGeometry, bands: &[(u32, u32)], rows: boo
                 }
             }
         }
-        if covered < u64::from(last - first) + 1 && !see(default) {
+        let unstored = if rows && geometry.rows_hidden { 0.0 } else { default };
+        if covered < u64::from(last - first) + 1 && !see(unstored) {
             return None;
         }
     }

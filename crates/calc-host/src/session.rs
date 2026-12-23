@@ -2673,6 +2673,7 @@ impl HostSession {
                     | CellEdit::RestoreNames(_)
                     | CellEdit::AxisFormat(_)
                     | CellEdit::DefaultRowHeight { .. }
+                    | CellEdit::RowsHiddenByDefault { .. }
                     | CellEdit::DefaultColumnWidth { .. }
                     | CellEdit::Axis(_)
                     | CellEdit::PageSetup { .. }

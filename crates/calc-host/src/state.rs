@@ -1198,20 +1198,32 @@ impl HostState {
             Some(used) => used.last(),
             None => CellKey::new(sheet, 1, 1).ok()?,
         };
+        let at = self.back_to_visible(corner)?;
+        let merged = self.merged_areas(sheet).into_iter().find(|area| area.contains(at));
+        Some(merged.unwrap_or_else(|| GridArea::cell(at)))
+    }
+
+    /// The cell Ctrl+End goes to: the corner of [`Self::used_area`], as [`Self::last_cell`] past hidden rows and
+    /// columns (Excel 16.0.20625; dc-pybuk). `None` on an empty sheet.
+    pub fn used_end(&self, sheet: SheetId) -> Option<CellKey> {
+        self.back_to_visible(self.used_area(sheet)?.last())
+    }
+
+    /// `corner`, back past hidden rows and columns, or on to the first visible one.
+    fn back_to_visible(&self, corner: CellKey) -> Option<CellKey> {
+        let sheet = corner.sheet();
         let layout = self.sheet_geometry(sheet)?;
         let visible = |at: u32, last: u32, hidden: &dyn Fn(u32) -> bool| {
             (1..=at).rev().chain(at + 1..=last).find(|index| !hidden(*index)).unwrap_or(at)
         };
         let full = GridArea::full_sheet(sheet).last();
         let row = visible(corner.row(), full.row(), &|row| {
-            layout.row(row).is_some_and(|row| row.hidden || row.height == Some(0.0))
+            layout.row_hidden(row) || layout.row(row).is_some_and(|row| row.height == Some(0.0))
         });
         let column = visible(corner.column(), full.column(), &|column| {
             layout.column(column).is_some_and(|span| span.hidden || span.width == Some(0.0))
         });
-        let at = CellKey::new(sheet, row, column).ok()?;
-        let merged = self.merged_areas(sheet).into_iter().find(|area| area.contains(at));
-        Some(merged.unwrap_or_else(|| GridArea::cell(at)))
+        CellKey::new(sheet, row, column).ok()
     }
 
     /// Whether `at` is a formula cell as Excel counts them (`Range.HasFormula`), which is the cell

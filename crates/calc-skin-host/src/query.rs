@@ -2393,6 +2393,7 @@ fn geometry_with_plan(
             .flat_map(|g| g.rows.iter())
             .map(|(&row, format)| (row, format.height, format.hidden))
             .collect(),
+        rows_hidden: size.is_some_and(|g| g.rows_hidden),
         columns: size
             .into_iter()
             .flat_map(|g| &g.columns)
@@ -2474,6 +2475,7 @@ fn fit_contents(
     let metrics = metrics::sheet_metrics(Some(metrics::SheetBands {
         rows: &geometry.rows,
         columns: &geometry.columns,
+        rows_hidden: geometry.rows_hidden,
         default_row_height: Some(geometry.default_row_height),
         default_column_width: Some(geometry.default_column_width),
         default_digit_px: Some(geometry.default_digit_px),

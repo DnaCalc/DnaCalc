@@ -375,6 +375,7 @@ pub(super) fn excerpt(session: Session, area: Area) -> impl IntoView {
                         default_column_width: Some(geometry.default_column_width),
                         columns: &geometry.columns,
                         rows: &geometry.rows,
+                        rows_hidden: geometry.rows_hidden,
                         ..SheetBands::default()
                     })).scaled(f64::from(geometry.zoom) / 100.0);
                     let pixels = |width: f64| format!("{width}px");

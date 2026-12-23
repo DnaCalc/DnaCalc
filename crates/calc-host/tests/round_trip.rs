@@ -35137,3 +35137,68 @@ fn dc_v3ikr_40__undoing_a_macro_under_manual_calculation_brings_the_values_back(
         }
     }
 }
+
+/// Rows hidden to the end of the sheet: hidden without an entry of their own (`zeroHeight`), from the file, by a
+/// command and back again, with Excel's used range and last cell (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_pybuk__rows_hidden_to_the_end_are_read_changed_and_saved() {
+    const SHEET: &str = "xl/worksheets/sheet1.xml";
+    let hide = |s, first, hidden| {
+        SkinIntent::Command(calc_host::WorkbookCommand::AxisFormat {
+            sheet: s, rows: true, first, count: 1_048_577 - first, size_bits: None, hidden: Some(hidden),
+        })
+    };
+    let hidden = |book: &HostSession, s| {
+        let geometry = book.host().sheet_geometry(s).unwrap();
+        [1, 5, 6, 19, 20, 50, 1_048_576].into_iter().filter(|row| geometry.row_hidden(*row)).collect::<Vec<u32>>()
+    };
+    let saved = |book: &mut HostSession| {
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    };
+    for (first, far, used, last, rows) in [
+        (6, None, "B5", "B5", vec![6, 19, 20, 50, 1_048_576]),
+        (6, Some("C50"), "C50", "C5", vec![6, 19, 20, 50, 1_048_576]),
+        (20, None, "B19", "B19", vec![20, 50, 1_048_576]),
+    ] {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().model().sheets()[0].id();
+        for cell in ["A1", "B1", "A5", "B5"].into_iter().chain(far) {
+            enter(&mut book, at(s, cell), "1");
+        }
+        enter(&mut book, at(s, "A2"), "=SUBTOTAL(103,C1:C60)");
+        let before = book.host().model().definitions().axis_layouts().clone();
+        assert!(book.dispatch(hide(s, first, true)).accepted());
+        assert_eq!(hidden(&book, s), rows);
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(*book.host().model().definitions().axis_layouts(), before);
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        let bytes = saved(&mut book);
+        let xml = part_text(&bytes, SHEET);
+        assert!(xml.contains("zeroHeight=\"1\""), "{xml}");
+        assert_eq!(xml.contains("<row r=\"19\"/>"), first == 20, "{xml}");
+        let hides = |xml: &str, row: u32| {
+            xml.contains(&format!("<row r=\"{row}\" hidden=\"1\">")) || xml.contains(&format!("<row hidden=\"1\" r=\"{row}\">"))
+        };
+        assert_eq!(hides(&xml, 50), far.is_some(), "{xml}");
+        let mut opened = session(&bytes);
+        for book in [&mut book, &mut opened] {
+            let s = book.host().model().sheets()[0].id();
+            assert_eq!(hidden(book, s), rows);
+            assert_eq!(book.host().used_extent(s).unwrap().last(), at(s, used));
+            assert_eq!(book.host().last_cell(s).unwrap().first(), at(s, last));
+            assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+            assert_eq!(session_calculated(book, at(s, "A2")), Some(CalcValue::number(0.)));
+            // What is entered in a hidden row stays hidden, for the functions that leave hidden rows out and in the file.
+            enter(book, at(s, "C60"), "1");
+            assert_eq!(session_calculated(book, at(s, "A2")), Some(CalcValue::number(0.)));
+            let xml = part_text(&saved(book), SHEET);
+            assert!(hides(&xml, 60), "{xml}");
+            assert!(book.dispatch(hide(s, first, false)).accepted());
+            assert!(hidden(book, s).is_empty());
+            assert!(!part_text(&saved(book), SHEET).contains("zeroHeight"));
+        }
+    }
+}
