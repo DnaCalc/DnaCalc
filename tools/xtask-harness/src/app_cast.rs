@@ -39,7 +39,7 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 20] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 21] = [
     ("Budget", budget),
     ("ClassicTable", classic_table),
     ("ClassicNotes", classic_notes),
@@ -49,6 +49,7 @@ const FIXTURES: [(&str, fn() -> BuildResult); 20] = [
     ("ClassicChartOnly", classic_chart_only),
     ("ClassicSavedChartTab", classic_saved_chart_tab),
     ("ClassicPivot", classic_pivot),
+    ("ClassicPivotColumns", classic_pivot_columns),
     ("Sales", sales),
     ("SalesNotebook", sales_notebook),
     ("SalesBlocked", sales_blocked),
@@ -227,6 +228,12 @@ impl Fixture {
 
 fn excel_text(text: &str) -> ExcelText {
     ExcelText::from_utf16_code_units(text.encode_utf16().collect())
+}
+
+/// A PivotTable with two fields on the columns, one item open, as Excel saved it (dc-b4k8c).
+fn classic_pivot_columns() -> BuildResult {
+    let saved = include_bytes!("../../../crates/calc-host/tests/fixtures/pivot/show-details/column-label-region.xlsx");
+    Ok((saved.to_vec(), 0))
 }
 
 fn classic_pivot() -> BuildResult {

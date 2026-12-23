@@ -109,7 +109,7 @@ query!(
     PivotDetailAt { at: Key } => Option<PivotDetailColumns>,
     |q: &PivotDetailAt| WorkbookQuery::PivotDetail { at: q.at });
 query!(
-    /// The item whose row label is at `at`, or nothing for any other cell and where details may not be shown.
+    /// The item whose row or column label is at `at`, or nothing for any other cell and where details may not be shown.
     PivotLabelAt { at: Key } => Option<PivotLabel>,
     |q: &PivotLabelAt| WorkbookQuery::PivotLabel { at: q.at });
 

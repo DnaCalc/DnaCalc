@@ -142,7 +142,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `ColumnEntries` | `at: Key`, `use_validation: bool` | 1.0 |  |  |
 | `PivotItems` | `at: Key`, `field?: Option<u32>` | 1.38 |  | The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. |
 | `PivotDetail` | `at: Key` | 1.40 |  | The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. |
-| `PivotLabel` | `at: Key` | 1.40 |  | The item whose row label is at `at`: whether it is open, and the fields that can go under it. |
+| `PivotLabel` | `at: Key` | 1.40 |  | The item whose row or column label is at `at`: whether it is open, and the fields that can go under it. |
 | `InputCandidates` | `scope: SourceRef` | 1.0 |  |  |
 | `OutputCandidates` | `scope: SourceRef` | 1.0 |  |  |
 | `CalculationScope` | `inputs: Vec<Bound>`, `outputs: Vec<Bound>` | 1.13 |  | What a page's outputs depend on, back to its inputs (1.13). |
@@ -265,7 +265,7 @@ Each typed query builds one `WorkbookQuery` and names the type of its answer's b
 | `PivotDetailAt` | `Option<PivotDetailColumns>` | What Show Details needs to know before it makes the sheet, or nothing where Excel does nothing. |
 | `PivotFreshnessAt` | `PivotCacheFacts` | Compare a PivotTable's retained cache with its current bound worksheet source. |
 | `PivotItemsAt` | `PivotFilterChoices` | The list of a PivotTable's filter arrow, for one of the arrow's fields. |
-| `PivotLabelAt` | `Option<PivotLabel>` | The item whose row label is at `at`, or nothing for any other cell and where details may not be shown. |
+| `PivotLabelAt` | `Option<PivotLabel>` | The item whose row or column label is at `at`, or nothing for any other cell and where details may not be shown. |
 | `Placement` | `PlacementAnswer` | A proposed backing cell and its read footprint. |
 | `PrintIgnoringAreaOf` | `WorksheetPrint` | Use the sheet's normal print extent without applying the saved Print_Area. |
 | `PrintPlanOf` | `PrintPlan` | The pages a source prints on. |
@@ -1434,8 +1434,8 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `FilterPivot` | `at: Key`, `field: u32`, `shown: Vec<u32>` | 1.38 |  | Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the PivotTable arrow at `at`. |
 | `FilterColumn` | `at: Key`, `filter: ColumnFilter` | 1.39 |  | Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact worksheet or table header. |
 | `ShowPivotDetail` | `at: Key`, `widths: Vec<f64>` | 1.40 |  | Show the source rows behind the PivotTable value at `at` as a table on a new sheet beside it. |
-| `ExpandPivotItem` | `at: Key`, `expand: bool` | 1.40 |  | Show or hide the items under the PivotTable row label at `at`. |
-| `AddPivotInnerField` | `at: Key`, `field: u32` | 1.40 |  | Put a source field (`PivotLabel::fields`) under the PivotTable row label at `at`, as the innermost field of the rows, and show its items under that label only. |
+| `ExpandPivotItem` | `at: Key`, `expand: bool` | 1.40 |  | Show or hide the items under the PivotTable label at `at`. |
+| `AddPivotInnerField` | `at: Key`, `field: u32` | 1.40 |  | Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the rows or columns, and show its items under that label only. |
 | `SetValidation` | `selected: Area`, `settings: ValidationSettings` | 1.0 |  |  |
 | `PageSetup` | `sheet: Sheet`, `settings: Box<PageSettings>` | 1.0 |  | Page Setup: every setting the dialog changed, for one worksheet, in one edit. |
 | `Replace` | `scope: FindScope`, `options: FindOptions`, `replacement: String`, `only?: Option<Key>` | 1.0 |  | Replace and Replace All: the found text in each matching entry becomes `replacement`. |

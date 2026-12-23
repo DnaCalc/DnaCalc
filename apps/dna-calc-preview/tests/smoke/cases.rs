@@ -24126,10 +24126,39 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-b4k8c: the same on the columns, in the workbook Excel saved.
+    Case {
+        name: "A double-click on a PivotTable's column label opens and closes it, or asks for a field",
+        actions: &[
+            Action::WriteCast("ClassicPivotColumns"),
+            Action::UploadDownloadTo("ClassicPivotColumns.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivotColumns.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=F5]", "Q1 Total")),
+            Action::DoubleClick("[data-cell=D5]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=E5]", "Q2")),
+            Action::DoubleClick("[data-cell=E5]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=G5]", "Q2 Total")),
+            Action::DoubleClick("[data-cell=E6]"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-show-detail'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='pivot-detail.field'] option:nth-child(1)"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=G6]", "East Total")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=E7]", "1"),
+            Check::Text("[data-cell=F7]", "6"),
+            Check::Text("[data-cell=B8]", "Sum of Units"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 634;
+const DIALOG_CASES: usize = 635;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28695,4 +28724,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-filter-menu", 631),
     dialog_single_case("pivot-detail", 632),
     dialog_single_case("pivot-label", 633),
+    dialog_single_case("pivot-column-label", 634),
 ];
