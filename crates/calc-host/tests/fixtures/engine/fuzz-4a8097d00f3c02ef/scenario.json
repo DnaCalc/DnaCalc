@@ -1,0 +1,100 @@
+{
+  "case": "fuzz-4a8097d00f3c02ef",
+  "description": "made by the workbook fuzzer",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "clear",
+      "My Sheet!A3:A5"
+    ],
+    [
+      "delete-rows",
+      "My Sheet",
+      12,
+      2
+    ],
+    [
+      "name",
+      "Calc_1",
+      "=SUM('My Sheet'!$B$4:$B$6)"
+    ],
+    [
+      "formula",
+      "Data!H3",
+      "=SUM($4:$3)"
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "My Sheet!A5",
+      "a"
+    ],
+    [
+      "delete-rows",
+      "My Sheet",
+      2,
+      2
+    ],
+    [
+      "delete-rows",
+      "Data",
+      7,
+      1
+    ],
+    [
+      "delete-rows",
+      "Data",
+      12,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A1": 1,
+          "A2": 1,
+          "A3": 5,
+          "A4": 2,
+          "A5": 4,
+          "A6": 3,
+          "A7": 0,
+          "B2": 10,
+          "B4": "=C2:D$3*2",
+          "B5": "a",
+          "B6": "=SUM(H5#)>TRANSPOSE(A1:A5)",
+          "B7": 4,
+          "C1": "=LET(x,B12,x+x)",
+          "C11": "=FILTER(B7:B8,Data!C3:E3>3)",
+          "C2": "=SUM(A3:B3,'My Sheet'!$A8,B12#*2)",
+          "C3": "=VLOOKUP('My Sheet'!C$2,A10:A10,1,FALSE)",
+          "E1": "=ISREF(B3)",
+          "G1": "=COUNTIF(C2:C3,'My Sheet'!G5)&COUNT(B:B)"
+        },
+        "name": "Data"
+      },
+      {
+        "cells": {
+          "A1": 2.5,
+          "A2": 2.5,
+          "A3": "=SUM(OFFSET($H1,0,0,A$2,1))",
+          "A4": "=C3#*2",
+          "B1": "=IF(H2:J2>3,A5:A8,0)",
+          "B3": 2,
+          "B4": 0,
+          "B5": "=SUM($1:$4)",
+          "C5": "=MAX('My Sheet:My Sheet'!F1,0.1)",
+          "E6": "=SHEET()",
+          "F3": "=SUMIF(A2:B4,\">1\")"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

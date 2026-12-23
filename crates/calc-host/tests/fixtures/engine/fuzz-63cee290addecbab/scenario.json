@@ -1,0 +1,102 @@
+{
+  "case": "fuzz-63cee290addecbab",
+  "description": "made by the workbook fuzzer",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "add-sheet",
+      "S",
+      1
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "formula",
+      "Data!H4",
+      "=OFFSET($C$1,1,0)"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "rename-name",
+      "Rate",
+      "Block"
+    ],
+    [
+      "rename-sheet",
+      "Data",
+      "Q1"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-range",
+      "My Sheet!F4:F7"
+    ],
+    [
+      "set",
+      "Q1!C3",
+      18
+    ],
+    [
+      "calc-mode",
+      "automatic"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A1": 5,
+          "A10": "='My Sheet'!B3",
+          "A2": "=SWITCH(Data!$B$6,1,'My Sheet'!A11,2,'My Sheet'!F2,MAXIFS(E3:E5,C4:C8,\">0\"))",
+          "A3": 2.5,
+          "A4": 1,
+          "A5": 10000000000.0,
+          "A6": 2,
+          "A7": 1,
+          "A8": "a",
+          "B1": 2.5,
+          "B2": 2,
+          "B3": 2,
+          "B6": "=$C3-SUM(E1#)",
+          "C2": "=MAXIFS($A1:A1,$A$4:A7,\">0\")",
+          "C7": "=INDEX(B5#,3)",
+          "C9": "=AREAS((C5:$C$10,B4))",
+          "D5": "=MAXIFS(Data!C3:C5,'My Sheet'!$C$4:C9,\">0\")",
+          "F5": "=ISNUMBER(A4:C$4)"
+        },
+        "name": "Data"
+      },
+      {
+        "cells": {
+          "A1": 4,
+          "A2": 0,
+          "A3": 31,
+          "A4": 10000000000.0,
+          "A5": 0,
+          "A6": 5,
+          "A7": 0.1,
+          "A8": 3,
+          "B1": "=F4^1",
+          "B3": 2,
+          "B4": 0,
+          "B5": 0,
+          "B6": 3,
+          "B7": 10000000000.0,
+          "D4": "=C8#>0.1",
+          "E1": "=0.1",
+          "F2": "=COUNTIF(G3:G$3,A4)"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

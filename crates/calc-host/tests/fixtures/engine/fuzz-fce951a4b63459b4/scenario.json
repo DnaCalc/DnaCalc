@@ -1,0 +1,137 @@
+{
+  "case": "fuzz-fce951a4b63459b4",
+  "description": "made by the workbook fuzzer",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "set",
+      "S!C10",
+      4
+    ],
+    [
+      "set",
+      "Data!C5",
+      0
+    ],
+    [
+      "copy",
+      "S!C11:C12",
+      "S!A5"
+    ],
+    [
+      "delete-cols",
+      "S",
+      3,
+      1
+    ],
+    [
+      "formula",
+      "Data!D2",
+      "=$C$10<>\"\""
+    ],
+    [
+      "type",
+      "Data!A7",
+      "1/2/2026"
+    ],
+    [
+      "delete-cols",
+      "Data",
+      1,
+      1
+    ],
+    [
+      "clear",
+      "Data!A4:C4"
+    ],
+    [
+      "table-resize",
+      "Tab1",
+      "S!E1:G4"
+    ],
+    [
+      "formula",
+      "S!A4",
+      "=TAKE(Data!A$2:A7,1)"
+    ],
+    [
+      "formula",
+      "S!B4",
+      "=Rate+1"
+    ],
+    [
+      "formula",
+      "Data!A10",
+      "=SCAN(0,Data!C$3:E6,LAMBDA(a,v,a+N(v)))"
+    ]
+  ],
+  "workbook": {
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=OFFSET(Data!$C$3,1,0)"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "A1": 2,
+          "A2": 1,
+          "A3": "=SUM(B4#,A11)",
+          "A4": 2,
+          "A5": 0,
+          "A6": 0,
+          "A7": 4,
+          "A8": 4,
+          "B1": 5,
+          "B10": "=INDEX(C11#,3)&$C$4",
+          "B11": "=1&\"1\"",
+          "B2": "=F1#*2",
+          "B3": 0,
+          "B4": 0,
+          "B6": 3,
+          "B7": true,
+          "B8": 3,
+          "C2": "=OR($B$3,0/D1>4)",
+          "C3": "=IFERROR(Rate*2,ROWS(C:D))",
+          "C5": "=$C2=D4",
+          "D6": "=AND(S!C9:C13)",
+          "H5": "=0.1/4=$B5"
+        },
+        "name": "S"
+      },
+      {
+        "cells": {
+          "A1": 1,
+          "A12": "=SUM(Rate,G10)",
+          "A2": 1,
+          "A3": 0,
+          "A4": 2.5,
+          "A5": 0,
+          "A6": 10000000000.0,
+          "A7": 3,
+          "A8": 0,
+          "B1": 3,
+          "B10": "=B2>SUM(S!B:B)",
+          "B3": 2.5,
+          "B4": 38,
+          "B5": {
+            "e": "#VALUE!"
+          },
+          "B6": "a",
+          "B7": true,
+          "C12": "=PRODUCT(Data!C5:D5)",
+          "C5": "=C10&\"\"",
+          "C8": "=SUM($F2:F5)",
+          "E8": "=ISREF(A2)",
+          "F3": "=SUMIFS(B$5:B5,F5:F7,\"<>\"&B4)",
+          "G1": "=0.1=MATCH(Data!H5,C:D,0)"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

@@ -97,7 +97,7 @@ Each step is a JSON array: the operation, then its arguments. A cell or range is
 | Step | Meaning | Kind |
 |---|---|---|
 | `["set", cell, value]` | constant, as in `cells`; `null` clears | edit-input |
-| `["type", cell, text]` | entry as typed (Excel parses the text) | edit-input |
+| `["type", cell, text]` | `Range.Formula`: Excel parses the text, as US English whatever the region | edit-input |
 | `["formula", cell, "=..."]` | enter a formula | edit-formula |
 | `["clear", range]` | clear contents | edit-input |
 | `["insert-rows", sheet, first, count]`, `["delete-rows", ...]` | whole rows, 1-based | structure |
@@ -186,7 +186,7 @@ For each case the job builds `book.xlsx` from the spec when the case has none (s
 raw directory, never anywhere else), opens a copy of it, replays the steps and writes
 `excel.json`. `-Install` copies new `book.xlsx` and `excel.json` files into the case directories.
 `make-scenarios.py` writes the generated cases' `scenario.json` files (all cases but
-`probe-basic` and `random-*`, whose generator is retired: new random cases come from
+`probe-basic`, `random-*`, whose generator is retired, and `fuzz-*`, which come from
 `cargo xtask workbook-fuzz questions`); a case whose `scenario.json` changed needs a new `excel.json`, and a new
 `book.xlsx` when its `workbook` member changed. `-SaveStates` keeps a copy of the workbook after
 every step for triage; never take readings with it (a save calculates circular cells).
