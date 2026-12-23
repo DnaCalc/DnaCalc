@@ -94,9 +94,9 @@ the grid draws, so it outlives a change of the drawing.
 | Scrolling goes on during a calculation | The sheet moves within two seconds after the wheel |
 | A dialog left with Escape | It is closed, the workbook is unchanged and the keyboard is back in the grid |
 | The page does not fail | No panic and no fault on the page's record |
+| The picture and the pointer agree where a cell is | The places in `dnacalcGrid.report()` and those of the page's cells |
 
-A grid without a table in the page describes itself: `dnacalcGrid.report()` gives `cells` (row, column and the four edges
-in page pixels), `range`, `boxes` and `settled`. A finding is a folder with the few steps it takes and, for pictures, the
+A finding is a folder with the few steps it takes and, for pictures, the
 expected one and the one seen. The scrolling rule needs a machine that is not busy with something else.
 
 Not checked beneath the page yet: the selection after a refusal (rule 5), late and repeated replies (rule 7), objects such as charts and

@@ -5,7 +5,7 @@
 //! What is checked are places and pictures, not how the grid draws: a click selects the cell under it, the selection
 //! box fits its cells, the cell editor stands on its cell, and what must change nothing leaves the same picture. A
 //! grid that offers `dnacalcGrid.redraw()` is also compared with its own fresh drawing, and one that offers
-//! `dnacalcGrid.report()` says itself where its cells are; else they are read from the page's elements.
+//! `dnacalcGrid.report()` has to draw every cell where the page's elements have it.
 //!
 //! `tools/ui-fuzz` checks the rules beneath the page, a thousand times faster.
 
@@ -115,6 +115,9 @@ struct Seen {
     focus: String,
     in_grid: bool,
     can_redraw: bool,
+    /// Where the grid's picture and the page's cells differ.
+    misdrawn: Option<String>,
+    painted: bool,
 }
 
 /// A cell's row and column, and its left, top, right and bottom edges.
@@ -149,19 +152,30 @@ const last = (key, along) => {
 };
 const rows = last('row', 0), columns = last('column', 1);
 cells = cells.filter(cell => rows.has(cell.row) && columns.has(cell.column)).map(({row, column, edges}) => ({row, column, edges}));
-if (own?.cells) cells = own.cells;
+// The picture of the new grid stands over the page's cells: both have to agree where a cell is.
+let misdrawn = null;
+if (own?.painted) for (const {row, column, edges: [left, top, right, bottom]} of cells) {
+    const block = own.blocks.find(b => b.rows.some(r => r[0] === row) && b.columns.some(c => c[0] === column));
+    if (!block) continue;
+    const [, y, height] = block.rows.find(r => r[0] === row), [, x, width] = block.columns.find(c => c[0] === column);
+    const drawn = [x, y, x + width, y + height];
+    if ([left, top, right, bottom].some((edge, i) => Math.abs(edge - drawn[i]) > 2)) {
+        misdrawn = `row ${row}, column ${column} is drawn at ${drawn.map(v => v.toFixed(1))} and stands in the page at ${[left, top, right, bottom].map(v => v.toFixed(1))}`;
+        break;
+    }
+}
 const chosen = [...grid.querySelectorAll('td[data-cell][aria-selected=true]')].map(e => /^([A-Z]+)(\d+)$/.exec(e.dataset.cell)).filter(Boolean)
     .map(name => [Number(name[2]), number(name[1])]);
 const ends = (pick, axis) => pick(...chosen.map(at => at[axis]));
-const range = own?.range ?? (chosen.length ? [ends(Math.min, 0), ends(Math.min, 1), ends(Math.max, 0), ends(Math.max, 1)] : null);
+const range = (chosen.length ? [ends(Math.min, 0), ends(Math.min, 1), ends(Math.max, 0), ends(Math.max, 1)] : null);
 const shown = r => r.width > 0 && r.height > 0;
 const editor = [...grid.querySelectorAll('.dna-inline-editor')].map(e => e.getBoundingClientRect()).find(shown);
 const bar = a => document.querySelector(`[data-sheet-scroll=${a}]`);
 const focus = document.activeElement;
 return {
-    cells, range,
+    cells, range, misdrawn, painted: !!own?.painted,
     active: probe.active ? [probe.active[2], probe.active[3]] : null,
-    boxes: own?.boxes ?? [...grid.querySelectorAll('[data-dnacalc=selection-box]')].map(e => e.getBoundingClientRect()).filter(shown).map(edges),
+    boxes: [...grid.querySelectorAll('[data-dnacalc=selection-box]')].map(e => e.getBoundingClientRect()).filter(shown).map(edges),
     editor: probe.draft != null && editor ? edges(editor) : null,
     scroll: [bar('column') ? Number(bar('column').value) : grid.scrollLeft, bar('row') ? Number(bar('row').value) : grid.scrollTop],
     revision: probe.stamp?.model ?? null,
@@ -216,7 +230,8 @@ impl Page<'_> {
                 return Ok(());
             }
         }
-        Err(broken("the page settles", "an edit was still under way after 20 seconds".to_owned()))
+        let state = self.session.script("const now = window.dnacalcGrid?.report?.(), row = document.querySelector('[data-dnacalc=grid] tbody tr'); return {page: `${row?.querySelectorAll('td[data-cell]').length} columns, ${Math.round(row?.getBoundingClientRect().width)} wide`, edit: window.__dnaProbe?.()?.seam, grid_settled: now?.settled, painted: now?.painted, zoom: now?.zoom, blocks: now?.blocks.map(b => `${b.rows.length} rows, ${b.columns.length} columns, ${Math.round(b.columns.reduce((n, c) => n + c[2], 0))} x ${Math.round(b.rows.reduce((n, r) => n + r[2], 0))}`)};")?;
+        Err(broken("the page settles", format!("after 20 seconds it still says {state}")))
     }
 
     fn pointer(&self, x: f64, y: f64, press: bool) -> Result<(), Stop> {
@@ -414,6 +429,9 @@ impl Page<'_> {
         if let Some(detail) = seen.misplaced_box() {
             return Err(broken("the selection box fits its cells", detail));
         }
+        if let Some(detail) = seen.misdrawn {
+            return Err(broken("the picture and the pointer agree where a cell is", detail));
+        }
         if seen.can_redraw && seen.editor.is_none() {
             let picture = self.picture()?;
             self.session.script("window.dnacalcGrid.redraw(); return true;")?;
@@ -563,6 +581,9 @@ struct Run<'a> {
 impl Run<'_> {
     fn start(&self) -> Result<(), String> {
         start_group(self.page.app, self.page.session, &self.address)?;
+        // The new grid draws with the graphics chip, which a browser without a screen only imitates.
+        self.page.session.script("localStorage.setItem('dnacalc.grid.painter', 'always'); return true;")?;
+        self.page.session.post("/refresh", json!({}))?;
         let started = Instant::now();
         while self.page.session.script("return !!window.__dnaProbe?.()?.stamp && !!document.querySelector('td[data-cell=B2]');")? != json!(true) {
             if started.elapsed() > Duration::from_secs(30) {
@@ -648,6 +669,8 @@ impl Run<'_> {
             println!("BROKEN {}\n  {}\n  {steps:?}\n  {}", broken.rule, broken.detail, folder.display());
         }
         println!("Steps, and how many did something: {:?}", self.tally.borrow());
+        let painted = self.page.look().is_ok_and(|seen| seen.painted);
+        println!("The grid is drawn by {}", if painted { "the new painter" } else { "the page's table" });
         println!("FUZZ {cases} cases, {count} steps, broken: {seen:?}");
         Ok(seen.is_empty())
     }
