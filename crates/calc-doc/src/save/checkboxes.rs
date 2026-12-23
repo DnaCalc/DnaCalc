@@ -34,7 +34,10 @@ fn bags(prefix: &str, first: usize) -> String {
 /// The part `xml`, whose bags are `held`, with a checkbox complement added, and that complement's index.
 pub(super) fn with_checkbox(xml: &XmlPart, held: &Complements) -> Result<(Vec<u8>, u32), SaveRefusal> {
     let mut reader = Reader::new(xml);
-    let (_, root) = reader.root("FeaturePropertyBags")?;
+    let root = match reader.expect()? {
+        (XmlEvent::Start(element), span) if element.name.is(NAMESPACE, "FeaturePropertyBags") => span,
+        _ => return Err(reader.invalid("the document element is not a list of feature property bags")),
+    };
     let tag = RawTag::parse(&xml.bytes()[root.0..root.1]);
     if tag.is_empty() {
         return Err(reader.invalid("the feature property bags are empty"));
