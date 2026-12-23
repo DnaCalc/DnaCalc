@@ -533,7 +533,7 @@ fn transform(
                         }
                     }
                 }
-                if let Some(text) = axis_site(&site, &units, anchor, edit) {
+                if let Some(text) = axis_site(&site, &units, anchor, edit, catalog) {
                     replacements.push((site.span, text));
                 }
             }
@@ -798,6 +798,7 @@ fn axis_site(
     units: &[u16],
     anchor: FormulaAnchor,
     edit: &StructuralEdit,
+    catalog: &dyn ReferenceCatalog,
 ) -> Option<String> {
     let operand = site.binding.as_ref().ok()?;
     let (edited, axis) = match edit {
@@ -819,12 +820,25 @@ fn axis_site(
         SheetTarget::Sheet(sheet) => sheet,
         SheetTarget::Deleted | SheetTarget::Span { .. } => return None,
     };
-    if sheet != edited || site.this_row {
+    if sheet != edited {
+        return None;
+    }
+    let text = String::from_utf16(&units[site.span.start..site.span.end()]).ok()?;
+    let (qualifier, body) = split_qualifier(&text);
+    // A structured reference names its table and columns, which move with the cells.
+    if site.structured {
+        let gone = |area| edit.area(area).is_none();
+        if let Some(narrowed) = super::structured::without_columns(body, anchor.cell(), catalog, &gone) {
+            return Some(format!("{qualifier}{narrowed}"));
+        }
+        let read = operand.instantiate(anchor).ok()?;
+        return (!site.this_row && !matches!(operand.shape, ReferenceShape::Deleted) && gone(read))
+            .then(|| format!("{qualifier}#REF!"));
+    }
+    if site.this_row {
         return None;
     }
     let placed = operand.instantiate(anchor).ok()?;
-    let text = String::from_utf16(&units[site.span.start..site.span.end()]).ok()?;
-    let (qualifier, body) = split_qualifier(&text);
     let ends: Vec<&str> = split_range(body);
     let operator = range_operator(body);
     let deleted = || format!("{qualifier}#REF!");
@@ -1028,7 +1042,8 @@ fn move_site(
     mv: &Move,
 ) -> Option<String> {
     let operand = site.binding.as_ref().ok()?;
-    if site.this_row {
+    // A structured reference goes on naming its table, wherever the table or the formula goes.
+    if site.structured || site.this_row {
         return None;
     }
     let text = String::from_utf16(&units[site.span.start..site.span.end()]).ok()?;

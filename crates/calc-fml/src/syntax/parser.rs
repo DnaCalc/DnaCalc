@@ -922,6 +922,7 @@ impl Parser {
                 | TokenKind::Dot
                 | TokenKind::LParen
                 | TokenKind::LBrace
+                | TokenKind::ErrorLiteral
         )
     }
 
@@ -1132,6 +1133,9 @@ mod tests {
             ("=LET(Größe,21,GRÖSSE*2)", K::CallExpr, 0),
             ("=Größe*2", K::BinaryExpr, 0),
             ("=A1:A3 (A2:B3)", K::IntersectionExpr, 0),
+            // What a deleted column leaves of `=A4:A9 B:B` (dc-v3ikr.5).
+            ("=A4:A9 #REF!", K::IntersectionExpr, 0),
+            ("=#REF! #REF!", K::IntersectionExpr, 0),
             ("=(A1:B3) (B2:C4)", K::IntersectionExpr, 0),
             ("=SUM(A1)", K::CallExpr, 0),
             ("=SUM( A1 )", K::CallExpr, 0),

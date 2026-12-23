@@ -2,31 +2,20 @@
 # ends with * stands for all that begin so. The repair of a fault takes its lines out.
 followed | a change was not sent | calc-mode*	dc-v3ikr.12
 loaded | calculation: the calculation was cancelled	dc-v3ikr.18
-loaded | refused one way: Sorting keys without current*	dc-v3ikr.15
-loaded | refused one way: Sorting source cell decorations*	dc-v3ikr.14
-loaded | refused one way: the copy was refused: row # column # has no current*	dc-v3ikr.15
-loaded | refused one way: the copy was refused: the edit would change part*	dc-v3ikr.16
-loaded | refused one way: the edit was refused: the document refused the edit: the model refused the batch*	dc-v3ikr.16
 loaded | value e:2045 for *	dc-v3ikr.17
 loaded | value n for nothing*	dc-v3ikr.17
 loaded | value nothing for *	dc-v3ikr.17
-reentry | refused: the edit was refused: the document refused the edit: operation # sets a formula the parser reads with a diagnostic: unex	dc-v3ikr.5
 reentry | refused: the entry was refused: there's a problem with this formula: a call of an operator's name	dc-v3ikr.8
 reentry | value e:2050 for e:2029 | delete-name*	dc-v3ikr.10
 reentry | value n for e:2015 |  | =@R#*	dc-v3ikr.9
-save | no run: the save failed: The save calculation did not calculate all its required cells (dc-hsa#.#)	dc-v3ikr.3
-save | no run: the save failed: the save was refused: xl/workbook.xml: rows or columns were inserted or deleted, and a sheet renamed to	dc-v3ikr.4
-save | no run: the save failed: the save was refused: xl/worksheets/sheet#.xml: the parser reads the formula set at row # column # with	dc-v3ikr.5
 save | value e:2029 for e:2050 | delete-name*	dc-v3ikr.10
 slices | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.21
 slices | definitions | formula | =INDIRECT(N) =N	dc-v3ikr.13
 sound | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.2
 there-and-back | definitions | name | 	dc-v3ikr.11
 there-and-back | formula |  | =R	dc-v3ikr.6
-there-and-back | formula |  | =R[[R]:[R]]*	dc-v3ikr.7
 there-and-back | formula | copy*	dc-v3ikr.6
 there-and-back | formula | fill-down | =R	dc-v3ikr.6
 there-and-back | formula | fill-right | =R	dc-v3ikr.6
 there-and-back | formula | sort*	dc-v3ikr.6
 there-and-back | quotes and capitals*	dc-v3ikr.11
-undo | undo refused | delete-cols set | =R R	dc-v3ikr.5
