@@ -410,6 +410,47 @@ fn dc_2y7n7__a_value_field_the_name_and_the_source_change_as_in_excel() {
     }
 }
 
+#[test]
+/// Native-only: opens an Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__a_pivot_table_that_shares_its_source_takes_another_alone() {
+    // In Excel's workbook P_sharedcache has its new source already. Here it shares the source of P_second again.
+    let samples = open(FORMS[2]);
+    let (_, second) = drawn(&samples, "P_second");
+    let (wanted, table) = drawn(&samples, "P_sharedcache");
+    let caches = &samples.host().model().definitions().pivots().caches.caches;
+    let [old, shared] = [table.cache_id, second.cache_id].map(|id| caches[&id].part.rsplit('/').next().unwrap().to_owned());
+    let rels = table.part.replace("pivotTables/", "pivotTables/_rels/") + ".rels";
+    let bytes = super::round_trip::package_with_part_from(FORMS[2], &rels, |xml| {
+        assert!(xml.contains(&old));
+        xml.replace(&old, &shared)
+    });
+    let bytes = super::round_trip::package_with_part_from(&bytes, &table.part, |xml| {
+        xml.replacen(&format!("cacheId=\"{}\"", table.cache_id), &format!("cacheId=\"{}\"", second.cache_id), 1)
+    });
+    let mut book = open(&bytes);
+    let at = table.area.first();
+    let id = |book: &HostSession, name: &str| drawn(book, name).1.cache_id;
+    assert_eq!(id(&book, "P_sharedcache"), id(&book, "P_second"));
+    let source = book.host().sheets().iter().find(|sheet| sheet.name().text().to_string_lossy() == "Src").unwrap().id();
+    let area = GridArea::new(CellKey::new(source, 1, 1).unwrap(), CellKey::new(source, 5, 5).unwrap()).unwrap();
+    let edits = calc_host::prepare_pivot_source(book.host(), at, area).unwrap();
+    commit(&mut book, edits);
+    // The two stand beside each other on one worksheet, so this compares both.
+    assert_eq!(drawn(&book, "P_sharedcache").0, wanted);
+    assert_eq!(drawn(&book, "P_second").1.cache_id, second.cache_id);
+    let mut book = open(&saved(&mut book));
+    assert_ne!(id(&book, "P_sharedcache"), id(&book, "P_second"));
+    for name in ["P_sharedcache", "P_second"] {
+        let table = drawn(&book, name).1;
+        assert_eq!(table.unsupported, Vec::<String>::new());
+        let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotRefresh {
+            sheet: table.area.sheet(), revision: book.host().revision().get(), part: table.part,
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+        assert_eq!(drawn(&book, name).0, wanted, "{name} refreshed");
+    }
+}
+
 fn lay_named(book: &mut HostSession, name: &str, rows: &[i32], columns: &[i32]) {
     let table = book.host().model().definitions().pivots().tables().find(|table| table.name == name).unwrap().clone();
     let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotSetLayout {

@@ -3072,6 +3072,23 @@ pub(crate) fn prepare_create(
         &[],
     )
 }
+
+/// The names of the parts that the PivotTables and their caches have.
+fn part_names(before: &PivotState) -> Vec<String> {
+    let caches = before.caches.caches.values().flat_map(|cache| std::iter::once(cache.part.clone()).chain(cache.records_part.clone()));
+    before.tables().map(|table| table.part.clone()).chain(caches).collect()
+}
+
+/// The identity of a further cache, and the names of its definition and its records.
+pub(crate) fn new_cache_names(host: &HostState, before: &PivotState) -> Result<(u32, String, String), String> {
+    let id = (0..u32::MAX)
+        .find(|id| !before.caches.caches.contains_key(id))
+        .ok_or_else(|| fail("Pivot cache identities are exhausted"))?;
+    let reserved = part_names(before);
+    let name = |stem: &str| host.loaded().available_part_name(stem, "xml", &reserved);
+    Ok((id, name("pivotCache/dnaCache"), name("pivotCache/dnaRecords")))
+}
+
 /// How a cache names its source: the sheet, the range and the name. A whole table goes by its name, so that the pivot
 /// follows its rows.
 pub(crate) fn source_reference(host: &HostState, source: GridArea) -> Result<(Option<String>, Option<String>, Option<String>), String> {
@@ -3177,29 +3194,10 @@ pub(crate) fn prepare_create_layout(
     if before.tables().any(|t| overlaps(source, t.area)) {
         return Err(fail("A pivot source cannot read another pivot output"));
     }
-    let cache_id = (0..u32::MAX)
-        .find(|id| !before.caches.caches.contains_key(id))
-        .ok_or_else(|| fail("Pivot cache identities are exhausted"))?;
-    let reserved = before
-        .tables()
-        .map(|t| t.part.clone())
-        .chain(
-            before
-                .caches
-                .caches
-                .values()
-                .flat_map(|c| std::iter::once(c.part.clone()).chain(c.records_part.clone())),
-        )
-        .collect::<Vec<_>>();
+    let (cache_id, cache_part, records_part) = new_cache_names(host, before)?;
     let part = host
         .loaded()
-        .available_part_name("pivotTables/dnaPivot", "xml", &reserved);
-    let cache_part = host
-        .loaded()
-        .available_part_name("pivotCache/dnaCache", "xml", &reserved);
-    let records_part = host
-        .loaded()
-        .available_part_name("pivotCache/dnaRecords", "xml", &reserved);
+        .available_part_name("pivotTables/dnaPivot", "xml", &part_names(before));
     let name = (1u32..)
         .map(|i| format!("PivotTable{i}"))
         .find(|name| {

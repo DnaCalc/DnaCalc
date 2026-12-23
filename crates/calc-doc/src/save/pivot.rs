@@ -1038,14 +1038,23 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
                 ));
             }
             let links=package.relationships_of(Some(&table.part)).into_iter().flat_map(|r|r.items()).filter(|r|r.kind=="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition").collect::<Vec<_>>();
+            // The cache that the file links; a change of the source can have given the table a new one.
+            let linked = before.tables().find(|old| old.part == table.part)
+                .filter(|old| old.cache_id != table.cache_id && !before.caches.caches.contains_key(&table.cache_id))
+                .map_or(Some(cache), |old| before.caches.caches.get(&old.cache_id));
             if links.len() != 1
                 || links[0].mode != crate::opc::TargetMode::Internal
-                || links[0].resolved.as_deref() != Some(cache.part.as_str())
+                || linked.is_none_or(|linked| links[0].resolved.as_deref() != Some(linked.part.as_str()))
             {
                 return Err(bad(
                     &table.part,
                     "The pivot cache ID and definition relationship disagree",
                 ));
+            }
+            if linked.is_some_and(|linked| linked.part != cache.part) {
+                let ids = BTreeSet::from([links[0].id.clone()]);
+                super::parts::remove_relationship_ids(package, out, &table.part, &ids)?;
+                super::parts::ensure_relationship(package, out, &table.part, &format!("{REL}/pivotCacheDefinition"), &cache.part)?;
             }
         }
 
@@ -1095,7 +1104,11 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         retained.name = old.name.clone();
         retained.attributes = old.attributes.clone();
         retained.style = old.style.clone();
-        if &retained != old || old.attributes.get("cacheId") != table.attributes.get("cacheId") {
+        let own_cache = !before.caches.caches.contains_key(&table.cache_id);
+        if own_cache {
+            retained.cache_id = old.cache_id;
+        }
+        if &retained != old || (!own_cache && old.attributes.get("cacheId") != table.attributes.get("cacheId")) {
             return Err(bad(
                 &table.part,
                 "Changing these pivot properties is not modelled",

@@ -494,11 +494,20 @@ pub fn prepare_pivot_rename(host: &HostState, at: CellKey, name: &str) -> Result
 pub fn prepare_pivot_source(host: &HostState, at: CellKey, source: GridArea) -> Result<Vec<CellEdit>, String> {
     let table = table_with(host, at).ok_or_else(not_here)?;
     let pivots = host.model().definitions().pivots();
-    if pivots.tables().filter(|other| other.cache_id == table.cache_id).count() > 1 {
-        return Err("Changing the source of a PivotTable that shares it with another is not modelled (dc-2y7n7)".into());
-    }
     let mut state = (**pivots).clone();
-    let cache = state.caches.caches.get_mut(&table.cache_id).ok_or("The source cache is unavailable (dc-8wp)")?;
+    let mut id = table.cache_id;
+    // PivotTables that share the old source keep it: this one gets a cache of its own (Excel 16.0.20625, dc-2y7n7).
+    if pivots.tables().filter(|other| other.cache_id == table.cache_id).count() > 1 {
+        let mut own = pivots.caches.caches.get(&table.cache_id).map(|cache| (**cache).clone()).ok_or("The source cache is unavailable (dc-8wp)")?;
+        let (new, part, records_part) = crate::pivot::new_cache_names(host, pivots)?;
+        (own.id, own.part, own.records_part) = (new, part, Some(records_part));
+        state.caches.caches.insert(new, Arc::new(own));
+        let changed = state.sheets.values_mut().flat_map(|sheet| &mut sheet.tables).find(|other| other.part == table.part).ok_or_else(not_here)?;
+        changed.cache_id = new;
+        changed.attributes.insert("cacheId".into(), new.to_string());
+        id = new;
+    }
+    let cache = state.caches.caches.get_mut(&id).ok_or("The source cache is unavailable (dc-8wp)")?;
     let changed = Arc::make_mut(cache);
     if changed.source_type != "worksheet" {
         return Err("Only a PivotTable of worksheet cells can take another source (dc-2y7n7)".into());
