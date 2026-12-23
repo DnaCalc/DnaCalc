@@ -1118,7 +1118,11 @@ fn show_cell_with(
     let held = state.session(); let host = held.host();
     let at = projected.at();
     let (value, provenance) = shown_value(state, projected.value());
-    let input = edited_text(host, at, projected.input());
+    // A page tells a formula by its `=`, so a text that reads as something else has its apostrophe here.
+    let input = match projected.input() {
+        text @ Some(calc_doc_model::CellInput::Text(_)) if host.number_format(at) != Some("@") => entry_text(text),
+        input => edited_text(host, at, input),
+    };
     let formula = matches!(
         projected.input(),
         Some(calc_doc_model::CellInput::Formula(_))

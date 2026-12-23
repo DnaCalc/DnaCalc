@@ -3,7 +3,7 @@ use calc_doc_model::{CellInput, CellText, FiniteNumber, ModelRoot, ScenarioInput
 use calc_host::value::{CellKey, CoreRef, ExcelText, GridArea, SheetId, WorksheetErrorCode};
 use calc_host::{
     Axis, CellEdit, CommandError, HostSession, IntentError, PasteArithmetic as HostPasteArithmetic,
-    PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions, TypedEntry,
+    PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions, EntryRoute, TypedEntry,
     prepare_column_visibility, prepare_fill_handle, prepare_fill_handle_choice, prepare_filter_toggle, prepare_paste,
     prepare_paste_column_widths,
     prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows,
@@ -1149,7 +1149,7 @@ fn prepare_one(
                         ModelChange::EnterStyled { style, .. }
                             if style.number_format.as_deref() == Some("@") && !text.is_empty() =>
                         {
-                            prepare_typed(&state.session(), at, &format!("'{text}"))?
+                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&state.session(), at, &format!("'{text}"))? }
                         }
                         ModelChange::EnterStyled { .. } | ModelChange::PasteText { .. } => {
                             state.session().prepare_pasted(at, text).map_err(|error| entry_refusal(at, error))?
@@ -1235,7 +1235,11 @@ fn prepare_one(
                 }
                 ModelChange::EnterBound { bound, text } => {
                     let at = crate::query::bound_cell(state, bound)?;
-                    let entry = prepare_literal(&state.session(), at, text)?;
+                    // The apostrophe of a list's choice keeps it a text; it is not the person's.
+                    let mut entry = prepare_literal(&state.session(), at, text)?;
+                    if text.starts_with('\'') {
+                        entry.route = EntryRoute::Pasted;
+                    }
                     typed.push(entry.clone());
                     edits.extend(entry.edits);
                     areas.push(GridArea::cell(at));

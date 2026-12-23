@@ -549,9 +549,6 @@ fn dc_7xbin__every_recorded_cell_is_edited_and_entered_as_in_excel() {
         }
         let before = format_of(book, at);
         let text = calc_host::search::edited_text(book.host(), at, book.host().model().cell(at));
-        // Whether a text was entered with an apostrophe is not kept (the cell format's quotePrefix), so ours shows one
-        // wherever the text would be read as something else.
-        let text = if kind == "String" && (format != "@" || held.starts_with('\'')) { edited.to_owned() } else { text };
         let difference = (text != edited).then(|| format!("edited as {text:?}, Excel {edited:?}")).or_else(|| {
             type_in(book, at, &text).err().or_else(|| {
                 let after = if after.is_empty() { &before } else { after };
@@ -562,4 +559,30 @@ fn dc_7xbin__every_recorded_cell_is_edited_and_entered_as_in_excel() {
         differences.extend(difference.map(|difference| format!("{held} ({kind}) in {format} ({:?}): {difference}", row[0])));
     }
     assert!(differences.is_empty(), "{} of {compared}\n{}", differences.len(), differences.join("\n"));
+}
+
+#[test]
+fn dc_xw99r__a_cell_remembers_the_apostrophe_of_its_text() {
+    let mut book = book(" ");
+    let sheet = sheet(&book);
+    let at = CellKey::new(sheet, 2, 2).unwrap();
+    let edited = |book: &HostSession| calc_host::search::edited_text(book.host(), at, book.host().model().cell(at));
+    type_in(&mut book, at, "'5").unwrap();
+    assert_eq!((edited(&book).as_str(), book.host().quote_prefix(at)), ("'5", true));
+    // F2 and Enter keeps it, and so does a number format.
+    type_in(&mut book, at, "'5").unwrap();
+    set_format(&mut book, at, "0.00");
+    assert_eq!(edited(&book), "'5");
+    // Another entry forgets it, whether text or number, and so does pasting; Undo brings it back.
+    type_in(&mut book, at, "milk").unwrap();
+    assert_eq!((edited(&book).as_str(), book.host().quote_prefix(at)), ("milk", false));
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(edited(&book), "'5");
+    paste(&mut book, at, "'5").unwrap();
+    assert_eq!((edited(&book).as_str(), book.host().quote_prefix(at)), ("''5", false));
+    // Range.Formula and Range.Value as well.
+    enter(&mut book, at, "'=A1");
+    assert_eq!((edited(&book).as_str(), book.host().quote_prefix(at)), ("'=A1", true));
+    enter(&mut book, at, "7");
+    assert!(!book.host().quote_prefix(at));
 }

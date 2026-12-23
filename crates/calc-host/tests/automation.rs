@@ -716,6 +716,31 @@ fn dc_oxh8w_2_wrap_text_reports_mixed_null_and_round_trips() {
     ));
 }
 
+/// docs/research/ww36-2026-12-06/FINDINGS.md 6e.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_xw99r_prefix_character_is_kept_and_saved() {
+    let (host, model, _) = blank_report();
+    let put = |cell: &str, value: AutoValue| {
+        invoke_kind(&model, &range(&model, cell), "Value", InvokeKind::Put, vec![value]).unwrap();
+    };
+    let prefix = |model: &_, cell: &str| match invoke(model, &range(model, cell), "PrefixCharacter", vec![]).unwrap() {
+        AutoValue::Text(text) => text.to_string_lossy(),
+        other => panic!("{other:?}"),
+    };
+    put("B1", AutoValue::text("'=1+1"));
+    put("B2", AutoValue::text("'5"));
+    put("B3", AutoValue::text("milk"));
+    assert_eq!(["B1", "B2", "B3"].map(|cell| prefix(&model, cell)), ["'", "'", ""]);
+    put("B2", AutoValue::R8(5.0));
+    assert_eq!(prefix(&model, "B2"), "");
+    let mut saved = Vec::new();
+    host.session.borrow_mut().save(&SavePolicy::default(), &mut saved).unwrap();
+    let reopened = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let (_, reopened) = setup_session(reopened);
+    assert_eq!(["B1", "B2", "B3"].map(|cell| prefix(&reopened, cell)), ["'", "", ""]);
+}
+
 /// Excel 16.0.20625, mac1 Windows case 41 at 96 DPI.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
