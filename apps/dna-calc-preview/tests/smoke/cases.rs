@@ -2955,6 +2955,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}at"),
             Action::Wait(Check::Attr("[data-cell=A1]", "data-filter-header", "true")),
             Action::Wait(Check::Attr("[data-cell=B1]", "data-filter-header", "true")),
+            // The headers of a filter stay pinned over the scrolled rows, and the selection's box lies on its cell.
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e03a}wff"),
+            Action::Wait(Check::Js("the filter's header row is pinned in its row",
+                r#"(() => { const cell = document.querySelector('[data-cell=A1]'), top = e => e.getBoundingClientRect().top;
+                    window.filterHeaderTop = top(cell);
+                    return getComputedStyle(cell).position === 'sticky' && Math.abs(top(cell) - top(cell.parentElement.querySelector('th'))) < 1; })()"#)),
+            Action::ScrollGrid(0, 60),
+            Action::Wait(Check::Js("the header stays while the rows scroll under it",
+                "document.querySelector('[data-dnacalc=grid]').scrollTop > 20 && Math.abs(document.querySelector('[data-cell=A1]').getBoundingClientRect().top - window.filterHeaderTop) < 1")),
+            Action::ScrollGrid(0, -60),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Js("the selection's box ends on the edges of its cell",
+                r#"(() => { const box = document.querySelector('.dna-selection-box')?.getBoundingClientRect(),
+                    cell = document.querySelector('[data-cell=B2]').getBoundingClientRect();
+                    return box && Math.abs(box.bottom - cell.bottom) <= 1.5 && Math.abs(box.right - cell.right) <= 1.5; })()"#)),
+            Action::Keys("grid", "\u{e03a}wff"),
             Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
         ],
         checks: &[
@@ -4742,7 +4759,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=D3]", "999")),
             Action::Click("[data-command='view.inspector']"),
             Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Stale cache")),
-            Action::Click("[data-command='inspector.refresh-pivot']"),
+            Action::Click("[data-command='calc.refresh-pivot']"),
             Action::WaitWorkbook(Check::TextContains("[data-inspector='pivot-freshness']", "Refresh read")),
             Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source")),
             Action::Click("[data-command='edit.undo']"),
@@ -20209,6 +20226,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("formula-bar", "A title that is a good deal wider than four of the default columns taken together"),
             Action::Keys("formula-bar", "\u{e007}"),
             Action::Wait(Check::Rendered("[data-cell=B2] .dna-overflow-text", true)),
+            // Excel shows nothing of the cell's own text while the cell is edited.
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "x"),
+            Action::Wait(Check::Js("only the edit text shows in the edited cell",
+                r#"(() => { const cell = document.querySelector('[data-cell=B2]'), text = cell.querySelector('.dna-overflow-text > span');
+                    return !!cell.querySelector('[data-dna-editor] textarea') && getComputedStyle(text).visibility === 'hidden'; })()"#)),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Js("the cell's text is back after Esc",
+                "!document.querySelector('[data-cell=B2] [data-dna-editor]') && getComputedStyle(document.querySelector('[data-cell=B2] .dna-overflow-text > span')).visibility === 'visible'")),
             Action::Click("[data-cell=C4]"),
             Action::Keys("grid", "\u{e03a}wff"),
             Action::Wait(Check::Js("the text crosses the freeze line where it left off",
@@ -25753,10 +25779,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("dialog"), Check::Text("[data-cell=C1]", "42")],
     },
+    Case {
+        name: "Data > Refresh All has every PivotTable read its source again",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Js(
+                "The PivotTable workbook opened",
+                "[...document.querySelectorAll('.dna-book-sheets button')].some(button => button.textContent === 'Src')",
+            )),
+            Action::Click("[data-command='view.inspector']"),
+            Action::Click("[data-command='inspector.overview']"),
+            Action::Click("[data-command='inspector.inspect-pivot']"),
+            Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Into("name-box", "Src!D3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("formula-bar", "999"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D3]", "999")),
+            Action::Click("[data-command='view.inspector']"),
+            Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Stale cache")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Ribbon("a", &[
+                "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu",
+                "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.RefreshAll",
+            ]),
+            Action::Click("[data-command='view.inspector']"),
+            Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Refresh read")),
+        ],
+        checks: &[Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 675;
+const DIALOG_CASES: usize = 676;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30363,4 +30421,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("office-promise", 672),
     dialog_single_case("office-stream", 673),
     dialog_single_case("office-pane", 674),
+    dialog_single_case("classic-refresh-all", 675),
 ];

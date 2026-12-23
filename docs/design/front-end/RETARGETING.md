@@ -19,7 +19,15 @@ They meet in the code for one dialog or panel. It reads and commits through `cal
 
 The worksheet grid is outside CalcForms. It gets its cells and geometry through `calc-skin` and has its own drawing code for each platform.
 
-`crates/calc-grid-draw` is the first part of that. It makes one printed page into a *drawing list*: plain data that says where every line, fill and character goes. Two separate functions paint it, one as a picture and one as a PDF, and `dnacalc print` uses them. A new platform writes one more function over the same list. The grid on the screen and the print preview still draw through `dna-grid`.
+`crates/calc-grid-draw` is the first part of that. It makes one printed page into a *drawing list*: plain data that says where every line, fill and character goes. Two separate functions paint it, one as a picture and one as a PDF, and `dnacalc print` uses them. A new platform writes one more function over the same list. The print preview still draws through `dna-grid`.
+
+The grid on the screen has two layers (`dna-grid`, `painted.rs`). The table answers the pointer, the keyboard and screen readers. Over it stands a picture of the cells, painted with WebGL2:
+
+- `painted/cells.rs` turns rows into a drawing list in whole screen pixels, with Excel's measures. It knows nothing of a browser.
+- `painted/webgl.rs` paints the list, and `painted/characters.rs` gets the characters from the host as plain data (`crates/calc-glyphs`). Windows draws them itself (`calc-platform-desktop`, `characters.rs`), so the text has Excel's pixels. Elsewhere our own rasteriser draws them from the system's fonts.
+- A cell that the painter does not draw yet, such as turned or wrapped text, stays a gap in the picture, and the table shows through. Without a graphics chip, or in a page whose host gives no characters, the table shows everything.
+
+A native window would keep `cells.rs` and `calc-glyphs` and replace the other two.
 
 ## In practice
 

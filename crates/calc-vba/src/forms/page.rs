@@ -184,6 +184,10 @@ impl FormView for PageForm {
         self.send(serde_json::json!({ "state": { "form": self.id, "controls": controls } }))
     }
 
+    fn show_pointer(&self, pointer: i32) -> Result<(), String> {
+        self.send(serde_json::json!({ "state": { "form": self.id, "pointer": pointer } }))
+    }
+
     fn copy(&self, text: &str) -> Result<(), String> {
         self.send(serde_json::json!({ "copy": text }))
     }

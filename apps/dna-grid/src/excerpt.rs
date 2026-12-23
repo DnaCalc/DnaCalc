@@ -144,8 +144,7 @@ struct Axes {
 
 impl Axes {
     fn of(grid: &HtmlDivElement, geometry: &WorksheetGeometry, area: Area) -> Self {
-        let mut measures = super::display_metrics(geometry);
-        paging::measure_rows(grid, geometry, &mut measures);
+        let measures = super::display_metrics(geometry);
         Self::measured(measures, geometry, area)
     }
 

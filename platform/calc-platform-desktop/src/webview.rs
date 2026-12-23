@@ -403,8 +403,8 @@ impl WebView {
     }
 
     /// Serves `assets` as `https://<host>/`, answering the page's requests from memory: a page
-    /// that is embedded in the executable loads with no folder and no server. A request for a
-    /// file the block does not hold gets a 404.
+    /// that is embedded in the executable loads with no folder and no server. The worksheet's characters are drawn
+    /// when the page asks for them. A request for a file the block does not hold gets a 404.
     pub fn serve_assets(&self, host: &str, assets: Rc<Assets>) -> Result<(), String> {
         let filter = format!("https://{host}/*");
         let wide = CoTaskMemPWSTR::from(filter.as_str());
@@ -427,10 +427,18 @@ impl WebView {
                         let mut uri = PWSTR::null();
                         request.Uri(&mut uri)?;
                         let uri = take_pwstr(uri);
-                        let found = uri
-                            .strip_prefix(&prefix)
-                            .and_then(requested_name)
-                            .and_then(|name| assets.get(&name).map(|bytes| (name, bytes)));
+                        let path = uri.strip_prefix(&prefix);
+                        let drawn = path
+                            .and_then(|path| path.strip_prefix("/characters?"))
+                            .and_then(calc_glyphs::Wanted::parse)
+                            .and_then(|wanted| crate::characters::draw(&wanted))
+                            .map(|set| set.write());
+                        let found = match &drawn {
+                            Some(bytes) => Some(("characters".to_owned(), bytes.as_slice())),
+                            None => path
+                                .and_then(requested_name)
+                                .and_then(|name| assets.get(&name).map(|bytes| (name, bytes))),
+                        };
                         let (status, reason, kind, bytes): (i32, &str, &str, &[u8]) = match &found {
                             Some((name, bytes)) => (200, "OK", content_type(name), bytes),
                             None => (404, "Not Found", "text/plain", b"not found"),
@@ -509,39 +517,6 @@ Cache-Control: no-store
         let wide = CoTaskMemPWSTR::from(message.as_str());
         unsafe { self.view.PostWebMessageAsString(*wide.as_ref().as_pcwstr()) }
             .map_err(|e| format!("post to page failed: {e}"))
-    }
-
-    /// Posts a read-only WebView2 shared buffer with its control text as JSON metadata.
-    /// An older runtime can still carry the same packet through the string bridge.
-    pub fn post_shared(&self, text: &str, bytes: &[u8]) -> Result<(), String> {
-        let (Ok(environment), Ok(view)) = (
-            self.environment.cast::<ICoreWebView2Environment12>(),
-            self.view.cast::<ICoreWebView2_17>(),
-        ) else {
-            return self.post(text, Some(bytes));
-        };
-        if bytes.is_empty() {
-            return self.post(text, Some(bytes));
-        }
-        let metadata = serde_json::json!({ "text": text }).to_string();
-        let metadata = CoTaskMemPWSTR::from(metadata.as_str());
-        unsafe {
-            let buffer = environment.CreateSharedBuffer(bytes.len() as u64)
-                .map_err(|e| format!("create WebView2 shared buffer: {e}"))?;
-            let result = (|| {
-                let mut destination = std::ptr::null_mut();
-                buffer.Buffer(&mut destination)?;
-                std::ptr::copy_nonoverlapping(bytes.as_ptr(), destination, bytes.len());
-                view.PostSharedBufferToScript(
-                    &buffer,
-                    COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY,
-                    *metadata.as_ref().as_pcwstr(),
-                )
-            })();
-            // The page receives its own mapped view and releases it after reading.
-            let closed = buffer.Close();
-            result.and(closed).map_err(|e| format!("post shared buffer to page: {e}"))
-        }
     }
 
     /// Saves every download the page starts into `folder`, under the name the browser proposed,
@@ -741,28 +716,80 @@ pub fn per_monitor_dpi_aware() {
     }
 }
 
-thread_local! {
-    /// The ids Windows gave the calling thread's timers, with the ids their owners asked for: a
-    /// timer with no window gets an id of the system's own choosing, whatever was asked.
-    static TIMERS: std::cell::RefCell<Vec<(usize, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
+/// A repeating timer on the calling thread. The message loop ([`run_message_loop`]) reports it as
+/// [`ThreadMessage::Timer`] with the `id` it was started with.
+///
+/// It belongs to a window of its own, never seen. A timer without a window shares one set of ids with
+/// every other such timer of the thread, so an add-in's `KillTimer` or `SetTimer` with a stale id would
+/// stop it, and with it the calculation it drives.
+pub struct ThreadTimer {
+    window: HWND,
+    id: usize,
+    milliseconds: u32,
 }
 
-/// A repeating timer on the calling thread, whose `WM_TIMER` carries no window. The message loop
-/// ([`run_message_loop`]) reports it as [`ThreadMessage::Timer`] with the `id` it was started with.
-pub struct ThreadTimer(usize);
+const TIMER_CLASS: windows_sys::core::PCWSTR = windows_sys::core::w!("DnaCalcTimer");
 
 impl ThreadTimer {
-    pub fn start(id: usize, milliseconds: u32) -> Self {
-        let given = unsafe { SetTimer(std::ptr::null_mut(), id, milliseconds, None) };
-        TIMERS.with(|timers| timers.borrow_mut().push((given, id)));
-        Self(given)
+    pub fn start(id: usize, milliseconds: u32) -> Result<Self, String> {
+        let failed = |what: &str| format!("{what}: {}", std::io::Error::last_os_error());
+        unsafe {
+            let instance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
+            let mut class: WNDCLASSW = std::mem::zeroed();
+            class.lpfnWndProc = Some(DefWindowProcW);
+            class.hInstance = instance;
+            class.lpszClassName = TIMER_CLASS;
+            // A second timer finds the class registered; any other failure shows at once below.
+            RegisterClassW(&class);
+            let window = CreateWindowExW(
+                0,
+                TIMER_CLASS,
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                std::ptr::null_mut(),
+                instance,
+                std::ptr::null(),
+            );
+            if window.is_null() {
+                return Err(failed("the timer's window"));
+            }
+            let timer = Self { window, id, milliseconds };
+            if SetTimer(window, id, milliseconds, None) == 0 {
+                return Err(failed("SetTimer"));
+            }
+            Ok(timer)
+        }
+    }
+
+    /// Starts the timer again, whether or not Windows still has it, which is the answer.
+    pub(crate) fn restart(&self) -> bool {
+        let existed = self.stop();
+        unsafe { SetTimer(self.window, self.id, self.milliseconds, None) };
+        existed
+    }
+
+    /// Stops the timer. Whether Windows still had it.
+    pub(crate) fn stop(&self) -> bool {
+        unsafe { KillTimer(self.window, self.id) != 0 }
+    }
+
+    /// Whether `window` is the window of a [`ThreadTimer`].
+    fn owns(window: HWND) -> bool {
+        let mut name = [0u16; 16];
+        let length = unsafe { GetClassNameW(window, name.as_mut_ptr(), name.len() as i32) };
+        name[..length.max(0) as usize].iter().copied().eq("DnaCalcTimer".encode_utf16())
     }
 }
 
 impl Drop for ThreadTimer {
     fn drop(&mut self) {
-        unsafe { KillTimer(std::ptr::null_mut(), self.0) };
-        TIMERS.with(|timers| timers.borrow_mut().retain(|(given, _)| *given != self.0));
+        // The window's timer ends with it.
+        unsafe { DestroyWindow(self.window) };
     }
 }
 
@@ -786,15 +813,14 @@ pub fn run_message_loop(
 ) {
     let mut message: MSG = unsafe { std::mem::zeroed() };
     while !stop() && unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) } > 0 {
-        if message.hwnd.is_null() {
+        if message.message == WM_TIMER {
+            if !message.hwnd.is_null() && ThreadTimer::owns(message.hwnd) {
+                on_thread_message(ThreadMessage::Timer(message.wParam));
+                continue;
+            }
+            // Any other timer is an add-in's: one without a window still has a procedure to call.
+        } else if message.hwnd.is_null() {
             on_thread_message(match message.message {
-                WM_TIMER => ThreadMessage::Timer(TIMERS.with(|timers| {
-                    timers
-                        .borrow()
-                        .iter()
-                        .find(|(given, _)| *given == message.wParam)
-                        .map_or(message.wParam, |(_, asked)| *asked)
-                })),
                 crate::WM_BACKGROUND => ThreadMessage::Background,
                 other => ThreadMessage::Other(other),
             });
@@ -810,6 +836,34 @@ pub fn run_message_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native-only: an add-in on this thread stops or replaces every timer that has no window.
+    #[test]
+    fn a_timer_survives_an_add_in_that_kills_timers_it_does_not_own() {
+        const ID: usize = 0x444e41;
+        thread_local!(static CALLED: Cell<bool> = const { Cell::new(false) });
+        unsafe extern "system" fn called(_: HWND, _: u32, _: usize, _: u32) {
+            CALLED.set(true);
+        }
+        let timer = ThreadTimer::start(ID, 1).unwrap();
+        for id in (0..=0xffff).chain([ID]) {
+            unsafe { KillTimer(std::ptr::null_mut(), id) };
+        }
+        let theirs = unsafe { SetTimer(std::ptr::null_mut(), ID, 1, Some(called)) };
+        let (ticks, started) = (Cell::new(0), Instant::now());
+        run_message_loop(
+            || ticks.get() >= 3 && CALLED.get() || started.elapsed() > Duration::from_secs(5),
+            |message| {
+                if message == ThreadMessage::Timer(ID) {
+                    ticks.set(ticks.get() + 1);
+                }
+            },
+        );
+        unsafe { KillTimer(std::ptr::null_mut(), theirs) };
+        drop(timer);
+        assert!(ticks.get() >= 3, "the timer ticked {} times", ticks.get());
+        assert!(CALLED.get(), "the add-in's own timer is called");
+    }
 
     /// Native-only: reconfiguring the profile requires the actual WebView2 browser process.
     #[test]

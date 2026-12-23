@@ -77,6 +77,8 @@
     {"args":null,"does":"Strikes values through that are out of date in Manual or Partial calculation, or stops doing so. This browser keeps the choice.","enabled_when":"!editing","id":"calc.format-stale-values","idMso":["StaleValueNotification"],"label":"Format Stale Values","state_binding":"stale-values"},
     {"args":null,"does":"Calculates the workbook only when asked.","enabled_when":"!editing","id":"calc.manual","idMso":["CalculationOptionsManuallly"],"label":"Manual","state_binding":"calculation:manual"},
     {"args":null,"does":"Calculates the workbook after every change, except its data tables.","enabled_when":"!editing","id":"calc.partial","idMso":["CalculationOptionsAutomaticallyExceptDataTables"],"label":"Partial","state_binding":"calculation:partial"},
+    {"args":null,"chords":[{"chord":"Ctrl+Alt+F5","layer":"shell"}],"does":"Has every PivotTable of the workbook read its source again.","enabled_when":"writable && !editing","id":"calc.refresh-all","idMso":["RefreshAll","RefreshAllMenu"],"label":"Refresh All"},
+    {"args":{},"chords":[{"chord":"Alt+F5","layer":"shell"}],"does":"Refreshes the PivotTable at the active cell, or the one named in the arguments with the revision it was read at.","enabled_when":"writable && !editing","id":"calc.refresh-pivot","idMso":["Refresh"],"label":"Refresh PivotTable"},
     {"args":null,"does":"Opens the Add-ins dialog, which lists the program's add-ins, loads and unloads them, and adds one from a file.","enabled_when":"block:grid && mode:ready","id":"classic.add-ins","idMso":["AddInManager","ComAddInsDialog"],"label":"Add-ins"},
     {"args":null,"does":"Adds the selection to the print area of the active sheet.","enabled_when":"block:grid && mode:ready && writable","id":"classic.add-print-area","idMso":["PrintAreaAddToPrintArea"],"label":"Add to Print Area"},
     {"args":null,"does":"Opens Add Watch, which gives cells to Watch Window to follow.","enabled_when":"block:grid && mode:ready && writable","id":"classic.add-watch","label":"Add Watch"},
@@ -120,6 +122,7 @@
     {"args":null,"does":"Deletes the whole rows of the one selected range.","enabled_when":"block:grid && mode:ready && writable","id":"classic.delete-rows","idMso":["SheetRowsDelete"],"label":"Delete Sheet Rows"},
     {"args":null,"does":"In the Scenario Manager, deletes the chosen scenario.","enabled_when":"block:grid && mode:ready && writable","id":"classic.delete-scenario","label":"Delete a worksheet scenario"},
     {"args":null,"does":"Asks the workbook to delete the active sheet. A sheet that holds something is deleted only after a yes.","enabled_when":"block:grid && mode:ready && writable","id":"classic.delete-sheet","idMso":["SheetDelete"],"label":"Delete Sheet"},
+    {"args":null,"does":"Lists the ranges of the sheet that may be changed while it is protected, with a password or without one, and adds, changes or deletes one.","enabled_when":"block:grid && mode:ready && writable","id":"classic.edit-ranges","idMso":["ReviewAllowUsersToEditRangesCoauth"],"label":"Allow Edit Ranges"},
     {"args":{"type":"string"},"does":"Enters the function named in the argument in the cell being typed, or starts a formula with it in the active cell. With a category it opens Insert Function there.","enabled_when":"block:grid && !mode:object && !mode:key-tips && writable","id":"classic.enter-function","label":"Insert a Function"},
     {"args":null,"does":"Opens Error Checking, which goes from one cell with an error value to the next on the worksheet and says what the error means.","enabled_when":"block:grid && mode:ready","id":"classic.error-checking","idMso":["ErrorChecking"],"label":"Error Checking"},
     {"args":null,"does":"Opens Fill Across Worksheets: copies the selected cells, their contents or their formats to the same place on the other selected worksheets.","enabled_when":"block:grid && mode:ready && writable","id":"classic.fill-across","idMso":["FillAcrossWorksheets"],"label":"Fill Across Worksheets"},
@@ -750,7 +753,6 @@
     {"args":null,"does":"Shows the Inspector's Precedents tab: what the inspected cell reads. Opens the panel when it is not on show.","id":"inspector.precedents","label":"Precedents"},
     {"args":{},"does":"Prints the report text given as the argument.","id":"inspector.print-report","label":"Print report"},
     {"args":null,"does":"Starts recording the watched signal; with none chosen it takes the active cell.","id":"inspector.record","label":"Record signal"},
-    {"args":{},"chords":[{"chord":"Alt+F5","layer":"view","when":"writable && !editing"}],"does":"Refreshes the PivotTable at the active cell, or the one named in the arguments with the revision it was read at.","enabled_when":"writable && !editing","id":"inspector.refresh-pivot","label":"Refresh PivotTable"},
     {"args":{},"does":"Proposes replacing the formula of the inspected cell: the arguments give the cell, the formula it has, the new one and the revision. The change waits for review.","enabled_when":"!editing && writable","id":"inspector.repair","label":"Preview single-cell repair"},
     {"args":{},"does":"Proposes the same formula replacement for the run of matching formulas given in the arguments. The change waits for review.","enabled_when":"!editing && writable","id":"inspector.repair-run","label":"Preview matching formula repairs"},
     {"args":{},"does":"Shows the recorded sample at the position given as the argument; with no position it returns to the present.","id":"inspector.replay","label":"Replay signal"},
@@ -911,7 +913,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.58",
+  "contract": "1.59",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

@@ -43,6 +43,7 @@ mod axis;
 mod filter;
 mod formula;
 mod model;
+mod plain;
 mod records;
 mod render;
 use aggregate::Total;
@@ -99,11 +100,7 @@ pub(crate) fn calculate(state: &PivotState, tick: CalcTick) -> PivotResults {
             );
             continue;
         }
-        if table.row_fields.is_empty()
-            && table.column_fields.is_empty()
-            && table.page_fields.is_empty()
-            && table.data_fields.is_empty()
-        {
+        if table.is_frame() {
             // The empty pivot: Excel's placeholder frame holds no value (m7-names stub-*).
             continue;
         }
