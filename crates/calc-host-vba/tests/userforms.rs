@@ -60,7 +60,9 @@ fn prepare_with_forms(
                 })
                 .collect()
         });
-        placement = placement.with_context(calc_vba::LoadContext::default().with_calcforms());
+        // Guarded: the library needs no right that a workbook's macros lack.
+        let context = calc_vba::LoadContext::default().with_policy(calc_vba::policy::PolicyMode::Safe);
+        placement = placement.with_context(context.with_calcforms());
     }
     calc_host_vba::prepare_with_forms(&placement, host, name, modules, designs, max_steps, backend)
 }
@@ -335,7 +337,7 @@ fn dc_3ir9d_typing_and_clicking_runs_the_form_handlers_and_the_macro_goes_on() {
         // The window saw Initialize's list and the label the Change handler wrote.
         let posts = script.posts.borrow();
         if on_calcforms() {
-            assert!(posts.len() > 4 && posts.iter().all(|post| post.contains("\"scene\"")), "{posts:?}");
+            assert!(posts.len() > 4 && posts.iter().all(|post| post.contains("\"steps\":[[\"save\"")), "{posts:?}");
         } else {
             assert!(posts.iter().any(|post| post.contains("\"Hello Ada\"")), "{posts:?}");
         }

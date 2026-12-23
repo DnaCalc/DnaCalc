@@ -7,6 +7,8 @@
 //! which measures text and keeps the drawing, and `CalcForms.Pump`, which opens the windows of
 //! the application's [`FormPresenter`](crate::forms::FormPresenter) and brings their input.
 
+mod drawing;
+
 use crate::events::{ModuleKind, ProjectModule};
 use crate::forms::{ControlDesign, ControlKind, DECLARED_LINE, FormDesign, FormView, FormWindow};
 use calcforms_calcvba_adapter::office::{self, PersistedControl, PersistedPage, WorkbookForm};
@@ -23,6 +25,7 @@ use std::{
 
 pub use calcforms_calcvba_adapter::session::FormInput;
 pub use calcforms_calcvba_adapter::surface::SharedShaper;
+pub use drawing::{LetterWidths, PageLetters};
 
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.
@@ -37,9 +40,20 @@ thread_local! {
     /// Whether a form drew since the last `Pump.Changed`, which comes just after its `Render`.
     static DRAWN: Cell<bool> = const { Cell::new(false) };
     static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
+    static FOR_ALL: Cell<bool> = const { Cell::new(false) };
     static ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
     static NEXT_WINDOW: Cell<i32> = const { Cell::new(1) };
     static PROJECTS: RefCell<Vec<Weak<calcvba_host::OwnedSession>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Run the UserForms of every project that this thread loads from now on on CalcForms, as
+/// [`crate::LoadContext::with_calcforms`] does for one.
+pub fn use_for_all_projects() {
+    FOR_ALL.with(|all| all.set(true));
+}
+
+pub(crate) fn for_all_projects() -> bool {
+    FOR_ALL.with(Cell::get)
 }
 
 /// Set the thread's text measure: the one of the canvas that will draw the forms.
@@ -192,6 +206,11 @@ fn control(design: &ControlDesign) -> PersistedControl {
     control
 }
 
+/// Whether `prog_id` is one of the two objects that [`create`] makes.
+pub(crate) fn is_own_class(prog_id: &str) -> bool {
+    [SURFACE_PROG_ID, PUMP_PROG_ID].iter().any(|own| own.eq_ignore_ascii_case(prog_id))
+}
+
 /// The host object for one of CalcForms' two ProgIDs.
 pub(crate) fn create(prog_id: &str) -> Option<HostObject> {
     if prog_id.eq_ignore_ascii_case(SURFACE_PROG_ID) {
@@ -245,7 +264,7 @@ impl HostObjectServices for HostSide {
         }
         .map_err(|description| TypedFault {
             number: 5,
-            description: description.into(),
+            description,
             source: None,
             help_file: None,
             help_context: None,
@@ -351,7 +370,7 @@ fn changed(id: i32, caption: String, size: [f64; 2]) -> Result<(), String> {
         view.set_caption(&caption)?;
     }
     if let Some(scene) = post {
-        view.post(&serde_json::json!({ "width": size[0], "height": size[1], "scene": scene }).to_string())?;
+        view.post(&serde_json::json!({ "width": size[0], "height": size[1], "steps": drawing::steps(&scene) }).to_string())?;
     }
     Ok(())
 }
@@ -399,7 +418,7 @@ fn call_projects(procedure: &str, args: &[Variant]) -> Result<(), TypedFault> {
         });
         result.map_err(|error| TypedFault {
             number: 438,
-            description: error.to_string().into(),
+            description: error.to_string(),
             source: None,
             help_file: None,
             help_context: None,

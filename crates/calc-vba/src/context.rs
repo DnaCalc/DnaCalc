@@ -68,7 +68,7 @@ impl LoadContext {
 
     /// Whether UserForms run on CalcForms.
     pub fn calcforms(&self) -> bool {
-        self.calcforms
+        self.calcforms || crate::calcforms::for_all_projects()
     }
 
     pub(crate) fn jit_report(&self) -> Option<&JitReport> {

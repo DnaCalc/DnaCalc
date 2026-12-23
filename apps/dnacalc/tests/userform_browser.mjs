@@ -1,5 +1,7 @@
 // Native-only: runs dnacalc serve and uses a workbook's UserForm in headless Chromium as a person does (dc-3ir9d).
-// CHROME=<chromium> bun apps/dnacalc/tests/userform_browser.mjs target/debug/dnacalc <page bundle> <workbook.xlsm> [shots dir]
+// CHROME=<chromium> bun apps/dnacalc/tests/userform_browser.mjs [--calcforms] target/debug/dnacalc <page bundle> <workbook.xlsm> [shots dir]
+// With --calcforms the form runs on the CalcForms library, which draws it on a canvas: the person then uses the
+// places where the designer put the controls, and the cells must come out the same.
 // The workbook's Workbook_Open shows UserForm1 (apps/dnacalc/tests/fixtures/userforms/controls.xlsm: Label1, TextBox1, CheckBox1,
 // OptionButton1-3, ListBox1, ComboBox1, CommandButton1 (Default), CommandButton2 (Cancel), Frame1); OK writes the
 // controls' values to A1:A6 and unloads the form, and the macro then writes B1. TextBox1's BeforeUpdate keeps the focus
@@ -11,12 +13,14 @@ import { resolve, join, basename } from "node:path";
 import { mkdirSync } from "node:fs";
 import { browser } from "../../../docs/guide/skinning/shots/cdp.mjs";
 
-const [binary, assets, workbook, shots] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const calcforms = args[0] === "--calcforms";
+const [binary, assets, workbook, shots] = args.slice(calcforms ? 1 : 0);
 if (!binary || !assets || !workbook) throw new Error("Supply the dnacalc binary, the page bundle and the workbook");
 if (shots) mkdirSync(shots, { recursive: true });
 
 function serve() {
-  const child = spawn(resolve(binary), ["serve", "--assets", resolve(assets), "--macro-level", "guarded"], { stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(resolve(binary), ["serve", "--assets", resolve(assets), "--macro-level", "guarded", "--forms", calcforms ? "calcforms" : "dnacalc"], { stdio: ["ignore", "pipe", "inherit"] });
   const ready = new Promise((ok, fail) => {
     let buffer = "";
     const timer = setTimeout(() => fail(new Error("dnacalc serve did not start")), 20000);
@@ -50,20 +54,13 @@ const centre = async (selector) => JSON.parse(await until(selector, () => js(`((
 })()`)));
 const click = async (selector) => { const { x, y } = await centre(selector); await page.click(x, y); };
 const shot = async (name) => { if (shots) await page.shot(join(shots, name)); };
-const cell = (address) => js(`(() => {
-  for (const read of Object.values(window.__dnacalcRenderPlans || {})) {
-    const state = JSON.parse(read());
-    const found = state.active && state.plan?.cells.find(cell => cell.address === ${JSON.stringify(address)});
-    if (found) return found.shown.text;
-  }
-  return null;
-})()`);
+const cell = (address) => js(`document.querySelector('[data-cell="${address}"]')?.textContent ?? null`);
 const control = (name, inner = "input, select, textarea, button, legend, div") => `.dnacalc-uf-window [data-control="${name}"] ${inner}`;
 
 try {
   const url = await server.ready;
   await page.goto(url, 3000);
-  await until("the grid", () => js(`Boolean(document.querySelector('[data-dnacalc="grid"][data-grid-active="true"]'))`));
+  await until("the grid", () => js(`Boolean(document.querySelector('[data-dnacalc="grid"]'))`));
   // Open the workbook through the page's own file input, as the Open button's picker does.
   const { root } = await page.send("DOM.getDocument", { depth: -1, pierce: true });
   const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[type="file"][accept*=".xlsm"]' });
@@ -72,7 +69,9 @@ try {
   await until("the form", () => js(`Boolean(document.querySelector(".dnacalc-uf-window"))`));
   await page.sleep(400);
   if (basename(workbook) === "pages.xlsm") {
-    await pages();
+    await (calcforms ? drawnPages() : pages());
+  } else if (calcforms) {
+    await drawnControls();
   } else {
     await controls();
   }
@@ -86,6 +85,66 @@ try {
 } finally {
   await page.close();
   server.child.kill();
+}
+
+// A point of a form that is drawn, in points from its client area's corner, for a real mouse.
+async function place(x, y) {
+  const box = JSON.parse(await js(`(() => {
+    const { left, top } = document.querySelector(".dnacalc-uf-client canvas").getBoundingClientRect();
+    return JSON.stringify({ left, top });
+  })()`));
+  return { x: box.left + x * 96 / 72, y: box.top + y * 96 / 72 };
+}
+
+async function press(x, y, clickCount = 1) {
+  const at = await place(x, y);
+  await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+  for (let count = 1; count <= clickCount; count++) {
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await page.send("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: count });
+    }
+  }
+  await page.sleep(300);
+}
+
+async function closedWith(addresses, expected) {
+  await until("the form closes", () => js(`!document.querySelector(".dnacalc-uf-window")`));
+  await until("B1 after Show returns", async () => (await cell("B1")) === "after");
+  const values = [];
+  for (const address of addresses) values.push(`${address}=${await cell(address)}`);
+  console.log("cells:", values.join(" "));
+  if (values.join(" ") !== expected) throw new Error(`expected ${expected}`);
+}
+
+async function drawnControls() {
+  await shot("01-drawn-shown.png");
+  // The same steps as `controls`: a letter typed and rubbed out keeps the focus in the box, and the
+  // check box stays clear.
+  await press(100, 15);
+  await page.type("x");
+  await page.key("Backspace");
+  await press(12, 39);
+  await shot("02-drawn-before-update-cancelled.png");
+  await page.type("Ada");
+  await press(12, 39);
+  await press(12, 75);
+  await press(150, 45, 2);
+  await press(30, 99);
+  await page.type("Large");
+  await shot("03-drawn-filled.png");
+  await press(40, 132);
+  await closedWith(["A1", "A2", "A3", "A4", "A5", "A6", "B1", "B2", "B3"],
+    "A1=Ada A2=TRUE A3=Green A4=Large A5=TRUE A6=Hello Ada B1=after B2=left Ada B3=double Green");
+}
+
+async function drawnPages() {
+  await shot("01-drawn-pages-shown.png");
+  await press(56, 163);
+  await press(227, 164);
+  await press(307, 80);
+  await shot("02-drawn-pages-used.png");
+  await press(318, 18);
+  await closedWith(["A1", "A2", "A3", "B1"], "A1=page Page2 A2=tab 1 A3=spin 1 B1=after");
 }
 
 async function shown(name) {
