@@ -125,6 +125,11 @@ struct MapState {
     /// What is typed in the line that adds a box.
     line: RwSignal<String>,
     field: NodeRef<leptos::html::Input>,
+    /// The box that the line changes, with its workbook name. Without one the line adds a box.
+    editing: RwSignal<Option<(Key, Option<String>)>>,
+    /// The line being entered, and the ones typed before it was done.
+    entering: RwSignal<Option<add::Entering>>,
+    waiting: RwSignal<std::collections::VecDeque<add::Typed>>,
 }
 
 impl Default for MapState {
@@ -140,6 +145,9 @@ impl Default for MapState {
             wire_page: RwSignal::new(0),
             line: RwSignal::new(String::new()),
             field: NodeRef::new(),
+            editing: RwSignal::new(None),
+            entering: RwSignal::new(None),
+            waiting: RwSignal::default(),
         }
     }
 }

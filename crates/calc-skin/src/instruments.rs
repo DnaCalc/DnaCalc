@@ -186,6 +186,8 @@ pub enum InputSignal {
     ValidationList,
     UnlockedOnProtectedSheet,
     LinkedFormControl,
+    /// A number, date or text that has a workbook name and that formulas read.
+    NamedValue,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

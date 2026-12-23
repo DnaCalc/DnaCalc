@@ -324,9 +324,9 @@ fn capture(session: Session, export: Export, request: Request) -> impl IntoView 
                 if let Ok(idx) = issues.errors.binary_search_by_key(&root.at, |item| item.at) {
                     let error = &issues.errors[idx];
                     let origin = match error.origin {
-                        calc_skin::ErrorOrigin::Literal => "Literal",
-                        _ if error.exact_root == Some(root.at) => "Evaluated root",
-                        _ => "Root candidate",
+                        calc_skin::ErrorOrigin::Literal => "typed in",
+                        _ if error.exact_root == Some(root.at) => "starts here",
+                        _ => "may start here",
                     };
                     let _ = writeln!(
                         report,

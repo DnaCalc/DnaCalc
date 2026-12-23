@@ -705,7 +705,7 @@ pub struct PageBreaks {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetGeometry {
     pub rows: Vec<(u32, Option<f64>, bool)>,
-    /// The rows that `rows` doesn't name are hidden. New in 1.43.
+    /// The rows that `rows` doesn't name are hidden. New in 1.45.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rows_hidden: bool,
     pub columns: Vec<(u32, u32, Option<f64>, bool)>,
@@ -1737,6 +1737,8 @@ pub enum ModelChange {
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
+    /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
+    SortPivot { at: Key, field: u32, sort: crate::PivotSort },
     /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
     /// worksheet or table header.
     FilterColumn {
