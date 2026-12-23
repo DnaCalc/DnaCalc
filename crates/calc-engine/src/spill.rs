@@ -49,6 +49,11 @@ impl Spill {
         self.fixed
     }
 
+    /// The values of the area, one per cell.
+    pub(crate) fn values(&self) -> &CalcArray {
+        &self.values
+    }
+
     /// The value shown at `at`, which must lie in the area.
     pub fn value_at(&self, at: CellKey) -> &CalcValue {
         let row = (at.row() - self.area.first().row()) as usize;

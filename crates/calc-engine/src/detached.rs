@@ -17,7 +17,10 @@
 mod calculation;
 #[path = "detached_name.rs"]
 mod name_inspection;
+#[path = "detached_inspection.rs"]
+mod inspection;
 pub use calculation::{NameCalculationProgress, NameCalculationResult, NameCalculationWork};
+pub use inspection::{FormulaInspection, InspectionRefusal};
 pub use name_inspection::DependencySpelling;
 
 use crate::read::{BoundarySnapshot, Progress, RecalcView, SnapshotCatalog, WorkbookReader};
@@ -232,6 +235,19 @@ impl<'a> DetachedEvaluationContext<'a> {
     }
 }
 
+/// The services one detached evaluation has besides its reader. What is left out is refused.
+#[derive(Default)]
+struct Services<'s> {
+    effects: Option<&'s mut calc_fml::UserFunctionEffects>,
+    random: Option<&'s mut dyn calc_fml::RandomSource>,
+    conditional: Option<&'s mut dyn calc_fml::ConditionalObserver>,
+    observer: Option<&'s mut dyn calc_fml::EvaluationObserver>,
+    week: Option<&'s mut dyn calc_fml::WeekState>,
+    /// The formula is its cell's own, so its result is the one the cell takes.
+    placed: bool,
+    lotus: bool,
+}
+
 /// A formula compiled for detached evaluation: its text read in A1 notation for a formula at
 /// `origin` (a conditional format's formula is relative to the top-left cell of its range), to be
 /// placed at any cell.
@@ -369,7 +385,7 @@ impl DetachedFormula {
         context: &DetachedEvaluationContext<'_>,
         at: CellKey,
     ) -> Result<CalcValue, NotModeled> {
-        self.evaluate_recording(context, at, None, None, None)
+        self.evaluate_recording(context, at, Services::default())
     }
 
     /// Preserve a reference result so the caller can choose which cells to read.
@@ -408,11 +424,13 @@ impl DetachedFormula {
             let outcome = self.evaluate_recording(
                 &context,
                 at,
-                Some(&mut effects),
-                random
-                    .as_mut()
-                    .map(|r| r as &mut dyn calc_fml::RandomSource),
-                None,
+                Services {
+                    effects: Some(&mut effects),
+                    random: random
+                        .as_mut()
+                        .map(|r| r as &mut dyn calc_fml::RandomSource),
+                    ..Services::default()
+                },
             );
             if let Some(random) = random {
                 random_draws = random.into_evidence();
@@ -463,7 +481,11 @@ impl DetachedFormula {
             DetachedReadPolicy::CurrentValues,
             numeric,
         )?;
-        formula.evaluate_recording(&context, at, None, None, Some(observer))
+        formula.evaluate_recording(
+            &context,
+            at,
+            Services { conditional: Some(observer), ..Services::default() },
+        )
     }
 
     fn validate_context(
@@ -513,9 +535,7 @@ impl DetachedFormula {
         &self,
         context: &DetachedEvaluationContext<'_>,
         at: CellKey,
-        effects: Option<&mut calc_fml::UserFunctionEffects>,
-        random: Option<&mut dyn calc_fml::RandomSource>,
-        conditional: Option<&mut dyn calc_fml::ConditionalObserver>,
+        given: Services<'_>,
     ) -> Result<CalcValue, NotModeled> {
         self.validate_context(context, at)?;
         let (state, inputs) = (context.state, context.inputs);
@@ -535,14 +555,26 @@ impl DetachedFormula {
                 calc_fml::ReadRequest::DIAGNOSTIC,
             )
             .with_catalog(&catalog);
-            if let Some(effects) = effects {
+            if let Some(effects) = given.effects {
                 services = services.with_user_function_effects(effects);
             }
-            if let Some(random) = random {
+            if let Some(random) = given.random {
                 services = services.with_random(random);
             }
-            if let Some(observer) = conditional {
+            if let Some(observer) = given.conditional {
                 services = services.with_conditional_observer(observer);
+            }
+            if let Some(observer) = given.observer {
+                services = services.observed_by(observer);
+            }
+            if let Some(week) = given.week {
+                services = services.with_week_state(week);
+            }
+            if given.placed {
+                services = services.placed_in_cell();
+            }
+            if given.lotus {
+                services = services.with_lotus_evaluation();
             }
             if self.reference_result {
                 services = services.with_reference_result();
