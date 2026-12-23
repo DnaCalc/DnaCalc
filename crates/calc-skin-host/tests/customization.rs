@@ -226,4 +226,6 @@ fn dc_8fl4w__excels_own_export_is_said_changed_and_written_in_both_formats() {
     // The settings file Excel would keep after importing it: the same without the command element.
     let (name, _, kept) = page.write(&revision, Vec::new(), CustomizationFormat::OfficeUi).unwrap();
     assert_eq!((name.as_str(), kept.as_str()), ("Excel.officeUI", expected.strip_prefix("<mso:cmd app=\"Excel\" dt=\"1\" />").unwrap()));
+    // Excel imported the written export and stored exactly that.
+    assert_eq!(kept, include_str!("../../calc-doc/tests/fixtures/office_ui/excel-stored-ours.officeUI"));
 }

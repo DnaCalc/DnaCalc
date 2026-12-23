@@ -118,7 +118,7 @@ pub trait Excel {
     fn settings(&self) -> &Value;
     /// Whether an easy question is answered at once. If not, the machine is under load and no question is to blame.
     fn quick(&mut self) -> bool;
-    /// How often a question kept Excel busy past its deadline or ended it so far.
+    /// How often a question kept Excel busy past its deadline or ended it in the last hour, earlier runs included.
     fn misses(&self) -> usize;
     /// The seconds of Excel's time used so far.
     fn spent(&self) -> f64;
@@ -131,13 +131,36 @@ pub struct Live {
     /// While one of these files is there, nothing is asked.
     holds: Vec<PathBuf>,
     spent: f64,
-    misses: usize,
+    misses: Misses,
+}
+
+/// When questions kept Excel busy or ended it, in seconds since 1970, one a line of a file that the next run reads:
+/// the service counts them for an hour, whoever asks.
+pub struct Misses(pub PathBuf);
+
+impl Misses {
+    fn now() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+    }
+
+    fn add(&self) {
+        use std::io::Write;
+        let file = std::fs::OpenOptions::new().create(true).append(true).open(&self.0);
+        if let Err(why) = file.and_then(|mut file| writeln!(file, "{}", Self::now())) {
+            eprintln!("{}: {why}", self.0.display());
+        }
+    }
+
+    fn last_hour(&self) -> usize {
+        let text = std::fs::read_to_string(&self.0).unwrap_or_default();
+        text.lines().filter_map(|line| line.parse::<u64>().ok()).filter(|at| at + 3600 > Self::now()).count()
+    }
 }
 
 impl Live {
     /// Asks Excel its clock, which a service in order answers within a minute, and refuses an Excel of another
     /// culture than `culture`. On a busy machine it tries three times, `pause` apart.
-    pub fn new(client: Client, culture: &str, holds: Vec<PathBuf>, pause: Duration) -> Result<Self, String> {
+    pub fn new(client: Client, culture: &str, holds: Vec<PathBuf>, misses: Misses, pause: Duration) -> Result<Self, String> {
         let mut tries = 0;
         let reading = loop {
             let formula = unlike("NOW()");
@@ -158,13 +181,15 @@ impl Live {
         if given != culture {
             return Err(format!("Excel answers with the culture {given}, not {culture}; see --culture"));
         }
-        Ok(Self { client, settings, holds, spent: 0.0, misses: 0 })
+        Ok(Self { client, settings, holds, spent: 0.0, misses })
     }
 
     /// What went wrong with a question that took `took`; a missed deadline is counted.
     fn failed(&mut self, why: Failure, took: Duration) -> Failure {
         let why = barred(why, took);
-        self.misses += usize::from(matches!(why, Failure::Deadline(_) | Failure::ExcelEnded(_)));
+        if matches!(why, Failure::Deadline(_) | Failure::ExcelEnded(_)) {
+            self.misses.add();
+        }
         why
     }
 
@@ -227,7 +252,7 @@ impl Excel for Live {
     }
 
     fn misses(&self) -> usize {
-        self.misses
+        self.misses.last_hour()
     }
 
     fn settings(&self) -> &Value {
@@ -292,6 +317,15 @@ mod tests {
     }
 
     #[test]
+    fn a_missed_deadline_counts_for_an_hour() {
+        let misses = Misses(std::env::temp_dir().join(format!("smart-fuzz-misses-{}", std::process::id())));
+        std::fs::write(&misses.0, format!("{}\n{}\n", Misses::now() - 3700, Misses::now() - 3000)).unwrap();
+        misses.add();
+        assert_eq!(misses.last_hour(), 2);
+        std::fs::remove_file(&misses.0).unwrap();
+    }
+
+    #[test]
     fn a_deadline_missed_at_once_is_a_barred_question() {
         let missed = || Failure::Deadline("excel-deadline".to_owned());
         assert!(matches!(barred(missed(), Duration::from_millis(40)), Failure::Refused(_)));
@@ -303,7 +337,7 @@ mod tests {
     fn a_missed_clock_is_asked_again_as_another_question() {
         use crate::cell_service::pretend::{Does, service};
         let service = service(vec![Does::PastDeadline, Does::Number(46_378.25)], |_| 0.0);
-        let live = Live::new(service.client, "en-ZA", Vec::new(), Duration::ZERO);
+        let live = Live::new(service.client, "en-ZA", Vec::new(), Misses(PathBuf::from("/dev/null")), Duration::ZERO);
         assert!(live.is_ok(), "{:?}", live.err());
         let asked = service.asked.lock().unwrap();
         assert!(asked.len() == 2 && asked[0] != asked[1], "{asked:?}");

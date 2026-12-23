@@ -1673,7 +1673,7 @@ fn dz1_dc_zjsg_7__sparkline_tab_options_save() {
     for (name, value) in [
         ("empty", "none"),
         ("hidden", "yes"),
-        ("weight", "7"),
+        ("weight", "-1"),
         ("min", "lowest"),
         ("style", "1"),
     ] {

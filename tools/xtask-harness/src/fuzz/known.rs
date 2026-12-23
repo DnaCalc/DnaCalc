@@ -103,9 +103,22 @@ fn gamma_hang_risk(function: &str, args: &[Value]) -> bool {
     }
 }
 
+/// UNIQUE by rows over a table with errors in its first two columns (dc-s51c9, 2026-12-23, Excel 16.0.20625): Excel
+/// gives no answer for one of 24 rows and 4 columns that also mixes numbers, logicals, blanks and texts, and none
+/// for 22 of its rows; rows 1 to 12 and 13 to 24 alone are quick. Such tables of more than 12 rows are held.
+fn unique_hang_risk(function: &str, args: &[Value]) -> bool {
+    let rows = args.first().and_then(|table| table.get("range").unwrap_or(table).as_array());
+    let by_rows = match args.get(1) {
+        None | Some(Value::Null | Value::Bool(false)) => true,
+        Some(flag) => parse_hex_bits(flag).is_some_and(|bits| f64::from_bits(bits) == 0.0),
+    };
+    let errors = |rows: &[Value], column: usize| rows.iter().any(|row| row[column].get("error").is_some());
+    function == "UNIQUE" && by_rows && rows.is_some_and(|rows| rows.len() > 12 && errors(rows, 0) && errors(rows, 1))
+}
+
 /// Whether Excel is known to hang on this call (dc-4pn60): such rows are held, not sent.
 pub fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
-    if poisson_hang_risk(function, args) || gamma_hang_risk(function, args) {
+    if poisson_hang_risk(function, args) || gamma_hang_risk(function, args) || unique_hang_risk(function, args) {
         return true;
     }
     fn big(value: &Value) -> bool {
@@ -163,5 +176,26 @@ pub fn recipe_arg_to_json(arg: &calc_verdict::generator::Argument) -> Value {
             json!({ "error": variant })
         }
         Argument::Blank => Value::Null,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_long_tables_with_errors_in_two_columns_are_kept_from_unique() {
+        let table = |rows: usize, second: Value| {
+            let row = |i: usize| if i == 3 { json!([{"error": "Num"}, second]) } else { json!([true, null]) };
+            json!({"range": (0..rows).map(row).collect::<Vec<_>>()})
+        };
+        let error = json!({"error": "NA"});
+        assert!(excel_hang_risk("UNIQUE", &[table(22, error.clone()), json!(false), json!(true)]));
+        assert!(excel_hang_risk("UNIQUE", &[table(24, error.clone())]));
+        assert!(!excel_hang_risk("UNIQUE", &[table(12, error.clone())]));
+        assert!(!excel_hang_risk("UNIQUE", &[table(24, json!("a"))]));
+        assert!(!excel_hang_risk("UNIQUE", &[table(24, error.clone()), json!(true)]));
+        assert!(!excel_hang_risk("UNIQUE", &[json!([[error]])]));
+        assert!(!excel_hang_risk("SORT", &[table(24, json!({"error": "NA"}))]));
     }
 }

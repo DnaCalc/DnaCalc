@@ -673,6 +673,10 @@ impl End<'_> {
 }
 
 fn name_ends(site: &ReferenceSite, units: &[u16], edit: &StructuralEdit) -> NameEnds {
+    // A table and its columns are named, whatever cell uses the name.
+    if site.structured && !site.this_row {
+        return NameEnds::Absolute;
+    }
     let axis = match edit {
         StructuralEdit::Insert { axis, .. } | StructuralEdit::Delete { axis, .. } => *axis,
         StructuralEdit::ShiftCells { .. } => {
@@ -860,12 +864,10 @@ fn axis_site(
     // A structured reference names its table and columns, which move with the cells.
     if site.structured {
         let gone = |area| edit.area(area).is_none();
-        if let Some(narrowed) = super::structured::without_columns(body, anchor.cell(), catalog, &gone) {
-            return Some(format!("{qualifier}{narrowed}"));
-        }
         let read = operand.instantiate(anchor).ok()?;
-        return (!site.this_row && !matches!(operand.shape, ReferenceShape::Deleted) && gone(read))
-            .then(|| format!("{qualifier}#REF!"));
+        let lost = super::structured::loses_a_column(body, anchor.cell(), catalog, &gone)
+            || (!site.this_row && !matches!(operand.shape, ReferenceShape::Deleted) && gone(read));
+        return lost.then(|| format!("{qualifier}#REF!"));
     }
     if site.this_row {
         return None;
@@ -2644,6 +2646,10 @@ pub fn shift_formula_supported(
             continue;
         };
         if placed.sheet() != area.sheet() {
+            continue;
+        }
+        // A name that names a table keeps doing so, or loses the column.
+        if name && site.structured && !site.this_row {
             continue;
         }
         if name

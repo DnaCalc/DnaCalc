@@ -70,11 +70,12 @@ fn letters(id: LocaleId) -> Option<Letters> {
     })
 }
 
-/// `code` in the letters of the profile's region as the invariant code. `n` outside quotes is no literal but
-/// #VALUE! where it is no field: "Standard" under the English regions, "General" under the others.
+/// `code` in the letters of the profile's region as the invariant code. `n` or `N` that is neither quoted nor
+/// escaped is #VALUE! where it is no field ("0 n", and "Standard" under the English regions, "General" under the others;
+/// Excel 16.0.20625, kept set functions-text-letter-n).
 pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Cow<'a, str>, Failure> {
     let region = letters(profile.id);
-    if region.is_none() && !code.contains('n') {
+    if region.is_none() && !code.contains(['n', 'N']) {
         return Ok(Cow::Borrowed(code));
     }
     let general = region.as_ref().map_or("General", |region| region.general);
@@ -133,7 +134,7 @@ pub(crate) fn invariant<'a>(profile: &FormatProfile, code: &'a str) -> Result<Co
             // A run of minutes shows two digits at most: "mmmm" is 00.
             Some(MINUTE) => out.extend(std::iter::repeat_n(MINUTE, run.min(2))),
             Some(letter) => out.extend(std::iter::repeat_n(letter, run)),
-            None if c == 'n' => return Err(Failure::Value),
+            None if matches!(c, 'n' | 'N') => return Err(Failure::Value),
             None if own_slash && in_date && c == '/' => out.extend(std::iter::repeat_n(SLASH, run)),
             None if field.is_some() && "dmyhsDMYHS".contains(c) => {
                 for _ in 0..run {
