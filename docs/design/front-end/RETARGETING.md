@@ -19,6 +19,8 @@ They meet in the code for one dialog or panel. It reads and commits through `cal
 
 The worksheet grid is outside CalcForms. It gets its cells and geometry through `calc-skin` and has its own drawing code for each platform.
 
+`crates/calc-grid-draw` is the first part of that. It makes one printed page into a *drawing list*: plain data that says where every line, fill and character goes. Two separate functions paint it, one as a picture and one as a PDF, and `dnacalc print` uses them. A new platform writes one more function over the same list. The grid on the screen and the print preview still draw through `dna-grid`.
+
 ## In practice
 
 1. **Rules live outside drawing code.** A decision that a second screen technology would also need, such as what a key does or which field is grey, goes in a file with no `leptos` or `web-sys`. `apps/dna-kit/src/dialog/model.rs` is the pattern: `frame.rs` beside it only draws.
