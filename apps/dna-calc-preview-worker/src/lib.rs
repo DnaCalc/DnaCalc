@@ -6,11 +6,10 @@ use calc_host::{
     FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, WorkBudget, blank_package,
 };
 use calc_skin::{AddinKind, AddinRoute, AddinWay, MacroPolicy};
-use calc_host_vba::{ADDIN_STEPS, Placement, VbaAddins};
+use calc_host_vba::{ADDIN_STEPS, Placement, VbaAddins, calcforms::MessageLink};
 use calc_skin_host::{AddinDesk, FileOrigin, MacroCarrier, PageAddins, SkinHost, page_addin_routes};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-mod forms;
 mod office;
 mod provider;
 mod xll;
@@ -26,7 +25,7 @@ pub struct Hosted {
     vba: RefCell<VbaAddins>,
     office: RefCell<OfficeAddins>,
     xll: RefCell<XllAddins>,
-    forms: RefCell<Option<Rc<forms::WorkerLink>>>,
+    forms: RefCell<Option<Rc<MessageLink>>>,
 }
 
 impl Hosted {
@@ -38,7 +37,7 @@ impl Hosted {
 
     /// Show the UserForms of this worker's workbooks in the page, which `post` sends a message to.
     pub fn show_forms(&self, post: impl Fn(String) + 'static) {
-        *self.forms.borrow_mut() = Some(forms::WorkerLink::start(post));
+        *self.forms.borrow_mut() = Some(MessageLink::start(post));
     }
 
     /// Take a message of the page about its forms, and run what the person's input starts. Whether the page may
@@ -228,7 +227,7 @@ mod tests {
             let Message::WorkbookReply(WorkbookReply::MacroReview(review)) =
                 ask(R::ReviewMacro { procedure: Some("Module1.ArmAt".into()) }, None) else { panic!("no review") };
             let ran = ask(R::Run(Operation::RunMacro { approval: review.approval.unwrap() }), None);
-            assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none()), "{ran:?}");
+            assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none() && run.denials.is_empty()), "{ran:?}");
         };
         let rang = || hosted.host.with_session(calc_skin::SelectionCause::Open, |session| {
             let sheet = session.host().sheets()[0].id();
@@ -341,7 +340,7 @@ mod tests {
         assert!(cell(&hosted, 2).starts_with("name=Ada;"), "{}", cell(&hosted, 2));
         assert!(cell(&hosted, 2).ends_with(";saved=1;status=Saved Ada: Bolt;visible=False"), "{}", cell(&hosted, 2));
         let ended = page.next_packets().unwrap().into_iter().any(|packet| {
-            matches!(packet.envelope.message, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none())
+            matches!(packet.envelope.message, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none() && run.denials.is_empty())
         });
         assert!(ended, "the page is told that the macro ended");
     }

@@ -8,6 +8,7 @@
 //! the application's [`FormPresenter`](crate::forms::FormPresenter) and brings their input.
 
 mod drawing;
+mod message_link;
 
 use crate::dialog::{self, DialogQuestion, DialogReply, Served};
 use crate::events::{ModuleKind, ProjectModule};
@@ -27,6 +28,7 @@ use std::{
 pub use calcforms_calcvba_adapter::session::FormInput;
 pub use calcforms_calcvba_adapter::surface::SharedShaper;
 pub use drawing::{LetterWidths, PageLetters};
+pub use message_link::{LETTERS_MARK, MessageLink};
 
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.

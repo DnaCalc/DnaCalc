@@ -7,7 +7,7 @@ mod worker {
     use dna_calc_preview_worker::Hosted;
     use std::{cell::Cell, rc::Rc, time::Duration};
     use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
-    use web_sys::{DedicatedWorkerGlobalScope, MessageEvent};
+    use web_sys::{DedicatedWorkerGlobalScope, MessageEvent, MessagePort};
 
     fn post(scope: &DedicatedWorkerGlobalScope, packet: Packet) -> Result<(), JsValue> {
         let text = serde_json::to_string(&packet.envelope).map_err(|error| error.to_string())?;
@@ -174,6 +174,30 @@ mod worker {
         Ok(())
     }
 
+    /// Show UserForms in the page, on the channel it gave this Worker (web/form-carrier.js).
+    fn show_forms(scope: DedicatedWorkerGlobalScope, hosted: Rc<Hosted>, port: Rc<Connection>) {
+        let Ok(channel) = js_sys::Reflect::get(&scope, &"__dnaForms".into()).and_then(JsCast::dyn_into::<MessagePort>) else {
+            return;
+        };
+        hosted.show_forms({
+            let channel = channel.clone();
+            move |message| {
+                let _ = channel.post_message(&message.into());
+            }
+        });
+        let receive = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+            let Some(message) = event.data().as_string() else { return };
+            match hosted.take_form_message(message) {
+                Ok(true) => advance(scope.clone(), hosted.host.clone(), port.clone()),
+                Ok(false) => {}
+                Err(reason) => web_sys::console::error_1(&reason.into()),
+            }
+        });
+        // Setting the handler also lets the channel's messages in.
+        channel.set_onmessage(Some(receive.as_ref().unchecked_ref()));
+        receive.forget();
+    }
+
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let scope: DedicatedWorkerGlobalScope = js_sys::global().dyn_into()?;
@@ -187,6 +211,7 @@ mod worker {
             WritePolicy::Commit,
         ));
         deliver_addin_results(scope.clone(), hosted.clone(), port.clone());
+        show_forms(scope.clone(), hosted.clone(), port.clone());
         clock(&scope, hosted, port.clone())?;
         let receive = Closure::<dyn FnMut(MessageEvent)>::new({
             let scope = scope.clone();
