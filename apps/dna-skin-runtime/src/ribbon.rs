@@ -913,8 +913,8 @@ mod tests {
         let values: Vec<_> = resolved.controls.iter().filter(|control| control.def == "PasteValues").map(|control| control.path.clone().unwrap()).collect();
         assert_eq!(values, ["H V V", "E S V ENTER"]);
         // What is not built says who owes it.
-        let seek = tips.iter().find(|tip| tip.path == "A W G").unwrap();
-        assert_eq!(seek.action, TipAction::Missing { owner: "dc-s2xup".into() });
+        let justify = tips.iter().find(|tip| tip.path == "H F I J").unwrap();
+        assert_eq!(justify.action, TipAction::Missing { owner: "dc-s2xup".into() });
         assert_eq!((source("Bold"), source("dna:menu.edit"), source("contoso:Report")), (Source::BuiltIn, Source::Local, Source::Provider("contoso")));
         // The keymap's form is the same list.
         let tree = key_tips("excel-365-win-en-us").unwrap();
