@@ -552,7 +552,8 @@ A cycle of five and a half points gives hills at 5 and 11 and a spectrum whose p
 11 where its frequency has at least half the power of the one at 5, else 6: all 51 kept histories of this
 kind agree since 23 December, 18 of them newly. An exact cycle of 11 whose spectrum says 5 stays 5 in Excel
 (`2;4;6;5;3;2;4;8;8;6;3` seven times). What still differs are histories at the tie between a cycle and its half.
-Of 45 histories not seen before, most of them with cycles of 5.5, 6.5 and 7.5 points, 44 agree.
+Of 47 histories not seen before, most of them with cycles of 5.5, 6.5 and 7.5 points, 46 agree; the rule before
+this repair does as well on them. `ets-rules-differ.txt` has 40 on which the two rules differ.
 
 The sets are in `crates/calc-func/tests/fixtures/ets-seasons.tsv`. The line numbers and the inventory below describe the code before that.
 
