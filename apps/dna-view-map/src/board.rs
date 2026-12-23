@@ -87,13 +87,6 @@ pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
                         })
                     }}
                 </nav>
-                <div class="dna-map-tools">
-                    {button(session, "map.back", "Zoom out")}
-                    {button(session, "map.drill", "Zoom in")}
-                    {button(session, "map.inventory", "Sheets")}
-                    {button(session, "map.connections", "Connections")}
-                    {button(session, "map.companion", "Classic companion")}
-                </div>
             </header>
             <div class="dna-map-body">
                 <div class="dna-map-workbench" data-map-scope=move || match scope.get() {

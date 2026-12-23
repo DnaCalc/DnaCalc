@@ -216,6 +216,8 @@ const NOTE_TYPE: f64 = 11. * 96. / 72.;
 const NOTE_LINE: f64 = 20.;
 /// The labels "Cell:" and "Note:" with the gap after them.
 const NOTE_LABELS: f64 = 44.;
+/// The same with "Comment:", which is the widest label where a thread prints.
+const COMMENT_LABELS: f64 = 78.;
 
 fn note_width(c: char) -> f64 {
     let thousandths = match c {
@@ -262,63 +264,118 @@ fn note_lines(text: &str, width: f64) -> Vec<String> {
     lines
 }
 
-/// The width of a note's text, and the lines on one notes page.
-fn note_room(plan: &PrintPlan) -> (f64, usize) {
-    let [left, right, top, bottom, ..] = plan.margins;
-    (plan.paper_width - left - right - NOTE_LABELS, ((plan.paper_height - top - bottom) / NOTE_LINE).floor() as usize)
+/// One line of a notes page, under the address line of its cell.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NoteLine {
+    /// Stands bold and right-aligned before the text.
+    pub label: Option<&'static str>,
+    pub text: String,
+    /// The line is this time, in UTC, which the reader's clock and region write.
+    pub time: Option<String>,
 }
 
-/// What a notes page says of a note. A note longer than a page has an entry on each of its pages, and `part` counts them.
-pub fn note_part(plan: &PrintPlan, text: &str, part: usize) -> Option<String> {
-    let (width, lines) = note_room(plan);
-    note_lines(text, width).chunks(lines.checked_sub(1).filter(|n| *n > 0)?).nth(part).map(|lines| lines.join("\n"))
+/// What one notes page says of a cell: its note, or its thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoteEntry {
+    pub at: CellKey,
+    /// It began on an earlier page, so its address is not repeated.
+    pub continued: bool,
+    pub lines: Vec<NoteLine>,
 }
 
-// UI27 q8-comments-end puts the address and the note on consecutive lines
-// after the worksheet pages. Keep the note text out of geometry queries.
-// Reserve one line between entries.
-fn append_note_pages(
+fn is_thread(note: &crate::ReviewNote) -> bool {
+    note.source.as_ref().is_some_and(crate::ReviewSource::threaded)
+}
+
+/// The lines of a cell's note, or of its thread: who wrote each comment, its text and its time.
+fn cell_lines(notes: &[&crate::ReviewNote], width: f64) -> Vec<NoteLine> {
+    let say = |label: Option<&'static str>, text: &str| {
+        note_lines(text, width).into_iter().enumerate()
+            .map(move |(index, text)| NoteLine { label: label.filter(|_| index == 0), text, time: None })
+    };
+    let mut lines = Vec::new();
+    for note in notes {
+        if let Some(crate::ReviewSource::Thread { parent, timestamp, .. }) = &note.source {
+            lines.extend(say(Some(if parent.is_some() { "Reply:" } else { "Comment:" }), &note.author));
+            lines.extend(say(None, &note.text));
+            lines.extend(timestamp.iter().map(|time| NoteLine { label: None, text: time.clone(), time: Some(time.clone()) }));
+        } else {
+            lines.extend(say(Some("Note:"), &note.text));
+        }
+    }
+    lines
+}
+
+/// The notes pages of the cells `prints` chooses, by row and then by column, laid out as Excel does (dc-971p.57,
+/// 23 December 2026): the address line, the text beside its label, and an empty line between two cells. What is longer
+/// than a page goes on over the next one, without its labels. Excel stops after 79 lines of a note (seen on Letter) and
+/// says nothing of the rest; here the whole note prints.
+pub fn note_pages(
     host: &HostState,
     sheet: SheetId,
-    areas: &[GridArea],
-    plan: &mut PrintPlan,
-) -> Result<(), String> {
+    plan: &PrintPlan,
+    prints: impl Fn(CellKey) -> bool,
+) -> Result<Vec<Vec<NoteEntry>>, String> {
     use crate::printing::{MAX_PRINT_CELLS, MAX_PRINT_PAGES};
-    use calc_session_types::grid::Key;
 
-    let (width, lines) = note_room(plan);
     let mut notes = Vec::new();
     for note in host.model().definitions().review_notes(sheet) {
-        if note.compatibility || !areas.iter().any(|area| area.contains(note.at)) {
+        if note.compatibility || !prints(note.at) {
             continue;
-        }
-        if note.source.as_ref().is_some_and(|source| source.threaded()) || note.annotated {
-            return Err("Printing threaded or annotated comments is not modelled (dc-971p.57)".into());
         }
         if notes.len() == MAX_PRINT_CELLS {
             return Err("Too many notes to print (dc-971p.57)".into());
         }
         notes.push(note);
     }
-    if !notes.is_empty() && (lines < 2 || width < 2. * NOTE_TYPE) {
+    if notes.is_empty() {
+        return Ok(Vec::new());
+    }
+    // A reply may stand before its comment in the file.
+    notes.sort_by_key(|note| (note.at.row(), note.at.column(),
+        matches!(&note.source, Some(crate::ReviewSource::Thread { parent: Some(_), .. }))));
+    let labels = if notes.iter().any(|note| is_thread(note)) { COMMENT_LABELS } else { NOTE_LABELS };
+    let [left, right, top, bottom, ..] = plan.margins;
+    let width = plan.paper_width - left - right - labels;
+    let room = ((plan.paper_height - top - bottom) / NOTE_LINE).floor();
+    if room < 2. || width < 2. * NOTE_TYPE {
         return Err("The margins leave no room for the notes. Make them smaller, or print without notes.".into());
     }
-    notes.sort_by_key(|note| (note.at.row(), note.at.column()));
+    let room = room as usize;
+    let mut pages: Vec<Vec<NoteEntry>> = Vec::new();
     let mut remaining = 0;
-    for note in notes {
-        for part in note_lines(&note.text, width).chunks(lines - 1) {
-            let needed = 1 + part.len();
-            if needed > remaining {
-                if plan.page_count() >= MAX_PRINT_PAGES {
+    for cell in notes.chunk_by(|a, b| a.at == b.at) {
+        let mut lines = cell_lines(cell, width).into_iter().peekable();
+        let mut continued = false;
+        while lines.peek().is_some() {
+            let address = usize::from(!continued);
+            if continued || address + lines.len() > remaining {
+                if plan.pages.len() + pages.len() >= MAX_PRINT_PAGES {
                     return Err("Notes exceed the 200-page print limit (dc-971p.57)".into());
                 }
-                plan.note_pages.push(Vec::new());
-                remaining = lines;
+                pages.push(Vec::new());
+                remaining = room;
             }
-            plan.note_pages.last_mut().expect("allocated a notes page").push(Key::of(note.at));
-            remaining = remaining.saturating_sub(needed + 1);
+            let lines: Vec<_> = lines.by_ref().take(remaining - address).collect();
+            remaining = remaining.saturating_sub(address + lines.len() + 1);
+            pages.last_mut().expect("allocated a notes page").push(NoteEntry { at: cell[0].at, continued, lines });
+            continued = true;
         }
     }
+    Ok(pages)
+}
+
+// Keep the note text out of geometry queries.
+fn append_note_pages(
+    host: &HostState,
+    sheet: SheetId,
+    areas: &[GridArea],
+    plan: &mut PrintPlan,
+) -> Result<(), String> {
+    let pages = note_pages(host, sheet, plan, |at| areas.iter().any(|area| area.contains(at)))?;
+    plan.note_pages = pages.iter()
+        .map(|page| page.iter().map(|entry| calc_session_types::grid::Key::of(entry.at)).collect())
+        .collect();
     Ok(())
 }
 
