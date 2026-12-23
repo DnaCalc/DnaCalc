@@ -83,6 +83,25 @@ pub(super) fn gridlines(minor: bool, color: Option<&str>, paint: &calc_doc_model
     bytes
 }
 
+/// The table under a plot; `namespace` as for [`gridlines`].
+pub(super) fn data_table(table: &calc_doc_model::ChartDataTable, namespace: &str) -> Vec<u8> {
+    let mut bytes = format!("<c:dTable{namespace}>").into_bytes();
+    for (name, on) in [
+        ("showHorzBorder", table.horizontal),
+        ("showVertBorder", table.vertical),
+        ("showOutline", table.outline),
+        ("showKeys", table.keys),
+    ] {
+        bytes.extend(format!("<c:{name} val=\"{}\"/>", u8::from(on)).into_bytes());
+    }
+    bytes.extend(outline(None, &table.paint));
+    if table.text != Default::default() {
+        bytes.extend(font::fresh(&table.text));
+    }
+    bytes.extend(b"</c:dTable>");
+    bytes
+}
+
 /// Whether the plots stand in one chart as a combination: upright columns, lines and areas, each kind once on a pair of
 /// axes, of which there are two.
 fn combination(plots: &[ChartPlot]) -> bool {
@@ -571,6 +590,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         }
         bytes.extend(format!("</c:{}>", a.kind).as_bytes());
     }
+    if let Some(table) = &chart.data_table {
+        bytes.extend(data_table(table, ""));
+    }
     bytes.extend(colour::fresh_fill(chart.plot_fill.as_deref(), &chart.plot_border));
     bytes.extend(b"</c:plotArea>");
     if let Some(pos) = &chart.legend {
@@ -757,6 +779,7 @@ fn empty(part: String) -> Chart {
         area_fill: None,
         area_paint: Default::default(),
         plot_paint: Default::default(),
+        data_table: None,
         plot_fill: None,
         area_border: Default::default(),
         plot_border: Default::default(),

@@ -899,12 +899,17 @@ fn region(
                     corner: (layout.col_start(note.at.3 + 1) - x, layout.row_start(note.at.2) - y),
                     scale: 1.,
                 };
-                super::reviews::open_note(note.at, &note.text, &note.look, place)
+                // In black and white the text is black, while the boxes keep their fill (Excel 16.0.20625, dc-971p.57).
+                let mut look = note.look.clone();
+                if monochrome {
+                    look.runs.iter_mut().for_each(|run| run.color = None);
+                }
+                super::reviews::open_note(note.at, &note.text, &look, place)
             })
         }).collect_view();
         view! { <div style:position="absolute" style:left="0" style:top="0" style:overflow="hidden"
-            style:width=px(region.width) style:height=px(region.height)
-            style:filter=monochrome.then_some("grayscale(1)")>{drawn}{controls}{notes}</div> }
+            style:width=px(region.width) style:height=px(region.height)>
+            <div style:position="absolute" style:inset="0" style:filter=monochrome.then_some("grayscale(1)")>{drawn}{controls}</div>{notes}</div> }
     });
     let rows = (first.2..=last.2)
         .filter(|&r| layout.height(r) > 0.)

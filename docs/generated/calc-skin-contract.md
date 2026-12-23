@@ -2067,7 +2067,7 @@ Defined in `crates/calc-skin/src/filter.rs`.
 | Variant | Carries | Since | Feature | What |
 |---|---|---|---|---|
 | `Label` | `test: PivotTest`, `text: String`, `upper?: Option<String>` | 1.47 |  | The labels, compared with a text as typed. |
-| `Date` | `test: PivotTest`, `date: String`, `upper?: Option<String>` | 1.54 |  | The dates, compared with a date as typed in the workbook's region. |
+| `Date` | `test: PivotTest`, `date: String`, `upper?: Option<String>`, `whole_days?: bool` | 1.54 |  | The dates, compared with a date as typed in the workbook's region. |
 | `Period` | `FilterPeriod` | 1.54 |  | The dates of a period. |
 | `Value` | `measure: u32`, `test: PivotTest`, `number: String`, `upper?: Option<String>` | 1.47 |  | The totals, compared with a number as typed. |
 | `Top` | `measure: u32`, `by: PivotTop`, `smallest: bool`, `amount: String` | 1.47 |  | The items with the largest or `smallest` totals. |

@@ -362,6 +362,7 @@ fn read_chart_xml_within(
         plot_fill: None,
         area_paint: Default::default(),
         plot_paint: Default::default(),
+        data_table: None,
         area_border: Default::default(),
         plot_border: Default::default(),
         element_text_complex: Default::default(),
@@ -659,6 +660,13 @@ fn read_chart_xml_within(
             continue;
         }
         if element.name.is(CHART_NAMESPACE, "txPr") {
+            if path.iter().map(String::as_str).eq(["chart", "plotArea", "dTable"]) {
+                let text = read_text_style(&mut events)?;
+                if let Some(table) = &mut chart.data_table {
+                    table.text = text;
+                }
+                continue;
+            }
             let target = match path
                 .iter()
                 .map(String::as_str)
@@ -1792,6 +1800,19 @@ fn read_paint(
                 }
                 return;
             }
+            (["chart", "plotArea"], "dTable") => return chart.data_table = Some(Default::default()),
+            (["chart", "plotArea", "dTable"], "showHorzBorder" | "showVertBorder" | "showOutline" | "showKeys") => {
+                if let Some(table) = &mut chart.data_table {
+                    match local {
+                        "showHorzBorder" => table.horizontal = on,
+                        "showVertBorder" => table.vertical = on,
+                        "showOutline" => table.outline = on,
+                        _ => table.keys = on,
+                    }
+                }
+                return;
+            }
+            (["chart", "plotArea", "dTable", "spPr", rest @ ..], _) => (chart.data_table.as_mut().map(|table| &mut table.paint), rest),
             (["spPr", rest @ ..], _) => (Some(&mut chart.area_paint), rest),
             (["chart", "plotArea", "spPr", rest @ ..], _) => (Some(&mut chart.plot_paint), rest),
             (["chart", "plotArea", axis, "spPr", rest @ ..], _) if axis.ends_with("Ax") => {

@@ -97,11 +97,11 @@ fn set(book: &mut HostSession, field: usize, rule: Option<PivotRule>) {
 }
 
 fn label(test: PivotTest, operand: &str, upper: Option<&str>) -> PivotRule {
-    PivotRule::Label(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) })
+    PivotRule::Label(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned), whole_days: false })
 }
 
 fn value(measure: u32, test: PivotTest, operand: &str, upper: Option<&str>) -> PivotRule {
-    PivotRule::Value { measure, condition: PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) } }
+    PivotRule::Value { measure, condition: PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned), whole_days: false } }
 }
 
 fn top(by: PivotTop, smallest: bool, amount: &str) -> PivotRule {
@@ -284,11 +284,11 @@ fn dc_2y7n7__two_value_filters_run_in_the_order_they_were_set() {
 
 /// A new PivotTable at T5 over `lines`, whose first line has the headings and whose last column is summed.
 fn made(lines: &str, rows: &[u32], columns: &[u32]) -> HostSession {
-    made_with(lines, rows, columns, |_, _| {})
+    made_with(lines, rows, columns, &["sum"], |_, _| {})
 }
 
-/// The same, after `prepare` has seen the source.
-fn made_with(lines: &str, rows: &[u32], columns: &[u32], prepare: impl Fn(&mut HostSession, GridArea)) -> HostSession {
+/// The same with the last column summed up in each of these ways, after `prepare` has seen the source.
+fn made_with(lines: &str, rows: &[u32], columns: &[u32], ways: &[&str], prepare: impl Fn(&mut HostSession, GridArea)) -> HostSession {
     let mut book = open(CROSS);
     // The workbook's own PivotTable stands in the way of helpers that take the first one.
     let host = book.host();
@@ -311,7 +311,7 @@ fn made_with(lines: &str, rows: &[u32], columns: &[u32], prepare: impl Fn(&mut H
         destination: format!("'{sheet}'!T5"),
         rows: rows.to_vec(),
         columns: columns.to_vec(),
-        values: vec![(last.column() - 1, "sum".into())],
+        values: ways.iter().map(|way| (last.column() - 1, (*way).into())).collect(),
         pages: Vec::new(),
     }));
     assert!(receipt.accepted(), "{receipt:?}");
@@ -412,6 +412,44 @@ fn dc_2y7n7__a_sort_by_value_works_with_two_row_fields_and_unticked_items() {
     }
 }
 
+/// A field is sorted by what the table shows of a value field: counts, averages and extremes as well as sums.
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__a_field_is_sorted_by_counts_averages_and_extremes() {
+    let one = "R,N a,1 a,2 a,3 b,10 c,-4 c,9";
+    let two = "R,S,N p,u,1 p,u,1 p,v,9 q,u,2 q,v,3 q,v,4 q,v,5";
+    for (lines, rows, ways, sorts, expected) in [
+        (one, &[0][..], &["count"][..], &[(0, false)][..], "b c a"),
+        (one, &[0], &["countNums"], &[(0, true)], "a c b"),
+        (one, &[0], &["average"], &[(0, true)], "b c a"),
+        (one, &[0], &["max"], &[(0, false)], "a c b"),
+        (one, &[0], &["min"], &[(0, false)], "c a b"),
+        (one, &[0], &["sum", "count"], &[(0, false)], "c a b"),
+        (two, &[0, 1], &["count"], &[(0, true), (1, true)], "q v u p u v"),
+        (two, &[0, 1], &["average"], &[(1, true)], "p v u q v u"),
+    ] {
+        let mut book = made_with(lines, rows, &[], ways, |_, _| {});
+        for &(field, descending) in sorts {
+            sort(&mut book, field, descending);
+        }
+        assert_eq!(names(&book), expected, "{ways:?} {sorts:?}: {}", shown(&book));
+        let mut again = open(&saved(&mut book));
+        assert_eq!(names(&again), expected);
+        refresh(&mut again).unwrap();
+        assert_eq!(names(&again), expected, "{ways:?} {sorts:?} refreshed");
+    }
+    // By the second of two value fields.
+    let mut book = made_with(one, &[0], &[], &["sum", "count"], |_, _| {});
+    let by_count = calc_host::PivotSort::Sorted { descending: true, by: Some(1) };
+    on_arrow(&mut book, 0, |host, at| calc_host::prepare_pivot_sort(host, at, 0, by_count));
+    assert_eq!(names(&book), "a c b", "{}", shown(&book));
+    // The items with the most records.
+    let mut book = made_with(one, &[0], &[], &["count"], |_, _| {});
+    let most = top(PivotTop::Items, false, "2");
+    on_arrow(&mut book, 0, |host, at| calc_host::prepare_pivot_rule(host, at, 0, Some(most)));
+    assert_eq!(names(&book), "a c", "{}", shown(&book));
+}
+
 /// Excel 16.0.20625, 23 December 2026 (dc-2y7n7).
 #[test]
 /// Native-only: opens the Excel-saved workbook file of the fixture set.
@@ -480,7 +518,7 @@ fn dc_2y7n7__dates_stay_dates_on_the_rows_and_columns_of_a_pivot_table() {
     let source_format = |book: &HostSession| {
         book.host().number_format_id(CellKey::new(area(book).first().sheet(), 61, 1).unwrap()).unwrap()
     };
-    let mut book = made_with(lines, &[0], &[1], as_dates);
+    let mut book = made_with(lines, &[0], &[1], &["sum"], as_dates);
     let format = source_format(&book);
     assert_ne!(format, 0);
     assert_eq!(names(&book), "46022 46027 46059");
@@ -525,7 +563,7 @@ fn dc_2y7n7__date_filters_show_and_save_what_excel_does() {
     // 2025-12-22, 2026-02-06, 2026-12-18, 2026-12-22, 2026-12-23, 2027-01-04.
     let lines = "D,S,N 46013,u,1 46059,u,2 46374,v,3 46378,v,4 46379,u,5 46391,v,6";
     let date = |test, operand: &str, upper: Option<&str>| {
-        PivotRule::Date(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) })
+        PivotRule::Date(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned), whole_days: false })
     };
     let period = |name: &str| PivotRule::Period(name.into());
     let custom = |kind: &str, both: bool, criteria: &[(&str, &str)]| {
@@ -578,7 +616,7 @@ fn dc_2y7n7__date_filters_show_and_save_what_excel_does() {
         (period("M12"), "46013 46374 46378 46379", dynamic("M12", None)),
         (period("tomorrow"), "", dynamic("tomorrow", Some((46380, 46381)))),
     ];
-    let mut book = made_with(lines, &[0], &[1], as_dates);
+    let mut book = made_with(lines, &[0], &[1], &["sum"], as_dates);
     let refused = calc_host::prepare_pivot_rule(book.host(), arrow(&book), 0, Some(period("today"))).unwrap_err();
     assert!(refused.contains("clock"), "{refused}");
     book.set_clock(Some(46379.6));
@@ -621,4 +659,124 @@ fn dc_2y7n7__date_filters_show_and_save_what_excel_does() {
 
 fn sort_labels(book: &mut HostSession) {
     on_arrow(book, 0, |host, at| calc_host::prepare_pivot_sort(host, at, 0, PivotSort::Sorted { descending: true, by: None }));
+}
+
+/// Each cell of the table with its value, number format and alignment.
+fn looks(book: &HostSession) -> Vec<String> {
+    let (host, area) = (book.host(), area(book));
+    let mut found = Vec::new();
+    for row in area.first().row()..=area.last().row() {
+        for column in area.first().column()..=area.last().column() {
+            let at = CellKey::new(area.first().sheet(), row, column).unwrap();
+            let alignment = host.styles().cell_formats[host.cell_style(at) as usize].alignment.clone().unwrap_or_default();
+            found.push(format!("{row},{column} {} {} {} {}", cell(book, at), host.number_format(at).unwrap_or("General"),
+                alignment.horizontal.unwrap_or_default(), alignment.indent.unwrap_or_default()));
+        }
+    }
+    found
+}
+
+/// Dates of one field in two number formats: each label has the one of its own source cell, dates on the rows stand on
+/// the left and those on the columns do not (Excel 16.0.20625, 23 December 2026, dc-2y7n7).
+#[test]
+/// Native-only: opens the Excel-saved workbook files of the fixture set.
+fn dc_2y7n7__each_date_label_has_the_format_of_its_source_cell() {
+    let rows = open(include_bytes!("fixtures/pivot/filters/mixed-dates-rows.xlsx"));
+    let columns = open(include_bytes!("fixtures/pivot/filters/mixed-dates-columns.xlsx"));
+    let (on_rows, on_columns) = (looks(&rows), looks(&columns));
+    assert!(on_rows.iter().any(|cell| cell.contains("46376.5 m/d/yyyy h:mm left")), "{on_rows:?}");
+    let listed = |book: &HostSession| calc_host::pivot_field_choices(book.host(), area(book).first(), Some(0)).unwrap().items
+        .into_iter().map(|item| item.1).collect::<Vec<_>>();
+    assert_eq!(listed(&rows), ["12/18/2026", "12/19/2026", "12/20/2026 12:00", "12/23/2026", "12/26/2026", "1/3/2027", "(blank)"]);
+
+    // From the file as it was opened, and after a refresh.
+    for refreshed in [false, true] {
+        let mut book = open(include_bytes!("fixtures/pivot/filters/mixed-dates-rows.xlsx"));
+        if refreshed {
+            refresh(&mut book).unwrap();
+            assert_eq!(looks(&book), on_rows);
+        }
+        set_layout(&mut book, vec![1], vec![0]).unwrap();
+        assert_eq!(looks(&book), on_columns, "refreshed {refreshed}");
+        set_layout(&mut book, vec![0], vec![]).unwrap();
+        assert_eq!(looks(&book), on_rows, "refreshed {refreshed}");
+        let file = saved(&mut book);
+        let mut again = open(&file);
+        assert_eq!((looks(&again), listed(&again)), (on_rows.clone(), listed(&rows)));
+        refresh(&mut again).unwrap();
+        assert_eq!(looks(&again), on_rows);
+    }
+}
+
+/// Row labels in compact form stand on the left, an inner field one step in; in another place nothing of it stays.
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__row_labels_stand_on_the_left_with_an_indent_for_an_inner_field() {
+    let mut book = made("A,B,N 1,7,1 2,7,2 2,8,3", &[0, 1], &[]);
+    let aligned = |book: &HostSession| looks(book).into_iter().filter(|cell| cell.contains(" left "))
+        .map(|cell| cell.split_once(' ').unwrap().1.trim_end().to_owned()).collect::<Vec<_>>().join(" / ");
+    let whole = "1 General left / 7 General left 1 / 2 General left / 7 General left 1 / 8 General left 1 / Grand Total General left";
+    assert_eq!(aligned(&book), whole);
+    let first = area(&book);
+    set_layout(&mut book, vec![1], vec![0]).unwrap();
+    assert_eq!(aligned(&book), "7 General left / 8 General left / Grand Total General left");
+    let host = book.host();
+    let left: usize = (first.first().row()..=first.last().row())
+        .filter(|&row| host.styles().cell_formats[host.cell_style(CellKey::new(first.sheet(), row, first.first().column()).unwrap()) as usize]
+            .alignment.as_ref().is_some_and(|alignment| alignment.horizontal.is_some()))
+        .count();
+    assert_eq!(left, 3);
+    set_layout(&mut book, vec![0, 1], vec![]).unwrap();
+    assert_eq!(aligned(&book), whole);
+}
+
+/// Excel's own workbooks with dates: a refresh gives what it saved, and so does its filter set anew, in the table and in
+/// the file (Excel 16.0.20625, 23 December 2026, dc-2y7n7).
+#[test]
+/// Native-only: opens the Excel-saved workbook files of the fixture set.
+fn dc_2y7n7__dates_with_blanks_times_and_whole_days_are_as_in_excels_workbooks() {
+    macro_rules! file {
+        ($name:literal) => {
+            ($name, &include_bytes!(concat!("fixtures/pivot/filters/dates/", $name, ".xlsx"))[..])
+        };
+    }
+    // Excel gives a total's label the format of its field's dates as well. It is text, so nothing shows of it.
+    let looks = |book: &HostSession| looks(book).into_iter().map(|cell| {
+        cell.split_once("Total").filter(|(date, _)| !date.contains("Amount")).map(|(date, _)| format!("{date}Total")).unwrap_or(cell)
+    }).collect::<Vec<_>>();
+    for ((name, bytes), days) in [
+        (file!("1-not-equal"), Some(false)), (file!("1-not-between"), Some(false)), (file!("2-two-formats"), None),
+        (file!("3-times"), None), (file!("4-equal-whole-True"), Some(true)), (file!("4-before-whole-True"), Some(true)),
+        (file!("4-between-whole-True"), Some(true)), (file!("4-equal-whole-False"), Some(false)), (file!("6-outer"), None),
+    ] {
+        let excel = looks(&open(bytes));
+        let mut book = open(bytes);
+        refresh(&mut book).unwrap();
+        assert_eq!(looks(&book), excel, "{name}");
+        const CACHE: &str = "xl/pivotCache/pivotCacheDefinition1.xml";
+        let ends = |xml: String| ["minDate", "maxDate"].map(|end| xml.split_once(&format!("{end}=\"")).unwrap().1.split('"').next().unwrap().to_owned());
+        assert_eq!(ends(part_text(&saved(&mut book), CACHE)), ends(part_text(bytes, CACHE)), "{name}");
+        let at = area(&book).first();
+        let choices = calc_host::pivot_field_choices(book.host(), at, Some(0)).unwrap();
+        assert!(choices.by_date && !choices.by_label, "{name}");
+        let Some(days) = days else { continue };
+        let [PivotRule::Date(condition)] = &choices.rules[..] else { panic!("{name}: {:?}", choices.rules) };
+        assert_eq!(condition.whole_days, days, "{name}");
+        let clear = calc_host::prepare_pivot_rule(book.host(), at, 0, None).unwrap().unwrap();
+        commit(&mut book, clear);
+        assert_ne!(looks(&book), excel, "{name}");
+        let set = calc_host::prepare_pivot_rule(book.host(), at, 0, Some(choices.rules[0].clone())).unwrap().unwrap();
+        commit(&mut book, set);
+        assert_eq!(looks(&book), excel, "{name}");
+        assert_eq!(tags(&part_text(&saved(&mut book), PART), "filters"), tags(&part_text(bytes, PART), "filters"), "{name}");
+    }
+
+    // A subtotal repeats the date in the field's number format.
+    let mut book = open(include_bytes!("fixtures/pivot/filters/dates/6-outer.xlsx"));
+    let totals = |book: &HostSession| shown(book).matches(" Total").count();
+    let before = totals(&book);
+    assert!(before > 2, "{}", shown(&book));
+    set_layout(&mut book, vec![0], vec![]).unwrap();
+    set_layout(&mut book, vec![0, 1], vec![]).unwrap();
+    assert_eq!(totals(&book), before, "{}", shown(&book));
 }

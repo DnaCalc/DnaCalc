@@ -866,7 +866,7 @@ pub(super) fn render_axes(
                     Some(level) => level == 0 || table.data_fields.len() == 1,
                     None => table.column_fields.contains(&(field as i32)) && source_columns == 1,
                 };
-                !on_axis || table.data_fields.get(measure).is_none_or(|data| data.subtotal != "sum")
+                !on_axis || measure >= table.data_fields.len()
             }))
     {
         return Err(bad("This value sort layout is not modelled"));
@@ -1044,6 +1044,7 @@ pub(super) fn render_axes(
                     old: 0,
                     hidden: false,
                     caption: None,
+                    text: None,
                     format: None,
                 }])
             } else if field == usize::MAX {
@@ -1063,6 +1064,7 @@ pub(super) fn render_axes(
                         old: i,
                         hidden: false,
                         caption: None,
+                        text: None,
                         format: None,
                     })
                     .collect())
@@ -1469,7 +1471,9 @@ pub(super) fn render_axes(
         Some(saved.attributes.get("sortType").is_some_and(|sort| sort == "descending"))
     }).collect();
     for (level, _) in inner_sorts.iter().enumerate().filter(|(_, sort)| sort.is_some()) {
-        let finite = |total: &Total| matches!(total.result("sum").core_ref(), calc_value::CoreRef::Number(n) if n.is_finite());
+        // Its totals are those of the only value field.
+        let shown = table.data_fields[0].subtotal.as_str();
+        let finite = |total: &Total| matches!(total.result(shown).core_ref(), calc_value::CoreRef::Number(n) if n.is_finite());
         if !row_totals[level].values().all(finite) {
             return Err(bad("Nonnumeric inner value-sort totals are not modelled"));
         }
