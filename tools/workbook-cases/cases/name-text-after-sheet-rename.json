@@ -1,0 +1,32 @@
+{
+  "case": "name-text-after-sheet-rename",
+  "description": "after [\"rename-sheet\",\"R\",\"Other name\"] and [\"rename-sheet\",\"Other name\",\"R\"]: definitions of : [(\"name Twice\", \"R!$A$1*2\")], not [(\"name Twice\", \"'R'!$A$1*2\")]",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "name-text-after-sheet-rename",
+    "detail": "after [\"rename-sheet\",\"R\",\"Other name\"] and [\"rename-sheet\",\"Other name\",\"R\"]: definitions of : [(\"name Twice\", \"R!$A$1*2\")], not [(\"name Twice\", \"'R'!$A$1*2\")]",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "there-and-back",
+    "seed": 11,
+    "signature": "there-and-back | definitions | name | "
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "name",
+      "Twice",
+      "=R!$A$1*2"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "R"
+      }
+    ]
+  }
+}

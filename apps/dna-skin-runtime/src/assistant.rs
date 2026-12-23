@@ -187,7 +187,7 @@ fn totals(sheet: Sheet, cells: &Cells, offers: &mut Vec<Offer>) {
                 title: format!("Add up {head} in {}", address(below, column)),
                 why: format!("{} numbers stand in {whole} without a total.", run.len()),
                 at,
-                changes: vec![ModelChange::Enter { at, text: format!("=SUM({whole})") }],
+                changes: vec![ModelChange::Enter { at, text: format!("=SUM({whole})"), over: false }],
             });
         }
     }
@@ -429,9 +429,9 @@ fn enter(text: &str, area: Area, place: Place) -> Offer {
         why: String::new(),
         at: area.0,
         changes: vec![if area.0 == area.1 {
-            ModelChange::Enter { at: area.0, text: text.into() }
+            ModelChange::Enter { at: area.0, text: text.into(), over: false }
         } else {
-            ModelChange::EnterSelection { at: area.0, areas: vec![area], text: text.into() }
+            ModelChange::EnterSelection { at: area.0, areas: vec![area], text: text.into(), over: false }
         }],
     }
 }
@@ -450,7 +450,7 @@ fn spread(values: &str, at: Key, across: bool) -> Option<Offer> {
         why: String::new(),
         at,
         changes: items.iter().enumerate().filter(|(_, item)| !item.is_empty())
-            .map(|(index, item)| ModelChange::Enter { at: place(index), text: meant(item) }).collect(),
+            .map(|(index, item)| ModelChange::Enter { at: place(index), text: meant(item), over: false }).collect(),
     })
 }
 
@@ -487,7 +487,7 @@ fn aggregate(function: &str, rest: &str, place: Place) -> Option<Offer> {
     at.cell()?;
     let sheet = if (at.0, at.1) == (first.0, first.1) { String::new() } else { format!("{}!", quoted_sheet(place.sheet_name(first)?)) };
     let text = format!("={function}({sheet}{})", spelled(source));
-    Some(Offer { title: format!("Enter {text} in {}", address(at.2, at.3)), why: String::new(), at, changes: vec![ModelChange::Enter { at, text }] })
+    Some(Offer { title: format!("Enter {text} in {}", address(at.2, at.3)), why: String::new(), at, changes: vec![ModelChange::Enter { at, text, over: false }] })
 }
 
 /// Speech as it would be written: `b 2 times c 2` is `b2*c2`.
@@ -603,7 +603,7 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_uzzx8__plain_instructions_become_changes() {
-        let enter = |name: &str, text: &str| ModelChange::Enter { at: at(name), text: text.into() };
+        let enter = |name: &str, text: &str| ModelChange::Enter { at: at(name), text: text.into(), over: false };
         for (text, changes) in [
             ("set B4 to 5", vec![enter("B4", "5")]),
             ("b4 = 7%", vec![enter("B4", "7%")]),
@@ -620,7 +620,7 @@ mod tests {
             ("fill C2 down to C4", vec![ModelChange::FillRange { selected: Area(at("C2"), at("C4")), direction: FillDirection::Down }]),
             ("clear A1:B2", vec![ModelChange::ClearContents { areas: vec![Area(at("A1"), at("B2"))] }]),
             ("name B1 Interest rate", vec![define("Interest_rate", "Sheet1", Area(at("B1"), at("B1")))]),
-            ("set 'My Costs'!A1 to 1", vec![ModelChange::Enter { at: Key(1, 0, 1, 1), text: "1".into() }]),
+            ("set 'My Costs'!A1 to 1", vec![ModelChange::Enter { at: Key(1, 0, 1, 1), text: "1".into(), over: false }]),
         ] {
             let Reading::Offer(offer) = told(text) else { panic!("{text} was not read") };
             assert_eq!(offer.changes, changes, "{text}");

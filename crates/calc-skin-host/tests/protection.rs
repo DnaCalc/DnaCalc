@@ -32,7 +32,7 @@ impl Page {
         let page = Self::open(blank_package());
         let sheet = page.sheet();
         for (row, text) in [(1, "3"), (2, "1"), (3, "2")] {
-            page.commit(ModelChange::Enter { at: key(sheet, row, 1), text: text.into() }).unwrap();
+            page.commit(ModelChange::Enter { at: key(sheet, row, 1), text: text.into(), over: false }).unwrap();
         }
         page.commit(ModelChange::FormatCells {
             areas: vec![one(sheet, 2, 2), one(sheet, 4, 4)],
@@ -132,11 +132,11 @@ fn dc_7z17s__a_protected_sheet_refuses_locked_cells_reopens_and_unlocks_with_its
         let sheet = page.sheet();
         let target = ProtectionTarget::Sheet(sheet);
         assert!(matches!(
-            page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "9".into() }),
+            page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "9".into(), over: false }),
             Err(Refusal::Protected(_))
         ));
         assert!(page.commit(ModelChange::ClearContents { areas: vec![one(sheet, 1, 1)] }).is_err());
-        page.commit(ModelChange::Enter { at: key(sheet, 2, 2), text: "7".into() }).unwrap();
+        page.commit(ModelChange::Enter { at: key(sheet, 2, 2), text: "7".into(), over: false }).unwrap();
         page.commit(ModelChange::ClearContents { areas: vec![one(sheet, 2, 2)] }).unwrap();
         assert_eq!((page.input(1, 1), page.input(2, 2)), ("3".into(), String::new()));
 
@@ -148,8 +148,8 @@ fn dc_7z17s__a_protected_sheet_refuses_locked_cells_reopens_and_unlocks_with_its
         assert_eq!((page.book(), page.history()), before);
         page.unprotect(target, Some("Sesame")).unwrap();
         assert_eq!(page.protection(), None);
-        page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "9".into() }).unwrap();
-        page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "3".into() }).unwrap();
+        page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "9".into(), over: false }).unwrap();
+        page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "3".into(), over: false }).unwrap();
     }
 }
 
@@ -266,7 +266,7 @@ fn dc_7z17s__a_protected_structure_blocks_the_sheets_and_keeps_the_history() {
         ] {
             assert!(page.commit(change.clone()).is_err(), "{change:?}");
         }
-        page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "8".into() }).unwrap();
+        page.commit(ModelChange::Enter { at: key(sheet, 1, 1), text: "8".into(), over: false }).unwrap();
         let depth = page.history();
         assert_eq!(page.unprotect(ProtectionTarget::Structure, Some("book")), Err(WRONG));
         page.unprotect(ProtectionTarget::Structure, Some("Book")).unwrap();
@@ -388,7 +388,7 @@ fn dc_5m6h8__a_person_filters_links_and_annotates_where_the_list_allows_it() {
     }
     assert!(matches!(choices(), Err(Refusal::Protected(_))));
     protected(rename());
-    page.commit(ModelChange::Enter { at: key(sheet, 4, 4), text: "5".into() }).unwrap();
+    page.commit(ModelChange::Enter { at: key(sheet, 4, 4), text: "5".into(), over: false }).unwrap();
     page.commit(ModelChange::SaveScenarioCells {
         scenario: ScenarioRef { sheet, name: "Added".into() },
         areas: vec![one(sheet, 4, 4)],

@@ -73,14 +73,17 @@ pub fn print_areas(
         return crate::print_references(host, sheet, print_area);
     }
     let (mut bottom, mut right) = extent;
-    // Chart and picture anchors can extend beyond the last populated cell.
+    // Charts, pictures, shapes and controls can extend beyond the last populated cell.
     // Read only the frames so break queries need no rendering or calculation.
     let charts = host.model().definitions().charts(sheet).iter()
         .filter(|c| !c.hidden).map(|c| (&c.anchor, c.edit_as.as_deref()));
-    let pictures = host.shapes(sheet).iter()
-        .filter(|s| s.kind == crate::ShapeKind::Picture && s.prints && !s.hidden)
+    let shapes = host.shapes(sheet).iter()
+        .filter(|s| s.prints && !s.hidden)
         .map(|s| (&s.anchor, s.edit_as.as_deref()));
-    let mut frames = charts.chain(pictures).peekable();
+    let controls = host.model().definitions().controls(sheet).iter()
+        .filter(|c| c.prints && !c.hidden)
+        .map(|c| (&c.anchor, None));
+    let mut frames = charts.chain(shapes).chain(controls).peekable();
     if frames.peek().is_some() {
         let metrics = calc_session_types::metrics::sheet_metrics(Some(geometry.bands()));
         let corner = |point: crate::ChartCorner| (
@@ -107,6 +110,12 @@ pub fn print_areas(
     if let Some(a) = host.used_area(sheet) {
         bottom = bottom.max(a.last().row());
         right = right.max(a.last().column());
+    }
+    for line in host.model().definitions().sparklines(sheet).iter().flat_map(|group| &group.sparklines) {
+        if let Some(cell) = host.sparkline_cell(sheet, &line.cell) {
+            bottom = bottom.max(cell.row());
+            right = right.max(cell.column());
+        }
     }
     for r in crate::format_regions(host, GridArea::full_sheet(sheet))?
         .into_iter()
@@ -192,10 +201,82 @@ pub fn plan_for_areas(
     Ok(plan)
 }
 
+/// Widths of the characters from the space to the tilde, in thousandths of the type size (Helvetica's metrics).
+/// The page's note font, Aptos Narrow or Calibri, is narrower, and its fallback has these widths, so a line
+/// cut to them always fits.
+const NOTE_WIDTHS: [u16; 95] = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556, 556,
+    556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+    667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556,
+    556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+/// 11 points in page pixels.
+const NOTE_TYPE: f64 = 11. * 96. / 72.;
+/// The height of a line on a notes page.
+const NOTE_LINE: f64 = 20.;
+/// The labels "Cell:" and "Note:" with the gap after them.
+const NOTE_LABELS: f64 = 44.;
+
+fn note_width(c: char) -> f64 {
+    let thousandths = match c {
+        ' '..='~' => NOTE_WIDTHS[c as usize - 32],
+        '\u{80}'..='\u{24f}' => 800,
+        '\u{10000}'.. => 1400,
+        _ => 1000,
+    };
+    f64::from(thousandths) / 1000. * NOTE_TYPE
+}
+
+/// The lines of a note on a notes page: its own line breaks, and a break at a space, or inside a word longer than the
+/// line, where the text is wider than the page.
+fn note_lines(text: &str, width: f64) -> Vec<String> {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n").replace('\t', "    ");
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut rest = paragraph;
+        loop {
+            let (mut used, mut space, mut cut) = (0., None, None);
+            for (at, c) in rest.char_indices() {
+                // Spaces at the end of a line take no room.
+                if c == ' ' {
+                    space = Some(at);
+                    used += note_width(c);
+                    continue;
+                }
+                used += note_width(c);
+                if used > width && at > 0 {
+                    cut = Some(at);
+                    break;
+                }
+            }
+            let Some(cut) = cut else {
+                lines.push(rest.to_owned());
+                break;
+            };
+            // An indent is not a place to break: the line would be empty.
+            let at = space.filter(|at| !rest[..*at].trim().is_empty()).map_or(cut, |at| at + 1);
+            lines.push(rest[..at].trim_end().to_owned());
+            rest = &rest[at..];
+        }
+    }
+    lines
+}
+
+/// The width of a note's text, and the lines on one notes page.
+fn note_room(plan: &PrintPlan) -> (f64, usize) {
+    let [left, right, top, bottom, ..] = plan.margins;
+    (plan.paper_width - left - right - NOTE_LABELS, ((plan.paper_height - top - bottom) / NOTE_LINE).floor() as usize)
+}
+
+/// What a notes page says of a note. A note longer than a page has an entry on each of its pages, and `part` counts them.
+pub fn note_part(plan: &PrintPlan, text: &str, part: usize) -> Option<String> {
+    let (width, lines) = note_room(plan);
+    note_lines(text, width).chunks(lines.checked_sub(1).filter(|n| *n > 0)?).nth(part).map(|lines| lines.join("\n"))
+}
+
 // UI27 q8-comments-end puts the address and the note on consecutive lines
 // after the worksheet pages. Keep the note text out of geometry queries.
-// Reserve one line between entries. Until wrapping is measured, only fit
-// explicit lines with room for a full em per UTF-16 unit.
+// Reserve one line between entries.
 fn append_note_pages(
     host: &HostState,
     sheet: SheetId,
@@ -205,9 +286,7 @@ fn append_note_pages(
     use crate::printing::{MAX_PRINT_CELLS, MAX_PRINT_PAGES};
     use calc_session_types::grid::Key;
 
-    let [left, right, top, bottom, ..] = plan.margins;
-    let width = plan.paper_width - left - right;
-    let lines = ((plan.paper_height - top - bottom) / 20.).floor() as usize;
+    let (width, lines) = note_room(plan);
     let mut notes = Vec::new();
     for note in host.model().definitions().review_notes(sheet) {
         if note.compatibility || !areas.iter().any(|area| area.contains(note.at)) {
@@ -221,26 +300,24 @@ fn append_note_pages(
         }
         notes.push(note);
     }
+    if !notes.is_empty() && (lines < 2 || width < 2. * NOTE_TYPE) {
+        return Err("The margins leave no room for the notes. Make them smaller, or print without notes.".into());
+    }
     notes.sort_by_key(|note| (note.at.row(), note.at.column()));
     let mut remaining = 0;
     for note in notes {
-        let address = calc_session_types::address::address(note.at.row(), note.at.column());
-        let fits = |text: &str| 36. + 16. * text.encode_utf16().count() as f64 <= width;
-        let needed = 1 + note.text.split('\n').count();
-        if needed > lines || !fits(&address) || note.text.contains(['\t', '\r'])
-            || !note.text.split('\n').all(fits)
-        {
-            return Err(format!("Printing a note requiring wrapping or splitting at {address} is not modelled (dc-971p.57)"));
-        }
-        if needed > remaining {
-            if plan.page_count() >= MAX_PRINT_PAGES {
-                return Err("Notes exceed the 200-page print limit (dc-971p.57)".into());
+        for part in note_lines(&note.text, width).chunks(lines - 1) {
+            let needed = 1 + part.len();
+            if needed > remaining {
+                if plan.page_count() >= MAX_PRINT_PAGES {
+                    return Err("Notes exceed the 200-page print limit (dc-971p.57)".into());
+                }
+                plan.note_pages.push(Vec::new());
+                remaining = lines;
             }
-            plan.note_pages.push(Vec::new());
-            remaining = lines;
+            plan.note_pages.last_mut().expect("allocated a notes page").push(Key::of(note.at));
+            remaining = remaining.saturating_sub(needed + 1);
         }
-        plan.note_pages.last_mut().expect("allocated a notes page").push(Key::of(note.at));
-        remaining = remaining.saturating_sub(needed + 1);
     }
     Ok(())
 }
@@ -249,4 +326,22 @@ fn append_note_pages(
 pub fn page_count(host: &HostState, sheet: SheetId) -> Result<u32, String> {
     let geometry = print_geometry(host, sheet);
     print_plan(host, sheet, &geometry, (0, 0)).map(|plan| plan.page_count() as u32)
+}
+
+#[cfg(test)]
+mod note_tests {
+    use super::note_lines;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_971p_57__a_note_wraps_at_spaces_and_inside_a_long_word() {
+        // Ten figures of 556 thousandths at 11 points are 81.5 pixels.
+        assert_eq!(note_lines("1111111111 2222222222", 82.), ["1111111111", "2222222222"]);
+        assert_eq!(note_lines("11111111112222222222333", 82.), ["1111111111", "2222222222", "333"]);
+        assert_eq!(note_lines("one\r\ntwo\n\nthree", 82.), ["one", "two", "", "three"]);
+        assert_eq!(note_lines("", 82.), [""]);
+        assert_eq!(note_lines("   11111111112", 95.2), ["   1111111111", "2"]);
+        // No text is lost when a line has room for less than one character.
+        assert_eq!(note_lines("ab", 1.), ["a", "b"]);
+    }
 }

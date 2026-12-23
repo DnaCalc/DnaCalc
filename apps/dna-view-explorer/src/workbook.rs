@@ -122,6 +122,7 @@ fn commands(session: Session) -> Vec<ViewCommand> {
                     changes: vec![Change::Model(ModelChange::Enter {
                         at,
                         text: text.into(),
+                        over: false,
                     })],
                 });
                 Ok(())

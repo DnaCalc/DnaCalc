@@ -5640,6 +5640,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d135d17ab770252ad95e9a872d365cf3090e3be864a34ab46f48555993efc904"
 
 [[package]]
+name = "workbook-cases"
+version = "0.1.0"
+dependencies = [
+ "calc-doc",
+ "calc-fml",
+ "calc-func",
+ "calc-host",
+ "calc-verdict",
+ "serde_json",
+ "smart-fuzz",
+]
+
+[[package]]
 name = "write16"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5698,10 +5711,12 @@ dependencies = [
  "pulldown-cmark",
  "serde",
  "serde_json",
+ "smart-fuzz",
  "syn 3.0.9",
  "touchstone-client",
  "tungstenite",
  "windows-sys 0.61.2",
+ "workbook-cases",
  "xtask",
 ]
 

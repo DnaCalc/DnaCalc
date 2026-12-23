@@ -1,0 +1,36 @@
+{
+  "case": "table-formula-shifted",
+  "description": "after [\"insert-rows\",\"T\",1,1] and [\"delete-rows\",\"T\",1,1]: formula of T!F6: Some(\"=Sales[[Qty]:[Price]]\"), not Some(\"=B2:C8\")",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "table-formula-shifted",
+    "detail": "after [\"insert-rows\",\"T\",1,1] and [\"delete-rows\",\"T\",1,1]: formula of T!F6: Some(\"=Sales[[Qty]:[Price]]\"), not Some(\"=B2:C8\")",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "there-and-back",
+    "seed": 12,
+    "signature": "there-and-back | formula |  | =R[[R]:[R]]"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B1": "Qty",
+          "C1": "Price",
+          "F6": "=Sales[[Qty]:[Price]]"
+        },
+        "name": "T",
+        "tables": [
+          {
+            "name": "Sales",
+            "ref": "A1:D8"
+          }
+        ]
+      }
+    ]
+  }
+}

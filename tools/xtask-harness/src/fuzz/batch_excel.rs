@@ -849,6 +849,37 @@ pub(super) fn run(
     Ok(())
 }
 
+/// Resolve the current `calc-func` git commit using the same convention as `witness.rs`.
+fn current_calc_func_commit() -> String {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+            .unwrap_or_default()
+    };
+    let head = git(&["rev-parse", "--short=10", "HEAD"]);
+    if head.is_empty() {
+        return "unknown".to_owned();
+    }
+    let dirty = !git(&[
+        "status",
+        "--porcelain",
+        "--",
+        "crates/calc-func",
+        "crates/calc-value",
+    ])
+    .is_empty();
+    if dirty {
+        format!("{head}+changes")
+    } else {
+        head
+    }
+}
+
 /// GB.8: the verified capture's line in crates/calc-func/batch-status.tsv, from a clean calc-func
 /// checkout, with the engine's platform class on this host.
 fn write_status_line(
@@ -860,7 +891,7 @@ fn write_status_line(
     out: &mut impl Write,
 ) -> Result<(), String> {
     use crate::fuzz::batch_status::{BATCH_STATUS, BatchStatusLine, write};
-    let commit = crate::fuzz::storage::current_calc_func_commit();
+    let commit = current_calc_func_commit();
     if commit == "unknown" || commit.ends_with("+changes") {
         return Err(format!(
             "{BATCH_STATUS} is written from a clean calc-func checkout (engine {commit})"

@@ -38,6 +38,9 @@ impl TileCell for WorkbookCell {
             .saturating_add(source)
             .saturating_add(self.pivot_reference.as_ref().map_or(0, PivotReference::retained_bytes))
             .saturating_add(self.hyperlink.as_ref().map_or(0, CellHyperlink::retained_bytes))
+            .saturating_add(self.mark.as_ref().and_then(|mark| mark.sparkline.as_deref()).map_or(0, |line| {
+                256 + 24 * (line.values.len() + line.positions.len())
+            }))
             .saturating_add(self.review.as_deref().map_or(0, crate::CellReview::retained_bytes))
     }
 }

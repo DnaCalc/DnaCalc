@@ -394,7 +394,7 @@ fn dc_qwlhk__protected_workbook_structure_refuses_every_sheet_change_in_the_host
     }
     // The cells of a workbook with protected structure stay editable.
     let at = Key(notes.0, notes.1, 2, 1);
-    page.port.commit(page.batch(ModelChange::Enter { at, text: "1".into() })).unwrap();
+    page.port.commit(page.batch(ModelChange::Enter { at, text: "1".into(), over: false })).unwrap();
 }
 
 /// Data, Embedded and a chart sheet whose series read Data, as Excel lays the package out.
@@ -725,7 +725,7 @@ fn dc_ls3gu__an_empty_chart_sheet_is_saved_with_a_drawing_and_a_chart() {
         for text in ["1", "2"] {
             let sheet = page.sheet("Data");
             let at = Key(sheet.0, sheet.1, 3, 1);
-            page.port.commit(page.batch(ModelChange::Enter { at, text: format!("{round}{text}") })).unwrap();
+            page.port.commit(page.batch(ModelChange::Enter { at, text: format!("{round}{text}"), over: false })).unwrap();
             page.copy();
         }
         bytes = page.copy();

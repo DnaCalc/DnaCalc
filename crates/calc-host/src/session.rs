@@ -2643,6 +2643,12 @@ impl HostSession {
         self.prepare_entries_from(origin, areas, CellEntry::Typed(text))
     }
 
+    /// What Excel makes of `text` typed over the cell `at` (not begun with F2, nor pasted): in a percent cell a text
+    /// that starts with a digit, or a sign and a digit, gets a percent sign ([`crate::entry_format::percent_entry`]).
+    pub fn typed_over<'a>(&self, at: CellKey, text: &'a str) -> std::borrow::Cow<'a, str> {
+        crate::entry_format::percent_entry(text, self.host.number_format(at))
+    }
+
     /// [`HostSession::prepare_typed`] for one field of plain text from the clipboard: read as typed, but a leading
     /// apostrophe is part of the text, and `1/2` is a day also in a number cell.
     pub fn prepare_pasted(&self, at: CellKey, text: &str) -> Result<TypedEntry, IntentError> {
@@ -2712,6 +2718,9 @@ impl HostSession {
         };
         let (read, text) = match &entry {
             CellEntry::Typed(text) | CellEntry::Pasted(text) if kept(text) => {
+                (read_entry_at(&format!("'{text}"), &environment, &self.host.model, origin), Some(*text))
+            }
+            CellEntry::Pasted(text) if crate::entry::trailing_minus(text, &environment).is_some() => {
                 (read_entry_at(&format!("'{text}"), &environment, &self.host.model, origin), Some(*text))
             }
             CellEntry::Typed(text) | CellEntry::Pasted(text) => {

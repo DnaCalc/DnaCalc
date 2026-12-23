@@ -102,6 +102,7 @@ fn enter(at: Key, text: &str) -> Change {
     Change::Model(ModelChange::Enter {
         at,
         text: text.into(),
+        over: false,
     })
 }
 
@@ -3418,7 +3419,7 @@ fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
         let RawValue::Text(units) = choice else { panic!("a typed list has text items") };
         let key = at(row as u32 + 1, 1);
         let entered = String::from_utf16(units).unwrap();
-        operator.commit(revised(row as u64 + 10, stamp(), ModelChange::Enter { at: key, text: entered })).unwrap();
+        operator.commit(revised(row as u64 + 10, stamp(), ModelChange::Enter { at: key, text: entered, over: false })).unwrap();
     }
     while host.advance() {}
     // 1/2 is 2 January of the clock's year.
@@ -3432,7 +3433,7 @@ fn dc_w8t2e__a_validation_choice_is_typed_or_copied_as_in_excel() {
             assert_eq!(session.host().number_format(cell).map(|code| code.replace("dd", "d")), Some(format.into()));
         }
     });
-    let outside = |id, words: &str| operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(9, 1), text: words.into() }));
+    let outside = |id, words: &str| operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(9, 1), text: words.into(), over: false }));
     assert!(matches!(outside(30, "5"), Err(Refusal::Validation { .. })));
     assert!(matches!(outside(31, "FALSE"), Err(Refusal::Validation { .. })));
 
@@ -4885,11 +4886,8 @@ fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
         draft_quality: Some(false),
         ..change.clone()
     });
-    // Printing must not silently omit the requested comments.
-    assert!(matches!(
-        operator.ask(query::PrintPreviewOf { sheet }.request(), BUDGET),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"
-    ));
+    // The sheet has no notes, so asking for them at its end adds no page.
+    assert!(ask(&operator, query::PrintPreviewOf { sheet }).plan.note_pages.is_empty());
     // The same settings again change nothing and are no error.
     assert_eq!(shown(), layout(&ask(&operator, request.clone())));
     assert_ne!(shown(), layout(&defaults));
@@ -7882,13 +7880,80 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
     assert!(!widths().iter().any(|&(first, last, _, _)| first <= 2 && last >= 2));
 }
 
+/// The form controls that print come with the page, with what they show now. Draft leaves them out, as it does shapes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__form_controls_print() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx"));
+    let operator = port(&host);
+    let shown = read_objects(&operator, sheet).controls;
+    assert!(!shown.is_empty());
+    let mut printed = shown.clone();
+    host.with_session(SelectionCause::Open, |session| {
+        let controls = session.host().model().definitions().controls(sheet.id());
+        printed.retain(|control| controls.iter().any(|held| held.id == control.id && held.prints));
+    });
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.controls, printed);
+    // The pages reach the last of them.
+    let layout = worksheet_metrics(&preview.geometry);
+    for control in &printed {
+        let rect = control.frame.unwrap().rect(&layout, 1.);
+        assert!(preview.plan.pages.iter().flat_map(|page| &page.regions).any(|region| rect.intersects(&layout, region)), "{}", control.name);
+    }
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let beside = Area(at(60, 1), at(61, 1));
+    assert!(ask(&operator, query::PrintSelectionOf { sheet, areas: vec![beside] }).controls.is_empty());
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let draft = PageSettings { draft_quality: Some(true), ..Default::default() };
+    operator.commit(revised(1, stamp, ModelChange::PageSetup { sheet, settings: Box::new(draft) })).unwrap();
+    assert!(ask(&operator, query::PrintPreviewOf { sheet }).controls.is_empty());
+}
+
+/// Each sparkline comes with its cell, on the sheet and in print, with the ends of its axis and its group's colors, and
+/// it follows a number that changes elsewhere.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__sparklines_come_with_their_cells_and_print() {
+    use calc_skin::{EmptyPoints, SparklineKind as Kind};
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx"));
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let column = Area(at(1, 6), at(9, 6));
+    let read = |area| ask(&operator, query::Cells { interest: Interest::Area(area) }).cells;
+    let of = |cells: &[calc_skin::WorkbookCell], row| cells.iter().find(|cell| cell.at == at(row, 6)).unwrap()
+        .mark.as_ref().unwrap().sparkline.as_deref().cloned().unwrap();
+    let cells = read(column);
+    assert_eq!(cells.iter().filter(|cell| cell.mark.is_some()).count(), 7);
+    let (line, bars, wins, custom, dated) =
+        (of(&cells, 2), of(&cells, 4), of(&cells, 6), of(&cells, 7), of(&cells, 8));
+    assert_eq!((line.kind, bars.kind, wins.kind), (Kind::Line, Kind::Column, Kind::WinLoss));
+    assert_eq!((line.min, line.max, line.high), (2., 8., Some([0, 0xB0, 0x50])));
+    assert_eq!(of(&cells, 3).values, [Some(1.), None, Some(4.), Some(2.), Some(5.)]);
+    // Two rows share both ends. A group with ends of its own keeps them.
+    assert_eq!((bars.min, bars.max, bars.axis), (-2., 15., Some([0; 3])));
+    assert_eq!((of(&cells, 5).min, of(&cells, 5).max), (-2., 15.));
+    assert_eq!((custom.min, custom.max, custom.empty, custom.weight), (0., 10., EmptyPoints::Span, 2.25));
+    assert_eq!(dated.positions, [Some(0.), Some(0.125), Some(0.5), Some(0.625), Some(1.)]);
+    // One cell of a group is as it is among all.
+    assert_eq!(of(&read(Area(at(5, 6), at(5, 6))), 5), of(&cells, 5));
+
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.plan.pages.len(), 1);
+    assert_eq!(preview.plan.pages[0].body, Area(at(1, 1), at(9, 6)));
+    assert_eq!(of(&preview.cells.cells, 4), bars);
+
+    operator.commit(batch(1, vec![enter(at(5, 4), "30")])).unwrap();
+    assert_eq!(of(&read(Area(at(4, 6), at(4, 6))), 4).max, 30.);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_print_confines_objects_to_the_selected_regions_and_repeated_titles() {
-    for (bytes, column, row, omitted_in_draft) in [
-        (include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").as_slice(), 6, 2, false),
-        (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2, false),
-        (include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").as_slice(), 2, 4, true),
+    for (bytes, column, row, omitted_in_draft, prints) in [
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").as_slice(), 6, 2, false, true),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2, false, true),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").as_slice(), 2, 4, true, true),
     ] {
         let (host, sheet) = object_fixture(bytes);
         let operator = port(&host);
@@ -7901,14 +7966,14 @@ fn classic_print_confines_objects_to_the_selected_regions_and_repeated_titles() 
         let layout = worksheet_metrics(&selection.geometry);
         assert_eq!(layout.width(1), selection.plan.pages[0].regions[0].width);
         assert!(selection.pictures.is_empty() && selection.charts.is_empty());
-        // Shapes print with their appearance. Sparklines and controls are refused where they are in scope.
+        // Shapes, sparklines and controls print.
         let shapes = omitted_in_draft;
         let refused = |query| match operator.ask(query, BUDGET) {
             Err(Refusal::NotModelled { owner, what }) => {
                 assert_eq!(owner, "dc-971p.57");
-                assert!(!shapes || !what.starts_with("Printing worksheet"), "{what}");
+                assert!(!prints || !what.starts_with("Printing worksheet"), "{what}");
             }
-            answer => assert!(shapes && answer.is_ok()),
+            answer => assert!(prints && answer.is_ok()),
         };
         if shapes {
             assert!(ask(&operator, request(vec![overlap])).pictures.iter().any(|shape| shape.appearance.is_some()));
@@ -7936,8 +8001,7 @@ fn classic_print_confines_objects_to_the_selected_regions_and_repeated_titles() 
         assert_eq!(stamp(), before);
 
         if !omitted_in_draft {
-            // The same scope applies to Draft. These controls and sparklines
-            // are still unsupported when they appear in a body or title.
+            // The same scope applies to Draft.
             let draft = PageSettings { draft_quality: Some(true), ..Default::default() };
             operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(draft) })).unwrap();
             let preview = ask(&operator, query::PrintPreviewOf { sheet });
@@ -8045,7 +8109,7 @@ fn classic_print_at_end_lists_each_legacy_note_once_after_the_worksheet() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn classic_print_notes_keep_entries_together_and_refuse_unsupported_content_in_scope() {
+fn classic_print_notes_keep_entries_together_wrap_and_refuse_threads() {
     let (host, sheet) = workbook();
     let at = |r| Key(sheet.0, sheet.1, r, 1);
     let long = "Line\n".repeat(30);
@@ -8065,14 +8129,31 @@ fn classic_print_notes_keep_entries_together_and_refuse_unsupported_content_in_s
     assert_eq!(preview.plan.note_pages, [vec![at(1)], vec![at(2)]]);
     assert_eq!(preview.notes, [long.clone(), long]);
     let before = stamp();
-    for row in [3, 4] {
-        assert!(matches!(operator.ask(selected(row, row).request(), BUDGET),
-            Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
-    }
-    assert_eq!(stamp().model, before.model);
-    setup(2, PrintComments::AsDisplayed);
-    assert!(matches!(operator.ask(selected(1, 2).request(), BUDGET),
+    // A long line wraps, and nothing of it is lost.
+    let wrapped = ask(&operator, selected(3, 3));
+    assert_eq!(wrapped.plan.note_pages, [vec![at(3)]]);
+    assert!(wrapped.notes[0].lines().count() > 1);
+    assert_eq!(wrapped.notes[0].replace('\n', ""), "W".repeat(100));
+    assert!(matches!(operator.ask(selected(4, 4).request(), BUDGET),
         Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    // A range without notes prints without a notes page.
+    let bare = ask(&operator, selected(5, 6));
+    assert!(bare.plan.note_pages.is_empty() && bare.notes.is_empty());
+    assert_eq!(stamp().model, before.model);
+    // A note longer than a page goes on over the next one, and the next note follows it.
+    let lines = (1..=100).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\n");
+    add_review_note(&host, at(7), &lines, false);
+    add_review_note(&host, at(8), "Short", false);
+    let split = ask(&operator, selected(7, 8));
+    let entries = split.plan.note_pages.concat();
+    assert!(split.plan.note_pages.len() > 2);
+    assert_eq!(entries.last(), Some(&at(8)));
+    assert!(entries[..entries.len() - 1].iter().all(|entry| *entry == at(7)));
+    assert_eq!(split.notes[..split.notes.len() - 1].join("\n"), lines);
+    // Closed notes print nothing on the sheet.
+    setup(2, PrintComments::AsDisplayed);
+    let closed = ask(&operator, selected(1, 2));
+    assert!(closed.plan.note_pages.is_empty() && closed.notes.is_empty());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -8104,8 +8185,8 @@ fn classic_print_draft_omits_graphics_but_keeps_cells_budgets_and_page_setup() {
     let emf = query::PrintSelectionOf { sheet, areas: vec![Area(at(26, 18), at(31, 21))] };
     assert!(ask(&operator, emf.clone()).pictures.is_empty());
     setup(3, PageSettings { comments: Some(PrintComments::AtEndOfSheet), ..Default::default() });
-    assert!(matches!(operator.ask(request.request(), BUDGET),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    // There are no notes here, so there is no notes page.
+    assert!(ask(&operator, request.clone()).plan.note_pages.is_empty());
     operator.run(Operation::Undo).unwrap();
     assert!(ask(&operator, request.clone()).pictures.is_empty());
     operator.run(Operation::Undo).unwrap();
@@ -8434,7 +8515,7 @@ fn the_status_bar_figures_count_cells_and_sum_numbers() {
     let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
     for (row, text) in [(1, "1"), (2, "2"), (3, "text"), (4, "=A1+A2*2.5")] {
         let id = u64::from(row);
-        operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(row, 1), text: text.into() })).unwrap();
+        operator.commit(revised(id, stamp(), ModelChange::Enter { at: at(row, 1), text: text.into(), over: false })).unwrap();
     }
     let stats = ask(&operator, query::SelectionStatsOf { areas: vec![Area(at(1, 1), at(6, 1))] });
     assert_eq!((stats.count, stats.numbers, stats.errors), (4, 3, false));
@@ -8508,6 +8589,32 @@ fn dc_g0n31__typed_pasted_and_replaced_texts() {
     operator.commit(revised(4, stamp, ModelChange::Replace { scope, options, replacement: "1:30".into(), only: None })).unwrap();
     while host.advance() {}
     assert_eq!(shown(5), "1:30");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_r6b20__a_number_typed_over_a_percent_cell_is_a_percentage() {
+    let locale = calc_host::FormatProfile::for_culture("en-US");
+    let (host, sheet) = workbook_with_options(HostOptions { locale, ..HostOptions::default() });
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    operator.commit(batch(1, (1..=4).map(|row| enter(at(row), "50%")).collect())).unwrap();
+    while host.advance() {}
+    assert!(ask(&operator, query::Formula { at: at(1) }).percent);
+    assert!(!ask(&operator, query::Formula { at: at(9) }).percent);
+    let over = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: true });
+    // Typed over the cell, entered from F2, and typed over a General cell.
+    operator.commit(batch(2, vec![over(at(1), "7"), enter(at(2), "7"), over(at(9), "7")])).unwrap();
+    // Ctrl+Enter: the cell typed in decides for the others too.
+    operator.commit(batch(3, vec![Change::Model(ModelChange::EnterSelection {
+        at: at(3), areas: vec![Area(at(3), at(5))], text: "8".into(), over: true,
+    })])).unwrap();
+    while host.advance() {}
+    let cells = ask(&operator, query::Cells { interest: Interest::Area(Area(at(1), at(9))) }).cells;
+    let shown = cells.iter().map(|cell| (cell.at.2, cell.text.as_str())).collect::<Vec<_>>();
+    assert_eq!(shown, [(1, "7%"), (2, "700%"), (3, "8%"), (4, "8%"), (5, "8%"), (9, "7")]);
+    let refused = operator.commit(batch(4, vec![over(at(1), "-5-")]));
+    assert!(refused.is_err(), "{refused:?}");
 }
 
 /// The formula bar and F2 show a date, a time and a percentage as text that reads back as the same number (dc-7xbin).

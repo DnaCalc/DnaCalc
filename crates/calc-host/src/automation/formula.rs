@@ -650,11 +650,21 @@ fn convert_text(
 /// A number as Excel's `Range.Formula` writes it: 15 significant digits, trailing zeros dropped, scientific
 /// (`1.5E-10`, `1E+15`) from 1E+15 and below 1E-9.
 fn number_text_15(n: f64) -> String {
-    number_digits(n, 15)
+    number_digits(n, -9..15)
 }
 
-/// [`number_text_15`], written out below 10 to the power `scientific_from`.
-pub(crate) fn number_digits(n: f64, scientific_from: i32) -> String {
+/// A number as Excel's cell editor writes it: [`number_text_15`], written out up to 1E+20, and from 1E-19 where that
+/// takes 19 decimals or fewer (docs/research/formula-bar-2026-12-23).
+pub(crate) fn edited_digits(n: f64) -> String {
+    let written_out = number_digits(n, -19..21);
+    match written_out.split_once('.') {
+        Some((_, decimals)) if decimals.len() > 19 && !decimals.contains('E') => number_digits(n, 0..21),
+        _ => written_out,
+    }
+}
+
+/// [`number_text_15`], written out where the power of ten is within `written_out`.
+fn number_digits(n: f64, written_out: std::ops::Range<i32>) -> String {
     if n == 0.0 {
         return "0".to_owned();
     }
@@ -665,7 +675,7 @@ pub(crate) fn number_digits(n: f64, scientific_from: i32) -> String {
     let digits = digits.trim_end_matches('0');
     let digits = if digits.is_empty() { "0" } else { digits };
     let sign = if n < 0.0 { "-" } else { "" };
-    if !(-9..scientific_from).contains(&exponent) {
+    if !written_out.contains(&exponent) {
         let (first, rest) = digits.split_at(1);
         let fraction = if rest.is_empty() {
             String::new()

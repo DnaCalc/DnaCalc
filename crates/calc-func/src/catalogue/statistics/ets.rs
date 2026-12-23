@@ -1771,7 +1771,10 @@ fn detect_period(y: &[f64]) -> usize {
         let (power_higher, power_lower) = (own_power(higher), own_power(lower));
         let rival = if a.min(b) <= SHORT { spectral_period } else { dominant_period };
         let competing = if lower == rival { power_higher } else if higher == rival { power_lower } else { power_higher.max(power_lower) };
-        if rival != 0 && power[top] > 2.0 * competing {
+        // A cycle of 5.5 points has its hills at 5 and 11 and the spectrum's period at 6: a short pair
+        // keeps the higher crest against a third period too, unless the other has twice its power.
+        let kept = a.min(b) <= SHORT && rival != a && rival != b && power_lower <= 2.0 * power_higher;
+        if rival != 0 && power[top] > 2.0 * competing && !kept {
             return rival;
         }
         return if power_lower <= 2.0 * power_higher { higher } else if rival != 0 && lower < higher { rival } else { lower };

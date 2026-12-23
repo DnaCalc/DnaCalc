@@ -58,7 +58,7 @@ impl Book {
     }
 
     fn enter(&self, at: &str, text: &str) {
-        self.commit(vec![Change::Model(ModelChange::Enter { at: self.area(at).0, text: text.into() })]);
+        self.commit(vec![Change::Model(ModelChange::Enter { at: self.area(at).0, text: text.into(), over: false })]);
     }
 
     fn commit(&self, changes: Vec<Change>) {

@@ -23062,10 +23062,168 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-971p.57.
+    Case {
+        name: "Classic draws sparklines in their cells and prints them",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/sparklines.xlsx"),
+            Action::Wait(Check::Text("[data-cell=F1]", "Spark")),
+            Action::Wait(Check::Js("a line, columns and win/loss are drawn", "[2, 3, 4, 5, 6, 7, 8].every(row => \
+                getComputedStyle(document.querySelector(`[data-cell=F${row}]`)).backgroundImage.includes('data:image/svg'))")),
+            Action::Wait(Check::Js("keep the first line",
+                "(window.firstSparkline = getComputedStyle(document.querySelector('[data-cell=F2]')).backgroundImage).length > 0")),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "9"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Js("the line follows its number",
+                "getComputedStyle(document.querySelector('[data-cell=F2]')).backgroundImage !== window.firstSparkline")),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Count("[data-print-page]", 1)),
+        ],
+        checks: &[
+            Check::Js("seven sparklines are on the page", "[...document.querySelectorAll('[data-print-page] td')] \
+                .filter(cell => getComputedStyle(cell).backgroundImage.includes('data:image/svg')).length === 7"),
+        ],
+    },
+    // dc-r6b20: typed-percent-editor.tsv in docs/research/formula-bar-2026-12-23.
+    Case {
+        name: "a number typed over a percent cell shows its percent sign from the first digit, and F2 adds none",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "50%\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "50%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "50%")),
+            Action::Keys("grid", "-"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "-")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "12.5"),
+            Action::Wait(Check::Js("the cell shows -12.5%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '-12.5%'")),
+            Action::Wait(Check::Value("formula-bar", "-12.5%")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "%"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "-12.5%")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "-13%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "-12.5%")),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "7%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "7%")),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e003}"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "7")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "700%")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // dc-971p.57.
+    Case {
+        name: "Classic prints the form controls of a sheet",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "form-controls.xlsx")),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Rendered("[data-print-page] [data-print-control]", true)),
+        ],
+        checks: &[
+            Check::Js("every control is drawn, with a size, inside its page", "(() => { \
+                const all = [...document.querySelectorAll('[data-print-page] [data-print-control]')]; \
+                return all.length > 3 && all.every(control => { \
+                    const box = control.getBoundingClientRect(); \
+                    return box.width > 0 && box.height > 0 && control.childElementCount > 0; }); })()"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    // U0.17 follow-up (dc-1vsn6.2, item 2): a view's own context menus are drawn where the window's would be.
+    Case {
+        name: "A view's own menus open at a right click on a cell, a row or column heading and a sheet tab",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-command='studio.open']"),
+            Action::Into("skin-source", r#"{
+                "schema":"dna.view/1","id":"custom.menus","name":"Menus",
+                "stage":{"id":"main","block":"grid"},
+                "chrome":{"bridge":["name-box","formula-bar"],"status":["mode"],"sheet_tabs":true,
+                    "context_menus":{
+                        "cell":[
+                            {"id":"cell.bold","kind":"button","label":"Bold","mnemonic":"B","command":"grid.bold"},
+                            {"id":"cell.more","kind":"menu","label":"More","children":[
+                                {"id":"cell.more.italic","kind":"button","label":"Italic","command":"grid.italic"}
+                            ]}
+                        ],
+                        "column":[{"id":"column.hide","kind":"button","label":"Hide","command":"grid.hide-columns"}],
+                        "row":[{"id":"row.hide","kind":"button","label":"Hide","command":"grid.hide-rows"}],
+                        "sheet-tab":[{"id":"tab.new","kind":"button","label":"New sheet","command":"grid.new-worksheet"}]
+                    }}
+            }"#),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("the Menus view has the keys", "__dnaProbe().view === 'custom.menus'")),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Wait(Check::Js("the entry is in the workbook", "document.querySelector('[data-cell=A1]').textContent === '7' && __dnaProbe().seam === 'idle' && __dnaProbe().mode === 'Ready'")),
+            // A cell: the view's menu, not the window's, and the cell is selected.
+            Action::ContextClick("[data-cell=B2]", false),
+            Action::Wait(Check::Rendered("[data-dnacalc=view-context-menu] [data-node='cell.bold']", true)),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Wait(Check::Js("the window's cell menu is not there, and the probe names the target",
+                "!document.querySelector('[data-dnacalc=worksheet-cell-menu]') && __dnaProbe().context_menu.target === 'cell'")),
+            Action::Wait(Check::Js("the keys are on the first entry", "document.activeElement.dataset.node === 'cell.bold'")),
+            // Escape closes it and gives the keys back to the sheet.
+            Action::Keys("[data-node='cell.bold']", "\u{e00c}"),
+            Action::Wait(Check::Absent("[data-dnacalc=view-context-menu]")),
+            Action::Wait(Check::Js("what is typed next goes to the sheet", "document.activeElement.matches('.dna-book-stage, .dna-book-stage *')")),
+            // Down, Right into the submenu, Enter: Italic.
+            Action::ContextClick("[data-cell=A1]", false),
+            Action::Wait(Check::Rendered("[data-node='cell.bold']", true)),
+            Action::Keys("[data-node='cell.bold']", "\u{e015}\u{e014}"),
+            Action::Wait(Check::Js("the keys are in the submenu", "document.activeElement.dataset.node === 'cell.more.italic'")),
+            Action::Keys("[data-node='cell.more.italic']", "\u{e007}"),
+            Action::Wait(Check::Absent("[data-dnacalc=view-context-menu]")),
+            Action::Wait(Check::Js("A1 is italic", "getComputedStyle(document.querySelector('[data-cell=A1]')).fontStyle === 'italic'")),
+            // A click on an entry.
+            Action::ContextClick("[data-cell=A1]", false),
+            Action::Click("[data-node='cell.bold']"),
+            Action::Wait(Check::Absent("[data-dnacalc=view-context-menu]")),
+            Action::Wait(Check::Js("A1 is bold", "Number(getComputedStyle(document.querySelector('[data-cell=A1]')).fontWeight) >= 600")),
+            // A column heading: the column is selected, then hidden.
+            Action::ContextClick("[data-sheet-column=C]", false),
+            Action::Wait(Check::Rendered("[data-node='column.hide']", true)),
+            Action::Wait(Check::Value("name-box", "C1")),
+            Action::Click("[data-node='column.hide']"),
+            Action::Wait(Check::Js("column C is hidden: B is followed by D", "!document.querySelector('[data-sheet-column=C]') && !!document.querySelector('[data-sheet-column=B]') && !!document.querySelector('[data-sheet-column=D]')")),
+            // A press elsewhere closes an open menu and runs nothing.
+            Action::ContextClick("[data-cell=A2]", false),
+            Action::Wait(Check::Rendered("[data-node='cell.bold']", true)),
+            Action::Click("[data-cell=F9]"),
+            Action::Wait(Check::Absent("[data-dnacalc=view-context-menu]")),
+            Action::Wait(Check::Attr("[data-cell=F9]", "aria-selected", "true")),
+            // A row heading: the row is selected, then hidden.
+            Action::ContextClick("[aria-rowindex='6'] th[scope='row']", false),
+            Action::Wait(Check::Rendered("[data-node='row.hide']", true)),
+            Action::Wait(Check::Js("the row of that heading is selected", "(() => { window.__row = document.querySelector(\"[aria-rowindex='6'] th[scope='row']\").textContent.trim(); return document.querySelector('[data-dnacalc=name-box]').value === 'A' + window.__row && __dnaProbe().context_menu.target === 'row'; })()")),
+            Action::Click("[data-node='row.hide']"),
+            Action::Wait(Check::Js("no heading shows that row's number", "![...document.querySelectorAll(\"th[scope='row']\")].some(h => h.textContent.trim() === window.__row)")),
+            // A sheet tab.
+            Action::ContextClick("[aria-label='Worksheets'] button:nth-of-type(1)", false),
+            Action::Wait(Check::Rendered("[data-node='tab.new']", true)),
+            Action::Click("[data-node='tab.new']"),
+            Action::Wait(Check::Js("the workbook has a second sheet", "document.querySelectorAll('[data-sheet-tab]').length === 2")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=view-context-menu]"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 600;
+const DIALOG_CASES: usize = 604;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27597,4 +27755,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("protected-filter", 597),
     dialog_single_case("start-check", 598),
     dialog_single_case("classic-style-galleries", 599),
+    dialog_single_case("classic-print-sparklines", 600),
+    dialog_single_case("percent-entry", 601),
+    dialog_single_case("classic-print-controls", 602),
+    dialog_single_case("view-context-menus", 603),
 ];

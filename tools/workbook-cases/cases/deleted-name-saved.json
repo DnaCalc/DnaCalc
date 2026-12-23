@@ -1,0 +1,39 @@
+{
+  "case": "deleted-name-saved",
+  "description": "saved, opened and calculated: value of Data!C5: e:2029, not e:2050",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "deleted-name-saved",
+    "detail": "saved, opened and calculated: value of Data!C5: e:2029, not e:2050",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "save",
+    "seed": 9,
+    "signature": "save | value e:2029 for e:2050 | delete-name | =R =SUM(R)"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "delete-name",
+      "Rate"
+    ]
+  ],
+  "workbook": {
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=SUM(Data!$B$10:$B$12)"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "C5": "=Rate"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

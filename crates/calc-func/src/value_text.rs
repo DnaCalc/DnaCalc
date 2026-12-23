@@ -182,6 +182,14 @@ fn decimal_digit(c: char) -> Option<char> {
     char::from_digit(code - zero, 10)
 }
 
+/// Whether Excel's automatic percent entry completes `typed` in a percent cell: it starts with a digit, or a sign and
+/// a digit, and does not end in a percent sign. Full-width digits count, though the entry is then a text
+/// (docs/research/formula-bar-2026-12-23/typed-percent.tsv and typed-percent-editor.tsv, dc-r6b20).
+pub fn takes_percent_sign(typed: &str) -> bool {
+    let digit = |c: char| c.is_ascii_digit() || ('\u{ff10}'..='\u{ff19}').contains(&c) || decimal_digit(c).is_some();
+    typed.strip_prefix(['+', '-']).unwrap_or(typed).starts_with(digit) && !typed.ends_with('%')
+}
+
 fn ethiopic_unit(c: char) -> bool {
     ('፩'..='፱').contains(&c)
 }
