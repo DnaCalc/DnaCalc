@@ -17,3 +17,4 @@ slices | panic at crates/calc-fml/src/eval/run.rs:1735	dc-v3ikr.30
 sound | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.2
 there-and-back | value e:2045 (stale) for e:2045*	dc-ccur7
 undo | value e:2045 for e:2045 (stale)*	dc-ccur7
+loaded | value e:2045 for n | calc-mode set | =R	dc-v3ikr.39
