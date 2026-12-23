@@ -91,6 +91,7 @@
     {"args":null,"chords":[{"chord":"Ctrl+C","layer":"view","when":"block:grid && mode:ready"}],"does":"Marks the selected cells as copied, for a paste in this workbook, and offers them to the system clipboard.","enabled_when":"block:grid && mode:ready","id":"classic.copy-cells","idMso":["Copy","CopySplitButton"],"label":"Copy cells"},
     {"args":null,"chords":[{"chord":"Ctrl+Shift+F3","layer":"view","when":"block:grid && mode:ready && writable"},{"chord":"Ctrl+Shift+F3","layer":"editor","when":"block:grid && mode:ready && writable && editing"}],"does":"Opens Create Names from Selection. The names and their ranges wait for review as one edit.","enabled_when":"block:grid && mode:ready && writable","id":"classic.create-names","idMso":["NameCreateFromSelection"],"label":"Create Names from Selection"},
     {"args":null,"chords":[{"chord":"Ctrl+T","layer":"view","when":"block:grid && mode:ready && writable"},{"chord":"Ctrl+L","layer":"view","when":"block:grid && mode:ready && writable"},{"chord":"Ctrl+T","layer":"editor","when":"block:grid && mode:ready && writable && editing"},{"chord":"Ctrl+L","layer":"editor","when":"block:grid && mode:ready && writable && editing"}],"does":"Asks whether the range has headers, then makes a table over the selected range, or over the region around a single cell.","enabled_when":"block:grid && mode:ready && writable","id":"classic.create-table","idMso":["TableInsertExcel"],"label":"Create Table"},
+    {"args":null,"does":"Opens Custom AutoFilter for the column whose filter arrow is open: one or two conditions, joined by And or Or.","enabled_when":"block:grid && mode:ready && writable","id":"classic.custom-column-filter","label":"Custom Filter"},
     {"args":null,"does":"Opens Custom Lists: the person's own lists that the fill handle continues.","enabled_when":"block:grid && mode:ready","id":"classic.custom-lists","label":"Edit Custom Lists"},
     {"args":null,"does":"Opens Page Setup on its Margins tab.","enabled_when":"block:grid && mode:ready && writable","id":"classic.custom-margins","idMso":["MarginsCustomMargins"],"label":"Custom Margins"},
     {"args":null,"chords":[{"chord":"Ctrl+X","layer":"view","when":"block:grid && mode:ready && writable"}],"does":"Marks the one selected range as cut. The cells move when they are pasted.","enabled_when":"block:grid && mode:ready && writable","id":"classic.cut-cells","idMso":["Cut"],"label":"Cut cells"},
@@ -212,6 +213,7 @@
     {"args":null,"does":"Opens Symbol, a table of characters; Insert puts the chosen one in the entry being typed, or at the end of the active cell's entry.","enabled_when":"block:grid && !mode:object && !mode:key-tips && writable","id":"classic.symbol","idMso":["SymbolInsert"],"label":"Symbol"},
     {"args":null,"does":"Opens a color dialog for the tab of the active sheet.","enabled_when":"block:grid && mode:ready && writable","id":"classic.tab-color","idMso":["SheetTabColorMoreColorsDialog"],"label":"Tab Color"},
     {"args":null,"does":"Opens Text to Columns, which cuts the texts of one column at delimiters or after a number of characters, and puts the fields beside each other.","enabled_when":"block:grid && mode:ready && writable","id":"classic.text-to-columns","idMso":["ConvertTextToTable"],"label":"Text to Columns"},
+    {"args":null,"does":"Opens Top 10 AutoFilter for the column whose filter arrow is open: the highest or lowest numbers, by count or by percentage.","enabled_when":"block:grid && mode:ready && writable","id":"classic.top-column-filter","label":"Top 10 Filter"},
     {"args":null,"does":"Asks Rows or Columns, then ungroups the rows or columns that the selected range spans.","enabled_when":"block:grid && mode:ready && writable","id":"classic.ungroup-cells","label":"Ungroup"},
     {"args":null,"does":"Opens Unhide, to pick a hidden sheet to show.","enabled_when":"block:grid && mode:ready && writable","id":"classic.unhide-sheet","idMso":["SheetUnhide"],"label":"Unhide"},
     {"args":null,"does":"Splits the merged cells in the selection.","enabled_when":"block:grid && mode:ready && writable","id":"classic.unmerge-cells","idMso":["UnmergeCells"],"label":"Unmerge Cells"},
@@ -756,7 +758,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.38",
+  "contract": "1.39",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

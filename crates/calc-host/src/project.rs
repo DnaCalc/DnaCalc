@@ -527,13 +527,15 @@ fn filled_value(
             }
         };
     }
-    let Some(array) = definitions
-        .array_containing(at)
-        .filter(|array| array.anchor() != at)
-    else {
+    let anchor = match definitions.array_containing(at) {
+        Some(array) => Some(array.anchor()),
+        // Under Manual calculation all the values stay when a row in the array is deleted, which
+        // leaves its declared range a row shorter (Excel 16.0.20625; dc-v3ikr.32).
+        None => host.engine.cached_array_covering(at).map(|array| array.anchor()),
+    };
+    let Some(anchor) = anchor.filter(|anchor| *anchor != at) else {
         return ProjectedValue::Empty;
     };
-    let anchor = array.anchor();
     let anchor_stale = stale.binary_search(&anchor).is_ok();
     match host.engine.result(anchor) {
         Some(FormulaResult::Calculated { .. }) if !anchor_stale => ProjectedValue::Empty,

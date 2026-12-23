@@ -133,7 +133,9 @@ impl<'a> Explorer<'a> {
 
     fn sound(&self, case: &Case) -> bool {
         let spec = &self.maker.spec.merged;
-        validate_generated_args(&case.args, spec.min_arity, spec.max_arity, spec.groups).is_ok()
+        // A call that is never sent is not looked at either: VDB over 1E+16 periods keeps our own code busy too.
+        !crate::fuzz::known::excel_hang_risk(&case.function, &case.args)
+            && validate_generated_args(&case.args, spec.min_arity, spec.max_arity, spec.groups).is_ok()
             && case.args.iter().zip(&spec.args).all(|(value, arg)| {
                 !arg.is_reference_only() || value.get("range").is_some() || value.is_null() && arg.optional
             })

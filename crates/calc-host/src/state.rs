@@ -1138,6 +1138,7 @@ impl HostState {
         for spill in self
             .engine
             .spills()
+            .chain(self.engine.cached_arrays())
             .filter(|spill| spill.anchor().sheet() == sheet)
         {
             let area = spill.area();
@@ -1456,6 +1457,7 @@ impl HostState {
         areas.extend(
             self.engine
                 .spills()
+                .chain(self.engine.cached_arrays())
                 .filter(|spill| spill.anchor().sheet() == sheet)
                 .map(|spill| spill.area()),
         );

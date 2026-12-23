@@ -1637,6 +1637,12 @@ pub enum ModelChange {
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
+    /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
+    /// worksheet or table header.
+    FilterColumn {
+        at: Key,
+        filter: crate::ColumnFilter,
+    },
     SetValidation {
         selected: Area,
         settings: ValidationSettings,

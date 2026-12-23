@@ -562,6 +562,26 @@ mod tests {
         assert_eq!(besselk_kernel(706.0, 0.0), Ok(0.0));
     }
 
+    /// dc-ztvv.26.135: an answer known early is the one the whole recurrence gives.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn besselj_ends_early_with_the_same_answer() {
+        use crate::ported::bessel_rational::jn_walk;
+        let magnitudes = [2.3e-308, 1e-300, 1e-20, 3e-8, 1e-6, 0.5, 3.75, 41.6, 99.0, 500.0, 1999.0];
+        for order in [2, 3, 10, 57, 58, 170, 171, 400, 1001, 2000] {
+            for x in magnitudes.into_iter().filter(|x| *x < f64::from(order)) {
+                let (early, walked) = (jn_walk::<true>(order, x), jn_walk::<false>(order, x));
+                assert!(early.to_bits() == walked.to_bits() || early.is_nan() && walked.is_nan(), "{order} {x}: {early} {walked}");
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        let started = std::time::Instant::now();
+        assert_eq!(besselj_kernel(3.75, 1e7), Ok(0.0));
+        assert!(besselj_kernel(-2.3e-308, 1e7).is_err());
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(started.elapsed().as_secs() < 2);
+    }
+
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn domain_controls_and_known_besselj_underflow_gap() {

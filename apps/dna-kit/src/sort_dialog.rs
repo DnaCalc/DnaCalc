@@ -91,6 +91,27 @@ fn sort_batch(target: &Target, levels: Vec<Level>, header: bool, case_sensitive:
     })
 }
 
+/// Sorts the rows below the header of a filtered range by the column of the active cell.
+pub fn sort_column(session: Session, mut target: Target, area: Area, descending: bool) -> Result<(), String> {
+    if area.1.2 <= area.0.2 + 1 {
+        return Err("Select at least two rows to sort.".into());
+    }
+    target.areas = vec![area];
+    session.submit_for_review(sort_batch(&target, vec![active_key(&target, descending).into()], true, false));
+    Ok(())
+}
+
+/// Opens Sort over a filtered range, whose first row is its header.
+pub fn open_over(session: Session, mut target: Target, area: Area) -> Result<(), String> {
+    let key = area.0.3..=area.1.3;
+    let first = key.contains(&target.active.3).then(|| target.active.3 - area.0.3).unwrap_or(0);
+    target.areas = vec![area];
+    dialog::open_with_target(session, &FAMILY, || Ok(target))?;
+    dialog::change(session, HEADER, dialog::Value::Flag(Some(true)));
+    session.local::<SortDialog>().levels.set(vec![RowSort { column: first, descending: false }.into()]);
+    Ok(())
+}
+
 fn quick_sort(session: Session, descending: bool) -> Result<(), String> {
     let mut target = target(session)?;
     let Area(first, last) = target.areas[0];

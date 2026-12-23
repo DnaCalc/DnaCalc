@@ -63,6 +63,8 @@ A folder, `~/function-fuzzer` unless given:
 | `kept/FUNCTION.jsonl` | The cases that settle behaviour, with Excel's answers |
 | `visits.jsonl` | One line a visit: asked, agreed, differed, settled, Excel seconds |
 | `arms.tsv` | What each arm has been worth |
+| `misses.txt` | When questions kept Excel busy past the deadline, in seconds since 1970 |
+| `published.jsonl` | The findings already kept as tests |
 | `PAUSE` | Put there by anyone: nothing is asked while it is there, and a run ends |
 
 Matching answers are not stored beyond the kept cases: asking again is cheaper.
@@ -72,6 +74,20 @@ Matching answers are not stored beyond the kept cases: asking again is cheaper.
 questions here and Excel's answers in the evidence repository. An answer that may name a folder of the Excel machine is
 not written there. `cargo xtask cells sweep leftovers FUNCTION...` then lists the differences of ticked functions in
 `crates/calc-func/function-leftovers.tsv` under the family's bead. A wrong answer to everyday input is a P1 bead of its own.
+
+## The hourly run
+
+Since 23 December 2026 a loop on dna-firehorse, `~/codex-runs/fuzz-hourly/hourly.sh`, starts
+`cargo xtask fuzz smart run --minutes 50 --excel-seconds 900` every hour, at most 6 hours of Excel's time a day. Its log
+is `hourly.log` beside it.
+
+- To pause it: `touch ~/function-fuzzer/PAUSE`. To go on: remove that file.
+- It also waits while a slot is reserved and while the disk has less than 45 GB free.
+- Its clone does not update itself. Update it only while `PAUSE` is there.
+- After a restart of the machine it is started by hand:
+  `cd ~/codex-runs/fuzz-hourly && nohup setsid ./hourly.sh > /dev/null 2>&1 < /dev/null &`.
+- Once a day, after an exit code other than 0 and after a new everyday finding it packs the folder for
+  `cargo xtask fuzz smart keep`, which runs elsewhere.
 
 ## Rules
 

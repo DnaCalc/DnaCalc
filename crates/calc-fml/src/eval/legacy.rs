@@ -252,6 +252,7 @@ pub fn explicit_legacy_intersections<'a>(
             }
             spelled_reference_is_range(tree.expression()?)
         },
+        variables: Vec::new(),
         intersections: Vec::new(),
     };
     renderer.visit(tree.expression()?, Place::Value, Admission::IntersectAll, 0)?;
@@ -319,6 +320,7 @@ pub(super) fn indirect_spill_anchor(expression: &SyntaxNode) -> Option<bool> {
     let mut reader = Readback {
         indirect: true,
         name_is_range: |_: &str| None,
+        variables: Vec::new(),
         intersections: Vec::new(),
     };
     let shape = reader.visit(expression, Place::Array, Admission::Lift, 0)?;
@@ -328,6 +330,8 @@ pub(super) fn indirect_spill_anchor(expression: &SyntaxNode) -> Option<bool> {
 struct Readback<F> {
     indirect: bool,
     name_is_range: F,
+    /// The LET variables in scope, the innermost last, and what each holds.
+    variables: Vec<(String, Shape)>,
     intersections: Vec<usize>,
 }
 
@@ -352,6 +356,10 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 let name = node.text();
                 if name.eq_ignore_ascii_case("TRUE") || name.eq_ignore_ascii_case("FALSE") {
                     Shape::Scalar
+                } else if let Some((_, held)) =
+                    self.variables.iter().rev().find(|(variable, _)| variable.eq_ignore_ascii_case(&name))
+                {
+                    *held
                 } else {
                     Shape::reference(
                         spelled_reference_is_range(node).or_else(|| (self.name_is_range)(&name))?,
@@ -399,12 +407,34 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
         Some(shape)
     }
 
+    /// The shape of what a LET gives. A variable keeps the range it is given, and each use of it as one
+    /// value is intersected: `=LET(x,Block,x+1)` shows `x` as `@x`, `=LET(x,Block,SUM(x))` stays, and a
+    /// LET that gives a range is intersected itself, `=@LET(x,Block,x)` (Excel 16.0.20625; dc-v3ikr.27).
+    fn variables_and_result(&mut self, args: &SyntaxNode, place: Place, depth: usize) -> Option<Shape> {
+        let args: Vec<_> = args.child_nodes().collect();
+        let (result, pairs) = args.split_last()?;
+        if pairs.is_empty() || pairs.len() % 2 != 0 {
+            return None;
+        }
+        for pair in pairs.chunks_exact(2) {
+            let held = self.visit(pair[1], place, Admission::Lift, depth + 1)?;
+            self.variables.push((pair[0].text().trim().to_owned(), held));
+        }
+        self.visit(result, place, Admission::Lift, depth + 1)
+    }
+
     fn call(&mut self, node: &SyntaxNode, place: Place, depth: usize) -> Option<Shape> {
         use calc_catalogue::{FileShapeRule, LegacyPlace, file_shape_rule};
         let [SyntaxChild::Token(name), SyntaxChild::Node(args)] = node.children() else {
             return None;
         };
         let name = name.text().to_ascii_uppercase();
+        if name == "LET" && !self.indirect {
+            let scope = self.variables.len();
+            let shape = self.variables_and_result(args, place, depth);
+            self.variables.truncate(scope);
+            return shape;
+        }
         let entry = calc_catalogue::named(&name)?;
         let file_form = entry.file_form()?;
         let lazy = entry.demand().is_lazy();
@@ -470,6 +500,14 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
                 *shape != Shape::Scalar && calc_catalogue::file_form_lifts_range(entry, file_form, i)
             });
             return Some(if array { Shape::Array } else { Shape::Scalar });
+        }
+        // IF gives the range of its branch: `=@IF(TRUE,Block)` (Excel 16.0.20625; dc-v3ikr.27).
+        if name == "IF"
+            && shapes.first() == Some(&Shape::Scalar)
+            && shapes.contains(&Shape::Range)
+            && !shapes.contains(&Shape::Array)
+        {
+            return Some(Shape::Range);
         }
         if entry.traits().intersect_legacy_result && shapes.contains(&Shape::Range) {
             if place != Place::Array {

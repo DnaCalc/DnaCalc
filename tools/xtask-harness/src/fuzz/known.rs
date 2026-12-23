@@ -116,9 +116,63 @@ fn unique_hang_risk(function: &str, args: &[Value]) -> bool {
     function == "UNIQUE" && by_rows && rows.is_some_and(|rows| rows.len() > 12 && errors(rows, 0) && errors(rows, 1))
 }
 
+/// SORTBY of more than 12 rows by several keys, two of which hold errors or one of which holds numbers that differ
+/// only past the 15th digit (dc-s51c9, 2026-12-23, Excel 16.0.20625): no answer for one of 24 rows with three keys
+/// that has both, and which of them it takes is not known.
+fn sortby_hang_risk(function: &str, args: &[Value]) -> bool {
+    let cells = |key: &Value| -> Vec<Value> {
+        let rows = key.get("range").unwrap_or(key).as_array().cloned().unwrap_or_default();
+        rows.into_iter().flat_map(|row| row.as_array().cloned().unwrap_or(vec![row])).collect()
+    };
+    let keys: Vec<Vec<Value>> = args.iter().skip(1).step_by(2).map(cells).collect();
+    let errors = keys.iter().filter(|key| key.iter().any(|cell| cell.get("error").is_some())).count();
+    let close = |key: &Vec<Value>| {
+        let mut numbers: Vec<f64> = key.iter().filter_map(parse_hex_bits).map(f64::from_bits).collect();
+        numbers.sort_by(f64::total_cmp);
+        numbers.windows(2).any(|pair| pair[0] != pair[1] && (pair[1] - pair[0]).abs() <= 1e-14 * pair[1].abs())
+    };
+    function == "SORTBY" && keys.len() > 1 && keys[0].len() > 12 && (errors > 1 || keys.iter().any(close))
+}
+
+/// How a call stands to the week start that Excel's last WEEKNUM leaves behind (`WeekState` in CalcFunc): a return
+/// type below 1 or from 22 on takes it, every other leaves one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WeekStart {
+    /// Leaves one, or has nothing to do with it.
+    Free,
+    /// Takes it, so its answer depends on the WEEKNUM calculated before it.
+    Takes,
+    /// Some of an array of types take it, so its answer depends on its own parts.
+    Mixed,
+}
+
+pub fn week_start(function: &str, args: &[Value]) -> WeekStart {
+    fn takes(arg: &Value, out: &mut Vec<bool>) {
+        match arg.get("range").unwrap_or(arg) {
+            Value::Array(items) => items.iter().for_each(|item| takes(item, out)),
+            Value::Null => out.push(false),
+            Value::Bool(flag) => out.push(!flag),
+            value => {
+                let typed = || value.as_str().and_then(|text| text.trim().parse::<f64>().ok());
+                let number = parse_hex_bits(value).map(f64::from_bits).or_else(typed);
+                out.push(number.is_some_and(|number| !(1.0..22.0).contains(&number)));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    if let ("WEEKNUM", Some(kind)) = (function, args.get(1)) {
+        takes(kind, &mut found);
+    }
+    match (found.contains(&true), found.contains(&false)) {
+        (false, _) => WeekStart::Free,
+        (true, false) => WeekStart::Takes,
+        (true, true) => WeekStart::Mixed,
+    }
+}
+
 /// Whether Excel is known to hang on this call (dc-4pn60): such rows are held, not sent.
 pub fn excel_hang_risk(function: &str, args: &[Value]) -> bool {
-    if poisson_hang_risk(function, args) || gamma_hang_risk(function, args) || unique_hang_risk(function, args) {
+    if poisson_hang_risk(function, args) || gamma_hang_risk(function, args) || unique_hang_risk(function, args) || sortby_hang_risk(function, args) {
         return true;
     }
     fn big(value: &Value) -> bool {
@@ -182,6 +236,34 @@ pub fn recipe_arg_to_json(arg: &calc_verdict::generator::Argument) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sortby_by_two_keys_with_errors_or_close_numbers_is_held() {
+        let column = |odd: Value| json!({"range": (0..24).map(|i| if i == 3 { json!([odd]) } else { json!([true]) }).collect::<Vec<_>>()});
+        let (error, plain) = (column(json!({"error": "Num"})), column(json!("a")));
+        let mut close = plain.clone();
+        close["range"][5] = json!([crate::fuzz::rng::hex_f64(0.2)]);
+        close["range"][6] = json!([crate::fuzz::rng::hex_f64(0.20000000000000007)]);
+        let (up, held) = (json!(true), |args: &[Value]| excel_hang_risk("SORTBY", args));
+        assert!(held(&[plain.clone(), error.clone(), up.clone(), error.clone()]));
+        assert!(held(&[plain.clone(), close.clone(), up.clone(), plain.clone()]));
+        assert!(!held(&[error.clone(), error.clone(), up.clone(), plain.clone()]));
+        assert!(!held(&[plain.clone(), close]));
+        assert!(!held(&[error, plain]));
+    }
+
+    #[test]
+    fn a_weeknum_of_an_unusual_type_takes_the_week_start() {
+        let of = |kind: Value| week_start("WEEKNUM", &[json!(true), kind]);
+        let number = crate::fuzz::rng::hex_f64;
+        assert_eq!(of(number(2.0)), WeekStart::Free);
+        assert_eq!(of(number(21.5)), WeekStart::Free);
+        assert_eq!(of(number(22.0)), WeekStart::Takes);
+        assert_eq!(of(json!("0")), WeekStart::Takes);
+        assert_eq!(of(json!({"range": [[number(1.0)], [number(-1.0)]]})), WeekStart::Mixed);
+        assert_eq!(week_start("WEEKNUM", &[json!(true)]), WeekStart::Free);
+        assert_eq!(week_start("WEEKDAY", &[json!(true), number(99.0)]), WeekStart::Free);
+    }
 
     #[test]
     fn only_long_tables_with_errors_in_two_columns_are_kept_from_unique() {
