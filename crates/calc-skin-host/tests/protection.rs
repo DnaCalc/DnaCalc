@@ -599,3 +599,95 @@ fn dc_5m6h8__a_pivot_tables_arrow_works_on_a_protected_sheet_with_use_pivottable
     filter(&[west]).unwrap();
     assert_eq!(labels_of(&page.reopened()), ["West", "Grand Total"]);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b4k8c__a_double_click_on_a_pivot_tables_value_puts_its_rows_on_a_new_sheet() {
+    let page = with_pivot();
+    let sheet = page.sheet();
+    let geometry = query::Geometry { sheet };
+    let table = query::Geometry::decode(page.port.ask(geometry.request(), BUDGET).unwrap()).unwrap().body.pivot_tables;
+    let [Area(corner, _)] = table[..] else { panic!("{table:?}") };
+    let at = |row: u32, column: u32| key(sheet, corner.2 + row, corner.3 + column);
+    let columns = |at: Key| {
+        let detail = query::PivotDetailAt { at };
+        page.port.ask(detail.request(), BUDGET).map(|answer| query::PivotDetailAt::decode(answer).unwrap().body)
+    };
+    let show = |at: Key| page.commit(ModelChange::ShowPivotDetail { at, widths: vec![9.0, 10.0] });
+    let names = |page: &Page| page.book().body.sheets.iter().map(|sheet| sheet.name.clone()).collect::<Vec<_>>();
+    let before = names(&page);
+
+    // West: two rows. The corner does nothing, and a label asks for a field.
+    let west = columns(at(2, 1)).unwrap().unwrap();
+    let texts = |contents: &calc_skin::AutoFitContents| {
+        contents.samples.iter().map(|sample| (sample.band, sample.text.clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(texts(&west.headers), [(1, "Region".to_owned()), (2, "Units".to_owned())]);
+    assert_eq!(texts(&west.rows), [(1, "West".to_owned()), (2, "2".to_owned()), (2, "7".to_owned())]);
+    assert!(!west.empty);
+    assert_eq!(columns(at(0, 0)).unwrap(), None);
+    assert!(matches!(columns(at(2, 0)), Err(Refusal::NotModelled { .. })));
+
+    // Without "Use PivotTable" nothing happens, and nothing is said.
+    page.protect(ProtectionTarget::Sheet(sheet), SheetAllowance::default(), None).unwrap();
+    assert_eq!(columns(at(2, 1)).unwrap(), None);
+    assert!(matches!(show(at(2, 1)), Err(Refusal::Protected(_))));
+    page.unprotect(ProtectionTarget::Sheet(sheet), None).unwrap();
+    page.protect(ProtectionTarget::Sheet(sheet), SheetAllowance { pivot: true, ..Default::default() }, None).unwrap();
+    show(at(2, 1)).unwrap();
+    assert_eq!(names(&page), [vec!["Detail1".to_owned()], before.clone()].concat());
+
+    let detail = page.sheet();
+    let selected = page.host.with_session(SelectionCause::Open, |book| {
+        let selection = book.selection();
+        (selection.active.map(Key::of), selection.areas.iter().map(|area| Area::of(*area)).collect::<Vec<_>>())
+    });
+    assert_eq!(selected, (Some(key(detail, 3, 1)), vec![Area(key(detail, 3, 1), key(detail, 5, 2))]));
+    assert_eq!([page.input(1, 1), page.input(3, 2), page.input(4, 2), page.input(5, 2)],
+        ["Details for Sum of Units - Region: West", "Units", "2", "7"]);
+    assert_eq!(page.reopened().input(5, 2), "7");
+    page.host.with_session(SelectionCause::History, |book| {
+        assert!(book.dispatch(calc_host::SkinIntent::Undo).accepted());
+    });
+    assert_eq!(names(&page), before);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b4k8c__a_double_click_on_a_label_offers_the_other_fields_and_then_opens_and_closes_it() {
+    let page = with_pivot();
+    let sheet = page.sheet();
+    let geometry = query::Geometry { sheet };
+    let table = query::Geometry::decode(page.port.ask(geometry.request(), BUDGET).unwrap()).unwrap().body.pivot_tables;
+    let corner = table[0].0;
+    let at = |row: u32| key(sheet, corner.2 + row, corner.3);
+    let label = |at: Key| {
+        let label = query::PivotLabelAt { at };
+        query::PivotLabelAt::decode(page.port.ask(label.request(), BUDGET).unwrap()).unwrap().body
+    };
+    let texts = || (1..=5).map(|row| page.input(corner.2 + row, corner.3)).collect::<Vec<_>>();
+    assert_eq!(label(at(0)), None);
+    assert_eq!(label(at(3)), None, "the grand total");
+    let west = label(at(2)).unwrap();
+    assert_eq!((west.expanded, west.fields), (None, vec![(1, "Units".to_owned())]));
+
+    let add = ModelChange::AddPivotInnerField { at: at(2), field: 1 };
+    page.protect(ProtectionTarget::Sheet(sheet), SheetAllowance::default(), None).unwrap();
+    assert_eq!(label(at(2)), None);
+    assert!(matches!(page.commit(add.clone()), Err(Refusal::Protected(_))));
+    page.unprotect(ProtectionTarget::Sheet(sheet), None).unwrap();
+    page.protect(ProtectionTarget::Sheet(sheet), SheetAllowance { pivot: true, ..Default::default() }, None).unwrap();
+    page.commit(add).unwrap();
+    assert_eq!(texts(), ["East", "West", "2", "7", "Grand Total"]);
+    assert_eq!([label(at(1)), label(at(2))].map(|label| label.unwrap().expanded), [Some(false), Some(true)]);
+    page.commit(ModelChange::ExpandPivotItem { at: at(1), expand: true }).unwrap();
+    assert_eq!(texts(), ["East", "5", "West", "2", "7"]);
+    page.commit(ModelChange::ExpandPivotItem { at: at(3), expand: false }).unwrap();
+    assert_eq!(texts(), ["East", "5", "West", "Grand Total", ""]);
+    page.host.with_session(SelectionCause::History, |book| {
+        for _ in 0..3 {
+            assert!(book.dispatch(calc_host::SkinIntent::Undo).accepted());
+        }
+    });
+    assert_eq!(texts(), ["East", "West", "Grand Total", "", ""]);
+}

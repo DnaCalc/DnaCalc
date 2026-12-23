@@ -97,6 +97,15 @@ pub fn item_label(
     item_text(key)
 }
 
+/// The number of the item at `position`, where it is one and has no caption of its own.
+pub fn item_number(table: &PivotTable, cache: &PivotCache, field: usize, position: usize) -> Option<f64> {
+    let item = table.fields.get(field).filter(|_| field < cache.fields.len())?.items.get(position)?;
+    match super::records::axis_items(cache, field).get(item.index? as usize)? {
+        PivotItem::Number(number) if item.caption.is_none() => number.parse().ok(),
+        _ => None,
+    }
+}
+
 fn item_text(key: &PivotItem) -> Result<String, PivotIssue> {
     Ok(match key {
         PivotItem::Missing => "(blank)".into(),

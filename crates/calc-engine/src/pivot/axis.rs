@@ -68,6 +68,8 @@ pub(super) struct Walk<'a> {
     pub(super) subtotal_top: bool,
     pub(super) subtotal_on: &'a [bool],
     pub(super) blank_after: &'a [bool],
+    /// The groups of each level whose inner fields are not shown.
+    pub(super) collapsed: &'a [Vec<bool>],
     pub(super) fill_down: bool,
     pub(super) kind: &'a str,
     pub(super) value_column: u32,
@@ -208,7 +210,7 @@ impl AxisVisitor for Walk<'_> {
             }
             Form::Tabular => self.printed = self.printed.min(level),
         }
-        Ok(true)
+        Ok(!self.collapsed[level][g])
     }
     fn leave(&mut self, path: &[usize]) -> Result<(), PivotIssue> {
         let level = path.len() - 1;
@@ -1083,6 +1085,36 @@ pub(super) fn render_axes(
             )
         })
         .collect();
+    let is_collapsed = |field: usize, shared: u32| {
+        table.fields[field]
+            .items
+            .iter()
+            .any(|item| item.collapsed && item.kind == "data" && item.index == Some(shared))
+    };
+    // The innermost field has nothing under it to hide.
+    let collapsed: Vec<Vec<bool>> = row_levels
+        .iter()
+        .enumerate()
+        .map(|(level, groups)| {
+            let field = row_fields[level];
+            let inner = level + 1 < row_fields.len() && field < table.fields.len();
+            groups.iter().map(|group| inner && is_collapsed(field, group.shared)).collect()
+        })
+        .collect();
+    if collapsed.iter().zip(&subtotal_on).zip(&blank_after).any(|((groups, &subtotal), &blank)| {
+        groups.contains(&true) && (!subtotal || blank)
+    }) || (collapsed.iter().flatten().any(|&collapsed| collapsed)
+        && (form != Form::Compact || !subtotal_top || custom || row_values.is_some()))
+    {
+        return Err(bad("Collapsed items are only modelled in compact rows with their subtotals on top"));
+    }
+    if table.column_fields.iter().rev().skip(1).any(|&field| {
+        usize::try_from(field).is_ok_and(|field| {
+            table.fields.get(field).is_some_and(|field| field.items.iter().any(|item| item.collapsed))
+        })
+    }) {
+        return Err(bad("Collapsed column items are not modelled"));
+    }
     let mut levels = Vec::new();
     let mut fields = row_fields.clone();
     for &field in &table.column_fields {
@@ -2482,6 +2514,7 @@ pub(super) fn render_axes(
             subtotal_top,
             subtotal_on: &subtotal_on,
             blank_after: &blank_after,
+            collapsed: &collapsed,
             fill_down,
             kind: &table.data_fields[0].subtotal,
             value_column: label_width,
@@ -2744,6 +2777,7 @@ pub(super) fn render_axes(
                     calculated: cache.fields[field]
                         .formula_items
                         .contains(&groups[i].shared),
+                    collapsed: is_collapsed(field, groups[i].shared),
                     caption: groups[i].caption.clone(),
                 },
             })
@@ -2793,6 +2827,7 @@ pub(super) fn render_axes(
                 hidden: false,
                 missing: false,
                 calculated: false,
+                collapsed: false,
                 caption: None,
             });
         }

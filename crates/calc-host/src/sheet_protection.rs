@@ -46,6 +46,8 @@ pub enum ProtectedEdit<'a> {
     /// The arrows of a PivotTable: AllowUsingPivotTables, for a person. A program may not hide items or choose a report
     /// filter's item, with it or without (docs/research/protection-2026-12-22).
     PivotFilter,
+    /// The source rows of a PivotTable's value on a new sheet: AllowUsingPivotTables, for a program too.
+    PivotDetail,
     /// Hyperlinks: AllowInsertingHyperlinks, for unlocked cells only (mvf1 protection matrix). The caller asks about the
     /// cells.
     Links,
@@ -376,6 +378,7 @@ impl HostState {
             }
             ProtectedEdit::Filter => Ok(editor == Editor::Person && !held.allows(Allow::Filtering)),
             ProtectedEdit::PivotFilter => Ok(editor == Editor::Program || !held.allows(Allow::UsingPivotTables)),
+            ProtectedEdit::PivotDetail => Ok(!held.allows(Allow::UsingPivotTables)),
             ProtectedEdit::Links => Ok(!held.allows(Allow::InsertingHyperlinks)),
             ProtectedEdit::Objects => Ok(editor == Editor::Program || held.objects),
             ProtectedEdit::Checked => Ok(editor == Editor::Person),

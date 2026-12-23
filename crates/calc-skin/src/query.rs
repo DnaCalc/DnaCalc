@@ -6,6 +6,7 @@
 //! by field name. The host encodes each answer from the same type, so the two sides cannot drift.
 
 use crate::grid::{Area, Direction, Key, Sheet};
+use crate::{PivotDetailColumns, PivotLabel};
 use crate::{
     Answer, CellWindow, Contributions, Dependencies, DependencyDirection, DependencyGrouping,
     Evidence, HistoryEntry, Interest, InventoryItem, InventoryKind, Issues,
@@ -103,6 +104,14 @@ query!(
     /// The list of a PivotTable's filter arrow, for one of the arrow's fields.
     PivotItemsAt { at: Key, field: Option<u32> } => PivotFilterChoices,
     |q: &PivotItemsAt| WorkbookQuery::PivotItems { at: q.at, field: q.field });
+query!(
+    /// What Show Details needs to know before it makes the sheet, or nothing where Excel does nothing.
+    PivotDetailAt { at: Key } => Option<PivotDetailColumns>,
+    |q: &PivotDetailAt| WorkbookQuery::PivotDetail { at: q.at });
+query!(
+    /// The item whose row label is at `at`, or nothing for any other cell and where details may not be shown.
+    PivotLabelAt { at: Key } => Option<PivotLabel>,
+    |q: &PivotLabelAt| WorkbookQuery::PivotLabel { at: q.at });
 
 query!(
     /// Certain signals of worksheet inputs, including workbook validation and protection.

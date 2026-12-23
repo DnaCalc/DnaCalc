@@ -326,7 +326,7 @@ fn distinct_group_labels(items: &[PivotItem]) -> bool {
         .all(|pair| compare(pair[0], pair[1]) != std::cmp::Ordering::Equal);
     unique && !undecided
 }
-fn worksheet_field_count(cache: &PivotCache) -> Option<usize> {
+pub(crate) fn worksheet_field_count(cache: &PivotCache) -> Option<usize> {
     let source_field = |field: &PivotCacheField| {
         !matches!(
             field.attributes.get("databaseField").map(String::as_str),
@@ -980,6 +980,16 @@ fn layout_cache(
         return Err(fail("This source cache cannot be used for a layout change"));
     }
     let area = source_area(host, cache, at)?;
+    Ok((area, cache_with_records(host, cache, revision, axis_fields)?))
+}
+
+/// The cache with its records, read from the file where nothing refreshed it, and with shared items for `axis_fields`.
+pub(crate) fn cache_with_records(
+    host: &HostState,
+    cache: &PivotCache,
+    revision: u64,
+    axis_fields: impl IntoIterator<Item = usize>,
+) -> Result<Arc<PivotCache>, String> {
     let mut cache = cache.clone();
     if cache.snapshot.is_none() {
         let saved = host
@@ -1056,7 +1066,7 @@ fn layout_cache(
     {
         return Err(fail("Saved pivot items exceed the cache reader budget"));
     }
-    Ok((area, Arc::new(cache)))
+    Ok(Arc::new(cache))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1596,7 +1606,7 @@ pub(crate) fn prepare_item_by_shift(
             ));
         }
         let part = table.part.clone();
-        let edits = relayout_one(host, before, table, None, |changed, cache| {
+        let edits = relayout_one(host, before, table, None, None, |changed, cache| {
             add_blank_calculated_item(changed, cache, field, position)
         });
         // The new item shows in the row inserted at (measured before North; other rows follow the same item order).
@@ -1617,7 +1627,7 @@ pub(crate) fn prepare_item_by_shift(
             }
         }));
     }
-    Some(relayout_one(host, before, table, None, |changed, _| {
+    Some(relayout_one(host, before, table, None, None, |changed, _| {
         let shown = changed.fields[field]
             .items
             .iter()
@@ -1695,6 +1705,7 @@ fn add_blank_calculated_item(
             hidden: false,
             missing: false,
             calculated: true,
+            collapsed: false,
             caption: None,
         },
     );
@@ -1764,19 +1775,21 @@ fn rename_item(
     if shown(renamed).as_deref() == Some(caption.as_str()) {
         return Err(fail("The item already has that name"));
     }
-    relayout_one(host, before, table, None, |changed, _| {
+    relayout_one(host, before, table, None, None, |changed, _| {
         changed.fields[field].items[position].caption = Some(caption);
         Ok(())
     })
 }
 
 /// A change to one pivot, laid out again from its cache (the refreshed records, or the saved ones) with every other
-/// pivot of that cache; the old outputs are cleared. `let_through` is the sheet whose protection allows the change. A pivot left without room is not measured for these changes.
+/// pivot of that cache; the old outputs are cleared. `let_through` is the sheet whose protection allows the change, and
+/// `added` the source field it puts on an axis. A pivot left without room is not measured for these changes.
 pub(crate) fn relayout_one(
     host: &HostState,
     before: &PivotState,
     table: &PivotTable,
     let_through: Option<SheetId>,
+    added: Option<usize>,
     change: impl FnOnce(&mut PivotTable, &mut PivotCache) -> Result<(), String>,
 ) -> Result<Vec<CellEdit>, String> {
     let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
@@ -1797,6 +1810,7 @@ pub(crate) fn relayout_one(
         .chain(&table.column_fields)
         .filter_map(|&f| usize::try_from(f).ok())
         .chain(table.page_fields.iter().map(|page| page.field as usize))
+        .chain(added)
         .collect();
     let (area, cache) = layout_cache(
         host,

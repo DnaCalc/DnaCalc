@@ -19721,7 +19721,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Focused("[data-cell=A3] [data-dna-editor] textarea")),
             Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("[data-cell=A3] [data-dna-editor] textarea", "\u{e012}\u{e012}5"),
-            Action::Wait(Check::Value("[data-cell=A3] [data-dna-editor] textarea", "=a1+5a2")),
+            Action::Wait(Check::Value("[data-cell=A3] [data-dna-editor] textarea", "=A1+5A2")),
         ],
         checks: &[
             Check::Js("the text, the field and the caret start at the cell's left edge", r#"
@@ -24071,10 +24071,65 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-b4k8c: Show Details, with the sheet Excel makes for a double-click.
+    Case {
+        name: "A double-click on a PivotTable's value puts its rows on a sheet Detail1",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
+            // The corner does nothing: no editor and no sheet.
+            Action::DoubleClick("[data-cell=B2]"),
+            Action::DoubleClick("[data-cell=C4]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A3]", "Region")),
+            Action::Wait(Check::Value("name-box", "A3")),
+        ],
+        checks: &[
+            Check::TextContains("[data-cell=A1]", "Details for Sum of Amount - Region: East, Quarter: Q1"),
+            Check::Text("[data-cell=A4]", "East"),
+            Check::Js("the sheet is in front of the PivotTable's", "[...document.querySelectorAll('[data-sheet-tab]')].map(tab => tab.textContent.trim()).join().includes('Detail1,Out')"),
+            // Excel has 67, 71 and 65 pixels; the width of a short label is estimated here.
+            Check::Js("the columns fit their headers", "['A3', 'B3', 'C3'].every((at, i) => Math.abs(document.querySelector(`[data-cell=${at}]`).getBoundingClientRect().width - [67, 71, 65][i]) <= 1)"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    // dc-b4k8c: the dialog on a row label, then the label opens and closes.
+    Case {
+        name: "A double-click on a PivotTable's row label asks for a field, and the next one closes the label",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
+            Action::DoubleClick("[data-cell=B4]"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-show-detail'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("OK is grey with nothing chosen", "document.querySelector('[data-dnacalc=dialog-ok]').disabled")),
+            Action::Click("[data-field='pivot-detail.field'] option:nth-child(1)"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=B2]", "Row Labels")),
+            Action::Wait(Check::Text("[data-cell=B3]", "East")),
+            Action::Wait(Check::Text("[data-cell=B4]", "Q1")),
+            Action::Wait(Check::Text("[data-cell=B6]", "West")),
+            Action::DoubleClick("[data-cell=B3]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B5]", "Grand Total"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 632;
+const DIALOG_CASES: usize = 634;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28638,4 +28693,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("excel-own-export", 629),
     dialog_single_case("pivot-filter", 630),
     dialog_single_case("classic-filter-menu", 631),
+    dialog_single_case("pivot-detail", 632),
+    dialog_single_case("pivot-label", 633),
 ];
