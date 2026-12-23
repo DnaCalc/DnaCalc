@@ -333,6 +333,11 @@ impl Sheet<'_> {
                     paint,
                 });
             }
+            if let Some(paint) = mark.sparkline.as_deref()
+                .and_then(|line| crate::sparkline::image(line, size, self.scale, self.color))
+            {
+                layers.push(Layer { rank: 0, rect: Rect { x: 0., y: 0., w: width_px, h: height_px }, paint });
+            }
             if let Some((icon, cell)) = mark.icon.as_ref().and_then(cell_icons::image).zip(cell) {
                 let (x, y, side) = cell_icons::place(
                     crate::alignment::points(cell, self.normal),

@@ -39,6 +39,7 @@ mod snapshot;
 mod structure;
 mod surfaces;
 mod references;
+mod sparklines;
 mod survey;
 mod validation;
 mod validation_rule;
