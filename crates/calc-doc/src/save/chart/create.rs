@@ -293,7 +293,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if excel && p.kind == "barChart" {
                 series.extend(fresh_number("invertIfNegative", "0"));
             }
-            if excel && scatter && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
+            if scatter && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
                 series.extend(b"<c:spPr><a:ln w=\"38100\"><a:noFill/></a:ln></c:spPr>");
             }
             // An area chart's second series carries the line off at 25400 (Q17 chart6, two series; a third
@@ -595,6 +595,7 @@ fn empty(part: String) -> Chart {
         kind: kind.into(),
         position: Some(position.into()),
         cross_between: (kind == "valAx").then(|| "between".into()),
+        major_gridlines: (kind == "valAx").then(Default::default),
         ..ChartAxis::default()
     };
     Chart {
@@ -621,6 +622,8 @@ fn empty(part: String) -> Chart {
         axes: vec![axis(1, "catAx", "b"), axis(2, "valAx", "l")],
         text_style: Default::default(),
         area_fill: None,
+        area_paint: Default::default(),
+        plot_paint: Default::default(),
         plot_fill: None,
         area_border: Default::default(),
         plot_border: Default::default(),
