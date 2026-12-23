@@ -63,10 +63,10 @@ use calc_host::value::{
 };
 use calc_host::{
     ArrayKind, Axis, AxisChange, AxisEdit, CalcMode, CalcScope, CellEdit, CellInput, CellText,
-    EvalSelection, FiniteNumber, FormatProfile, FormulaForm, HostOptions, HostProgress, HostSession, HostState,
-    IterationSettings, MemorySource, NameEdit, NameScope, OpenPolicy, PackageRead, ProjectedValue,
-    ProjectionRequest, Selection, SheetChange, SkinIntent, SortKey, SortOptions, TableChange,
-    ValueChange, WorkbookCommand, current_region, project,
+    EvalSelection, FiniteNumber, FormatProfile, FormulaForm, HostOptions, HostProgress,
+    HostSession, HostState, IterationSettings, MemorySource, NameEdit, NameScope, OpenPolicy,
+    PackageRead, ProjectedValue, ProjectionRequest, Selection, SheetChange, SkinIntent, SortKey,
+    SortOptions, TableChange, ValueChange, WorkbookCommand, current_region, project,
 };
 use calc_verdict::sha256_hex;
 use serde_json::{Map, Value};

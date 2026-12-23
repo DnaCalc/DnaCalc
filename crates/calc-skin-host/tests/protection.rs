@@ -460,3 +460,53 @@ fn dc_5m6h8__a_paste_or_clear_all_on_a_protected_sheet_leaves_the_format() {
         }
     });
 }
+
+/// With "Format cells" ticked, a paste brings the format but not the lock, and Clear All, Clear Formats and Remove
+/// Hyperlinks leave the cell locked (commands2.tsv in docs/research/protection-2026-12-22).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_5m6h8__a_paste_with_format_cells_ticked_keeps_the_cell_unlocked_and_a_clear_locks_it() {
+    let page = Page::with_cells();
+    let sheet = page.sheet();
+    let format = |row, column, format| page.commit(ModelChange::FormatCells {
+        areas: vec![one(sheet, row, column)],
+        format: Box::new(format),
+    }).unwrap();
+    // The source is bold and locked. B2 and D4 are unlocked, and B2 is italic.
+    format(1, 1, CellFormatting { bold: Some(true), ..Default::default() });
+    format(2, 2, CellFormatting { italic: Some(true), ..Default::default() });
+    let allow = SheetAllowance { format_cells: true, insert_hyperlinks: true, ..Default::default() };
+    page.protect(ProtectionTarget::Sheet(sheet), allow, None).unwrap();
+    let workbook = page.book().stamp.workbook;
+    page.port.run(Operation::CopyCells { workbook, copy: 1, from: one(sheet, 1, 1) }).unwrap();
+    // Whether the cell is locked, and whether its format is anything but the default one.
+    let state = |row, column| {
+        let mut read = None;
+        page.host.with_session(SelectionCause::History, |book| {
+            let (host, at) = (book.host(), calc_host::value::CellKey::new(sheet.id(), row, column).unwrap());
+            let style = host.cell_style(at);
+            read = Some((host.style_is_locked(style), host.styles().cell_formats[style as usize].font_id.unwrap_or(0) != 0));
+        });
+        read.unwrap()
+    };
+    let clear = |row, column, what| page.commit(ModelChange::Clear { areas: vec![one(sheet, row, column)], what }).unwrap();
+    for (row, column, part) in [(2, 2, PastePart::All), (4, 4, PastePart::Formats)] {
+        page.commit(ModelChange::PasteCopied {
+            copy: 1,
+            to: one(sheet, row, column),
+            contents: PasteContents::Special { part, transpose: false, skip_blanks: false, arithmetic: None },
+        }).unwrap();
+        assert_eq!(state(row, column), (false, true));
+    }
+    assert_eq!(page.input(2, 2), "3");
+    clear(2, 2, ClearWhat::All);
+    assert_eq!((page.input(2, 2).as_str(), state(2, 2)), ("", (true, false)));
+    page.commit(ModelChange::SetCellHyperlink {
+        at: key(sheet, 4, 4),
+        target: HyperlinkTarget::External { address: "https://example.org".into(), location: None },
+        display: None,
+        tooltip: None,
+    }).unwrap();
+    clear(4, 4, ClearWhat::LinksAndFormats);
+    assert_eq!(state(4, 4), (true, false));
+}

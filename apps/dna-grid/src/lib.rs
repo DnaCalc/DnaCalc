@@ -34,6 +34,8 @@ mod cell_menu;
 mod clear;
 mod styles;
 mod tables;
+mod charts;
+mod reviews;
 mod column_completion;
 mod column_entries;
 mod edit_cell;
@@ -1904,6 +1906,8 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(clear::commands(view, session));
     commands.extend(styles::commands(view, session));
     commands.extend(tables::commands(view, session));
+    commands.extend(charts::commands(view, session));
+    commands.extend(reviews::commands(view, session));
     commands.extend(border_pen::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));

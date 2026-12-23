@@ -699,10 +699,7 @@
   },
   "GoalSeek": {
    "kind": "button",
-   "missing": {
-    "owner": "dc-s2xup",
-    "reason": "Not modelled yet"
-   }
+   "command": "classic.goal-seek"
   },
   "GridlinesExcel": {
    "kind": "toggle",
@@ -2462,6 +2459,173 @@
   "BorderMoreColorsDialog": {
    "kind": "button",
    "command": "classic.border-colors"
+  },
+  "ChartTypeColumnInsertGallery": {
+   "kind": "menu",
+   "image": "chart-column"
+  },
+  "dna:chart.column": {
+   "kind": "button",
+   "label": "Clustered Column",
+   "command": "grid.insert-chart",
+   "args": "column",
+   "image": "chart-column"
+  },
+  "dna:chart.column-stacked": {
+   "kind": "button",
+   "label": "Stacked Column",
+   "command": "grid.insert-chart",
+   "args": "column-stacked",
+   "image": "chart-column-stacked"
+  },
+  "dna:chart.column-percent": {
+   "kind": "button",
+   "label": "100% Stacked Column",
+   "command": "grid.insert-chart",
+   "args": "column-percent",
+   "image": "chart-column-percent"
+  },
+  "dna:chart.bar": {
+   "kind": "button",
+   "label": "Clustered Bar",
+   "command": "grid.insert-chart",
+   "args": "bar",
+   "image": "chart-bar"
+  },
+  "dna:chart.bar-stacked": {
+   "kind": "button",
+   "label": "Stacked Bar",
+   "command": "grid.insert-chart",
+   "args": "bar-stacked",
+   "image": "chart-bar-stacked"
+  },
+  "dna:chart.bar-percent": {
+   "kind": "button",
+   "label": "100% Stacked Bar",
+   "command": "grid.insert-chart",
+   "args": "bar-percent",
+   "image": "chart-bar-percent"
+  },
+  "ChartTypeLineInsertGallery": {
+   "kind": "menu",
+   "image": "chart-line"
+  },
+  "dna:chart.line": {
+   "kind": "button",
+   "label": "Line",
+   "command": "grid.insert-chart",
+   "args": "line",
+   "image": "chart-line"
+  },
+  "dna:chart.line-stacked": {
+   "kind": "button",
+   "label": "Stacked Line",
+   "command": "grid.insert-chart",
+   "args": "line-stacked",
+   "image": "chart-line-stacked"
+  },
+  "dna:chart.line-percent": {
+   "kind": "button",
+   "label": "100% Stacked Line",
+   "command": "grid.insert-chart",
+   "args": "line-percent",
+   "image": "chart-line-percent"
+  },
+  "dna:chart.area": {
+   "kind": "button",
+   "label": "Area",
+   "command": "grid.insert-chart",
+   "args": "area",
+   "image": "chart-area"
+  },
+  "dna:chart.area-stacked": {
+   "kind": "button",
+   "label": "Stacked Area",
+   "command": "grid.insert-chart",
+   "args": "area-stacked",
+   "image": "chart-area-stacked"
+  },
+  "dna:chart.area-percent": {
+   "kind": "button",
+   "label": "100% Stacked Area",
+   "command": "grid.insert-chart",
+   "args": "area-percent",
+   "image": "chart-area-percent"
+  },
+  "ChartTypePieInsertGallery": {
+   "kind": "menu",
+   "image": "chart-pie"
+  },
+  "dna:chart.pie": {
+   "kind": "button",
+   "label": "Pie",
+   "command": "grid.insert-chart",
+   "args": "pie",
+   "image": "chart-pie"
+  },
+  "dna:chart.doughnut": {
+   "kind": "button",
+   "label": "Doughnut",
+   "command": "grid.insert-chart",
+   "args": "doughnut",
+   "image": "chart-doughnut"
+  },
+  "ChartTypeXYScatterInsertGallery": {
+   "kind": "menu",
+   "image": "chart-scatter"
+  },
+  "dna:chart.scatter": {
+   "kind": "button",
+   "label": "Scatter",
+   "command": "grid.insert-chart",
+   "args": "scatter",
+   "image": "chart-scatter"
+  },
+  "ChartTypeComboInsertGallery": {
+   "kind": "menu",
+   "image": "chart-combo"
+  },
+  "dna:chart.combo": {
+   "kind": "button",
+   "label": "Clustered Column - Line on Secondary Axis",
+   "command": "grid.insert-chart",
+   "args": "combo",
+   "image": "chart-combo"
+  },
+  "SparklineLineInsert": {
+   "kind": "button",
+   "command": "classic.line-sparklines",
+   "image": "sparkline-line"
+  },
+  "SparklineColumnInsert": {
+   "kind": "button",
+   "command": "classic.column-sparklines",
+   "image": "sparkline-column"
+  },
+  "SparklineWinLossInsert": {
+   "kind": "button",
+   "command": "classic.win-loss-sparklines",
+   "image": "sparkline-win-loss"
+  },
+  "ReviewDeleteComment": {
+   "kind": "button",
+   "command": "grid.clear-notes"
+  },
+  "PreviousThreadedComment": {
+   "kind": "button",
+   "command": "grid.previous-comment"
+  },
+  "NextThreadedComment": {
+   "kind": "button",
+   "command": "grid.next-comment"
+  },
+  "PreviousCommentLegacy": {
+   "kind": "button",
+   "command": "grid.previous-note"
+  },
+  "NextCommentLegacy": {
+   "kind": "button",
+   "command": "grid.next-note"
   }
  },
  "backstage": [
@@ -3475,6 +3639,124 @@
       {
        "key": "n-t",
        "ref": "TableInsertExcel"
+      }
+     ]
+    },
+    {
+     "key": "TabInsert.GroupInsertChartsExcel",
+     "ref": "GroupInsertChartsExcel",
+     "children": [
+      {
+       "key": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery",
+       "ref": "ChartTypeColumnInsertGallery",
+       "children": [
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column",
+         "ref": "dna:chart.column"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column-stacked",
+         "ref": "dna:chart.column-stacked"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column-percent",
+         "ref": "dna:chart.column-percent"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.bar",
+         "ref": "dna:chart.bar"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.bar-stacked",
+         "ref": "dna:chart.bar-stacked"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.bar-percent",
+         "ref": "dna:chart.bar-percent"
+        }
+       ]
+      },
+      {
+       "key": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery",
+       "ref": "ChartTypeLineInsertGallery",
+       "children": [
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.line",
+         "ref": "dna:chart.line"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.line-stacked",
+         "ref": "dna:chart.line-stacked"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.line-percent",
+         "ref": "dna:chart.line-percent"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.area",
+         "ref": "dna:chart.area"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.area-stacked",
+         "ref": "dna:chart.area-stacked"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.area-percent",
+         "ref": "dna:chart.area-percent"
+        }
+       ]
+      },
+      {
+       "key": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery",
+       "ref": "ChartTypePieInsertGallery",
+       "children": [
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.pie",
+         "ref": "dna:chart.pie"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.doughnut",
+         "ref": "dna:chart.doughnut"
+        }
+       ]
+      },
+      {
+       "key": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery",
+       "ref": "ChartTypeXYScatterInsertGallery",
+       "children": [
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.scatter",
+         "ref": "dna:chart.scatter"
+        }
+       ]
+      },
+      {
+       "key": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery",
+       "ref": "ChartTypeComboInsertGallery",
+       "children": [
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery.combo",
+         "ref": "dna:chart.combo"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "TabInsert.GroupSparklinesInsert",
+     "ref": "GroupSparklinesInsert",
+     "children": [
+      {
+       "key": "TabInsert.GroupSparklinesInsert.SparklineLineInsert",
+       "ref": "SparklineLineInsert"
+      },
+      {
+       "key": "TabInsert.GroupSparklinesInsert.SparklineColumnInsert",
+       "ref": "SparklineColumnInsert"
+      },
+      {
+       "key": "TabInsert.GroupSparklinesInsert.SparklineWinLossInsert",
+       "ref": "SparklineWinLossInsert"
       }
      ]
     }
