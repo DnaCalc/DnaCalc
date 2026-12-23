@@ -1596,10 +1596,21 @@ impl HostState {
     /// `at`: the one an edit gave it, or else the one the file gave its place
     /// ([`HostState::number_format`]).
     pub fn cell_style(&self, at: CellKey) -> u32 {
-        if let Some(format) = self.model.definitions().cell_format(at) {
+        self.cell_style_after(self.styles(), None, at)
+    }
+
+    /// The cell format `at` will have after an edit that leaves the workbook the styles `styles` and gives
+    /// the cell the format `given`, when it gives it one ([`crate::CellEdit::SetFormat`]).
+    pub(crate) fn cell_style_after(
+        &self,
+        styles: &calc_doc_model::StyleTable,
+        given: Option<Option<u32>>,
+        at: CellKey,
+    ) -> u32 {
+        if let Some(format) = given.unwrap_or_else(|| self.model.definitions().cell_format(at)) {
             return format;
         }
-        if let Some(format) = self.styles().runs.get(at) {
+        if let Some(format) = styles.runs.get(at) {
             return format;
         }
         crate::facts::imported_style(self.loaded.sheet(at.sheet()), &self.axis_edits, at)

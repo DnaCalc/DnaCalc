@@ -1327,12 +1327,13 @@ pub fn prepare_format_cells(
             }
         }
     }
-    prepare_groups(
+    let edits = prepare_groups(
         host,
         groups
             .iter()
             .map(|(areas, patch)| (areas.as_slice(), patch)),
-    )
+    )?;
+    with_rounded_constants(host, areas, edits)
 }
 
 fn edge_bands(first: u32, last: u32) -> Vec<(u32, u32)> {
@@ -1351,7 +1352,41 @@ pub(crate) fn prepare(
     areas: &[GridArea],
     patch: &FormatPatch,
 ) -> Result<Vec<CellEdit>, String> {
-    prepare_groups(host, [(areas, patch)])
+    with_rounded_constants(host, areas, prepare_groups(host, [(areas, patch)])?)
+}
+
+/// `edits`, which format `areas`, with the constants there rounded to the number format they get: under
+/// precision as displayed Excel rounds them for good as the format changes, under Manual calculation too
+/// (Excel 16.0.20625: 1.234 given the format 0.0 is 1.2, and stays so under 0.000; dc-d260j). A format that
+/// is pasted leaves them.
+fn with_rounded_constants(
+    host: &HostState,
+    areas: &[GridArea],
+    mut edits: Vec<CellEdit>,
+) -> Result<Vec<CellEdit>, String> {
+    if !host.precision_as_displayed() {
+        return Ok(edits);
+    }
+    let mut rounded = BTreeMap::new();
+    let formats = crate::command::FormatsAfter::new(host, &edits);
+    for area in areas {
+        for (at, input) in host.model().cells(*area).into_iter().flatten() {
+            let format = formats.number_format(at);
+            if let calc_doc_model::CellInput::Number(number) = input
+                && format != host.number_format(at)
+            {
+                let displayed = crate::command::displayed_number(format, *number).map_err(|error| error.to_string())?;
+                if displayed != *number {
+                    rounded.insert(at, displayed);
+                }
+            }
+        }
+    }
+    edits.extend(rounded.into_iter().map(|(at, number)| CellEdit::Set {
+        at,
+        input: calc_doc_model::CellInput::Number(number),
+    }));
+    Ok(edits)
 }
 
 /// Reset direct formats to the workbook default as part of a Clear transaction.
@@ -1397,7 +1432,7 @@ pub fn prepare_cell_style(host: &HostState, areas: &[GridArea], name: &str) -> R
         font.name = Some(host.theme_typeface(Some("+mj-lt")));
     }
     let patch = FormatPatch { style: Some(table.cell_styles[index].xf_id), ..Default::default() };
-    prepare_groups_on(host, [(areas, &patch)], Some(table))
+    with_rounded_constants(host, areas, prepare_groups_on(host, [(areas, &patch)], Some(table))?)
 }
 
 pub(crate) fn prepare_groups<'a>(
