@@ -223,6 +223,7 @@ fn arrows(
     Effect::new(move |_| {
         let page_at_read = page.get();
         let stamp_at_read = session.stamp();
+        session.mounted::<super::rows::Filled>().0.track();
         let sheet = sheet_of(trace.root);
         let graph = match deps.at(Some(query::Deps {
             of: SourceRef::Cells {

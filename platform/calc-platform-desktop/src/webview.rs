@@ -403,8 +403,8 @@ impl WebView {
     }
 
     /// Serves `assets` as `https://<host>/`, answering the page's requests from memory: a page
-    /// that is embedded in the executable loads with no folder and no server. A request for a
-    /// file the block does not hold gets a 404.
+    /// that is embedded in the executable loads with no folder and no server. The worksheet's characters are drawn
+    /// when the page asks for them. A request for a file the block does not hold gets a 404.
     pub fn serve_assets(&self, host: &str, assets: Rc<Assets>) -> Result<(), String> {
         let filter = format!("https://{host}/*");
         let wide = CoTaskMemPWSTR::from(filter.as_str());
@@ -427,10 +427,18 @@ impl WebView {
                         let mut uri = PWSTR::null();
                         request.Uri(&mut uri)?;
                         let uri = take_pwstr(uri);
-                        let found = uri
-                            .strip_prefix(&prefix)
-                            .and_then(requested_name)
-                            .and_then(|name| assets.get(&name).map(|bytes| (name, bytes)));
+                        let path = uri.strip_prefix(&prefix);
+                        let drawn = path
+                            .and_then(|path| path.strip_prefix("/characters?"))
+                            .and_then(calc_glyphs::Wanted::parse)
+                            .and_then(|wanted| crate::characters::draw(&wanted))
+                            .map(|set| set.write());
+                        let found = match &drawn {
+                            Some(bytes) => Some(("characters".to_owned(), bytes.as_slice())),
+                            None => path
+                                .and_then(requested_name)
+                                .and_then(|name| assets.get(&name).map(|bytes| (name, bytes))),
+                        };
                         let (status, reason, kind, bytes): (i32, &str, &str, &[u8]) = match &found {
                             Some((name, bytes)) => (200, "OK", content_type(name), bytes),
                             None => (404, "Not Found", "text/plain", b"not found"),
