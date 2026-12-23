@@ -1,0 +1,41 @@
+{
+  "case": "opened-spill-row-deleted",
+  "description": "after step 2 [\"delete-rows\",\"T-2\",6,1]: value of T-2!C8: n:0000000000000000, not nothing",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/formula/compare",
+    "case": "opened-spill-row-deleted",
+    "detail": "after step 2 [\"delete-rows\",\"T-2\",6,1]: value of T-2!C8: n:0000000000000000, not nothing",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 557,
+    "signature": "loaded | value n for nothing | calc-mode delete-rows | =R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "delete-rows",
+      "T-2",
+      6,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C4": "=B7:B11"
+        },
+        "name": "T-2"
+      }
+    ]
+  }
+}

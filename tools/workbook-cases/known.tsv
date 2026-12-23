@@ -5,3 +5,14 @@ reentry | value e:2045 (stale) for e:2045*	dc-ccur7
 settled | out of date | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
 undo | value e:2045 for e:2045 (stale)*	dc-ccur7
 reentry | value n for refused | name | =LET(R,R+N,R+R) =N	dc-v3ikr.27
+order | value e:2045 for e:2045 (stale)*	dc-ccur7
+reentry | value e:2045 for e:2045 (stale)*	dc-ccur7
+save | value e:2045 for nothing | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
+there-and-back | value e:2045 (stale) for e:2045*	dc-ccur7
+slices | panic at crates/calc-fml/src/eval/run.rs:1735	dc-v3ikr.30
+loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
+loaded | value n for nothing | calc-mode set | =R	dc-v3ikr.32
+loaded | value n for nothing | calc-mode delete-rows | =R	dc-v3ikr.32
+reentry | formula | delete-sheet rename-sheet | =R	dc-v3ikr.35
+reentry | refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas*	dc-v3ikr.36
+modelled | a formula still to be evaluated put into the next wave*	dc-v3ikr.34

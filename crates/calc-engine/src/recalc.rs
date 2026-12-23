@@ -712,6 +712,8 @@ pub(crate) struct EvalShared<'a> {
     pub(crate) iterates: Option<&'a BTreeMap<NodeId, Option<CalcValue>>>,
     pub(crate) kept: Option<&'a BTreeSet<NodeId>>,
     waits_on: &'a BTreeMap<NodeId, Wait>,
+    /// Released from waiting and not evaluated yet, so a formula that reads one of them waits for it.
+    ready: &'a VecDeque<NodeId>,
     pub(crate) cyclic: &'a BTreeSet<NodeId>,
     table_sets: &'a crate::data_table::AffectedSets,
 }
@@ -816,6 +818,7 @@ macro_rules! shared_of {
             iterates: $work.iterating().then_some(&$work.iterates),
             kept: (!$work.iteration.enabled()).then_some(&$work.kept),
             waits_on: &$work.waits_on,
+            ready: &$work.ready,
             cyclic: &$work.cyclic,
             table_sets: &$work.table_sets,
         }
@@ -8139,6 +8142,7 @@ fn evaluate_unstamped(
         if named
             && formula_cell
             && !shared.waits_on.contains_key(&on)
+            && !shared.ready.contains(&on)
             && !shared.cyclic.contains(&on)
         {
             return Err(RecalcFailure::UnscheduledRead { formula, cell });

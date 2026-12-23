@@ -2688,6 +2688,7 @@ pub fn load_preserving_sheet_ids(
     let mut repairs = Vec::new();
     // The cached chart points every sheet's charts take from (dc-pun36).
     let mut chart_points = chart::PointBudget::default();
+    chart_points.older = properties::of_excel_2007(package);
     // Per loaded sheet, in `sheets` order: whether a text cell carries markup, and a value.
     let mut sheet_text_flags: Vec<(bool, bool)> = Vec::new();
     for (index, (declared, &id)) in declared.iter().zip(&issued).enumerate() {

@@ -4,6 +4,7 @@
 use super::LoadedWorkbook;
 use super::strings::decode;
 use crate::error::PartReadError;
+use crate::opc::Package;
 use crate::xml::{XmlElement, XmlError, XmlEvent};
 use std::fmt;
 
@@ -85,6 +86,22 @@ struct Child {
     text: String,
 }
 
+/// Whether the file says that Excel 2007 wrote it: `Application` is Microsoft Excel and `AppVersion` is at most 12 (12.0000
+/// and 3.1 were tried, docs/research/charts-2026-12-23). XlsxWriter's files say so too.
+pub(super) fn of_excel_2007(package: &Package) -> bool {
+    let part = package.relationships_of(None).and_then(|relationships| {
+        relationships.items().iter()
+            .find(|item| matches!(item.kind.rsplit('/').next(), Some("extended-properties" | "extendedProperties")))
+            .and_then(|item| item.resolved.clone())
+    });
+    let Some(children) = part.filter(|name| package.part(name).is_some()).and_then(|part| children(package, &part).ok()) else {
+        return false;
+    };
+    let stated = |name: &str| children.iter().find(|child| child.element.name.local.as_str() == name).map(|child| child.text.trim());
+    stated("Application") == Some("Microsoft Excel")
+        && stated("AppVersion").and_then(|version| version.parse::<f64>().ok()).is_some_and(|version| version < 13.)
+}
+
 impl LoadedWorkbook {
     /// The document properties the opened file states. Each part is found by its relationship from
     /// the package, whose type differs between the transitional and the strict form of the format.
@@ -106,7 +123,7 @@ impl LoadedWorkbook {
             let Some(part) = relationship.resolved.as_deref().filter(|name| self.package.part(name).is_some()) else {
                 continue;
             };
-            for child in self.children(part)? {
+            for child in children(&self.package, part)? {
                 match kind {
                     0 | 1 => found.state(child),
                     _ => found.add(child),
@@ -115,37 +132,37 @@ impl LoadedWorkbook {
         }
         Ok(found)
     }
+}
 
-    fn children(&self, part: &str) -> Result<Vec<Child>, PropertiesError> {
-        let xml = self.package.read_xml(part).map_err(PropertiesError::Part)?;
-        let mut reader = xml.reader();
-        let mut children: Vec<Child> = Vec::new();
-        let mut depth = 0;
-        while let Some(event) = reader.next_event().map_err(PropertiesError::Xml)? {
-            match event {
-                XmlEvent::Start(element) => {
-                    depth += 1;
-                    match (depth, children.last_mut()) {
-                        (2, _) => children.push(Child { element, within: None, text: String::new() }),
-                        (3, Some(child)) if child.within.is_none() => {
-                            child.within = Some(element.name.local.as_str().to_owned());
-                        }
-                        _ => {}
+fn children(package: &Package, part: &str) -> Result<Vec<Child>, PropertiesError> {
+    let xml = package.read_xml(part).map_err(PropertiesError::Part)?;
+    let mut reader = xml.reader();
+    let mut children: Vec<Child> = Vec::new();
+    let mut depth = 0;
+    while let Some(event) = reader.next_event().map_err(PropertiesError::Xml)? {
+        match event {
+            XmlEvent::Start(element) => {
+                depth += 1;
+                match (depth, children.last_mut()) {
+                    (2, _) => children.push(Child { element, within: None, text: String::new() }),
+                    (3, Some(child)) if child.within.is_none() => {
+                        child.within = Some(element.name.local.as_str().to_owned());
                     }
+                    _ => {}
                 }
-                XmlEvent::End(_) => depth -= 1,
-                XmlEvent::Text(text) => {
-                    if depth >= 2 && let Some(child) = children.last_mut() {
-                        child.text.push_str(&text);
-                    }
+            }
+            XmlEvent::End(_) => depth -= 1,
+            XmlEvent::Text(text) => {
+                if depth >= 2 && let Some(child) = children.last_mut() {
+                    child.text.push_str(&text);
                 }
             }
         }
-        for child in &mut children {
-            child.text = String::from_utf16_lossy(&decode(&child.text)).replace("\r\n", "\n");
-        }
-        Ok(children)
     }
+    for child in &mut children {
+        child.text = String::from_utf16_lossy(&decode(&child.text)).replace("\r\n", "\n");
+    }
+    Ok(children)
 }
 
 impl DocumentProperties {
