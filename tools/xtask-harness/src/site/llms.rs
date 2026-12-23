@@ -137,6 +137,10 @@ impl Served {
         failures: &mut Vec<String>,
     ) {
         self.paths.insert(path.to_owned());
+        // An app's own files, such as the frame of a task pane, are not pages of the site.
+        if name.starts_with("assets/") {
+            return;
+        }
         if name == FILE || name.ends_with(".html") || name.ends_with(".md") {
             match String::from_utf8(body) {
                 Ok(text) => {
@@ -354,6 +358,7 @@ mod tests {
             ("/onecalc/", r#"<h2 id="embedding">Embed</h2>"#),
             ("/guide/index.html", &guide),
             ("/guide/index.md", "[Embed](../onecalc/#embedding)"),
+            ("/assets/0123456789abcdef/calc/office-frame.html", "<title>Task pane</title>"),
         ];
         let verify = |bad_path, replacement| {
             let mut served = Served::default();
