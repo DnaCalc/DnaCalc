@@ -1249,28 +1249,11 @@ pub(crate) fn prepare_set_layout(
     }
     // Report filters as M5 measured them (lay-clean-page-product): each shows (All), one row each in the first two
     // columns of the table, down from the top, with one blank row between them and the table.
-    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.15)");
     let old_pages: Vec<u32> = selected.page_fields.iter().map(|p| p.field).collect();
     // Several chosen items are the ticks of the field, which it takes along wherever it goes. One chosen item is the
     // report filter's: a field that leaves the filters shows all its items (Excel 16.0.20625, dc-2y7n7).
     if selected.page_fields.iter().any(|p| selected.fields.get(p.field as usize).is_none()) {
         return Err(fail("Invalid report filter field"));
-    }
-    if !old_pages.is_empty() && !selected.collapsed
-        && (selected.location.get("rowPageCount") != Some(&old_pages.len().to_string())
-            || selected.location.get("colPageCount").map(String::as_str) != Some("1")
-            || selected
-                .attributes
-                .get("pageOverThenDown")
-                .is_some_and(|v| v != "0" && v != "false")
-            || selected
-                .attributes
-                .get("pageWrap")
-                .is_some_and(|v| v != "0"))
-    {
-        return Err(unmeasured(
-            "Report filters arranged across or in several columns are not modelled",
-        ));
     }
     let mut seen = std::collections::BTreeSet::new();
     let page_axis: Vec<i32> = pages.iter().map(|&field| field as i32).collect();
@@ -1355,16 +1338,13 @@ pub(crate) fn prepare_set_layout(
             selected_item: selected.page_fields.iter().find(|page| page.field == field).and_then(|page| page.selected_item),
         })
         .collect();
-    changed.area = GridArea::cell(below_pages(changed.area.first(), pages.len())?);
+    changed.area = GridArea::cell(below_pages(changed.area.first(), changed.page_places(pages.len() as u32).1.0)?);
     place_values(changed);
     if pages.is_empty() {
         changed.location.remove("rowPageCount");
         changed.location.remove("colPageCount");
     } else {
-        changed
-            .location
-            .insert("rowPageCount".into(), pages.len().to_string());
-        changed.location.insert("colPageCount".into(), "1".into());
+        count_pages(changed);
     }
     for field in &mut changed.fields {
         if matches!(
@@ -2077,15 +2057,23 @@ fn place_values(table: &mut PivotTable) {
     }
 }
 
-/// Where a pivot at `first` stands under `count` report filters, which need a row each and a blank row: the same cell,
-/// or further down when the sheet has no such rows above it.
-fn below_pages(first: CellKey, count: usize) -> Result<CellKey, String> {
-    let row = if count == 0 { 1 } else { count as u32 + 2 };
+/// The size of a table's block of report filters, as the file states it.
+fn count_pages(table: &mut PivotTable) {
+    let (_, (rows, columns)) = table.page_places(table.page_fields.len() as u32);
+    table.location.insert("rowPageCount".into(), rows.to_string());
+    table.location.insert("colPageCount".into(), columns.to_string());
+}
+
+/// Where a pivot at `first` stands under `rows` rows of report filters and a blank row: the same cell, or further down
+/// when the sheet has no such rows above it.
+fn below_pages(first: CellKey, rows: u32) -> Result<CellKey, String> {
+    let row = if rows == 0 { 1 } else { rows + 2 };
     CellKey::new(first.sheet(), first.row().max(row), first.column()).map_err(|_| fail("Invalid report filter cell"))
 }
 
-/// The cells of a report filter block: for each page field a row holding its caption and `(All)` in the first two
-/// columns of the table, the last such row two rows above the table (m5 lay-clean-page-product). The old block is
+/// The cells of a report filter block: for each page field its caption and `(All)`, a row each from the first column of
+/// the table or as `PivotTable::page_places` has them, the last row two rows above the table (m5
+/// lay-clean-page-product). The old block is
 /// cleared and the new one written as the plain cells a saved workbook holds there.
 ///
 /// `None` when other cells are in the way.
@@ -2099,62 +2087,39 @@ fn page_block_edits(
 ) -> Result<Option<Vec<CellEdit>>, String> {
     let placed = after.tables().find(|table| table.part == before.part);
     let first = placed.unwrap_or(before).area.first();
-    let block = |first: CellKey, count: usize| -> Result<Option<GridArea>, String> {
+    // Each filter's label and item, and the first two cells of the blank row under them.
+    let block = |first: CellKey, count: usize| -> Result<Vec<GridArea>, String> {
         if count == 0 {
-            return Ok(None);
+            return Ok(Vec::new());
         }
-        let top = first
-            .row()
-            .checked_sub(count as u32 + 1)
-            .filter(|r| *r >= 1);
-        let Some(top) = top else {
+        let (places, (rows, _)) = before.page_places(count as u32);
+        let Some(top) = first.row().checked_sub(rows + 1).filter(|row| *row >= 1) else {
             return Err(fail("There is no room above the pivot for its report filters"));
         };
-        let start = CellKey::new(first.sheet(), top, first.column())
-            .map_err(|_| fail("Invalid report filter cell"))?;
-        let end = CellKey::new(first.sheet(), first.row() - 1, first.column() + 1)
-            .map_err(|_| fail("Invalid report filter cell"))?;
-        Ok(Some(
-            GridArea::new(start, end).map_err(|_| fail("Invalid report filter area"))?,
-        ))
+        places.into_iter().map(|(row, column)| (top + row, column * 3)).chain([(first.row() - 1, 0)])
+            .map(|(row, column)| {
+                let at = |more| CellKey::new(first.sheet(), row, first.column() + column + more).map_err(|_| fail("Invalid report filter cell"));
+                GridArea::new(at(0)?, at(1)?).map_err(|_| fail("Invalid report filter area"))
+            })
+            .collect()
     };
     let old = block(before.area.first(), old_pages.len())?;
     let new = block(first, pages.len())?;
-    let mut edits = Vec::new();
-    if let Some(old) = old {
-        edits.push(CellEdit::Clear { area: old });
-    }
-    let Some(new) = new else {
+    let mut edits: Vec<_> = old.iter().map(|&area| CellEdit::Clear { area }).collect();
+    if new.is_empty() {
         return Ok(Some(edits));
+    }
+    // These cells must be empty (or those of the old filters) and lie in no pivot.
+    let taken = |new: GridArea| {
+        let definitions = host.model().definitions();
+        host.model().cells(new).into_iter().flatten().any(|(at, _)| !old.iter().any(|old| old.contains(at)) && !before.area.contains(at))
+            || after.tables().any(|t| t.part != before.part && overlaps(t.area, new))
+            || definitions.tables().iter().any(|t| overlaps(t.area, new))
+            || definitions.arrays_meeting(new).next().is_some()
+            || host.engine.spills().any(|s| overlaps(new, s.area()))
+            || host.loaded().sheet(new.sheet()).is_some_and(|s| s.merged_areas().iter().any(|m| overlaps(new, *m)))
     };
-    // The block and the blank row under it must be empty (or the old block being replaced) and lie in no pivot.
-    if host
-        .model()
-        .cells(new)
-        .into_iter()
-        .flatten()
-        .any(|(at, _)| old.is_none_or(|old| !old.contains(at)) && !before.area.contains(at))
-        || after
-            .tables()
-            .any(|t| t.part != before.part && overlaps(t.area, new))
-        || host
-            .model()
-            .definitions()
-            .tables()
-            .iter()
-            .any(|t| overlaps(t.area, new))
-        || host
-            .model()
-            .definitions()
-            .arrays_meeting(new)
-            .next()
-            .is_some()
-        || host.engine.spills().any(|s| overlaps(new, s.area()))
-        || host
-            .loaded()
-            .sheet(new.sheet())
-            .is_some_and(|s| s.merged_areas().iter().any(|m| overlaps(new, *m)))
-    {
+    if new.iter().any(|&area| taken(area)) {
         return Ok(None);
     }
     let text = |value: &str| {
@@ -2171,14 +2136,7 @@ fn page_block_edits(
             .and_then(|f| f.attributes.get("name"))
             .or_else(|| cache.fields.get(field as usize).map(|f| &f.name))
             .ok_or_else(|| fail("Invalid report filter field"))?;
-        let label = CellKey::new(
-            first.sheet(),
-            new.first().row() + row as u32,
-            first.column(),
-        )
-        .map_err(|_| fail("Invalid report filter cell"))?;
-        let item = CellKey::new(label.sheet(), label.row(), label.column() + 1)
-            .map_err(|_| fail("Invalid report filter cell"))?;
+        let (label, item) = (new[row].first(), new[row].last());
         // A sheet that this batch adds is not there to ask.
         if host.model().sheet_by_id(label.sheet()).is_some() {
             crate::can_edit(host, label)?;
@@ -2191,8 +2149,7 @@ fn page_block_edits(
         // A chosen item stays in the cell as it stands there.
         let chosen = placed.and_then(|table| Some((table, table.page_fields.iter().find(|page| page.field == field)?.selected_item?)));
         let input = if let Some((table, chosen)) = chosen {
-            let shown = old.zip(old_pages.iter().position(|&page| page == field))
-                .and_then(|(old, row)| CellKey::new(old.first().sheet(), old.first().row() + row as u32, old.last().column()).ok())
+            let shown = old_pages.iter().position(|&page| page == field).map(|row| old[row].last())
                 .and_then(|at| host.model().cells(GridArea::cell(at)).into_iter().flatten().next().map(|(_, input)| input.clone()));
             match shown {
                 Some(shown) => shown,
@@ -2240,8 +2197,7 @@ fn settle_pages(
                 edits.extend(changed);
                 let part = &table.part;
                 if let Some(now) = after.sheets.values_mut().flat_map(|sheet| &mut sheet.tables).find(|now| now.part == *part && !new.is_empty()) {
-                    now.location.insert("rowPageCount".into(), new.len().to_string());
-                    now.location.insert("colPageCount".into(), "1".into());
+                    count_pages(now);
                 }
             }
             None => {
@@ -3279,7 +3235,7 @@ pub(crate) fn prepare_create_layout(
         name: name.clone(),
         part,
         cache_id,
-        area: GridArea::cell(below_pages(destination, pages.len())?),
+        area: GridArea::cell(below_pages(destination, pages.len() as u32)?),
         collapsed: false,
         row_fields: rows.iter().map(|&i| i as i32).collect(),
         column_fields,
@@ -3492,7 +3448,7 @@ impl crate::HostSession {
         let created = prepare_create_layout(
             host, host.revision().get(), source, PivotPlace::NewSheet(place), &fields.rows, &fields.columns, &fields.values, &fields.pages,
         )?;
-        let at = below_pages(place, fields.pages.len())?;
+        let at = below_pages(place, fields.pages.len() as u32)?;
         Ok(PivotSheet { sheet, name, at, edits: std::iter::once(insert).chain(created).collect() })
     }
 }

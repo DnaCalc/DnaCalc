@@ -2,7 +2,7 @@
 # (`import dnacalc_headers`). `cargo xtask site serve` and `site smoke` read this same file and send
 # what it sets, so the local smoke runs under the live headers; they understand only the lines
 # below (a `header` block, `@name path ...` and `@name not path ...` matchers with a trailing `*` for a
-# prefix or a leading `*` for a suffix, `header @name Name "value"` lines, and one `encode` block whose `match` lists the compressed
+# prefix or a leading `*` for a suffix, the block `@name {`, `path ...`, `file`, `}` for files that exist, `header @name Name "value"` lines, and one `encode` block whose `match` lists the compressed
 # `Content-Type`s). Keep it to those forms.
 #
 # - Scripts and styles are strict: only the site's own files, plus 'wasm-unsafe-eval' for
@@ -32,11 +32,17 @@
 	header @addin Content-Security-Policy "default-src 'none'; script-src 'unsafe-eval' blob:"
 	@pane path */office-frame.html
 	header @pane Content-Security-Policy "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:; frame-ancestors 'self'"
-	@pages path / /index.html /build.json /LICENSE /THIRD-PARTY-NOTICES.txt
-	header @pages Cache-Control "no-cache"
+	# Outside /assets/ a browser and a proxy ask again each time, and a proxy passes the bytes on unchanged.
+	@pages not path /assets/*
+	header @pages Cache-Control "no-cache, no-transform"
 	@text path /LICENSE /THIRD-PARTY-NOTICES.txt
 	header @text Content-Type "text/plain; charset=utf-8"
-	@assets path /assets/*
+	# Kept for a year, because a changed file gets a new folder. Only a file that is there: a "not found" kept
+	# that long would outlive the publish that brings the file.
+	@assets {
+		path /assets/*
+		file
+	}
 	header @assets Cache-Control "public, max-age=31536000, immutable"
 	# Caddy 2.6.2's default list of compressible types leaves out application/wasm, so the 24 MB
 	# engine went out uncompressed. A `match` block replaces that default: the first seven lines
