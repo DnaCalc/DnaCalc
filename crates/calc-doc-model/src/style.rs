@@ -108,6 +108,8 @@ pub struct CellFormat {
     pub xf_id: Option<u32>,
     pub quote_prefix: bool,
     pub pivot_button: bool,
+    /// The cell shows its TRUE or FALSE as a checkbox (Insert > Checkbox).
+    pub checkbox: bool,
     pub apply_number_format: bool,
     pub apply_font: bool,
     pub apply_fill: bool,
