@@ -17,7 +17,7 @@ dna-kit = { path = "../dna-kit" }
 js-sys = "=0.3.94"
 leptos = { version = "=0.8.19", default-features = false, features = ["csr"] }
 serde_json = "=1.0.154"
-web-sys = { version = "=0.3.94", features = ["CompositionEvent", "CssStyleDeclaration", "CssStyleSheet", "DataTransfer", "File", "FileList", "FileReader", "HtmlImageElement", "HtmlInputElement", "HtmlLinkElement", "InputEvent", "DomRect", "HtmlCanvasElement", "ImageBitmap", "ImageBitmapRenderingContext", "MutationObserver", "MutationObserverInit", "OffscreenCanvas", "Performance", "FocusOptions", "FontFaceSet", "ResizeObserver", "Storage", "WebGl2RenderingContext", "WebGlBuffer", "WebGlFramebuffer", "WebGlProgram", "WebGlShader", "WebGlTexture", "WebGlUniformLocation", "WebGlVertexArrayObject", "Window", "XmlHttpRequest", "XmlHttpRequestResponseType"] }
+web-sys = { version = "=0.3.94", features = ["CompositionEvent", "CssStyleDeclaration", "CssStyleSheet", "DataTransfer", "File", "FileList", "FileReader", "HtmlImageElement", "HtmlInputElement", "HtmlLinkElement", "InputEvent", "DomRect", "HtmlCanvasElement", "ImageBitmap", "ImageBitmapRenderingContext", "MutationObserver", "MutationObserverInit", "ImageData", "OffscreenCanvas", "OffscreenCanvasRenderingContext2d", "Performance", "FocusOptions", "FontFaceSet", "ResizeObserver", "Storage", "WebGl2RenderingContext", "WebGlBuffer", "WebGlFramebuffer", "WebGlProgram", "WebGlShader", "WebGlTexture", "WebGlUniformLocation", "WebGlVertexArrayObject", "Window", "TextMetrics", "XmlHttpRequest", "XmlHttpRequestResponseType"] }
 
 # Tests run in Chrome and Firefox under wasm-bindgen-test-runner 0.2.117 with wasm-bindgen-test 0.3.67 (the pair the workspace pins). Test-only, wasm32-only.
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

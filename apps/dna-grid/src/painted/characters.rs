@@ -1,7 +1,7 @@
 //! The characters the painter has by now, and where they come from.
 //!
 //! The host draws them (`characters` beside the page: Windows' own drawing in the Windows app and server, the computer's
-//! font files elsewhere). A page without that host gets none, and today's table stays in view.
+//! font files elsewhere). In a page without that host the browser draws them ([`super::drawn`]).
 
 use super::{cells::Widths, list::Font};
 use calc_glyphs::{Glyph, Line, Set, Wanted};
@@ -25,6 +25,8 @@ pub(super) struct Characters {
     known: RefCell<BTreeMap<Font, Known>>,
     wanted: RefCell<BTreeMap<Font, BTreeSet<char>>>,
     contrast: Cell<Option<u16>>,
+    /// Whether this page has no host that draws characters.
+    alone: Cell<bool>,
     refused: Cell<bool>,
     lacking: Cell<bool>,
 }
@@ -69,7 +71,7 @@ impl Characters {
         self.contrast.get()
     }
 
-    /// Whether this page has no host that draws characters.
+    /// Whether nobody can draw characters here.
     pub fn refused(&self) -> bool {
         self.refused.get()
     }
@@ -98,24 +100,40 @@ impl Characters {
 
     fn ask(self: &Rc<Self>, font: &Font, characters: &[char], arrived: impl Fn() + 'static) {
         let wanted = Wanted { family: font.family.clone(), pixels: font.pixels, bold: font.bold, italic: font.italic, characters: characters.to_vec() };
-        let Ok(request) = XmlHttpRequest::new() else { return self.refused.set(true) };
-        if request.open("GET", &format!("characters?{}", wanted.query())).is_err() {
-            return self.refused.set(true);
+        if self.alone.get() {
+            self.draw(font, &wanted);
+            return queue_microtask(arrived);
         }
-        request.set_response_type(XmlHttpRequestResponseType::Arraybuffer);
+        let question = || {
+            let request = XmlHttpRequest::new().ok()?;
+            request.open("GET", &format!("characters?{}", wanted.query())).ok()?;
+            request.set_response_type(XmlHttpRequestResponseType::Arraybuffer);
+            Some(request)
+        };
+        let Some(request) = question() else {
+            self.draw(font, &wanted);
+            return queue_microtask(arrived);
+        };
         let (here, font, answer) = (self.clone(), font.clone(), request.clone());
         let done = Closure::once_into_js(move || {
             let bytes = answer.response().ok().filter(|_| answer.status().is_ok_and(|status| status == 200))
                 .and_then(|body| body.dyn_into::<js_sys::ArrayBuffer>().ok()).map(|body| js_sys::Uint8Array::new(&body).to_vec());
             match bytes.as_deref().and_then(Set::read) {
                 Some(set) => here.take(&font, &wanted.characters, set),
-                None => here.refused.set(true),
+                None => here.draw(&font, &wanted),
             }
             arrived();
         });
         request.set_onloadend(Some(done.unchecked_ref()));
-        if request.send().is_err() {
-            self.refused.set(true);
+        let _ = request.send();
+    }
+
+    /// Lets the browser draw them.
+    fn draw(&self, font: &Font, wanted: &Wanted) {
+        self.alone.set(true);
+        match super::drawn::draw(wanted) {
+            Some(set) => self.take(font, &wanted.characters, set),
+            None => self.refused.set(true),
         }
     }
 

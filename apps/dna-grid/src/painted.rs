@@ -10,6 +10,7 @@
 
 pub(crate) mod cells;
 mod characters;
+mod drawn;
 pub(crate) mod list;
 mod webgl;
 
