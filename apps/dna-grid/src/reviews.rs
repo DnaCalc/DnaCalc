@@ -2,7 +2,7 @@
 //! last one to the first.
 
 use calc_skin::{Interest, ModelChange, Refusal, ReviewChange, ReviewedCell, address, grid::{Area, Key, Sheet}, query};
-use dna_kit::{Live, Session, ViewCommand, commands::StateBinding, note_display::NoteDisplay};
+use dna_kit::{Session, ViewCommand, commands::StateBinding, note_display::NoteDisplay};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> [ViewCommand; 4] {
