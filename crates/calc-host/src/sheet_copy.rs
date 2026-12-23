@@ -435,6 +435,9 @@ fn layout(host: &HostState, source: SheetId, added: SheetId, edits: &mut Vec<Cel
             }
         }
     }
+    if layouts.rows_hidden_by_default(source) {
+        edits.push(CellEdit::RowsHiddenByDefault { sheet: added, hidden: true });
+    }
     for axis in [Axis::Rows, Axis::Columns] {
         for (index, format) in layouts.bands(source, axis) {
             if width.is_some() && axis == Axis::Columns && format.size().is_none() {

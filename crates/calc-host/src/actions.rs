@@ -1751,6 +1751,9 @@ pub(crate) fn axis_format_edits(
     {
         return whole_sheet_row_height(host, sheet, f64::from_bits(size));
     }
+    if let (true, None, Some(hidden)) = (rows, size_bits, hidden) {
+        return prepare_axis_visibility(host, sheet, rows, &[(first, first.saturating_add(count).saturating_sub(1))], hidden);
+    }
     let formats = axis_formats(host, sheet, rows, first, count, size_bits, hidden)?;
     Ok(axis_edits_with_drawings(host, sheet, formats))
 }
@@ -1856,7 +1859,12 @@ fn prepare_axis_visibility(
     hidden: bool,
 ) -> Result<Vec<CellEdit>, String> {
     let mut formats = BTreeMap::new();
-    for &(first, last) in bands {
+    let mut edits = Vec::new();
+    let to_the_end = |band: &&(u32, u32)| rows && band.1 == crate::value::MAX_ROWS && band.1 - band.0.min(band.1) >= 16_384;
+    if let Some(&(first, _)) = bands.iter().find(to_the_end) {
+        edits.extend(rows_to_the_end(host, sheet, first, hidden, &mut formats)?);
+    }
+    for &(first, last) in bands.iter().filter(|band| !to_the_end(band)) {
         let count = last
             .checked_sub(first)
             .and_then(|span| span.checked_add(1))
@@ -1869,7 +1877,56 @@ fn prepare_axis_visibility(
             formats.insert(edit.index(), edit);
         }
     }
-    Ok(axis_edits_with_drawings(host, sheet, formats.into_values()))
+    edits.extend(formats.into_values().map(CellEdit::AxisFormat));
+    edits.extend(crate::shapes::kept_sizes(host, sheet, &edits));
+    Ok(edits)
+}
+
+/// Hides or shows the rows from `first` to the end of the sheet, as Excel does: the rows without an entry of their
+/// own are hidden by default, and those that differ are listed (`formats`). The edit that says so, when it changes.
+fn rows_to_the_end(
+    host: &HostState,
+    sheet: SheetId,
+    first: u32,
+    hidden: bool,
+    formats: &mut BTreeMap<u32, crate::AxisFormatEdit>,
+) -> Result<Option<CellEdit>, String> {
+    check_dimension_sheet(host, sheet, true)?;
+    if first == 0 {
+        return Err("The dimensions are outside the worksheet".into());
+    }
+    check_row_visibility(host, sheet, first, crate::value::MAX_ROWS, true)?;
+    let definitions = host.model().definitions();
+    let layouts = definitions.axis_layouts();
+    let was = layouts.rows_hidden_by_default(sheet);
+    let mut list = |row: u32, format: crate::AxisFormat| {
+        formats.extend(crate::AxisFormatEdit::new(sheet, crate::Axis::Rows, row, format).map(|edit| (row, edit)));
+    };
+    if was != hidden {
+        // The rows before keep what they show.
+        let before: Vec<_> = (1..first).filter(|row| !layouts.lists_row(sheet, *row)).take(16_385).collect();
+        if before.len() > 16_384 {
+            return Err("Change at most 16384 rows or columns at once".to_owned());
+        }
+        for row in before {
+            list(row, layouts.get(sheet, crate::Axis::Rows, row));
+        }
+        for page in host.model().pages(sheet).into_iter().flatten().filter(|_| hidden) {
+            for (row, ..) in page.iter().filter(|(row, ..)| *row >= first) {
+                list(row, layouts.get(sheet, crate::Axis::Rows, row).with_hidden(true));
+            }
+        }
+    }
+    for (row, format) in layouts.bands(sheet, crate::Axis::Rows).filter(|(row, _)| *row >= first) {
+        if format.hidden() != hidden || format.size() == Some(0.0) {
+            let format = match format.size() {
+                Some(0.0) if !hidden => format.with_size(None, false).expect("default size"),
+                _ => format,
+            };
+            list(row, format.with_hidden(hidden));
+        }
+    }
+    Ok((was != hidden).then_some(CellEdit::RowsHiddenByDefault { sheet, hidden }))
 }
 
 fn axis_edits_with_drawings(
@@ -2801,7 +2858,7 @@ fn sort_rows(
             if (first..=data.last().row()).contains(&row) {
                 fixed_rows.contains(&row)
             } else {
-                geometry.as_ref().and_then(|g| g.rows.get(&row)).is_some_and(|format| format.hidden)
+                geometry.as_ref().is_some_and(|g| g.row_hidden(row))
             }
         })
     };

@@ -1,0 +1,58 @@
+# Build a project plan with several branches on the Model map, then correct it
+view Model map
+click "Revenue = Price * Units"
+type "Hours = 1200\n"
+expect "Hours"
+type "Rate = 850\n"
+type "Labour = Hours * Rate\n"
+expect "1020000"
+type "Materials = 340000\n"
+type "Travel = 45000\n"
+type "Other = Materials + Travel\n"
+expect "385000"
+type "Cost = Labour + Other\n"
+expect "1405000"
+type "Margin = 18%\n"
+type "Offer = Cost * (1 + Margin)\n"
+expect "1657900"
+type "Per_hour = Offer / Hours\n"
+say Undo and redo.
+press Escape
+press Ctrl+Z
+expect no "1381.58"
+press Ctrl+Y
+expect "1381.58"
+say Rename a box. What reads it must follow.
+click "Travel"
+click "Change box"
+press Ctrl+A
+type "Trips = 48000\n"
+expect "=Materials + Trips"
+expect "388000"
+press Ctrl+Z
+expect "=Materials + Travel"
+say A wrong formula: a circle.
+click "Labour"
+press F2
+press Ctrl+A
+type "Labour = Offer * 2\n"
+expect "Labour"
+press Escape
+press Ctrl+Z
+expect "1657900"
+say A formula that cannot be read.
+press N
+type "Tax = Offer * (0.15\n"
+expect focus "Add a box: name = value or formula"
+press Ctrl+A
+type "Tax = Offer * 0.15\n"
+expect "248685"
+say Delete a box that others read.
+press Escape
+click "Margin"
+press Delete
+expect "Other formulas read the name"
+click "Apply"
+expect "Not in the workbook yet"
+press Ctrl+Z
+expect "1657900"

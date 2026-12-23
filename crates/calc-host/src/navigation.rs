@@ -22,8 +22,7 @@ pub fn sheet_boundary(host: &HostState, at: CellKey, boundary: SheetBoundary) ->
         }
         SheetBoundary::UsedEnd => {
             return host
-                .used_area(sheet)
-                .map(|area| area.last())
+                .used_end(sheet)
                 .or_else(|| CellKey::new(sheet, 1, 1).ok());
         }
         SheetBoundary::RowEnd => {

@@ -109,6 +109,21 @@ pub(crate) fn inputs(
             choices.insert(at, InputCandidate { at: Key::of(at), label, signal });
         }
     };
+    // The author's own signs come after this one and take its place.
+    let names = model.definitions().name_table();
+    for definition in host.defined_names().iter().filter(|definition| !definition.hidden) {
+        meter.work(0, 0, 0)?;
+        let Some((target, _)) = names.lookup(definition.scope, &definition.name)
+            .and_then(|node| host.stable_name_source(node.id()))
+        else { continue };
+        let at = target.first();
+        if target == GridArea::cell(at) && areas.iter().any(|area| area.contains(at))
+            && model.cell(at).is_some() && host.dependency_readers(target).next().is_some()
+        {
+            meter.work(1, 0, 0)?;
+            offer(at, InputSignal::NamedValue, Some(definition.name.replace('_', " ")));
+        }
+    }
     for &area in &areas {
         if host.sheet_contents_protected(area.sheet()) {
             for region in calc_host::format_regions(host, area).map_err(invalid)? {

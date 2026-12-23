@@ -957,12 +957,13 @@ fn chost_m1_1__recalc_failure_keeps_edit() {
     assert!(book.page().recalc_failure().is_none());
 
     // A committed edit supersedes the active calculation. Independent B2 work is retained after
-    // its read proof is checked against the successor: Inputs!B1 = 1 leaves Calc!B2 and Calc!A3 pending; a step of one
-    // evaluation (tick 5) evaluates Calc!B2 first; then Inputs!A1 = 20 commits.
+    // its read proof is checked against the successor: Inputs!B1 = 1 leaves Calc!B2, Calc!A3 and Calc!B1,
+    // which names it in a call of an unknown function (dc-6c98a), pending; a step of two evaluations (tick 5)
+    // evaluates Calc!B1 and Calc!B2 first; then Inputs!A1 = 20 commits.
     book.run(3, vec![set(book.inputs("B1"), number(1.0))])
         .expect("the edit commits");
     assert_eq!(
-        step(&mut book.host, WorkBudget::evaluations(1), &mut Unobserved),
+        step(&mut book.host, WorkBudget::evaluations(2), &mut Unobserved),
         HostProgress::Calculating { remaining: 1 }
     );
     let receipt = book
@@ -974,6 +975,7 @@ fn chost_m1_1__recalc_failure_keeps_edit() {
         receipt.pending(),
         sorted(vec![
             book.calc("A1"),
+            book.calc("B1"),
             book.calc("C1"),
             book.calc("B2"),
             book.calc("A3")
@@ -1023,7 +1025,7 @@ fn chost_m1_1__recalc_failure_keeps_edit() {
             d(book.inputs("A2"), "literal 3"),
             d(book.inputs("A3"), "literal \"rate\""),
             d(book.calc("A1"), "calculated 23 r5 t6 fast"),
-            d(book.calc("B1"), "calculated Name r0 t1 fast"),
+            d(book.calc("B1"), "calculated Name r4 t5 fast"),
             d(book.calc("C1"), "calculated \"big\" r5 t6 fast"),
             d(book.calc("A2"), "calculated 230 r5 t6 fast"),
             d(book.calc("B2"), "calculated 4 r4 t5 fast"),

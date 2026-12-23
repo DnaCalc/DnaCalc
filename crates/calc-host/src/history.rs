@@ -297,6 +297,7 @@ fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             | CellEdit::Sheet(_)
             | CellEdit::AxisFormat(_)
             | CellEdit::DefaultRowHeight { .. }
+            | CellEdit::RowsHiddenByDefault { .. }
             | CellEdit::DefaultColumnWidth { .. }
             | CellEdit::PaneLayout { .. }
             | CellEdit::FrozenPanes { .. }
@@ -590,6 +591,19 @@ pub(crate) fn inverse(
     let mut default_height_sheets = BTreeSet::new();
     let mut default_width_sheets = BTreeSet::new();
     for edit in edits {
+        if let CellEdit::RowsHiddenByDefault { sheet, .. } = edit {
+            let layouts = definitions.axis_layouts();
+            inverse.push(CellEdit::RowsHiddenByDefault { sheet: *sheet, hidden: layouts.rows_hidden_by_default(*sheet) });
+            // Which rows are listed changes with it.
+            for (row, format) in layouts.bands(*sheet, calc_doc_model::Axis::Rows) {
+                if dimensioned.insert((*sheet, true, row)) {
+                    inverse.extend(
+                        calc_doc_model::AxisFormatEdit::new(*sheet, calc_doc_model::Axis::Rows, row, format)
+                            .map(CellEdit::AxisFormat),
+                    );
+                }
+            }
+        }
         if let CellEdit::AxisFormat(edit) = edit
             && dimensioned.insert((
                 edit.sheet(),

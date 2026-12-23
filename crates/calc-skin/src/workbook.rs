@@ -362,9 +362,9 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
-    /// The comments of one worksheet with their replies, row by row. New in 1.45.
+    /// The comments of one worksheet with their replies, row by row. New in 1.46.
     Comments { sheet: Sheet },
-    /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.46.
+    /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.47.
     WatchedCells,
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
@@ -709,6 +709,9 @@ pub struct PageBreaks {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetGeometry {
     pub rows: Vec<(u32, Option<f64>, bool)>,
+    /// The rows that `rows` doesn't name are hidden. New in 1.45.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rows_hidden: bool,
     pub columns: Vec<(u32, u32, Option<f64>, bool)>,
     pub default_row_height: f64,
     pub default_column_width: f64,
@@ -1562,16 +1565,16 @@ pub enum ModelChange {
         direction: FillDirection,
     },
     /// Formulas > Define Name > Apply Names: in the formulas of `areas`, all on one worksheet, each reference that stands for
-    /// the cells of one of `names` becomes that name. With `absolute_only` the relative references stay. New in 1.46.
+    /// the cells of one of `names` becomes that name. With `absolute_only` the relative references stay. New in 1.47.
     ApplyNames { areas: Vec<Area>, names: Vec<String>, absolute_only: bool },
     /// Data > What-If Analysis > Data Table: `area`'s first row and first column hold the values and the formulas, and
     /// the table fills the rest. The values of the first row go into `row_input`, those of the first column into
-    /// `column_input`; at least one is given. New in 1.46.
+    /// `column_input`; at least one is given. New in 1.47.
     DataTable { area: Area, row_input: Option<Key>, column_input: Option<Key> },
-    /// Watch Window: the cells of `add` are watched too, those of `remove` no longer. New in 1.46.
+    /// Watch Window: the cells of `add` are watched too, those of `remove` no longer. New in 1.47.
     Watch { add: Vec<Area>, remove: Vec<Key> },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
-    /// New in 1.45.
+    /// New in 1.46.
     FillAcross {
         areas: Vec<Area>,
         sheets: Vec<Sheet>,
@@ -2447,9 +2450,9 @@ pub enum ModelProperty {
     Shapes,
     /// New in 1.32.
     Sparklines,
-    /// What-if data tables. New in 1.46.
+    /// What-if data tables. New in 1.47.
     DataTables,
-    /// The cells that Watch Window follows. New in 1.46.
+    /// The cells that Watch Window follows. New in 1.47.
     WatchedCells,
     /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
     Worksheets,
@@ -2822,6 +2825,7 @@ pub fn worksheet_metrics(geometry: &WorksheetGeometry) -> crate::metrics::GridMe
     metrics::sheet_metrics(Some(SheetBands {
         rows: &geometry.rows,
         columns: &geometry.columns,
+        rows_hidden: geometry.rows_hidden,
         default_row_height: Some(geometry.default_row_height),
         default_column_width: Some(geometry.default_column_width),
         default_digit_px: Some(geometry.default_digit_px),

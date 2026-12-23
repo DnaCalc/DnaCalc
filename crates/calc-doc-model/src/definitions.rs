@@ -738,6 +738,10 @@ impl Definitions {
         self.axis_layouts.set_default_row_height(sheet, height);
         self
     }
+    pub(crate) fn with_rows_hidden_by_default(mut self, sheet: SheetId, hidden: bool) -> Self {
+        self.axis_layouts.set_rows_hidden_by_default(sheet, hidden);
+        self
+    }
     pub(crate) fn with_default_column_width(
         mut self,
         sheet: SheetId,

@@ -203,7 +203,8 @@ pub fn shared_size(geometry: &WorksheetGeometry, bands: &[(u32, u32)], rows: boo
                 }
             }
         }
-        if covered < u64::from(last - first) + 1 && !see(default) {
+        let unstored = if rows && geometry.rows_hidden { 0.0 } else { default };
+        if covered < u64::from(last - first) + 1 && !see(unstored) {
             return None;
         }
     }
@@ -255,6 +256,7 @@ mod tests {
     fn geometry() -> WorksheetGeometry {
         WorksheetGeometry {
             rows: vec![(2, Some(30.0), false), (3, Some(30.0), false), (5, None, true)],
+            rows_hidden: false,
             columns: vec![(2, 3, Some(12.5), false), (6, 6, Some(20.0), true)],
             default_row_height: 15.0,
             default_column_width: 8.43,

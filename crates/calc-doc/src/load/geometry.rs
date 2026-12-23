@@ -225,6 +225,9 @@ pub struct SheetGeometry {
     pub default_column_width: Option<f64>,
     /// `sheetFormatPr`'s `baseColWidth`, in characters (Excel's default is 8).
     pub base_column_width: Option<f64>,
+    /// Whether the rows that `rows` doesn't hold are hidden (`sheetFormatPr`'s `zeroHeight`). Every row the
+    /// file has an element for is in `rows` then.
+    pub rows_hidden: bool,
     /// The `<col>` spans, in file order.
     pub columns: Vec<ColumnSpan>,
     /// The rows that state a height or are hidden.
@@ -244,6 +247,11 @@ impl SheetGeometry {
         self.columns
             .iter()
             .find(|span| (span.first..=span.last).contains(&column))
+    }
+
+    /// Whether `row` is hidden, by its own format or by the sheet's default.
+    pub fn row_hidden(&self, row: u32) -> bool {
+        self.rows.get(&row).map_or(self.rows_hidden, |format| format.hidden)
     }
 
     /// The row's format, when it states a height or is hidden.
@@ -281,6 +289,7 @@ impl SheetGeometry {
         self.default_row_height = number(element, "defaultRowHeight");
         self.default_column_width = number(element, "defaultColWidth");
         self.base_column_width = number(element, "baseColWidth");
+        self.rows_hidden = super::manifest::is_true(element.attribute("zeroHeight"));
     }
 
     /// Reads one `<col>`; an element without a valid span is passed over.
@@ -321,7 +330,7 @@ impl SheetGeometry {
                 .min(7),
             collapsed: super::manifest::is_true(element.attribute("collapsed")),
         };
-        if format != RowFormat::default() {
+        if format != RowFormat::default() || self.rows_hidden {
             self.rows.insert(row, format);
         }
     }
@@ -359,6 +368,11 @@ impl SheetGeometry {
                                 ..RowFormat::default()
                             },
                         );
+                    }
+                }
+                if edit.change() == AxisChange::Insert && self.rows_hidden {
+                    for row in first..=last {
+                        rows.entry(row).or_default();
                     }
                 }
                 moved.rows = rows;
@@ -500,6 +514,7 @@ impl SheetGeometry {
                 .map(calc_doc_model::FiniteNumber::get)
                 .or(self.default_column_width),
             base_column_width: self.base_column_width,
+            rows_hidden: layouts.rows_hidden_by_default(sheet),
             columns,
             rows,
             summary_below: Some(layouts.summary_after(sheet, calc_doc_model::Axis::Rows)),
@@ -514,6 +529,7 @@ impl SheetGeometry {
         layouts: &mut calc_doc_model::AxisLayouts,
     ) {
         use calc_doc_model::{Axis, AxisFormat, AxisFormatEdit};
+        layouts.set_rows_hidden_by_default(sheet, self.rows_hidden);
         for (&index, row) in &self.rows {
             let format = AxisFormat::new(row.height, row.hidden, false)
                 .expect("finite loaded row dimensions")

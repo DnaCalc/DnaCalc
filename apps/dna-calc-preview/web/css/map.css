@@ -39,7 +39,8 @@
     border-inline-start: 1px solid var(--dna-line);
     background: var(--dna-paper-2);
 }
-.dna-map-companion { display: flex; flex-direction: column; }
+.dna-map-workbench, .dna-map-companion { display: flex; flex-direction: column; }
+.dna-map-workbench > * { flex-shrink: 0; }
 .dna-map-companion > .dna-sheet { min-height: 9rem; }
 .dna-map-caption, .dna-map-footer, .dna-map-list, .dna-map-excerpt, .dna-map-status {
     padding: 0.6rem 0.8rem;
@@ -50,8 +51,9 @@
 .dna-map-caption { display: grid; justify-items: start; }
 .dna-map-caption p, .dna-map-footer p { color: var(--dna-ink-2); }
 .dna-map-viewport {
+    flex: 1 0 min(55dvh, 510px);
+    min-height: 0;
     overflow: auto;
-    max-height: min(55dvh, 510px);
     border-block: 1px solid var(--dna-line);
     background-color: var(--dna-bg);
     background-image: radial-gradient(var(--dna-line) 0.8px, transparent 0.8px);
