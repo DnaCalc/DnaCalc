@@ -142,6 +142,20 @@ pub fn chart_stage(session: Session, chart: Signal<Option<Sheet>>) -> impl IntoV
         millis: 500,
         ..dna_kit::PAGE_BUDGET
     });
+    let active = session.local::<dna_kit::charts::ActiveChart>().0;
+    Effect::new(move |_| {
+        let Some(sheet) = chart.get() else { return };
+        let Live::Ready(answer) = objects.at(Some(Objects { sheet })) else { return };
+        let held = crate::charts::of_chart_sheet(&answer.body, sheet).map(std::sync::Arc::new);
+        session.set_selection_targets(held.iter().map(|_| "chart".to_owned()).collect());
+        if active.with_untracked(|now| *now != held) {
+            active.set(held);
+        }
+    });
+    on_cleanup(move || {
+        session.set_selection_targets(Vec::new());
+        active.set(None);
+    });
     view! {
         <section class="dna-classic-chart-sheet" data-dnacalc="chart-sheet" aria-label="Chart sheet">
             {move || match objects.at(chart.get().map(|sheet| Objects { sheet })) {

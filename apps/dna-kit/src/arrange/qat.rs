@@ -26,9 +26,14 @@ fn book(session: Session) -> Option<String> {
 
 /// The person's toolbar: what they saved, or Save, Undo and Redo.
 pub fn toolbar(session: Session) -> Qat {
+    own(session).unwrap_or_default()
+}
+
+/// What the person saved of the toolbar, or nothing while it is as it came.
+pub fn own(session: Session) -> Option<Qat> {
     let state = session.local::<Arranging>();
     state.settings.track();
-    state.held.with_value(|held| held.as_ref().and_then(|held| held.settings.current()?.qat.clone())).unwrap_or_default()
+    state.held.with_value(|held| held.as_ref().and_then(|held| held.settings.current()?.qat.clone()))
 }
 
 /// The open workbook's own places.

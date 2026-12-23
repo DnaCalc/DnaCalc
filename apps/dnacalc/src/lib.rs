@@ -57,6 +57,7 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   serve [--port <n>] [--assets <dir>] [--deployment <file>]   open the printed loopback URL in your browser (Ctrl+C stops it)
          --locale <culture>   the regional settings of its workbooks (default this computer's: the Windows region,
                               or LC_ALL, LC_NUMERIC or LANG)
+         --forms calcforms    run the workbooks' UserForms on the CalcForms library (default dnacalc)
          --deployment <file>  the views its windows offer and whether that is locked (dna.deployment/1);
                               a dnacalc-deployment.json beside the program holds instead
   skin validate <document.json> [--workbook <file>]   check a skin, a page, a view, an arrangement or a deployment; with a workbook, its bindings too

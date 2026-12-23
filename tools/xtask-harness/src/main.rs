@@ -71,6 +71,10 @@
 //! makes random workbooks and edits and checks what must hold of every workbook, without Excel
 //! (`workbook_fuzz.rs`, docs/design/workbook-fuzzer.md).
 //!
+//! `cargo xtask ui-fuzz run [--seconds <s>] [--seed <n>] [--out <dir>] | check <case.json>...` sends random
+//! things a person does in a view to the workbook host and checks the rules every view keeps
+//! (`tools/ui-fuzz`, docs/design/front-end/UI_RULES.md).
+//!
 //! `cargo xtask planted-faults list | run [--cover] [--seconds <s>] [--jobs <n>] [--seed <n>]... [--out <dir>]
 //! [<fault>...]` puts repaired faults back, one at a time and in a copy of the sources, and measures whether the
 //! workbook fuzzer finds them (`planted_faults.rs`, tools/planted-faults/README.md).
@@ -271,6 +275,8 @@ fn main() -> ExitCode {
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "workbook-fuzz" => workbook_fuzz::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
+        Some((command, rest)) if command == "ui-fuzz" => workbook_fuzz::run_ui(rest),
+        #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "planted-faults" => planted_faults::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "classify" => classify::run(rest),
@@ -313,6 +319,7 @@ fn main() -> ExitCode {
             usages.push(workbook_cases::scenario::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(workbook_fuzz::USAGE);
+            usages.push(workbook_fuzz::UI_USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(planted_faults::USAGE);
             #[cfg(not(target_arch = "wasm32"))]

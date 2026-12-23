@@ -6,19 +6,24 @@ use dna_skin_runtime::nodes::{CommandNode, NodeKind};
 use dna_kit::arrange::qat;
 use dna_kit::command_bar::{BarKind, command_bar};
 use dna_kit::commands::{Args, CommandId};
+use dna_kit::dialogs::customize_ribbon;
+use dna_kit::dialogs::customize_toolbar::ARRANGE;
 use dna_kit::{Session, ViewCommand};
 use dna_skin_runtime::qat::{QatPlacement, QatPosition, QatScope, QatSlot};
 use dna_skin_runtime::ribbon::RibbonProfile;
 use leptos::prelude::*;
 use serde_json::{Value, json};
 
+use super::toolbar_menu;
+
 const MOVE: &str = "qat.move";
 const SEPARATOR: &str = "qat.separator";
 const HIDE: &str = "qat.hide";
 const SHOW: &str = "qat.show";
-const ADD: &str = "qat.add";
-const REMOVE: &str = "qat.remove";
-const POSITION: &str = "qat.position";
+pub(super) const ADD: &str = "qat.add";
+pub(super) const TOGGLE: &str = "qat.toggle";
+pub(super) const REMOVE: &str = "qat.remove";
+pub(super) const POSITION: &str = "qat.position";
 const RESET: &str = "qat.reset";
 
 fn text<'a>(args: &'a Value, member: &str) -> Result<&'a str, String> {
@@ -114,6 +119,41 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
             })
         })
         .args(Args::Schema(json!({ "enum": ["above", "below"] }))),
+        ViewCommand::global(TOGGLE, "Show or hide a command on the Quick Access Toolbar", &[], move |invocation| {
+            let command = text(&invocation.args, "command")?.to_owned();
+            if !session.command_known(&CommandId::from(command.as_str())) {
+                return Err(format!("There is no command {command}"));
+            }
+            qat::change(session, |toolbar| {
+                let shown = toolbar.placements.iter().find(|place| place.command == command && place.args.is_null() && !place.hidden)
+                    .map(|place| place.key.clone());
+                match shown {
+                    // It keeps its place, and comes back there.
+                    Some(key) => toolbar.set_hidden(&key, true),
+                    None => {
+                        toolbar.add(&command, Value::Null);
+                        Ok(())
+                    }
+                }
+            })
+        })
+        .args(Args::Schema(json!({
+            "type": "object", "properties": { "command": { "type": "string" } },
+            "required": ["command"], "additionalProperties": false,
+        }))),
+        ViewCommand::global(ARRANGE, "Arrange the Quick Access Toolbar", &[], move |invocation| {
+            let next = serde_json::from_value(invocation.args.clone()).map_err(|error| error.to_string())?;
+            qat::change(session, |toolbar| {
+                *toolbar = next;
+                Ok(())
+            })
+        })
+        .args(Args::Any),
+        ViewCommand::global(customize_ribbon::ARRANGE, "Arrange the Ribbon", &[], move |invocation| {
+            let layer = serde_json::from_value(invocation.args.clone()).map_err(|error| error.to_string())?;
+            dna_kit::arrange::ribbon::change(session, layer)
+        })
+        .args(Args::Any),
         ViewCommand::global(RESET, "Reset the Quick Access Toolbar", &[], move |_| qat::reset(session)),
     ]
 }
@@ -157,8 +197,10 @@ pub(super) fn bar(session: Session, position: QatPosition) -> impl IntoView {
                 QatPosition::Below => "below",
             };
             view! {
-                <div class="dna-quick-access" data-dnacalc="quick-access" data-position=place>
+                <div class="dna-quick-access" data-dnacalc="quick-access" data-position=place
+                    on:contextmenu=move |event| toolbar_menu::open(session, true, "", None, &event)>
                     {command_bar(session, "quick-access".into(), BarKind::Quick, "Quick Access Toolbar".into(), nodes)}
+                    {toolbar_menu::arrow(session)}
                 </div>
             }
         })
