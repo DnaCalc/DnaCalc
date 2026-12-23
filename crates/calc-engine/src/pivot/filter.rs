@@ -6,6 +6,7 @@
 //! the full list.
 use super::*;
 use crate::text_match;
+use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -172,25 +173,29 @@ fn label_passes(
     position: usize,
     condition: &PivotCondition,
 ) -> Result<bool, PivotIssue> {
-    let bad = |why: &str| refusal(&table.part, why);
     let label = render::item_label(table, cache, field, position)?;
-    let is = |pattern: String| text_match::matches(&label, &pattern, false, true, true);
+    let number = render::item_number(table, cache, field, position);
+    label_fits(&label, number, condition).map_err(|why| refusal(&table.part, why))
+}
+
+/// Whether an item with this label, which stands for `number` where it is one, passes `condition`.
+///
+/// A limit that reads as a number is compared with numbers alone, so text and "(blank)" are neither above nor below
+/// it; any other limit is compared with every label as text (Excel 16.0.20625, after a workbook is opened and the
+/// table refreshed, dc-2y7n7).
+fn label_fits(label: &str, number: Option<f64>, condition: &PivotCondition) -> Result<bool, &'static str> {
+    let is = |pattern: String| text_match::matches(label, &pattern, false, true, true);
     let operand = &condition.operand;
-    // Numbers are compared as numbers, all else as text in the order of a sort.
-    let order = |operand: &str| {
-        let item = match render::item_number(table, cache, field, position) {
-            Some(number) => PivotItem::Number(number.to_string()),
-            None => PivotItem::Text(label.clone()),
-        };
-        let limit = match operand.trim().parse::<f64>() {
-            Ok(number) if number.is_finite() => PivotItem::Number(number.to_string()),
-            _ => PivotItem::Text(operand.to_owned()),
-        };
-        compare(&item, &limit).ok_or_else(|| bad("The shared comparator cannot order this pivot label"))
+    let order = |limit: &str| match limit.trim().parse::<f64>() {
+        Ok(limit) if limit.is_finite() => Ok(number.and_then(|number| number.partial_cmp(&limit))),
+        _ => compare(&PivotItem::Text(label.to_owned()), &PivotItem::Text(limit.to_owned()))
+            .map(Some)
+            .ok_or("The shared comparator cannot order this pivot label"),
     };
-    let between = || -> Result<bool, PivotIssue> {
-        let upper = condition.upper.as_deref().ok_or_else(|| bad("The label filter has no upper end"))?;
-        Ok(order(operand)?.is_ge() && order(upper)?.is_le())
+    let fits = |limit: &str, test: fn(Ordering) -> bool| Ok::<_, &'static str>(order(limit)?.is_some_and(test));
+    let between = || -> Result<bool, &'static str> {
+        let upper = condition.upper.as_deref().ok_or("The label filter has no upper end")?;
+        Ok(fits(operand, Ordering::is_ge)? && fits(upper, Ordering::is_le)?)
     };
     Ok(match condition.test {
         PivotTest::Equal => is(operand.clone()),
@@ -201,10 +206,10 @@ fn label_passes(
         PivotTest::NotEnds => !is(format!("*{operand}")),
         PivotTest::Contains => is(format!("*{operand}*")),
         PivotTest::NotContains => !is(format!("*{operand}*")),
-        PivotTest::Greater => order(operand)?.is_gt(),
-        PivotTest::GreaterOrEqual => order(operand)?.is_ge(),
-        PivotTest::Less => order(operand)?.is_lt(),
-        PivotTest::LessOrEqual => order(operand)?.is_le(),
+        PivotTest::Greater => fits(operand, Ordering::is_gt)?,
+        PivotTest::GreaterOrEqual => fits(operand, Ordering::is_ge)?,
+        PivotTest::Less => fits(operand, Ordering::is_lt)?,
+        PivotTest::LessOrEqual => fits(operand, Ordering::is_le)?,
         PivotTest::Between => between()?,
         PivotTest::NotBetween => !between()?,
     })
@@ -300,12 +305,68 @@ fn chosen(mut scores: Vec<(u32, f64)>, kind: &PivotFilterKind) -> Result<Vec<u32
                 }
             };
             if count > 0 && count < scores.len() && scores[count - 1].1 == scores[count].1 {
-                return Err("Equal totals at the limit of a Top 10 filter are not modelled");
+                if *by != PivotTop::Items {
+                    return Err("Which of the equal totals at the limit of a percent or sum filter stay is not known");
+                }
+                // Every item equal to the last one stays.
+                let last = scores[count - 1].1;
+                scores.retain(|&(_, score)| if *smallest { score <= last } else { score >= last });
+            } else {
+                scores.truncate(count);
             }
-            scores.truncate(count);
         }
         PivotFilterKind::Label(_) => {}
         PivotFilterKind::Unsupported => return Err("This pivot filter is not modelled"),
     }
     Ok(scores.into_iter().map(|(item, _)| item).collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Excel 16.0.20625, 23 December 2026 (dc-2y7n7).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_2y7n7__top_and_bottom_items_keep_every_equal_total() {
+        let totals = [('a', 5.0), ('b', 9.0), ('c', 5.0), ('d', 5.0), ('e', 1.0), ('f', 1.0)];
+        for (smallest, amount, kept) in
+            [(false, "1", "b"), (false, "2", "abcd"), (false, "3", "abcd"), (false, "4", "abcd"), (false, "5", "abcdef"), (true, "1", "ef")]
+        {
+            let kind = PivotFilterKind::Top { by: PivotTop::Items, smallest, amount: amount.into() };
+            let mut names: Vec<char> = chosen(totals.iter().map(|&(name, total)| (name as u32, total)).collect(), &kind)
+                .unwrap().into_iter().filter_map(char::from_u32).collect();
+            names.sort_unstable();
+            assert_eq!(names.into_iter().collect::<String>(), kept, "{smallest} {amount}");
+        }
+    }
+
+    /// Excel 16.0.20625, 23 December 2026 (dc-2y7n7): the numbers 2, 9, 10 and 100, "5" and "text" as text, a blank.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_2y7n7__a_label_filter_compares_numbers_with_numbers_and_text_with_every_label() {
+        use PivotTest::*;
+        let items = [
+            ("2", Some(2.0)), ("9", Some(9.0)), ("10", Some(10.0)), ("100", Some(100.0)),
+            ("5", None), ("text", None), ("(blank)", None),
+        ];
+        for (test, operand, upper, kept) in [
+            (Greater, "9", None, "10 100"),
+            (Less, "9", None, "2"),
+            (Between, "5", Some("50"), "9 10"),
+            (Equal, "5", None, "5"),
+            (NotEqual, "9", None, "2 10 100 5 text (blank)"),
+            (Equal, "(blank)", None, "(blank)"),
+            (Begins, "(", None, "(blank)"),
+            (Contains, "blank", None, "(blank)"),
+            (Greater, "(", None, "2 9 10 100 5 text (blank)"),
+            (NotEqual, "(blank)", None, "2 9 10 100 5 text"),
+        ] {
+            let condition = PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) };
+            let names: Vec<_> = items.iter()
+                .filter(|(label, number)| label_fits(label, *number, &condition).unwrap())
+                .map(|(label, _)| *label).collect();
+            assert_eq!(names.join(" "), kept, "{test:?} {operand}");
+        }
+    }
 }
