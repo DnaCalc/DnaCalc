@@ -876,12 +876,6 @@ fn site_apps(site: &Site) -> Vec<&'static App> {
     }
 }
 
-/// The project's own repository that has no licence file yet, as cargo writes its source.
-const OWN_CALCFORMS: &str = "git+https://github.com/DnaCalc/CalcForms.git?";
-/// What the notices say of it: whose code it is, and no licence that nobody has given.
-const OWN_CALCFORMS_NOTICE: &str = "CalcForms is the DNA Calc project's own code, from its public repository
-https://github.com/DnaCalc/CalcForms. That repository carries no licence file yet.";
-
 /// THIRD-PARTY-NOTICES.txt: the ported-code notices, then the licence texts of every
 /// crate compiled into the apps' wasm (cargo metadata for wasm32: the app's normal dependencies, not
 /// build scripts or procedural macros, which run at build time), each text once with the crates
@@ -998,13 +992,7 @@ fn notices(ws: &Workspace, apps: &[&App]) -> Result<String, String> {
                 found += 1;
             }
         }
-        if found == 0 && package["source"].as_str().unwrap_or_default().starts_with(OWN_CALCFORMS) {
-            texts
-                .entry(sha256_hex(OWN_CALCFORMS_NOTICE.as_bytes()))
-                .or_insert_with(|| (OWN_CALCFORMS_NOTICE.to_owned(), BTreeSet::new()))
-                .1
-                .insert(name.clone());
-        } else if found == 0 {
+        if found == 0 {
             // A crate that ships no licence file: under MIT (alone or as a choice), the MIT text
             // with the authors its manifest names as the copyright holders.
             let expression = package["license"].as_str().unwrap_or_default();
@@ -1777,7 +1765,7 @@ mod tests {
         let ws = Workspace::load(&crate::corpus::repository_root()).unwrap();
         let text = notices(&ws, &site_apps(&site("content").unwrap())).unwrap();
         assert!(text.contains("Part 2. Crates compiled into the modules"));
-        assert!(text.contains(OWN_CALCFORMS_NOTICE) == text.contains("no licence expression"));
+        assert!(!text.contains("no licence expression"));
     }
 
     /// Native-only: reads the repository's own snippet from the file system.
