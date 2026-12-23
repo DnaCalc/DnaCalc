@@ -24,6 +24,9 @@ Without names it takes all of its kind. Each workbook fault gives one of three o
 A miss in a short run says little about a fault that took hours to find the first time. Compare changes to the
 fuzzer over several seeds, with the same seconds and workers.
 
+`--commit` measures the fuzzer of another commit than the one checked out, and `--patches` takes the patches from another
+folder. Together they compare the fuzzer before and after a change with faults that whoever changed it has not seen.
+
 The engine scenarios named `fuzz-*` were made from faults since repaired, so the copy leaves them out. Any other start
 case that shows the fault by itself is set aside for its runs. `known.tsv` is empty in the copy.
 
@@ -86,3 +89,7 @@ faults are there. That one depends on the timing of threads and is not proven. W
 The three misses are there: a case written by hand gets another answer from each of the builds. No visit left out the
 data or the bins of FREQUENCY, tried narrow ranges among hundreds of millions of trials in BINOM.DIST.RANGE, or put a sum
 range at the sheet's last column. More visits did not help with these; they need another way of making cases.
+
+The function fuzzer got those ways in 6c6b654d7. Its owner then ran the four faults that were missed or found late, and
+all four are found in the first visit. The other six were not run again. As these faults are what it was improved on,
+the 10 no longer measure it fairly; the next measurement needs faults its owner has not seen.

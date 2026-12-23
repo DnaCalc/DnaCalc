@@ -21,7 +21,7 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 pub const USAGE: &str = "cargo xtask planted-faults list | run [--cover] [--seconds <S>] [--jobs <N>] \
-[--seed <N>]... [--out <dir>] [<fault>...] | run --functions [--visits <N>] [--out <dir>] [<fault>...]";
+[--seed <N>]... [--commit <C>] [--patches <dir>] [--out <dir>] [<fault>...] | run --functions [--visits <N>] ...";
 
 const MARK: &str = "PLANTED_FAULT_REACHED!();";
 const VARIABLE: &str = "PLANTED_FAULT_REACHED";
@@ -107,14 +107,17 @@ fn done(command: &mut Command) -> Result<(), String> {
     }
 }
 
-/// Copies the sources of the commit checked out in `root` to `tree`, unless they are there. Their times are
+/// Copies the sources of the commit `named` in the repository `root` to `tree`, unless they are there. Their times are
 /// those of the copy, so that cargo sees them as changed.
-fn copy(root: &Path, tree: &Path) -> Result<String, String> {
+fn copy(root: &Path, named: &str, tree: &Path) -> Result<String, String> {
     let output = Command::new("git")
-        .args(["rev-parse", "HEAD"])
+        .args(["rev-parse", "--verify", &format!("{named}^{{commit}}")])
         .current_dir(root)
         .output()
         .map_err(|why| format!("git: {why}"))?;
+    if !output.status.success() {
+        return Err(format!("{named} is no commit"));
+    }
     let commit = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     let stamp = tree.with_extension("commit");
     if tree.exists() && fs::read_to_string(&stamp).is_ok_and(|held| held == commit) {
@@ -266,6 +269,9 @@ struct Plan {
     seconds: u64,
     jobs: u64,
     seeds: Vec<u64>,
+    commit: String,
+    /// Another folder to take the patches from.
+    patches: Option<String>,
     out: PathBuf,
     names: BTreeSet<String>,
 }
@@ -278,6 +284,8 @@ fn plan(args: &[String], root: &Path) -> Result<Plan, String> {
         seconds: 120,
         jobs: std::thread::available_parallelism().map_or(2, |n| n.get() as u64),
         seeds: Vec::new(),
+        commit: "HEAD".to_owned(),
+        patches: None,
         out: root.join("target/planted-faults"),
         names: BTreeSet::new(),
     };
@@ -306,6 +314,8 @@ fn plan(args: &[String], root: &Path) -> Result<Plan, String> {
             "visits" => plan.visits = number()?.max(1),
             "jobs" => plan.jobs = number()?.max(1),
             "seed" => plan.seeds.push(number()?),
+            "commit" => plan.commit.clone_from(value),
+            "patches" => plan.patches = Some(value.clone()),
             "out" => plan.out = std::path::absolute(value).map_err(|why| why.to_string())?,
             _ => return Err(format!("{arg} is no option")),
         }
@@ -417,7 +427,8 @@ fn judge(
 
 /// The planted faults the plan names, or all of its kind.
 fn chosen(plan: &Plan, root: &Path) -> Result<Vec<Fault>, String> {
-    let folder = if plan.functions { FUNCTIONS } else { WORKBOOKS };
+    let usual = if plan.functions { FUNCTIONS } else { WORKBOOKS };
+    let folder = plan.patches.as_deref().unwrap_or(usual);
     let mut chosen = faults(root, folder)?;
     if let Some(name) = plan
         .names
@@ -446,7 +457,7 @@ fn record(plan: &Plan, fault: &Fault, commit: &str, mut result: Value) -> Result
 fn measure(plan: &Plan, root: &Path) -> Result<(), String> {
     let chosen = chosen(plan, root)?;
     let tree = plan.out.join("tree");
-    let commit = copy(root, &tree)?;
+    let commit = copy(root, &plan.commit, &tree)?;
     let programs = plan.out.join("programs");
     fs::create_dir_all(&programs).map_err(|why| why.to_string())?;
     let how = match (plan.functions, plan.cover) {

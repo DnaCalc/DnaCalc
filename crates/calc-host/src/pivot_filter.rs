@@ -30,17 +30,23 @@ pub struct PivotFieldChoices {
     pub measures: Vec<String>,
     /// Whether the items can be filtered by their labels. Dates have filters of their own.
     pub by_label: bool,
+    /// Whether the items can be filtered by their dates.
+    pub by_date: bool,
     /// Whether the items can be filtered by a value field.
     pub by_value: bool,
     /// The field's filters by labels and values.
     pub rules: Vec<PivotRule>,
 }
 
-/// A filter of a PivotTable's field by its labels, or by the totals of the value field at `measure`.
+/// A filter of a PivotTable's field by its labels or dates, or by the totals of the value field at `measure`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PivotRule {
     /// By the labels of the items.
     Label(PivotCondition),
+    /// By the dates of the items, each end a date as typed.
+    Date(PivotCondition),
+    /// By a period of dates, by its name in a file.
+    Period(String),
     /// By the items' totals, compared with numbers.
     Value {
         /// The place of the value field among the table's value fields.
@@ -65,6 +71,8 @@ impl PivotRule {
     fn of(filter: &PivotFilter) -> Option<Self> {
         Some(match (&filter.kind, filter.measure) {
             (PivotFilterKind::Label(condition), _) => Self::Label(condition.clone()),
+            (PivotFilterKind::Date(condition), _) => Self::Date(condition.clone()),
+            (PivotFilterKind::Period { period, .. }, _) => Self::Period(period.clone()),
             (PivotFilterKind::Value(condition), Some(measure)) => Self::Value { measure, condition: condition.clone() },
             (PivotFilterKind::Top { by, smallest, amount }, Some(measure)) => {
                 Self::Top { measure, by: *by, smallest: *smallest, amount: amount.clone() }
@@ -73,8 +81,9 @@ impl PivotRule {
         })
     }
 
+    /// Whether it looks at the items themselves, not at their totals. A field has one filter of each sort.
     fn is_label(&self) -> bool {
-        matches!(self, Self::Label(_))
+        matches!(self, Self::Label(_) | Self::Date(_) | Self::Period(_))
     }
 
     /// The rule as the file holds it, its numbers read in the workbook's region.
@@ -99,6 +108,26 @@ impl PivotRule {
                     return Err("Between needs two ends".into());
                 }
                 (None, PivotFilterKind::Label(condition))
+            }
+            Self::Date(mut condition) => {
+                if condition.test.is_pattern() || condition.test.is_range() != condition.upper.is_some() {
+                    return Err("The date filter does not fit its test".into());
+                }
+                let date = |text: &str| {
+                    typed_date(host, text).map(|serial| serial.to_string()).ok_or("Enter a date")
+                };
+                condition.operand = date(&condition.operand)?;
+                condition.upper = condition.upper.as_deref().map(date).transpose()?;
+                (None, PivotFilterKind::Date(condition))
+            }
+            // Its days come when the table is laid out.
+            Self::Period(period) => {
+                if calc_doc_model::pivot::period_months(&period).is_none()
+                    && calc_doc_model::pivot::period_days(&period, 61).is_none()
+                {
+                    return Err("The date filter's period is unknown".into());
+                }
+                (None, PivotFilterKind::Period { period, days: None })
             }
             Self::Value { measure, mut condition } => {
                 if condition.test.is_pattern() || condition.test.is_range() != condition.upper.is_some() {
@@ -125,6 +154,41 @@ impl PivotRule {
             }
         })
     }
+}
+
+/// The serial number of a date as typed in the workbook's region.
+fn typed_date(host: &HostState, text: &str) -> Option<f64> {
+    let number = match crate::interpret_entry_in(text.trim(), Some(&host.entry_environment())) {
+        Ok(Some(calc_doc_model::CellInput::Number(number))) => number.get(),
+        _ => text.trim().parse().ok()?,
+    };
+    PivotItem::of_date_serial(number).is_some().then_some(number)
+}
+
+/// The date a filter holds, as it can be typed again: the region's short date, with the time where it has one.
+fn shown_date(host: &HostState, kept: &str) -> String {
+    let Ok(serial) = kept.parse::<f64>() else { return kept.to_owned() };
+    let value = calc_value::CalcValue::number(serial);
+    [14, 22].into_iter()
+        .filter_map(calc_doc_model::builtin_number_format)
+        .chain(["yyyy-mm-dd", "yyyy-mm-dd hh:mm:ss"])
+        .filter_map(|code| crate::automation::WorkbookAutomation::value_in_format(host, &value, Some(code), None).ok())
+        .find(|text| typed_date(host, text) == Some(serial))
+        .unwrap_or_else(|| kept.to_owned())
+}
+
+/// Moves the periods of `table`'s date filters to today, as Excel does each time it lays a table out anew, though not
+/// when it opens or moves one (Excel 16.0.20625, 23 December 2026, dc-2y7n7).
+pub(crate) fn move_periods(host: &HostState, table: &mut PivotTable) -> Result<(), String> {
+    for filter in &mut table.filters {
+        if let PivotFilterKind::Period { period, days } = &mut filter.kind
+            && calc_doc_model::pivot::period_months(period).is_none()
+        {
+            let now = host.entry_environment().now.ok_or("A date filter needs today's date, and no clock is set")?;
+            *days = calc_doc_model::pivot::period_days(period, now.floor() as i64);
+        }
+    }
+    Ok(())
 }
 
 /// How a PivotTable orders the items of a field.
@@ -246,7 +310,10 @@ pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) 
     let saved = table.fields.get(field).ok_or("The PivotTable's field is unavailable")?;
     let mut items = Vec::new();
     for (position, item) in saved.items.iter().enumerate().filter(|(_, item)| item.kind == "data") {
-        let text = calc_engine::pivot::item_label(table, cache, field, position).map_err(|issue| issue.detail)?;
+        let text = match date_text(host, table, cache, field, item) {
+            Some(text) => text,
+            None => calc_engine::pivot::item_label(table, cache, field, position).map_err(|issue| issue.detail)?,
+        };
         let chosen = page.and_then(|page| page.selected_item).is_none_or(|only| only as usize == position);
         items.push((position, text, chosen && !item.hidden));
     }
@@ -255,10 +322,22 @@ pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) 
         .collect();
     let content = content(table, cache, field);
     let dated = cache.fields[field].group.as_ref().is_some_and(|group| group.range.is_some() && group.numeric_items.is_none());
+    let shown = |condition: PivotCondition| PivotCondition {
+        operand: shown_date(host, &condition.operand),
+        upper: condition.upper.as_deref().map(|upper| shown_date(host, upper)),
+        ..condition
+    };
+    let rules = table.filters.iter().filter(|filter| filter.field as usize == field).filter_map(PivotRule::of)
+        .map(|rule| match rule {
+            PivotRule::Date(condition) => PivotRule::Date(shown(condition)),
+            rule => rule,
+        })
+        .collect();
     Ok(PivotFieldChoices {
         by_label: page.is_none() && !dated && content != ColumnContent::Date,
+        by_date: page.is_none() && content == ColumnContent::Date,
         by_value: page.is_none() && !measures.is_empty(),
-        rules: table.filters.iter().filter(|filter| filter.field as usize == field).filter_map(PivotRule::of).collect(),
+        rules,
         fields: arrow.fields.iter().map(|&field| (field, named(field))).collect(),
         field,
         items,
@@ -266,6 +345,17 @@ pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) 
         sort: page.is_none().then(|| PivotSort::of(saved)),
         measures,
     })
+}
+
+/// The text of a date item without a caption of its own, in the number format of its labels.
+fn date_text(host: &HostState, table: &PivotTable, cache: &PivotCache, field: usize, item: &calc_doc_model::pivot::PivotFieldItem) -> Option<String> {
+    let source = cache.fields.get(field).filter(|source| source.group.is_none())?;
+    let serial = source.items.get(item.index? as usize)?.date_serial().filter(|_| item.caption.is_none())?;
+    let id = calc_engine::pivot::label_format(table, cache, field)?;
+    let code = host.styles().number_formats.iter().find(|format| format.id == id).map(|format| format.code.as_str())
+        .or_else(|| calc_doc_model::builtin_number_format(id))?;
+    let value = calc_value::CalcValue::number(serial);
+    crate::automation::WorkbookAutomation::value_in_format(host, &value, Some(code), None).ok()
 }
 
 /// Numbers or dates where every item is one, apart from a blank.
@@ -352,7 +442,7 @@ fn set_rules(
     }
 }
 
-/// Filter `field` by its labels or by a value field, from the arrow at `at`. Without a rule, clear all the field's
+/// Filter `field` by its labels, its dates or a value field, from the arrow at `at`. Without a rule, clear all the field's
 /// filters, and show the items that were hidden in its list. Unless the table allows several filters for a field, the
 /// rule takes the place of the others. `None` when nothing changes.
 pub fn prepare_pivot_rule(
@@ -375,7 +465,12 @@ pub fn prepare_pivot_rule(
             show_all(table, field);
         });
     };
-    if !(if rule.is_label() { choices.by_label } else { choices.by_value }) {
+    let fits = match &rule {
+        PivotRule::Label(_) => choices.by_label,
+        PivotRule::Date(_) | PivotRule::Period(_) => choices.by_date,
+        PivotRule::Value { .. } | PivotRule::Top { .. } => choices.by_value,
+    };
+    if !fits {
         return Err("The PivotTable's field has no such filter".into());
     }
     let label = rule.is_label();

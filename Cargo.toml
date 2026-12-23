@@ -64,6 +64,7 @@ members = [
     "tools/com-descriptor",
     "tools/smart-fuzz",
     "tools/touchstone-client",
+    "tools/ui-fuzz",
     "tools/workbook-cases",
     "tools/xtask",
     "tools/xtask-harness",

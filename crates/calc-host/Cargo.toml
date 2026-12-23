@@ -22,6 +22,8 @@ schedule-trace = ["calc-engine/schedule-trace"]
 [dependencies]
 calc-catalogue = { path = "../calc-catalogue" }
 calc-value = { path = "../calc-value" }
+# The C API numbers and the workbook an add-in's command sees; no memory layout (dc-4oxcr).
+calc-xll-values = { path = "../calc-xll-values" }
 # Share the existing Excel colour palette with painters and colour filters.
 calc-func = { path = "../calc-func" }
 calc-doc = { path = "../calc-doc" }

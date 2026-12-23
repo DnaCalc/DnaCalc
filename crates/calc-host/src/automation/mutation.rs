@@ -26,6 +26,40 @@ pub(super) enum RangeValueMode {
 }
 
 impl WorkbookAutomation {
+    /// The sheet a C API macro's reference means when it names none.
+    pub fn macro_sheet(&self) -> Option<SheetId> {
+        self.book_active(&*self.metadata().ok()?).map(|at| at.sheet())
+    }
+    /// `[Book]Sheet`, as the C API's `xlSheetNm` spells it.
+    pub fn sheet_with_book(&self, sheet: SheetId) -> Result<String, AutoError> {
+        let meta = self.metadata()?;
+        Ok(format!("[{}]{}", super::book_name(&self.book_full_name(&meta)), super::sheet_name(&meta, sheet)?))
+    }
+    /// The sheet with this name, alone or as [`Self::sheet_with_book`] spells it.
+    pub fn sheet_by_text(&self, name: &str) -> Option<SheetId> {
+        let meta = self.metadata().ok()?;
+        let name = match name.strip_prefix('[').and_then(|name| name.split_once(']')) {
+            Some((book, _)) if !calc_value::workbook_names_equal(book, super::book_name(&self.book_full_name(&meta))) => {
+                return None;
+            }
+            Some((_, sheet)) => sheet,
+            None => name,
+        };
+        let sheets = meta.model.sheets().iter();
+        sheets.map(|sheet| sheet.id()).find(|sheet| {
+            super::sheet_name(&meta, *sheet).is_ok_and(|own| calc_value::workbook_names_equal(&own, name))
+        })
+    }
+    /// The values the cells of a C API reference show, for a macro's `xlCoerce`.
+    pub fn xl_coerce(&self, reference: &ReferenceLike) -> Result<CalcValue, AutoError> {
+        let [area] = reference.areas() else {
+            return Ok(CalcValue::error(WorksheetErrorCode::Value));
+        };
+        self.with_access(|access| match access {
+            super::Access::Session(session, strict) => super::read_session(session, *area, strict),
+            super::Access::Invocation(_) => Err(AutoError::not_modelled("xlCoerce of a macro in a formula", XL_SET_OWNER)),
+        })
+    }
     /// Writes constants into a C API reference through the workbook session.
     pub fn xl_set(
         &self,

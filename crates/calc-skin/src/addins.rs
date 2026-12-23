@@ -52,6 +52,10 @@ pub struct AddinFeatures {
     /// It adds buttons to the ribbon.
     #[serde(default)]
     pub ribbon: bool,
+    /// The names of its commands, macros that [`AddinCommand::Run`] runs (new in 1.53): the first
+    /// [`AddinFeatures::NAMED`] of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
 }
 
 impl AddinFeatures {
@@ -63,7 +67,21 @@ impl AddinFeatures {
         functions.dedup();
         let function_count = functions.len();
         functions.truncate(Self::NAMED);
-        Self { functions, function_count, ribbon }
+        Self { functions, function_count, ribbon, commands: Vec::new() }
+    }
+
+    /// Excel-DNA registers a command for itself, such as `SyncMacro_9237cce35d3a55ca8d5b89fe18a62fbb`: a name that
+    /// ends in an identifier is nothing for a person to run.
+    pub fn with_commands(mut self, mut commands: Vec<String>) -> Self {
+        commands.retain(|name| {
+            let end = name.rsplit_once('_').map_or("", |(_, end)| end);
+            end.len() != 32 || !end.bytes().all(|byte| byte.is_ascii_hexdigit())
+        });
+        commands.sort_by_key(|name| name.to_lowercase());
+        commands.dedup();
+        commands.truncate(Self::NAMED);
+        self.commands = commands;
+        self
     }
 }
 
@@ -81,7 +99,7 @@ pub struct AddinSummary {
     /// Why it needs the person's approval, when it is [`AddinState::Held`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub approval: Option<String>,
-    /// What went wrong the last time it was loaded or unloaded.
+    /// What went wrong the last time it was loaded or unloaded, or one of its commands ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// What it left undone while it loaded.
@@ -138,4 +156,7 @@ pub enum AddinCommand {
     Unload { id: String },
     /// Take one that is not loaded off the list. Its file stays.
     Remove { id: String },
+    /// Run one of a loaded add-in's [`AddinFeatures::commands`] on this workbook (new in 1.53). It can change
+    /// the workbook, so a page that may not is refused.
+    Run { id: String, command: String },
 }

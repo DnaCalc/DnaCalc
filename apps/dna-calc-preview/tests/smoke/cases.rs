@@ -25204,6 +25204,62 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
     Case {
+        name: "A PivotTable's date field shows dates and filters them by a period or a typed date",
+        actions: &[
+            Action::WriteDownload("Dates.xlsx", include_bytes!("../../../../crates/calc-host/tests/fixtures/pivot_getpivotdata/oracle.xlsx")),
+            Action::UploadDownloadTo("Dates.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "Dates.xlsx")),
+            Action::Into("name-box", "PvDates!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "data-filter-header", "pivot")),
+            Action::ClickArrow("[data-cell=A3]"),
+            Action::Wait(Check::Js("the list shows dates", "document.querySelector(\"[aria-label='Filter values']\")?.textContent.includes('2024-01-15')")),
+            Action::Wait(Check::Absent("[data-branch=Labels]")),
+            Action::Click("[data-branch=Dates]"),
+            Action::Wait(Check::Rendered("[role=menu][aria-label='Date Filters'] [data-rule=clear]:disabled", true)),
+            Action::Click("[role=menu] [data-branch=Periods]"),
+            Action::Click("[role=menu] [data-rule=January]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A7]", "Grand Total")),
+            Action::Wait(Check::Text("[data-cell=A4]", "2024-01-15")),
+            Action::Wait(Check::Text("[data-cell=A6]", "2026-01-15")),
+            // WebDriver scrolls the sheet when it clicks an entry of a long menu.
+            Action::ScrollTo("grid", 0, 0),
+            // A typed date, and the filter opens again with it.
+            Action::ClickArrow("[data-cell=A3]"),
+            Action::Wait(Check::Attr("[data-branch=Dates]", "data-current", "true")),
+            Action::Click("[data-branch=Dates]"),
+            Action::Wait(Check::Attr("[data-branch=Periods]", "data-current", "true")),
+            Action::Click("[role=menu] [data-rule=between]"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-date-filter'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='pivot-filter.first']", "2025-12-01"),
+            Action::Into("[data-field='pivot-filter.upper']", "2026-02-15"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=A4]", "2025-12-15")),
+            Action::Wait(Check::Text("[data-cell=A6]", "2026-02-15")),
+            Action::Wait(Check::Text("[data-cell=A7]", "Grand Total")),
+            Action::ClickArrow("[data-cell=A3]"),
+            Action::Click("[data-branch=Dates]"),
+            Action::Click("[role=menu] [data-rule=between][data-current=true]"),
+            Action::Wait(Check::Js("the date filter keeps its dates", "/2025/.test(document.querySelector(\"[data-field='pivot-filter.first']\").value) && /2026/.test(document.querySelector(\"[data-field='pivot-filter.upper']\").value)")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            // A period around today, whatever day the test runs on.
+            Action::ClickArrow("[data-cell=A3]"),
+            Action::Click("[data-branch=Dates]"),
+            Action::Click("[role=menu] [data-rule='This Year']"),
+            Action::WaitWorkbook(Check::Js("the three rows are gone", "!document.querySelector('[data-cell=A7]').textContent.includes('Grand Total')")),
+            Action::ScrollTo("grid", 0, 0),
+            Action::ClickArrow("[data-cell=A3]"),
+            Action::Click("[data-branch=Dates]"),
+            Action::Wait(Check::Rendered("[role=menu] [data-rule='This Year'][data-current=true]", true)),
+            Action::Click("[role=menu] [data-rule=clear]:enabled"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A39]", "Grand Total")),
+        ],
+        checks: &[Check::Text("[data-cell=A4]", "2024-01-15"), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
         name: "View > Navigation lists what each worksheet holds and goes there, from another worksheet too",
         actions: &[
             Action::Click("[data-cell=A1]"),
@@ -25277,7 +25333,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 665;
+const DIALOG_CASES: usize = 666;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29871,7 +29927,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-customize-toolbar", 659),
     dialog_single_case("classic-customize-ribbon", 660),
     dialog_single_case("classic-ribbon-settings-file", 661),
-    dialog_single_case("classic-navigation-pane", 662),
-    dialog_single_case("classic-cell-checkbox", 663),
-    dialog_single_case("classic-convert-notes", 664),
+    dialog_single_case("pivot-dates", 662),
+    dialog_single_case("classic-navigation-pane", 663),
+    dialog_single_case("classic-cell-checkbox", 664),
+    dialog_single_case("classic-convert-notes", 665),
 ];

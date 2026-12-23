@@ -35,6 +35,7 @@ int main(void) {
     SHOW(xlFree); SHOW(xlStack); SHOW(xlCoerce); SHOW(xlSet); SHOW(xlSheetId); SHOW(xlSheetNm);
     SHOW(xlAbort); SHOW(xlGetInst); SHOW(xlGetHwnd); SHOW(xlGetName); SHOW(xlGetFmlaInfo);
     SHOW(xlAsyncReturn); SHOW(xlEventRegister); SHOW(xlRunningOnCluster); SHOW(xlGetInstPtr);
+    SHOW(xlDnaObject);
     SHOW(xlfRegister); SHOW(xlfCall); SHOW(xlfRegisterId); SHOW(xlfUnregister); SHOW(xlfSetName);
     SHOW(xlfCaller); SHOW(xlfEvaluate); SHOW(xlfReftext); SHOW(xlfGetWorkspace); SHOW(xlfVolatile);
     SHOW(xlfRtd); SHOW(xlcMessage); SHOW(xlerrValue); SHOW(xlerrNA);
@@ -109,6 +110,7 @@ int main(void) {
         ("xlEventRegister", XL_EVENT_REGISTER.into()),
         ("xlRunningOnCluster", XL_RUNNING_ON_CLUSTER.into()),
         ("xlGetInstPtr", XL_GET_INST_PTR.into()),
+        ("xlDnaObject", XL_DNA_OBJECT.into()),
         ("xlfRegister", XLF_REGISTER.into()),
         ("xlfCall", XLF_CALL.into()),
         ("xlfRegisterId", XLF_REGISTER_ID.into()),

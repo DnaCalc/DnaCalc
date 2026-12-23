@@ -6,7 +6,7 @@
 //! it registers. How a request reaches the Worker is the application's business ([`AddinLink`]).
 //!
 //! The C API's meaning is `calc-xll-values`, shared with the native host. What a page cannot do yet is
-//! refused by name: commands, events, `xlfCall`, `xlSet` and RTD. The result of an asynchronous function comes
+//! refused by name: events, `xlfCall`, Excel's own commands and RTD. The result of an asynchronous function comes
 //! when the add-in calls `xlAsyncReturn`, also while the host does something else ([`PageXll::take_settled`]).
 
 mod callbacks;
@@ -14,6 +14,7 @@ mod function;
 mod host;
 mod wire;
 
+pub use calc_xll_values::MacroWorkbook;
 pub use host::PageXll;
 
 /// The script the add-in's Worker evaluates: `(bytes, ask, settle) => ({ request })`.

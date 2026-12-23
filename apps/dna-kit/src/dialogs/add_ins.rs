@@ -168,6 +168,16 @@ fn line(session: Session, list: Memo<AddinList>, id: String) -> impl IntoView {
                 on:click=move |_| ask(session, AddinCommand::Remove { id: id.get_value() })>"Remove"</button>
             <p class="dna-add-in-place">{of(|addin| Some(addin.place.clone()))}</p>
             {move || of(|addin| functions(&addin.features))().map(|text| view! { <p>{text}</p> })}
+            {move || found.with(|addin| addin.as_ref().map(|addin| addin.features.commands.clone())).unwrap_or_default()
+                .into_iter().map(|command| {
+                    let label = format!("Run {command}");
+                    view! {
+                        <button type="button" data-dnacalc="add-in-run" data-command=command.clone()
+                            on:click=move |_| ask(session, AddinCommand::Run { id: id.get_value(), command: command.clone() })>
+                            {label}
+                        </button>
+                    }
+                }).collect_view()}
             {move || of(|addin| addin.approval.clone())().map(|text| view! {
                 <p class="dna-add-in-approval">
                     {text}" "

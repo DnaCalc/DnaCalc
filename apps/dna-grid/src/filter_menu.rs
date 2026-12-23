@@ -23,8 +23,9 @@ pub(super) enum Branch {
     FilterColor,
     Conditions,
     Periods,
-    /// Label Filters and Value Filters of a PivotTable (pivot_rules.rs).
+    /// Label Filters, Date Filters and Value Filters of a PivotTable (pivot_rules.rs).
     Labels,
+    Dates,
     Values,
 }
 
@@ -126,7 +127,6 @@ enum Step {
 fn conditions(content: FilterContent) -> Vec<Option<(&'static str, Step)>> {
     use FilterTest::*;
     let ask = |label, tests| Some((label, Step::Ask(tests)));
-    let period = |label, period| Some((label, Step::Set(ColumnFilter::Period(period))));
     let mut entries = match content {
         FilterContent::Text => vec![
             ask("Equals…", &[Equal]),
@@ -152,47 +152,64 @@ fn conditions(content: FilterContent) -> Vec<Option<(&'static str, Step)>> {
             Some(("Above Average", Step::Set(ColumnFilter::Average { below: false }))),
             Some(("Below Average", Step::Set(ColumnFilter::Average { below: true }))),
         ],
-        FilterContent::Date => vec![
+        FilterContent::Date => [
             ask("Equals…", &[Equal]),
             None,
             ask("Before…", &[LessThan]),
             ask("After…", &[GreaterThan]),
             ask("Between…", &[GreaterThanOrEqual, LessThanOrEqual]),
             None,
-            period("Tomorrow", FilterPeriod::Day(1)),
-            period("Today", FilterPeriod::Day(0)),
-            period("Yesterday", FilterPeriod::Day(-1)),
-            None,
-            period("Next Week", FilterPeriod::Week(1)),
-            period("This Week", FilterPeriod::Week(0)),
-            period("Last Week", FilterPeriod::Week(-1)),
-            None,
-            period("Next Month", FilterPeriod::Month(1)),
-            period("This Month", FilterPeriod::Month(0)),
-            period("Last Month", FilterPeriod::Month(-1)),
-            None,
-            period("Next Quarter", FilterPeriod::Quarter(1)),
-            period("This Quarter", FilterPeriod::Quarter(0)),
-            period("Last Quarter", FilterPeriod::Quarter(-1)),
-            None,
-            period("Next Year", FilterPeriod::Year(1)),
-            period("This Year", FilterPeriod::Year(0)),
-            period("Last Year", FilterPeriod::Year(-1)),
-            None,
-            period("Year to Date", FilterPeriod::YearToDate),
-            Some(("All Dates in the Period", Step::Periods)),
-        ],
+        ].into_iter()
+            .chain(moving_periods().into_iter().map(|entry| {
+                entry.map(|(label, period)| (label, Step::Set(ColumnFilter::Period(period))))
+            }))
+            .chain([Some(("All Dates in the Period", Step::Periods))])
+            .collect(),
     };
     entries.extend([None, Some(("Custom Filter…", Step::Custom))]);
     entries
 }
 
-fn periods() -> Vec<Option<(&'static str, Step)>> {
-    let step = |period| Step::Set(ColumnFilter::Period(period));
+/// The entries of the periods around today, with a line between the kinds.
+pub(super) fn moving_periods() -> Vec<Option<(&'static str, FilterPeriod)>> {
+    let period = |label, period| Some((label, period));
+    vec![
+        period("Tomorrow", FilterPeriod::Day(1)),
+        period("Today", FilterPeriod::Day(0)),
+        period("Yesterday", FilterPeriod::Day(-1)),
+        None,
+        period("Next Week", FilterPeriod::Week(1)),
+        period("This Week", FilterPeriod::Week(0)),
+        period("Last Week", FilterPeriod::Week(-1)),
+        None,
+        period("Next Month", FilterPeriod::Month(1)),
+        period("This Month", FilterPeriod::Month(0)),
+        period("Last Month", FilterPeriod::Month(-1)),
+        None,
+        period("Next Quarter", FilterPeriod::Quarter(1)),
+        period("This Quarter", FilterPeriod::Quarter(0)),
+        period("Last Quarter", FilterPeriod::Quarter(-1)),
+        None,
+        period("Next Year", FilterPeriod::Year(1)),
+        period("This Year", FilterPeriod::Year(0)),
+        period("Last Year", FilterPeriod::Year(-1)),
+        None,
+        period("Year to Date", FilterPeriod::YearToDate),
+    ]
+}
+
+/// The entries of All Dates in the Period.
+pub(super) fn yearly_periods() -> Vec<Option<(&'static str, FilterPeriod)>> {
     let quarters = ["Quarter 1", "Quarter 2", "Quarter 3", "Quarter 4"];
-    (1..).zip(quarters).map(|(quarter, label)| Some((label, step(FilterPeriod::InQuarter(quarter)))))
+    (1..).zip(quarters).map(|(quarter, label)| Some((label, FilterPeriod::InQuarter(quarter))))
         .chain([None])
-        .chain((1..).zip(MONTHS).map(|(month, label)| Some((label, step(FilterPeriod::InMonth(month))))))
+        .chain((1..).zip(MONTHS).map(|(month, label)| Some((label, FilterPeriod::InMonth(month)))))
+        .collect()
+}
+
+fn periods() -> Vec<Option<(&'static str, Step)>> {
+    yearly_periods().into_iter()
+        .map(|entry| entry.map(|(label, period)| (label, Step::Set(ColumnFilter::Period(period)))))
         .collect()
 }
 
@@ -410,7 +427,7 @@ fn submenu(session: Session, request: Request, open: Open, depth: usize) -> impl
         Branch::FilterColor => ("Filter by Color", colors(session, request, &choices, false)),
         Branch::Conditions => ("Conditions", steps(session, request, conditions(choices.content), &choices, depth)),
         // A sheet's filter has no such entries.
-        Branch::Labels | Branch::Values => ("", ().into_any()),
+        Branch::Labels | Branch::Dates | Branch::Values => ("", ().into_any()),
         Branch::Periods => ("All Dates in the Period", steps(session, request, periods(), &choices, depth)),
     };
     view! {

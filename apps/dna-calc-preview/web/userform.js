@@ -508,6 +508,9 @@
     else if (message.state) {
       var form = forms.get(message.state.form);
       if (form) { update(form, message.state); }
+    } else if (message.copy !== undefined) {
+      // The key that asked for it was pressed just now, which is what a browser allows it for.
+      navigator.clipboard.writeText(message.copy).catch(function (error) { console.error("The form's text was not copied:", error); });
     } else if (message.close !== undefined) {
       var shown = forms.get(message.close);
       if (shown) { shown.root.remove(); forms.delete(message.close); }

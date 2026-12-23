@@ -237,7 +237,7 @@ pub(crate) fn bind_automation(
         let model = workbook.upgrade().ok_or_else(|| {
             (calc_xll_abi::FAILED, "dc-17spk.17: xlc workbook disconnected".into())
         })?;
-        crate::xlc::measured_xlc(model.as_ref(), function, operands)
+        calc_host::c_api_macros::measured_xlc(model.as_ref(), function, operands)
     }))?;
     let observer = model.observer(projection);
     Ok((model, observer))
