@@ -23924,10 +23924,51 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // U2.06 (dc-8fl4w): the export Excel 16.0.20625 wrote (crates/calc-doc/tests/fixtures/office_ui/README.md),
+    // as it stands, with the command element an export begins with.
+    Case {
+        name: "A new view from the Excel ribbon takes an export that Excel itself wrote",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.new']"),
+            Action::Click("[data-starter='excel-ribbon']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=include-excel-customizations]", true)),
+            Action::WriteDownload("Excel Customizations.exportedUI", include_bytes!("../../../../crates/calc-doc/tests/fixtures/office_ui/excel-exported.exportedUI")),
+            Action::UploadDownloadsTo(&["Excel Customizations.exportedUI"], "include-excel-customizations"),
+            Action::Wait(Check::Js("the file is taken, and the page says its toolbar was not",
+                "(() => { const said = document.querySelector('[data-dnacalc=excel-customizations]')?.textContent ?? ''; \
+                 return said.includes('Quick Access Toolbar') && [...document.querySelectorAll('aside [role=alert]')].every(alert => alert.textContent.trim() === ''); })()")),
+            Action::Into("[data-dnacalc=view-name]", "Excel Export"),
+            Action::Keys("[data-dnacalc=view-name]", "\u{e004}"),
+            Action::Wait(Check::Text("view-id", "custom.excel-export")),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("Own tab stands before Insert, which is named Put in",
+                "(() => { if (window.__dnaProbe().view !== 'custom.excel-export') return false; \
+                 const tabs = [...document.querySelectorAll('.dna-ribbon-tabs [data-ribbon-tab]')].map(tab => tab.textContent.trim()); \
+                 return !tabs.includes('Insert') && tabs.indexOf('Own tab') === tabs.indexOf('Home') + 1 && tabs.indexOf('Put in') === tabs.indexOf('Own tab') + 1 \
+                    && tabs.indexOf('Page Layout') === tabs.indexOf('Put in') + 1; })()")),
+            Action::Click("[data-ribbon-tab='person.mso_c1.1beb695d']"),
+            Action::Wait(Check::Js("the tab has Own group with the file's three controls in order, the first renamed",
+                "(() => { const groups = [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')]; \
+                 if (groups.length !== 1 || groups[0].dataset.group !== 'Own group') return false; \
+                 const nodes = [...groups[0].querySelectorAll('button[data-node]')].map(node => node.dataset.node.split('.').pop()); \
+                 return nodes.join() === 'CalculateNow,AlignCenter,ConditionalFormattingMenu' \
+                    && groups[0].querySelector('button[data-node$=CalculateNow]').textContent.trim() === 'Recalculate'; })()")),
+            // A control of the file's own group runs our command.
+            Action::Click("[data-dnacalc=ribbon-group][data-group='Own group'] button[data-node$='AlignCenter']"),
+            Action::Wait(Check::Js("A1 is centred", "getComputedStyle(document.querySelector('[data-cell=A1]')).textAlign === 'center'")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("centring from the file's own group was one edit", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 629;
+const DIALOG_CASES: usize = 630;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28488,4 +28529,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-symbol", 626),
     dialog_single_case("protected-cell-menu", 627),
     dialog_single_case("classic-sparkline-dialogs", 628),
+    dialog_single_case("excel-own-export", 629),
 ];
