@@ -346,9 +346,10 @@ pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) 
     })
 }
 
-/// Writes the date labels of the fields on an axis as text, for the captions of their subtotals.
+/// Writes the date labels of the fields in use as text, for the captions of their subtotals and for GETPIVOTDATA.
 pub(crate) fn write_date_texts(host: &HostState, table: &mut PivotTable, cache: &PivotCache) {
     let axes: Vec<_> = table.row_fields.iter().chain(&table.column_fields).filter_map(|&field| usize::try_from(field).ok())
+        .chain(table.page_fields.iter().map(|page| page.field as usize))
         .filter(|&field| field < table.fields.len() && field < cache.fields.len())
         .collect();
     for field in &mut table.fields {

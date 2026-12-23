@@ -708,6 +708,33 @@ fn dc_2y7n7__each_date_label_has_the_format_of_its_source_cell() {
     }
 }
 
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__getpivotdata_compares_a_text_with_the_label_that_a_date_shows() {
+    let mut book = open(include_bytes!("fixtures/pivot/filters/mixed-dates-rows.xlsx"));
+    refresh(&mut book).unwrap();
+    let (host, area) = (book.host(), area(&book));
+    let table = host.model().definitions().pivots().tables().next().unwrap().clone();
+    let field = host.model().definitions().pivots().caches.caches[&table.cache_id].fields[table.row_fields[0] as usize].name.clone();
+    let measure = table.data_fields[0].attributes["name"].clone();
+    let (sheet, first, last) = (area.first().sheet(), area.first(), area.last());
+    let row = first.row() + 1;
+    let total = cell(&book, CellKey::new(sheet, row, last.column()).unwrap());
+    let at = CellKey::new(sheet, 60, 12).unwrap();
+    // The first label is 18 December 2026, shown as 12/18/2026 (Excel 16.0.20625, region en-ZA: the label as shown
+    // counts, so the other spelling gives #REF!).
+    for (item, wanted) in [("DATE(2026,12,18)", total.as_str()), ("\"12/18/2026\"", total.as_str()), ("\"2026-12-18\"", "#REF!")] {
+        let anchor = format!("${}${}", char::from(b'A' + first.column() as u8 - 1), first.row());
+        let text = format!("=IFERROR(GETPIVOTDATA(\"{measure}\",{anchor},\"{field}\",{item}),\"#REF!\")");
+        let receipt = book.dispatch(SkinIntent::EnterCell { at, text: text.clone() });
+        assert!(receipt.accepted(), "{receipt:?}");
+        while book.has_unfinished_calculation() {
+            book.advance_calculation();
+        }
+        assert_eq!(cell(&book, at), wanted, "{text}");
+    }
+}
+
 /// Row labels in compact form stand on the left, an inner field one step in; in another place nothing of it stays.
 #[test]
 /// Native-only: opens the Excel-saved workbook file of the fixture set.

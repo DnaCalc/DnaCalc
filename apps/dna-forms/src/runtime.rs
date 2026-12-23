@@ -63,6 +63,11 @@ pub fn warm() -> Result<()> {
     runtime().map(drop)
 }
 
+/// Compile the library soon after the page has shown itself, so that the first form opens at once.
+pub fn warm_soon() {
+    leptos::prelude::set_timeout(|| drop(warm()), std::time::Duration::from_millis(1500));
+}
+
 fn runtime() -> Result<Rc<Runtime>> {
     if let Some(runtime) = RUNTIME.with(|runtime| runtime.borrow().clone()) {
         return Ok(runtime);
