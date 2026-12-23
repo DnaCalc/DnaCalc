@@ -7,6 +7,7 @@ use super::ordinary;
 use crate::fuzz::known::recipe_arg_to_json;
 use crate::fuzz::shapes::{self, FAMILIES};
 use crate::fuzz::domain::{DomainSpec, mutate_case};
+use crate::fuzz::spec_gen::GenericArgSpec;
 use crate::fuzz::rng::{Rng, compact_to_f64, f64_to_compact, hex_f64, is_value2_exact, parse_hex_bits, step_ulps};
 use calc_verdict::generator::Batch;
 use serde_json::{Value, json};
@@ -119,7 +120,11 @@ impl Maker<'_> {
         if blocks::takes_blocks(&self.spec.merged) {
             out.extend(blocks::KINDS.iter().map(|kind| format!("block/{kind}/{function}")));
         }
+        if self.spec.merged.args.iter().any(GenericArgSpec::is_reference_only) {
+            out.push(format!("edge/column/{function}"));
+        }
         if self.spec.max_arity > 0 {
+            out.push(format!("left-out/one/{function}"));
             out.push(format!("border/kept/{function}"));
             if !self.constants.is_empty() {
                 out.push(format!("constant/source/{function}"));
@@ -153,6 +158,7 @@ impl Maker<'_> {
                 });
                 taken.ok().map(|_| args)?
             }
+            "left-out" | "edge" => self.start(kept, rng),
             "constant" => self.with_constant(kept, rng)?,
             "related" => self.with_taught(kept, rng)?,
             _ => self.changed(kept?, rng),
@@ -162,7 +168,15 @@ impl Maker<'_> {
             1 => rng.next_u64() as u32,
             _ => 0,
         };
-        let mut case = Case { function: spec.function.clone(), args, typed };
+        let mut case = Case { function: spec.function.clone(), args, typed, edge: false };
+        if way == "edge" {
+            at_the_edge(&mut case, rng);
+        }
+        if way == "left-out" && !case.args.is_empty() {
+            let i = rng.gen_range(case.args.len());
+            case.args[i] = Value::Null;
+            case.typed |= 1 << i.min(31);
+        }
         // An array has no cells of its own, and a bit past the arguments says nothing.
         case.typed &= (1u32 << case.args.len().min(31)) - 1;
         Some(case)
@@ -253,6 +267,28 @@ impl Maker<'_> {
             }
         }
         args
+    }
+}
+
+/// Puts the last range at the sheet's last column, most often lying along a row and shorter than the others: what
+/// SUMIF adds up is as long as the range it tests, whatever is given.
+fn at_the_edge(case: &mut Case, rng: &mut Rng) {
+    let ranges: Vec<usize> = (0..case.args.len()).filter(|i| case.args[*i].get("range").is_some()).collect();
+    let Some(last) = ranges.last() else { return };
+    case.edge = true;
+    if rng.chance(0.7) {
+        for i in &ranges {
+            let rows = rows(&case.args[*i]).unwrap_or_default();
+            let width = rows.first().map_or(0, Vec::len);
+            if width < rows.len() {
+                let turned: Vec<Vec<&Value>> = (0..width).map(|c| rows.iter().filter_map(|row| row.get(c)).collect()).collect();
+                case.args[*i] = json!({ "range": turned });
+            }
+        }
+    }
+    if ranges.len() > 1 && rng.chance(0.7) {
+        let short: Vec<Vec<Value>> = rows(&case.args[*last]).unwrap_or_default().into_iter().map(|row| row.into_iter().take(1).collect()).collect();
+        case.args[*last] = json!({ "range": short });
     }
 }
 

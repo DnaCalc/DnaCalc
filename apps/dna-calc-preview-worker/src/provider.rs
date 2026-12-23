@@ -2,14 +2,16 @@
 
 use crate::{OfficeAddins, XllAddins};
 use calc_host::CallableTable;
-use calc_skin::{AddinFeatures, AddinKind, AddinSummary, MacroPolicy, MacroSecurity};
-use calc_skin_host::{AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins};
+use calc_skin::{AddinFeatures, AddinKind, AddinSummary, MacroPolicy, MacroSecurity, WorkbookId};
+use calc_skin_host::{AddinLoad, AddinLoaded, AddinMacros, AddinProvider, AddinUnloaded, PageAddins, SkinHost};
 
 /// Loads what a page sends: Office Add-ins and rebuilt C API add-ins here, everything else as [`PageAddins`].
 pub(crate) struct WorkerAddins<'a> {
     pub office: &'a mut OfficeAddins,
     pub xll: &'a mut XllAddins,
     pub page: PageAddins<'a>,
+    pub macros: &'a AddinMacros,
+    pub host: &'a SkinHost,
 }
 
 /// The functions of the add-ins that run in Workers.
@@ -39,7 +41,8 @@ impl WorkerAddins<'_> {
         let sees = match kind {
             AddinKind::Xll => {
                 "This add-in runs code that DNA Calc has not checked. Its functions can read the cells of your \
-                 workbook, but not change them, and they reach neither your files nor the network."
+                 workbook, and its commands can change it when you run them. It reaches neither your files nor the \
+                 network."
             }
             _ => {
                 "This add-in runs JavaScript that DNA Calc has not checked. It sees the values its functions are \
@@ -80,19 +83,27 @@ impl AddinProvider for WorkerAddins<'_> {
         let (id, beside) = (&load.addin.id, functions(self.office, self.xll));
         let loaded = match kind {
             AddinKind::Xll => self.xll.load(id, &load.addin.place, bytes, beside),
-            _ => self.office.load(id, bytes, beside),
+            _ => self.office.load(id, bytes, beside).map(|(names, notes)| (AddinFeatures::of(names, false), notes)),
         };
-        let (names, notes) = match loaded {
+        let (features, notes) = match loaded {
             Ok(loaded) => loaded,
             Err(why) => return AddinLoaded::Failed(why),
         };
         match self.publish() {
-            Ok(()) => AddinLoaded::Loaded { features: AddinFeatures::of(names, false), notes },
+            Ok(()) => AddinLoaded::Loaded { features, notes },
             Err(why) => {
                 self.take(load.addin);
                 AddinLoaded::Failed(why)
             }
         }
+    }
+
+    fn run(&mut self, addin: &AddinSummary, command: &str, workbook: WorkbookId) -> Result<(), String> {
+        let xll = self.xll.get(&addin.id).ok_or("The add-in is not loaded.")?;
+        if self.host.workbook() != workbook {
+            return Err("The workbook it was asked for is closed.".into());
+        }
+        self.macros.run(self.host, command, |workbook| xll.run(command, workbook.as_ref()))
     }
 
     fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded {

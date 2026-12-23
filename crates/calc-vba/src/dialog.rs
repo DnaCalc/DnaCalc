@@ -102,6 +102,8 @@ pub enum DialogQuestion {
     PrintWorksheet { sheet: SheetId, preview: bool },
     /// `Application.Wait`: go on at this local time, a 1900-system serial. Nobody is asked.
     Until { time: f64 },
+    /// A modal UserForm waits for the person's next input, which its own window brings.
+    FormInput,
 }
 
 /// The help file and context number a prompt's Help button opens.
@@ -132,6 +134,8 @@ pub enum DialogReply {
     Printed,
     /// The time to wait for has come.
     TimeReached,
+    /// The form's window has input.
+    FormInput,
     /// Cancel, which VBA gets as empty text from its own `InputBox`.
     Cancelled,
     /// The prompt could not be shown: the call fails as it does where there are no dialogs.
@@ -232,7 +236,7 @@ fn ask(
                 DialogReply::Files(paths) => Some(DialogAnswer::File(Some(paths.join(";")))),
                 DialogReply::Confirmed => Some(DialogAnswer::Text("confirmed".into())),
                 DialogReply::Cancelled => Some(DialogAnswer::Text(String::new())),
-                DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed | DialogReply::TimeReached => None,
+                DialogReply::Unavailable | DialogReply::Sizes(_) | DialogReply::Printed | DialogReply::TimeReached | DialogReply::FormInput => None,
             };
             record(&mut exchange, answer);
             return match reply {

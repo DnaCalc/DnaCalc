@@ -30,13 +30,15 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
 
    | Way | Cases |
    |---|---|
-   | `ordinary` | What people have in workbooks, by the meaning of each argument: money, rates, dates, series with a season, words, criteria. Arguments fit together: a column the table has, a text that is in the other, units of one kind, a period within the loan |
+   | `ordinary` | What people have in workbooks, by the meaning of each argument: money, rates, dates, series with a season, words, criteria. Arguments fit together: a column the table has, a text that is in the other, units of one kind, a period within the loan, counts near the expected one among up to 1E+9 trials, histories with a wave, a peak or steps in each period |
    | `block` | Ranges lookups and criteria go wrong on: rising with runs of the same number, falling, mixed kinds, sorted words, neighbouring doubles, blanks between, wildcards; what is sought is in the range or just beside |
    | `region`, `shape` | The regions, hint files and designed shapes of the older fuzzers |
    | `designed` | The rows of the designed batches, `tools/xtask-harness/fuzz/batches`, where earlier faults were |
    | `change` | A kept case with one thing changed |
    | `border` | Two neighbouring numbers between which our code goes another way, found by halving |
    | `constant` | Numbers written in the function's own source, and their neighbours |
+   | `left-out` | An argument left out between its commas, one the function needs too |
+   | `edge` | The last range at the sheet's last column, most often shorter than the others, so that what is read runs off the sheet |
    | `related` | Values that showed a difference in any function, in arguments of the same meaning |
 
    Half of every round is everyday cases whatever they reach, because a wrong number can come from code that has

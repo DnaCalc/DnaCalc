@@ -1,0 +1,20 @@
+use calc_value::{CalcValue, ReferenceLike, SheetId};
+
+/// The workbook an add-in's command works on while it runs. Its worksheet functions have none: they see what
+/// their formula gives them.
+pub trait MacroWorkbook {
+    /// The sheet that a reference without one means.
+    fn active_sheet(&self) -> Option<SheetId>;
+    /// `[Book]Sheet`, as `xlSheetNm` spells it.
+    fn sheet_name(&self, sheet: SheetId) -> Result<String, String>;
+    /// The sheet of that name, which may be written as [`Self::sheet_name`] gives it.
+    fn sheet_named(&self, name: &str) -> Option<SheetId>;
+    /// The values the cells show, for `xlCoerce`.
+    fn read(&self, reference: &ReferenceLike) -> Result<CalcValue, String>;
+    /// `xlSet`: write a value into the cells, or clear them.
+    fn set(&self, destination: &ReferenceLike, value: Option<&CalcValue>) -> Result<(), String>;
+    /// One of Excel's own commands (`xlc...`). `Err` has the status that the add-in gets.
+    fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)>;
+    /// `xlDnaObject`: one call on Excel's object model, as `calc_object_model::addin_calls` describes it.
+    fn object(&self, operands: &[CalcValue]) -> CalcValue;
+}

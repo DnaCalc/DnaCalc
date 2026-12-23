@@ -210,6 +210,13 @@ fn observed(cell: &crate::ProjectedCell) -> Result<CalcValue, String> {
         )),
     }
 }
+/// Whether a number in the cell at `at` is a date for a PivotTable: its number format shows a day, month or year.
+fn shows_a_date(host: &HostState, at: CellKey) -> bool {
+    !host.declared_date1904()
+        && host.number_format(at).is_some_and(|code| {
+            matches!(calc_func::edited_number(code, None), calc_func::EditedNumber::DateTime { date: true, .. })
+        })
+}
 fn item(value: &CalcValue) -> Result<PivotItem, String> {
     if value.image_value().is_some() {
         return Err(fail(
@@ -436,11 +443,24 @@ fn snapshot(
         indexes.push(map);
     }
     let mut records = Vec::new();
+    // Whether the cells of a style show their number as a date. A 1904 workbook keeps its dates as numbers here.
+    let mut dated = BTreeMap::new();
     for row in area.first().row() + 1..=area.last().row() {
         let values = read_row(host, area, row)?;
         let mut record = Vec::new();
         for (field, value) in values.iter().enumerate() {
-            let value = item(value)?;
+            let at = CellKey::new(area.sheet(), row, area.first().column() + field as u32).expect("source bounds");
+            let mut value = item(value)?;
+            if let PivotItem::Number(number) = &value
+                && *dated.entry(host.cell_style(at)).or_insert_with(|| shows_a_date(host, at))
+                && let Some(date) = number.parse().ok().and_then(PivotItem::of_date_serial)
+            {
+                value = date;
+                let attributes = &mut cache.fields[field].attributes;
+                if attributes.get("numFmtId").is_none_or(|id| id == "0") {
+                    attributes.insert("numFmtId".into(), host.number_format_id(at).unwrap_or(0).to_string());
+                }
+            }
             let next = cache.fields[field].items.len() as u32;
             let index = *indexes[field].entry(key(&value)?).or_insert_with(|| {
                 cache.fields[field].items.push(value);
@@ -845,6 +865,30 @@ fn direct_data_fills_to_clear(
         return Err(fail("The workbook's empty fill is unavailable"));
     }
     Ok(clear)
+}
+
+/// Take the number format of a date or number label from the cells that hold no such label any more.
+fn leave_label_formats(host: &HostState, before: &PivotState, cache: u32, formats: &mut BTreeMap<CellKey, u32>) {
+    let Some(source) = before.caches.caches.get(&cache) else { return };
+    for table in before.tables().filter(|table| table.cache_id == cache) {
+        let labels: BTreeSet<_> = table.row_fields.iter().chain(&table.column_fields)
+            .filter_map(|&field| calc_engine::pivot::label_format(table, source, usize::try_from(field).ok()?))
+            .collect();
+        let size = |name: &str| table.location.get(name).and_then(|size| size.parse::<u32>().ok()).unwrap_or(0);
+        let (header, width) = (size("firstDataRow"), size("firstDataCol"));
+        if labels.is_empty() {
+            continue;
+        }
+        let (first, last) = (table.area.first(), table.area.last());
+        for row in first.row()..=last.row() {
+            let last_column = if row < first.row() + header { last.column() } else { last.column().min(first.column() + width.max(1) - 1) };
+            for at in (first.column()..=last_column).filter_map(|column| CellKey::new(first.sheet(), row, column).ok()) {
+                if host.number_format_id(at).is_some_and(|id| labels.contains(&id)) {
+                    formats.entry(at).or_insert(0);
+                }
+            }
+        }
+    }
 }
 
 /// Apply the walk's explicit data-field number formats to the same styles the grid and save use.
@@ -1274,6 +1318,7 @@ pub(crate) fn prepare_set_layout(
                 .insert("axis".into(), "axisCol".into());
         }
     }
+    crate::pivot_filter::move_periods(host, changed)?;
     after.caches.caches.insert(cache.id, cache.clone());
     let mut formats = BTreeMap::new();
     for tables in after.sheets.values_mut() {
@@ -1310,6 +1355,7 @@ pub(crate) fn prepare_set_layout(
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
     edits.extend(page_edits);
+    leave_label_formats(host, before, cache.id, &mut formats);
     append_number_formats(host, &formats, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
@@ -1441,6 +1487,7 @@ pub(crate) fn prepare_move(
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
+    leave_label_formats(host, before, cache.id, &mut formats);
     append_number_formats(host, &formats, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
@@ -1848,6 +1895,7 @@ pub(crate) fn relayout_one(
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
     let mut cache = cache;
     change(changed, Arc::make_mut(&mut cache))?;
+    crate::pivot_filter::move_periods(host, changed)?;
     after.caches.caches.insert(cache.id, cache.clone());
     let mut formats = BTreeMap::new();
     for tables in after.sheets.values_mut() {
@@ -1875,6 +1923,7 @@ pub(crate) fn relayout_one(
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
+    leave_label_formats(host, before, cache.id, &mut formats);
     append_number_formats(host, &formats, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
@@ -2613,6 +2662,7 @@ pub(crate) fn prepare_refresh(
                 && table.page_fields.is_empty()
                 && table.data_fields.is_empty();
             if table.cache_id == cache.id && !empty {
+                crate::pivot_filter::move_periods(host, table)?;
                 let layout = calc_engine::pivot::layout(table, &cache)
                     .map_err(|issue| format!("{} ({})", issue.detail, issue.owner))?;
                 formats.extend(layout.number_formats);
@@ -2632,6 +2682,7 @@ pub(crate) fn prepare_refresh(
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
     let clear_fills = direct_data_fills_to_clear(host, before, cache.id)?;
+    leave_label_formats(host, before, cache.id, &mut formats);
     append_refresh_formats(host, &formats, &clear_fills, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
@@ -2916,6 +2967,11 @@ pub(crate) fn prepare_create_layout(
         crate::chart::cell_a1(source.first()),
         crate::chart::cell_a1(source.last())
     );
+    // The number format of a field is the one of its first record.
+    let first_format = |column: usize| {
+        CellKey::new(source.sheet(), source.first().row() + 1, source.first().column() + column as u32).ok()
+            .and_then(|at| host.number_format_id(at)).unwrap_or(0).to_string()
+    };
     let cache = PivotCache {
         id: cache_id,
         part: cache_part,
@@ -2929,7 +2985,8 @@ pub(crate) fn prepare_create_layout(
         calculated_items: Vec::new(),
         fields: names
             .iter()
-            .map(|name| PivotCacheField {
+            .enumerate()
+            .map(|(column, name)| PivotCacheField {
                 name: name.clone(),
                 shared_items: Some(0),
                 group: None,
@@ -2938,7 +2995,7 @@ pub(crate) fn prepare_create_layout(
                 formula_items: Vec::new(),
                 attributes: BTreeMap::from([
                     ("name".into(), name.clone()),
-                    ("numFmtId".into(), "0".into()),
+                    ("numFmtId".into(), first_format(column)),
                 ]),
             })
             .collect(),

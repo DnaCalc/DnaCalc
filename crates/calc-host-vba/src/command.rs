@@ -199,6 +199,29 @@ impl WorkbookEvents {
         Some(self.started(progress))
     }
 
+    /// Let the project's modeless forms take the input their windows have. A form whose code waits for the page is
+    /// kept for [`Self::take_prompt`]. The reason, when that code failed.
+    pub fn serve_forms(self: &Rc<Self>, session: &mut HostSession) -> Result<(), String> {
+        if self.automation.is_lent() {
+            return Ok(());
+        }
+        let progress = self.automation.with_event_session(session, self.file_project, || self.project.serve_forms(self.max_steps));
+        let entry = ProcedureEntry {
+            module: "UserForm".into(),
+            name: "Events".into(),
+            kind: ProcedureKind::Sub,
+            public: false,
+            parameters: Vec::new(),
+        };
+        let progress = match progress {
+            // Input comes often and is no macro of its own in the record of what ran.
+            None => return Ok(()),
+            Some(RunProgress::Finished(FinishedRun { result: Ok(_), .. })) => return Ok(()),
+            Some(progress) => self.macro_progress(session, entry, progress),
+        };
+        self.started(progress).map(|_| ()).map_err(|error| error.description())
+    }
+
     /// The outcome of a macro the application started. One that waits is kept for [`Self::take_prompt`].
     fn started(&self, progress: MacroProgress) -> Result<calc_object_model::AutoValue, calc_object_model::AutoError> {
         use calc_object_model::{AutoError, AutoValue};

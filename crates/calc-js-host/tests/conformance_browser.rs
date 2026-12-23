@@ -4,7 +4,7 @@
 //! `BrowserWorker::warm`, then runs the shared synchronous body from `suite`.
 #![cfg(all(target_arch = "wasm32", feature = "engine-browser"))]
 
-use calc_js_host::{BrowserWorker, ExecLimits, FunctionsMetadata, JsArgument, JsEngine, JsHostError, JsInvocation, JsSettled, JsStart};
+use calc_js_host::{BrowserGuest, BrowserWorker, ExecLimits, FunctionsMetadata, JsArgument, JsEngine, JsHostError, JsInvocation, JsSettled, JsStart};
 use calc_value::{CalcValue, WorksheetErrorCode};
 use std::time::Duration;
 
@@ -136,4 +136,27 @@ async fn a_worker_stopped_at_its_deadline_ends_the_calls_that_wait() {
     pause(300).await;
     start(&mut worker, "1", 3).unwrap();
     assert_eq!(settled(&mut worker, 1).await, [JsSettled { request: 3, result: Ok(CalcValue::number(1.)) }]);
+}
+
+/// An add-in's macro sets a formula, the host calculates it with the add-in's own function, and that function reads
+/// cells: a question inside a request inside a question.
+#[wasm_bindgen_test::wasm_bindgen_test]
+async fn a_guest_asks_while_an_earlier_question_of_its_own_waits() {
+    BrowserWorker::warm(1).await.unwrap();
+    // It answers with what it was told, and its own number after that.
+    let script = "(bytes, ask) => ({ request: call => new Uint8Array([...ask(call), call[0]]) })";
+    let second = Duration::from_secs(1);
+    let guest = BrowserGuest::load(script, &[], second, second).unwrap();
+    for _ in 0..20 {
+        let answer = guest.request(&[1], &mut |question| {
+            assert_eq!(question, [1]);
+            let mut inner = guest.request(&[2], &mut |question| {
+                assert_eq!(question, [2]);
+                vec![7]
+            }).unwrap();
+            inner.push(8);
+            inner
+        });
+        assert_eq!(answer.unwrap(), [7, 2, 8, 1]);
+    }
 }

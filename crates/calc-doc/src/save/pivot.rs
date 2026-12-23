@@ -431,6 +431,8 @@ fn filters(table: &PivotTable) -> Vec<u8> {
         attr("fld", &filter.field.to_string(), &mut out);
         let kind = match &filter.kind {
             PivotFilterKind::Label(condition) => format!("caption{}", condition.test.name()),
+            PivotFilterKind::Date(condition) => format!("date{}", condition.test.date_name()),
+            PivotFilterKind::Period { period, .. } => period.clone(),
             PivotFilterKind::Value(condition) => format!("value{}", condition.test.name()),
             PivotFilterKind::Top { by, .. } => match by {
                 PivotTop::Items => "count",
@@ -453,9 +455,18 @@ fn filters(table: &PivotTable) -> Vec<u8> {
         }
         out.extend(b"><autoFilter ref=\"A1\"><filterColumn colId=\"0\">");
         match &filter.kind {
-            PivotFilterKind::Label(condition) | PivotFilterKind::Value(condition) => {
+            PivotFilterKind::Label(condition) | PivotFilterKind::Date(condition) | PivotFilterKind::Value(condition) => {
                 let label = matches!(filter.kind, PivotFilterKind::Label(_));
                 criteria(condition, label, &mut out);
+            }
+            PivotFilterKind::Period { period, days } => {
+                out.extend(b"<dynamicFilter");
+                attr("type", period, &mut out);
+                if let Some((first, end)) = days {
+                    attr("val", &first.to_string(), &mut out);
+                    attr("maxVal", &end.to_string(), &mut out);
+                }
+                out.extend(b"/>");
             }
             PivotFilterKind::Top { by, smallest, amount } => {
                 out.extend(b"<top10");

@@ -283,7 +283,7 @@ mod tests {
             for _ in 0..200 {
                 let args = arguments(&spec.merged, &mut rng);
                 assert!(spec.merged.is_valid_arity(args.len()), "{function} {}", args.len());
-                let case = Case { function: function.to_owned(), args, typed: 0 };
+                let case = Case { function: function.to_owned(), args, typed: 0, edge: false };
                 case.alone().unwrap();
                 plain += usize::from(case.ordinary());
             }
