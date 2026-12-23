@@ -1,0 +1,882 @@
+//! Making cases: a new workbook with its steps, or a change to one that showed something. What is made is
+//! small and crowded, so that references meet: a few sheets of twelve rows and eight columns, with formulas
+//! that read the same few cells, spill over each other and lie across the rows that steps insert and delete.
+//!
+//! Every way of making something is an arm ([`arms`]): a kind of formula, a kind of step, a kind of
+//! change. A case is made around one arm, and what the case shows is that arm's record.
+
+use super::case::{Case, Sheet};
+use crate::scenario::{At, cell_name, range_name};
+use serde_json::{Value, json};
+use smart_fuzz::Rng;
+
+const ROWS: u32 = 12;
+const COLUMNS: u32 = 8;
+const SHEET_NAMES: [&str; 5] = ["S", "Data", "My Sheet", "Q1", "T-2"];
+const NAMES: [&str; 3] = ["Rate", "Block", "Calc_1"];
+const TABLE_COLUMNS: [&str; 3] = ["Qty", "Price", "Total"];
+
+/// The kinds of formula. The text is a pattern: `@` a cell, `%` a range, `~` a small number, `^` another
+/// expression, `|` a column range such as `B:B`, `#` a cell that may spill (as `A1#`), `?` a text.
+const FORMS: [(&str, &[&str]); 16] = [
+    (
+        "arithmetic",
+        &["^+^", "^-^", "^*~", "^/^", "-^", "^^~", "(^+^)*^", "^%"],
+    ),
+    ("compare", &["^>^", "^=^", "^<>?", "^&^", "^&?"]),
+    (
+        "logic",
+        &[
+            "IF(^>~,^,^)",
+            "IF(@,^)",
+            "IFERROR(^,^)",
+            "IFNA(^,~)",
+            "AND(%)",
+            "OR(@,^>~)",
+            "NOT(@)",
+            "IFS(^>~,^,TRUE,^)",
+            "SWITCH(@,1,^,2,^,^)",
+            "CHOOSE(@,^,^,^)",
+        ],
+    ),
+    (
+        "aggregate",
+        &[
+            "SUM(%)",
+            "SUM(%,@,^)",
+            "COUNT(%)",
+            "COUNTA(%)",
+            "MAX(%)",
+            "MIN(%,^)",
+            "AVERAGE(%)",
+            "PRODUCT(%)",
+            "SUMPRODUCT(%*1)",
+            "SUBTOTAL(9,%)",
+            "AGGREGATE(9,6,%)",
+            "MEDIAN(%)",
+            "LARGE(%,~)",
+        ],
+    ),
+    (
+        "condition",
+        &[
+            "SUMIF(%,\">1\")",
+            "SUMIF(%,@,%)",
+            "COUNTIF(%,@)",
+            "COUNTIF(%,\">\"&@)",
+            "SUMIFS(%,%,\"<>\"&@)",
+            "AVERAGEIF(%,\">0\")",
+            "MAXIFS(%,%,\">0\")",
+        ],
+    ),
+    (
+        "lookup",
+        &[
+            "INDEX(%,~)",
+            "INDEX(%,@,1)",
+            "SUM(@:INDEX(%,~))",
+            "MATCH(@,%,0)",
+            "MATCH(@,%)",
+            "VLOOKUP(@,%,1,FALSE)",
+            "XLOOKUP(@,%,%,\"none\")",
+            "XMATCH(@,%)",
+            "LOOKUP(@,%)",
+        ],
+    ),
+    (
+        "reference",
+        &[
+            "OFFSET(@,~,0)",
+            "SUM(OFFSET(@,0,0,@,1))",
+            "SUM(OFFSET(@,1,0,~,~))",
+            "INDIRECT(\"A\"&@)",
+            "INDIRECT(\"B\"&~)",
+            "SUM(INDIRECT(\"A1:A\"&@))",
+            "ROW(@)",
+            "ROWS(%)",
+            "COLUMN()",
+            "SUM(% %)",
+            "SUM((%,%))",
+            "ISREF(@)",
+            "AREAS((%,@))",
+        ],
+    ),
+    (
+        "whole",
+        &[
+            "SUM(|)",
+            "COUNT(|)",
+            "MATCH(@,|,0)",
+            "SUMIF(|,@)",
+            "SUM($~:$~)",
+            "COUNTA(|)",
+            "ROWS(|)",
+        ],
+    ),
+    (
+        "spill",
+        &[
+            "SEQUENCE(~)",
+            "SEQUENCE(@)",
+            "SEQUENCE(~,~)",
+            "%*2",
+            "%+%",
+            "TRANSPOSE(%)",
+            "%=@",
+            "IF(%>~,%,0)",
+            "%&?",
+        ],
+    ),
+    (
+        "array",
+        &[
+            "FILTER(%,%>~)",
+            "FILTER(%,%>~,0)",
+            "SORT(%)",
+            "UNIQUE(%)",
+            "TAKE(%,~)",
+            "DROP(%,1)",
+            "VSTACK(%,%)",
+            "HSTACK(%,@)",
+            "TOCOL(%)",
+            "SORTBY(%,%)",
+            "EXPAND(%,4,4,0)",
+            "CHOOSEROWS(%,1,~)",
+            "WRAPROWS(%,2)",
+        ],
+    ),
+    (
+        "anchor",
+        &[
+            "SUM(#)",
+            "#*2",
+            "#",
+            "COUNT(#)",
+            "ROWS(#)",
+            "INDEX(#,~)",
+            "SUM(#,@)",
+            "ISERROR(#)",
+        ],
+    ),
+    (
+        "lambda",
+        &[
+            "LET(x,^,x+x)",
+            "LET(x,%,y,SUM(x),y+@)",
+            "MAP(%,LAMBDA(v,v+@))",
+            "BYROW(%,LAMBDA(r,SUM(r)))",
+            "REDUCE(0,%,LAMBDA(a,v,a+v))",
+            "SCAN(0,%,LAMBDA(a,v,a+N(v)))",
+            "MAKEARRAY(~,~,LAMBDA(r,c,r*c+@))",
+            "LAMBDA(p,p+@)(^)",
+            "BYCOL(%,LAMBDA(c,MAX(c)))",
+        ],
+    ),
+    (
+        "three-d",
+        &["SUM(3D!@)", "SUM(3D!%)", "COUNT(3D!%)", "MAX(3D!@,^)"],
+    ),
+    (
+        "name",
+        &["NAME+1", "SUM(NAME)", "IFERROR(NAME*2,^)", "SUM(NAME,@)"],
+    ),
+    (
+        "table",
+        &[
+            "SUM(TABLE[COLUMN])",
+            "SUM(TABLE)",
+            "ROWS(TABLE)",
+            "INDEX(TABLE[COLUMN],~)",
+            "SUM(TABLE[[Qty]:[Price]])",
+            "COUNTA(TABLE[#Headers])",
+            "SUM(TABLE[#All])",
+            "TABLE[COLUMN]*2",
+        ],
+    ),
+    (
+        "inspect",
+        &[
+            "ISBLANK(@)",
+            "ISFORMULA(@)",
+            "FORMULATEXT(@)",
+            "TYPE(^)",
+            "N(@)",
+            "T(@)",
+            "ISNUMBER(%)",
+            "ISERROR(^)",
+            "LEN(@)",
+            "ERROR.TYPE(@)",
+            "SHEET()",
+            "SHEETS()",
+            "ADDRESS(~,@)",
+            "CELL(\"row\",@)",
+            "VALUE(@)",
+            "TEXT(@,\"0.00\")",
+        ],
+    ),
+];
+
+/// The kinds of step, and how often each is taken in a case made around something else.
+const STEPS: [(&str, u32); 24] = [
+    ("set", 30),
+    ("formula", 18),
+    ("clear", 6),
+    ("type", 3),
+    ("insert-rows", 5),
+    ("delete-rows", 5),
+    ("insert-cols", 4),
+    ("delete-cols", 4),
+    ("copy", 6),
+    ("fill-down", 4),
+    ("fill-right", 2),
+    ("sort", 3),
+    ("add-sheet", 1),
+    ("delete-sheet", 1),
+    ("rename-sheet", 2),
+    ("move-sheet", 2),
+    ("name", 3),
+    ("delete-name", 1),
+    ("rename-name", 1),
+    ("table-resize", 2),
+    ("calc-mode", 2),
+    ("calculate", 2),
+    ("calculate-sheet", 1),
+    ("calculate-range", 1),
+];
+
+const CHANGES: [&str; 6] = [
+    "add-step",
+    "drop-steps",
+    "repeat-steps",
+    "change-cell",
+    "splice",
+    "swap-steps",
+];
+
+/// Every arm.
+pub(crate) fn arms() -> Vec<String> {
+    let forms = FORMS.iter().map(|(name, _)| format!("new/formula/{name}"));
+    let steps = STEPS.iter().map(|(name, _)| format!("new/step/{name}"));
+    let changes = CHANGES.iter().map(|name| format!("change/{name}"));
+    forms.chain(steps).chain(changes).collect()
+}
+
+/// The workbook as the maker knows it while it writes steps: only names, which is all a reference needs.
+struct Maker<'a> {
+    rng: &'a mut Rng,
+    sheets: Vec<String>,
+    names: Vec<String>,
+    tables: Vec<String>,
+    /// The kinds of formula and step this case is made around.
+    form: Option<&'a str>,
+    step: Option<&'a str>,
+}
+
+fn quoted(sheet: &str) -> String {
+    let plain = sheet.chars().all(|c| c.is_ascii_alphabetic());
+    if plain {
+        sheet.to_owned()
+    } else {
+        format!("'{sheet}'")
+    }
+}
+
+impl Maker<'_> {
+    fn at(&mut self) -> At {
+        // The first rows and columns are read and written most.
+        let row = if self.rng.percent(60) {
+            1 + self.rng.below(5)
+        } else {
+            1 + self.rng.below(ROWS as usize)
+        };
+        let column = if self.rng.percent(60) {
+            1 + self.rng.below(3)
+        } else {
+            1 + self.rng.below(COLUMNS as usize)
+        };
+        (row as u32, column as u32)
+    }
+
+    fn area(&mut self) -> (At, At) {
+        let first = self.at();
+        let rows = if self.rng.percent(75) {
+            1 + self.rng.below(5)
+        } else {
+            0
+        } as u32;
+        let columns = if self.rng.percent(30) {
+            1 + self.rng.below(2)
+        } else {
+            0
+        } as u32;
+        (first, (first.0 + rows, first.1 + columns))
+    }
+
+    fn sheet(&mut self) -> String {
+        self.rng.pick(&self.sheets).clone()
+    }
+
+    /// The sheet part of a reference: most stay on their own sheet.
+    fn on(&mut self) -> String {
+        if self.sheets.len() < 2 || self.rng.percent(75) {
+            return String::new();
+        }
+        let sheet = self.sheet();
+        format!("{}!", quoted(&sheet))
+    }
+
+    fn cell_text(&mut self, at: At) -> String {
+        let name = cell_name(at);
+        let split = name.find(|c: char| c.is_ascii_digit()).expect("a row");
+        let (column, row) = name.split_at(split);
+        match self.rng.below(10) {
+            0 => format!("${column}${row}"),
+            1 => format!("{column}${row}"),
+            2 => format!("${column}{row}"),
+            _ => name,
+        }
+    }
+
+    fn range(&mut self) -> String {
+        let (first, last) = self.area();
+        format!("{}:{}", self.cell_text(first), self.cell_text(last))
+    }
+
+    fn formula(&mut self) -> String {
+        format!("={}", self.expression(2))
+    }
+
+    fn expression(&mut self, depth: u32) -> String {
+        if depth == 0 || depth < 2 && self.rng.percent(35) {
+            return match self.rng.below(8) {
+                0 => self.rng.below(5).to_string(),
+                1 => "0.1".to_owned(),
+                _ => {
+                    let (on, at) = (self.on(), self.at());
+                    on + &self.cell_text(at)
+                }
+            };
+        }
+        let around = self.form.filter(|_| depth == 2 && self.rng.percent(60));
+        let index = match around {
+            Some(form) => FORMS.iter().position(|(name, _)| *name == form),
+            None => None,
+        };
+        let index = index.unwrap_or_else(|| self.rng.below(FORMS.len()));
+        let pattern = *self.rng.pick(FORMS[index].1);
+        self.fill(pattern, depth)
+    }
+
+    fn fill(&mut self, pattern: &str, depth: u32) -> String {
+        let mut text = pattern.to_owned();
+        if text.contains("TABLE") {
+            if self.tables.is_empty() {
+                return self.expression(0);
+            }
+            let table = self.rng.pick(&self.tables).clone();
+            let column = *self.rng.pick(&TABLE_COLUMNS);
+            return text
+                .replace("TABLE", &table)
+                .replace("COLUMN", column)
+                .replace('~', &(1 + self.rng.below(3)).to_string());
+        }
+        if text.contains("NAME") {
+            if self.names.is_empty() {
+                return self.expression(0);
+            }
+            let name = self.rng.pick(&self.names).clone();
+            text = text.replace("NAME", &name);
+        }
+        if text.contains("3D") {
+            let (a, b) = (
+                self.rng.below(self.sheets.len()),
+                self.rng.below(self.sheets.len()),
+            );
+            let (first, last) = (&self.sheets[a.min(b)], &self.sheets[a.max(b)]);
+            text = text.replace("3D", &format!("'{first}:{last}'"));
+        }
+        let spread = text.contains("'!") || text.contains(":$");
+        let mut out = String::new();
+        let mut in_text = false;
+        // `^^~` is a power: the second of two carets stands for itself.
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '"' {
+                in_text = !in_text;
+            }
+            match c {
+                _ if in_text => out.push(c),
+                '@' => {
+                    if !spread {
+                        let on = self.on();
+                        out.push_str(&on);
+                    }
+                    let at = self.at();
+                    out.push_str(&self.cell_text(at));
+                }
+                '%' if out.is_empty()
+                    || chars.peek().is_some()
+                    || out.ends_with('+')
+                    || out.ends_with('(') =>
+                {
+                    if !spread {
+                        let on = self.on();
+                        out.push_str(&on);
+                    }
+                    out.push_str(&self.range());
+                }
+                '|' => {
+                    let first = self.rng.below(4) as u8;
+                    let last = first + self.rng.below(2) as u8;
+                    let on = self.on();
+                    out.push_str(&format!(
+                        "{on}{}:{}",
+                        (b'A' + first) as char,
+                        (b'A' + last) as char
+                    ));
+                }
+                '#' => {
+                    let on = self.on();
+                    let at = self.at();
+                    out.push_str(&format!("{on}{}#", cell_name(at)));
+                }
+                '~' => out.push_str(&(1 + self.rng.below(4)).to_string()),
+                '?' => out.push_str(*self.rng.pick(&["\"a\"", "\"\"", "\"1\"", "\"b c\""])),
+                '^' => {
+                    out.push_str(&self.expression(depth - 1));
+                    if chars.peek() == Some(&'^') {
+                        out.push('^');
+                        chars.next();
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+        out
+    }
+
+    fn constant(&mut self) -> Value {
+        match self.rng.below(20) {
+            0..=10 => json!(self.rng.below(6)),
+            11 | 12 => json!(self.rng.between(-3, 40)),
+            13 => json!(0.1),
+            14 => json!(2.5),
+            15 => json!("a"),
+            16 => json!(*self.rng.pick(&["1", "b c", "Qty", "x"])),
+            17 => json!(self.rng.percent(50)),
+            18 => json!({"e": *self.rng.pick(&["#N/A", "#DIV/0!", "#VALUE!"])}),
+            _ => json!(1e10),
+        }
+    }
+
+    fn cell_ref(&mut self) -> String {
+        let (sheet, at) = (self.sheet(), self.at());
+        format!("{sheet}!{}", cell_name(at))
+    }
+
+    fn range_ref(&mut self) -> String {
+        let (sheet, (first, last)) = (self.sheet(), self.area());
+        format!("{sheet}!{}", range_name(first, last))
+    }
+
+    fn unused_sheet_name(&mut self) -> String {
+        let free = SHEET_NAMES
+            .iter()
+            .find(|name| !self.sheets.iter().any(|held| held == *name));
+        free.map_or_else(
+            || format!("N{}", self.sheets.len()),
+            |name| (*name).to_owned(),
+        )
+    }
+
+    fn refers_to(&mut self) -> String {
+        // A name's references carry their sheet, or they would mean the active one.
+        let sheet = quoted(&self.sheet());
+        match self.rng.below(5) {
+            0 => "=0.25".to_owned(),
+            1 => {
+                let (first, last) = self.area();
+                format!("=SUM({sheet}!${}:${})", spread(first), spread(last))
+            }
+            2 => {
+                let at = self.at();
+                format!("=OFFSET({sheet}!${},1,0)", spread(at))
+            }
+            3 => {
+                let at = self.at();
+                format!("={sheet}!${}", spread(at))
+            }
+            _ => {
+                let (first, last) = self.area();
+                format!("={sheet}!${}:${}", spread(first), spread(last))
+            }
+        }
+    }
+
+    fn step_kind(&mut self) -> &'static str {
+        if let Some(around) = self.step
+            && self.rng.percent(35)
+            && let Some((name, _)) = STEPS.iter().find(|(name, _)| *name == around)
+        {
+            return name;
+        }
+        let weights: Vec<f64> = STEPS.iter().map(|(_, weight)| f64::from(*weight)).collect();
+        STEPS[self.rng.weighted(&weights).expect("some weight")].0
+    }
+
+    fn step(&mut self) -> Vec<Value> {
+        let op = self.step_kind();
+        let mut step = vec![json!(op)];
+        match op {
+            "set" => {
+                step.push(json!(self.cell_ref()));
+                step.push(self.constant());
+            }
+            "formula" => {
+                step.push(json!(self.cell_ref()));
+                step.push(json!(self.formula()));
+            }
+            "type" => {
+                step.push(json!(self.cell_ref()));
+                step.push(json!(*self.rng.pick(&[
+                    "5", "1.5", "50%", "'3", "TRUE", "abc", "1/2/2026", "#N/A", "=A1", "$3.00"
+                ])));
+            }
+            "clear" => step.push(json!(self.range_ref())),
+            "insert-rows" | "delete-rows" => {
+                step.push(json!(self.sheet()));
+                step.push(json!(1 + self.rng.below(ROWS as usize)));
+                step.push(json!(1 + self.rng.below(2)));
+            }
+            "insert-cols" | "delete-cols" => {
+                step.push(json!(self.sheet()));
+                step.push(json!(1 + self.rng.below(COLUMNS as usize)));
+                step.push(json!(1));
+            }
+            "copy" => {
+                step.push(json!(self.range_ref()));
+                step.push(json!(self.cell_ref()));
+            }
+            "fill-down" | "fill-right" => {
+                let (sheet, at) = (self.sheet(), self.at());
+                let more = 1 + self.rng.below(4) as u32;
+                let last = if op == "fill-down" {
+                    (at.0 + more, at.1)
+                } else {
+                    (at.0, at.1 + more)
+                };
+                step.push(json!(format!("{sheet}!{}", range_name(at, last))));
+            }
+            "sort" => {
+                let (sheet, at) = (self.sheet(), self.at());
+                let last = (
+                    at.0 + 2 + self.rng.below(4) as u32,
+                    at.1 + self.rng.below(3) as u32,
+                );
+                step.push(json!(format!("{sheet}!{}", range_name(at, last))));
+                step.push(json!(1));
+                step.push(json!(*self.rng.pick(&["asc", "desc"])));
+                step.push(json!(false));
+            }
+            "add-sheet" => {
+                let name = self.unused_sheet_name();
+                let position = 1 + self.rng.below(self.sheets.len() + 1);
+                self.sheets.insert(position - 1, name.clone());
+                step.extend([json!(name), json!(position)]);
+            }
+            "delete-sheet" => {
+                let index = self.rng.below(self.sheets.len());
+                step.push(json!(self.sheets[index]));
+                if self.sheets.len() > 1 {
+                    self.sheets.remove(index);
+                }
+            }
+            "rename-sheet" => {
+                let name = self.unused_sheet_name();
+                let index = self.rng.below(self.sheets.len());
+                step.extend([json!(self.sheets[index]), json!(name)]);
+                self.sheets[index] = name;
+            }
+            "move-sheet" => {
+                let from = self.rng.below(self.sheets.len());
+                let to = self.rng.below(self.sheets.len());
+                let sheet = self.sheets.remove(from);
+                step.extend([json!(sheet), json!(to + 1)]);
+                self.sheets.insert(to, sheet);
+            }
+            "name" => {
+                let name = (*self.rng.pick(&NAMES)).to_owned();
+                step.extend([json!(name), json!(self.refers_to())]);
+                if !self.names.contains(&name) {
+                    self.names.push(name);
+                }
+            }
+            "delete-name" => step.push(json!(*self.rng.pick(&NAMES))),
+            "rename-name" => {
+                step.push(json!(*self.rng.pick(&NAMES)));
+                step.push(json!(*self.rng.pick(&NAMES)));
+            }
+            "table-resize" => {
+                // Tables start at E1 of a sheet: longer, shorter or wider.
+                let (sheet, last) = (self.sheet(), 3 + self.rng.below(7));
+                let table = self
+                    .tables
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "Tab1".to_owned());
+                step.extend([json!(table), json!(format!("{sheet}!E1:G{last}"))]);
+            }
+            "calc-mode" => step.push(json!(*self.rng.pick(&["manual", "automatic", "automatic"]))),
+            "calculate-sheet" => step.push(json!(self.sheet())),
+            "calculate-range" => step.push(json!(self.range_ref())),
+            _ => {}
+        }
+        step
+    }
+
+    fn workbook(&mut self) -> Case {
+        let mut case = Case::default();
+        if self.rng.percent(40) || self.form == Some("name") {
+            for name in NAMES.iter().take(1 + self.rng.below(2)) {
+                let refers = self.refers_to();
+                case.names.push(((*name).to_owned(), refers));
+                self.names.push((*name).to_owned());
+            }
+        }
+        let tables =
+            self.form == Some("table") || self.step == Some("table-resize") || self.rng.percent(15);
+        if tables {
+            self.tables.push("Tab1".to_owned());
+        }
+        for index in 0..self.sheets.len() {
+            let mut sheet = Sheet {
+                name: self.sheets[index].clone(),
+                ..Sheet::default()
+            };
+            for row in 1..=3 + self.rng.below(6) as u32 {
+                sheet.cells.insert((row, 1), self.constant());
+                if self.rng.percent(50) {
+                    sheet.cells.insert((row, 2), self.constant());
+                }
+            }
+            if tables && index == 0 {
+                for (column, name) in TABLE_COLUMNS.iter().enumerate() {
+                    sheet.cells.insert((1, 5 + column as u32), json!(*name));
+                    for row in 2..=4 {
+                        let value = if column == 2 && self.rng.percent(60) {
+                            json!("=[@Qty]*[@Price]")
+                        } else {
+                            json!(1 + self.rng.below(5))
+                        };
+                        sheet.cells.insert((row, 5 + column as u32), value);
+                    }
+                }
+                sheet.tables.push(("Tab1".to_owned(), "E1:G4".to_owned()));
+            }
+            for _ in 0..2 + self.rng.below(9) {
+                let at = self.at();
+                if !(sheet.tables.is_empty() && sheet.arrays.is_empty()) && at.1 >= 5 {
+                    continue;
+                }
+                sheet.cells.insert(at, json!(self.formula()));
+            }
+            if self.rng.percent(8) {
+                let first = (6 + self.rng.below(3) as u32, 4);
+                let last = (first.0 + self.rng.below(3) as u32, 4);
+                sheet.cells.retain(|at, _| at.1 != 4);
+                let formula = format!("={}", self.fill("%*2", 1));
+                sheet.arrays.push((range_name(first, last), formula));
+            }
+            case.sheets.push(sheet);
+        }
+        case
+    }
+}
+
+/// `B3` as `B$3`; the caller has written the first `$`.
+fn spread(at: At) -> String {
+    let name = cell_name(at);
+    let split = name.find(|c: char| c.is_ascii_digit()).expect("a row");
+    format!("{}${}", &name[..split], &name[split..])
+}
+
+/// The sheets, names and tables as they are called after `steps`, as far as the steps say.
+fn known(case: &Case, steps: usize) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let mut sheets: Vec<String> = case.sheets.iter().map(|sheet| sheet.name.clone()).collect();
+    let mut names: Vec<String> = case.names.iter().map(|(name, _)| name.clone()).collect();
+    let tables = case
+        .sheets
+        .iter()
+        .flat_map(|sheet| &sheet.tables)
+        .map(|(name, _)| name.clone())
+        .collect();
+    for step in &case.steps[..steps] {
+        let text = |place: usize| {
+            step.get(place)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        match step[0].as_str() {
+            Some("add-sheet") => sheets.push(text(1)),
+            Some("delete-sheet") if sheets.len() > 1 => sheets.retain(|sheet| *sheet != text(1)),
+            Some("rename-sheet") => {
+                for sheet in sheets.iter_mut().filter(|sheet| **sheet == text(1)) {
+                    *sheet = text(2);
+                }
+            }
+            Some("name") => names.push(text(1)),
+            _ => {}
+        }
+    }
+    (sheets, names, tables)
+}
+
+/// Makes a case around `arm`. A change starts from `held`, the cases kept so far; without one, or for an arm
+/// that makes new workbooks, the case is new.
+pub(crate) fn make(arm: &str, held: Option<(&Case, &Case)>, rng: &mut Rng) -> Case {
+    if let (Some(change), Some((case, other))) = (arm.strip_prefix("change/"), held) {
+        return changed(change, case, other, rng);
+    }
+    let count = *rng.pick(&[1, 2, 2, 3]);
+    let start = rng.below(SHEET_NAMES.len());
+    let sheets = (0..count)
+        .map(|i| SHEET_NAMES[(start + i) % SHEET_NAMES.len()].to_owned())
+        .collect();
+    let mut maker = Maker {
+        rng,
+        sheets,
+        names: Vec::new(),
+        tables: Vec::new(),
+        form: arm.strip_prefix("new/formula/"),
+        step: arm.strip_prefix("new/step/"),
+    };
+    let mut case = maker.workbook();
+    for _ in 0..3 + maker.rng.below(12) {
+        let step = maker.step();
+        case.steps.push(step);
+    }
+    case
+}
+
+fn changed(change: &str, case: &Case, other: &Case, rng: &mut Rng) -> Case {
+    let mut next = case.clone();
+    let steps = next.steps.len();
+    match change {
+        "drop-steps" if steps > 1 => {
+            let first = rng.below(steps);
+            let count = 1 + rng.below((steps - first).min(4));
+            next.steps.drain(first..first + count);
+        }
+        "repeat-steps" if steps > 0 => {
+            let first = rng.below(steps);
+            let count = 1 + rng.below((steps - first).min(3));
+            let again: Vec<_> = next.steps[first..first + count].to_vec();
+            let place = first + count + rng.below(steps - first - count + 1);
+            next.steps.splice(place..place, again);
+        }
+        "swap-steps" if steps > 1 => {
+            let first = rng.below(steps - 1);
+            next.steps.swap(first, first + 1);
+        }
+        // The other case's steps on this workbook. Its sheet names are replaced by this one's.
+        "splice" if !other.steps.is_empty() => {
+            let from = rng.below(other.steps.len());
+            let mut text = Value::from(
+                other.steps[from..]
+                    .iter()
+                    .take(6)
+                    .cloned()
+                    .map(Value::Array)
+                    .collect::<Vec<_>>(),
+            )
+            .to_string();
+            for (theirs, ours) in other.sheets.iter().zip(&case.sheets) {
+                text = text.replace(&format!("{}!", theirs.name), &format!("{}!", ours.name));
+                text = text.replace(
+                    &format!("\"{}\"", theirs.name),
+                    &format!("\"{}\"", ours.name),
+                );
+            }
+            let taken: Vec<Vec<Value>> = serde_json::from_str(&text).unwrap_or_default();
+            let place = rng.below(steps + 1);
+            next.steps.splice(place..place, taken);
+        }
+        "change-cell" => {
+            let sheet = rng.below(next.sheets.len());
+            let mut maker = maker_after(case, 0, rng);
+            let value = if maker.rng.percent(60) {
+                json!(maker.formula())
+            } else {
+                maker.constant()
+            };
+            let cells = &mut next.sheets[sheet].cells;
+            let held: Vec<At> = cells.keys().copied().collect();
+            let at = if held.is_empty() || maker.rng.percent(30) {
+                maker.at()
+            } else {
+                *maker.rng.pick(&held)
+            };
+            cells.insert(at, value);
+        }
+        _ => {
+            let place = rng.below(steps + 1);
+            let mut maker = maker_after(case, place, rng);
+            let made: Vec<_> = (0..1 + maker.rng.below(3)).map(|_| maker.step()).collect();
+            next.steps.splice(place..place, made);
+        }
+    }
+    next.steps.truncate(60);
+    next
+}
+
+fn maker_after<'a>(case: &Case, steps: usize, rng: &'a mut Rng) -> Maker<'a> {
+    let (sheets, names, tables) = known(case, steps);
+    Maker {
+        rng,
+        sheets,
+        names,
+        tables,
+        form: None,
+        step: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scenario::{parse_cell, read_step};
+
+    fn on_grid(text: &str) -> bool {
+        text.rsplit_once('!')
+            .is_some_and(|(_, at)| at.split(':').all(|part| parse_cell(part).is_some()))
+    }
+
+    /// Every arm makes cases whose steps the replay reads, the same ones for the same seed.
+    #[test]
+    fn every_arm_makes_readable_cases_again_and_again() {
+        let mut held: Vec<Case> = Vec::new();
+        for arm in arms() {
+            for seed in 0..20 {
+                let pair = held.first().zip(held.last());
+                let case = make(&arm, pair, &mut Rng::tagged(seed, &arm));
+                assert_eq!(case, make(&arm, pair, &mut Rng::tagged(seed, &arm)));
+                for step in &case.steps {
+                    let op = step[0].as_str().unwrap();
+                    read_step(op, &step[1..])
+                        .unwrap_or_else(|why| panic!("{arm}: {step:?}: {why}"));
+                    if matches!(op, "set" | "formula") {
+                        assert!(on_grid(step[1].as_str().unwrap()));
+                    }
+                }
+                for formula in case.formulas() {
+                    assert!(
+                        !formula.contains(['@', '~', '?', '|']) || formula.contains("[@"),
+                        "{formula}"
+                    );
+                }
+                held.push(case);
+            }
+        }
+    }
+}

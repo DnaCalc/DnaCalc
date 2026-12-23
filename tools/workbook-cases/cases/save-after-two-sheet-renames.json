@@ -1,0 +1,41 @@
+{
+  "case": "save-after-two-sheet-renames",
+  "description": "while checking save: the save failed: the save was refused: xl/workbook.xml: rows or columns were inserted or deleted, and a sheet renamed to the name a loaded sheet had is not moved with them",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "save-after-two-sheet-renames",
+    "detail": "while checking save: the save failed: the save was refused: xl/workbook.xml: rows or columns were inserted or deleted, and a sheet renamed to the name a loaded sheet had is not moved with them",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "save",
+    "seed": 13,
+    "signature": "save | no run: the save failed: the save was refused: xl/workbook.xml: rows or columns were inserted or deleted, and a sheet renamed to"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "rename-sheet",
+      "Data",
+      "S"
+    ],
+    [
+      "rename-sheet",
+      "My Sheet",
+      "Data"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "Data"
+      },
+      {
+        "cells": {},
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

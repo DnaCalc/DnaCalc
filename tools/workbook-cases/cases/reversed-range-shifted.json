@@ -1,0 +1,38 @@
+{
+  "case": "reversed-range-shifted",
+  "description": "after [\"insert-rows\",\"My Sheet\",1,1] and [\"delete-rows\",\"My Sheet\",1,1]: formula of My Sheet!C1: Some(\"=D11:$B11\"), not Some(\"=B11:$D11\")",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "reversed-range-shifted",
+    "detail": "after [\"insert-rows\",\"My Sheet\",1,1] and [\"delete-rows\",\"My Sheet\",1,1]: formula of My Sheet!C1: Some(\"=D11:$B11\"), not Some(\"=B11:$D11\")",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "there-and-back",
+    "seed": 12,
+    "signature": "there-and-back | formula | copy | =R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "copy",
+      "Data!A1:A2",
+      "My Sheet!C1"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A1": "=B11:$B11"
+        },
+        "name": "Data"
+      },
+      {
+        "cells": {},
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

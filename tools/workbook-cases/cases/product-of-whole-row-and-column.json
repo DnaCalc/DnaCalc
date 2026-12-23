@@ -1,0 +1,9 @@
+{
+  "case": "product-of-whole-row-and-column",
+  "description": "R is the whole row and C the whole column, so the product has 17 thousand million elements",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": { "property": "sound", "signature": "sound | died: signal: 6 (SIGABRT)" },
+  "shape": ["fuzz"],
+  "steps": [],
+  "workbook": { "sheets": [{ "cells": { "B1": "=r*c" }, "name": "S" }] }
+}
