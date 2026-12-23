@@ -7,14 +7,14 @@ using System.Linq;
 
 namespace DnaCalc;
 
-public static class ExcelObjectModel
+public static class DnaCalcObjectModel
 {
-    static readonly Dictionary<ulong, (Book Book, ulong Number)> s_held = new();
-    static Book s_book;
+    static readonly Dictionary<ulong, (DnaCalcWorkbook Workbook, ulong Number)> s_held = new();
+    static DnaCalcWorkbook s_book;
     static ulong s_last;
 
     /// <summary>Excel's Application with this workbook active, typed as in Microsoft.Office.Interop.Excel.</summary>
-    public static Microsoft.Office.Interop.Excel.Application Application(this Book book)
+    public static Microsoft.Office.Interop.Excel.Application Application(this DnaCalcWorkbook book)
     {
         s_book = book;
         return Microsoft.Office.Interop.Excel.Application.Connect(Carry);
@@ -27,10 +27,10 @@ public static class ExcelObjectModel
         if (how == "release")
         {
             foreach (object number in operands.Skip(4))
-                if (s_held.Remove((ulong)(double)number, out var gone)) gone.Book.Release(gone.Number);
+                if (s_held.Remove((ulong)(double)number, out var gone)) gone.Workbook.Release(gone.Number);
             return null;
         }
-        (Book book, ulong held) = target == 0 ? (s_book, 0) : s_held[target];
+        (DnaCalcWorkbook book, ulong held) = target == 0 ? (s_book, 0) : s_held[target];
         string[] types = ((string)operands[3]).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         object[] arguments = operands.Skip(4).Select((value, i) => Argument(types[i], value)).ToArray();
         object answer;
@@ -60,23 +60,23 @@ public static class ExcelObjectModel
     static object Argument(string type, object value) => type[0] switch
     {
         'n' or 'l' => null,
-        'm' => ExcelMissing.Value,
+        'm' => DnaCalcMissing.Value,
         'i' => (int)(double)value,
         'd' => DateTime.FromOADate((double)value),
-        'e' => (ExcelError)(short)((double)value - 2000),
+        'e' => (DnaCalcError)(short)((double)value - 2000),
         'o' => new ObjectNumber(s_held[(ulong)(double)value].Number),
         _ => value,
     };
 
-    static char Letter(object value) => value switch { int => 'i', DateTime => 'd', decimal => 'c', ExcelError => 'e', _ => 'v' };
+    static char Letter(object value) => value switch { int => 'i', DateTime => 'd', decimal => 'c', DnaCalcError => 'e', _ => 'v' };
 
     static object Cell(object value) => value switch
     {
         int x => (double)x,
         DateTime x => x.ToOADate(),
         decimal x => ((long)(x * 10000)).ToString(CultureInfo.InvariantCulture),
-        ExcelError x => 2000.0 + (short)x,
-        ExcelEmpty => null,
+        DnaCalcError x => 2000.0 + (short)x,
+        DnaCalcEmpty => null,
         _ => value,
     };
 }

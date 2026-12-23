@@ -1,6 +1,5 @@
 //! Values across the C boundary: 16 bytes each. DNA Calc holds text as Excel does, in UTF-16 code units. It crosses as
-//! those units (TEXT16) or as UTF-8 (TEXT), where an unpaired surrogate has the three bytes UTF-8 would give it. Either
-//! way text goes out and comes back unchanged.
+//! those units, always, so it goes out and comes back unchanged.
 
 use calc_value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 
@@ -13,12 +12,6 @@ pub const ARRAY: u16 = 5;
 pub const MISSING: u16 = 6;
 pub const DATE: u16 = 8;
 pub const RANGE: u16 = 11;
-pub const TEXT16: u16 = 12;
-
-thread_local! {
-    /// Whether the engine at work answers UTF-16: texts as TEXT16, and places in code units.
-    pub static UTF16: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
 
 /// Excel's numbers of its worksheet errors.
 const ERRORS: [(i64, WorksheetErrorCode); 14] = [
@@ -52,8 +45,7 @@ pub struct Value {
 pub union Payload {
     pub number: f64,
     pub integer: i64,
-    pub text: *const u8,
-    pub text16: *const u16,
+    pub text: *const u16,
     pub array: *const Table,
     pub object: u64,
 }
@@ -67,8 +59,7 @@ pub struct Table {
     pub columns: u32,
     pub cells: *const Value,
     held: Vec<Value>,
-    text: Vec<u8>,
-    text16: Vec<u16>,
+    text: Vec<u16>,
     arrays: Vec<Box<Table>>,
 }
 
@@ -76,8 +67,7 @@ pub struct Table {
 #[derive(Default)]
 pub struct Builder {
     cells: Vec<Value>,
-    text: Vec<u8>,
-    text16: Vec<u16>,
+    text: Vec<u16>,
     arrays: Vec<Box<Table>>,
 }
 
@@ -116,26 +106,13 @@ impl Builder {
     }
 
     pub fn units(&mut self, units: &[u16], state: u16) {
-        if UTF16.get() {
-            let start = self.text16.len() as i64;
-            self.text16.extend_from_slice(units);
-            self.text16.push(0);
-            self.cells.push(Value {
-                kind: TEXT16,
-                state,
-                length: units.len() as u32,
-                payload: Payload { integer: start },
-            });
-            return;
-        }
         let start = self.text.len();
-        encode(units, &mut self.text);
-        let length = (self.text.len() - start) as u32;
+        self.text.extend_from_slice(units);
         self.text.push(0);
         self.cells.push(Value {
             kind: TEXT,
             state,
-            length,
+            length: units.len() as u32,
             payload: Payload {
                 integer: start as i64,
             },
@@ -213,10 +190,6 @@ impl Builder {
                     TEXT => {
                         cell.payload.text = self.text.as_ptr().add(cell.payload.integer as usize)
                     }
-                    TEXT16 => {
-                        cell.payload.text16 =
-                            self.text16.as_ptr().add(cell.payload.integer as usize)
-                    }
                     ARRAY => {
                         cell.payload.array = &raw const *self.arrays[cell.payload.integer as usize]
                     }
@@ -230,14 +203,13 @@ impl Builder {
             cells: self.cells.as_ptr(),
             held: self.cells,
             text: self.text,
-            text16: self.text16,
             arrays: self.arrays,
         }
     }
 }
 
 impl Value {
-    /// The text of a TEXT or TEXT16 value.
+    /// The text of a TEXT value.
     ///
     /// # Safety
     /// The text the caller's value names is there for the length of the call.
@@ -248,13 +220,9 @@ impl Value {
         if unsafe { self.payload.text }.is_null() {
             return Err("a text is null".into());
         }
-        if self.kind == TEXT16 {
-            return Ok(ExcelText::from_utf16_code_units(
-                unsafe { std::slice::from_raw_parts(self.payload.text16, self.length as usize) }
-                    .to_vec(),
-            ));
-        }
-        decode(unsafe { std::slice::from_raw_parts(self.payload.text, self.length as usize) })
+        Ok(ExcelText::from_utf16_code_units(
+            unsafe { std::slice::from_raw_parts(self.payload.text, self.length as usize) }.to_vec(),
+        ))
     }
 
     /// The table of an ARRAY or RANGE value.
@@ -285,7 +253,7 @@ impl Value {
                     return Err("Excel has no number that is infinite or not a number".into());
                 }
                 BOOL => CalcValue::logical(self.payload.integer != 0),
-                TEXT | TEXT16 => CalcValue::text(self.excel_text()?),
+                TEXT => CalcValue::text(self.excel_text()?),
                 ERROR => {
                     let number = self.payload.integer;
                     let code = ERRORS
@@ -324,44 +292,10 @@ impl Value {
     }
 }
 
-fn encode(units: &[u16], out: &mut Vec<u8>) {
-    for unit in char::decode_utf16(units.iter().copied()) {
-        match unit {
-            Ok(character) => out.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes()),
-            Err(alone) => {
-                let unit = alone.unpaired_surrogate();
-                out.extend([
-                    0xE0 | (unit >> 12) as u8,
-                    0x80 | (unit >> 6 & 0x3F) as u8,
-                    0x80 | (unit & 0x3F) as u8,
-                ]);
-            }
-        }
-    }
-}
-
-fn decode(bytes: &[u8]) -> Result<ExcelText, String> {
-    let mut units = Vec::with_capacity(bytes.len());
-    let mut rest = bytes;
-    loop {
-        let good = match std::str::from_utf8(rest) {
-            Ok(text) => {
-                units.extend(text.encode_utf16());
-                return Ok(ExcelText::from_utf16_code_units(units));
-            }
-            Err(stop) => stop.valid_up_to(),
-        };
-        units.extend(
-            std::str::from_utf8(&rest[..good])
-                .expect("it was just checked")
-                .encode_utf16(),
-        );
-        match rest[good..] {
-            [0xED, second @ 0xA0..=0xBF, third @ 0x80..=0xBF, ..] => {
-                units.push(0xD000 | u16::from(second & 0x3F) << 6 | u16::from(third & 0x3F));
-                rest = &rest[good + 3..];
-            }
-            _ => return Err("a text is not UTF-8".into()),
-        }
-    }
+/// A text for a C program: UTF-16 with a zero at its end, and none inside.
+pub fn terminated(text: &str) -> Vec<u16> {
+    let units = text
+        .encode_utf16()
+        .map(|unit| if unit == 0 { 0x20 } else { unit });
+    units.chain([0]).collect()
 }

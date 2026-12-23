@@ -2,7 +2,7 @@
 using System;
 using DnaCalc;
 
-using Functions excel = new();
+using DnaCalcFunctions excel = new();
 
 Console.WriteLine($"payment: {excel.PMT(0.0925 / 12, 240, -250_000):F2}");
 

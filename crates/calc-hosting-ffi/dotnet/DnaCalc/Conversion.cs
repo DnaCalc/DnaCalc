@@ -11,7 +11,7 @@ static class Conversion
     {
         System.Reflection.ParameterInfo[] parameters = function.Method.GetParameters().Skip(function.Method.IsStatic && function.Target != null ? 1 : 0).ToArray();
         bool open = parameters.Length > 0 && parameters[^1].IsDefined(typeof(ParamArrayAttribute), false);
-        if (given.Length > parameters.Length && !open) return ExcelError.ExcelErrorValue;
+        if (given.Length > parameters.Length && !open) return DnaCalcError.ExcelErrorValue;
         object?[] made = new object?[parameters.Length];
         for (int i = 0; i < made.Length; i++)
         {
@@ -24,8 +24,8 @@ static class Conversion
                 made[i] = rest;
                 continue;
             }
-            object? value = i < given.Length ? given[i] : ExcelMissing.Value;
-            made[i] = value is ExcelMissing && parameter.HasDefaultValue ? parameter.DefaultValue : To(parameter.ParameterType, value);
+            object? value = i < given.Length ? given[i] : DnaCalcMissing.Value;
+            made[i] = value is DnaCalcMissing && parameter.HasDefaultValue ? parameter.DefaultValue : To(parameter.ParameterType, value);
         }
         return function.DynamicInvoke(made);
     }
@@ -49,7 +49,7 @@ static class Conversion
             string text => text,
             double number => number.ToString("G15", CultureInfo.InvariantCulture),
             bool logical => logical ? "TRUE" : "FALSE",
-            ExcelEmpty or ExcelMissing => "",
+            DnaCalcEmpty or DnaCalcMissing => "",
             _ => throw new InvalidCastException(),
         };
         double x = Number(value);
@@ -71,7 +71,7 @@ static class Conversion
     {
         double number => number,
         bool logical => logical ? 1 : 0,
-        ExcelEmpty or ExcelMissing => 0,
+        DnaCalcEmpty or DnaCalcMissing => 0,
         string text => double.Parse(text, CultureInfo.InvariantCulture),
         _ => throw new InvalidCastException(),
     };

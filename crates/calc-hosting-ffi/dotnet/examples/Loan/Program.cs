@@ -4,10 +4,10 @@ using System;
 using DnaCalc;
 using Microsoft.Office.Interop.Excel;
 
-using Engine engine = new();
+using DnaCalcEngine engine = new();
 engine.Define("RATE_FOR", (double score) => score >= 700 ? 0.0925 : 0.115);
 
-Book book = engine.New();
+DnaCalcWorkbook book = engine.NewWorkbook();
 book["A1:B3"] = new object[,] { { "Amount", 250_000 }, { "Months", 240 }, { "Score", 712 } };
 book["A4"] = "Payment";
 book["B4"] = "=PMT(RATE_FOR(B3)/12, B2, -B1)";
@@ -16,7 +16,7 @@ book["B3"] = 640;
 Console.WriteLine($"payment at 640: {book["B4"]:F2}");
 
 book["B5"] = "=B4*B2-B1";
-foreach (Step step in book.Steps("B5")) Console.WriteLine($"  {step.Text} = {step.Value:F2}");
+foreach (DnaCalcFormulaStep step in book.Steps("B5")) Console.WriteLine($"  {step.Text} = {step.Value:F2}");
 
 // The classes and names of Microsoft.Office.Interop.Excel, without COM and without Excel.
 Application excel = book.Application();

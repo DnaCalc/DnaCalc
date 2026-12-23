@@ -20,7 +20,7 @@ use functions::{
 use session::answer;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 use std::rc::Rc;
 
 pub struct Formula {
@@ -44,38 +44,22 @@ impl Part for Formulas {
     }
 }
 
-/// A formula's text with its places as the program counts them (bytes of UTF-8, or UTF-16 code units when the engine's
-/// settings ask for those) and in UTF-16 code units, which the evaluator counts in.
-pub struct Places(Vec<usize>);
+/// The places of a formula's text, in UTF-16 code units, by its length.
+pub struct Places(usize);
 
 impl Places {
     pub fn of(text: &str) -> Self {
-        if dnacalc_functions::value::UTF16.get() {
-            return Self((0..=text.encode_utf16().count()).collect());
-        }
-        let starts = text
-            .char_indices()
-            .flat_map(|(at, one)| std::iter::repeat_n(at, one.len_utf16()));
-        Self(starts.chain([text.len()]).collect())
+        Self(text.encode_utf16().count())
     }
 
-    /// The first byte and the number of bytes of a span of code units.
-    fn bytes(&self, start: usize, length: usize) -> (u32, u32) {
-        let last = self.0.len() - 1;
-        let (from, to) = (self.0[start.min(last)], self.0[(start + length).min(last)]);
-        (from as u32, (to - from) as u32)
-    }
-
-    fn unit(&self, byte: u32) -> usize {
-        self.0
-            .partition_point(|at| *at < byte as usize)
-            .min(self.0.len() - 1)
+    fn unit(&self, place: u32) -> usize {
+        self.0.min(place as usize)
     }
 
     fn push(&self, rows: &mut Builder, start: usize, length: usize) {
-        let (start, length) = self.bytes(start, length);
-        rows.number(start);
-        rows.number(length);
+        let (from, to) = (start.min(self.0), (start + length).min(self.0));
+        rows.number(from as u32);
+        rows.number((to - from) as u32);
     }
 }
 
@@ -133,7 +117,7 @@ pub fn steps(text: &str, nodes: RecordedNodes) -> Done<Table> {
     Ok(rows.list(4))
 }
 
-/// The value of the part of `text` at `start`, a place in bytes.
+/// The value of the part of `text` at `start`, a place in code units.
 pub fn part(
     text: &str,
     start: u32,
@@ -286,7 +270,7 @@ unsafe fn on_formula(formula: *const Formula, call: impl FnOnce(&Formula) -> Don
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_formula_new(
     engine: *mut Engine,
-    formula: *const c_char,
+    formula: *const u16,
     made: *mut *mut Formula,
 ) -> i32 {
     unsafe {
@@ -299,7 +283,7 @@ pub unsafe extern "system" fn dna_formula_new(
             session
                 .set_formula_cell("XFD1048576")
                 .expect("it is a cell");
-            session.set_formula(text(formula)?);
+            session.set_formula(&text(formula)?);
             let new = Box::new(Formula {
                 engine,
                 session: RefCell::new(session),
@@ -329,10 +313,10 @@ pub unsafe extern "system" fn dna_formula_free(formula: *mut Formula) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_formula_text(formula: *mut Formula, new: *const c_char) -> i32 {
+pub unsafe extern "system" fn dna_formula_text(formula: *mut Formula, new: *const u16) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
-            formula.session.borrow_mut().set_formula(text(new)?);
+            formula.session.borrow_mut().set_formula(&text(new)?);
             Ok(())
         })
     }
@@ -341,12 +325,12 @@ pub unsafe extern "system" fn dna_formula_text(formula: *mut Formula, new: *cons
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_formula_place(
     formula: *mut Formula,
-    address: *const c_char,
+    address: *const u16,
 ) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
             let mut session = formula.session.borrow_mut();
-            let done = session.set_formula_cell(text(address)?);
+            let done = session.set_formula_cell(&text(address)?);
             done.map(|_| ())
                 .map_err(|why| bad(display::input_error(&session, &why)))
         })
@@ -356,13 +340,13 @@ pub unsafe extern "system" fn dna_formula_place(
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_formula_set(
     formula: *mut Formula,
-    address: *const c_char,
+    address: *const u16,
     cells: *const Value,
     count: u32,
 ) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
-            formula.set(text(address)?, values(cells, count)?)
+            formula.set(&text(address)?, values(cells, count)?)
         })
     }
 }
@@ -370,15 +354,15 @@ pub unsafe extern "system" fn dna_formula_set(
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_formula_name(
     formula: *mut Formula,
-    name: *const c_char,
-    meaning: *const c_char,
+    name: *const u16,
+    meaning: *const u16,
 ) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
             formula
                 .session
                 .borrow_mut()
-                .define_name(text(name)?, text(meaning)?);
+                .define_name(&text(name)?, &text(meaning)?);
             Ok(())
         })
     }
@@ -402,12 +386,12 @@ pub unsafe extern "system" fn dna_formula_value(
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_formula_shown(
     formula: *mut Formula,
-    format: *const c_char,
+    format: *const u16,
     answer: *mut *const Table,
 ) -> i32 {
     unsafe {
         on_formula(formula, |formula| {
-            give(answer, formula.shown(text(format)?)?)
+            give(answer, formula.shown(&text(format)?)?)
         })
     }
 }
@@ -492,17 +476,17 @@ fn scope(engine: &Engine) -> assist::Scope {
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_complete(
     engine: *mut Engine,
-    formula: *const c_char,
+    formula: *const u16,
     caret: u32,
     answer: *mut *const Table,
 ) -> i32 {
     unsafe {
         on(engine, |engine| {
             let formula = text(formula)?;
-            let places = Places::of(formula);
+            let places = Places::of(&formula);
             let mut rows = Builder::default();
             if let Some(completion) =
-                assist::complete_in(formula, places.unit(caret), &scope(engine))
+                assist::complete_in(&formula, places.unit(caret), &scope(engine))
             {
                 for proposal in &completion.proposals {
                     rows.text(proposal.label());
@@ -524,17 +508,17 @@ pub unsafe extern "system" fn dna_complete(
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_call_at(
     engine: *mut Engine,
-    formula: *const c_char,
+    formula: *const u16,
     caret: u32,
     answer: *mut *const Table,
 ) -> i32 {
     unsafe {
         on(engine, |engine| {
             let formula = text(formula)?;
-            let places = Places::of(formula);
+            let places = Places::of(&formula);
             let mut rows = Builder::default();
             if let Some(call) =
-                assist::call_in(&parse_formula(formula), places.unit(caret), &scope(engine))
+                assist::call_in(&parse_formula(&formula), places.unit(caret), &scope(engine))
             {
                 rows.text(&call.callee);
                 rows.text(
@@ -558,15 +542,15 @@ pub unsafe extern "system" fn dna_call_at(
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_highlight(
     engine: *mut Engine,
-    formula: *const c_char,
+    formula: *const u16,
     answer: *mut *const Table,
 ) -> i32 {
     unsafe {
         on(engine, |_| {
             let formula = text(formula)?;
-            let places = Places::of(formula);
+            let places = Places::of(&formula);
             let mut rows = Builder::default();
-            for run in assist::highlight(formula) {
+            for run in assist::highlight(&formula) {
                 places.push(&mut rows, run.span.start, run.span.len);
                 rows.text(&format!("{:?}", run.role).to_lowercase());
             }
@@ -611,7 +595,7 @@ impl calc_func::UserFunction for Callback {
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_define(
     engine: *mut Engine,
-    name: *const c_char,
+    name: *const u16,
     function: Option<Function>,
     user: *mut c_void,
 ) -> i32 {
@@ -623,9 +607,9 @@ pub unsafe extern "system" fn dna_define(
             );
             session::define(
                 engine,
-                name,
+                &name,
                 Rc::new(Callback {
-                    name: name.to_owned(),
+                    name: name.clone(),
                     call,
                     user,
                 }),

@@ -12,7 +12,7 @@ use calc_value::{CalcValue, WorksheetErrorCode};
 use direct::Cells;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
-use std::ffi::{CStr, CString, c_char, c_void};
+use std::ffi::{c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::thread::ThreadId;
@@ -40,14 +40,10 @@ pub fn refused(why: impl ToString) -> Fault {
 pub struct Settings {
     size: u32,
     date_1904: u32,
-    locale: *const c_char,
+    locale: *const u16,
     now: f64,
     seed: u64,
-    utf16: u32,
 }
-
-/// The size of the first version's settings, which end with the seed.
-const SETTINGS_1: usize = std::mem::offset_of!(Settings, utf16);
 
 /// What a larger library keeps with the engine.
 pub trait Part: Any {
@@ -64,10 +60,10 @@ pub struct Engine {
     /// The fixed date and time, when the program gave one.
     pub now: Option<f64>,
     pub seed: Option<u64>,
-    utf16: bool,
     random: Rc<Cell<u64>>,
     parts: RefCell<Vec<Rc<dyn Part>>>,
-    error: RefCell<CString>,
+    /// In UTF-16 with a zero at its end.
+    error: RefCell<Vec<u16>>,
 }
 
 /// The stream RAND draws from (splitmix64).
@@ -221,13 +217,13 @@ pub fn value_error() -> CalcValue {
     CalcValue::error(WorksheetErrorCode::Value)
 }
 
-pub unsafe fn text<'a>(text: *const c_char) -> Done<&'a str> {
+/// A name, address, formula or path: UTF-16 up to its zero.
+pub unsafe fn text(text: *const u16) -> Done<String> {
     if text.is_null() {
         return Err(bad("a text is null"));
     }
-    unsafe { CStr::from_ptr(text) }
-        .to_str()
-        .map_err(|_| bad("a text is not UTF-8"))
+    let units = unsafe { std::slice::from_raw_parts(text, dna_length(text)) };
+    String::from_utf16(units).map_err(|_| bad("a text has half of a surrogate pair"))
 }
 
 pub unsafe fn values<'a>(values: *const Value, count: u32) -> Done<&'a [Value]> {
@@ -256,9 +252,7 @@ pub unsafe fn on(engine: *const Engine, call: impl FnOnce(&Engine) -> Done<()>) 
     if engine.thread != std::thread::current().id() {
         return WRONG_THREAD;
     }
-    let before = value::UTF16.replace(engine.utf16);
     let done = catch_unwind(AssertUnwindSafe(|| call(engine)));
-    value::UTF16.set(before);
     let done = done.unwrap_or_else(|panic| {
         let why = panic.downcast_ref::<String>().cloned();
         let why = why.or_else(|| panic.downcast_ref::<&str>().map(|why| (*why).to_owned()));
@@ -270,8 +264,7 @@ pub unsafe fn on(engine: *const Engine, call: impl FnOnce(&Engine) -> Done<()>) 
     match done {
         Ok(()) => OK,
         Err(Fault(status, why)) => {
-            *engine.error.borrow_mut() =
-                CString::new(why.replace('\0', " ")).expect("no zero is left");
+            *engine.error.borrow_mut() = value::terminated(&why);
             status
         }
     }
@@ -290,19 +283,14 @@ pub unsafe extern "system" fn dna_engine_new(
     if engine.is_null() {
         return BAD_ARGUMENT;
     }
-    // A program built for an earlier version gives fewer fields; the others stay zero.
-    let mut held = std::mem::MaybeUninit::<Settings>::zeroed();
     let given = if settings.is_null() {
         None
     } else {
         let size = unsafe { (&raw const (*settings).size).read() } as usize;
-        if !(SETTINGS_1..=size_of::<Settings>()).contains(&size) {
+        if size != size_of::<Settings>() {
             return BAD_ARGUMENT;
         }
-        unsafe {
-            std::ptr::copy_nonoverlapping(settings.cast::<u8>(), held.as_mut_ptr().cast(), size)
-        };
-        Some(unsafe { held.assume_init_ref() })
+        Some(unsafe { &*settings })
     };
     let locale = match given
         .filter(|given| !given.locale.is_null())
@@ -310,22 +298,21 @@ pub unsafe extern "system" fn dna_engine_new(
     {
         Some(Ok(locale)) => locale,
         Some(Err(_)) => return BAD_ARGUMENT,
-        None => "en-US",
+        None => "en-US".to_owned(),
     };
-    if FormatProfile::for_culture(locale).is_none() {
+    if FormatProfile::for_culture(&locale).is_none() {
         return BAD_ARGUMENT;
     }
     let seed = given.map(|given| given.seed).filter(|seed| *seed != 0);
     let made = Engine {
         thread: std::thread::current().id(),
-        locale: locale.to_owned(),
+        locale,
         date_1904: given.is_some_and(|given| given.date_1904 != 0),
         now: given.map(|given| given.now).filter(|now| *now != 0.),
         seed,
-        utf16: given.is_some_and(|given| given.utf16 != 0),
         random: Rc::new(Cell::new(seed.unwrap_or_else(|| system_clock().to_bits()))),
         parts: Default::default(),
-        error: Default::default(),
+        error: RefCell::new(vec![0]),
     };
     unsafe { *engine = Box::into_raw(Box::new(made)) };
     OK
@@ -343,10 +330,20 @@ pub unsafe extern "system" fn dna_engine_free(engine: *mut Engine) {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_last_error(engine: *const Engine) -> *const c_char {
-    unsafe { engine.as_ref() }.map_or(c"no engine".as_ptr(), |engine| {
-        engine.error.borrow().as_ptr()
-    })
+pub unsafe extern "system" fn dna_last_error(engine: *const Engine) -> *const u16 {
+    static NO_ENGINE: [u16; 10] = [
+        b'n' as u16,
+        b'o' as u16,
+        b' ' as u16,
+        b'e' as u16,
+        b'n' as u16,
+        b'g' as u16,
+        b'i' as u16,
+        b'n' as u16,
+        b'e' as u16,
+        0,
+    ];
+    unsafe { engine.as_ref() }.map_or(NO_ENGINE.as_ptr(), |engine| engine.error.borrow().as_ptr())
 }
 
 #[unsafe(no_mangle)]
@@ -359,7 +356,7 @@ pub unsafe extern "system" fn dna_free(answer: *const Table) {
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_call(
     engine: *mut Engine,
-    function: *const c_char,
+    function: *const u16,
     arguments: *const Value,
     count: u32,
     answer: *mut *const Table,
@@ -368,7 +365,7 @@ pub unsafe extern "system" fn dna_call(
         on(engine, |engine| {
             give(
                 answer,
-                engine.call(text(function)?, values(arguments, count)?)?,
+                engine.call(&text(function)?, values(arguments, count)?)?,
             )
         })
     }
@@ -404,7 +401,7 @@ pub unsafe extern "system" fn dna_functions(engine: *mut Engine, answer: *mut *c
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_parameters(
     engine: *mut Engine,
-    function: *const c_char,
+    function: *const u16,
     answer: *mut *const Table,
 ) -> i32 {
     unsafe {
@@ -425,9 +422,7 @@ pub unsafe extern "system" fn dna_parameters(
     }
 }
 
-// For VBA, which reads no memory at an address.
-
-/// Copy `size` bytes. The two places can overlap.
+/// Copy `size` bytes, for VBA, which reads no memory at an address. The two places can overlap.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_copy(to: *mut c_void, from: *const c_void, size: usize) {
     if size != 0 {
@@ -435,22 +430,76 @@ pub unsafe extern "system" fn dna_copy(to: *mut c_void, from: *const c_void, siz
     }
 }
 
-/// The length of `dna_last_error` in UTF-16 units, of which up to `size` are copied.
+/// The code units of a text before its zero.
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_copy_error(
-    engine: *const Engine,
-    text: *mut u16,
-    size: u32,
-) -> u32 {
-    let Some(engine) = (unsafe { engine.as_ref() }) else {
+pub unsafe extern "system" fn dna_length(text: *const u16) -> usize {
+    if text.is_null() {
         return 0;
+    }
+    (0..)
+        .find(|at| unsafe { *text.add(*at) } == 0)
+        .expect("a text ends")
+}
+
+/// Write `made` and a zero to `to`, all or nothing, and say how long it is.
+unsafe fn write<T: Copy + Default>(made: &[T], to: *mut T, room: usize, length: *mut usize) -> i32 {
+    if let Some(length) = unsafe { length.as_mut() } {
+        *length = made.len();
+    }
+    if room == 0 {
+        return OK;
+    }
+    if to.is_null() {
+        return BAD_ARGUMENT;
+    }
+    if room <= made.len() {
+        unsafe { *to = T::default() };
+        return BAD_ARGUMENT;
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(made.as_ptr(), to, made.len());
+        *to.add(made.len()) = T::default();
+    }
+    OK
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn dna_from_utf8(
+    from: *const c_char,
+    to: *mut u16,
+    room: usize,
+    length: *mut usize,
+) -> i32 {
+    if from.is_null() {
+        return BAD_ARGUMENT;
+    }
+    match unsafe { std::ffi::CStr::from_ptr(from) }.to_str() {
+        Ok(text) => {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            unsafe { write(&units, to, room, length) }
+        }
+        Err(_) => REFUSED,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn dna_to_utf8(
+    from: *const u16,
+    units: usize,
+    to: *mut c_char,
+    room: usize,
+    length: *mut usize,
+) -> i32 {
+    if from.is_null() && units != 0 {
+        return BAD_ARGUMENT;
+    }
+    let units = if units == 0 {
+        &[]
+    } else {
+        unsafe { std::slice::from_raw_parts(from, units) }
     };
-    let units: Vec<u16> = engine
-        .error
-        .borrow()
-        .to_string_lossy()
-        .encode_utf16()
-        .collect();
-    unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(), text, units.len().min(size as usize)) };
-    units.len() as u32
+    match String::from_utf16(units) {
+        Ok(text) => unsafe { write(text.as_bytes(), to.cast::<u8>(), room, length) },
+        Err(_) => REFUSED,
+    }
 }

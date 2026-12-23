@@ -1,6 +1,6 @@
 """DNA Calc from Python: workbooks, formulas and Excel's worksheet functions, over the C library."""
 import ctypes as c, os
-from ._library import CellError, Cells, ExcelError, Missing, P, cells, lib, pack
+from ._library import CellError, Cells, ExcelError, Missing, P, cells, lib, pack, units, utf16
 from .formulas import Formula, Formulas, Step, place, steps
 
 OFF, GUARDED, UNGUARDED = range(3)
@@ -13,47 +13,47 @@ class Engine(Formulas):
         if macros:
             self.check(lib.dna_allow_macros(self.handle, macros))
 
-    def new(self):
-        return Book(self, lambda out: lib.dna_book_new(self.handle, out))
+    def new_workbook(self):
+        return Workbook(self, lambda out: lib.dna_workbook_new(self.handle, out))
 
-    def open(self, path):
-        return Book(self, lambda out: lib.dna_book_open(self.handle, os.fsencode(path), out))
+    def open_workbook(self, path):
+        return Workbook(self, lambda out: lib.dna_workbook_open(self.handle, utf16(os.fspath(path)), out))
 
 
-class Book:
+class Workbook:
     """A workbook. `book["B4"]` calculates and reads; an assignment writes, a text that starts with "=" as a formula."""
     def __init__(self, engine, make):
         self.engine, self.handle = engine, P()
         engine.check(make(c.byref(self.handle)))
 
     def __getitem__(self, address):
-        return self.engine.table("get", self.handle, address.encode(), single=True)
+        return self.engine.table("get", self.handle, utf16(address), single=True)
 
     def __setitem__(self, address, value):
-        address = address.encode()
+        address = utf16(address)
         if isinstance(value, str) and value.startswith("="):
-            return self.engine.check(lib.dna_enter(self.handle, address, value.encode()))
+            return self.engine.check(lib.dna_enter(self.handle, address, utf16(value)))
         keep = []
         _, _, packed = cells(value if isinstance(value, (list, tuple)) or hasattr(value, "tolist") else [value], keep)
         self.engine.check(lib.dna_set(self.handle, address, packed, len(packed)))
 
     def enter(self, address, text):
         """Type a text into a cell, as a person does: "24 Dec" becomes a date."""
-        self.engine.check(lib.dna_enter(self.handle, address.encode(), text.encode()))
+        self.engine.check(lib.dna_enter(self.handle, utf16(address), utf16(text)))
 
     def calculate(self, everything=False):
         self.engine.check(lib.dna_calculate(self.handle, everything))
 
     def formula(self, cell):
-        return self.engine.table("book_formula", self.handle, cell.encode(), single=True)
+        return self.engine.table("workbook_formula", self.handle, utf16(cell), single=True)
 
     def steps(self, cell):
         """How the formula in a cell came to its value, part by part."""
-        return steps(self.formula(cell), self.engine.table("book_steps", self.handle, cell.encode()))
+        return steps(self.formula(cell), self.engine.table("workbook_steps", self.handle, utf16(cell)))
 
     def part(self, cell, text):
         start = place(formula := self.formula(cell), formula.index(text))
-        return self.engine.table("book_part", self.handle, cell.encode(), start, len(text.encode()), single=True)
+        return self.engine.table("workbook_part", self.handle, utf16(cell), start, units(text), single=True)
 
     @property
     def application(self):
@@ -61,7 +61,7 @@ class Book:
         return Member(self, 0)
 
     def save(self, path):
-        self.engine.check(lib.dna_book_save(self.handle, os.fsencode(path)))
+        self.engine.check(lib.dna_workbook_save(self.handle, utf16(os.fspath(path))))
 
 
 class Member:
@@ -74,7 +74,7 @@ class Member:
         packed = pack(arguments, keep)
         for value in packed:
             if value.kind == 11: value.kind = 5  # the object model takes arrays
-        return book.engine.table("member", book.handle, self._number, name.encode(), how, packed, len(arguments),
+        return book.engine.table("member", book.handle, self._number, utf16(name), how, packed, len(arguments),
                                  wrap=lambda number: Member(book, number), single=True)
 
     def get(self, name, *arguments):

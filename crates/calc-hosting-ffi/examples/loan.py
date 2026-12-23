@@ -7,7 +7,7 @@ with dnacalc.Engine() as engine:
     def RATE_FOR(score: float):
         return 0.0925 if score >= 700 else 0.115
 
-    book = engine.new()
+    book = engine.new_workbook()
     book["A1:B3"] = [["Amount", 250000], ["Months", 240], ["Score", 712]]
     book["A4"] = "Payment"
     book["B4"] = "=PMT(RATE_FOR(B3)/12, B2, -B1)"

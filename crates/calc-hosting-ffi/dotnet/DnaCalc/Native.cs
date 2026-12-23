@@ -3,7 +3,6 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace DnaCalc;
 
@@ -15,8 +14,7 @@ unsafe struct Value
     [FieldOffset(4)] public uint Length;
     [FieldOffset(8)] public double Number;
     [FieldOffset(8)] public long Integer;
-    [FieldOffset(8)] public byte* Text;
-    [FieldOffset(8)] public char* Text16;
+    [FieldOffset(8)] public char* Text;
     [FieldOffset(8)] public Table* Array;
 }
 
@@ -24,9 +22,9 @@ unsafe struct Value
 unsafe struct Table { public uint Rows, Columns; public Value* Cells; }
 
 [StructLayout(LayoutKind.Sequential)]
-unsafe struct Settings { public uint Size, Date1904; public byte* Locale; public double Now; public ulong Seed; public uint Utf16; }
+unsafe struct Settings { public uint Size, Date1904; public char* Locale; public double Now; public ulong Seed; }
 
-enum Kind : ushort { Empty, Number, Text, Bool, Error, Array, Missing, Integer, Date, Currency, Object, Range, Text16 }
+enum Kind : ushort { Empty, Number, Text, Bool, Error, Array, Missing, Integer, Date, Currency, Object, Range }
 
 static unsafe partial class Native
 {
@@ -46,54 +44,54 @@ static unsafe partial class Native
     // dnacalc_functions.h
     [LibraryImport(Lib)] public static partial int dna_engine_new(Settings* settings, out nint engine);
     [LibraryImport(Lib)] public static partial void dna_engine_free(nint engine);
-    [LibraryImport(Lib)] public static partial byte* dna_last_error(nint engine);
+    [LibraryImport(Lib)] public static partial char* dna_last_error(nint engine);
     [LibraryImport(Lib)] public static partial void dna_free(Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_call(nint engine, string function, Value* arguments, uint count, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_call(nint engine, string function, Value* arguments, uint count, out Table* answer);
     [LibraryImport(Lib)] public static partial int dna_functions(nint engine, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_parameters(nint engine, string function, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_parameters(nint engine, string function, out Table* answer);
     // dnacalc_formulas.h
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_new(nint engine, string text, out nint formula);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_formula_new(nint engine, string text, out nint formula);
     [LibraryImport(Lib)] public static partial void dna_formula_free(nint formula);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_text(nint formula, string text);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_place(nint formula, string address);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_set(nint formula, string address, Value* cells, uint count);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_name(nint formula, string name, string meaning);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_formula_text(nint formula, string text);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_formula_place(nint formula, string address);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_formula_set(nint formula, string address, Value* cells, uint count);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_formula_name(nint formula, string name, string meaning);
     [LibraryImport(Lib)] public static partial int dna_formula_value(nint formula, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_formula_shown(nint formula, string format, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_formula_shown(nint formula, string format, out Table* answer);
     [LibraryImport(Lib)] public static partial int dna_formula_problems(nint formula, out Table* answer);
     [LibraryImport(Lib)] public static partial int dna_formula_steps(nint formula, out Table* answer);
     [LibraryImport(Lib)] public static partial int dna_formula_part(nint formula, uint start, uint length, out Table* answer);
     [LibraryImport(Lib)] public static partial int dna_formula_reads(nint formula, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_complete(nint engine, string text, uint caret, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_call_at(nint engine, string text, uint caret, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_highlight(nint engine, string text, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_define(nint engine, string name, delegate* unmanaged[Stdcall]<nint, nint, Value*, uint, void> function, nint user);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_complete(nint engine, string text, uint caret, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_call_at(nint engine, string text, uint caret, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_highlight(nint engine, string text, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_define(nint engine, string name, delegate* unmanaged[Stdcall]<nint, nint, Value*, uint, void> function, nint user);
     [LibraryImport(Lib)] public static partial void dna_answer(nint call, Value* value);
     // dnacalc.h
     [LibraryImport(Lib)] public static partial int dna_allow_macros(nint engine, uint level);
-    [LibraryImport(Lib)] public static partial int dna_book_new(nint engine, out nint book);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_book_open(nint engine, string path, out nint book);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_book_save(nint book, string path);
-    [LibraryImport(Lib)] public static partial void dna_book_close(nint book);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_enter(nint book, string address, string text);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_set(nint book, string address, Value* cells, uint count);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_get(nint book, string address, out Table* answer);
+    [LibraryImport(Lib)] public static partial int dna_workbook_new(nint engine, out nint book);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_workbook_open(nint engine, string path, out nint book);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_workbook_save(nint book, string path);
+    [LibraryImport(Lib)] public static partial void dna_workbook_close(nint book);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_enter(nint book, string address, string text);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_set(nint book, string address, Value* cells, uint count);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_get(nint book, string address, out Table* answer);
     [LibraryImport(Lib)] public static partial int dna_calculate(nint book, int everything);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_book_formula(nint book, string cell, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_book_steps(nint book, string cell, out Table* answer);
-    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf8)] public static partial int dna_member(nint book, ulong target, string member, int how, Value* arguments, uint count, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_workbook_formula(nint book, string cell, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_workbook_steps(nint book, string cell, out Table* answer);
+    [LibraryImport(Lib, StringMarshalling = StringMarshalling.Utf16)] public static partial int dna_member(nint book, ulong target, string member, int how, Value* arguments, uint count, out Table* answer);
     [LibraryImport(Lib)] public static partial int dna_class(nint book, ulong target, out Table* answer);
     [LibraryImport(Lib)] public static partial void dna_release(nint book, ulong target);
 }
 
-/// <summary>A call that DNA Calc refused. An error in a cell is a value, an <see cref="ExcelError"/>.</summary>
+/// <summary>A call that DNA Calc refused. An error in a cell is a value, an <see cref="DnaCalcError"/>.</summary>
 public sealed class DnaCalcException(string message) : Exception(message);
 
-// The values of a cell are Excel-DNA's: double, string, bool, ExcelError, ExcelEmpty, ExcelMissing, and object[,] for an
-// array. The types have the same names and members as in ExcelDna.Integration, so code moves with its `using` alone.
+// The values of a cell are Excel-DNA's: double, string, bool, DnaCalcError, DnaCalcEmpty, DnaCalcMissing, and object[,] for an
+// array. The types have the members of those in ExcelDna.Integration. ExcelDnaNames.props gives them Excel-DNA's names too.
 
 /// <summary>An error as a cell holds it. The first eight are Excel-DNA's.</summary>
-public enum ExcelError : short
+public enum DnaCalcError : short
 {
     ExcelErrorNull = 0, ExcelErrorDiv0 = 7, ExcelErrorValue = 15, ExcelErrorRef = 23, ExcelErrorName = 29, ExcelErrorNum = 36,
     ExcelErrorNA = 42, ExcelErrorGettingData = 43, ExcelErrorSpill = 45, ExcelErrorConnect = 46, ExcelErrorBlocked = 47,
@@ -101,13 +99,13 @@ public enum ExcelError : short
 }
 
 /// <summary>An argument left out, or a part of a formula that was not needed.</summary>
-public sealed class ExcelMissing { public static readonly ExcelMissing Value = new(); ExcelMissing() { } public override string ToString() => "missing"; }
+public sealed class DnaCalcMissing { public static readonly DnaCalcMissing Value = new(); DnaCalcMissing() { } public override string ToString() => "missing"; }
 
 /// <summary>An empty cell. A null is written as one too.</summary>
-public sealed class ExcelEmpty { public static readonly ExcelEmpty Value = new(); ExcelEmpty() { } public override string ToString() => ""; }
+public sealed class DnaCalcEmpty { public static readonly DnaCalcEmpty Value = new(); DnaCalcEmpty() { } public override string ToString() => ""; }
 
 /// <summary>Values that go to a function in cells. An array does so by itself where a parameter takes only cells.</summary>
-public sealed record ExcelCells(Array Values);
+public sealed record DnaCalcCells(Array Values);
 
 /// <summary>Values in C's form, for one call.</summary>
 sealed unsafe class Packed : IDisposable
@@ -141,19 +139,19 @@ sealed unsafe class Packed : IDisposable
     {
         switch (value)
         {
-            case null or ExcelEmpty: return default;
+            case null or DnaCalcEmpty: return default;
             case double x: return new() { Kind = Kind.Number, Number = x };
             case bool x: return new() { Kind = Kind.Bool, Integer = x ? 1 : 0 };
             case string x:
                 char* text = (char*)Hold(2 * x.Length + 2);
                 x.CopyTo(new Span<char>(text, x.Length));
-                return new() { Kind = Kind.Text16, Length = (uint)x.Length, Text16 = text };
-            case ExcelError x: return new() { Kind = Kind.Error, Integer = 2000 + (short)x };
+                return new() { Kind = Kind.Text, Length = (uint)x.Length, Text = text };
+            case DnaCalcError x: return new() { Kind = Kind.Error, Integer = 2000 + (short)x };
             case ErrorWrapper x: return new() { Kind = Kind.Error, Integer = x.ErrorCode & 0xFFFF };
             case DateTime x: return new() { Kind = Kind.Date, Number = x.ToOADate() };
-            case ExcelCells x: return OfTable(Kind.Range, x.Values);
+            case DnaCalcCells x: return OfTable(Kind.Range, x.Values);
             case Array x: return OfTable(Kind.Array, x);
-            case ExcelMissing or System.Reflection.Missing: return new() { Kind = Kind.Missing };
+            case DnaCalcMissing or System.Reflection.Missing: return new() { Kind = Kind.Missing };
             case int x when _objectModel: return new() { Kind = Kind.Integer, Integer = x };
             case ObjectNumber x: return new() { Kind = Kind.Object, Integer = (long)x.Number };
             // The values of an Excel-DNA function, passed on as they came.
@@ -198,17 +196,16 @@ static unsafe class Unpack
     public static object One(in Value v) => v.Kind switch
     {
         Kind.Number => v.Number,
-        Kind.Text16 => new string(v.Text16, 0, (int)v.Length),
-        Kind.Text => Encoding.UTF8.GetString(v.Text, (int)v.Length),
+        Kind.Text => new string(v.Text, 0, (int)v.Length),
         Kind.Bool => v.Integer != 0,
-        Kind.Error => (ExcelError)(v.Integer - 2000),
+        Kind.Error => (DnaCalcError)(v.Integer - 2000),
         Kind.Array or Kind.Range => Cells(v.Array),
-        Kind.Missing => ExcelMissing.Value,
+        Kind.Missing => DnaCalcMissing.Value,
         Kind.Integer => (int)v.Integer,
         Kind.Date => DateTime.FromOADate(v.Number),
         Kind.Currency => v.Integer / 10000m,
         Kind.Object => new ObjectNumber((ulong)v.Integer),
-        _ => ExcelEmpty.Value,
+        _ => DnaCalcEmpty.Value,
     };
 
     public static object[,] Cells(Table* table)

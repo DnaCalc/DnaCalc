@@ -17,9 +17,15 @@ The headers are the contract: `include/*.h` in each crate. Everything begins wit
 owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, `dotnet/`,
 `powershell/`, `vba/`. `generate.py` writes the function names of the wrappers from the catalogue.
 
-- **Text** inside DNA Calc is UTF-16. A setting chooses UTF-16 or UTF-8 at the border; names, addresses
-  and formulas come in as UTF-8.
-- **C# values** follow Excel-DNA (`ExcelError`, `ExcelEmpty`, `object[,]` from 0). `DnaCalc.Excel` gives
+- **Text** is UTF-16, inside DNA Calc and across the C boundary in both directions: cells, names, addresses,
+  formulas, paths, errors. No setting changes it (owner, 2026-12-24: a setting is dangerous, build a pit of
+  success). Its C type is `dna_char`, which a compiler does not take for `char`. UTF-8 goes only through
+  `dna_from_utf8` and `dna_to_utf8`, which convert the whole text or refuse. `calc-ffi-functions/tests/text.rs`
+  holds these rules.
+- **C# names** begin with `DnaCalc` for now (`DnaCalcEngine`, `DnaCalcWorkbook`), because `Engine`, `Formula`
+  and `Workbook` clash with other libraries; the owner is still choosing between that and `Dna`.
+- **C# values** follow Excel-DNA (`DnaCalcError`, `DnaCalcEmpty`, `object[,]` from 0), and
+  `ExcelDnaNames.props` gives them Excel-DNA's names as aliases. `DnaCalc.Excel` gives
   the object model with the names of Microsoft.Office.Interop.Excel and COM's values, without COM.
 - **Windows** has 32-bit and 64-bit builds from one source, and answers must be the same bits: 32-bit
   x86 uses the processor's x87 as 64-bit does. The calling convention is `extern "system"`, which is
@@ -27,7 +33,7 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
   arrays, no VBA JIT and no native add-ins.
 - **VBA** reaches the library through `Declare` (`vba/DnaCalc.bas`), in Excel's VBA, in CalcVBA and in a
   program that CalcVBA compiles. The module stays within what CalcVBA's `Exe` target compiles: no
-  `LSet` of records and no ByRef elements. `dna_copy` and `dna_copy_error` exist for it.
+  `LSet` of records and no ByRef elements. `dna_copy` exists for it.
 - **VBA through a reference** (owner, 2026-12-24: yes): `dnacalc.dll` becomes an in-process COM server from
   `calc-com-host`, with its type library. Not built. It is activated only as DNA Calc: ProgID
   `DnaCalc.Application`, our own CLSID, LIBID and type library name. It never registers, answers to or

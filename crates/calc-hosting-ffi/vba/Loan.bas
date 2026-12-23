@@ -11,7 +11,7 @@ Sub Main()
         Debug.Print "  at " & (8 + i) & "%: " & Format$(rates(1, i), "0.00")
     Next
 
-    book = DnaBookNew()
+    book = DnaWorkbookNew()
     DnaPut book, "A1", "Amount": DnaPut book, "B1", 250000
     DnaPut book, "A2", "Months": DnaPut book, "B2", 240
     DnaPut book, "A3", "Rate": DnaPut book, "B3", 0.0925
@@ -26,5 +26,5 @@ Sub Main()
     On Error Resume Next
     DnaPut book, "B6", "=1+"
     Debug.Print "refused: " & Err.Description
-    DnaBookClose book
+    DnaWorkbookClose book
 End Sub

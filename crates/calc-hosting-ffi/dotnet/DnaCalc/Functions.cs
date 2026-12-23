@@ -1,54 +1,53 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 
 namespace DnaCalc;
 
-public sealed record FunctionInfo(string Name, string Signature, string Description, int Fewest, int Most, bool Volatile, bool Available);
-public sealed record ParameterInfo(string Name, bool Optional, bool Repeats, bool OnlyCells);
+public sealed record DnaCalcFunctionInfo(string Name, string Signature, string Description, int Fewest, int Most, bool Volatile, bool Available);
+public sealed record DnaCalcParameterInfo(string Name, bool Optional, bool Repeats, bool OnlyCells);
 
 /// <summary>Excel's worksheet functions. Each is a method, `excel.PMT(...)`; <see cref="Call"/> takes a name.
 /// An engine belongs to the thread that made it.</summary>
-public unsafe partial class Functions : IDisposable
+public unsafe partial class DnaCalcFunctions : IDisposable
 {
     internal nint Handle;
 
-    public Functions(string locale = "en-US", DateTime? now = null, ulong seed = 0, bool date1904 = false)
+    public DnaCalcFunctions(string locale = "en-US", DateTime? now = null, ulong seed = 0, bool date1904 = false)
     {
-        fixed (byte* name = Encoding.UTF8.GetBytes(locale + '\0'))
+        fixed (char* name = locale)
         {
-            Settings settings = new() { Size = (uint)sizeof(Settings), Date1904 = date1904 ? 1u : 0, Locale = name, Now = now?.ToOADate() ?? 0, Seed = seed, Utf16 = 1 };
+            Settings settings = new() { Size = (uint)sizeof(Settings), Date1904 = date1904 ? 1u : 0, Locale = name, Now = now?.ToOADate() ?? 0, Seed = seed };
             if (Native.dna_engine_new(&settings, out Handle) != 0) throw new DnaCalcException($"The settings are not valid: {locale}");
         }
     }
 
-    /// <summary>Calls a worksheet function. An answer is a double, string, bool or <see cref="ExcelError"/>, or an object[,] of them.
+    /// <summary>Calls a worksheet function. An answer is a double, string, bool or <see cref="DnaCalcError"/>, or an object[,] of them.
     /// Arrays go in cells where a parameter takes only cells.</summary>
     public object Call(string function, params ReadOnlySpan<object?> arguments)
     {
-        while (arguments.Length > 0 && arguments[^1] is ExcelMissing or System.Reflection.Missing) arguments = arguments[..^1];
+        while (arguments.Length > 0 && arguments[^1] is DnaCalcMissing or System.Reflection.Missing) arguments = arguments[..^1];
         using Packed packed = new(arguments);
         Check(Native.dna_call(Handle, function, packed.Values, packed.Count, out Table* answer));
         return Single(answer);
     }
 
-    public IReadOnlyList<FunctionInfo> List()
+    public IReadOnlyList<DnaCalcFunctionInfo> List()
     {
         Check(Native.dna_functions(Handle, out Table* answer));
-        return Rows(answer).Select(r => new FunctionInfo((string)r[0]!, (string)r[1]!, (string)r[2]!, Int(r[3]), Int(r[4]), (bool)r[5]!, (bool)r[6]!)).ToList();
+        return Rows(answer).Select(r => new DnaCalcFunctionInfo((string)r[0]!, (string)r[1]!, (string)r[2]!, Int(r[3]), Int(r[4]), (bool)r[5]!, (bool)r[6]!)).ToList();
     }
 
-    public IReadOnlyList<ParameterInfo> Parameters(string function)
+    public IReadOnlyList<DnaCalcParameterInfo> Parameters(string function)
     {
         Check(Native.dna_parameters(Handle, function, out Table* answer));
-        return Rows(answer).Select(r => new ParameterInfo((string)r[0]!, (bool)r[1]!, (bool)r[2]!, (bool)r[3]!)).ToList();
+        return Rows(answer).Select(r => new DnaCalcParameterInfo((string)r[0]!, (bool)r[1]!, (bool)r[2]!, (bool)r[3]!)).ToList();
     }
 
     internal void Check(int status)
     {
         if (status == 4) throw new DnaCalcException("an engine works only on the thread that made it");
-        if (status != 0) throw new DnaCalcException(System.Runtime.InteropServices.Marshal.PtrToStringUTF8((nint)Native.dna_last_error(Handle))!);
+        if (status != 0) throw new DnaCalcException(new string(Native.dna_last_error(Handle)));
     }
 
     internal static object[,] Take(Table* answer)

@@ -9,7 +9,7 @@ cell, a CellError an error in a cell, and Missing an argument left out.
 `Functions(locale="de-DE")` gives the same functions with settings of their own.
 """
 import threading
-from ._library import CellError, Cells, Engine, ExcelError, Missing, lib, pack
+from ._library import CellError, Cells, Engine, ExcelError, Missing, lib, pack, utf16
 
 
 class Functions(Engine):
@@ -18,7 +18,7 @@ class Functions(Engine):
         keep = []
         while arguments and arguments[-1] is Missing and len(arguments) > 1:
             arguments = arguments[:-1]
-        return self.table("call", self.handle, name.encode(), pack(arguments, keep), len(arguments), single=True)
+        return self.table("call", self.handle, utf16(name), pack(arguments, keep), len(arguments), single=True)
 
     def __getattr__(self, name):
         if name.startswith("_"):
@@ -32,7 +32,7 @@ class Functions(Engine):
 
     def parameters(self, name):
         """name, optional, repeats"""
-        return self.table("parameters", self.handle, name.encode())
+        return self.table("parameters", self.handle, utf16(name))
 
 
 _shared = threading.local()  # an engine works on one thread, so each thread has its own

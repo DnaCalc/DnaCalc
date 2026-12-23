@@ -26,7 +26,7 @@ use dnacalc_formulas::functions::{
 };
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
-use std::ffi::{CString, c_char, c_void};
+use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -43,7 +43,7 @@ fn model_fault(error: AutoError) -> Fault {
     )
 }
 
-type Reader = unsafe extern "system" fn(*mut c_void, *const c_char, *mut c_void) -> i32;
+type Reader = unsafe extern "system" fn(*mut c_void, *const u16, *mut c_void) -> i32;
 
 /// The application an engine is: the runtime, which its first workbook makes, and the open workbooks.
 struct Application {
@@ -172,7 +172,7 @@ impl Application {
             });
             let loader = self.reader.get().map(|(read, user)| {
                 Rc::new(move |path: &str| {
-                    let path = CString::new(path).map_err(|why| why.to_string())?;
+                    let path = dnacalc_functions::value::terminated(path);
                     let mut sink = Sink(None);
                     // SAFETY: the caller of dna_read_files_with vouches for the callback and its data.
                     let status = unsafe { read(user, path.as_ptr(), (&raw mut sink).cast()) };
@@ -429,7 +429,7 @@ pub unsafe extern "system" fn dna_give_file(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_book_new(engine: *mut Engine, book: *mut *mut Book) -> i32 {
+pub unsafe extern "system" fn dna_workbook_new(engine: *mut Engine, book: *mut *mut Book) -> i32 {
     unsafe {
         on(engine, |engine| {
             let books = application(engine)?;
@@ -441,26 +441,26 @@ pub unsafe extern "system" fn dna_book_new(engine: *mut Engine, book: *mut *mut 
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_book_open(
+pub unsafe extern "system" fn dna_workbook_open(
     engine: *mut Engine,
-    path: *const c_char,
+    path: *const u16,
     book: *mut *mut Book,
 ) -> i32 {
     unsafe {
         on(engine, |engine| {
             let path = text(path)?;
-            let bytes = std::fs::read(path).map_err(|why| refused(format!("{path}: {why}")))?;
+            let bytes = std::fs::read(&path).map_err(|why| refused(format!("{path}: {why}")))?;
             let books = application(engine)?;
-            *book = books.keep(books.open(engine, path, bytes)?);
+            *book = books.keep(books.open(engine, &path, bytes)?);
             Ok(())
         })
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_book_open_bytes(
+pub unsafe extern "system" fn dna_workbook_open_bytes(
     engine: *mut Engine,
-    name: *const c_char,
+    name: *const u16,
     bytes: *const u8,
     length: usize,
     book: *mut *mut Book,
@@ -473,7 +473,7 @@ pub unsafe extern "system" fn dna_book_open_bytes(
             let books = application(engine)?;
             *book = books.keep(books.open(
                 engine,
-                text(name)?,
+                &text(name)?,
                 std::slice::from_raw_parts(bytes, length).to_vec(),
             )?);
             Ok(())
@@ -492,17 +492,17 @@ fn saved(book: &Book) -> Done<Vec<u8>> {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_book_save(book: *mut Book, path: *const c_char) -> i32 {
+pub unsafe extern "system" fn dna_workbook_save(book: *mut Book, path: *const u16) -> i32 {
     unsafe {
         on_book(book, |book| {
             let path = text(path)?;
-            std::fs::write(path, saved(book)?).map_err(|why| refused(format!("{path}: {why}")))
+            std::fs::write(&path, saved(book)?).map_err(|why| refused(format!("{path}: {why}")))
         })
     }
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_book_save_bytes(
+pub unsafe extern "system" fn dna_workbook_save_bytes(
     book: *mut Book,
     bytes: *mut *const u8,
     length: *mut usize,
@@ -518,7 +518,7 @@ pub unsafe extern "system" fn dna_book_save_bytes(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_book_close(book: *mut Book) {
+pub unsafe extern "system" fn dna_workbook_close(book: *mut Book) {
     unsafe {
         on_book(book, |held| {
             let books = application(held.engine_ref())?;
@@ -538,16 +538,16 @@ pub unsafe extern "system" fn dna_book_close(book: *mut Book) {
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_enter(
     book: *mut Book,
-    address: *const c_char,
-    entry: *const c_char,
+    address: *const u16,
+    entry: *const u16,
 ) -> i32 {
     unsafe {
         on_book(book, |book| {
             let mut session = book.session.borrow_mut();
-            let at = book.area(&session, text(address)?)?.first();
+            let at = book.area(&session, &text(address)?)?.first();
             let receipt = session.execute(SessionCommand::EnterCell {
                 at,
-                text: text(entry)?.to_owned(),
+                text: text(entry)?,
             });
             receipt.error.map_or(Ok(()), |why| Err(refused(why)))
         })
@@ -557,14 +557,14 @@ pub unsafe extern "system" fn dna_enter(
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_set(
     book: *mut Book,
-    address: *const c_char,
+    address: *const u16,
     cells: *const Value,
     count: u32,
 ) -> i32 {
     unsafe {
         on_book(book, |book| {
             let mut session = book.session.borrow_mut();
-            let area = book.area(&session, text(address)?)?;
+            let area = book.area(&session, &text(address)?)?;
             let rows = (area.last().row() - area.first().row() + 1) as usize;
             let cols = (area.last().column() - area.first().column() + 1) as usize;
             if rows * cols != count as usize || cells.is_null() {
@@ -624,12 +624,12 @@ fn projected(book: &Book, address: &str) -> Done<(u32, u32, Vec<ProjectedValue>)
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_get(
     book: *mut Book,
-    address: *const c_char,
+    address: *const u16,
     answer: *mut *const Table,
 ) -> i32 {
     unsafe {
         on_book(book, |book| {
-            let (rows, columns, values) = projected(book, text(address)?)?;
+            let (rows, columns, values) = projected(book, &text(address)?)?;
             let mut made = Builder::default();
             for value in &values {
                 let state = match value {
@@ -651,12 +651,12 @@ pub unsafe extern "system" fn dna_get(
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn dna_why(
     book: *mut Book,
-    address: *const c_char,
+    address: *const u16,
     answer: *mut *const Table,
 ) -> i32 {
     unsafe {
         on_book(book, |book| {
-            let (rows, columns, values) = projected(book, text(address)?)?;
+            let (rows, columns, values) = projected(book, &text(address)?)?;
             let mut made = Builder::default();
             for value in &values {
                 match value {
@@ -723,14 +723,14 @@ fn inspection_fault(why: calc_host::InspectionRefusal) -> Fault {
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_book_formula(
+pub unsafe extern "system" fn dna_workbook_formula(
     book: *mut Book,
-    cell: *const c_char,
+    cell: *const u16,
     answer: *mut *const Table,
 ) -> i32 {
     unsafe {
         on_book(book, |book| {
-            let shown = formula(book, text(cell)?, |shown, _| {
+            let shown = formula(book, &text(cell)?, |shown, _| {
                 let mut made = Builder::default();
                 made.text(shown);
                 Ok(made.table(1, 1))
@@ -741,14 +741,14 @@ pub unsafe extern "system" fn dna_book_formula(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_book_steps(
+pub unsafe extern "system" fn dna_workbook_steps(
     book: *mut Book,
-    cell: *const c_char,
+    cell: *const u16,
     answer: *mut *const Table,
 ) -> i32 {
     unsafe {
         on_book(book, |book| {
-            let steps = formula(book, text(cell)?, |shown, open| {
+            let steps = formula(book, &text(cell)?, |shown, open| {
                 let (_, nodes) = open.trace(shown).map_err(inspection_fault)?;
                 dnacalc_formulas::steps(shown, nodes)
             })?;
@@ -758,16 +758,16 @@ pub unsafe extern "system" fn dna_book_steps(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn dna_book_part(
+pub unsafe extern "system" fn dna_workbook_part(
     book: *mut Book,
-    cell: *const c_char,
+    cell: *const u16,
     start: u32,
     length: u32,
     answer: *mut *const Table,
 ) -> i32 {
     unsafe {
         on_book(book, |book| {
-            let part = formula(book, text(cell)?, |shown, open| {
+            let part = formula(book, &text(cell)?, |shown, open| {
                 let mut evaluate =
                     |text: &str| open.evaluate(text).map_err(|why| inspection_fault(why).1);
                 dnacalc_formulas::part(shown, start, length, &mut evaluate)
@@ -781,7 +781,7 @@ pub unsafe extern "system" fn dna_book_part(
 pub unsafe extern "system" fn dna_member(
     book: *mut Book,
     object: u64,
-    member: *const c_char,
+    member: *const u16,
     how: i32,
     arguments: *const Value,
     count: u32,
@@ -799,7 +799,7 @@ pub unsafe extern "system" fn dna_member(
                 .iter()
                 .map(|given| value::auto(given, &|number| book.object(number).ok()));
             let given = given.collect::<Result<Vec<_>, _>>().map_err(bad)?;
-            let table = book.member(object, text(member)?, how, given)?;
+            let table = book.member(object, &text(member)?, how, given)?;
             if !answer.is_null() {
                 *answer = Box::into_raw(Box::new(table));
             }

@@ -1,5 +1,5 @@
 # The engine of this PowerShell session. $dna has every worksheet function as a method: $dna.PMT(0.01, 360, 100000).
-$dna = [DnaCalc.Engine]::new()
+$dna = [DnaCalc.DnaCalcEngine]::new()
 $names = $null
 $ExecutionContext.SessionState.Module.OnRemove = { $dna.Dispose() }
 
@@ -7,7 +7,7 @@ $ExecutionContext.SessionState.Module.OnRemove = { $dna.Dispose() }
 function ToExcel($value) {
     if ($null -eq $value) { return $null }
     $value = $value.psobject.BaseObject
-    if ($value -is [string] -or $value -is [DnaCalc.ExcelCells] -or $value -isnot [System.Collections.IList]) { return $value }
+    if ($value -is [string] -or $value -is [DnaCalc.DnaCalcCells] -or $value -isnot [System.Collections.IList]) { return $value }
     if ($value -is [array] -and $value.Rank -eq 2) { return , $value }
     $rows = @($value)
     $nested = $rows.Count -gt 0 -and $rows[0] -is [System.Collections.IList]
@@ -45,7 +45,7 @@ Calculates one of Excel's worksheet functions.
 .DESCRIPTION
 The function's own parameters can be given by name, with completion, or by position. A name that PowerShell keeps for
 itself has a _ after it: -pv_. A list is a column of values and
-a list of lists is rows. An Excel error such as #DIV/0! is an answer, a value of [DnaCalc.ExcelError], and not an error
+a list of lists is rows. An Excel error such as #DIV/0! is an answer, a value of [DnaCalc.DnaCalcError], and not an error
 of PowerShell.
 .PARAMETER Name
 The function, as Excel spells it. Press Tab to complete it.
@@ -97,7 +97,7 @@ function Invoke-DnaFunction {
         foreach ($one in $parameters) {
             $called = Parameter $one.Name
             if ($PSBoundParameters.ContainsKey($called)) {
-                while ($given.Count -le $at) { $given.Add([DnaCalc.ExcelMissing]::Value) }
+                while ($given.Count -le $at) { $given.Add([DnaCalc.DnaCalcMissing]::Value) }
                 $given[$at] = ToExcel $PSBoundParameters[$called]
             }
             $at++
@@ -181,10 +181,10 @@ Get-DnaFormulaStep '=IF(A1>10,A1*2,0)' -Cells @{ A1 = 12 }
 #>
 function Get-DnaFormulaStep {
     [CmdletBinding()]
-    param([Parameter(Mandatory, Position = 0)][string]$Formula, [hashtable]$Cells = @{}, [DnaCalc.Book]$Workbook)
+    param([Parameter(Mandatory, Position = 0)][string]$Formula, [hashtable]$Cells = @{}, [DnaCalc.DnaCalcWorkbook]$Workbook)
     $steps = if ($Workbook) { $Workbook.Steps($Formula) } else { (Formula $Formula $Cells).Steps }
     foreach ($step in $steps) {
-        [pscustomobject]@{ PSTypeName = 'DnaCalc.Step'; Part = ('  ' * $step.Depth) + $step.Text; Value = $step.Value }
+        [pscustomobject]@{ PSTypeName = 'DnaCalc.FormulaStep'; Part = ('  ' * $step.Depth) + $step.Text; Value = $step.Value }
     }
 }
 
@@ -192,7 +192,7 @@ function Get-DnaFormulaStep {
 .SYNOPSIS
 Makes an empty workbook.
 #>
-function New-DnaWorkbook { [CmdletBinding()] param() $dna.New() }
+function New-DnaWorkbook { [CmdletBinding()] param() $dna.NewWorkbook() }
 
 <#
 .SYNOPSIS
@@ -203,7 +203,7 @@ $book = Open-DnaWorkbook model.xlsx
 function Open-DnaWorkbook {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0, ValueFromPipelineByPropertyName)][Alias('FullName')][string]$Path)
-    process { $dna.Open((Convert-Path -LiteralPath $Path)) }
+    process { $dna.OpenWorkbook((Convert-Path -LiteralPath $Path)) }
 }
 
 <#
@@ -212,7 +212,7 @@ Saves a workbook as an Excel file.
 #>
 function Save-DnaWorkbook {
     [CmdletBinding(SupportsShouldProcess)]
-    param([Parameter(Mandatory, Position = 0)][DnaCalc.Book]$Workbook, [Parameter(Mandatory, Position = 1)][string]$Path)
+    param([Parameter(Mandatory, Position = 0)][DnaCalc.DnaCalcWorkbook]$Workbook, [Parameter(Mandatory, Position = 1)][string]$Path)
     $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     if ($PSCmdlet.ShouldProcess($full, 'Save')) { $Workbook.Save($full) }
 }
@@ -221,7 +221,7 @@ function Save-DnaWorkbook {
 .SYNOPSIS
 Closes a workbook.
 #>
-function Close-DnaWorkbook { [CmdletBinding()] param([Parameter(Mandatory, Position = 0)][DnaCalc.Book]$Workbook) $Workbook.Close() }
+function Close-DnaWorkbook { [CmdletBinding()] param([Parameter(Mandatory, Position = 0)][DnaCalc.DnaCalcWorkbook]$Workbook) $Workbook.Close() }
 
 <#
 .SYNOPSIS
@@ -231,7 +231,7 @@ Get-DnaCell $book 'Rates!B2:B9'
 #>
 function Get-DnaCell {
     [CmdletBinding()]
-    param([Parameter(Mandatory, Position = 0)][DnaCalc.Book]$Workbook, [Parameter(Mandatory, Position = 1)][string]$Address)
+    param([Parameter(Mandatory, Position = 0)][DnaCalc.DnaCalcWorkbook]$Workbook, [Parameter(Mandatory, Position = 1)][string]$Address)
     FromExcel $Workbook.get_Item($Address)
 }
 
@@ -244,7 +244,7 @@ Set-DnaCell $book B1 '=SUM(A1:A3)'
 #>
 function Set-DnaCell {
     [CmdletBinding()]
-    param([Parameter(Mandatory, Position = 0)][DnaCalc.Book]$Workbook, [Parameter(Mandatory, Position = 1)][string]$Address,
+    param([Parameter(Mandatory, Position = 0)][DnaCalc.DnaCalcWorkbook]$Workbook, [Parameter(Mandatory, Position = 1)][string]$Address,
         [Parameter(Mandatory, Position = 2)][AllowNull()][object]$Value)
     $Workbook.set_Item($Address, (ToExcel $Value))
 }
@@ -257,14 +257,14 @@ Import-DnaTable $book 'Sales!A1:D200' | Where-Object Amount -gt 1000
 #>
 function Import-DnaTable {
     [CmdletBinding()]
-    param([Parameter(Mandatory, Position = 0)][DnaCalc.Book]$Workbook, [Parameter(Mandatory, Position = 1)][string]$Address)
+    param([Parameter(Mandatory, Position = 0)][DnaCalc.DnaCalcWorkbook]$Workbook, [Parameter(Mandatory, Position = 1)][string]$Address)
     $cells = $Workbook.get_Item($Address)
     $dated = (New-DnaApplication $Workbook).Range($Address).Value()
     for ($r = 1; $r -lt $cells.GetLength(0); $r++) {
         $row = [ordered]@{}
         for ($c = 0; $c -lt $cells.GetLength(1); $c++) {
             $row["$($cells[0, $c])"] = if ($dated[($r + 1), ($c + 1)] -is [datetime]) { $dated[($r + 1), ($c + 1)] }
-                elseif ($cells[$r, $c] -isnot [DnaCalc.ExcelEmpty]) { $cells[$r, $c] }
+                elseif ($cells[$r, $c] -isnot [DnaCalc.DnaCalcEmpty]) { $cells[$r, $c] }
         }
         [pscustomobject]$row
     }
@@ -278,7 +278,7 @@ Get-Process | Select-Object Name, Id, WorkingSet64 | Export-DnaTable $book A1
 #>
 function Export-DnaTable {
     [CmdletBinding()]
-    param([Parameter(Mandatory, Position = 0)][DnaCalc.Book]$Workbook, [Parameter(Position = 1)][string]$Address = 'A1',
+    param([Parameter(Mandatory, Position = 0)][DnaCalc.DnaCalcWorkbook]$Workbook, [Parameter(Position = 1)][string]$Address = 'A1',
         [Parameter(Mandatory, ValueFromPipeline)][psobject]$InputObject)
     begin { $rows = [System.Collections.Generic.List[psobject]]::new() }
     process { $rows.Add($InputObject) }
@@ -318,8 +318,8 @@ $app.Range('A2').Formula = '=A1*2'
 #>
 function New-DnaApplication {
     [CmdletBinding()]
-    param([Parameter(Position = 0)][DnaCalc.Book]$Workbook = $dna.New())
-    [DnaCalc.ExcelObjectModel]::Application($Workbook)
+    param([Parameter(Position = 0)][DnaCalc.DnaCalcWorkbook]$Workbook = $dna.NewWorkbook())
+    [DnaCalc.DnaCalcObjectModel]::Application($Workbook)
 }
 
 Export-ModuleMember -Function *-Dna* -Variable dna

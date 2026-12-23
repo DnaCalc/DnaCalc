@@ -16,14 +16,26 @@ class Table(c.Structure):
 
 
 class Settings(c.Structure):
-    _fields_ = [("size", U), ("date_1904", U), ("locale", S), ("now", D), ("seed", L), ("utf16", U)]
+    _fields_ = [("size", U), ("date_1904", U), ("locale", S), ("now", D), ("seed", L)]
+
+
+def utf16(text):
+    """A name, address, formula or path for the library, which ends at a zero."""
+    if "\0" in text:
+        raise ValueError(f"a zero character in {text!r}")
+    return text.encode("utf-16-le", "surrogatepass") + b"\0\0"
+
+
+def units(text):
+    """The length of a text as the library counts it, in 16-bit units."""
+    return len(text) + sum(one > "\uffff" for one in text)
 
 
 FUNCTION = getattr(c, "WINFUNCTYPE", c.CFUNCTYPE)(None, P, P, c.POINTER(Value), U)
 
 #: What each library adds to the one before it.
 FUNCTIONS = {
-    "engine_new": [P, P], "engine_free": [P], "last_error": [P], "free": [P],
+    "engine_new": [P, P], "engine_free": [P], "last_error": [P], "length": [P], "free": [P],
     "call": [P, S, P, U, P], "functions": [P, P], "parameters": [P, S, P],
 }
 FORMULAS = {
@@ -34,12 +46,12 @@ FORMULAS = {
     "define": [P, S, FUNCTION, P], "answer": [P, P],
 }
 WORKBOOKS = {
-    "allow_macros": [P, U], "book_new": [P, P], "book_open": [P, S, P], "book_save": [P, S], "book_close": [P],
+    "allow_macros": [P, U], "workbook_new": [P, P], "workbook_open": [P, S, P], "workbook_save": [P, S], "workbook_close": [P],
     "enter": [P, S, S], "set": [P, S, P, U], "get": [P, S, P], "why": [P, S, P], "calculate": [P, I],
-    "book_formula": [P, S, P], "book_steps": [P, S, P], "book_part": [P, S, U, U, P],
+    "workbook_formula": [P, S, P], "workbook_steps": [P, S, P], "workbook_part": [P, S, U, U, P],
     "class": [P, L, P], "member": [P, L, S, I, P, U, P], "release": [P, L],
 }
-NOTHING = {"engine_free", "free", "formula_free", "answer", "book_close", "release"}
+NOTHING = {"engine_free", "free", "formula_free", "answer", "workbook_close", "release"}
 
 
 def load():
@@ -58,7 +70,7 @@ for group in (FUNCTIONS, FORMULAS, WORKBOOKS):
     if hasattr(lib, "dna_" + next(reversed(group))):
         for name, types in group.items():
             function = getattr(lib, "dna_" + name)
-            function.argtypes, function.restype = types, None if name in NOTHING else S if name == "last_error" else I
+            function.argtypes, function.restype = types, None if name in NOTHING else P if name == "last_error" else c.c_size_t if name == "length" else I
 
 EMPTY, NUMBER, TEXT, BOOL, ERROR, ARRAY, MISSING, INTEGER, DATE, CURRENCY, OBJECT, RANGE = range(12)
 ERRORS = {2000: "#NULL!", 2007: "#DIV/0!", 2015: "#VALUE!", 2023: "#REF!", 2029: "#NAME?", 2036: "#NUM!", 2042: "#N/A",
@@ -138,9 +150,9 @@ def fill(v, value, keep):
     elif isinstance(value, CellError):
         v.kind, v.integer = ERROR, value.number
     elif isinstance(value, str):
-        data = value.encode("utf-8", "surrogatepass")
+        data = value.encode("utf-16-le", "surrogatepass")
         keep.append(data)
-        v.kind, v.length, v.text = TEXT, len(data), c.cast(data, P).value
+        v.kind, v.length, v.text = TEXT, len(data) // 2, c.cast(data, P).value
     elif isinstance(value, datetime.date):  # and datetime.datetime
         v.kind, v.number = DATE, serial(value)
     elif hasattr(value, "_number"):
@@ -171,7 +183,7 @@ def unpack(v, wrap=None):
     kind = v.kind
     if kind in (NUMBER, DATE): return v.number
     if kind == EMPTY: return None
-    if kind == TEXT: return c.string_at(v.text, v.length).decode("utf-8", "surrogatepass")
+    if kind == TEXT: return c.string_at(v.text, 2 * v.length).decode("utf-16-le", "surrogatepass")
     if kind == BOOL: return bool(v.integer)
     if kind == ERROR: return CellError(v.integer)
     if kind in (ARRAY, RANGE): return rows(Table.from_address(v.array), wrap)
@@ -186,19 +198,24 @@ def rows(table, wrap=None):
     return [[unpack(held[row * width + column], wrap) for column in range(width)] for row in range(table.rows)]
 
 
+def last_error(engine):
+    at = lib.dna_last_error(engine)
+    return c.string_at(at, 2 * lib.dna_length(at)).decode("utf-16-le")
+
+
 class Engine:
     """The settings of the calls. An engine belongs to the thread that made it."""
     def __init__(self, locale="en-US", now=0.0, seed=0, date_1904=False):
         self.handle, self._keep = None, {}
         made = P()
-        settings = Settings(c.sizeof(Settings), date_1904, locale.encode(), now, seed)
+        settings = Settings(c.sizeof(Settings), date_1904, utf16(locale), now, seed)
         if lib.dna_engine_new(c.byref(settings), c.byref(made)):
             raise ExcelError(f"the settings are not valid: {locale!r}")
         self.handle = made
 
     def check(self, status):
         if status:
-            why = lib.dna_last_error(self.handle).decode() if status != 4 else ""
+            why = last_error(self.handle) if status != 4 else ""
             raise ExcelError(why or "an engine works only on the thread that made it")
 
     def table(self, function, *arguments, wrap=None, single=False):

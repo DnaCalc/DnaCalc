@@ -5,11 +5,11 @@ using System;
 using DnaCalc;
 using Excel = Microsoft.Office.Interop.Excel;
 
-using Engine engine = new();
-engine.Define("DOUBLE_OR_NA", (object x) => x is double number ? 2 * number : (object)ExcelError.ExcelErrorNA);
+using DnaCalcEngine engine = new();
+engine.Define("DOUBLE_OR_NA", (object x) => x is double number ? 2 * number : (object)DnaCalcError.ExcelErrorNA);
 engine.Define("ADD_DAYS", (DateTime start, int days) => start.AddDays(days));
 
-Book book = engine.New();
+DnaCalcWorkbook book = engine.NewWorkbook();
 Excel.Application excel = book.Application();
 book["A1"] = 21.0;
 book["A2"] = "=1/0";

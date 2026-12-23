@@ -2,7 +2,7 @@
 
 use calc_object_model::{AutoArray, AutoValue, ObjectRef};
 use dnacalc_functions::value::{
-    ARRAY, BOOL, Builder, DATE, EMPTY, ERROR, MISSING, NUMBER, Payload, TEXT, TEXT16, Table, Value,
+    ARRAY, BOOL, Builder, DATE, EMPTY, ERROR, MISSING, NUMBER, Payload, TEXT, Table, Value,
 };
 
 pub const ENTERED: u16 = 0;
@@ -95,7 +95,7 @@ pub unsafe fn auto(
             ),
             DATE => AutoValue::Date(value.payload.number),
             CURRENCY => AutoValue::Currency(value.payload.integer),
-            TEXT | TEXT16 => AutoValue::Text(value.excel_text()?),
+            TEXT => AutoValue::Text(value.excel_text()?),
             OBJECT => {
                 AutoValue::Object(object(value.payload.object).ok_or("an object was released")?)
             }

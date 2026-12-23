@@ -1,7 +1,7 @@
 """One Excel formula from Python: its value, its steps, and help for an editor. Places count characters from 0."""
 import ctypes as c, datetime, inspect
 from collections import namedtuple
-from ._library import DAY_0, FUNCTION, CellError, ExcelError, Missing, P, Value, cells, fill, lib, unpack
+from ._library import DAY_0, FUNCTION, CellError, ExcelError, Missing, P, Value, cells, fill, lib, units, unpack, utf16
 from .functions import Functions
 
 Step = namedtuple("Step", "text value depth start length")
@@ -12,14 +12,14 @@ Run = namedtuple("Run", "text role")
 
 
 def span(text, start, length):
-    """A span in bytes of the text's UTF-8 as a span in characters."""
-    data = text.encode("utf-8", "surrogatepass")
-    first = len(data[:int(start)].decode("utf-8", "surrogatepass"))
-    return first, len(data[int(start):int(start + length)].decode("utf-8", "surrogatepass"))
+    """A span in 16-bit units, as the library counts, as a span in characters. They differ after a character such as an emoji."""
+    data = text.encode("utf-16-le", "surrogatepass")
+    first = len(data[:2 * int(start)].decode("utf-16-le", "replace"))
+    return first, len(data[2 * int(start):2 * int(start + length)].decode("utf-16-le", "replace"))
 
 
 def place(text, at):
-    return len(text[:at].encode("utf-8", "surrogatepass"))
+    return units(text[:at])
 
 
 def steps(text, table):
@@ -83,20 +83,20 @@ class Formulas(Functions):
                 fill(answer, CellError.DIV if isinstance(why, ZeroDivisionError) else CellError.VALUE, keep)
             lib.dna_answer(context, c.byref(answer))
         held = FUNCTION(call)
-        self.check(lib.dna_define(self.handle, python.__name__.encode(), held, None))
+        self.check(lib.dna_define(self.handle, utf16(python.__name__), held, None))
         self._keep[python.__name__.upper()] = held
         return python
 
     def complete(self, text, caret):
-        found = self.table("complete", self.handle, text.encode(), place(text, caret))
+        found = self.table("complete", self.handle, utf16(text), place(text, caret))
         return [Proposal(label, kind, words, *span(text, start, length)) for label, kind, words, start, length in found]
 
     def call_at(self, text, caret):
-        found = self.table("call_at", self.handle, text.encode(), place(text, caret))
+        found = self.table("call_at", self.handle, utf16(text), place(text, caret))
         return Call(*found[0][:3], int(found[0][3])) if found else None
 
     def highlight(self, text):
-        spans = [(span(text, start, length), role) for start, length, role in self.table("highlight", self.handle, text.encode())]
+        spans = [(span(text, start, length), role) for start, length, role in self.table("highlight", self.handle, utf16(text))]
         return [Run(text[start:start + length], role) for (start, length), role in spans]
 
 
@@ -104,7 +104,7 @@ class Formula:
     """A formula with the cells around it. `formula["B1:B3"] = [1, 2, 3]` gives it cells, on any sheet."""
     def __init__(self, engine, text):
         self.engine, self._text, self.handle = engine, text, P()
-        engine.check(lib.dna_formula_new(engine.handle, text.encode(), c.byref(self.handle)))
+        engine.check(lib.dna_formula_new(engine.handle, utf16(text), c.byref(self.handle)))
 
     @property
     def text(self):
@@ -112,26 +112,26 @@ class Formula:
 
     @text.setter
     def text(self, text):
-        self.engine.check(lib.dna_formula_text(self.handle, text.encode()))
+        self.engine.check(lib.dna_formula_text(self.handle, utf16(text)))
         self._text = text
 
     def __setitem__(self, address, value):
         keep = []
         _, _, packed = cells(value if isinstance(value, (list, tuple)) or hasattr(value, "tolist") else [value], keep)
-        self.engine.check(lib.dna_formula_set(self.handle, address.encode(), packed, len(packed)))
+        self.engine.check(lib.dna_formula_set(self.handle, utf16(address), packed, len(packed)))
 
     def name(self, name, meaning):
-        self.engine.check(lib.dna_formula_name(self.handle, name.encode(), meaning.encode()))
+        self.engine.check(lib.dna_formula_name(self.handle, utf16(name), utf16(meaning)))
 
     def place(self, address):
-        self.engine.check(lib.dna_formula_place(self.handle, address.encode()))
+        self.engine.check(lib.dna_formula_place(self.handle, utf16(address)))
 
     @property
     def value(self):
         return self.engine.table("formula_value", self.handle, single=True)
 
     def shown(self, number_format="General"):
-        return self.engine.table("formula_shown", self.handle, number_format.encode(), single=True)
+        return self.engine.table("formula_shown", self.handle, utf16(number_format), single=True)
 
     @property
     def problems(self):
@@ -145,7 +145,7 @@ class Formula:
     def part(self, text):
         """The value of a part of the formula, as F9 gives it."""
         start = place(self._text, self._text.index(text))
-        return self.engine.table("formula_part", self.handle, start, len(text.encode()), single=True)
+        return self.engine.table("formula_part", self.handle, start, units(text), single=True)
 
     @property
     def reads(self):
