@@ -246,6 +246,7 @@
     pointer-events: auto;
     touch-action: none;
 }
+.dna-sheet-object.dna-sheet-control { background: transparent; }
 /* What takes the pointer while a shape is drawn, and the text of a shape while it is written. */
 .dna-draw-surface { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; touch-action: none; }
 .dna-draw-line { position: absolute; pointer-events: none; }

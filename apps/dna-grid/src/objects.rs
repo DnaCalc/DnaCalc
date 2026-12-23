@@ -556,10 +556,7 @@ pub(super) fn layer(
                         view! {
                             <span class="dna-object-handle" aria-hidden="true" data-object-handle=format!("{x},{y}")
                                 style:left=at(x, left, width) style:top=at(y, top, height) style:cursor=cursor
-                                on:pointerdown=move |event| object_drag::press(session, &target, Grip::Edges(x, y), locked, &event)
-                                on:pointermove=move |event| object_drag::pulls(session, &event)
-                                on:pointerup=move |event| object_drag::release(session, &event)
-                                on:pointercancel=move |_| { object_drag::cancel(session); }></span>
+                                on:pointerdown=move |event| object_drag::press(session, &target, Grip::Edges(x, y), locked, &event)></span>
                         }
                     }))
                 });
@@ -583,13 +580,15 @@ pub(super) fn layer(
                         view! { <span aria-hidden="true" style:pointer-events="none" use:styled=markup/> }.into_any()
                     }
                 };
+                let class = [
+                    Some("dna-sheet-object"), picture.map(|_| "dna-sheet-picture"), checkbox.map(|_| "dna-sheet-checkbox"),
+                    shape.then_some("dna-sheet-shape"), control.map(|_| "dna-sheet-control"),
+                ].into_iter().flatten().collect::<Vec<_>>().join(" ");
                 Some(view! {
-                    <button type="button" class="dna-sheet-object"
-                        class:dna-sheet-picture=picture.is_some() class:dna-sheet-checkbox=checkbox.is_some()
-                        class:dna-sheet-shape=shape
+                    // No more than 26 attributes and listeners: leptos panics while it draws one more.
+                    <button type="button" class=class
                         data-worksheet-chart=is_chart.then_some(name.clone())
                         data-worksheet-shape=shape.then_some(name.clone())
-                        style:background=control.is_some().then_some("transparent")
                         data-worksheet-picture=picture.is_some().then_some(name.clone())
                         data-worksheet-control=control.is_some().then_some(name.clone()) title=title
                         aria-label=(shape || control.is_some()).then(|| object.description.clone())
@@ -606,9 +605,6 @@ pub(super) fn layer(
                         style:top=move || pixels(down().map_or(top, |rect| if rect.width == width && rect.height == height { rect.y } else { top }))
                         style:width=pixels(width) style:height=pixels(height) style:transform=transform
                         on:pointerdown=move |event| if movable { object_drag::press(session, &press_target, Grip::Move, locked, &event) }
-                        on:pointermove=move |event| object_drag::pulls(session, &event)
-                        on:pointerup=move |event| object_drag::release(session, &event)
-                        on:pointercancel=move |_| { object_drag::cancel(session); }
                         on:contextmenu=move |event| super::object_menu::on_context(session, &context_target, event)
                         on:dblclick=move |_| super::object_draw::double_click(session, &double_target)
                         on:click=move |event: leptos::ev::MouseEvent| {
@@ -645,7 +641,10 @@ pub(super) fn layer(
             panes.push(view! {
                 <div class="dna-sheet-objects" data-object-pane=pane
                     style:left=pane_left style:top=pane_top
-                    style:width=pixels(column.extent) style:height=pixels(row.extent)>
+                    style:width=pixels(column.extent) style:height=pixels(row.extent)
+                    on:pointermove=move |event| object_drag::pulls(session, &event)
+                    on:pointerup=move |event| object_drag::release(session, &event)
+                    on:pointercancel=move |_| { object_drag::cancel(session); }>
                     {fragments.collect_view()}
                 </div>
             });
