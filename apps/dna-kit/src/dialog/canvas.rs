@@ -129,7 +129,7 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
         (state.spec.clone(), ids)
     }));
     let placed = Memo::new(move |_| {
-        if !dna_forms::ready().get() {
+        if !dna_forms::ready() {
             return None;
         }
         seen.with(|seen| {
