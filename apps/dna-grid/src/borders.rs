@@ -127,7 +127,9 @@ pub(crate) enum Filling {
     Plain(Colour),
     /// Drawn and blank pixels in turn, `down` the box or along it, `phase` pixels into the first of them.
     Dashes { colour: Colour, down: bool, dashes: &'static [u8], phase: f64 },
-    /// A bar, an icon, a sparkline or a checkbox, as a CSS image.
+    /// From one colour at the left to another at the right.
+    Fade { left: [u8; 3], right: [u8; 3] },
+    /// An icon, a sparkline or a checkbox, as a CSS image.
     Image(String),
 }
 
@@ -352,12 +354,18 @@ impl Sheet<'_> {
             let bar = mark
                 .bar
                 .as_ref()
-                .map(|bar| cell_icons::bar(bar, size, self.color));
+                .map(|bar| cell_icons::bar(bar, size));
             for ((x, y, w, h), paint) in bar.into_iter().flatten() {
                 layers.push(Layer {
                     rank: 0,
                     rect: Rect { x, y, w, h },
-                    filling: Filling::Image(paint),
+                    filling: match paint {
+                        cell_icons::Paint::Plain(rgb) => Filling::Plain(Colour::Rgb(rgb)),
+                        cell_icons::Paint::Fade(left, right) => Filling::Fade { left, right },
+                        cell_icons::Paint::Axis(rgb) => {
+                            Filling::Dashes { colour: Colour::Rgb(rgb), down: true, dashes: &[2, 1, 1, 0], phase: 0. }
+                        }
+                    },
                 });
             }
             if let Some(paint) = mark.sparkline.as_deref()
@@ -452,7 +460,7 @@ impl Sheet<'_> {
 }
 
 /// The pattern or gradient that fills the cell.
-fn art(cell: Option<&WorkbookCell>) -> Option<&FillArt> {
+pub(crate) fn art(cell: Option<&WorkbookCell>) -> Option<&FillArt> {
     cell.filter(|cell| cell.conditional_fill.is_none())?.fill_art.as_deref()
 }
 
@@ -471,6 +479,7 @@ fn image(filling: &Filling, color: &dyn Fn(Colour) -> String) -> String {
             }
             format!("repeating-linear-gradient({},{})", if *down { "180deg" } else { "90deg" }, stops.join(","))
         }
+        Filling::Fade { left, right } => format!("linear-gradient(90deg,{},{})", color(Colour::Rgb(*left)), color(Colour::Rgb(*right))),
         Filling::Image(image) => image.clone(),
     }
 }
@@ -538,7 +547,7 @@ fn fill(art: &FillArt, origin: (f64, f64), color: &dyn Fn([u8; 3]) -> String) ->
 
 /// One repeat of a pattern, a `#` for each pixel of the pattern colour. The light grid is measured from Excel's
 /// picture; the others are Excel's patterns as the Fill tab names them and still wait for a picture.
-fn tile(pattern: calc_skin::FillPattern) -> &'static [&'static str] {
+pub(crate) fn tile(pattern: calc_skin::FillPattern) -> &'static [&'static str] {
     use calc_skin::FillPattern as P;
     match pattern {
         P::None => &["...."],

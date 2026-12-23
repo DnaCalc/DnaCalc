@@ -618,6 +618,8 @@ struct Owner {
     forms: userforms::BrowserForms,
     /// Where the doors for agents are, without the secret of each.
     agents: String,
+    /// How long the pages' calculations keep this thread at a time.
+    pace: calc_skin_host::Pace,
 }
 
 /// The list of add-ins that starts with what `--addin` loaded.
@@ -703,6 +705,7 @@ impl Owner {
             macros: Default::default(),
             forms,
             agents,
+            pace: Default::default(),
         };
         let mut last_tick = std::time::Instant::now();
         loop {
@@ -1133,7 +1136,11 @@ impl Owner {
             for (&channel, entry) in &mut conn.channels {
                 let mut posts = Packets::new();
                 match entry {
-                    Entry::Skin(skin, _) => posts = skin.tick(elapsed),
+                    Entry::Skin(skin, _) => {
+                        let start = std::time::Instant::now();
+                        posts = skin.tick(elapsed, self.pace.formulas());
+                        self.pace = self.pace.after(start.elapsed());
+                    }
                     Entry::Office(_) => {}
                 }
                 for (control, bytes) in posts {
@@ -1432,6 +1439,7 @@ mod tests {
         let office_path = manifest.to_str().unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
@@ -1495,6 +1503,7 @@ mod tests {
         let level = MacroSecurity::Unguarded;
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
@@ -1578,6 +1587,7 @@ mod tests {
         let level = MacroSecurity::Unguarded;
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
@@ -1643,6 +1653,7 @@ mod tests {
         let addins = ApplicationAddins::load(&[library.display().to_string()], level, &NO_DOCUMENT).unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             desk: startup_desk(&vba, &addins),
             vba,
             runtime: american_runtime(),
@@ -1703,6 +1714,7 @@ mod tests {
         let addins = ApplicationAddins::load(&[manifest.display().to_string()], level, &NO_DOCUMENT).unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
@@ -1757,6 +1769,7 @@ mod tests {
         let level = MacroSecurity::Guarded;
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             vba: VbaAddins::default(),
             desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
             runtime: american_runtime(),
@@ -1804,6 +1817,7 @@ mod tests {
             runtime.set_regional_options(&regional_options(Some(culture)).unwrap());
             let mut owner = Owner {
                 agents: String::new(),
+                pace: Default::default(),
                 vba: VbaAddins::default(),
                 desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
                 runtime,
@@ -1855,6 +1869,7 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
         let mut owner = Owner {
             agents: String::new(),
+            pace: Default::default(),
             desk: startup_desk(&vba, &addins),
             vba,
             runtime,
@@ -2038,6 +2053,7 @@ End Sub
         ] {
             let mut owner = Owner {
                 agents: String::new(),
+                pace: Default::default(),
                 vba: VbaAddins::default(),
                 desk: AddinDesk::new(calc_skin_host::page_addin_routes()),
                 runtime: american_runtime(),

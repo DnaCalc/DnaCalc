@@ -25,7 +25,9 @@ The grid on the screen has two layers (`dna-grid`, `painted.rs`). The table answ
 
 - `painted/cells.rs` turns rows into a drawing list in whole screen pixels, with Excel's measures. It knows nothing of a browser.
 - `painted/webgl.rs` paints the list, and `painted/characters.rs` gets the characters from the host as plain data (`crates/calc-glyphs`). Windows draws them itself (`calc-platform-desktop`, `characters.rs`), so the text has Excel's pixels. Elsewhere our own rasteriser draws them from the system's fonts.
-- A cell that the painter does not draw yet, such as turned or wrapped text, stays a gap in the picture, and the table shows through. Without a graphics chip, or in a page whose host gives no characters, the table shows everything.
+- A cell that the painter does not draw yet, such as turned text, stays a gap in the picture, and the table shows through. Without a graphics chip the table shows everything. In a page whose host gives no characters, the browser draws them.
+- Both layers take every place from the sheet's row heights and column widths (`places.rs`). Nothing measures the page, so a cell's content can't move a row.
+- `dnacalcGrid.report()` in the page tells a test where everything was drawn.
 
 A native window would keep `cells.rs` and `calc-glyphs` and replace the other two.
 
@@ -48,3 +50,24 @@ A native window would keep `cells.rs` and `calc-glyphs` and replace the other tw
 - **The JIT becomes available** to DNA Calc's own CalcForms windows, because it cannot run inside a browser page but can run in a Windows process.
 
 This does not reopen ruling D7 (Leptos in WebView2 is the baseline). It says how to keep the choice open.
+
+## DNA Calc's own windows on CalcForms
+
+Since 24 December 2026 the dialogs of `dna-kit` are CalcForms forms, on the owner's direction of the evening before. `apps/dna-forms` is the whole seam:
+
+- **In:** a `Form`, plain data that says what the form shows now: each control's kind, place in points, caption, value, rows, and whether it is usable and shown.
+- **Out:** `Event`s, what the person did. The owner answers with the next `Form`. There are no other calls, except to move the focus.
+- `runtime.rs` holds the one compiled CalcForms library of the page and finds the differences between two `Form`s. It knows no page. `view.rs`, with `web/own-forms.js` in `dna-calc-preview`, is the page's part: a canvas, the unseen elements for screen readers and tests, and the keys. A native window would replace those two.
+- The rules of a dialog stay in `dialog/model.rs`, its layout in `dialog/layout.rs`.
+- A `Kind::Hole` leaves a place for page elements of the owner, for what CalcForms has no control for yet. Each one is work that a second platform would have to do again, so they are to go.
+
+### What still draws with page elements, in the order to move it
+
+1. The holes in the dialogs: color palettes, borders, previews. CalcForms gets a palette first.
+2. The menus that open from the ribbon and from the sheet (`worksheet_menu.rs`, `cell_menu.rs`, `filter_menu.rs`, `object_menu.rs`): a menu is a list of rows with a picture, a caption and a key, so one control serves all.
+3. The ribbon and the Quick Access Toolbar (`command_bar.rs`), when CalcForms has a button with a picture, a split button and a group. A redraw of a whole ribbon tab has to be measured first.
+4. The side panels (`dock.rs` and what stands in it), each a form that follows its panel's size.
+5. The formula bar, Name Box, sheet tabs and status bar.
+6. The File page and the view editor.
+
+The table under the painted grid goes when the painter's own layer answers the pointer, the keyboard, the cell editor and screen readers. The Notebook, Model map, Inspector and App views keep their page elements until one of them needs a second platform.
