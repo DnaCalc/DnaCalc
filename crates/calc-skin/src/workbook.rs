@@ -246,6 +246,8 @@ pub enum WorkbookQuery {
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
     /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
     PivotDetail { at: Key },
+    /// The PivotTable that has the cell `at`, or a report filter there: its fields and where they stand. New in 1.60.
+    Pivot { at: Key },
     /// The item whose row or column label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
     PivotLabel { at: Key },
     InputCandidates {
@@ -1923,6 +1925,11 @@ pub enum ModelChange {
         blank: bool,
         clear: bool,
     },
+    /// Insert > PivotTable: an empty PivotTable over the records of `source`, whose first row has the names of the
+    /// fields. Its first cell is `to`, or with none A3 of a new worksheet before the sheet of `source`. New in 1.60.
+    InsertPivot { source: Area, to: Option<Key> },
+    /// Give the PivotTable at `at` these fields in its four areas. New in 1.60.
+    ArrangePivot { at: Key, arrangement: crate::PivotArrangement },
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },

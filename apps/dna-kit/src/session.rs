@@ -2248,8 +2248,16 @@ impl Session {
             Some(crate::commands::StateBinding::Chart(_)) => chart.get_untracked(),
             _ => None,
         };
+        let pivot = self.local::<crate::pivots::ActivePivot>().0;
+        let pivot = match spec.state {
+            Some(crate::commands::StateBinding::Pivot(_)) if aim => pivot.get(),
+            Some(crate::commands::StateBinding::Pivot(_)) => pivot.get_untracked(),
+            _ => None,
+        };
         let mut state = spec.state(&context, &StateFacts {
             sparkline: sparkline.as_deref(),
+            pivot: pivot.as_deref(),
+            pivot_fields: protected(|session| session.local::<crate::pivots::FieldListDisplay>().beside(&session.view())),
             chart: chart.as_deref().map(|chart| &chart.facts),
             stamp,
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),

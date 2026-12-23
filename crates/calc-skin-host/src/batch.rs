@@ -2614,6 +2614,28 @@ fn prepare_one(
                         pivot_cache = calc_host::pivot_cache_at(host, at);
                     }
                 }
+                ModelChange::ArrangePivot { at, arrangement } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Move the fields of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let table = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
+                    allowed(held.host(), table.area, calc_host::ProtectedEdit::PivotFilter)?;
+                    let (rows, columns, pages, values) = crate::pivot_facts::axes(arrangement);
+                    edits.extend(held.prepare_workbook_command(calc_host::WorkbookCommand::PivotSetLayout {
+                        sheet: at.sheet(),
+                        revision: held.host().revision().get(),
+                        part: table.part.clone(),
+                        rows,
+                        columns,
+                        pages,
+                        values: Some(values),
+                    }).map_err(refusal)?);
+                    areas.push(table.area);
+                    pivot_cache = Some(table.cache_id);
+                }
                 ModelChange::FilterPivot { at, field, shown } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

@@ -279,6 +279,7 @@ pub fn install_blocks(registry: &mut Registry) {
     registry.block_dock(crate::comments_pane::spec());
     registry.block_dock(crate::watch_pane::spec());
     registry.block_dock(crate::navigation_pane::spec());
+    registry.block_dock(crate::pivot_fields::spec());
 }
 
 #[cfg(test)]

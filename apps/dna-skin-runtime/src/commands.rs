@@ -10,7 +10,7 @@
 //! except a safety key, and every binding that changes what the view's profile does is counted.
 
 use calc_skin::grid::Area;
-use calc_skin::{CalculationMode, ChartFacts, ChartLines, ChartSide, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, TableOption, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
+use calc_skin::{CalculationMode, ChartFacts, ChartLines, ChartSide, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, PivotFacts, TableOption, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
     CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Sparkline, SparklineEnd, SparklineKind, SparklinePoint, Stamp, TextOrientation, UnderlineStyle,
     VerticalAlignment, ViewId, WorksheetGeometry,
 };
@@ -998,6 +998,8 @@ pub enum StateBinding {
     TableOption(TableOption),
     /// Enabled while the active cell holds a sparkline, and checked when its group is set this way.
     Sparkline(SparklineState),
+    /// Enabled while the active cell is in a PivotTable.
+    Pivot(PivotState),
     /// Enabled while one chart is selected, and checked when it is set this way.
     Chart(ChartState),
     /// Checked while this tool draws on the cells.
@@ -1105,6 +1107,15 @@ impl ChartState {
             _ => true,
         }
     }
+}
+
+/// What a command shows of the PivotTable at the active cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PivotState {
+    Any,
+    /// Whether the PivotTable Fields pane is shown.
+    FieldList,
+    Name,
 }
 
 /// What a command shows of the group of sparklines at the active cell.
@@ -1297,6 +1308,9 @@ impl StateBinding {
             Self::BorderTool(BorderTool::Grid) => "draw-border-grid".into(),
             Self::BorderTool(BorderTool::Eraser) => "erase-border".into(),
             Self::Sparkline(state) => state.key(),
+            Self::Pivot(PivotState::Any) => "pivot".into(),
+            Self::Pivot(PivotState::FieldList) => "pivot-field-list".into(),
+            Self::Pivot(PivotState::Name) => "pivot-name".into(),
             Self::Chart(state) => state.key(),
             Self::Table(None) => "table".into(),
             Self::TableName => "table-name".into(),
@@ -1326,7 +1340,7 @@ impl StateBinding {
     pub fn formats(&self) -> bool {
         !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::CommentsPane | Self::WatchWindow | Self::NavigationPane | Self::ObjectHeight | Self::ObjectWidth | Self::Zoom
             | Self::FocusCell | Self::ObjectPicker | Self::StaleValues
-            | Self::SheetProtected | Self::StructureProtected | Self::Page(_) | Self::Table(_) | Self::Sparkline(_))
+            | Self::SheetProtected | Self::StructureProtected | Self::Page(_) | Self::Table(_) | Self::Sparkline(_) | Self::Pivot(_))
     }
 }
 
@@ -1430,6 +1444,9 @@ pub struct StateFacts<'a> {
     pub calculation: Option<CalculationMode>,
     /// The sparkline in the active cell.
     pub sparkline: Option<&'a Sparkline>,
+    /// The PivotTable of the active cell, and whether its field list is shown.
+    pub pivot: Option<&'a PivotFacts>,
+    pub pivot_fields: bool,
     /// The chart that is selected alone.
     pub chart: Option<&'a ChartFacts>,
 }
@@ -1569,6 +1586,16 @@ impl CommandSpec {
                     state.reason = Some("Select a cell that holds a sparkline.".into());
                 }
                 None => {}
+            },
+            StateBinding::Pivot(set) => match (facts.pivot, set) {
+                (Some(_), PivotState::Any) => {}
+                (Some(_), PivotState::FieldList) => state.checked = Reading::Known(facts.pivot_fields),
+                (Some(pivot), PivotState::Name) => state.value = Reading::Known(StateValue::Text(pivot.name.clone())),
+                (None, _) if state.enabled => {
+                    state.enabled = false;
+                    state.reason = Some("Select a cell of a PivotTable.".into());
+                }
+                (None, _) => {}
             },
             StateBinding::Chart(set) => match facts.chart {
                 Some(chart) => {
@@ -2287,7 +2314,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { comments_pane: false, watch_window: false, navigation_pane: false, object_size: None, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, object_picker: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
+        StateFacts { comments_pane: false, watch_window: false, navigation_pane: false, object_size: None, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, pivot: None, pivot_fields: false, chart: None, all_notes: false, focus_cell: false, object_picker: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
