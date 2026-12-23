@@ -291,6 +291,7 @@
   "grid.apply-column-filter": "Applies the values ticked in the open filter list to the column. With every value ticked it clears the column's filter.",
   "grid.apply-fill-choice": "Runs the choice that has the focus in the open fill menu.",
   "grid.apply-range-drop-choice": "Runs the choice that has the focus in the open drop menu.",
+  "grid.auto-outline": "Groups the rows and columns that summary formulas add up. With more than one cell selected, only the formulas in the selection count. It replaces the groups there are.",
   "grid.auto-average": "AutoSum with AVERAGE in place of SUM.",
   "grid.auto-count": "AutoSum with COUNT in place of SUM.",
   "grid.auto-max": "AutoSum with MAX in place of SUM.",

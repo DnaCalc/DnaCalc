@@ -1769,6 +1769,9 @@ pub enum ModelChange {
     },
     /// Removes every outline group of the worksheet's rows and columns. Hidden rows and columns stay hidden.
     ClearOutline { sheet: Sheet },
+    /// Groups the rows and columns that the worksheet's summary formulas are about, in place of the groups there are:
+    /// those of the formulas in `area`, or of the whole worksheet. New in 1.54.
+    AutoOutline { sheet: Sheet, area: Option<Area> },
     /// Puts the summary rows of the worksheet's outline below or above their detail, and the summary columns
     /// right or left of it.
     OutlineSummary { sheet: Sheet, below: bool, right: bool },

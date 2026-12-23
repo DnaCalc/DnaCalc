@@ -258,6 +258,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "Checkboxes", minor: 53, feature: None },
     Added { family: "CheckboxChange", variant: "*", minor: 53, feature: None },
     Added { family: "ModelChange", variant: "ConvertNotes", minor: 53, feature: None },
+    Added { family: "ModelChange", variant: "AutoOutline", minor: 54, feature: None },
     Added { family: "DrawingEdit", variant: "AltText", minor: 54, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),

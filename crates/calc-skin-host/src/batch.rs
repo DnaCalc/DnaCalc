@@ -1770,6 +1770,26 @@ fn prepare_one(
                         edits.extend(prepare_outline(state, *sheet, rows, base.model, calc_host::OutlineChange::Clear)?);
                     }
                 }
+                ModelChange::AutoOutline { sheet, area } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Outline the worksheet as one workbook change"));
+                    }
+                    let id = crate::query::checked_sheet(state.session().host(), *sheet)?;
+                    let within = area.map(grid_area).transpose()?.unwrap_or(GridArea::full_sheet(id));
+                    if within.sheet() != id {
+                        return Err(invalid("The cells to outline are on another worksheet"));
+                    }
+                    let mut grouped = false;
+                    for rows in [true, false] {
+                        let planned = prepare_outline(state, *sheet, rows, base.model, calc_host::OutlineChange::Auto(within))?;
+                        grouped |= planned.iter().any(|edit| matches!(edit, CellEdit::AxisFormat(edit) if edit.format().outline_level() > 0));
+                        edits.extend(planned);
+                    }
+                    if !grouped {
+                        return Err(Refusal::Excel { reason: "Cannot create an outline.".into() });
+                    }
+                }
                 ModelChange::OutlineSummary { sheet, below, right } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

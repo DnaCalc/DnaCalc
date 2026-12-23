@@ -8106,6 +8106,45 @@ fn outline_level_buttons_expand_to_the_chosen_level_in_one_edit() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__auto_outline_groups_the_detail_of_summary_formulas() {
+    use std::collections::BTreeSet;
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let auto = |area| ModelChange::AutoOutline { sheet, area };
+    let groups = || {
+        let geometry = ask(&operator, query::Geometry { sheet });
+        let of = |bands: &[calc_skin::OutlineBand]| bands.iter().map(|band| (band.level, band.first, band.last)).collect::<BTreeSet<_>>();
+        (of(&geometry.row_groups), of(&geometry.column_groups))
+    };
+    // Two subtotals and their total, and a total of each row beside it.
+    let texts = [
+        [(1, "1"), (2, "2"), (3, "=SUM(A1:B1)")], [(1, "3"), (2, "4"), (3, "=A2+B2")], [(1, "=SUM(A1:A2)"), (2, "=SUM(B1:B2)"), (3, "=SUM(A3:B3)")],
+        [(1, "5"), (2, "6"), (3, "=SUM(A4:B4)")], [(1, "7"), (2, "8"), (3, "=SUM(A5:B5)")], [(1, "=SUM(A4:A5)"), (2, "=SUM(B4:B5)"), (3, "=SUM(A6:B6)")],
+        [(1, "=A3+A6"), (2, "=B3+B6"), (3, "=SUM(A7:B7)")],
+    ];
+    let cells = (1..).zip(texts).flat_map(|(row, texts)| texts.map(move |(column, text)| enter(at(row, column), text))).collect();
+    let mut data = batch(1, cells);
+    (data.workbook, data.base) = (Some(stamp().workbook), Some(stamp().model));
+    operator.commit(data).unwrap();
+    while host.advance() {}
+    operator.commit(revised(2, stamp(), ModelChange::GroupBands { sheet, rows: true, first: 20, last: 22, group: true })).unwrap();
+    operator.commit(revised(3, stamp(), auto(None))).unwrap();
+    // The group that was there is gone.
+    assert_eq!(groups(), (BTreeSet::from([(1, 1, 6), (2, 1, 2), (2, 4, 5)]), BTreeSet::from([(1, 1, 2)])));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(groups().0, BTreeSet::from([(1, 20, 22)]));
+    operator.commit(revised(4, stamp(), auto(Some(Area(at(1, 1), at(3, 2)))))).unwrap();
+    assert_eq!(groups(), (BTreeSet::from([(1, 1, 2)]), BTreeSet::new()));
+    // Without a summary formula nothing changes.
+    let refused = operator.commit(revised(5, stamp(), auto(Some(Area(at(1, 1), at(2, 2))))));
+    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason == "Cannot create an outline."), "{refused:?}");
+    assert_eq!(groups().0, BTreeSet::from([(1, 1, 2)]));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__clear_outline_removes_the_groups_and_keeps_hidden_rows() {
     let (host, sheet) = workbook();
     let operator = port(&host);

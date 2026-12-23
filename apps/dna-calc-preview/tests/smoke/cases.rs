@@ -25295,10 +25295,24 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Data > Group > Auto Outline groups the detail of a sum, and says so when there is none",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Ribbon("a", &["a-g", "TabData.GroupOutline.OutlineGroupMenu.OutlineAuto"]),
+            Action::Wait(Check::Contains("refusal", "Cannot create an outline")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}=SUM(A1:A2)\u{e007}"),
+            Action::Wait(Check::Contains("[data-cell=A3]", "3")),
+            Action::Ribbon("a", &["a-g", "TabData.GroupOutline.OutlineGroupMenu.OutlineAuto"]),
+            Action::Wait(Check::Js("two levels of rows", "document.querySelectorAll('[data-dnacalc=outline-level][data-axis=row]').length === 2")),
+        ],
+        checks: &[],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 666;
+const DIALOG_CASES: usize = 667;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29896,4 +29910,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-cell-checkbox", 663),
     dialog_single_case("classic-convert-notes", 664),
     dialog_single_case("classic-alt-text", 665),
+    dialog_single_case("classic-auto-outline", 666),
 ];

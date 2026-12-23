@@ -16,6 +16,41 @@ if (!address) throw new Error('usage: press-everything.mjs <address of a page bu
 
 const browser = await chromium.launch();
 
+const node = (page, id) => page.locator(`[data-node-open='${id}'], [data-node='${id}']`).first().click();
+/** Opens Insert's menus one after the other and chooses the last. */
+async function insert(page, ...ids) {
+  await page.click('[data-ribbon-tab=n]');
+  for (const id of ids) await node(page, `TabInsert.${id}`);
+}
+async function table(page) {
+  await page.keyboard.press('Control+t');
+  await page.waitForSelector('[data-dialog-ready=true]');
+  await page.click('[data-dnacalc=dialog-ok]');
+  await page.waitForSelector('[data-ribbon-tab=table]');
+}
+async function chart(page) {
+  await insert(page, 'GroupInsertChartsExcel.ChartTypeColumnInsertGallery', 'GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column');
+  await page.waitForSelector('[data-worksheet-chart]');
+}
+async function shape(page) {
+  await insert(page, 'GroupInsertIllustrations.ShapesInsertGallery', 'GroupInsertIllustrations.ShapesInsertGallery.ellipse');
+  await page.waitForSelector('[data-dnacalc=draw-surface]');
+  const [from, to] = await Promise.all(['F5', 'H12'].map(async (at) => (await page.$(`[data-cell=${at}]`)).boundingBox()));
+  await page.mouse.move(from.x + 5, from.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 5, to.y + 5, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForSelector('[data-worksheet-shape]');
+}
+/** The tabs that come with a selected thing: how it is made, and what a click selects it by. */
+const WITH = {
+  'table': { make: table, on: '[data-cell=B4]' },
+  'chart': { make: chart, on: '[data-worksheet-chart]' },
+  'chart-format': { make: chart, on: '[data-worksheet-chart]' },
+  'shape-format': { make: shape, on: '[data-worksheet-shape]' },
+};
+const on = (tab) => WITH[tab]?.on ?? '[data-cell=B4]';
+
 /** A window with a workbook and the tab open. `faults` receives what the page reports. */
 async function open(tab, faults) {
   const page = await browser.newPage({ viewport: { width: 1900, height: 900 } });
@@ -27,6 +62,10 @@ async function open(tab, faults) {
   await page.setInputFiles('input[type=file]', WORKBOOK);
   await page.waitForFunction(() => document.querySelector('[data-cell=A1]')?.textContent.includes('Principal'));
   await page.click('[data-cell=B4]');
+  if (WITH[tab]) {
+    await WITH[tab].make(page);
+    await page.click(on(tab));
+  }
   if (tab) await page.click(`[data-ribbon-tab='${tab}']`);
   await page.waitForTimeout(300);
   return page;
@@ -93,8 +132,9 @@ async function walk(tab) {
     }
     try {
       for (let turn = 0; turn < 4; turn++) await page.keyboard.press('Escape');
+      if (WITH[tab]) await page.click(on(tab));
       if (!await page.locator(`[data-ribbon-tab='${tab}'][aria-selected=true]`).count()) await page.click(`[data-ribbon-tab='${tab}']`);
-      await page.click('[data-cell=B4]');
+      await page.click(on(tab));
     } catch {
       // A hidden row or another page of the window: the next place starts anew.
       await renew();
@@ -109,8 +149,8 @@ async function walk(tab) {
 
 const first = await open(null, []);
 // File opens a page of its own, not a tab.
-const tabs = wanted.length ? wanted : await first.evaluate(() =>
-  [...document.querySelectorAll('[role=tab][data-ribbon-tab]')].map((tab) => tab.dataset.ribbonTab));
+const tabs = wanted.length ? wanted : [...await first.evaluate(() =>
+  [...document.querySelectorAll('[role=tab][data-ribbon-tab]')].map((tab) => tab.dataset.ribbonTab)), ...Object.keys(WITH)];
 await first.close();
 let faults = 0;
 await Promise.all([0, 1, 2].map(async () => {

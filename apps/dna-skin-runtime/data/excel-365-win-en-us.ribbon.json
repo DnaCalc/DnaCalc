@@ -798,6 +798,10 @@
    "kind": "split",
    "command": "macro.review"
   },
+  "PlayMacro": {
+   "kind": "button",
+   "command": "macro.review"
+  },
   "MergeCenter": {
    "kind": "button",
    "command": "classic.merge-center"
@@ -2785,6 +2789,10 @@
   "DataValidationClearValidationCircles": {
    "kind": "button",
    "command": "grid.clear-validation-circles"
+  },
+  "OutlineAuto": {
+   "kind": "button",
+   "command": "grid.auto-outline"
   },
   "OutlineClear": {
    "kind": "button",
