@@ -1,0 +1,320 @@
+Option Explicit
+' The forms of DNA Calc's own windows, built by the host from their descriptions. Each procedure acts on
+' the form that Begin or Use chose last. Sizes are in points.
+Private Type Board
+    Form As MSForms.UserForm
+    Reducer As MSForms.OxReducer
+    Watches As Collection
+End Type
+Private mBoards() As Board
+Private mCount As Long
+Private mForm As MSForms.UserForm
+Private mReducer As MSForms.OxReducer
+Private mWatches As Collection
+Private mChanges As String
+' The host sets a value: that is no change by the person.
+Private mSetting As Boolean
+
+Public Sub Use(ByVal Id As Long)
+    Set mForm = mBoards(Id).Form
+    Set mReducer = mBoards(Id).Reducer
+    Set mWatches = mBoards(Id).Watches
+    mChanges = ""
+End Sub
+
+Public Sub Forget(ByVal Id As Long)
+    Set mBoards(Id).Form = Nothing
+    Set mBoards(Id).Reducer = Nothing
+    Set mBoards(Id).Watches = Nothing
+    Set mForm = Nothing
+    Set mReducer = Nothing
+    Set mWatches = Nothing
+End Sub
+
+Public Sub Note(ByVal Name As String, ByVal What As String, ByVal Value As String)
+    If mSetting Then Exit Sub
+    ' A line of the list is one change, so a line end in a text travels as a mark.
+    Value = Replace(Replace(Value, vbCrLf, vbLf), vbLf, Chr$(1))
+    mChanges = mChanges & Name & vbTab & What & vbTab & Value & vbLf
+End Sub
+
+Public Sub Begin(ByVal Id As Long, ByVal Title As String, ByVal Width As Double, ByVal Height As Double, ByVal Ground As Long)
+    Set mForm = New MSForms.UserForm
+    Set mWatches = New Collection
+    If Id >= mCount Then
+        mCount = Id + 8
+        ReDim Preserve mBoards(0 To mCount - 1)
+    End If
+    Set mBoards(Id).Form = mForm
+    Set mBoards(Id).Watches = mWatches
+    Set mReducer = New MSForms.OxReducer
+    Set mBoards(Id).Reducer = mReducer
+    mChanges = ""
+    mSetting = True
+    mForm.Name = "Form"
+    mForm.Caption = Title
+    mForm.Width = Width
+    mForm.Height = Height
+    mForm.BackColor = Ground
+End Sub
+
+' Adds a control. Extra says what is special about it, by kind.
+Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As String, _
+        ByVal Accelerator As String, ByVal Extra As String, _
+        ByVal L As Double, ByVal T As Double, ByVal W As Double, ByVal H As Double, _
+        ByVal FontName As String, ByVal FontSize As Double, ByVal Bold As Boolean)
+    Dim Made As MSForms.IOxControl, Watcher As New Watch, Glyph As String
+    Dim Label As MSForms.Label, Box As MSForms.TextBox, Check As MSForms.CheckBox, Choice As MSForms.OptionButton
+    Dim Button As MSForms.CommandButton, Toggle As MSForms.ToggleButton, List As MSForms.ListBox
+    Dim Drop As MSForms.ComboBox, Arrows As MSForms.SpinButton, Strip As MSForms.TabStrip, Group As MSForms.Frame
+    Dim Own As Object
+    Glyph = Kind
+    If Kind = "Drop" Then Glyph = "ComboBox"
+    Set Made = mForm.Controls.Add("Forms." & Glyph & ".1", Name)
+    If Kind <> "SpinButton" Then
+        Set Own = Made
+        Own.Font.Name = FontName
+        Own.Font.Size = FontSize
+        Own.Font.Bold = Bold
+    End If
+    Select Case Kind
+        Case "Label"
+            Set Label = Made
+            Label.WordWrap = (InStr(Extra, "wrap") > 0)
+            Label.Caption = Caption
+            Label.Accelerator = Accelerator
+            Label.BackStyle = 0
+        Case "TextBox"
+            Set Box = Made
+            Box.MultiLine = (InStr(Extra, "lines") > 0)
+            Box.EnterKeyBehavior = (InStr(Extra, "lines") > 0)
+            If InStr(Extra, "secret") > 0 Then Box.PasswordChar = "*"
+            Box.Locked = (InStr(Extra, "locked") > 0)
+            If InStr(Extra, "most=") > 0 Then Box.MaxLength = Val(Mid$(Extra, InStr(Extra, "most=") + 5))
+            Watcher.OnText Box
+        Case "CheckBox"
+            Set Check = Made
+            Check.Caption = Caption
+            Check.Accelerator = Accelerator
+            Watcher.OnCheck Check
+        Case "OptionButton"
+            Set Choice = Made
+            Choice.Caption = Caption
+            Choice.Accelerator = Accelerator
+            Choice.GroupName = Extra
+            Watcher.OnOption Choice
+        Case "CommandButton"
+            Set Button = Made
+            Button.Caption = Caption
+            Button.Accelerator = Accelerator
+            Button.Default = (InStr(Extra, "default") > 0)
+            Button.Cancel = (InStr(Extra, "cancel") > 0)
+            Watcher.OnButton Button
+        Case "ToggleButton"
+            Set Toggle = Made
+            Toggle.Caption = Caption
+            Toggle.Accelerator = Accelerator
+            Watcher.OnToggle Toggle
+        Case "ListBox"
+            Set List = Made
+            List.IntegralHeight = False
+            If InStr(Extra, "many") > 0 Then List.MultiSelect = fmMultiSelectMulti
+            If InStr(Extra, "marks") > 0 Then List.ListStyle = 1
+            If InStr(Extra, "columns=") > 0 Then
+                Dim Widths As String
+                Widths = Mid$(Extra, InStr(Extra, "columns=") + 8)
+                List.ColumnCount = UBound(Split(Widths, ";")) + 1
+                List.ColumnWidths = Widths
+            End If
+            Watcher.OnList List
+        Case "Drop"
+            Set Drop = Made
+            Drop.Style = 2
+            Drop.ListRows = 12
+            Watcher.OnDrop Drop
+        Case "ComboBox"
+            Set Drop = Made
+            Drop.ListRows = 12
+            Watcher.OnDrop Drop
+        Case "SpinButton"
+            Set Arrows = Made
+            Arrows.TabStop = False
+            Watcher.OnArrows Arrows
+        Case "TabStrip"
+            Set Strip = Made
+            Watcher.OnStrip Strip
+        Case "Frame"
+            Set Group = Made
+            Group.Caption = Caption
+    End Select
+    Made.Core.Left = L
+    Made.Core.Top = T
+    Made.Core.Width = W
+    Made.Core.Height = H
+    mWatches.Add Watcher
+End Sub
+
+Public Sub Place(ByVal Name As String, ByVal L As Double, ByVal T As Double, ByVal W As Double, ByVal H As Double)
+    Dim X As MSForms.IOxControl
+    Set X = mForm.ControlByName(Name)
+    X.Core.Left = L
+    X.Core.Top = T
+    X.Core.Width = W
+    X.Core.Height = H
+End Sub
+
+Public Sub Resize(ByVal Width As Double, ByVal Height As Double)
+    mForm.Width = Width
+    mForm.Height = Height
+End Sub
+
+Public Sub SetCaption(ByVal Name As String, ByVal Caption As String)
+    mForm.ControlByName(Name).Core.DisplayText = Caption
+End Sub
+
+Public Sub SetEnabled(ByVal Name As String, ByVal Value As Boolean)
+    mForm.ControlByName(Name).Core.Enabled = Value
+End Sub
+
+Public Sub SetVisible(ByVal Name As String, ByVal Value As Boolean)
+    mForm.ControlByName(Name).Core.Visible = Value
+End Sub
+
+' The rows of a list, a drop-down or a tab strip: one to a line, columns between tabs.
+Public Sub SetItems(ByVal Name As String, ByVal Items As String)
+    Dim X As MSForms.IOxControl, List As MSForms.ListBox, Drop As MSForms.ComboBox, Strip As MSForms.TabStrip
+    Dim Rows() As String, Cells() As String, R As Long, C As Long
+    Rows = Split(Items, vbLf)
+    Set X = mForm.ControlByName(Name)
+    mSetting = True
+    Select Case X.Core.Kind
+        Case oxControlListBox
+            Set List = X
+            List.Clear
+            For R = 0 To UBound(Rows)
+                Cells = Split(Rows(R), vbTab)
+                If UBound(Cells) < 0 Then List.AddItem "" Else List.AddItem Cells(0)
+                For C = 1 To UBound(Cells)
+                    List.List(R, C) = Cells(C)
+                Next C
+            Next R
+        Case oxControlComboBox
+            Set Drop = X
+            Drop.Clear
+            For R = 0 To UBound(Rows)
+                Drop.AddItem Rows(R)
+            Next R
+        Case oxControlTabStrip
+            Set Strip = X
+            Strip.Tabs.Clear
+            For R = 0 To UBound(Rows)
+                Strip.Tabs.Add Rows(R)
+            Next R
+    End Select
+    mSetting = False
+End Sub
+
+Public Sub SetValue(ByVal Name As String, ByVal Value As String)
+    Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Check As MSForms.CheckBox, Choice As MSForms.OptionButton
+    Dim Toggle As MSForms.ToggleButton, List As MSForms.ListBox, Drop As MSForms.ComboBox, Strip As MSForms.TabStrip
+    Dim R As Long, Wanted As Boolean
+    Set X = mForm.ControlByName(Name)
+    mSetting = True
+    Select Case X.Core.Kind
+        Case oxControlTextBox
+            Set Box = X
+            Box.Text = Value
+        Case oxControlCheckBox
+            Set Check = X
+            If Len(Value) = 0 Then Check.Value = Null Else Check.Value = (Value = "1")
+        Case oxControlOptionButton
+            Set Choice = X
+            Choice.Value = (Value = "1")
+        Case oxControlToggleButton
+            Set Toggle = X
+            Toggle.Value = (Value = "1")
+        Case oxControlListBox
+            Set List = X
+            If List.MultiSelect = fmMultiSelectSingle Then
+                List.ListIndex = CLng(Value)
+            Else
+                For R = 0 To List.ListCount - 1
+                    Wanted = InStr("," & Value & ",", "," & CStr(R) & ",") > 0
+                    If List.Selected(R) <> Wanted Then List.Selected(R) = Wanted
+                Next R
+            End If
+        Case oxControlComboBox
+            Set Drop = X
+            If Drop.Style = 2 Then Drop.ListIndex = CLng(Value) Else Drop.Text = Value
+        Case oxControlTabStrip
+            Set Strip = X
+            Strip.Value = CLng(Value)
+    End Select
+    mSetting = False
+End Sub
+
+' The person's turn of the mouse wheel over a control.
+Public Sub Scroll(ByVal Name As String, ByVal Rows As Long)
+    Dim X As MSForms.IOxControl, List As MSForms.ListBox, Top As Long
+    Set X = mForm.ControlByName(Name)
+    If X.Core.Kind <> oxControlListBox Then Exit Sub
+    Set List = X
+    Top = List.TopIndex + Rows
+    If Top < 0 Then Top = 0
+    If Top >= List.ListCount Then Top = List.ListCount - 1
+    If Top < 0 Then Exit Sub
+    List.TopIndex = Top
+    mForm.Render 96, 96
+End Sub
+
+Public Sub Show()
+    mReducer.Init mForm
+    mSetting = False
+    mReducer.Dispatch "show", 0, 0, 0, 0
+    mForm.Render 96, 96
+End Sub
+
+Public Sub Focus(ByVal Name As String)
+    mReducer.EnterControl Name
+End Sub
+
+Public Sub Mouse(ByVal Kind As String, ByVal X As Long, ByVal Y As Long, ByVal Button As Integer, ByVal Shift As Integer)
+    mReducer.Dispatch Kind, X, Y, Button, Shift
+End Sub
+
+Public Sub Key(ByVal Kind As String, ByVal Code As Integer, ByVal Shift As Integer)
+    mReducer.DispatchKey Kind, Code, Shift
+End Sub
+
+Public Sub Char(ByVal Text As String)
+    mReducer.DispatchChar Text
+End Sub
+
+Public Sub Clipboard(ByVal Text As String)
+    mReducer.SetClipboardText Text
+End Sub
+
+Public Function Copied() As String
+    Copied = mReducer.TakeCopied
+End Function
+
+Public Function Focused() As String
+    Focused = mReducer.FocusName
+End Function
+
+Public Function TakeChanges() As String
+    TakeChanges = mChanges
+    mChanges = ""
+End Function
+
+Public Sub Render()
+    mForm.Render 96, 96
+End Sub
+
+Public Function Described() As String
+    Described = mReducer.AccessibilitySnapshot
+End Function
+
+Public Sub Look(ByVal Colors As String)
+    OxLookUse Colors
+End Sub

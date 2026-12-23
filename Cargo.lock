@@ -554,6 +554,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-form-drawing"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "calcforms-pal",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "calc-formula-host"
 version = "0.1.0"
 dependencies = [
@@ -811,8 +821,8 @@ dependencies = [
 name = "calc-vba"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "calc-fml",
+ "calc-form-drawing",
  "calc-func",
  "calc-object-model",
  "calcforms-calcvba-adapter",
@@ -2031,6 +2041,26 @@ dependencies = [
  "wat",
  "web-sys",
  "zip",
+]
+
+[[package]]
+name = "dna-forms"
+version = "0.1.0"
+dependencies = [
+ "calc-form-drawing",
+ "calcforms-calcvba-adapter",
+ "calcforms-pal",
+ "calcvba-com",
+ "calcvba-hal",
+ "calcvba-host",
+ "calcvba-runtime",
+ "calcvba-symbol",
+ "dna-skin-runtime",
+ "js-sys",
+ "leptos",
+ "serde_json",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

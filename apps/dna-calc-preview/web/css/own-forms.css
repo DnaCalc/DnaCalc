@@ -1,0 +1,9 @@
+/* DNA Calc's own forms (apps/dna-forms): a canvas, and the unseen elements of its controls over it. */
+.dna-form-controls { position: absolute; inset: 0; overflow: hidden; outline: none; }
+.dna-form-controls * {
+  position: absolute; box-sizing: border-box; margin: 0; padding: 1px 3px; border: 0; outline: none; resize: none;
+  overflow: hidden; background: var(--dna-paper); color: var(--dna-ink); font: 9pt "Segoe UI", Tahoma, sans-serif;
+}
+.dna-form-controls [role="group"] { padding: 0; background: none; overflow: visible; }
+.dna-form-controls [role="group"] > * { pointer-events: auto; }
+.dna-form-failure { margin: 0; padding: 8px 12px; }
