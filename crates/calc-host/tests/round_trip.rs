@@ -34990,6 +34990,33 @@ fn dc_utpc6__sort_and_filter_take_the_values_shown_under_manual_calculation() {
     assert_eq!(filter.filtered_rows.iter().copied().collect::<Vec<_>>(), [2]);
 }
 
+/// The file's spill has three cells and the calculation gives two of the same values: the save leaves the third
+/// out, though no value differs from the file's.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_g5yk8__a_save_leaves_out_the_cells_a_smaller_spill_no_longer_fills() {
+    const SHEET: &str = "xl/worksheets/sheet1.xml";
+    let saved = |book: &mut HostSession| {
+        let mut bytes = Vec::new();
+        book.save(&SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    };
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    enter(&mut book, at(s, "A1"), "3");
+    enter(&mut book, at(s, "C1"), "=SEQUENCE(A1)");
+    let file = package_with_part_from(&saved(&mut book), SHEET, |xml| {
+        assert!(xml.contains("ref=\"C1:C3\"") && xml.contains("r=\"C3\""), "{xml}");
+        xml.replacen("<v>3</v>", "<v>2</v>", 1)
+    });
+    let mut book = session(&file);
+    let s = book.host().model().sheets()[0].id();
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    assert_eq!(session_calculated(&book, at(s, "C2")), Some(CalcValue::number(2.0)));
+    let xml = part_text(&saved(&mut book), SHEET);
+    assert!(xml.contains("ref=\"C1:C2\"") && !xml.contains("r=\"C3\""), "{xml}");
+}
+
 /// Under Manual calculation, undoing a deletion brings the deleted formulas back with the values they showed, and
 /// the cells a spill filled beside its first cell; a spill below a deleted row moves back whole.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
