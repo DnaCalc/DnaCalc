@@ -1918,10 +1918,17 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
             _ => None,
         })
         .collect();
-    if changed.is_empty() && row_default.is_none() && column_default.is_none() {
+    let unlisted = edits.iter().find_map(|edit| match edit {
+        CellEdit::RowsHiddenByDefault { sheet: owner, hidden } if *owner == sheet => Some(*hidden),
+        _ => None,
+    });
+    if changed.is_empty() && unlisted.is_none() && row_default.is_none() && column_default.is_none() {
         return Vec::new();
     }
-    let layouts = host.model().definitions().axis_layouts();
+    let mut layouts = std::borrow::Cow::Borrowed(host.model().definitions().axis_layouts());
+    if let Some(hidden) = unlisted {
+        layouts.to_mut().set_rows_hidden_by_default(sheet, hidden);
+    }
     let column_new = |c: u32| {
         let format = changed
             .get(&(false, c))

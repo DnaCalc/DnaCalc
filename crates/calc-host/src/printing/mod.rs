@@ -16,6 +16,8 @@ pub struct Geometry {
     pub row_outline_levels: u8,
     pub columns: Vec<ColumnBand>,
     pub rows: Vec<RowBand>,
+    /// Whether the rows that `rows` doesn't name are hidden.
+    pub rows_hidden: bool,
     pub merges: Vec<Area>,
 }
 
@@ -30,6 +32,7 @@ impl Geometry {
             row_outline_levels: self.row_outline_levels,
             columns: &self.columns,
             rows: &self.rows,
+            rows_hidden: self.rows_hidden,
         }
     }
 }
@@ -154,7 +157,7 @@ fn device_metrics(m: &GridMetrics, geometry: &Geometry, scale: f64, last_row: u3
         col_width: round(col_default),
         header_h: round(m.header_h * rates.row_per_point * 0.75),
         header_w: round(heading_width_device(last_row)),
-        rows: Sizes::new(round(row_default), rows),
+        rows: if geometry.rows_hidden { Sizes::over_hidden(rows) } else { Sizes::new(round(row_default), rows) },
         cols: Sizes::new(round(col_default), columns),
     }
 }

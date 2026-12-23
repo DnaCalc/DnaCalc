@@ -1,0 +1,22 @@
+# Look into a workbook someone else made: follow an error to its cause, then see what a number feeds
+open Budget
+view Inspector
+expect "Current worksheet errors"
+say The first error in the list.
+click "Summary!D14"
+expect "#NAME?"
+click "Precedents"
+click "Calculation"
+say A total: what it reads, one step at a time.
+click "Overview"
+click [data-dnacalc=name-box]
+type "Summary!B3\n"
+click "Precedents"
+click "Dependents"
+say An input: what changes when it changes.
+click [data-dnacalc=name-box]
+type "Inputs!B3\n"
+click "Dependents"
+say Change it here and see it move.
+press F2
+click "Live"

@@ -207,6 +207,39 @@ fn defined_name_facts_project_the_bound_cells_and_spill_anchor() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_named_value_that_formulas_read_is_an_input_candidate() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let cell = |row| Key(sheet.0, sheet.1, row, 6);
+    let name = |name: &str, row: u32| Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: name.into(), formula: format!("=Sheet1!$F${row}"), comment: None },
+    });
+    let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let mut edit = batch(1, vec![
+        enter(cell(20), "120"),
+        enter(cell(21), "7"),
+        name("Unit_price", 20),
+        name("Unread", 21),
+        name("Revenue", 22),
+        enter(cell(22), "=Unit_price*2"),
+        enter(cell(23), "=Revenue+1"),
+    ]);
+    edit.base = Some(stamp.model);
+    connection.commit(edit).unwrap();
+    while host.advance() {}
+    let query = query::InputCandidates { scope: SourceRef::Sheet(sheet) };
+    let answer = query::InputCandidates::decode(connection.ask(query.request(), BUDGET).unwrap()).unwrap();
+    let named: Vec<_> = answer.body.into_iter()
+        .filter(|candidate| candidate.signal == calc_skin::InputSignal::NamedValue)
+        .map(|candidate| (candidate.at, candidate.label))
+        .collect();
+    // Not the value that nothing reads, and not the formula.
+    assert_eq!(named, [(cell(20), Some("Unit price".to_owned()))]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn formula_name_links_respect_utf16_spans_and_lexical_shadowing() {
     let (host, sheet) = workbook();
     let connection = port(&host);
@@ -4425,9 +4458,19 @@ fn go_to_special_finds_cells_by_kind_in_the_selection_or_on_the_sheet() {
         find(area((1, 1), (4, 3)), key(1, 1), SpecialCells::VisibleCellsOnly).unwrap().areas,
         vec![area((1, 1), (2, 1)), area((1, 3), (2, 3)), area((4, 1), (4, 1)), area((4, 3), (4, 3))]
     );
+    // The same where the rows are hidden to the end of the sheet, which the geometry says in one word.
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(4, stamp, ModelChange::SetRowsHidden { sheet, bands: vec![(6, 1_048_576)], hidden: true })).unwrap();
+    let geometry = query::Geometry::decode(operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap()).unwrap().body;
+    assert!(geometry.rows_hidden && geometry.rows.len() < 20);
+    assert_eq!(
+        find(area((1, 1), (1_048_576, 1)), key(1, 1), SpecialCells::VisibleCellsOnly).unwrap().areas,
+        vec![area((1, 1), (2, 1)), area((4, 1), (5, 1))]
+    );
+    operator.run(Operation::Undo).unwrap();
     // Data validation: every validated cell, or the active cell's rule.
     let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
-    operator.commit(revised(4, stamp, ModelChange::SetValidation {
+    operator.commit(revised(5, stamp, ModelChange::SetValidation {
         selected: area((8, 1), (9, 1)),
         settings: ValidationSettings::List { source: "a,b".into() },
     })).unwrap();
@@ -7543,7 +7586,10 @@ fn dc_s9mzo__tables_and_pivot_tables_are_drawn_in_their_style() {
     let (opened, _) = object_fixture(&saved);
     let (area, looks) = opened.with_session(SelectionCause::Open, |session| {
         let host = session.host();
-        let area = host.model().definitions().pivots().tables().next().unwrap().area;
+        let table = host.model().definitions().pivots().tables().next().unwrap();
+        // Excel turns Label Filters gray for a table without a version (dc-2y7n7).
+        assert_eq!(table.attributes.get("createdVersion").map(String::as_str), Some("6"));
+        let area = table.area;
         let looks: Vec<_> = (area.first().row()..=area.last().row())
             .flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column)))
             .filter_map(|(row, column)| {
