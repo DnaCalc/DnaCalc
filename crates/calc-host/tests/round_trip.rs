@@ -79,6 +79,7 @@ fn dc_971p__format_cells_is_atomic_undoable_and_round_trips_styles() {
             }),
             locked: None,
             hidden: None,
+            quote_prefix: None,
         };
         let areas = vec![GridArea::cell(a), GridArea::cell(b)];
         let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::FormatCells {

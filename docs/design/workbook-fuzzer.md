@@ -59,6 +59,9 @@ arrays that feed themselves. These are counted as `left_out`.
   follows what it has given for its time, findings and new behaviour, and no arm drops to nothing (`Arms`).
 - **Keeping.** A case that shows something new is kept and changed further (`Corpus`). New means a new pair of steps, a new
   outcome of a kind of formula, or with `--cover` a branch of the engine no earlier case reached.
+  In one comparison (110 seconds, 2 workers, seed 71) the plain search ran 838 cases and `--cover` 469. Each found 21
+  kinds of fault: 20 the same, one only plain (dc-v3ikr.17) and one only with `--cover` (dc-v3ikr.21, new). One short run
+  each does not show that either is better; the long run on a host is to be made with both.
 - **Starting points.** The engine scenarios with Excel answers are read at the start of every run.
 - **Shrinking.** Sheets, cells, steps and parts of formulas are taken away while the same property still fails
   (`Shrinker`). A case that ends the process is shrunk in processes of its own.
