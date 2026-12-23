@@ -1,5 +1,5 @@
-//! The Quick Access Toolbar of a view with a ribbon: the person's own short row of commands, above the ribbon
-//! or below it, and the commands that arrange it. What it shows, in what order and under which digit after Alt
+//! The Quick Access Toolbar of the built-in views: the person's own short row of commands, in the title bar or
+//! below the view's bars, and the commands that arrange it. It is the one place of Undo and Redo in them. What it shows, in what order and under which digit after Alt
 //! is `dna_kit::arrange::qat::slots`; this draws that and nothing else.
 
 use dna_skin_runtime::nodes::{CommandNode, NodeKind};
@@ -8,6 +8,7 @@ use dna_kit::command_bar::{BarKind, command_bar};
 use dna_kit::commands::{Args, CommandId};
 use dna_kit::{Session, ViewCommand};
 use dna_skin_runtime::qat::{QatPlacement, QatPosition, QatScope, QatSlot};
+use dna_skin_runtime::ribbon::RibbonProfile;
 use leptos::prelude::*;
 use serde_json::{Value, json};
 
@@ -127,13 +128,29 @@ fn node(session: Session, slot: QatSlot) -> CommandNode {
         return CommandNode::of(&id, NodeKind::Separator, "");
     }
     let label = session.command_label(&CommandId::from(placement.command.as_str())).unwrap_or_else(|| placement.command.clone());
-    CommandNode { command: Some(placement.command), args: placement.args, keytip: tip, ..CommandNode::of(&id, NodeKind::Button, &label) }
+    let icon = picture_of(&placement.command, &placement.args);
+    CommandNode { command: Some(placement.command), args: placement.args, keytip: tip, icon, ..CommandNode::of(&id, NodeKind::Button, &label) }
 }
 
-/// The toolbar where the person put it, in a view that shows a ribbon of the window's.
-pub(super) fn bar(session: Session, position: QatPosition, shows: Memo<bool>) -> impl IntoView {
+/// The picture a command has on the ribbon. The three the toolbar starts with are not on a tab.
+fn picture_of(command: &str, args: &Value) -> Option<String> {
+    let own = match command {
+        "file.save" => "save",
+        "edit.undo" => "undo",
+        "edit.redo" => "redo",
+        _ => {
+            return RibbonProfile::resolved(&RibbonProfile::excel().id)?.controls.iter()
+                .find(|control| control.command.as_deref() == Some(command) && control.args == *args && control.image.is_some())
+                .and_then(|control| control.image.clone());
+        }
+    };
+    Some(own.into())
+}
+
+/// The toolbar where the person put it. A view document draws its own.
+pub(super) fn bar(session: Session, position: QatPosition) -> impl IntoView {
     move || {
-        (shows.get() && qat::toolbar(session).position == position).then(|| {
+        (session.document().is_none() && qat::toolbar(session).position == position).then(|| {
             let nodes: Vec<CommandNode> = qat::slots(session).into_iter().map(|slot| node(session, slot)).collect();
             let place = match position {
                 QatPosition::Above => "above",

@@ -246,7 +246,8 @@ fn one(mut ticks: impl Iterator<Item = bool>) -> Option<bool> {
 
 /// The search field over the list.
 pub(super) fn view(draft: RwSignal<Draft>) -> impl IntoView {
-    const LEVELS: [&str; 3] = ["Year", "Month", "Date"];
+    const LEVELS: [&str; 6] = ["Year", "Month", "Date", "Hour", "Minute", "Second"];
+    let timed = draft.with_untracked(|draft| draft.nodes.iter().any(|node| node.level > 2));
     let dated = draft.with_untracked(|draft| !draft.nodes.is_empty());
     let placeholder = move || match draft.with(|draft| draft.level) {
         _ if !dated => "Search".to_owned(),
@@ -257,7 +258,7 @@ pub(super) fn view(draft: RwSignal<Draft>) -> impl IntoView {
             draft.level = event_target_value(&event).parse().ok();
             draft.seek();
         })>
-            {LEVELS.into_iter().enumerate().map(|(level, name)| view! { <option value=level.to_string()>{name}</option> }).collect_view()}
+            {LEVELS.into_iter().take(if timed { 6 } else { 3 }).enumerate().map(|(level, name)| view! { <option value=level.to_string()>{name}</option> }).collect_view()}
             <option value="" selected>"All"</option>
         </select>
     });

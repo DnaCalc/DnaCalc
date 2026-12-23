@@ -23,14 +23,13 @@
 .dna-book-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dna-view-menu { margin-inline-start: auto; }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item { font-weight: 600; }
-.dna-view-menu .dna-bar > .dna-bar-entry[data-open=true] > .dna-bar-item { background: var(--dna-paper); }
 .dna-view-menu .dna-bar > .dna-bar-entry > .dna-bar-item::after { content: " ▾"; }
 /* It stands at the end of the title bar, so it opens towards the middle. */
 .dna-view-menu .dna-bar-menu { inset-inline-start: auto; inset-inline-end: 0; }
 .dna-view-menu .dna-bar-menu .dna-bar-menu { inset-inline: auto 100%; }
 .dna-view-menu .dna-bar-menu .dna-bar-item { border-color: transparent; background: none; color: var(--dna-ink); }
 .dna-view-menu .dna-bar-menu .dna-bar-item:is(:hover, :focus-visible), .dna-view-menu [data-open=true] > .dna-bar-item { background: var(--dna-paper-2); }
-.dna-view-menu [aria-checked]::before { content: ""; display: inline-block; inline-size: 1.2rem; }
+.dna-view-menu .dna-bar-menu .dna-bar-item::before { content: ""; display: inline-block; inline-size: 1.2rem; }
 .dna-view-menu [aria-checked="true"]::before { content: "✓"; }
 .dna-book-found { display: contents; list-style: none; }
 .dna-book-found li { display: contents; }
@@ -53,6 +52,15 @@
 }
 .dna-workbook button { cursor: pointer; padding: 0 var(--dna-gap-2); }
 .dna-workbook button:hover { background: var(--dna-paper-2); }
+/* The title bar's own buttons are part of the bar. What opens from it is paper again. */
+.dna-workbook .dna-book-mast button { border-color: transparent; background: none; color: inherit; }
+.dna-workbook .dna-book-mast button:is(:hover, :focus-visible), .dna-workbook .dna-view-menu .dna-bar > .dna-bar-entry[data-open=true] > .dna-bar-item { background: color-mix(in srgb, var(--dna-chrome-ink) 16%, transparent); }
+.dna-workbook .dna-book-mast .dna-bar-menu button { color: var(--dna-ink); }
+.dna-workbook .dna-book-mast .dna-bar-menu button:is(:hover, :focus-visible), .dna-workbook .dna-book-mast .dna-bar-menu [data-open=true] > button { background: var(--dna-paper-2); }
+.dna-book-own { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); }
+.dna-book-view-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--dna-gap-1); padding-inline-start: var(--dna-gap-1); border-inline-start: 1px solid var(--dna-line); }
+.dna-workbook .dna-book-own button { border-color: transparent; background: none; }
+.dna-workbook .dna-book-own button:hover { background: var(--dna-paper); }
 .dna-book-deck { position: relative; flex-wrap: wrap; }
 .dna-book-key-tips {
     position: absolute;
@@ -251,7 +259,7 @@
 .dna-draw-surface { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; touch-action: none; }
 .dna-draw-line { position: absolute; pointer-events: none; }
 .dna-draw-line > svg { position: absolute; inline-size: 100%; block-size: 100%; overflow: visible; stroke: var(--dna-accent-ink); }
-.dna-shape-text { position: absolute; box-sizing: border-box; margin: 0; padding: 0.3rem 0.6rem; border: 1px dashed var(--dna-accent-ink); background: var(--dna-paper); color: var(--dna-ink); font-family: inherit; resize: none; pointer-events: auto; }
+.dna-shape-entry { position: absolute; box-sizing: border-box; margin: 0; padding: 0.3rem 0.6rem; border: 1px dashed var(--dna-accent-ink); background: var(--dna-paper); color: var(--dna-ink); font-family: inherit; resize: none; pointer-events: auto; }
 .dna-object-outline { position: absolute; outline: 1px dashed var(--dna-accent-ink); pointer-events: none; }
 /* A click takes hold of a shape only where it is painted: elsewhere in its box the cells below answer. */
 .dna-workbook .dna-sheet-object.dna-sheet-shape { background: transparent; pointer-events: none; line-height: normal; }
@@ -1123,6 +1131,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-workbook .dna-ribbon-tabs button { padding: 0.3rem 0.7rem; border-color: transparent; border-block-end-width: 2px; border-radius: 0; background: none; }
 .dna-workbook .dna-ribbon-tabs button:hover { background: var(--dna-paper); }
 .dna-workbook .dna-ribbon[data-folded=false] .dna-ribbon-tabs [aria-selected=true] { border-block-end-color: var(--dna-accent-ink); font-weight: 600; }
+.dna-workbook .dna-ribbon-tabs .dna-ribbon-fold { margin-inline-start: auto; padding: 0.3rem 0.5rem; }
 .dna-ribbon-panel { display: flex; flex-wrap: wrap; padding-block: 0.15rem; }
 .dna-ribbon-panel > .dna-ribbon-group { max-inline-size: 100%; padding-inline: 0.35rem; border-inline-end: 1px solid var(--dna-line); }
 /* A light line between the groups. */
@@ -1613,7 +1622,8 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 /* A ribbon group: a toolbar in blocks of one, two or three lines, all as tall as the group, over its name. */
 .dna-ribbon-group { position: relative; display: inline-flex; flex-direction: column; min-inline-size: 0; }
 .dna-ribbon-group .dna-bar { position: static; flex: 1; flex-wrap: wrap; align-items: stretch; min-block-size: 4.5rem; }
-.dna-ribbon-group-label { padding-inline: 1rem; font-size: 0.75rem; opacity: 0.7; text-align: center; white-space: nowrap; }
+/* It lies over the corner where the group keeps its dialog button, so it lets a press through. */
+.dna-ribbon-group-label { pointer-events: none; padding-inline: 1rem; font-size: 0.75rem; opacity: 0.7; text-align: center; white-space: nowrap; }
 .dna-ribbon-block { display: flex; flex-direction: column; }
 .dna-ribbon-block[data-form=two] { justify-content: space-evenly; }
 .dna-ribbon-block[data-form=plain] { justify-content: center; }
@@ -1681,7 +1691,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 /* The ribbon of a view whose profile has one, under the shell's own buttons. */
 .dna-deck-ribbon { flex: 1 0 100%; padding: 0; border: 0; background: none; }
 
-/* Arrange views. */
+/* Manage views. */
 .dna-arrange { flex-basis: min(36rem, 55vw); overflow: auto; }
 .dna-arrange table { inline-size: 100%; border-collapse: collapse; }
 .dna-arrange :is(th, td) { padding: var(--dna-gap-1) var(--dna-gap-2); border-block-end: 1px solid var(--dna-line); text-align: start; }

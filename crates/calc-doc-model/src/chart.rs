@@ -123,6 +123,8 @@ pub struct ChartMarker {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartPaint {
     pub fill: Option<String>,
+    /// `a:alpha` of the fill's color, in 100000ths: how opaque it is.
+    pub alpha: Option<u32>,
     /// `a:gradFill`; `fill` is then its first color.
     pub gradient: Option<ChartGradient>,
     /// `a:noFill`: what lies behind shows through.
@@ -336,6 +338,25 @@ pub struct Chart {
     pub element_text: std::collections::BTreeMap<String, ChartTextStyle>,
 }
 
+impl Chart {
+    /// Whether Excel writes the title's text itself.
+    pub fn automatic_title(&self) -> bool {
+        self.looks.titled && !self.auto_title_deleted && self.title.is_none() && self.title_formula.is_none()
+    }
+
+    /// The series whose name an automatic title shows: the only one, or the first of a pie with a title. `None` where
+    /// the title is "Chart Title", or there is none (Excel 16.0.20625, dc-zjsg.6).
+    pub fn title_series(&self) -> Option<&ChartSeries> {
+        if self.auto_title_deleted || self.title.is_some() || self.title_formula.is_some() {
+            return None;
+        }
+        let mut shown = self.plots.iter().flat_map(|plot| &plot.series).filter(|series| !series.filtered);
+        let first = shown.next()?;
+        let pie = self.looks.titled && self.plots.iter().all(|plot| matches!(plot.kind.as_str(), "pieChart" | "pie3DChart" | "ofPieChart"));
+        ((pie || shown.next().is_none()) && (first.name.is_some() || !self.looks.titled)).then_some(first)
+    }
+}
+
 /// How the parts of a chart look that state nothing about it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartLooks {
@@ -349,6 +370,9 @@ pub struct ChartLooks {
     /// The title is bold unless its text says otherwise: its paragraph has default run properties (`a:defRPr`), without
     /// which Excel's title is not (docs/research/charts-2026-12-23, chart-rings.xlsx).
     pub title_bold: bool,
+    /// The chart has a `c:title`. Without text of its own it is an automatic title: Excel shows the name of the only
+    /// series, or of a pie's first, else "Chart Title".
+    pub titled: bool,
     /// `c:dispBlanksAs`.
     pub blanks: ChartBlanks,
 }
