@@ -5081,7 +5081,15 @@ mod ui29_chart_tests {
                 ChartDesign::Kind("column".into()),
                 ChartDesign::Kind("treemap".into()),
             ] {
-                assert_eq!(changed_chart(&mut opened(bytes.to_vec()), &change), "changed", "{what}: {change:?}");
+                let mut book = opened(bytes.to_vec());
+                assert_eq!(changed_chart(&mut book, &change), "changed", "{what}: {change:?}");
+                // Excel refuses a workbook whose chart of 2016 names its namespaces again inside the part.
+                let saved = written(&mut book).unwrap();
+                for entry in zip_support::parse_zip(&saved).entries.iter().filter(|entry| entry.name.starts_with("xl/charts/chartEx")) {
+                    let payload = entry.payload(&saved);
+                    let part = if entry.method == 0 { payload.to_vec() } else { miniz_oxide::inflate::decompress_to_vec(payload).unwrap() };
+                    assert_eq!(String::from_utf8(part).unwrap().matches("xmlns:cx=").count(), 1, "{what}: {change:?}");
+                }
             }
         }
     }

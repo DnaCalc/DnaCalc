@@ -394,7 +394,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 series.extend(b"</c:marker>");
             }
             if let Some(labels) = s.labels.as_ref() {
-                series.extend(super::labels_xml(labels));
+                series.extend(super::labels_xml(labels, &[]));
             }
             for (slot, data) in [
                 (if scatter { "xVal" } else { "cat" }, s.categories.as_ref()),

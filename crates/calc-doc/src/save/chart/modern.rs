@@ -176,6 +176,9 @@ pub(super) fn check_edit(before: &Chart, after: &Chart) -> Result<(), SaveRefusa
 
 /// The part the file holds with the title, the legend, the labels and the data of `after`. All else stays as it is.
 pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u8>, SaveRefusal> {
+    if !same_prefixes(xml) {
+        return Err(Reader::new(xml).invalid("The part names its elements in a way that is not modelled (dc-zjsg)"));
+    }
     let (old, new) = (&before.plots[0], &after.plots[0]);
     let replaced = new_data(before, after);
     let titled = before.title != after.title;
@@ -197,7 +200,7 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
                     ("chartSpace", "chartData") if replaced => {
                         data_seen = true;
                         let end = reader.element_end()?;
-                        patches.push(((span.0, end), spliced(&data_xml(new))));
+                        patches.push(((span.0, end), data_xml(new).into_bytes()));
                         continue;
                     }
                     ("chart", "title") => {
@@ -205,13 +208,13 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
                         let end = reader.element_end()?;
                         if titled {
                             let fresh = after.title.as_deref().map_or_else(String::new, |title| title_xml(after, title));
-                            patches.push(((span.0, end), spliced(&fresh)));
+                            patches.push(((span.0, end), fresh.into_bytes()));
                         }
                         continue;
                     }
                     ("chart", "plotArea") if !title_seen && titled => {
                         if let Some(title) = after.title.as_deref() {
-                            patches.push(((span.0, span.0), spliced(&title_xml(after, title))));
+                            patches.push(((span.0, span.0), title_xml(after, title).into_bytes()));
                         }
                     }
                     ("chart", "legend") => {
@@ -219,7 +222,7 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
                         let end = reader.element_end()?;
                         if before.legend != after.legend {
                             let fresh = after.legend.as_deref().map_or_else(String::new, legend_xml);
-                            patches.push(((span.0, end), spliced(&fresh)));
+                            patches.push(((span.0, end), fresh.into_bytes()));
                         }
                         continue;
                     }
@@ -247,28 +250,28 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
                             named = true;
                             if held.name != series.name {
                                 let fresh = series.name.as_ref().map_or_else(String::new, name_xml);
-                                patches.push(((span.0, end), spliced(&fresh)));
+                                patches.push(((span.0, end), fresh.into_bytes()));
                             }
                         } else if !named {
                             named = true;
                             if let Some(name) = series.name.as_ref().filter(|_| held.name.is_none()) {
-                                patches.push(((span.0, span.0), spliced(&name_xml(name))));
+                                patches.push(((span.0, span.0), name_xml(name).into_bytes()));
                             }
                         }
                         let fresh = || series.labels.as_ref().map_or_else(String::new, labels);
                         if child == "dataLabels" {
                             labelled = true;
                             if held.labels != series.labels {
-                                patches.push(((span.0, end), spliced(&fresh())));
+                                patches.push(((span.0, end), fresh().into_bytes()));
                             }
                         } else if !labelled && matches!(child, "dataId" | "layoutPr" | "axisId" | "extLst") {
                             labelled = true;
                             if held.labels != series.labels {
-                                patches.push(((span.0, span.0), spliced(&fresh())));
+                                patches.push(((span.0, span.0), fresh().into_bytes()));
                             }
                         }
                         if child == "dataId" && replaced {
-                            patches.push(((span.0, end), spliced(&format!("<cx:dataId val=\"{}\"/>", at - 1))));
+                            patches.push(((span.0, end), format!("<cx:dataId val=\"{}\"/>", at - 1).into_bytes()));
                         }
                         continue;
                     }
@@ -284,7 +287,7 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
                     Some("series") => (inside, last) = (false, Some(span.1)),
                     Some("chart") if !legend_seen => {
                         if let Some(at) = after.legend.as_deref() {
-                            patches.push(((span.0, span.0), spliced(&legend_xml(at))));
+                            patches.push(((span.0, span.0), legend_xml(at).into_bytes()));
                         }
                     }
                     _ => {}
@@ -299,7 +302,7 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
     if new.series.len() > old.series.len() {
         let place = last.ok_or_else(|| reader.invalid("The chart has no series to stand beside (dc-zjsg)"))?;
         let added: String = (old.series.len()..new.series.len()).map(|id| series_xml(after, new, id)).collect();
-        patches.push(((place, place), spliced(&added)));
+        patches.push(((place, place), added.into_bytes()));
     }
     patches.sort_by_key(|(span, _)| (span.0, span.1));
     let mut splice = Splice::new(xml.bytes());
@@ -309,32 +312,12 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
     Ok(splice.finish())
 }
 
-/// `fresh`, elements that stand beside each other, each with the declarations it needs in a part of any prefixes.
-fn spliced(fresh: &str) -> Vec<u8> {
-    let mut out = String::new();
-    let mut depth = 0i32;
-    for piece in fresh.split_inclusive('>') {
-        let Some(at) = piece.find('<') else {
-            out += piece;
-            continue;
-        };
-        let tag = &piece[at..];
-        if tag.starts_with("</") {
-            depth -= 1;
-            out += piece;
-            continue;
-        }
-        if depth == 0 {
-            let name = tag.find([' ', '/', '>']).map_or(piece.len(), |end| at + end);
-            out += &format!("{} xmlns:cx=\"{CX}\" xmlns:a=\"{A}\"{}", &piece[..name], &piece[name..]);
-        } else {
-            out += piece;
-        }
-        if !tag.ends_with("/>") {
-            depth += 1;
-        }
-    }
-    out.into_bytes()
+/// Whether the part names the namespaces of `fresh` elements as they do. Excel refuses the workbook when an element
+/// inside the part names them again (Excel 16.0.20625, dc-zjsg.6), so a part with other names is not edited.
+fn same_prefixes(xml: &XmlPart) -> bool {
+    let text = String::from_utf8_lossy(xml.bytes());
+    let Some(root) = text.find("chartSpace").and_then(|at| text[at..].split('>').next()) else { return false };
+    text.contains("<cx:chartSpace") && root.contains(&format!("xmlns:cx=\"{CX}\"")) && root.contains(&format!("xmlns:a=\"{A}\""))
 }
 
 /// What a kind's series says of its layout.

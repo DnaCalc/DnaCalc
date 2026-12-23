@@ -3861,7 +3861,8 @@ pub(crate) fn assemble(
     let mut element_text = std::collections::BTreeMap::new();
     let titled = !macro_made && new.title.is_none() && !new.auto_title_deleted;
     if titled || !macro_made && new.title.is_some() {
-        let title = calc_doc_model::ChartTextStyle { size: Some(1400), bold: Some(false), ..Default::default() };
+        let color = (!modern).then(|| INTERFACE_AXIS.to_owned());
+        let title = calc_doc_model::ChartTextStyle { size: Some(1400), bold: Some(false), color, ..Default::default() };
         element_text.insert("title".to_owned(), title);
     }
     let area_border = calc_doc_model::ChartBorder {
@@ -3895,7 +3896,12 @@ pub(crate) fn assemble(
         },
         plots,
         axes,
-        text_style: Default::default(),
+        // The charts of 2016 have their texts' look in a part of its own.
+        text_style: if macro_made || modern {
+            Default::default()
+        } else {
+            calc_doc_model::ChartTextStyle { size: Some(900), color: Some(INTERFACE_AXIS.into()), ..Default::default() }
+        },
         element_text,
         area_fill: None,
         area_paint: Default::default(),

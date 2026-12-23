@@ -629,6 +629,40 @@ fn tx(title: &str, lang: Option<&str>) -> Vec<u8> {
     }
 }
 
+/// `tx` in the look of `defRPr`, an element of the same part.
+fn styled_tx(title: &str, look: &str) -> Vec<u8> {
+    let run = look.replacen("defRPr", "rPr", 1);
+    let run = run.strip_suffix("defRPr>").map_or(run.clone(), |body| format!("{body}rPr>"));
+    let text = plain_text(title);
+    format!("<c:tx xmlns:c=\"{C}\" xmlns:a=\"{A}\"><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr>{look}</a:pPr><a:r>{run}<a:t>{text}</a:t></a:r></a:p></c:rich></c:tx>").into_bytes()
+}
+
+/// The `a:defRPr` that the `c:txPr` of the first chart element ending in `name` states, as the part writes it.
+fn held_look(xml: &XmlPart, name: &str) -> Result<Option<String>, SaveRefusal> {
+    let mut reader = Reader::new(xml);
+    let mut path: Vec<String> = Vec::new();
+    while let Some((event, span)) = reader.next()? {
+        match event {
+            XmlEvent::Start(e) => {
+                let stated = e.name.is(A, "defRPr") && {
+                    let above: Vec<&str> = path.iter().rev().take(4).map(String::as_str).collect();
+                    matches!(above.as_slice(), ["pPr", "p", "txPr", element] if element.ends_with(name))
+                };
+                if stated {
+                    let end = reader.element_end()?;
+                    return Ok(Some(String::from_utf8_lossy(&xml.bytes()[span.0..end]).into_owned()));
+                }
+                path.push(e.name.local.to_string());
+            }
+            XmlEvent::End(_) => {
+                path.pop();
+            }
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
 fn field(
     xml: &XmlPart,
     reader: &mut Reader<'_>,
@@ -717,12 +751,14 @@ fn chart(
                 }
                 title = true;
                 if let Some(text) = &after.title {
+                    // Excel takes the look of a title's own text from that text alone.
+                    let look = held_look(xml, "title")?;
                     field(
                         xml,
                         reader,
                         span,
                         "tx",
-                        &tx(text, after.lang.as_deref()),
+                        &look.as_deref().map_or_else(|| tx(text, after.lang.as_deref()), |look| styled_tx(text, look)),
                         None,
                         Some(text),
                         patches,
@@ -902,8 +938,8 @@ pub(super) fn finish(
             if content_changed(old, new) {
                 // Author in the source coordinate basis, then use the existing structural
                 // pass for every formula, including newly added series.
-                // The charts of 2016 show what their part last said of the cells until Excel reads those again.
-                let filled = caches.filter(|_| modern::new_data(old, new)).map(|values| cache::filled(new, values));
+                // What Excel shows until it reads the cells again; without it a stock chart lost its lines (dc-zjsg.6).
+                let filled = caches.map(|values| cache::refilled(old, new, values));
                 let mut bytes = source(package, before, old, filled.as_ref().unwrap_or(new))?;
                 if let Some(structural) = structural {
                     let original = read_part(package, &old.part)?;
@@ -1253,7 +1289,7 @@ fn plot_series(
         let [look, smooth] = series_looks(&after.kind, s);
         added.extend(look);
         if let Some(labels) = s.labels.as_ref() {
-            added.extend(labels_xml(labels));
+            added.extend(labels_xml(labels, &[]));
         }
         for (slot, data) in [
             (
@@ -1369,7 +1405,7 @@ fn point_xml(idx: u32, labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     bytes
 }
 /// A whole new `c:dLbls`.
-fn labels_xml(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
+fn labels_xml(labels: &calc_doc_model::ChartLabels, look: &[u8]) -> Vec<u8> {
     let mut bytes = format!("<c:dLbls xmlns:c=\"{C}\">").into_bytes();
     let mut points: Vec<_> = labels.points.iter().collect();
     points.sort_by_key(|(idx, _)| *idx);
@@ -1378,6 +1414,9 @@ fn labels_xml(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     }
     if let Some(format) = labels.number_format.as_ref() {
         bytes.extend(label_format_xml(format));
+    }
+    if !labels.deleted {
+        bytes.extend_from_slice(look);
     }
     bytes.extend(labels_group(labels));
     bytes.extend_from_slice(b"</c:dLbls>");
@@ -1470,7 +1509,7 @@ fn labels_patch(
     };
     // A self-closing `<c:dLbls/>` has no inside to splice into: it is replaced whole.
     if RawTag::parse(&xml.bytes()[span.0..span.1]).is_empty() {
-        patches.push(((span.0, end), labels_xml(after)));
+        patches.push(((span.0, end), labels_xml(after, &[])));
         return Ok(end);
     }
     // Points the session changed or took away are rewritten or removed; ones it added are written after the last.
@@ -1660,7 +1699,11 @@ fn series_source(
                             )
                     })
                     .map_or(close, |(_, s)| s.0);
-                fresh_labels = Some(((at, at), labels_xml(labels)));
+                // They look like the names on the axes.
+                let look = held_look(xml, "Ax")?.map_or_else(Vec::new, |look| {
+                    format!("<c:txPr xmlns:a=\"{A}\"><a:bodyPr/><a:lstStyle/><a:p><a:pPr>{look}</a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></c:txPr>").into_bytes()
+                });
+                fresh_labels = Some(((at, at), labels_xml(labels, &look)));
             }
         }
     }
@@ -1727,7 +1770,7 @@ fn series_source(
         if found.len() > 1 {
             return Err(reader.invalid("Duplicate chart series source fields (dc-zjsg)"));
         }
-        let bytes = data_xml(slot, new.as_ref());
+        let bytes = data_xml_with(slot, new.as_ref(), true);
         if let Some((_, span)) = found.first() {
             patches.push((*span, bytes));
         } else if !bytes.is_empty() {

@@ -146,17 +146,25 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
         .flat_map(|held| held.plots.iter().flat_map(|plot| plot.series.iter()))
         .map(|series| series.index + 1).max().unwrap_or(0);
     let old = std::mem::take(&mut changed.plots[0].series);
+    // The same cells stay as the file holds them.
+    let read = |held: &Option<calc_doc_model::ChartData>, fresh: Option<calc_doc_model::ChartData>| match (held, &fresh) {
+        (Some(old), Some(new)) if old.formula.is_some() && old.formula == new.formula => held.clone(),
+        _ => fresh,
+    };
     let mut unique = changed.unique_next;
     let own = changed.drawing_id.is_some();
     changed.plots[0].series = fresh.into_iter().enumerate().map(|(at, series)| match old.get(at) {
-        Some(held) => calc_doc_model::ChartSeries {
-            name: series.name,
-            categories: series.categories,
-            values: series.values,
-            bubble_sizes: series.bubble_sizes,
-            outer_levels: Vec::new(),
-            ..held.clone()
-        },
+        Some(held) => {
+            let same_cells = held.categories.as_ref().map(|held| &held.formula) == series.categories.as_ref().map(|fresh| &fresh.formula);
+            calc_doc_model::ChartSeries {
+                name: read(&held.name, series.name),
+                categories: read(&held.categories, series.categories),
+                values: read(&held.values, series.values),
+                bubble_sizes: read(&held.bubble_sizes, series.bubble_sizes),
+                outer_levels: if same_cells { held.outer_levels.clone() } else { Vec::new() },
+                ..held.clone()
+            }
+        }
         None => {
             let last = old.last();
             let made = calc_doc_model::ChartSeries {
@@ -310,6 +318,14 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
             (looks.area_fill, looks.area_border) = (view.area_paint.fill.clone(), border(&view.area_paint));
             (looks.plot_fill, looks.plot_border) = (view.plot_paint.fill.clone(), border(&view.plot_paint));
             (looks.text_style, looks.element_text) = (view.text_style, view.element_text);
+        }
+        if was_modern {
+            // Its texts and its outline are in the style part of its kind, and a new chart states its own.
+            looks.text_style = fresh.text_style.clone();
+            looks.element_text = fresh.element_text.clone();
+            if looks.area_border == Default::default() {
+                looks.area_border = fresh.area_border.clone();
+            }
         }
         let mut element_text = looks.element_text;
         if new_modern {
