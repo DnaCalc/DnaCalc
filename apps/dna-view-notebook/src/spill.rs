@@ -36,7 +36,8 @@ fn destination(session: Session, anchor: Key, text: &str) -> Option<Key> {
             .summary()?
             .sheets
             .into_iter()
-            .filter(|sheet| sheet.visible && sheet.worksheet)
+            // The Notebook's own sheet is hidden.
+            .filter(|sheet| (sheet.visible || sheet.sheet == Sheet(anchor.0, anchor.1)) && sheet.worksheet)
             .map(|sheet| (sheet.sheet, sheet.name))
             .collect(),
         active: Some(anchor),

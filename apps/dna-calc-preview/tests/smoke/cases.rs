@@ -3341,7 +3341,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='notebook.author-lambda']"),
             Action::Wait(Check::TextContains("[data-notebook-function]", "LAMBDA")),
             Action::Click("[data-command='notebook.new-formula']"),
-            Action::Wait(Check::TextContains("[data-notebook-placement]", "Analysis")),
+            Action::Wait(Check::TextContains("[data-notebook-placement]", "Notebook")),
             Action::Into("[aria-label='Formula']", "=MarginPct(Inputs!B2*Inputs!B3,Inputs!B2*Inputs!B4)"),
             Action::Click("[data-command='notebook.author']"),
         ],

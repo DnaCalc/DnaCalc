@@ -1666,12 +1666,13 @@ impl Client {
         }
     }
 
-    /// What the host asks before it deletes the sheet under review; `None` for every other change.
-    pub fn reviewed_deletion(&self) -> Option<String> {
+    /// The sheet a deletion under review removes, and what the host asks; `None` for every other change.
+    pub fn reviewed_deletion(&self) -> Option<(Sheet, String)> {
         let (Seam::Review(preview), batch, _) = self.seam.as_ref()? else { return None };
-        batch.changes.iter()
-            .any(|change| matches!(change, Change::Model(ModelChange::DeleteSheet { .. })))
-            .then(|| preview.warnings.join(" "))
+        batch.changes.iter().find_map(|change| match change {
+            Change::Model(ModelChange::DeleteSheet { sheet, .. }) => Some((*sheet, preview.warnings.join(" "))),
+            _ => None,
+        })
     }
 
     /// Applies the change under review.

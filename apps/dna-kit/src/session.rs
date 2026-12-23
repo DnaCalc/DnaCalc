@@ -100,6 +100,8 @@ struct Inner {
     skin_workbook: Cell<Option<WorkbookId>>,
     local: RefCell<HashMap<TypeId, Box<dyn Any>>>,
     summary: Cell<Option<Watch<query::Summary>>>,
+    /// The last visible sheet the window was on ([`Session::leave_hidden_sheet`]).
+    visible_sheet: Cell<Option<(WorkbookId, Sheet)>>,
     initial_view: ViewId,
     opening_views: RefCell<Option<OpeningViews>>,
     /// The commands that open what this window does not offer, and why.
@@ -252,6 +254,7 @@ impl Session {
                 skin_workbook: Cell::new(None),
                 local: RefCell::default(),
                 summary: Cell::new(None),
+                visible_sheet: Cell::new(None),
                 initial_view: view.clone(),
                 opening_views: RefCell::default(),
                 withheld: RefCell::default(),
@@ -796,7 +799,7 @@ impl Session {
     }
 
     /// The question that waits before a sheet is deleted. [`Self::apply_review`] deletes it, [`Self::cancel`] keeps it.
-    pub fn reviewed_deletion(self) -> Option<String> {
+    pub fn reviewed_deletion(self) -> Option<(Sheet, String)> {
         self.seam.track();
         self.peek(Client::reviewed_deletion)
     }
@@ -2021,11 +2024,48 @@ impl Session {
         }
         self.inner().type_ahead.reset();
         self.leave_view();
+        self.remember_sheet();
         self.placed.stage.set(view.clone());
         self.placed.focus.set(Slot::Stage);
         self.view.set(view);
+        self.leave_hidden_sheet();
         // A dialog acts on the view it was opened over.
         crate::dialog::close(self);
+    }
+
+    /// The visible sheet the window is on, to come back to it from a view that works on a hidden one.
+    pub(crate) fn remember_sheet(self) {
+        let place = untrack(|| {
+            let sheet = self.active_sheet()?;
+            self.summary()?.sheets.iter().any(|entry| entry.sheet == sheet && entry.visible).then_some(())?;
+            Some((self.stamp()?.workbook, sheet))
+        });
+        if place.is_some() {
+            self.inner().visible_sheet.set(place);
+        }
+    }
+
+    /// A worksheet view shows visible sheets only. The Notebook works on a hidden one, so a change to a view with
+    /// a grid goes back to the visible sheet the window was on, or to the first.
+    pub(crate) fn leave_hidden_sheet(self) {
+        let to = untrack(|| {
+            if !self.layout().places("grid") {
+                return None;
+            }
+            let (active, book) = (self.active_sheet()?, self.summary()?);
+            let visible = |sheet: Sheet| book.sheets.iter().any(|entry| entry.sheet == sheet && entry.visible);
+            if visible(active) || !book.sheets.iter().any(|entry| entry.sheet == active) {
+                return None;
+            }
+            let workbook = self.stamp()?.workbook;
+            self.inner().visible_sheet.get()
+                .filter(|(owner, sheet)| *owner == workbook && visible(*sheet))
+                .map(|(_, sheet)| sheet)
+                .or_else(|| book.sheets.iter().find(|entry| entry.visible && entry.worksheet).map(|entry| entry.sheet))
+        });
+        if let Some(sheet) = to {
+            self.navigate(Target::Sheet(sheet));
+        }
     }
 
     // Commands and keys

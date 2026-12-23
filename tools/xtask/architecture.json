@@ -591,6 +591,22 @@
         "calc-host-vba"
       ],
       "reason": "dc-oxh8w.22: the chart renderer draws calc-host's ChartView and is called by the applications; it knows no application, skin or macro host"
+    },
+    {
+      "package": "calc-grid-draw",
+      "scope": "closure",
+      "forbidden": [
+        "calc-doc",
+        "calc-engine",
+        "calc-host",
+        "calc-skin-host",
+        "dna-grid",
+        "dna-kit",
+        "dna-shell",
+        "leptos",
+        "web-sys"
+      ],
+      "reason": "the drawing list is made from calc-skin's facts alone, so that a page, a command and a server can all draw from it"
     }
   ],
   "view_rules": {

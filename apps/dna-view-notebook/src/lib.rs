@@ -5,6 +5,7 @@ mod commands;
 mod names;
 mod blocks;
 mod draft;
+mod home;
 mod markdown;
 mod spill;
 mod stage;
@@ -57,6 +58,7 @@ impl View for Notebook {
         session.enable_notebook_keys(self.spec().id);
         let state = State::new(session);
         self.state.set(Some(state));
+        home::tell_uses(state);
         commands::install(state)
     }
 
@@ -150,6 +152,10 @@ struct Chain {
     #[serde(default)]
     layout: Layout,
     cells: Vec<Item>,
+    /// An anchor on the worksheet that holds the Notebook's own formulas. The sheet is known by this,
+    /// not by its name: a person may rename it, and may have a sheet with the same name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    home: Option<AnchorId>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -422,6 +428,7 @@ impl Snapshot {
             .cells
             .iter()
             .map(|item| item.id.0.get())
+            .chain(self.chain.home.map(|id| id.0.get()))
             .chain(
                 self.part
                     .body

@@ -263,7 +263,7 @@ fn change(host: &SkinHost, asked: &Value, first: bool, added: &mut Option<(Sheet
         let id = state.session().prepare_worksheet_insert(name.into()).map_err(|error| refused(crate::batch::refusal(error)))?.0;
         let sheet = Sheet::of(id);
         *added = Some((sheet, name.into()));
-        return Ok((ModelChange::InsertWorksheet { name: name.into(), sheet }, None));
+        return Ok((ModelChange::InsertWorksheet { name: name.into(), sheet, hidden: false }, None));
     }
     if let Some(old) = text("rename_sheet") {
         let to = text("to").ok_or("Give the sheet's new name in to.")?;

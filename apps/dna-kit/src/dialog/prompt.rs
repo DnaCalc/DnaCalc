@@ -140,14 +140,39 @@ pub fn mount_prompts(session: Session) -> impl IntoView {
     }
 }
 
+type SheetUse = Box<dyn Fn(calc_skin::grid::Sheet) -> Option<String>>;
+
+/// What the installed views say of a sheet that is about to go.
+#[derive(Clone, Copy)]
+struct SheetUses(StoredValue<Vec<SheetUse>, LocalStorage>);
+
+impl Default for SheetUses {
+    fn default() -> Self {
+        Self(StoredValue::new_local(Vec::new()))
+    }
+}
+
+/// A view that shows cells of worksheets says here, in one sentence, what it shows of a sheet. The question before
+/// that sheet is deleted repeats it. The answer may read signals: it is drawn again when they change.
+pub fn sheet_use(session: Session, says: impl Fn(calc_skin::grid::Sheet) -> Option<String> + 'static) {
+    session.local::<SheetUses>().0.update_value(|uses| uses.push(Box::new(says)));
+}
+
+/// The sentences for one sheet, in the order the views were installed.
+pub fn sheet_uses(session: Session, sheet: calc_skin::grid::Sheet) -> Vec<String> {
+    session.local::<SheetUses>().0.with_value(|uses| uses.iter().filter_map(|says| says(sheet)).collect())
+}
+
 /// The question before a sheet that holds something is deleted, in every view. The change waits for the answer, and
 /// until then the window takes no other change, so the question stands in front of it.
 pub fn mount_deletion(session: Session) -> impl IntoView {
     let asked = Memo::new(move |_| session.reviewed_deletion());
-    move || asked.get().map(|text| deletion_box(session, text))
+    move || asked.get().map(|(sheet, text)| {
+        deletion_box(session, sheet, text)
+    })
 }
 
-fn deletion_box(session: Session, text: String) -> impl IntoView {
+fn deletion_box(session: Session, sheet: calc_skin::grid::Sheet, text: String) -> impl IntoView {
     let element = NodeRef::<leptos::html::Dialog>::new();
     super::show_modal(element);
     // Closing before the element goes returns the focus to what had it.
@@ -169,7 +194,12 @@ fn deletion_box(session: Session, text: String) -> impl IntoView {
             }
             on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
             <h2 id="dna-delete-title">{APPLICATION}</h2>
-            <p id="dna-delete-text">{text}</p>
+            <div id="dna-delete-text">
+                <p>{text}</p>
+                // A view may still have to ask the workbook, so its sentence can come a moment later.
+                {move || sheet_uses(session, sheet).into_iter()
+                    .map(|says| view! { <p data-dnacalc="delete-sheet-use">{says}</p> }).collect_view()}
+            </div>
             <footer>
                 <button type="button" autofocus data-default="" data-dnacalc="delete-sheet-yes"
                     on:click=move |_| session.apply_review()>"Delete"</button>

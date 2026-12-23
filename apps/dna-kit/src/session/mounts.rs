@@ -283,8 +283,10 @@ impl Session {
             return;
         }
         self.leave_view();
+        self.remember_sheet();
         self.placed.focus.set(slot);
         self.view.set(view);
+        self.leave_hidden_sheet();
     }
 
     /// The person pressed in the view of a slot. An entry they were typing in the other one goes to the

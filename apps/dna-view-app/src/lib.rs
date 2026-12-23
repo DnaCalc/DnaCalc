@@ -83,6 +83,19 @@ impl View for Surface {
         self.state.set(Some(state));
         let id = self.spec().id;
         if self.id == APP {
+            dna_kit::dialog::sheet_use(session, move |sheet| {
+                let Live::Ready(part) = session.view_part() else { return None };
+                let page = decode(app_document(&part.body)?).ok()?;
+                let mut parts = 0;
+                page.root.for_each_part(&mut |_, _, bindings| {
+                    parts += usize::from(bindings.values().any(|bound| part.body.anchor_on(bound.anchor, sheet)));
+                });
+                match parts {
+                    0 => None,
+                    1 => Some("1 part of the App uses this sheet. It will no longer find its cells.".into()),
+                    _ => Some(format!("{parts} parts of the App use this sheet. They will no longer find their cells.")),
+                }
+            });
             let _ = draft(session);
             let _ = preview_state(session);
             let sources = DraftSources {
