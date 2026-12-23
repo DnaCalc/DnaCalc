@@ -865,6 +865,7 @@ impl Chart {
                 ("xmlns:r", RELATIONSHIPS_NAMESPACE.to_owned()),
             ],
         );
+        x.empty("c:roundedCorners", &[("val", "0".to_owned())]);
         x.open("c:chart", &[]);
         if self.title_formula.is_some() || self.titles.contains_key(&1) {
             if let Some(formula) = &self.title_formula {
@@ -957,6 +958,16 @@ impl Chart {
                     x.empty("a:srgbClr", &[("val", color.clone())]);
                     x.close("a:solidFill"); x.close("a:ln"); x.close("c:spPr");
                 }
+                // Left out, each of these would be on. Which markers and curves the records ask for is not read yet.
+                match group.kind {
+                    Kind::Bar => x.empty("c:invertIfNegative", &[("val", "0".to_owned())]),
+                    Kind::Line => {
+                        x.open("c:marker", &[]);
+                        x.empty("c:symbol", &[("val", "none".to_owned())]);
+                        x.close("c:marker");
+                    }
+                    _ => {}
+                }
                 if !self.data_labels_ambiguous && !self.auxiliary_series && series.show_values && !group.show_values {
                     value_labels_element(&mut x, !self.label_format_ambiguous && !self.default_font_invalid && series.value_format_linked);
                 }
@@ -1016,6 +1027,9 @@ impl Chart {
                     }
                     x.close("c:numRef");
                     x.close(value_tag);
+                }
+                if matches!(group.kind, Kind::Line | Kind::Scatter) {
+                    x.empty("c:smooth", &[("val", "0".to_owned())]);
                 }
                 x.close("c:ser");
             }

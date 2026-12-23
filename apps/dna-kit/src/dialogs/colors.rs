@@ -4,7 +4,7 @@
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session};
-use calc_skin::{CellFormatting, FormatColor, ModelChange, PaletteColor, query};
+use calc_skin::{CellFormatting, FormatColor, ModelChange, PaletteColor, SparklineEdit, SparklinePoint, query};
 use dna_skin_runtime::client::Watch;
 use leptos::prelude::*;
 
@@ -119,6 +119,55 @@ pub(super) static BORDER: Family = Family {
     commit: |state, _| Ok(picked(state)?.map_or(Commit::Nothing, Commit::LineColor)),
     ..family("border-colors", "classic.border-colors", "More Border Colors", false)
 };
+
+/// The colors of the selected sparklines: the line or the columns, and the points drawn apart. A sparkline has no
+/// automatic color.
+pub(super) static SPARKLINES: [Family; 7] = [
+    Family {
+        spec: |_| spec("sparkline-colors", "Sparkline Color", ""),
+        commit: |state, target| sparkline(state, target, "Sparkline Color", None),
+        ..family("sparkline-colors", "classic.sparkline-colors", "More Sparkline Colors", false)
+    },
+    Family {
+        spec: |_| spec("sparkline-negative-colors", "Negative Points Color", ""),
+        commit: |state, target| sparkline(state, target, "Negative Points Color", Some(SparklinePoint::Negative)),
+        ..family("sparkline-negative-colors", "classic.sparkline-negative-colors", "More Negative Point Colors", false)
+    },
+    Family {
+        spec: |_| spec("sparkline-marker-colors", "Markers Color", ""),
+        commit: |state, target| sparkline(state, target, "Markers Color", Some(SparklinePoint::Markers)),
+        ..family("sparkline-marker-colors", "classic.sparkline-marker-colors", "More Marker Colors", false)
+    },
+    Family {
+        spec: |_| spec("sparkline-high-colors", "High Point Color", ""),
+        commit: |state, target| sparkline(state, target, "High Point Color", Some(SparklinePoint::High)),
+        ..family("sparkline-high-colors", "classic.sparkline-high-colors", "More High Point Colors", false)
+    },
+    Family {
+        spec: |_| spec("sparkline-low-colors", "Low Point Color", ""),
+        commit: |state, target| sparkline(state, target, "Low Point Color", Some(SparklinePoint::Low)),
+        ..family("sparkline-low-colors", "classic.sparkline-low-colors", "More Low Point Colors", false)
+    },
+    Family {
+        spec: |_| spec("sparkline-first-colors", "First Point Color", ""),
+        commit: |state, target| sparkline(state, target, "First Point Color", Some(SparklinePoint::First)),
+        ..family("sparkline-first-colors", "classic.sparkline-first-colors", "More First Point Colors", false)
+    },
+    Family {
+        spec: |_| spec("sparkline-last-colors", "Last Point Color", ""),
+        commit: |state, target| sparkline(state, target, "Last Point Color", Some(SparklinePoint::Last)),
+        ..family("sparkline-last-colors", "classic.sparkline-last-colors", "More Last Point Colors", false)
+    },
+];
+
+fn sparkline(state: &State, target: &Target, label: &'static str, point: Option<SparklinePoint>) -> Result<Commit, String> {
+    let Some(color) = picked(state)? else { return Ok(Commit::Nothing) };
+    Ok(Commit::Edit(target.batch(label, ModelChange::EditSparklines {
+        selected: target.areas.clone(),
+        active: target.active,
+        change: SparklineEdit::Color { point, color },
+    })))
+}
 
 fn spec(id: &'static str, title: &'static str, none: &'static str) -> Spec {
     Spec {

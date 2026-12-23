@@ -169,6 +169,33 @@ pub struct OfficeUi {
     root: UiElement,
     /// Where the document element starts and ends in the file.
     span: Range<usize>,
+    /// Where an export's command element stands, before the document element.
+    command: Option<Range<usize>>,
+}
+
+/// The element Excel 16.0.20625 puts before the document element of an exported file, after `<` and the
+/// document element's prefix. What `dt` says is not documented; it is written as Excel wrote it.
+const EXPORT_COMMAND: &str = "cmd app=\"Excel\" dt=\"1\" />";
+
+/// The command element of an exported file: an empty element named `cmd`, with any prefix, as the first
+/// element of the file. Excel writes it before the document element and does not declare its prefix there, so
+/// the file is not one XML document. Only that one shape is taken; anything else is left for the reader to
+/// refuse.
+fn export_command(bytes: &[u8]) -> Option<Range<usize>> {
+    let mut at = 0;
+    loop {
+        at += bytes[at..].iter().position(|byte| *byte == b'<')?;
+        match bytes.get(at + 1)? {
+            b'?' => at += bytes[at..].windows(2).position(|pair| pair == b"?>")? + 2,
+            b'!' if bytes[at..].starts_with(b"<!--") => at += bytes[at..].windows(3).position(|end| end == b"-->")? + 3,
+            _ => break,
+        }
+    }
+    let end = at + bytes[at..].iter().position(|byte| *byte == b'>')? + 1;
+    let tag = &bytes[at + 1..end];
+    let name = &tag[..tag.iter().position(|byte| byte.is_ascii_whitespace() || *byte == b'/' || *byte == b'>')?];
+    let local = name.rsplit(|byte| *byte == b':').next()?;
+    (local == b"cmd" && tag.ends_with(b"/>") && !tag.contains(&b'<')).then_some(at..end)
 }
 
 /// The namespace declarations in scope, innermost last: prefix (empty for the default) and URI.
@@ -397,7 +424,13 @@ impl OfficeUi {
         if bytes.len() > MAX_BYTES {
             return Err(format!("the file is larger than {MAX_BYTES} bytes"));
         }
-        let part = XmlPart::from_bytes("customUI", bytes.to_vec());
+        // An export's command element is kept where it stands and read as white space.
+        let command = export_command(bytes);
+        let mut read = bytes.to_vec();
+        if let Some(command) = &command {
+            read[command.clone()].fill(b' ');
+        }
+        let part = XmlPart::from_bytes("customUI", read);
         let mut reading = Reading { source: bytes, reader: part.reader(), scope: Vec::new(), elements: 0, grammar: String::new() };
         // The reader works on the part's copy; the ranges are the same in both.
         let Some(XmlEvent::Start(root)) = reading.next()? else {
@@ -413,7 +446,7 @@ impl OfficeUi {
         if reading.next()?.is_some() {
             return Err("there is something after the document element".to_owned());
         }
-        Ok(Self { source: bytes.to_vec(), root, span: from..after })
+        Ok(Self { source: bytes.to_vec(), root, span: from..after, command })
     }
 
     /// The `customUI` element.
@@ -542,8 +575,35 @@ impl OfficeUi {
 
     /// The file. Unedited, it is the bytes that were read.
     pub fn to_bytes(&self) -> Vec<u8> {
+        self.to_bytes_as(self.command.is_some())
+    }
+
+    /// The command element of an exported file as it is written there, if the file has one.
+    pub fn export_command(&self) -> Option<&str> {
+        self.command.as_ref().and_then(|command| std::str::from_utf8(&self.source[command.clone()]).ok())
+    }
+
+    /// The file as an export (`exported`), which has Excel's command element before the document element, or
+    /// as the settings file Excel keeps, which has none. A command element the file came with is kept as it
+    /// was; one that is added is Excel's, with the document element's prefix.
+    pub fn to_bytes_as(&self, exported: bool) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.source.len() + 64);
-        out.extend_from_slice(&self.source[..self.span.start]);
+        match (&self.command, exported) {
+            (Some(command), false) => {
+                out.extend_from_slice(&self.source[..command.start]);
+                out.extend_from_slice(&self.source[command.end..self.span.start]);
+            }
+            (None, true) => {
+                out.extend_from_slice(&self.source[..self.span.start]);
+                out.push(b'<');
+                if let Some((prefix, _)) = self.root.name.split_once(':') {
+                    out.extend_from_slice(prefix.as_bytes());
+                    out.push(b':');
+                }
+                out.extend_from_slice(EXPORT_COMMAND.as_bytes());
+            }
+            _ => out.extend_from_slice(&self.source[..self.span.start]),
+        }
         self.write(&self.root, &mut out);
         out.extend_from_slice(&self.source[self.span.end..]);
         out
@@ -731,6 +791,68 @@ mod tests {
         assert_eq!(file.insert(&[0, 1, 1, 0, 2], 0, "control", &[("idMso", "Bold")]).unwrap_err(), "own:note is not an element of the ribbon grammar");
         assert_eq!(file.remove(&[]).unwrap_err(), "the document element cannot be removed");
         assert_eq!(file, before);
+    }
+
+    const EXCEL_CHANGED: &[u8] = include_bytes!("../tests/fixtures/office_ui/excel-changed.officeUI");
+    const EXCEL_EXPORTED: &[u8] = include_bytes!("../tests/fixtures/office_ui/excel-exported.exportedUI");
+    const EDITED_AS_TEXT: &[u8] = include_bytes!("../tests/fixtures/office_ui/edited-as-text.exportedUI");
+    const EXCEL_AFTER_IMPORT: &[u8] = include_bytes!("../tests/fixtures/office_ui/excel-after-import.officeUI");
+
+    /// The files Excel 16.0.20625 wrote (tests/fixtures/office_ui/README.md).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_8fl4w__the_files_excel_wrote_are_read_and_come_back_byte_for_byte() {
+        for (file, command) in [(EXCEL_CHANGED, false), (EXCEL_EXPORTED, true), (EDITED_AS_TEXT, true), (EXCEL_AFTER_IMPORT, false)] {
+            let read = OfficeUi::parse(file).unwrap();
+            assert_eq!(read.to_bytes(), file);
+            assert_eq!(read.export_command(), command.then_some("<mso:cmd app=\"Excel\" dt=\"1\" />"));
+            assert_eq!(read.grammar(), CUSTOM_UI_2009);
+        }
+        let read = OfficeUi::parse(EXCEL_CHANGED).unwrap();
+        // The toolbar lists every command of its own menu; five are shown.
+        let shared = read.qat().and_then(|qat| qat.child(RibbonKind::SharedControls)).unwrap();
+        let shown: Vec<_> = shared.children().filter(|control| control.visible() == Some(true)).filter_map(|control| control.id().cloned()).collect();
+        assert_eq!(shared.children().count(), 15);
+        assert_eq!(shown, ["AutoSaveSwitch", "FileSave", "Undo", "Redo", "BordersGallery", "CalculateNow"].map(built_in));
+        // An own tab before Insert with an own group, a renamed built-in tab, and Draw hidden with a group in it.
+        let tabs = read.tabs();
+        assert_eq!(tabs.len(), 3);
+        assert_eq!((tabs[0].id(), tabs[0].place(), tabs[0].attribute("label")),
+            (Some(&UiId::Custom("mso_c1.1BEB695D".into())), Some(&UiPlace::Before(built_in("TabInsert"))), Some("Own tab")));
+        let group = tabs[0].children().next().unwrap();
+        assert_eq!((group.id(), group.attribute("label"), group.attribute("autoScale")), (Some(&UiId::Custom("mso_c2.1BEB695D".into())), Some("Own group"), Some("true")));
+        let controls: Vec<_> = group.children().map(|control| (control.id().cloned(), control.attribute("label"))).collect();
+        assert_eq!(controls, [(Some(built_in("CalculateNow")), Some("Recalculate")), (Some(built_in("AlignCenter")), None), (Some(built_in("ConditionalFormattingMenu")), None)]);
+        assert_eq!((tabs[1].id(), tabs[1].attribute("label"), tabs[1].visible()), (Some(&built_in("TabInsert")), Some("Put in"), None));
+        assert_eq!((tabs[2].id(), tabs[2].visible()), (Some(&built_in("TabDrawInk")), Some(false)));
+        let inside = tabs[2].children().next().unwrap();
+        assert_eq!((inside.id(), inside.visible()), (Some(&built_in("GroupInkClose")), Some(false)));
+    }
+
+    /// Excel's export is its settings file after one command element, and what it stored after an import is
+    /// the imported file without that element. Our writer does both, and makes the edit that was made as text.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_8fl4w__our_writer_gives_the_files_excel_gave() {
+        let settings = OfficeUi::parse(EXCEL_CHANGED).unwrap();
+        assert_eq!(settings.to_bytes_as(true), EXCEL_EXPORTED);
+        assert_eq!(settings.to_bytes_as(false), EXCEL_CHANGED);
+        let mut export = OfficeUi::parse(EXCEL_EXPORTED).unwrap();
+        assert_eq!(export.to_bytes_as(false), EXCEL_CHANGED);
+        // The two labels changed as text in the file Excel then imported: the tab's and the first control's.
+        // customUI > ribbon (0) > tabs (1) > the own tab (0) > its group (0) > its first control (0).
+        export.set_attribute(&[0, 1, 0], "label", Some("Our tab")).unwrap();
+        export.set_attribute(&[0, 1, 0, 0, 0], "label", Some("Work it out")).unwrap();
+        assert_eq!(export.to_bytes(), EDITED_AS_TEXT);
+        assert_eq!(export.to_bytes_as(false), EXCEL_AFTER_IMPORT);
+        // A command element is taken only as the first element and only when it is empty.
+        let text = String::from_utf8(EXCEL_EXPORTED.to_vec()).unwrap();
+        assert!(OfficeUi::parse(text.replace("<mso:cmd app=\"Excel\" dt=\"1\" />", "<mso:cmd app=\"Excel\"></mso:cmd>").as_bytes()).is_err());
+        assert!(OfficeUi::parse(format!("{text}<mso:cmd app=\"Excel\" dt=\"1\" />").as_bytes()).is_err());
+        assert!(OfficeUi::parse(text.replacen("<mso:cmd", "<mso:other", 1).as_bytes()).is_err());
+        // After a declaration and a comment it is still the first element.
+        let led = format!("<?xml version=\"1.0\"?><!-- < kept > -->{text}");
+        assert_eq!(OfficeUi::parse(led.as_bytes()).unwrap().to_bytes(), led.as_bytes());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

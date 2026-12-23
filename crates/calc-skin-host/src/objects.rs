@@ -164,7 +164,7 @@ pub(crate) fn worksheet_objects(
     if print.is_some() {
         return Ok(WorksheetObjects {
             charts, hidden_charts: Vec::new(), drawings, sparklines: Vec::new(),
-            controls, hidden_controls: Vec::new(), unread_charts, unread_drawings,
+            controls, hidden_controls: Vec::new(), unread_charts, unread_drawings, chart_zoom: None,
         });
     }
     let sparkline_count = definitions.sparklines(id).iter().map(|group| group.sparklines.len()).sum::<usize>();
@@ -200,6 +200,11 @@ pub(crate) fn worksheet_objects(
         .filter(|(_, chart)| chart.hidden)
         .map(|(index, chart)| (index, chart.name.clone()))
         .collect();
+    let chart_zoom = loaded
+        .filter(|_| host.model().sheet_by_id(id).is_some_and(|sheet| sheet.kind() == calc_doc_model::SheetKind::Chart))
+        .and_then(|_| host.sheet_view(id))
+        .filter(|view| !view.zoom_to_fit)
+        .map(|view| view.display_zoom());
     Ok(WorksheetObjects {
         charts,
         hidden_charts,
@@ -209,6 +214,7 @@ pub(crate) fn worksheet_objects(
         hidden_controls,
         unread_charts,
         unread_drawings,
+        chart_zoom,
     })
 }
 
