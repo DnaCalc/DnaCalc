@@ -2456,6 +2456,18 @@ fn prepare_one(
                     areas.extend(touched.iter().copied());
                     ranges_with_metadata.extend(touched);
                 }
+                ModelChange::ConvertNotes { sheet } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Convert notes as one workbook change"));
+                    }
+                    let held = state.session(); let host = held.host();
+                    let sheet = crate::query::checked_sheet(host, *sheet)?;
+                    allowed(host, GridArea::full_sheet(sheet), calc_host::ProtectedEdit::Objects)?;
+                    edits.extend(calc_host::prepare_convert_notes(host, sheet).map_err(|reason| Refusal::Excel { reason })?);
+                    let notes = host.model().definitions().review_notes(sheet);
+                    ranges_with_metadata.extend(notes.iter().map(|note| GridArea::cell(note.at)));
+                }
                 ModelChange::Checkboxes { areas: selected, change } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

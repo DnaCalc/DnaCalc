@@ -257,6 +257,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "SeriesKind", variant: "*", minor: 52, feature: None },
     Added { family: "ModelChange", variant: "Checkboxes", minor: 53, feature: None },
     Added { family: "CheckboxChange", variant: "*", minor: 53, feature: None },
+    Added { family: "ModelChange", variant: "ConvertNotes", minor: 53, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),

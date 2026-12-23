@@ -66,6 +66,7 @@
   "classic.conditional-new-rule": "Opens New Formatting Rule, to add a conditional formatting rule to the selected cells.",
   "classic.conditional-rules-manager": "Opens the Conditional Formatting Rules Manager, to order, edit and delete the rules.",
   "classic.consolidate": "Opens Consolidate, which brings ranges of the workbook together from the active cell on, by position or by the labels in their first row or column.",
+  "classic.convert-notes": "Makes every note of the worksheet a comment, after a warning that pictures and text formatting in them are removed.",
   "classic.convert-table": "Asks first, then removes the table at the active cell. Its cells keep their contents.",
   "classic.copy-cells": "Marks the selected cells as copied, for a paste in this workbook, and offers them to the system clipboard. With charts, pictures or shapes selected, copies those.",
   "classic.create-names": "Opens Create Names from Selection. The names and their ranges wait for review as one edit.",

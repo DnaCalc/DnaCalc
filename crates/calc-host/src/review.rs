@@ -382,6 +382,24 @@ fn readable(host: &HostState, sheet: SheetId) -> Result<(), String> {
     Ok(())
 }
 pub(crate) fn fresh_guid(host: &HostState, extra: &[&str]) -> String {
+    let mut used = used_guids(host);
+    used.extend(extra.iter().map(|id| id.to_ascii_uppercase()));
+    next_guid(&mut used, &mut 0)
+}
+
+/// The first free identity after the `last` one, which joins `used`.
+fn next_guid(used: &mut BTreeSet<String>, last: &mut u64) -> String {
+    loop {
+        *last += 1;
+        let id = format!("{{D1ACA118-0000-4000-8000-{last:012X}}}");
+        if used.insert(id.clone()) {
+            return id;
+        }
+    }
+}
+
+/// The identities of the workbook's notes, comments and people, as it is now and as its file has them.
+fn used_guids(host: &HostState) -> BTreeSet<String> {
     let mut used: BTreeSet<String> = host
         .loaded()
         .review_people()
@@ -410,13 +428,67 @@ pub(crate) fn fresh_guid(host: &HostState, extra: &[&str]) -> String {
             }
         }
     }
-    for id in extra {
-        used.insert(id.to_ascii_uppercase());
+    used
+}
+
+/// The edits that make every note of the worksheet a comment, in its place. A comment has no formatted text and no box
+/// of its own, and the note does not say when it was written.
+pub fn prepare_convert_notes(host: &HostState, sheet: SheetId) -> Result<Vec<CellEdit>, String> {
+    editable(host, sheet)?;
+    let mut notes = host.model().definitions().review_notes(sheet).to_vec();
+    let is_note = |note: &ReviewNote| !note.compatibility && !note.source.as_ref().is_some_and(ReviewSource::threaded);
+    if !notes.iter().any(is_note) {
+        return Err("This worksheet has no notes.".into());
     }
-    (1u64..)
-        .map(|n| format!("{{D1ACA118-0000-4000-8000-{n:012X}}}"))
-        .find(|id| !used.contains(id))
-        .expect("review identity")
+    let mut people: std::collections::BTreeMap<String, String> = host
+        .model()
+        .definitions()
+        .all_review_notes()
+        .flat_map(|(_, notes)| notes)
+        .filter_map(|note| match &note.source {
+            Some(ReviewSource::Thread { person, .. }) => Some((note.author.clone(), person.clone())),
+            _ => None,
+        })
+        .collect();
+    let (mut used, mut last) = (used_guids(host), 0);
+    let (comments, legacy) = (part_for(host, sheet, &notes, true)?, part_for(host, sheet, &notes, false)?);
+    let mut copies = Vec::new();
+    for note in notes.iter_mut().filter(|note| is_note(note)) {
+        if note.author.trim().is_empty() {
+            note.author = "Author".into();
+        }
+        let id = next_guid(&mut used, &mut last);
+        let person = people.entry(note.author.clone()).or_insert_with(|| next_guid(&mut used, &mut last)).clone();
+        copies.push(ReviewNote {
+            at: note.at,
+            author: format!("tc={id}"),
+            text: format!("{}: {}", note.author, note.text),
+            spans: Vec::new(),
+            source_xml: None,
+            source: Some(ReviewSource::NewNote { part: legacy.clone(), id: next_guid(&mut used, &mut last) }),
+            editable: false,
+            annotated: false,
+            compatibility: true,
+            shown: false,
+            frame: None,
+        });
+        *note = ReviewNote {
+            at: note.at,
+            author: std::mem::take(&mut note.author),
+            text: std::mem::take(&mut note.text),
+            spans: Vec::new(),
+            source_xml: None,
+            source: Some(ReviewSource::Thread { part: comments.clone(), id, parent: None, person, timestamp: None, resolved: false }),
+            editable: true,
+            annotated: false,
+            compatibility: false,
+            shown: false,
+            frame: None,
+        };
+    }
+    notes.extend(copies);
+    validate(host, sheet, &notes)?;
+    Ok(vec![CellEdit::ReviewNotes { sheet, notes }])
 }
 pub(crate) fn part_for(
     host: &HostState,

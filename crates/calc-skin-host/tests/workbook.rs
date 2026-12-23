@@ -10983,3 +10983,49 @@ fn dc_sei2d__checkboxes_are_inserted_ticked_deleted_and_saved() {
     commit(&host, ModelChange::Checkboxes { areas: vec![two], change: Untick }).unwrap();
     assert_eq!(left(&host), inserted[2..]);
 }
+
+/// Review > Notes > Convert to Comments, for notes the file holds and one from this session.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__notes_become_comments_and_stay_so_in_the_file() {
+    let (host, sheet) = workbook();
+    let change = |host: &SkinHost, id, change| {
+        let operator = port(host);
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, change))
+    };
+    let note = |column, author: &str, text: &str| ModelChange::ReviewCell {
+        at: Key(sheet.0, sheet.1, 2, column),
+        change: ReviewChange::NewNote { author: author.into(), text: text.into() },
+    };
+    let reopen = |host: &SkinHost| {
+        let mut bytes = Vec::new();
+        host.save_as("Notes.xlsx", calc_host::SpreadsheetFormat::Xlsx, |saved| { bytes = saved.to_vec(); Ok(()) }).unwrap();
+        SkinHost::new(HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap())
+    };
+    let shown = |host: &SkinHost| (2..5).map(|column| {
+        let at = Key(sheet.0, sheet.1, 2, column);
+        let review = ask(&port(host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells.into_iter().next()?.review?;
+        Some((review.threaded, review.messages.iter().map(|message| (message.author.clone(), message.text.clone())).collect::<Vec<_>>()))
+    }).collect::<Vec<_>>();
+    assert!(matches!(change(&host, 1, ModelChange::ConvertNotes { sheet }), Err(Refusal::Excel { .. })));
+    change(&host, 2, note(2, "Lee", "First")).unwrap();
+    change(&host, 3, note(3, "Ann", "Second")).unwrap();
+    let host = reopen(&host);
+    change(&host, 1, note(4, "Lee", "Third")).unwrap();
+    let as_notes = shown(&host);
+    let said = |threaded, author: &str, text: &str| Some((threaded, vec![(author.to_owned(), text.to_owned())]));
+    assert_eq!(as_notes, [said(false, "Lee", "First"), said(false, "Ann", "Second"), said(false, "Lee", "Third")]);
+    change(&host, 2, ModelChange::ConvertNotes { sheet }).unwrap();
+    let as_comments = [said(true, "Lee", "First"), said(true, "Ann", "Second"), said(true, "Lee", "Third")];
+    assert_eq!(shown(&host), as_comments);
+    port(&host).run(Operation::Undo).unwrap();
+    assert_eq!(shown(&host), as_notes);
+    port(&host).run(Operation::Redo).unwrap();
+    let host = reopen(&host);
+    assert_eq!(shown(&host), as_comments);
+    // A comment takes a reply, which a note does not.
+    let reply = ReviewChange::Comment { author: "Ann".into(), text: "Yes".into(), timestamp: "2026-12-23T10:00:00.00".into(), reply: true };
+    change(&host, 1, ModelChange::ReviewCell { at: Key(sheet.0, sheet.1, 2, 2), change: reply }).unwrap();
+    assert_eq!(shown(&host)[0].as_ref().unwrap().1.len(), 2);
+}

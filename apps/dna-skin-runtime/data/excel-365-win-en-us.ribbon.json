@@ -2666,6 +2666,10 @@
    "kind": "button",
    "command": "grid.previous-note"
   },
+  "ConvertComments": {
+   "kind": "button",
+   "command": "classic.convert-notes"
+  },
   "NextCommentLegacy": {
    "kind": "button",
    "command": "grid.next-note"
