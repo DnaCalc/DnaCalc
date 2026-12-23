@@ -340,6 +340,21 @@ impl CompiledPlan {
         limit
     }
 
+    /// Whether the plan calls user functions, and other cells may calculate while any of them
+    /// waits ([`crate::CallableBindings::allows_concurrent_async`]).
+    pub fn allows_concurrent_async(&self, functions: &crate::CallableBindings) -> bool {
+        let mut found = false;
+        for instruction in self.blocks.iter().flatten() {
+            if let Instruction::UserCall { binding, .. } = instruction {
+                found = true;
+                if !binding.is_some_and(|binding| functions.allows_concurrent_async(binding)) {
+                    return false;
+                }
+            }
+        }
+        found
+    }
+
     /// Every callback in this plan uses the cached observation boundary. This does not
     /// declare callbacks pure or allow their invocation order to be interchanged.
     pub fn only_cached_user_calls(&self, bindings: &crate::CallableBindings) -> bool {

@@ -518,6 +518,15 @@ pub struct RecalcWork {
     segment_scheduling: bool,
     parallel_scheduling: bool,
     has_fences: bool,
+    /// Whether other cells may calculate while a call waits, when no spill wave and no cycle stands.
+    overlap_scheduling: bool,
+    /// Whether a call has waited while others may calculate: from then on nodes are chosen by what
+    /// they read ([`choose_node`]) and no longer in sequence alone.
+    overlapping: bool,
+    /// Nothing can calculate before a waiting call returns. Meaningful while `async_waits` is not empty.
+    external_idle: bool,
+    /// The array whose placement no longer waits for earlier arrays ([`place_value`]).
+    place_now: Option<NodeId>,
     preferred_quanta: usize,
     urgent_interest: bool,
     service_clock: u64,
@@ -691,6 +700,8 @@ pub(crate) struct EvalShared<'a> {
     linked_input_version: u64,
     selection: EvalSelection,
     parallel_scheduling: bool,
+    overlapping: bool,
+    place_now: Option<NodeId>,
     reference_rank: &'a BySlot<usize>,
     destination: ResultDestination,
     pass: CalcPassId,
@@ -797,6 +808,8 @@ macro_rules! shared_of {
             linked_input_version: $work.linked_input_version,
             selection: $work.admission.selection,
             parallel_scheduling: $work.parallel_scheduling && $work.waves == 0,
+            overlapping: $work.overlapping && $work.can_overlap_async(),
+            place_now: $work.place_now,
             reference_rank: &$work.reference_rank,
             destination: $work.admission.destination,
             pass: $work.pass,
@@ -1759,9 +1772,10 @@ fn begin_with_scope(
     let boundary_caches =
         crate::read::BoundarySnapshot::capture(state, inputs, &admission.scope, &range_refused);
     let mut reference_rank = BySlot::new(state.nodes.len(), order.len());
-    let segment_scheduling = selection != EvalSelection::FormulaEntry
+    let overlap_scheduling = selection != EvalSelection::FormulaEntry
         && !iteration.enabled()
-        && inputs.definitions().data_tables().is_empty()
+        && inputs.definitions().data_tables().is_empty();
+    let segment_scheduling = overlap_scheduling
         && !order.iter().any(|node| {
             state.volatile.contains(node)
                 && matches!(
@@ -1783,7 +1797,10 @@ fn begin_with_scope(
                         .parallel_call_limit(&state.callables)
                         .is_some();
                 parallel |= allowed && instance.plan().has_user_calls();
-                instance.plan().has_user_calls() && !allowed
+                instance.plan().has_user_calls()
+                    && !allowed
+                    && !(overlap_scheduling
+                        && instance.plan().allows_concurrent_async(&state.callables))
             }
             Some(Binding::Refused(NotModeled::Compile(calc_fml::CompileError::NotModelled {
                 gap: calc_fml::Gap::UnknownFunction { .. },
@@ -1801,7 +1818,7 @@ fn begin_with_scope(
         segments.insert(node, own);
     }
     // An iterating recalculation, which can run many passes, has no use for it.
-    if segment_scheduling {
+    if overlap_scheduling {
         progress.keep_journal();
     }
     Ok(RecalcWork {
@@ -1819,6 +1836,10 @@ fn begin_with_scope(
         segments,
         segment_index: RefCell::default(),
         has_fences: segment != 0,
+        overlap_scheduling,
+        overlapping: false,
+        external_idle: false,
+        place_now: None,
         segment_scheduling,
         parallel_scheduling: parallel && segment_scheduling,
         preferred_quanta: 0,
@@ -2235,6 +2256,9 @@ pub fn step(
         let Some(node) = next_node(state, inputs, work) else {
             #[cfg(feature = "schedule-trace")]
             schedule_trace::record(work, || ScheduleStep::Spent);
+            if !work.async_waits.is_empty() {
+                break;
+            }
             if queue_certificate_repairs(state, inputs, work) {
                 #[cfg(feature = "schedule-trace")]
                 schedule_trace::record(work, || ScheduleStep::Repair);
@@ -2266,6 +2290,10 @@ pub fn step(
     {
         #[cfg(feature = "schedule-trace")]
         schedule_trace::record(work, || ScheduleStep::Repair);
+    }
+    if work.failure.is_none() && !work.async_waits.is_empty() {
+        work.external_idle =
+            !work.overlapping || !work.can_overlap_async() || choose_node(state, work).is_none();
     }
     let progress = work.progress();
     if let RecalcProgress::Pending { remaining } = progress {
@@ -2451,6 +2479,12 @@ fn apply(
             work.events.push(CalcEvent::AwaitingAsync(token.clone()));
             work.async_waits.insert(node, token);
             work.suspended.insert(node, local);
+            if !work.overlapping && work.can_overlap_async() {
+                work.overlapping = true;
+                if work.precedents.is_empty() {
+                    work.precedents = scheduling_precedents(state, inputs, &work.order);
+                }
+            }
         }
         Ok(Attempt::Done(done)) if work.preliminary.contains(&node) => {
             // The provisional entry ends without publishing its temporary value.
@@ -3026,8 +3060,10 @@ pub fn publish_ready(
         return None;
     }
     let flush = work.fence_flush;
+    // While only waiting calls are left, everything that is finished shows.
+    let waiting = work.publication_fences && work.overlapping && work.is_waiting_external();
     if work.failure.is_some()
-        || work.preferred.is_empty() && flush.is_none()
+        || work.preferred.is_empty() && flush.is_none() && !waiting
         || work.waves != 0
         || !work.rewave.is_empty()
         || work.iterating()
@@ -3065,6 +3101,17 @@ pub fn publish_ready(
                 }),
         );
     }
+    if waiting {
+        let held: BTreeSet<_> = candidates.iter().copied().collect();
+        candidates.extend(
+            work.progress
+                .staged_results()
+                .filter(|(node, result)| {
+                    !held.contains(node) && !work.already_published(*node, result)
+                })
+                .map(|(node, _)| node),
+        );
+    }
     candidates.sort_by_key(|node| work.reference_rank.get(node).copied().unwrap_or(usize::MAX));
     let empty = Progress::new(0);
     let mut changes = Vec::new();
@@ -3079,7 +3126,12 @@ pub fn publish_ready(
         let prefix = in_prefix(node);
         let at = live_anchor(state, node);
         if !prefix
-            && (inputs.definitions().array(at).is_some()
+            && (inputs.definitions().array(at).is_some_and(|array| {
+                // One value in its own cell changes nothing about which cells are filled.
+                !(waiting
+                    && matches!(array.kind(), ArrayKind::Dynamic { .. })
+                    && array.area().cell_count() == 1)
+            })
                 || state.spills.get(at).is_some()
                 || work.spills.get(at).is_some())
         {
@@ -5556,11 +5608,15 @@ fn order_map(
 /// formulas must be calculated again because a spill's area changed, the next wave begins.
 fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> Option<NodeId> {
     loop {
-        if work.is_waiting_external() {
+        if !work.async_waits.is_empty() && !(work.overlapping && work.can_overlap_async()) {
             return None;
         }
         if let Some(node) = interested_node(state, work) {
             return Some(node);
+        }
+        // What is left reads a waiting call, or waits behind a fence or an array that one holds.
+        if !work.async_waits.is_empty() {
+            return None;
         }
         if work.segment_scheduling
             && (work.has_fences || !work.preferred.is_empty())
@@ -5790,6 +5846,7 @@ fn parallel_reservations(
     for (node, local) in work
         .suspended
         .iter()
+        .filter(|(node, _)| !work.async_waits.contains_key(node))
         .map(|(node, local)| (Some(*node), local))
         .chain(std::iter::once((
             work.local.current_node.get(),
@@ -5807,9 +5864,13 @@ fn parallel_reservations(
     Some((*held.values().min()?, held.into_keys().collect()))
 }
 
+/// The node [`interested_node`] takes next, the quanta the preferred nodes have had, and where it is
+/// queued: in `ready`, or after `next` in `order`.
+type Choice = (NodeId, usize, Result<usize, usize>);
+
 /// Choose one quantum without moving admitted reference ranks. Off-interest
 /// work gets the eighth contested quantum; pool cells share by service age.
-fn interested_node(state: &EngineState, work: &mut RecalcWork) -> Option<NodeId> {
+fn choose_node(state: &EngineState, work: &RecalcWork) -> Option<Choice> {
     let parallel = parallel_reservations(state, work);
     let completed_placement = work.parallel_scheduling
         && (work.local.placement.is_some()
@@ -5817,11 +5878,12 @@ fn interested_node(state: &EngineState, work: &mut RecalcWork) -> Option<NodeId>
                 .suspended
                 .values()
                 .any(|local| local.placement.is_some()));
-    if !work.segment_scheduling
-        || (!work.has_fences
-            && work.preferred.is_empty()
-            && parallel.is_none()
-            && !completed_placement)
+    if !work.overlapping
+        && (!work.segment_scheduling
+            || (!work.has_fences
+                && work.preferred.is_empty()
+                && parallel.is_none()
+                && !completed_placement))
         || work.waves != 0
         || !work.cyclic.is_empty()
     {
@@ -5860,11 +5922,27 @@ fn interested_node(state: &EngineState, work: &mut RecalcWork) -> Option<NodeId>
         0
     };
     let mut unqueued = BTreeSet::new();
-    let (node, place) = loop {
-        let candidates = index.nodes[segment][from..]
+    // An array whose result fills more than its own cell, held until the earlier arrays are placed.
+    let holds_placement = |node: NodeId| {
+        work.overlapping
+            && (work.local.current_node.get() == Some(node) && work.local.placement.is_some()
+                || work.suspended.get(&node).is_some_and(|local| local.placement.is_some()))
+    };
+    // With a call waiting, the evaluated prefix of the index stops at it, so the queue is scanned instead.
+    let queue = || work.ready.iter().chain(&work.order[work.next..]).copied();
+    let queued = work.overlapping && by_rank;
+    let mut release_arrays = false;
+    loop {
+        let candidates = index.nodes[segment][if queued { index.nodes[segment].len() } else { from }..]
             .iter()
             .copied()
+            .chain(queue().take(if queued { usize::MAX } else { 0 }))
+            .filter(|node| !queued || work.segments.get(node) == Some(&segment))
             .filter(|node| !work.progress.is_evaluated(*node) && !work.waits_on.contains_key(node))
+            .filter(|node| !work.async_waits.contains_key(node))
+            .filter(|node| {
+                release_arrays || !holds_placement(*node) || first_array() == Some(*node)
+            })
             .filter(|node| !unqueued.contains(node))
             .filter(|node| {
                 work.precedents
@@ -5895,7 +5973,8 @@ fn interested_node(state: &EngineState, work: &mut RecalcWork) -> Option<NodeId>
                 }
             })
             .filter(|node| {
-                !is_array(*node)
+                work.overlapping
+                    || !is_array(*node)
                     || first_array() == Some(*node)
                     || work.parallel_scheduling && parallel_limit(state, *node).is_some()
             });
@@ -5935,29 +6014,43 @@ fn interested_node(state: &EngineState, work: &mut RecalcWork) -> Option<NodeId>
             (Some(_), Some((_, _, node))) if work.preferred_quanta >= 7 => (node, 0),
             (Some((_, _, node)), Some(_)) => (node, work.preferred_quanta + 1),
             (Some((_, _, node)), None) | (None, Some((_, _, node))) => (node, 0),
+            (None, None) if work.overlapping && !release_arrays && work.async_waits.is_empty() => {
+                release_arrays = true;
+                continue;
+            }
             (None, None) => return None,
         };
         // Only a queued node can be chosen. The one chosen is near the front of its queue.
         if let Some(position) = work.ready.iter().position(|held| *held == node) {
-            break (node, (quanta, Ok(position)));
+            return Some((node, quanta, Ok(position)));
         }
         if let Some(position) = work.order[work.next..]
             .iter()
             .position(|held| *held == node)
         {
-            break (node, (quanta, Err(position)));
+            return Some((node, quanta, Err(position)));
         }
         unqueued.insert(node);
-    };
-    drop(index);
-    let (quanta, position) = place;
+    }
+}
+
+/// Takes the node [`choose_node`] chooses from its queue.
+fn interested_node(state: &EngineState, work: &mut RecalcWork) -> Option<NodeId> {
+    let (node, quanta, position) = choose_node(state, work)?;
     work.preferred_quanta = quanta;
+    let holds = if work.local.current_node.get() == Some(node) {
+        work.local.placement.is_some()
+    } else {
+        work.suspended.get(&node).is_some_and(|local| local.placement.is_some())
+    };
+    work.place_now = (work.overlapping && holds).then_some(node);
     match position {
         Ok(position) => {
             work.ready.remove(position);
         }
         Err(position) => {
-            work.order.swap(work.next, work.next + position);
+            // The others keep their order, in which a producer comes before its readers.
+            work.order[work.next..=work.next + position].rotate_right(1);
             work.next += 1;
         }
     }
@@ -7373,8 +7466,9 @@ fn certificate_broken(
         })
 }
 
-/// Only pure candidates may be semantically evaluated again after a producer/footprint
-/// changes. An effectful cone needs a continuation; it never re-enters through this path.
+/// Only pure candidates, and calls that allow it
+/// ([`calc_fml::UserFunction::allows_concurrent_async`]), may be semantically evaluated again after a
+/// producer/footprint changes. An effectful cone needs a continuation; it never re-enters through this path.
 fn queue_certificate_repairs(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -7394,7 +7488,8 @@ fn queue_certificate_repairs(
     }
     let pure = invalid.iter().all(|node| {
         matches!(state.bindings.get(node),
-        Some(Binding::Placed(instance, _)) if !instance.plan().has_user_calls())
+        Some(Binding::Placed(instance, _)) if !instance.plan().has_user_calls()
+            || instance.plan().allows_concurrent_async(&state.callables))
     });
     if !pure || work.waves >= MAX_WAVES {
         refuse_unsettled(state, inputs, work, invalid);
@@ -8308,6 +8403,7 @@ fn evaluate_unstamped(
         let formula_cell = matches!(inputs.cell(cell), Some(CellInput::Formula(_)));
         if named
             && formula_cell
+            && !shared.overlapping
             && !shared.waits_on.contains_key(&on)
             && !shared.ready.contains(&on)
             && !shared.cyclic.contains(&on)
@@ -8452,10 +8548,16 @@ fn place_value(
         // unknown outside array whose children overlap this new spill.
         return Err(mixed_range_spill_failure());
     }
-    if shared.parallel_scheduling
-        && matches!(role, ArrayRole::Spill)
-        && parallel_limit(state, node).is_some()
-    {
+    let holds = if shared.overlapping {
+        // Which of two arrays gets a cell both would fill must not depend on which call returns first.
+        shared.place_now != Some(node)
+            && value
+                .as_array()
+                .is_some_and(|array| !array.is_boxed() && array.cell_count() > 1)
+    } else {
+        shared.parallel_scheduling && parallel_limit(state, node).is_some()
+    };
+    if holds && matches!(role, ArrayRole::Spill) {
         let rank = shared
             .reference_rank
             .get(&node)
@@ -8902,18 +9004,14 @@ impl RecalcWork {
     pub fn pending_async(&self) -> impl Iterator<Item = &AsyncToken> {
         self.async_waits.values()
     }
-    /// Whether work is waiting for an external completion.
+    /// Whether work is waiting for an external completion, with nothing to calculate before it.
     pub fn is_waiting_external(&self) -> bool {
-        if self.async_waits.is_empty() {
-            return false;
-        }
-        // Every user call is an observation fence. Its state lane remains held while parked.
-        // No later segment may enter or publish through this fence.
-        let segment = active_segment(self);
-        self.async_waits
-            .keys()
-            .any(|node| self.segments.get(node).copied() == segment)
-            || self.next == self.order.len() && self.ready.is_empty()
+        !self.async_waits.is_empty() && self.external_idle
+    }
+    /// Whether other cells may calculate while a call waits. A later wave and a standing cycle
+    /// calculate in sequence, which a waiting call stops.
+    fn can_overlap_async(&self) -> bool {
+        self.overlap_scheduling && self.waves == 0 && self.cyclic.is_empty()
     }
     /// Validate the admitted target and every argument read before delivering to its existing
     /// activation. This executes no provider code and never starts a replacement evaluation.
@@ -8986,6 +9084,17 @@ impl RecalcWork {
             })
             || !crate::contract::name_bindings_valid(inputs, &local.name_reads)
         {
+            if self.overlapping {
+                // Another cell changed what this call read while it waited (an array that grew over a
+                // blank argument): the call is made again with the arguments as they are now.
+                self.async_waits.remove(&node);
+                self.external_idle = false;
+                let own = self.suspended.remove(&node).expect("the waiting activation");
+                let other = std::mem::replace(&mut self.local, own);
+                record_reevaluation(state, self, node, ReevaluationReason::DependencyRepair);
+                self.local = other;
+                self.ready.push_front(node);
+            }
             return Err(AsyncRejection::ArgumentsChanged);
         }
         // An asynchronous XLL answer of xltypeMissing is an empty value: Excel 16.0.20625.20142
@@ -9004,6 +9113,7 @@ impl RecalcWork {
             return Err(AsyncRejection::ContinuationUnavailable);
         }
         self.async_waits.remove(&node);
+        self.external_idle = false;
         self.async_resumed.insert(node);
         self.ready.push_front(node);
         Ok(())
