@@ -1,14 +1,62 @@
-pub(crate) fn measured_xlc(
+//! What a command of a C API add-in does to a workbook: Excel's own commands (`xlc...`), and the workbook of a
+//! host without COM, where the add-in was rebuilt for Linux or for a page (dc-4oxcr).
+
+use crate::automation::WorkbookAutomation;
+use calc_object_model::addin_calls::AddinObjects;
+use calc_value::{CalcValue, ReferenceLike, SheetId};
+pub use calc_xll_values::MacroWorkbook;
+use std::rc::Rc;
+
+/// One workbook as the commands of rebuilt add-ins see it. The caller lends the model its session
+/// ([`WorkbookAutomation::with_event_session`]) around each command.
+pub struct AddinWorkbook {
+    model: Rc<WorkbookAutomation>,
+    objects: Rc<AddinObjects>,
+}
+
+impl AddinWorkbook {
+    /// `objects` are the program's own, since an add-in can keep an object from one command to the next.
+    pub fn new(model: Rc<WorkbookAutomation>, objects: Rc<AddinObjects>) -> Self {
+        Self { model, objects }
+    }
+}
+
+impl MacroWorkbook for AddinWorkbook {
+    fn active_sheet(&self) -> Option<SheetId> {
+        self.model.macro_sheet()
+    }
+    fn sheet_name(&self, sheet: SheetId) -> Result<String, String> {
+        self.model.sheet_with_book(sheet).map_err(|why| why.description())
+    }
+    fn sheet_named(&self, name: &str) -> Option<SheetId> {
+        self.model.sheet_by_text(name)
+    }
+    fn read(&self, reference: &ReferenceLike) -> Result<CalcValue, String> {
+        self.model.xl_coerce(reference).map_err(|why| why.description())
+    }
+    fn set(&self, destination: &ReferenceLike, value: Option<&CalcValue>) -> Result<(), String> {
+        self.model.xl_set(destination, value).map_err(|why| why.description())
+    }
+    fn command(&self, function: i32, operands: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)> {
+        measured_xlc(self.model.as_ref(), function, operands)
+    }
+    fn object(&self, operands: &[CalcValue]) -> CalcValue {
+        self.objects.call(self.model.as_ref(), operands)
+    }
+}
+
+/// Run one of Excel's own commands, in the forms that Excel was asked about.
+pub fn measured_xlc(
     model: &dyn calc_object_model::ObjectModel,
     function: i32,
-    operands: &[calc_value::CalcValue],
-) -> Result<Option<calc_value::CalcValue>, (i32, String)> {
-    use calc_host::c_api_commands::{XlcError, command_for_callback, execute};
+    operands: &[CalcValue],
+) -> Result<Option<CalcValue>, (i32, String)> {
+    use crate::c_api_commands::{XlcError, command_for_callback, execute};
     use calc_object_model::{
         AutoValue,
         profile::worksheet_function::{from_calc, to_calc},
     };
-    use calc_xll_abi::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER, XL_INTL, XL_PROMPT};
+    use calc_xll_values::{FAILED, INVALID_COUNT, INVALID_FUNCTION, INVALID_OPER, XL_INTL, XL_PROMPT};
 
     let unsupported = || {
         (
@@ -56,7 +104,7 @@ pub(crate) fn measured_xlc(
         .collect::<Result<Vec<_>, _>>()
         .map_err(|error| (INVALID_OPER, error.description()))?;
     match execute(model, command.ordinal, &args) {
-        Ok(AutoValue::Bool(value)) => Ok(Some(calc_value::CalcValue::logical(value))),
+        Ok(AutoValue::Bool(value)) => Ok(Some(CalcValue::logical(value))),
         Ok(value @ AutoValue::Error(_)) if command.xlm == "RUN" => to_calc(&value)
             .map(Some)
             .map_err(|error| (FAILED, error.description())),
@@ -73,13 +121,13 @@ pub(crate) fn measured_xlc(
 #[cfg(test)]
 mod tests {
     use super::measured_xlc;
-    use calc_host::{
+    use crate::{
         HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent,
         automation::{AutomationHost, WorkbookAutomation},
     };
     use calc_object_model::{AutoError, AutoValue, Call, Descriptor, InvokeKind, ObjectModel};
     use calc_value::{CalcValue, CellKey, ExcelText, WorksheetErrorCode};
-    use calc_xll_abi::{XL_COMMAND, XL_INTL, XL_PROMPT};
+    use calc_xll_values::{XL_COMMAND, XL_INTL, XL_PROMPT};
     use std::{
         cell::{Cell, RefCell},
         rc::Rc,
@@ -139,12 +187,12 @@ mod tests {
     fn c2_workbook_command_replay() {
         let mut session = HostSession::open(
             Arc::new(MemorySource::new(
-                include_bytes!("../../../crates/calc-host/tests/fixtures/dc_09v/formats.xlsx")
+                include_bytes!("../tests/fixtures/dc_09v/formats.xlsx")
                     .to_vec(),
             )),
             &OpenPolicy::default(),
             HostOptions {
-                calc_mode: Some(calc_host::CalcMode::Automatic),
+                calc_mode: Some(crate::CalcMode::Automatic),
                 ..Default::default()
             },
         )
@@ -290,7 +338,7 @@ mod tests {
         ] {
             assert_eq!(
                 run(109, &[text(&bad_select)]).unwrap_err().0,
-                calc_xll_abi::FAILED,
+                calc_xll_values::FAILED,
                 "{bad_select}"
             );
         }

@@ -36,6 +36,7 @@ calc-macro-security = { path = "../../crates/calc-macro-security" }
 calc-verdict = { path = "../calc-verdict" }
 smart-fuzz = { path = "../smart-fuzz" }
 # The site pages the applications link to (`calc_skin::site`); the content pack checks each is built.
+calc-object-model = { path = "../../crates/calc-object-model" }
 calc-skin = { path = "../../crates/calc-skin" }
 # The skin reference checks the shipped documents with the runtime's own check and resolves their bindings
 # in a host (`skin_reference.rs`, dc-ceqxn).

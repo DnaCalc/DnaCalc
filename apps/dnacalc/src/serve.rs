@@ -593,6 +593,8 @@ struct Owner {
     /// The workbook channel the person last acted in, or last opened: the channel of the runtime's active
     /// workbook, where an add-in's macros write (dc-gn3uh, dc-5rokn).
     active: Option<(u64, u32)>,
+    /// What the commands of the native add-ins keep between their runs.
+    macros: calc_skin_host::AddinMacros,
     /// The channel whose sheets the add-ins' C API was last given.
     bound: Option<(u64, u32)>,
     /// The page that draws a macro's UserForms.
@@ -607,8 +609,8 @@ fn startup_desk(vba: &VbaAddins, addins: &ApplicationAddins) -> Rc<AddinDesk> {
     for addin in vba.iter() {
         desk.set(startup_addin(calc_skin::AddinKind::Vba, addin.key(), calc_skin_host::vba_addin_features(addin)));
     }
-    for (kind, path, functions) in addins.others() {
-        desk.set(startup_addin(kind, &path, calc_skin::AddinFeatures::of(functions, false)));
+    for (kind, path, features) in addins.others() {
+        desk.set(startup_addin(kind, &path, features));
     }
     desk
 }
@@ -626,6 +628,38 @@ fn startup_addin(kind: calc_skin::AddinKind, path: &str, features: calc_skin::Ad
         approval: None,
         error: None,
         notes: Vec::new(),
+    }
+}
+
+/// What a page can ask of the add-ins of `dnacalc serve`: VBA add-ins of its own, and the commands of the ones that
+/// `--addin` loaded.
+struct ServedAddins<'a> {
+    page: calc_skin_host::PageAddins<'a>,
+    conns: &'a BTreeMap<u64, Conn>,
+    addins: &'a ApplicationAddins,
+    macros: &'a calc_skin_host::AddinMacros,
+}
+
+impl calc_skin_host::AddinProvider for ServedAddins<'_> {
+    fn browse(&mut self) -> Result<Option<calc_skin::AddinSummary>, String> {
+        self.page.browse()
+    }
+
+    fn load(&mut self, load: calc_skin_host::AddinLoad<'_>) -> calc_skin_host::AddinLoaded {
+        self.page.load(load)
+    }
+
+    fn unload(&mut self, addin: &calc_skin::AddinSummary) -> calc_skin_host::AddinUnloaded {
+        self.page.unload(addin)
+    }
+
+    fn run(&mut self, _: &calc_skin::AddinSummary, command: &str, workbook: calc_skin::WorkbookId) -> Result<(), String> {
+        let hosts = self.conns.values().flat_map(|conn| conn.channels.values()).filter_map(|entry| match entry {
+            Entry::Skin(skin, _) => Some(skin.host()),
+            Entry::Office(_) => None,
+        });
+        let host = hosts.into_iter().find(|host| host.workbook() == workbook).ok_or("The workbook it was asked for is closed.")?;
+        self.macros.run(host, command, |workbook| self.addins.run_command_on(command, workbook))
     }
 }
 
@@ -650,6 +684,7 @@ impl Owner {
             policy,
             active: None,
             bound: None,
+            macros: Default::default(),
             forms,
             agents,
         };
@@ -957,7 +992,7 @@ impl Owner {
         let Some((id, channel)) = self.active else {
             return;
         };
-        if !self.addins.native_loaded() {
+        if !self.addins.has_queued_macros() {
             return;
         }
         let rebind = self.bound != self.active;
@@ -989,45 +1024,10 @@ impl Owner {
             self.addins.bind_sheets(&sheets);
             self.bound = self.active;
         }
-        let sets = match self.addins.run_queued_macros() {
-            Ok(sets) => sets,
-            Err(reason) => {
-                let _ = conn.out.send(Out::Fail(format!("an add-in macro failed: {reason}")));
-                return;
-            }
-        };
-        if sets.is_empty() {
-            return;
-        }
-        let entered = entry.with_workbook(&runtime, |_, session| {
-            for (destination, value) in &sets {
-                for area in destination.areas() {
-                    for row in area.first().row()..=area.last().row() {
-                        for column in area.first().column()..=area.last().column() {
-                            let Ok(at) = calc_host::value::CellKey::new(area.sheet(), row, column) else {
-                                continue;
-                            };
-                            let text = match value.as_ref().map(|v| v.core_ref()) {
-                                None | Some(calc_host::value::CoreRef::Empty) => String::new(),
-                                Some(calc_host::value::CoreRef::Number(n)) => n.to_string(),
-                                Some(calc_host::value::CoreRef::Logical(b)) => (if b { "TRUE" } else { "FALSE" }).into(),
-                                Some(calc_host::value::CoreRef::Text(t)) => {
-                                    format!("'{}", String::from_utf16_lossy(t.utf16_code_units()))
-                                }
-                                Some(other) => return Err(format!("xlSet of {other:?} is not entered yet")),
-                            };
-                            let receipt = session.dispatch(calc_host::SkinIntent::EnterCell { at, text });
-                            if !receipt.accepted() {
-                                return Err(format!("xlSet was refused: {:?}", receipt.error));
-                            }
-                        }
-                    }
-                }
-            }
-            Ok(())
-        });
-        if let Some(Err(reason)) = entered {
-            let _ = conn.out.send(Out::Fail(reason));
+        let Entry::Skin(skin, _) = entry else { return };
+        let ran = self.macros.run(skin.host(), "an add-in's macro", |workbook| self.addins.run_queued_macros(workbook));
+        if let Err(reason) = ran {
+            let _ = conn.out.send(Out::Fail(format!("an add-in macro failed: {reason}")));
         }
         let mut posts = Packets::new();
         if let Err(reason) = entry.workbook_posts(&mut posts) {
@@ -1071,7 +1071,7 @@ impl Owner {
             return;
         }
         let conns = &self.conns;
-        self.desk.clone().serve(&mut calc_skin_host::PageAddins {
+        let page = calc_skin_host::PageAddins {
             vba: &mut self.vba,
             placement: calc_host_vba::Placement::new_book_in(&self.runtime),
             base: self.addins.functions().clone(),
@@ -1082,7 +1082,8 @@ impl Owner {
                     Entry::Office(_) => Ok(()),
                 })
             },
-        });
+        };
+        self.desk.clone().serve(&mut ServedAddins { page, conns, addins: &self.addins, macros: &self.macros });
     }
 
     fn tick(&mut self, elapsed: Duration) {
@@ -1401,6 +1402,7 @@ mod tests {
             policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
+            macros: Default::default(),
             forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
@@ -1463,6 +1465,7 @@ mod tests {
             policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
+            macros: Default::default(),
             forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
@@ -1545,6 +1548,7 @@ mod tests {
             policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
+            macros: Default::default(),
             forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, _replies) = mpsc::channel();
@@ -1578,6 +1582,80 @@ mod tests {
         assert_eq!(shown(&mut owner, 0, 1), "", "the other channel's workbook is not written");
     }
 
+    /// Native-only: compiles the C add-in of the page's own tests as a Linux library. A person runs its command from
+    /// the page, and it edits the workbook through the object model and the C API (dc-4oxcr).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_native_add_ins_command_edits_the_workbook_of_the_page_that_ran_it() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let include = root.join("crates/calc-xll-abi/include");
+        let library = std::env::temp_dir().join(format!("dnacalc-command-{}.xll", std::process::id()));
+        let built = std::process::Command::new(std::env::var_os("CC").unwrap_or_else(|| "cc".into()))
+            .args(["-shared", "-fPIC", "-fshort-wchar", "-I"])
+            .arg(&include)
+            .arg(root.join("apps/dna-calc-preview/tests/fixtures/page_xll.c"))
+            .arg(include.join("xlcall.c"))
+            .args(["-lm", "-o"])
+            .arg(&library)
+            .status()
+            .expect("a C compiler is needed to build the add-in");
+        assert!(built.success());
+        let level = MacroSecurity::Unguarded;
+        let vba = VbaAddins::default();
+        let addins = ApplicationAddins::load(&[library.display().to_string()], level, &NO_DOCUMENT).unwrap();
+        let mut owner = Owner {
+            agents: String::new(),
+            desk: startup_desk(&vba, &addins),
+            vba,
+            runtime: american_runtime(),
+            conns: BTreeMap::new(),
+            addins,
+            policy: MacroPolicy::pinned_for_serve(level),
+            active: None,
+            bound: None,
+            macros: Default::default(),
+            forms: userforms::BrowserForms::new(mpsc::channel().1),
+        };
+        let (out, _replies) = mpsc::channel();
+        owner.handle(ToOwner::Join(1, out));
+        owner.text(1, calc_skin_host::SKIN_HANDSHAKE).unwrap();
+        owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE)).unwrap();
+        let addin = owner.desk.list().addins.remove(0);
+        assert_eq!(addin.features.commands, ["FillSquares"]);
+        let workbook = {
+            let Some(Entry::Skin(skin, _)) = owner.conns[&1].channels.get(&1) else { panic!("a skin channel") };
+            skin.host().workbook()
+        };
+        assert!(owner.desk.ask_run(addin.id.clone(), "PAGE.TWICE".into(), workbook).is_err(), "a function is no command");
+        owner.desk.ask_run(addin.id, "FillSquares".into(), workbook).unwrap();
+        owner.tick(Duration::ZERO);
+        assert_eq!(owner.desk.list().addins[0].error, None);
+        for _ in 0..50 {
+            owner.tick(Duration::from_millis(20));
+        }
+        let shown = |owner: &mut Owner, channel: u32| {
+            let runtime = owner.runtime.clone();
+            let entry = owner.conns.get_mut(&1).unwrap().channels.get_mut(&channel).unwrap();
+            entry
+                .with_workbook(&runtime, |_, session| {
+                    let sheet = session.host().sheets()[0].id();
+                    let cells = [(1, 7), (2, 7), (3, 7), (1, 8), (2, 8)];
+                    let cells = cells.map(|(row, column)| calc_host::value::CellKey::new(sheet, row, column).unwrap());
+                    let shown = crate::session::project(session, cells.to_vec());
+                    let numbers = shown.iter().map(|cell| match cell.value() {
+                        calc_host::ProjectedValue::Literal(value)
+                        | calc_host::ProjectedValue::Calculated { value, .. } => value.as_number(),
+                        _ => None,
+                    });
+                    numbers.collect::<Vec<_>>()
+                })
+                .unwrap()
+        };
+        assert_eq!(shown(&mut owner, 1), [1., 4., 9., 98., 99.].map(Some));
+        assert_eq!(shown(&mut owner, 0), [None; 5], "the other channel's workbook is not written");
+        std::fs::remove_file(library).unwrap();
+    }
+
     /// Native-only: runs the same native workbook code and opens a new authored package.
     #[test]
     fn serve_retains_office_functions_when_the_skin_opens_a_workbook() {
@@ -1595,6 +1673,7 @@ mod tests {
             policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
+            macros: Default::default(),
             forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
@@ -1648,6 +1727,7 @@ mod tests {
             policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
+            macros: Default::default(),
             forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
@@ -1694,6 +1774,7 @@ mod tests {
                 policy: MacroPolicy::pinned_for_serve(level),
                 active: None,
                 bound: None,
+                macros: Default::default(),
                 forms: userforms::BrowserForms::new(mpsc::channel().1),
             };
             let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
@@ -1744,6 +1825,7 @@ mod tests {
             policy: MacroPolicy::pinned_for_serve(level),
             active: None,
             bound: None,
+            macros: Default::default(),
             forms: userforms::BrowserForms::new(mpsc::channel().1),
         };
         let (out, replies) = mpsc::channel();
@@ -1926,6 +2008,7 @@ End Sub
                 policy,
                 active: None,
                 bound: None,
+                macros: Default::default(),
                 forms: userforms::BrowserForms::new(mpsc::channel().1),
             };
             let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };

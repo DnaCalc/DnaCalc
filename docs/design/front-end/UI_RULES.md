@@ -1,8 +1,8 @@
 # Rules every view keeps
 
 The engine is judged by Excel. The UI cannot be, because it is where DNA Calc differs from Excel on purpose. These
-rules say what is right there. A UI fuzzer will check them; until it exists they guide tests and reviews. The names of
-the parts are in [UI_MODEL.md](UI_MODEL.md).
+rules say what is right there. A UI fuzzer checks those that need no page (see "The fuzzer" below); the others guide
+tests and reviews. The names of the parts are in [UI_MODEL.md](UI_MODEL.md).
 
 The line between the two is the message a view sends (`WorkbookRequest`, level 7 of the model). Above it a view may
 behave as we decide. From the message on, the workbook does what Excel does, whichever view, library or platform sent
@@ -52,6 +52,32 @@ A difference listed here is not reported again. One that is not listed is a faul
 
 The ribbon's own differences are not collected here yet. That whole-sheet Print Selection is refused is a gap
 (dc-971p.57), not a decision.
+
+## The fuzzer
+
+`cargo xtask ui-fuzz run [--seconds <s>] [--seed <n>] [--out <dir>]` opens an empty workbook, sends it up to 14 random
+things a person does (entries, edits of every kind, Undo and Redo, selections, previews and questions) as a view would,
+and checks the rules after each. It needs no browser and no Excel. The program is `tools/ui-fuzz`.
+
+| Rule | What is compared |
+|---|---|
+| 2 | After each accepted edit: one more undo step, Undo gives what was there, Redo gives what the edit made |
+| 3 | A preview, a selection or a question leaves the content and the undo history as they were |
+| 5 | A refusal leaves the content and the undo history as they were; an accepted plain entry is in its cell |
+| 6 | What a second view was sent equals what it reads afresh |
+| 7 | An edit made against an older state is refused with nothing changed, or is one edit that Undo takes back |
+| 9 | A view that connects now reads the same as the one that was there |
+
+The content is the sheets with rows 1 to 16 and columns A to J, their row and column sizes, conditional rules, names and
+tables. Values that wait for F9 under manual calculation, and the numbers of circular references, are left out of the
+comparison of Undo, because they depend on what was calculated before.
+
+A broken rule is cut down to a few steps and written to `<dir>/findings`; `cargo xtask ui-fuzz check <case.json>` runs it
+again. The run ends with exit code 1 when it found something without a bead. A fault that has a bead gets a line in
+`tools/ui-fuzz/known.tsv`, and its repair takes the line out.
+
+Not checked yet: the selection after a refusal (rule 5), late and repeated replies (rule 7), objects such as charts and
+shapes, notes, and everything marked "Page".
 
 ## Sorting what a fuzzer finds
 

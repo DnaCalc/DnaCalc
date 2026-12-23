@@ -97,3 +97,11 @@ fn local_source_references_preserve_sheet_quoting_and_refuse_ambiguous_names() {
         }
     );
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_person_is_not_offered_the_command_an_add_in_registers_for_itself() {
+    let commands = ["Tidy", "SyncMacro_9237cce35d3a55ca8d5b89fe18a62fbb", "build_report", "Tidy"].map(String::from);
+    let features = calc_skin::AddinFeatures::default().with_commands(commands.into());
+    assert_eq!(features.commands, ["build_report", "Tidy"]);
+}

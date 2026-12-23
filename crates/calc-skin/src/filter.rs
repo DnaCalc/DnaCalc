@@ -53,7 +53,7 @@ pub enum PivotRule {
     /// The labels, compared with a text as typed. `?` stands for any character and `*` for any text.
     Label { test: PivotTest, text: String, upper: Option<String> },
     /// The dates, compared with a date as typed in the workbook's region. The tests of parts of a text do not apply.
-    /// New in 1.53, as `Period`.
+    /// New in 1.54, as `Period`.
     Date { test: PivotTest, date: String, upper: Option<String> },
     /// The dates of a period. A period around today moves whenever the table is laid out anew.
     Period(FilterPeriod),

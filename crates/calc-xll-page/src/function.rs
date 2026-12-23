@@ -44,7 +44,8 @@ pub(crate) fn codes(signature: &XllSignature) -> Result<Vec<&'static str>, Strin
             Oper12 => "Q",
             Oper12Reference => "U",
             AsyncHandle => "X",
-            Void if signature.asynchronous => ">",
+            // A command may return nothing; a function that does is an asynchronous one.
+            Void if signature.asynchronous || signature.arguments.is_empty() => ">",
             // The Excel 4 types (`xloper`, narrow text and FP) and what native code changes in place.
             kind => return Err(format!("dc-snz.2: its type {kind:?} is not supported in a page")),
         })
@@ -75,6 +76,35 @@ pub(crate) fn invoke(
     match enter(addin, registration, arguments, context, None)? {
         Entered::Value(value) => Ok(value),
         Entered::Waiting => unreachable!("only a call with a request waits"),
+    }
+}
+
+/// Run a registered command, which takes no arguments and whose result means nothing to anyone.
+pub(crate) fn run(
+    addin: &Rc<Addin>,
+    registration: &Rc<Registration>,
+    workbook: &dyn MacroWorkbook,
+) -> Result<(), String> {
+    if addin.state.borrow().closed {
+        return Err("The add-in has ended.".into());
+    }
+    let codes = codes(&registration.signature)?;
+    if codes.len() != 1 {
+        return Err("dc-snz.2: a command with arguments is not supported in a page".into());
+    }
+    let mut request = Out::default();
+    request.u8(2);
+    request.name(&registration.procedure);
+    request.u32(1);
+    request.name(codes[0]);
+    let before = addin.state.borrow().refusals.len();
+    let mut frame = Frame::command(addin, registration, workbook);
+    let ran = addin.request(&request, &mut |call| frame.serve(call));
+    // What the host could not do for it, said once with this run.
+    let refused = addin.state.borrow_mut().refusals.split_off(before);
+    match (ran, refused.into_iter().next()) {
+        (Err(why), _) | (Ok(_), Some(why)) => Err(why),
+        (Ok(_), None) => Ok(()),
     }
 }
 

@@ -1,5 +1,6 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
+mod addin_macros;
 mod addins;
 mod agent;
 mod application_input;
@@ -55,6 +56,7 @@ mod waiting_macro;
 mod watched;
 mod wire_session;
 
+pub use addin_macros::AddinMacros;
 pub use addins::{
     AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, page_addin_routes,
     vba_addin_features, vba_addin_grant,
@@ -1559,7 +1561,12 @@ impl WorkbookPort for Connection {
                 return Ok(before);
             }
             Operation::Addin(command) => {
-                self.ask_addins(&state, |desk, mode| desk.ask(command, mode))?;
+                if let AddinCommand::Run { id, command } = command {
+                    self.check_write(&state)?;
+                    self.ask_addins(&state, |desk, _| desk.ask_run(id, command, before.workbook))?;
+                } else {
+                    self.ask_addins(&state, |desk, mode| desk.ask(command, mode))?;
+                }
                 return Ok(before);
             }
             Operation::RunMacro { approval } => {

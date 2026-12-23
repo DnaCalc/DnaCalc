@@ -702,7 +702,7 @@ mod tests {
     fn a_costly_pattern_holds_the_size_of_the_arguments() {
         let context = Pretend::new(|_| false, |_| false).settings().clone();
         let context = invocation(&context);
-        let of = |x: f64| pattern(&Case { function: "SQRT".into(), args: vec![crate::fuzz::rng::hex_f64(x)], typed: 0 }, &context);
+        let of = |x: f64| pattern(&Case { function: "SQRT".into(), args: vec![crate::fuzz::rng::hex_f64(x)], typed: 0, edge: false }, &context);
         assert_eq!(of(200.0), of(300.0));
         assert_ne!(of(200.0), of(4.0));
         assert_ne!(of(200.0), of(2e9));
