@@ -612,6 +612,32 @@ fn array_form_review__stored_as_excel_stores_them() {
     assert!(wrong.is_empty(), "{} are not as expected:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The `@` of a stored `_xlfn.SINGLE` is shown again, whatever it stands before, and `:.` for `_xlfn._TRO_TRAILING`
+/// (dc-vpp2p).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_stored_intersection_is_shown_as_it_was_entered() {
+    let bytes = fixture("excel-array-form-review.tsv");
+    let table = std::str::from_utf8(&bytes).expect("a table");
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for row in table.lines().filter(|line| !line.starts_with('#')) {
+        let mut cells = row.split('\t');
+        let (Some(entered), Some(stored)) = (cells.next(), cells.next()) else {
+            panic!("{row}")
+        };
+        if !stored.contains("_xlfn.SINGLE(") && !stored.contains("_xlfn._TRO_") {
+            continue;
+        }
+        checked += 1;
+        let shown = calc_fml::assist::display_formula(&format!("={stored}"));
+        if shown != format!("={entered}") {
+            wrong.push(format!("{stored} is shown as {shown}, not ={entered}"));
+        }
+    }
+    assert_eq!(checked, 34);
+    assert!(wrong.is_empty(), "{} are not as entered:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The names of the workbook `excel-array-form-review.tsv` was asked in.
 fn review_names() -> Vec<DefinedName> {
     [
