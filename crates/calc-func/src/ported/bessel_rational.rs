@@ -147,7 +147,13 @@ const PHASE1: &[f64] = &[
     0.105787412e-6,
 ];
 
+/// J of an order above `magnitude`.
 pub(super) fn jn(order: i32, magnitude: f64) -> f64 {
+    jn_walk::<true>(order, magnitude)
+}
+
+/// With `EARLY` it ends as soon as the answer is known; without, as the test compares, it walks to the end.
+pub(super) fn jn_walk<const EARLY: bool>(order: i32, magnitude: f64) -> f64 {
     if magnitude == 0.0 {
         return 0.0;
     }
@@ -162,6 +168,8 @@ pub(super) fn jn(order: i32, magnitude: f64) -> f64 {
     let mut next = 0.0;
     let mut total = 0.0;
     let mut add_to_total = false;
+    // Each step multiplies by at most this, so below 1E10, the size at which all is rescaled, nothing overflows.
+    let bounded = twice_over_x * start < 1E10;
     for index in (1..=start as i32).rev() {
         let scaled = excel_x87_mul(excel_x87_mul(f64::from(index), twice_over_x), current);
         let previous = excel_x87_sub(scaled, next);
@@ -172,6 +180,15 @@ pub(super) fn jn(order: i32, magnitude: f64) -> f64 {
             next = excel_x87_mul(next, 1E-10);
             result = excel_x87_mul(result, 1E-10);
             total = excel_x87_mul(total, 1E-10);
+            // A J that has been rescaled to zero is zero whatever the total, which is positive as the order is above
+            // the argument; and a value that is no number stays so. An order of ten million walked to the end takes
+            // seconds.
+            if EARLY && bounded && index < order && result == 0.0 {
+                return 0.0;
+            }
+        }
+        if EARLY && current.is_nan() {
+            return f64::NAN;
         }
         if add_to_total {
             total = excel_x87_add(total, current);
