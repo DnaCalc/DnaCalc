@@ -1,0 +1,32 @@
+{
+  "case": "quoted-sheet-span",
+  "description": "after [\"rename-sheet\",\"S\",\"Other name\"] and [\"rename-sheet\",\"Other name\",\"S\"]: formula of T-2!B3: Some(\"='S:S'!C$2:C5\"), not Some(\"=S:S!C$2:C5\")",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "quoted-sheet-span",
+    "detail": "after [\"rename-sheet\",\"S\",\"Other name\"] and [\"rename-sheet\",\"Other name\",\"S\"]: formula of T-2!B3: Some(\"='S:S'!C$2:C5\"), not Some(\"=S:S!C$2:C5\")",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "there-and-back",
+    "seed": 13,
+    "signature": "there-and-back | formula |  | =R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B3": "='S:S'!C$2:C5"
+        },
+        "name": "T-2"
+      },
+      {
+        "cells": {},
+        "name": "S"
+      }
+    ]
+  }
+}

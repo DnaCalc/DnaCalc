@@ -1,0 +1,37 @@
+{
+  "case": "recalculation-certificate",
+  "description": "as built: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 2, column: 3 } no longer validates",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "recalculation-certificate",
+    "detail": "as built: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 2, column: 3 } no longer validates",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "sound",
+    "seed": 12,
+    "signature": "sound | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: "
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C2": "=LAMBDA(p,p+'My Sheet'!C5)(1)"
+        },
+        "name": "Data"
+      },
+      {
+        "cells": {
+          "A3": "=Tab1[Qty]",
+          "B10": "=$A2:B3",
+          "B3": "=$B12",
+          "C5": "=COUNT('My Sheet:My Sheet'!B2:B4)"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

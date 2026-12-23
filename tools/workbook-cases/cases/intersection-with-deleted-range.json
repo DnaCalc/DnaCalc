@@ -1,0 +1,35 @@
+{
+  "case": "intersection-with-deleted-range",
+  "description": "My Sheet!C8 shows =A4:A9 #REF!, which is refused: the edit was refused: the document refused the edit: operation 0 sets a formula the parser reads with a diagnostic: unexpected trailing token ErrorLiteral",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "intersection-with-deleted-range",
+    "detail": "My Sheet!C8 shows =A4:A9 #REF!, which is refused: the edit was refused: the document refused the edit: operation 0 sets a formula the parser reads with a diagnostic: unexpected trailing token ErrorLiteral",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "reentry",
+    "seed": 13,
+    "signature": "reentry | refused: the edit was refused: the document refused the edit: operation # sets a formula the parser reads with a diagnostic: unex"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "delete-rows",
+      "My Sheet",
+      3,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C9": "=A5:A10 A3:A$3"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

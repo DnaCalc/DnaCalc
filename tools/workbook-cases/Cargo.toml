@@ -1,0 +1,24 @@
+[package]
+name = "workbook-cases"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Workbooks with step scripts: replayed against Excel's readings (cargo xtask scenario), and made, checked by properties and shrunk by the workbook fuzzer."
+
+[package.metadata.dnacalc]
+portability = "native-only"
+
+# Only what a workbook needs: the fuzzer is built on its own, with and without coverage counters.
+[dependencies]
+calc-doc = { path = "../../crates/calc-doc" }
+calc-fml = { path = "../../crates/calc-fml" }
+calc-func = { path = "../../crates/calc-func" }
+calc-host = { path = "../../crates/calc-host" }
+calc-verdict = { path = "../calc-verdict" }
+smart-fuzz = { path = "../smart-fuzz" }
+serde_json = "=1.0.154"
+
+[[bin]]
+name = "workbook-fuzz"
+path = "src/main.rs"
