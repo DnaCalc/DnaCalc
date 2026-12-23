@@ -453,6 +453,14 @@ pub(crate) fn clear(state: &State, selected: &[Area], what: calc_skin::ClearWhat
         calc_skin::ClearWhat::LinksAndFormats => ClearWhat::LinksAndFormats,
         calc_skin::ClearWhat::ConditionalRules => ClearWhat::ConditionalRules,
     };
+    // On a protected sheet Clear All takes the content of unlocked cells alone (commands.tsv in
+    // docs/research/protection-2026-12-22).
+    if what == ClearWhat::All && host.protection_refuses(range.sheet(), ProtectedEdit::Sheet).map_err(excel)? {
+        for &area in &areas {
+            crate::batch::allowed(host, area, ProtectedEdit::Cells(&[area]))?;
+        }
+        return Ok((areas.iter().map(|&area| CellEdit::Clear { area }).collect(), areas));
+    }
     // Formats go where the sheet lets a person format cells, notes where objects may be edited, and links from unlocked
     // cells where links may be inserted. Everything else needs an unprotected sheet.
     let sheet = range.sheet();

@@ -2054,6 +2054,24 @@ fn automatic_percent(session: Session) -> Signal<Option<&'static str>> {
     Signal::derive(move || percent.get().then_some("%"))
 }
 
+/// Makes the automatic percent sign part of the draft, behind the caret, as Excel's editor holds it from the start.
+/// A deletion then takes the sign or a digit alone, and none comes back
+/// (docs/research/formula-bar-2026-12-23/percent-delete.tsv).
+fn keep_percent(session: Session, assist: FormulaAssist, shown: Signal<Option<&'static str>>) {
+    let Some(draft) = session.edit().filter(|draft| draft.over) else { return };
+    let caret = assist.selection();
+    if let Some(sign) = shown.get_untracked() {
+        let text = draft.text + sign;
+        session.edit_completed_text(text.clone());
+        assist.place(text, caret.1);
+        if let Some(field) = assist.field.get_untracked().filter(|_| caret.0 != caret.1) {
+            let _ = field.set_selection_range(caret.0 as u32, caret.1 as u32);
+        }
+    } else if draft.text.ends_with('%') {
+        session.edit_completed_text(draft.text);
+    }
+}
+
 fn formula_bar_pointing(
     session: Session,
     references: PointReferences,
@@ -2188,7 +2206,8 @@ fn InlineCellEditor(
     assist.use_part_keymap();
     assist.record_bound_edits();
     column_completion::attach(session, assist);
-    assist.set_automatic_suffix(automatic_percent(session));
+    let percent = automatic_percent(session);
+    assist.set_automatic_suffix(percent);
     enable_worksheet_pointing(session, assist, references);
     if let Some(draft) = untrack(|| session.edit()) {
         let at = draft.initial_caret.map_or(draft.text.encode_utf16().count(), |at| at as usize);
@@ -2201,6 +2220,9 @@ fn InlineCellEditor(
     // Excel's in-cell keys: in Enter mode an arrow that cannot point at a cell, or Home, enters the draft
     // and moves the selection, as Enter does; Edit mode leaves the arrows to the caret.
     let on_key = Callback::new(move |event: leptos::ev::KeyboardEvent| {
+        if matches!(event.key().as_str(), "Backspace" | "Delete" | "F2") && !session.awaiting_input() {
+            untrack(|| keep_percent(session, assist, percent));
+        }
         // After Enter the editor can still show the entry being committed. An arrow then belongs to
         // the worksheet and waits its turn with the other keys.
         if session.mode() != InputMode::Enter || session.awaiting_input()
@@ -2247,6 +2269,7 @@ fn InlineCellEditor(
             on:click=move |event| {
                 event.stop_propagation();
                 // A click inside the cell's own text moves its caret: Excel's Edit mode.
+                untrack(|| keep_percent(session, assist, percent));
                 session.start_caret_edit();
             }
             on:dblclick=|event| event.stop_propagation()>

@@ -126,6 +126,11 @@ pub(crate) fn prepare(host: &HostState, typed: &[TypedEntry]) -> Result<Vec<Cell
     let environment = host.entry_environment();
     let us_english = crate::entry::us_english("", environment);
     let profile = environment.profile;
+    // A person's entry leaves the format where the sheet refuses it. A program's entry formats an unlocked cell of a
+    // protected sheet too (protected.tsv).
+    let refused = |sheet| -> Result<bool, String> {
+        Ok(host.editor() == crate::Editor::Person && host.protection_refuses(sheet, crate::ProtectedEdit::Format)?)
+    };
     let mut patches: Vec<FormatPatch> = Vec::new();
     // The cells of each sheet, with the index of the format they take.
     let mut cells = BTreeMap::<SheetId, BTreeMap<(u32, u32), u32>>::new();
@@ -153,16 +158,19 @@ pub(crate) fn prepare(host: &HostState, typed: &[TypedEntry]) -> Result<Vec<Cell
                     })
                     .map_or(entry.format, |(_, format)| format),
             };
-            let Some(id) = entry_id(format) else { continue };
-            // A program's entry formats an unlocked cell of a protected sheet too (protected.tsv); a person's
-            // leaves the format where the sheet refuses it.
-            if !gives_way(host, *at, id, entry.route)
-                || host.editor() == crate::Editor::Person
-                    && host.protection_refuses(at.sheet(), crate::ProtectedEdit::Format)?
-            {
+            let taken = match entry_id(format) {
+                Some(id) => gives_way(host, *at, id, entry.route) && !refused(at.sheet())?,
+                None => false,
+            };
+            let mut patch = taken.then(|| patch(format, profile.as_ref())).flatten().unwrap_or_default();
+            // The cell remembers whether its text was entered with an apostrophe. A pasted one is part of the text.
+            let quoted = entry.text.starts_with('\'') && entry.route != EntryRoute::Pasted;
+            if quoted != host.quote_prefix(*at) {
+                patch.quote_prefix = Some(quoted);
+            }
+            if patch == FormatPatch::default() {
                 continue;
             }
-            let Some(patch) = patch(format, profile.as_ref()) else { continue };
             let index = patches.iter().position(|held| *held == patch).unwrap_or_else(|| {
                 patches.push(patch);
                 patches.len() - 1

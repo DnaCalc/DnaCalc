@@ -98,6 +98,7 @@ pub(super) fn accept(session: Session) {
         })
     {
         // These proposals come from authored text, including text that looks like a number.
-        session.edit_text(format!("'{}", proposal.text));
+        let value = RawValue::Text(proposal.text.encode_utf16().collect());
+        session.copy_into_edit(proposal.at, proposal.text, Some(value));
     }
 }

@@ -1570,6 +1570,15 @@ impl HostState {
         Some(format.number_format_id.unwrap_or(0))
     }
 
+    /// Whether the text of the cell at `at` was entered with an apostrophe (`Range.PrefixCharacter`).
+    pub fn quote_prefix(&self, at: CellKey) -> bool {
+        self.style_quote_prefix(self.cell_style(at))
+    }
+
+    pub(crate) fn style_quote_prefix(&self, style: u32) -> bool {
+        self.styles().cell_formats.get(style as usize).is_some_and(|format| format.quote_prefix)
+    }
+
     /// The same format resolution for an uncommitted Format Cells preview table.
     pub fn style_number_format<'a>(
         &'a self,

@@ -314,10 +314,11 @@ pub fn entry_text(input: Option<&CellInput>) -> String {
 /// spaces and the long time when the number or the format has a time of day; any other number has 15 digits.
 pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> String {
     let plain = match input {
-        // A Text cell keeps what is entered, so its text needs no apostrophe.
-        Some(CellInput::Text(text)) if host.number_format(at) == Some("@") => {
+        // The apostrophe shows where the text was entered with one, or starts with one. Another text is bare, and
+        // read again when it is entered: 5 becomes a number.
+        Some(CellInput::Text(text)) => {
             let text = text.text().to_string_lossy();
-            return if text.starts_with('\'') { format!("'{text}") } else { text };
+            return if host.quote_prefix(at) || text.starts_with('\'') { format!("'{text}") } else { text };
         }
         input => entry_text(input),
     };
