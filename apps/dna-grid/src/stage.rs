@@ -134,7 +134,7 @@ pub fn excerpt(session: Session, name: String, provenance_tints: Signal<bool>) -
 
 /// The active chart sheet's charts. It reads nothing while no chart sheet is active.
 pub fn chart_stage(session: Session, chart: Signal<Option<Sheet>>) -> impl IntoView {
-    use calc_skin::query::Objects;
+    use calc_skin::{ObjectFrame, query::Objects};
 
     // A chart sheet renders all series together. Give it room for a full chart's points.
     let objects = session.following_with_budget::<Objects>(calc_skin::Budget {
@@ -151,8 +151,25 @@ pub fn chart_stage(session: Session, chart: Signal<Option<Sheet>>) -> impl IntoV
                             else { "This chart sheet could not be displayed." };
                         view! { <p role="status">{label}</p> }.into_any()
                     } else {
-                        answer.body.charts.into_iter().map(|object| dna_kit::page::render_chart(object.image))
-                            .collect_view().into_any()
+                        // Shown at a zoom of its own, the page keeps its size and the window scrolls over it.
+                        let zoom = answer.body.chart_zoom.map(|percent| f64::from(percent) / 100.);
+                        answer.body.charts.into_iter().map(|object| match (zoom, object.frame) {
+                            (Some(zoom), ObjectFrame::Absolute { width, height, .. }) => view! {
+                                <div class="dna-chart-page" data-dnacalc="chart-page"
+                                    style:inline-size=format!("{}px", width * zoom) style:block-size=format!("{}px", height * zoom)>
+                                    {dna_kit::page::render_chart(object.image)}
+                                </div>
+                            }.into_any(),
+                            (None, ObjectFrame::Absolute { width, height, .. }) if width > 0. && height > 0. => view! {
+                                <div class="dna-chart-window">
+                                    <div class="dna-chart-fit" data-dnacalc="chart-fit"
+                                        style:--dna-chart-width=width.to_string() style:--dna-chart-height=height.to_string()>
+                                        {dna_kit::page::render_chart(object.image)}
+                                    </div>
+                                </div>
+                            }.into_any(),
+                            _ => dna_kit::page::render_chart(object.image),
+                        }).collect_view().into_any()
                     }
                 }
                 Live::Refused(_) => view! { <p role="alert">"This chart sheet could not be displayed."</p> }.into_any(),

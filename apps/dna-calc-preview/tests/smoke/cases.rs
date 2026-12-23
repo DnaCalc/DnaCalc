@@ -8923,10 +8923,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Absent("[data-dnacalc=grid] [role=gridcell]"),
             Check::Js("viewing the chart leaves model revision zero", "__dnaProbe().stamp.model === 0"),
+            // It keeps its proportions, as in Excel, so one side reaches the edges (dc-zjsg.6).
             Check::Js("the chart fills its sheet without scrolling", "(() => { \
                 const sheet = document.querySelector('[data-dnacalc=chart-sheet]'); \
                 const chart = sheet.querySelector('img').getBoundingClientRect(), room = sheet.getBoundingClientRect(); \
-                return chart.width > room.width * 0.9 && chart.height > room.height * 0.8 \
+                return (chart.width > room.width * 0.9 || chart.height > room.height * 0.9) \
                     && sheet.scrollHeight <= sheet.clientHeight + 1; })()"),
         ],
     },
@@ -23589,6 +23590,65 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-zjsg.6.
+    Case {
+        name: "A chart sheet fits the window in its own proportions, or keeps its own size where its file does not ask to fit",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/chart-defaults.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "chart-defaults.xlsx")),
+            Action::Click("[data-dnacalc=chart-tab]"),
+            Action::Wait(Check::Js("the first chart sheet is drawn", "document.querySelector('[data-dnacalc=chart-sheet] img')?.naturalWidth > 0")),
+            Action::Wait(Check::Absent("[data-dnacalc=chart-page]")),
+            Action::Wait(Check::Js("the chart keeps the proportions of its page", "(() => { \
+                const image = document.querySelector('[data-dnacalc=chart-sheet] img'); \
+                const sheet = image.closest('[data-dnacalc=chart-sheet]'); \
+                const view = atob(image.src.split(',')[1]).match(/viewBox=\"0 0 ([0-9.]+) ([0-9.]+)\"/); \
+                const box = image.getBoundingClientRect(), room = sheet.getBoundingClientRect(); \
+                return Math.abs(box.width / box.height - view[1] / view[2]) < 0.02 \
+                    && (box.width > room.width * 0.9 || box.height > room.height * 0.9) && sheet.scrollHeight <= sheet.clientHeight + 1; })()")),
+            Action::Click("[data-dnacalc=chart-tab][aria-current=false]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=chart-page]", true)),
+        ],
+        checks: &[
+            Check::Js("the page has the size its file states, and the window scrolls over it where it is larger", "(() => { \
+                const page = document.querySelector('[data-dnacalc=chart-page]'), image = page.querySelector('img'); \
+                const view = atob(image.src.split(',')[1]).match(/viewBox=\"0 0 ([0-9.]+) ([0-9.]+)\"/); \
+                const box = image.getBoundingClientRect(), sheet = page.closest('[data-dnacalc=chart-sheet]'); \
+                return Math.abs(box.width - view[1]) < 2 && Math.abs(box.height - view[2]) < 2 \
+                    && (box.height <= sheet.clientHeight || sheet.scrollHeight > sheet.clientHeight); })()"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    Case {
+        name: "A cell with a sparkline brings Excel's Sparkline tab, which changes and clears it",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "3\u{e007}-4\u{e007}5\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Wait(Check::Js("no Sparkline tab yet", "!document.querySelector('[data-ribbon-tab=sparkline]')")),
+            Action::Ribbon("n", &["TabInsert.GroupSparklinesInsert.SparklineColumnInsert"]),
+            Action::Wait(Check::Rendered("[data-dialog='create-column-sparklines'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='create-sparklines.data']", "A1:A3\u{e007}"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=sparkline]", true)),
+            Action::Click("[data-ribbon-tab=sparkline]"),
+            Action::Wait(Check::Js("Column is pressed", "document.querySelector(\"[data-node$='SparklineConvertToColumn']\")?.getAttribute('aria-pressed') === 'true'")),
+            Action::Wait(Check::Js("the picture is kept", "(window.before = getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage, true)")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineType.SparklineConvertToLine"]),
+            Action::Wait(Check::Js("Line is pressed and drawn", "document.querySelector(\"[data-node$='SparklineConvertToLine']\")?.getAttribute('aria-pressed') === 'true' \
+                && getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage !== window.before")),
+            Action::Wait(Check::Js("the picture is kept", "(window.before = getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage, true)")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDetailsShow.SparklineToggleHighPoint"]),
+            Action::Wait(Check::Js("the high point is drawn", "document.querySelector(\"[data-node$='SparklineToggleHighPoint']\")?.getAttribute('aria-pressed') === 'true' \
+                && getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage !== window.before")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker", "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.green"]),
+            Action::Wait(Check::Js("the line is green", "/00B050/i.test(decodeURIComponent(getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage))")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineHorizontalAxisToggle"]),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineClearMenu"]),
+            Action::Wait(Check::Js("the sparkline and its tab are gone", "!document.querySelector('[data-ribbon-tab=sparkline]') \
+                && !getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage.includes('svg')")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
     Case {
         name: "Data > Remove Duplicates removes the rows that show the same in the chosen columns",
         actions: &[
@@ -23735,8 +23795,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[data-dialog='define-name']")),
             Action::Click("[data-cell=C2]"),
             Action::Ribbon("m", &["m-s"]),
-            Action::Wait(Check::Rendered("[data-node='m-s.style.Rate']", true)),
-            Action::Click("[data-node='m-s.style.Rate']"),
+            Action::Wait(Check::Rendered("[data-node$='.style.Rate']", true)),
+            Action::Click("[data-node$='.style.Rate']"),
             Action::Wait(Check::Value("formula-bar", "=Rate")),
             Action::Keys("formula-bar", "*2\u{e007}"),
         ],
@@ -23783,7 +23843,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 625;
+const DIALOG_CASES: usize = 627;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28330,14 +28390,16 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-note-navigation", 612),
     dialog_single_case("classic-goal-seek", 613),
     dialog_single_case("quick-access-overflow", 614),
-    dialog_single_case("classic-remove-duplicates", 615),
-    dialog_single_case("classic-zoom-to-selection", 616),
-    dialog_single_case("classic-remove-arrows", 617),
-    dialog_single_case("classic-show-all-notes", 618),
-    dialog_single_case("classic-text-to-columns", 619),
-    dialog_single_case("classic-circle-invalid-data", 620),
-    dialog_single_case("classic-workbook-statistics", 621),
-    dialog_single_case("classic-use-in-formula", 622),
-    dialog_single_case("classic-advanced-filter", 623),
-    dialog_single_case("classic-symbol", 624),
+    dialog_single_case("classic-chart-pages", 615),
+    dialog_single_case("classic-sparkline-tab", 616),
+    dialog_single_case("classic-remove-duplicates", 617),
+    dialog_single_case("classic-zoom-to-selection", 618),
+    dialog_single_case("classic-remove-arrows", 619),
+    dialog_single_case("classic-show-all-notes", 620),
+    dialog_single_case("classic-text-to-columns", 621),
+    dialog_single_case("classic-circle-invalid-data", 622),
+    dialog_single_case("classic-workbook-statistics", 623),
+    dialog_single_case("classic-use-in-formula", 624),
+    dialog_single_case("classic-advanced-filter", 625),
+    dialog_single_case("classic-symbol", 626),
 ];

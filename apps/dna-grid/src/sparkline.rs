@@ -194,6 +194,9 @@ mod tests {
             last: None,
             high: None,
             low: None,
+            lowest: Default::default(),
+            highest: Default::default(),
+            hidden_data: false,
         }
     }
 

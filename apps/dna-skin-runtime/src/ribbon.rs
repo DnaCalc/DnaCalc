@@ -881,7 +881,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 236);
+        assert_eq!(profile.office_ids().len(), 262);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1049,7 +1049,12 @@ mod tests {
         ]);
         // A tab set is a section, so its tabs begin the path here.
         let sets: Vec<_> = published["contextual"].iter().filter_map(|path| path.split_once('/').map(|(_, path)| path.to_owned())).collect();
-        assert_eq!(placed(&|section| matches!(section, Section::Contextual(_))), sets);
+        let (own, theirs): (Vec<_>, Vec<_>) =
+            placed(&|section| matches!(section, Section::Contextual(_))).into_iter().partition(|path| path.contains("/dna:"));
+        assert_eq!(theirs, sets);
+        // Seven menus of ten colors, nine weights, and the three headings of the Axis menu.
+        assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
+        assert_eq!(own.len(), 7 * 10 + 9 + 3);
 
         // Nothing is silent: a control runs a command, holds others or names an owner, and one whose caption was
         // not captured says so and is not drawn.

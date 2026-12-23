@@ -1870,11 +1870,7 @@ fn prepare_one(
                         return Err(invalid("Insert sparklines as one workbook change"));
                     }
                     let (data, cells) = (grid_area(*data)?, grid_area(*cells)?);
-                    let kind = match kind {
-                        calc_skin::SparklineKind::Line => None,
-                        calc_skin::SparklineKind::Column => Some("column".into()),
-                        calc_skin::SparklineKind::WinLoss => Some("stacked".into()),
-                    };
+                    let kind = crate::sparklines::kind_name(*kind);
                     let command = calc_host::WorkbookCommand::Sparkline {
                         sheet: cells.sheet(),
                         revision: base.model.0,
@@ -1882,6 +1878,25 @@ fn prepare_one(
                     };
                     edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                     areas.push(cells);
+                }
+                ModelChange::EditSparklines { selected, active, change } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change sparklines as one workbook change"));
+                    }
+                    let selected = selected.iter().map(|area| grid_area(*area)).collect::<Result<Vec<_>, _>>()?;
+                    let active = grid_area(Area(*active, *active))?.first();
+                    if selected.iter().any(|area| area.sheet() != active.sheet()) {
+                        return Err(invalid("Select sparklines of one worksheet"));
+                    }
+                    let change = Box::new(crate::sparklines::edit(active, change)?);
+                    let command = calc_host::WorkbookCommand::Sparkline {
+                        sheet: active.sheet(),
+                        revision: base.model.0,
+                        change: calc_host::SparklineChange::Selected { areas: selected.clone(), change },
+                    };
+                    edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
+                    areas.extend(selected);
                 }
                 ModelChange::ApplyCellStyle { areas: selected, style } => {
                     require_current_model(request, base.model)?;

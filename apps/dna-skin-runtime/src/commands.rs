@@ -11,7 +11,7 @@
 
 use calc_skin::grid::Area;
 use calc_skin::{CalculationMode, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
-    CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Stamp, TextOrientation, UnderlineStyle,
+    CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Sparkline, SparklineEnd, SparklineKind, SparklinePoint, Stamp, TextOrientation, UnderlineStyle,
     VerticalAlignment, ViewId, WorksheetGeometry,
 };
 use std::borrow::Cow;
@@ -975,10 +975,61 @@ pub enum StateBinding {
     /// Enabled while the selection lies in a table: anywhere, or where the table can take this change, which is
     /// hidden elsewhere.
     Table(Option<TableShift>),
+    /// Enabled while the active cell holds a sparkline, and checked when its group is set this way.
+    Sparkline(SparklineState),
     /// Checked while this tool draws on the cells.
     BorderTool(BorderTool),
     /// Checked while the workbook calculates this way.
     Calculation(CalculationMode),
+}
+
+/// What a command shows of the group of sparklines at the active cell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SparklineState {
+    /// Nothing but that there is one.
+    Any,
+    Kind(SparklineKind),
+    Shows(SparklinePoint),
+    Axis,
+    RightToLeft,
+    /// The end of the vertical axis is fitted to the whole group, or to each sparkline.
+    Lowest { shared: bool },
+    Highest { shared: bool },
+}
+
+impl SparklineState {
+    fn key(self) -> String {
+        let end = |shared| if shared { "same" } else { "each" };
+        match self {
+            Self::Any => "sparkline".into(),
+            Self::Kind(kind) => format!("sparkline-kind:{}", format!("{kind:?}").to_lowercase()),
+            Self::Shows(point) => format!("sparkline-shows:{}", format!("{point:?}").to_lowercase()),
+            Self::Axis => "sparkline-axis".into(),
+            Self::RightToLeft => "sparkline-right-to-left".into(),
+            Self::Lowest { shared } => format!("sparkline-minimum:{}", end(shared)),
+            Self::Highest { shared } => format!("sparkline-maximum:{}", end(shared)),
+        }
+    }
+
+    pub fn checked(self, sparkline: &Sparkline) -> Option<bool> {
+        let end = |shared| if shared { SparklineEnd::Group } else { SparklineEnd::Each };
+        Some(match self {
+            Self::Any => return None,
+            Self::Kind(kind) => sparkline.kind == kind,
+            Self::Shows(point) => match point {
+                SparklinePoint::Negative => sparkline.negative,
+                SparklinePoint::Markers => sparkline.markers,
+                SparklinePoint::High => sparkline.high,
+                SparklinePoint::Low => sparkline.low,
+                SparklinePoint::First => sparkline.first,
+                SparklinePoint::Last => sparkline.last,
+            }.is_some(),
+            Self::Axis => sparkline.axis.is_some(),
+            Self::RightToLeft => sparkline.right_to_left,
+            Self::Lowest { shared } => sparkline.lowest == end(shared),
+            Self::Highest { shared } => sparkline.highest == end(shared),
+        })
+    }
 }
 
 /// What the pointer does to the borders of the cells while Draw Border, Draw Border Grid or Erase Border is on.
@@ -1100,6 +1151,7 @@ impl StateBinding {
             Self::BorderTool(BorderTool::Line) => "draw-border".into(),
             Self::BorderTool(BorderTool::Grid) => "draw-border-grid".into(),
             Self::BorderTool(BorderTool::Eraser) => "erase-border".into(),
+            Self::Sparkline(state) => state.key(),
             Self::Table(None) => "table".into(),
             Self::Table(Some(shift)) => match shift {
                 TableShift::RowsAbove => "table-rows-above",
@@ -1115,7 +1167,7 @@ impl StateBinding {
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
         !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::Zoom
-            | Self::SheetProtected | Self::StructureProtected | Self::Page(_) | Self::Table(_))
+            | Self::SheetProtected | Self::StructureProtected | Self::Page(_) | Self::Table(_) | Self::Sparkline(_))
     }
 }
 
@@ -1206,6 +1258,8 @@ pub struct StateFacts<'a> {
     /// The tool that draws on the cells.
     pub border_tool: Option<BorderTool>,
     pub calculation: Option<CalculationMode>,
+    /// The sparkline in the active cell.
+    pub sparkline: Option<&'a Sparkline>,
 }
 
 pub const PROTECTED: &str = "The cells are protected.";
@@ -1324,6 +1378,14 @@ impl CommandSpec {
                 state.checked = facts.calculation.map_or(Reading::Pending, |now| Reading::Known(now == *mode));
             }
             StateBinding::BorderTool(tool) => state.checked = Reading::Known(facts.border_tool == Some(*tool)),
+            StateBinding::Sparkline(set) => match facts.sparkline {
+                Some(sparkline) => state.checked = set.checked(sparkline).map_or(Reading::Unsupported, Reading::Known),
+                None if state.enabled => {
+                    state.enabled = false;
+                    state.reason = Some("Select a cell that holds a sparkline.".into());
+                }
+                None => {}
+            },
             StateBinding::Table(shift) => {
                 let offered = facts.selected.is_some_and(|selected| match facts.geometry {
                     Fact::Known(geometry) => geometry.table_bounds.iter().any(|table| match shift {
@@ -1991,7 +2053,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sheet_protected: false, structure_protected: false, formula_bar: true, all_notes: false }
+        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, all_notes: false, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

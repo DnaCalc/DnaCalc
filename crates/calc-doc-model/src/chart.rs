@@ -121,6 +121,8 @@ pub struct ChartMarker {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartPaint {
     pub fill: Option<String>,
+    /// `a:gradFill`; `fill` is then its first color.
+    pub gradient: Option<ChartGradient>,
     /// `a:noFill`: what lies behind shows through.
     pub no_fill: bool,
     pub line: Option<String>,
@@ -132,6 +134,17 @@ pub struct ChartPaint {
     pub dash: Option<String>,
 }
 
+/// A fill that runs from color to color.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartGradient {
+    /// Each `a:gs`: its `pos` in 100000ths and its color as in [`ChartPaint::fill`].
+    pub stops: Vec<(u32, Option<String>)>,
+    /// `a:lin ang`, in 60000ths of a degree clockwise.
+    pub angle: Option<i32>,
+    /// `a:path`: the colors run from the middle outward.
+    pub path: bool,
+}
+
 /// One `c:ser`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartSeries {
@@ -141,8 +154,14 @@ pub struct ChartSeries {
     pub marker: Option<ChartMarker>,
     /// `c:smooth`.
     pub smooth: bool,
+    /// `c:invertIfNegative`: a negative column or bar is filled in another color.
+    pub invert: bool,
+    /// That color (`c14:invertSolidFillFmt`); `None` is white with a black edge.
+    pub invert_color: Option<String>,
     /// The points painted by themselves (`c:dPt`), by index.
     pub points: Vec<(u32, ChartPaint)>,
+    /// `c:explosion` of a pie's or doughnut's series (`None`) and of its points, in percent of the radius.
+    pub exploded: Vec<(Option<u32>, u32)>,
     /// `c:idx`: the series' place in the chart's colours.
     pub index: u32,
     /// A simple series-wide value-label setting; complex labels remain unmodelled.
@@ -226,6 +245,10 @@ pub struct ChartPlot {
     pub pareto: bool,
     /// An Excel 2016 chart's `cx:catScaling gapWidth` (as a share of a bar), as written; `None` when absent.
     pub gap_width: Option<String>,
+    /// A doughnut's `c:holeSize` in percent of its width: 50 where the file states none. Zero for other plots.
+    pub hole: u8,
+    /// A pie's or doughnut's `c:firstSliceAng`: where its first slice starts, in degrees clockwise from the top.
+    pub first_slice: u16,
     /// A surface plot's `c:wireframe` (dc-zjsg.6).
     pub wireframe: bool,
     pub up_down_bars: bool,
@@ -261,6 +284,8 @@ pub struct ChartBorder {
 /// One chart on a sheet.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Chart {
+    /// What the chart looks like where nothing is stated.
+    pub looks: ChartLooks,
     /// The anchor's `editAs` (`oneCell`, `absolute`; `None` for the default `twoCell`): how the frame follows the cells
     /// when rows or columns are resized or hidden.
     pub edit_as: Option<String>,
@@ -309,6 +334,13 @@ pub struct Chart {
     pub element_text: std::collections::BTreeMap<String, ChartTextStyle>,
 }
 
+/// How the parts of a chart look that state nothing about it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartLooks {
+    /// `c:roundedCorners`: the chart area's corners are round.
+    pub rounded: bool,
+}
+
 /// A sheet's charts and how many the reading left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SheetCharts {
@@ -332,6 +364,10 @@ pub struct ChartAxis {
     pub minor_unit: Option<String>,
     /// The axis' `c:spPr`, for drawing.
     pub paint: ChartPaint,
+    /// `c:majorTickMark` (`out`, `in`, `cross` or `none`), as written.
+    pub major_tick: Option<String>,
+    /// `c:tickLblPos` `low` or `high`: the labels stand at that end of the other axis; `None` is beside the axis itself.
+    pub labels_at: Option<String>,
     /// Whether the file explicitly hides the axis tick labels.
     pub tick_labels_hidden: bool,
     /// Whether the file explicitly suppresses the axis line.

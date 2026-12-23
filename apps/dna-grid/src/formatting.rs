@@ -206,7 +206,7 @@ fn choice(name: &str) -> String {
 }
 
 /// A number, or the text of one as a person types it.
-fn number(args: &Value) -> Option<f64> {
+pub(super) fn number(args: &Value) -> Option<f64> {
     match args {
         Value::Number(number) => number.as_f64(),
         Value::String(text) => text.trim().parse().ok(),

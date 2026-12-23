@@ -357,11 +357,11 @@ pub enum WorkbookQuery {
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
-    /// from its first column (none means all). Without `header` the host judges the first row. New in 1.33.
+    /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
     DuplicateRows { selected: Area, columns: Vec<u32>, header: Option<bool> },
-    /// The cells of a worksheet that break their data validation rules. New in 1.34.
+    /// The cells of a worksheet that break their data validation rules. New in 1.35.
     InvalidCells { sheet: Sheet },
-    /// How much a worksheet and the workbook hold. New in 1.34.
+    /// How much a worksheet and the workbook hold. New in 1.35.
     Statistics { sheet: Sheet },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
@@ -766,6 +766,9 @@ pub struct AutoFitSample {
     /// The current column width in CSS pixels when this sample wraps during row fitting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap_width: Option<f64>,
+    /// A conditional format's icon stands beside the text and needs room of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub icon: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -884,6 +887,13 @@ pub struct Sparkline {
     pub last: Option<[u8; 3]>,
     pub high: Option<[u8; 3]>,
     pub low: Option<[u8; 3]>,
+    /// How its group sets the ends `min` and `max`, and whether it shows values in hidden rows and columns.
+    #[serde(default, skip_serializing_if = "SparklineEnd::is_each")]
+    pub lowest: SparklineEnd,
+    #[serde(default, skip_serializing_if = "SparklineEnd::is_each")]
+    pub highest: SparklineEnd,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden_data: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -891,6 +901,62 @@ pub enum SparklineKind {
     Line,
     Column,
     WinLoss,
+}
+
+/// The points a sparkline can draw apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SparklinePoint {
+    Negative,
+    /// Every point of a line.
+    Markers,
+    High,
+    Low,
+    First,
+    Last,
+}
+
+/// An end of a sparkline's vertical axis.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub enum SparklineEnd {
+    /// Fitted to each sparkline.
+    #[default]
+    Each,
+    /// The same for all sparklines of the group.
+    Group,
+    Value(f64),
+}
+
+impl SparklineEnd {
+    pub fn is_each(&self) -> bool {
+        *self == Self::Each
+    }
+}
+
+/// One change of the groups of sparklines (`ModelChange::EditSparklines`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum SparklineEdit {
+    Kind(SparklineKind),
+    Show { point: SparklinePoint, on: bool },
+    /// The color of the line or the columns (`None`), or of the points drawn apart. Automatic is refused.
+    Color { point: Option<SparklinePoint>, color: crate::FormatColor },
+    /// The line's weight in points, 0.25 to 6.
+    Weight(f64),
+    /// The horizontal axis is shown.
+    Axis(bool),
+    RightToLeft(bool),
+    Empty(EmptyPoints),
+    /// Values in hidden rows and columns are shown.
+    HiddenData(bool),
+    Lowest(SparklineEnd),
+    Highest(SparklineEnd),
+    /// All groups in the selection become one.
+    Group,
+    /// Each sparkline becomes a group of its own.
+    Ungroup,
+    /// The selected sparklines are removed.
+    Clear,
+    /// The groups of the selected sparklines are removed.
+    ClearGroups,
 }
 
 /// What a sparkline shows for an empty point.
@@ -1483,6 +1549,13 @@ pub enum ModelChange {
         cells: Area,
         kind: SparklineKind,
     },
+    /// Excel's Sparkline tab: `change` made to every group with a sparkline in `selected`, one undoable step. `active`
+    /// names the group whose settings a new group takes. New in 1.33.
+    EditSparklines {
+        selected: Vec<Area>,
+        active: Key,
+        change: SparklineEdit,
+    },
     /// Data > What-If Analysis > Goal Seek: `changing` gets the number with which the formula in `target` gives `goal`,
     /// a number as a person types it. Refused when none is found. New in 1.32.
     GoalSeek {
@@ -1491,7 +1564,7 @@ pub enum ModelChange {
         changing: Key,
     },
     /// Data > Remove Duplicates, with the arguments of [`WorkbookQuery::DuplicateRows`]: of the rows that show the same
-    /// in `columns` the first stays, and the rows below move up inside the range. New in 1.33.
+    /// in `columns` the first stays, and the rows below move up inside the range. New in 1.34.
     RemoveDuplicates {
         selected: Area,
         columns: Vec<u32>,
@@ -1499,7 +1572,7 @@ pub enum ModelChange {
     },
     /// Data > Text to Columns: what each cell of `column`, one cell wide, shows is cut into fields, which go beside each
     /// other from `to` on, row by row. `reads` says how the fields are read, the rest being general. A cell that would
-    /// lose what it holds stops it unless `replace`. New in 1.33.
+    /// lose what it holds stops it unless `replace`. New in 1.34.
     SplitText {
         column: Area,
         to: Key,

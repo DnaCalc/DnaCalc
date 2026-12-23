@@ -1134,11 +1134,16 @@ pub(super) fn preserved_sheet(package: &Package, part: &str) -> Result<SheetLoad
     let found = package.part(part).ok_or_else(|| LoadError::MissingPart {
         part: part.to_owned(),
     })?;
-    Ok(empty_load(Arc::new(SourcePart::new(
+    let mut load = empty_load(Arc::new(SourcePart::new(
         found.name().to_owned(),
         found.crc32(),
         found.size(),
-    ))))
+    )));
+    // A chart sheet's zoom. Nothing else of the view is shown, and a part that does not read keeps the default.
+    if let Ok(view) = super::read_xml(package, found.name()).and_then(|xml| view_from_xml(&xml)) {
+        load.view = super::geometry::SheetView { zoom: view.zoom, zoom_to_fit: view.zoom_to_fit, ..Default::default() };
+    }
+    Ok(load)
 }
 
 /// The records of a sheet that has no part (`r:id=""`, or an `r:id` no relationship defines):
@@ -1615,6 +1620,7 @@ fn read_view(events: &mut Events<'_>) -> Result<super::geometry::SheetView, Load
                 view.show_formulas = xml_bool("showFormulas");
                 view.show_zeros = xml_bool("showZeros");
                 view.show_outline_symbols = xml_bool("showOutlineSymbols");
+                view.zoom_to_fit = xml_bool("zoomToFit") == Some(true);
                 let mut active_pane = "topLeft".to_owned();
                 let mut selections: Vec<SelectionRecord> = Vec::new();
                 loop {
