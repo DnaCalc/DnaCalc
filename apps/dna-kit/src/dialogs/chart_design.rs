@@ -50,6 +50,10 @@ pub const KINDS: [(ChartChoice, &str); 28] = [
     (ChartChoice::Combo, "Clustered Column - Line on Secondary Axis"),
 ];
 
+pub fn kind_choices() -> Vec<Choice> {
+    KINDS.iter().map(|(_, label)| Choice::new(*label, *label)).collect()
+}
+
 fn facts(session: Session) -> Result<ChartFacts, String> {
     Ok(session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?.facts.clone())
 }
@@ -111,7 +115,7 @@ pub static FAMILIES: [Family; 4] = [
             Ok(edit(state, target, "Change Chart Type", ChartEdit::Kind(kind)))
         },
         ..family("chart-kind", "classic.chart-kind", "Change Chart Type", |_| one_tab("chart-kind", "Change Chart Type", vec![
-            Field::new(KIND, "&Chart type:", Kind::List(KINDS.iter().map(|(_, label)| Choice::new(*label, *label)).collect(), 10)),
+            Field::new(KIND, "&Chart type:", Kind::List(kind_choices(), 10)),
         ]))
     },
     Family {
