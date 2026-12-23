@@ -2964,10 +2964,6 @@ impl HostSession {
     ) -> CellEdit {
         let file_form = |formula: &FormulaText, sheet| {
             let lookup = |qualifier: Option<&str>, spelling: &str| {
-                if qualifier.is_none() && calc_fml::reference::is_current_row_cell(spelling) {
-                    // One value, as a name for a constant is.
-                    return Some("0");
-                }
                 let local = match qualifier {
                     Some(name) => model
                         .sheets()
