@@ -75,6 +75,7 @@ pub(super) fn layer(
     Effect::new(move |_| {
         page.track();
         worksheet.track();
+        session.mounted::<super::rows::Filled>().0.track();
         let sheet = session.active().map(|at| Sheet(at.0, at.1));
         let cells: Vec<Key> = circles.with(|circles| {
             circles.iter().filter(|circle| sheet.is_some_and(|sheet| on(sheet)(circle))).map(|circle| circle.1).collect()

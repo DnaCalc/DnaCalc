@@ -274,6 +274,22 @@ fn response(
     write_response(stream, status, kind, body, &csp, "same-origin")
 }
 
+/// The worksheet's characters: drawn by Windows there, elsewhere from the font files of this computer.
+#[cfg(windows)]
+fn characters(wanted: &calc_glyphs::Wanted) -> Option<calc_glyphs::Set> {
+    calc_platform_desktop::characters::draw(wanted)
+}
+
+#[cfg(not(windows))]
+fn characters(wanted: &calc_glyphs::Wanted) -> Option<calc_glyphs::Set> {
+    static FONTS: Mutex<Option<calc_grid_draw::Fonts>> = Mutex::new(None);
+    let mut fonts = FONTS.lock().ok()?;
+    if fonts.is_none() {
+        *fonts = crate::print::fonts().ok();
+    }
+    fonts.as_ref()?.characters(wanted)
+}
+
 fn write_response(
     stream: &mut TcpStream,
     status: &str,
@@ -355,7 +371,14 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
         )
         .map_err(|e| e.to_string());
     }
-    let name = name.unwrap().split('?').next().unwrap_or("");
+    let (name, query) = name.unwrap().split_once('?').unwrap_or((name.unwrap(), ""));
+    if name == "characters" {
+        let set = calc_glyphs::Wanted::parse(query).and_then(|wanted| characters(&wanted));
+        return match &set {
+            Some(set) => response(&mut stream, "200 OK", "application/octet-stream", &set.write(), policy),
+            None => response(&mut stream, "404 Not Found", "text/plain", b"Not found", policy),
+        }.map_err(|e| e.to_string());
+    }
     if name == "socket" {
         if get("origin") != Some(policy.origin.as_str()) {
             return response(

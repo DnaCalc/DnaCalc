@@ -1,0 +1,505 @@
+//! Turns rows of cells into a drawing list, with Excel's measures. No part of it knows a browser.
+//!
+//! A cell that this does not draw yet (turned, wrapped or filled text, icons, bars, sparklines, patterns, scripts that
+//! need shaping) stays a gap in the list, where the table under the picture shows it.
+
+use super::list::{Bounds, Fill, Font, List, Text};
+use crate::{alignment, borders, merged, rows::RowContent};
+use calc_glyphs::{Line, draws_alone};
+use calc_skin::grid::{Area, Key, Sheet as SheetId};
+use calc_skin::metrics::GridMetrics;
+use calc_skin::{CellFace, HorizontalAlignment as H, Provenance, RawValue, UnderlineStyle, VerticalAlignment as V, WorkbookCell};
+use std::collections::BTreeMap;
+
+/// The colours that the view decides.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Theme {
+    pub paper: [u8; 3],
+    pub ink: [u8; 3],
+    pub error: [u8; 3],
+    /// The line after the frozen rows and columns.
+    pub frozen: [u8; 3],
+    /// `None` where the sheet shows no grid lines.
+    pub grid: Option<[u8; 3]>,
+}
+
+/// The widths of the characters known by now. Asking for one that is not known makes it wanted.
+pub(crate) trait Widths {
+    fn width(&self, font: &Font, character: char) -> Option<i32>;
+    /// The font's underline and strikethrough.
+    fn lines(&self, font: &Font) -> Option<(Line, Line)>;
+}
+
+/// What the blocks of one sheet share.
+pub(crate) struct Sheet<'a> {
+    pub id: SheetId,
+    /// The page's layout, in the page's own pixels.
+    pub layout: &'a GridMetrics,
+    /// How many screen pixels one of the page's is.
+    pub ratio: f64,
+    /// The drawn columns with their segments ([`merged::slots`]), and those of this pane, which has at least one.
+    pub segments: &'a [(u32, usize)],
+    pub columns: &'a [u32],
+    /// The column that [`Row::beside`] runs into: the first of the scrolled ones.
+    pub band: u32,
+    /// The last frozen row and column, where this pane has them.
+    pub edges: (Option<u32>, Option<u32>),
+    pub merges: &'a [Area],
+    pub normal: Option<&'a CellFace>,
+    pub digit: f64,
+    pub theme: Theme,
+    pub widths: &'a dyn Widths,
+    /// Cells with a filter's arrow, which the page draws.
+    pub arrow: &'a dyn Fn(u32, u32) -> bool,
+}
+
+/// One row to draw: its number and content, and the text that comes in from before the first column.
+pub(crate) struct Row<'a> {
+    pub row: u32,
+    pub content: &'a RowContent,
+    pub beside: Option<&'a WorkbookCell>,
+}
+
+/// Text in one font, measured.
+struct Measured<'a> {
+    font: Font,
+    face: &'a CellFace,
+    /// In screen pixels: from the baseline up and down.
+    ascent: i32,
+    descent: i32,
+}
+
+impl Sheet<'_> {
+    fn scale(&self) -> f64 {
+        self.layout.scale * self.ratio
+    }
+
+    fn x(&self, column: u32) -> i32 {
+        (self.layout.col_start(column) * self.ratio).round() as i32
+    }
+
+    fn y(&self, row: u32) -> i32 {
+        (self.layout.row_start(row) * self.ratio).round() as i32
+    }
+
+    fn width(&self, column: u32) -> i32 {
+        self.x(column + 1) - self.x(column)
+    }
+
+    fn height(&self, row: u32) -> i32 {
+        self.y(row + 1) - self.y(row)
+    }
+
+    fn colour(&self, cell: &WorkbookCell) -> [u8; 3] {
+        cell.font_color.unwrap_or(if matches!(cell.shown.value, RawValue::Error(_)) { self.theme.error } else { self.theme.ink })
+    }
+
+    fn measured<'c>(&'c self, cell: &'c WorkbookCell) -> Option<Measured<'c>> {
+        let face = cell.face.as_deref().or(self.normal)?;
+        let pixels = face.pixels(self.scale());
+        let font = Font { family: face.name.clone(), pixels: (pixels <= f64::from(calc_glyphs::Wanted::TALLEST)).then_some(pixels as u16)?,
+            bold: cell.font_effects.bold, italic: cell.font_effects.italic };
+        Some(Measured { font, face, ascent: (face.ascent_share() * pixels).round() as i32, descent: face.descent(self.scale()) as i32 })
+    }
+
+    /// The text's width, or `None` while a character's is not known. All that are missing are asked for.
+    fn text_width(&self, font: &Font, text: &str) -> Option<i32> {
+        text.chars().map(|c| if draws_alone(c) { self.widths.width(font, c) } else { None })
+            .fold(Some(0), |sum, width| Some(sum? + width?))
+    }
+
+    /// The baseline of one line in a cell from `top` to `bottom`, whose grid line is the last pixel.
+    fn baseline(&self, cell: &WorkbookCell, font: &Measured<'_>, top: i32, bottom: i32) -> i32 {
+        let scale = self.scale();
+        match cell.alignment.vertical {
+            V::Bottom => {
+                let descent = |face: Option<&CellFace>| face.map_or(0., |face| face.descent(scale)) as i32;
+                let lowest = font.descent.max(descent(cell.row_face.as_deref())).max(descent(self.normal));
+                bottom - 1 - (scale.round() - 1.).max(0.) as i32 - lowest
+            }
+            V::Top | V::Justify => top + 1 + font.ascent,
+            V::Center | V::Distributed => {
+                // In Excel's pictures at 75 and 100%, over merged rows it stands a pixel higher than in one row as high.
+                let merged = i32::from(bottom - top != self.height(cell.at.2));
+                top + (bottom - 1 - top - font.ascent - font.descent).div_euclid(2) + font.ascent + 1 - merged
+            }
+        }
+    }
+
+    /// Writes `text` with its pen at `x`, and its underline and strikethrough.
+    #[allow(clippy::too_many_arguments)]
+    fn write(&self, list: &mut List, cell: &WorkbookCell, font: &Measured<'_>, text: String, x: i32, wide: i32, y: i32, clip: Bounds) -> Option<()> {
+        let colour = self.colour(cell);
+        let effects = cell.font_effects;
+        if effects.underline.is_some() || effects.strikethrough {
+            let (under, strike) = self.widths.lines(&font.font)?;
+            let (top, thick) = (i32::from(under.top), i32::from(under.thick));
+            // A double underline has its lines on both sides of the single one's place.
+            let unders = match effects.underline {
+                None | Some(UnderlineStyle::None) => vec![],
+                Some(UnderlineStyle::Double) => vec![(top - thick, thick), (top + thick, thick)],
+                Some(_) => vec![(top, thick)],
+            };
+            let strike = effects.strikethrough.then_some((i32::from(strike.top), i32::from(strike.thick)));
+            for (top, thick) in unders.into_iter().chain(strike) {
+                let top = y + top;
+                if let Some(at) = Bounds(x, top, x + wide, top + thick).within(clip) {
+                    list.fills.push(Fill { at, colour: Some(colour) });
+                }
+            }
+        }
+        if !text.trim().is_empty() {
+            list.texts.push(Text { x, y, clip, colour, font: font.font.clone(), text });
+        }
+        Some(())
+    }
+
+    /// Draws the rows from `top` on, in `height` screen pixels. `above` are cells of earlier rows that reach into them.
+    pub fn draw(&self, rows: &[Row<'_>], above: &[Row<'_>]) -> List {
+        let columns = self.columns;
+        let (Some(&first), Some(&last), Some(top), Some(bottom)) = (columns.first(), columns.last(), rows.first(), rows.last())
+            else { return List::default() };
+        let (left, top) = (self.x(first), self.y(top.row));
+        let mut list = List { width: self.x(last + 1) - left, height: self.y(bottom.row + 1) - top, ..List::default() };
+        list.fills.push(Fill { at: Bounds(0, 0, list.width, list.height), colour: Some(self.theme.paper) });
+        if let Some(grid) = self.theme.grid {
+            for &column in columns {
+                let x = self.x(column + 1) - left;
+                list.fills.push(Fill { at: Bounds(x - 1, 0, x, list.height), colour: Some(grid) });
+            }
+            for row in rows {
+                let y = self.y(row.row + 1) - top;
+                list.fills.push(Fill { at: Bounds(0, y - 1, list.width, y), colour: Some(grid) });
+            }
+        }
+        for (row, partly) in above.iter().map(|row| (row, true)).chain(rows.iter().map(|row| (row, false))) {
+            self.row(&mut list, row, columns, (left, top), partly);
+        }
+        if self.edges.0 == Some(bottom.row) {
+            list.fills.push(Fill { at: Bounds(0, list.height - 1, list.width, list.height), colour: Some(self.theme.frozen) });
+        }
+        if self.edges.1.is_some() {
+            list.fills.push(Fill { at: Bounds(list.width - 1, 0, list.width, list.height), colour: Some(self.theme.frozen) });
+        }
+        list
+    }
+
+    fn row(&self, list: &mut List, drawn: &Row<'_>, columns: &[u32], origin: (i32, i32), partly: bool) {
+        let &Row { row, content, beside } = drawn;
+        let cells: BTreeMap<Key, &WorkbookCell> = content.cells.iter().map(|cell| (cell.at, cell)).collect();
+        let key = |column| Key(self.id.0, self.id.1, row, column);
+        let shown_row = |at: u32| (row..=self.lowest(content, row)).contains(&at) || content.above == Some(at) || content.below == Some(at);
+        let (width_of, height_of) = (|column| f64::from(self.width(column)), |row| f64::from(self.height(row)));
+        let lines = borders::Sheet {
+            cells: &cells,
+            joined: &|a, b| merged::joined(&content.slots, self.merges, a, b),
+            column: &width_of,
+            row: &height_of,
+            at: &|row, column| {
+                let start = |at: f64| (at * self.ratio).round();
+                (start(self.layout.header_w) + f64::from(self.x(column)), start(self.layout.header_h) + f64::from(self.y(row)))
+            },
+            shown: &|at| shown_row(at.2) && self.height(at.2) > 0 && columns.binary_search(&at.3).is_ok(),
+            color: &|_| String::new(),
+            scale: self.scale(),
+            normal: self.normal,
+        };
+        for &column in columns {
+            let slot = content.slots.get(&(row, column)).copied();
+            let piece = match slot {
+                Some(merged::Slot::Covered) => continue,
+                Some(merged::Slot::Host(piece)) => Some(piece),
+                None => None,
+            };
+            if partly && piece.is_none() {
+                continue;
+            }
+            let area = merged::extent(key(column), slot);
+            let cell = match piece {
+                Some(piece) => piece.holds_anchor((row, column)).then(|| cells.get(&piece.merge.0).copied()).flatten(),
+                None => cells.get(&key(column)).copied(),
+            };
+            let at = Bounds(self.x(column) - origin.0, self.y(row) - origin.1, self.x(area.1.3 + 1) - origin.0, self.y(area.1.2 + 1) - origin.1);
+            if content.decorated || piece.is_some() {
+                self.ground(list, &lines, area, cell, at, piece.is_some());
+            }
+            let landing = alignment::landing(key(column), self.segments, &cells, &content.slots, width_of);
+            if let Some(landing) = landing {
+                let source = if column == self.band && column > 1 { beside } else { landing.source.as_ref() };
+                if let Some(source) = source {
+                    self.incoming(list, source, &landing, at);
+                }
+            }
+            let Some(cell) = cell else {
+                if (self.arrow)(row, column) {
+                    list.fills.push(Fill { at, colour: None });
+                }
+                continue;
+            };
+            let room = self.room(cell, piece.is_some(), &cells, content, width_of);
+            if (self.arrow)(row, column) || self.text(list, cell, at, piece.is_some(), room.as_ref()).is_none() {
+                let (before, after) = room.map_or((0, 0), |room| (room.left as i32, room.right as i32));
+                list.fills.push(Fill { at: Bounds(at.0 - before, at.1, at.2 + after, at.3), colour: None });
+            }
+        }
+    }
+
+    /// The last row that a merged cell of this row covers.
+    fn lowest(&self, content: &RowContent, row: u32) -> u32 {
+        content.slots.range((row, 0)..=(row, u32::MAX)).filter_map(|(_, slot)| match slot {
+            merged::Slot::Host(piece) => Some(piece.last.0),
+            merged::Slot::Covered => None,
+        }).max().unwrap_or(row)
+    }
+
+    /// The cell's fill, its share of the borders, and the grid lines that a merged area has at its end only.
+    fn ground(&self, list: &mut List, lines: &borders::Sheet<'_>, area: Area, cell: Option<&WorkbookCell>, at: Bounds, merged: bool) {
+        use borders::{Colour, Filling};
+        let drawn = lines.drawn(area, cell);
+        let fill = cell.and_then(WorkbookCell::display_fill);
+        if !merged && fill.is_none() && drawn.layers.is_empty() && drawn.end.is_none() && drawn.bottom.is_none() {
+            return;
+        }
+        let own = fill.unwrap_or(self.theme.paper);
+        list.fills.push(Fill { at, colour: Some(own) });
+        let colour = |colour| match colour {
+            Colour::Rgb(rgb) => Some(rgb),
+            Colour::Ink => Some(self.theme.ink),
+            Colour::GridLine => self.theme.grid,
+            Colour::CellFill => Some(own),
+            Colour::Clear => None,
+        };
+        // The bottom edge has the corner, as the lines drawn for the whole block have.
+        for (edge, at) in [(drawn.end, Bounds(at.2 - 1, at.1, at.2, at.3)), (drawn.bottom, Bounds(at.0, at.3 - 1, at.2, at.3))] {
+            if let Some(line) = colour(edge.unwrap_or(Colour::GridLine)) {
+                list.fills.push(Fill { at, colour: Some(line) });
+            }
+        }
+        for layer in drawn.layers.iter().rev() {
+            let (x, y) = (at.0 + layer.rect.x as i32, at.1 + layer.rect.y as i32);
+            let (right, bottom) = (x + layer.rect.w as i32, y + layer.rect.h as i32);
+            match &layer.filling {
+                Filling::Plain(line) => list.fills.extend(colour(*line).map(|line| Fill { at: Bounds(x, y, right, bottom), colour: Some(line) })),
+                Filling::Dashes { colour: line, down, dashes, phase } => {
+                    let Some(line) = colour(*line) else { continue };
+                    let whole = Bounds(x, y, right, bottom);
+                    let mut from = if *down { y } else { x } - *phase as i32;
+                    let end = if *down { bottom } else { right };
+                    for (index, &length) in dashes.iter().enumerate().cycle() {
+                        if from >= end {
+                            break;
+                        }
+                        let to = from + i32::from(length);
+                        let dash = if *down { Bounds(x, from, right, to) } else { Bounds(from, y, to, bottom) };
+                        if index % 2 == 0 && let Some(at) = dash.within(whole) {
+                            list.fills.push(Fill { at, colour: Some(line) });
+                        }
+                        from = to;
+                    }
+                }
+                // The text pass leaves the whole cell to the page.
+                Filling::Image(_) => {}
+            }
+        }
+    }
+
+    /// The space beside a cell that its text may take.
+    fn room(&self, cell: &WorkbookCell, merged: bool, cells: &BTreeMap<Key, &WorkbookCell>, content: &RowContent,
+        width: impl Fn(u32) -> f64) -> Option<alignment::Overflow>
+    {
+        let text = matches!(cell.shown.value, RawValue::Text(_)) && !cell.wrap_text && !cell.alignment.shrink && cell.alignment.rotation == 0;
+        let face = cell.face.as_deref().or(self.normal);
+        text.then(|| alignment::overflow(cell.at, &cell.text, alignment::horizontal(cell.alignment.horizontal, Some(&cell.shown.value)),
+            merged, alignment::em(face, self.scale()), self.segments, cells, &content.slots, width)).flatten()
+    }
+
+    /// Grid lines give way to text that runs over them, as far as it goes.
+    fn paper(&self, list: &mut List, room: &alignment::Overflow, at: Bounds, own: i32, from: i32, to: i32) {
+        let lines = room.right_lines.iter().map(|line| at.0 + own - 1 + *line as i32)
+            .chain(room.left_lines.iter().map(|line| at.0 - 1 - *line as i32));
+        for x in lines.filter(|x| (from..to).contains(x)) {
+            list.fills.push(Fill { at: Bounds(x, at.1, x + 1, at.3 - 1), colour: Some(self.theme.paper) });
+        }
+    }
+
+    /// Text that starts before the first cell of a pane or of the drawn columns.
+    fn incoming(&self, list: &mut List, source: &WorkbookCell, landing: &alignment::Landing, at: Bounds) -> Option<()> {
+        let font = self.measured(source)?;
+        let reach = alignment::reaching(source, landing, self.merges, f64::from(font.font.pixels), &|column| f64::from(self.width(column)))?;
+        let wide = self.text_width(&font.font, &source.text)?;
+        let own = self.width(source.at.3);
+        let start = at.0 - reach.distance as i32;
+        let x = self.pen(source, alignment::horizontal(source.alignment.horizontal, Some(&source.shown.value)), &font, start, own, wide);
+        let clip = Bounds(at.0, at.1, at.0 + reach.reach as i32, at.3 - 1);
+        self.paper(list, &reach.room, Bounds(start, at.1, start + own, at.3), own, x.max(at.0), x + wide);
+        self.write(list, source, &font, source.text.clone(), x, wide, self.baseline(source, &font, at.1, at.3), clip)
+    }
+
+    fn pad(font: &Measured<'_>) -> i32 {
+        (0.15 * f64::from(font.font.pixels)).round().max(1.) as i32
+    }
+
+    /// Where text `wide` pixels wide starts in a cell `own` pixels wide at `start`.
+    fn pen(&self, cell: &WorkbookCell, align: H, font: &Measured<'_>, start: i32, own: i32, wide: i32) -> i32 {
+        let (pad, indent) = (Self::pad(font), (9. * f64::from(cell.alignment.indent) * self.scale()).round() as i32);
+        match align {
+            H::Right => start + own - 1 - pad - indent - wide,
+            H::Center => start + (own - wide).div_euclid(2),
+            _ => start + pad + indent,
+        }
+    }
+
+    /// Writes the cell's text. `None` leaves the cell to the page.
+    fn text(&self, list: &mut List, cell: &WorkbookCell, at: Bounds, merged: bool, room: Option<&alignment::Overflow>) -> Option<()> {
+        if cell.mark.is_some() || cell.fill_art.is_some() && cell.conditional_fill.is_none()
+            || matches!(cell.shown.provenance, Provenance::Refused { .. })
+        {
+            return None;
+        }
+        if cell.text.is_empty() {
+            return Some(());
+        }
+        let align = alignment::horizontal(cell.alignment.horizontal, Some(&cell.shown.value));
+        let is_text = matches!(cell.shown.value, RawValue::Text(_));
+        if cell.alignment.rotation != 0 || cell.alignment.shrink || cell.wrap_text && is_text || !matches!(align, H::Left | H::Center | H::Right)
+            || !matches!(cell.font_effects.underline, None | Some(UnderlineStyle::None | UnderlineStyle::Single | UnderlineStyle::Double))
+        {
+            return None;
+        }
+        let font = self.measured(cell)?;
+        let mut text = cell.text.clone();
+        let own = at.2 - at.0;
+        let mut wide = self.text_width(&font.font, &text);
+        if matches!(cell.shown.value, RawValue::Number { .. }) {
+            let fit = alignment::NumberFit { general: cell.general_number, digit: self.digit, zoom: self.scale(),
+                slack: font.face.number_slack(), icon: 0. };
+            let indent = (9. * f64::from(cell.alignment.indent) * self.scale()).round() as i32;
+            let content = f64::from(own - 1 - 2 * Self::pad(&font) - indent).max(1.);
+            let known = wide?;
+            if f64::from(known) > content + fit.slack || fit.minimum(&text) > fit.available(content) || text == "#####" {
+                // Narrower forms use the same characters, and these.
+                self.text_width(&font.font, "0123456789E+-.#")?;
+                text = alignment::fit_number(&text, fit, content, &|candidate| {
+                    self.text_width(&font.font, candidate).map_or(f64::INFINITY, f64::from)
+                });
+                wide = self.text_width(&font.font, &text);
+            }
+        }
+        let wide = wide?;
+        // Excel centres the marks of a number that has no room.
+        let align = if matches!(cell.shown.value, RawValue::Number { .. }) && text.chars().all(|c| c == '#') { H::Center } else { align };
+        let x = self.pen(cell, align, &font, at.0, own, wide);
+        let (before, after) = room.map_or((0, 0), |room| (room.left as i32, room.right as i32));
+        let clip = Bounds(at.0 - before, at.1, at.2 + after - 1, at.3 - 1);
+        if let Some(room) = room.filter(|_| !merged) {
+            self.paper(list, room, at, own, x, x + wide);
+        }
+        self.write(list, cell, &font, text, x, wide, self.baseline(cell, &font, at.1, at.3), clip)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::alignment::tests::blank;
+    use crate::rows::RowContent;
+    use calc_skin::{CellBorder, CellBorders};
+
+    /// Characters seven pixels wide, except a full stop's four.
+    struct Sevens;
+
+    impl Widths for Sevens {
+        fn width(&self, _: &Font, character: char) -> Option<i32> {
+            Some(if character == '.' { 4 } else { 7 })
+        }
+
+        fn lines(&self, _: &Font) -> Option<(Line, Line)> {
+            Some((Line { top: 2, thick: 1 }, Line { top: -4, thick: 1 }))
+        }
+    }
+
+    const GRID: [u8; 3] = [225; 3];
+    const FILL: [u8; 3] = [255, 235, 156];
+
+    fn at(row: u32, column: u32) -> Key {
+        Key(1, 1, row, column)
+    }
+
+    fn text(row: u32, column: u32, text: &str) -> WorkbookCell {
+        WorkbookCell { text: text.into(), input: text.into(), shown: calc_skin::Shown { value: RawValue::Text(text.encode_utf16().collect()),
+            provenance: Provenance::Literal }, ..blank(at(row, column)) }
+    }
+
+    /// One block of the rows from 1 on: columns of 64 by 20 pixels, in Calibri 11.
+    fn draw(rows: &[Vec<WorkbookCell>], merges: &[Area]) -> List {
+        let layout = GridMetrics { row_height: 20., col_width: 64., ..GridMetrics::default() };
+        let segments = [(1, 0), (2, 0), (3, 0)];
+        let numbers: Vec<_> = (1..).zip(rows).map(|(row, _)| (row, 0)).collect();
+        let slots = merged::slots(merges, &numbers, &segments);
+        let normal = CellFace { name: "Calibri".into(), size: 11. };
+        let sheet = Sheet { id: SheetId(1, 1), layout: &layout, ratio: 1., segments: &segments, columns: &[1, 2, 3], band: 1, edges: (None, None), merges, normal: Some(&normal), digit: 7.,
+            theme: Theme { paper: [255; 3], ink: [0; 3], error: [200, 0, 0], frozen: [90; 3], grid: Some(GRID) }, widths: &Sevens, arrow: &|_, _| false };
+        let all: Vec<_> = rows.iter().flatten().cloned().collect();
+        let contents: Vec<_> = numbers.iter().map(|&(row, _)| RowContent { cells: all.clone(), slots: slots.clone(),
+            decorated: true, above: row.checked_sub(1).filter(|&row| row > 0), below: Some(row + 1) }).collect();
+        let rows: Vec<_> = numbers.iter().zip(&contents).map(|(&(row, _), content)| Row { row, content, beside: None }).collect();
+        sheet.draw(&rows, &[])
+    }
+
+    /// The colour of a pixel, as the boxes leave it.
+    fn seen(list: &List, x: i32, y: i32) -> Option<[u8; 3]> {
+        list.fills.iter().rev().find(|fill| (fill.at.0..fill.at.2).contains(&x) && (fill.at.1..fill.at.3).contains(&y)).and_then(|fill| fill.colour)
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_text_stands_where_its_alignment_says_and_runs_over_empty_cells() {
+        let right = WorkbookCell { alignment: calc_skin::CellAlignment { horizontal: H::Right, ..Default::default() }, ..text(1, 3, "ab") };
+        let list = draw(&[vec![text(1, 1, "a long text"), right]], &[]);
+        let [long, right] = &list.texts[..] else { panic!("{list:?}") };
+        // Two pixels from the edge, on a baseline five pixels over the row's end, up to the cell that is taken.
+        assert_eq!((long.x, long.y, long.clip), (2, 15, Bounds(0, 0, 127, 19)));
+        assert_eq!((right.x, right.clip), (192 - 1 - 2 - 14, Bounds(128, 0, 191, 19)));
+        // The grid line gives way under the text, and not beyond it.
+        assert_eq!([seen(&list, 63, 10), seen(&list, 127, 10), seen(&list, 63, 19)], [Some([255; 3]), Some(GRID), Some(GRID)]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_a_number_that_does_not_fit_is_shortened_or_masked() {
+        let number = |text: &str, general| WorkbookCell { text: text.into(), general_number: general,
+            shown: calc_skin::Shown { value: RawValue::Number { bits: 1_f64.to_bits() }, provenance: Provenance::Literal }, ..blank(at(1, 1)) };
+        let shown = |cell| draw(&[vec![cell]], &[]).texts[0].text.clone();
+        assert_eq!(shown(number("1.25", true)), "1.25");
+        assert_eq!(shown(number("0.123456789", true)), "0.12346");
+        assert_eq!(shown(number("1234567890.00", false)), "########");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_fills_borders_and_merged_cells_cover_the_grid_lines() {
+        let edge = Some(CellBorder::Line { line: calc_skin::BorderLine::Medium, rgb: Some([9; 3]) });
+        let filled = WorkbookCell { solid_fill: Some(FILL), borders: CellBorders { bottom: edge, ..Default::default() }, ..blank(at(1, 1)) };
+        let list = draw(&[vec![filled, text(1, 2, "over both")], Vec::new()], &[Area(at(1, 2), at(2, 3))]);
+        assert_eq!([(5, 5), (63, 5), (5, 17), (5, 18), (5, 19), (5, 20)].map(|(x, y)| seen(&list, x, y)),
+            [Some(FILL), Some(FILL), Some(FILL), Some([9; 3]), Some([9; 3]), Some([255; 3])]);
+        // Inside the merged area there is none, and at its end there is.
+        assert_eq!([(127, 5), (100, 19), (191, 5), (100, 39)].map(|(x, y)| seen(&list, x, y)),
+            [Some([255; 3]), Some([255; 3]), Some(GRID), Some(GRID)]);
+        assert_eq!(list.texts[0].y, 35);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_what_the_painter_does_not_draw_stays_the_tables() {
+        for cell in [
+            WorkbookCell { wrap_text: true, ..text(1, 1, "wrapped") },
+            WorkbookCell { alignment: calc_skin::CellAlignment { rotation: 45, ..Default::default() }, ..text(1, 1, "turned") },
+            text(1, 1, "ابجد"),
+        ] {
+            let list = draw(&[vec![cell]], &[]);
+            assert!(list.texts.is_empty());
+            assert_eq!([seen(&list, 5, 5), seen(&list, 63, 19), seen(&list, 64, 5)], [None, None, Some([255; 3])]);
+        }
+    }
+}

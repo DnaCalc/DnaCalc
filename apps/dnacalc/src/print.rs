@@ -10,7 +10,7 @@ use calc_skin::{WorksheetPrint, grid::Sheet, metrics::GridMetrics};
 use serde_json::{Value, json};
 
 /// The fonts of this computer, with Carlito for one that has neither it nor Calibri.
-fn fonts() -> Result<Fonts, Failure> {
+pub(crate) fn fonts() -> Result<Fonts, Failure> {
     let mut db = fontdb::Database::new();
     db.load_system_fonts();
     if !db.faces().any(|face| face.families.iter().any(|(name, _)| name == "Carlito")) {

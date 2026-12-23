@@ -48,6 +48,7 @@ mod fill_handle;
 mod formatting;
 mod grid_text;
 mod headings;
+mod fitting;
 mod focus_cell;
 mod invalid_circles;
 mod object_arrange;
@@ -58,6 +59,7 @@ mod object_menu;
 mod objects;
 mod outline;
 mod paging;
+mod painted;
 mod pivot_detail;
 mod point_edge;
 mod comments_pane;
@@ -2711,6 +2713,8 @@ fn worksheet(
     provenance_tints: impl Fn() -> bool + Send + 'static,
 ) -> impl IntoView {
     let editable = matches!(surface, Surface::Entry);
+    let provenance_tints = StoredValue::new_local(provenance_tints);
+    let provenance_tints = move || provenance_tints.with_value(|tints| tints());
     let excerpt = match surface {
         Surface::Excerpt(sheet) => Some(excerpt::Excerpt::new(sheet)),
         _ => None,
@@ -2817,6 +2821,7 @@ fn worksheet(
             _ => Some(rows::Frame::of(shown)),
         }
     }));
+    let desk = editable.then(painted::Desk::new);
     // The number of each frame drawn, so that no row of one is taken for the same row of the next.
     let frames = StoredValue::new(0_u64);
     // Long text that starts left of the first scrolled column still runs into view, as in Excel.
@@ -3227,6 +3232,9 @@ fn worksheet(
                         scroll.scrolled.set(position != (0, 0));
                     }
                     chart_scroll.set(position);
+                    if let Some(desk) = desk {
+                        desk.scrolled();
+                    }
                     paging::follow(session);
                     paging::scrolled(session);
                 }
@@ -3379,8 +3387,23 @@ fn worksheet(
                 };
                 let each_row = {
                     let frame = frame.clone();
+                    let waiting = StoredValue::new(rows::Waiting::default());
+                    let filled = session.mounted::<rows::Filled>().0;
                     move || {
-                        let (area, rows) = drawn_rows.get();
+                        let (area, mut rows) = drawn_rows.get();
+                        let pace = desk.and_then(painted::Desk::pace);
+                        let waits = untrack(|| {
+                            let at = active.get().filter(|at| Sheet(at.0, at.1) == sheet).map(|at| at.2);
+                            let editing = inline_edit.get().map(|at| at.2);
+                            waiting.try_update_value(|waiting| waiting.mark(&mut rows, pace, |row| {
+                                // A merged cell takes its place from the rows it spans, and a frozen row stays anyway.
+                                row.row <= frozen_rows || desk.is_some_and(|desk| desk.points_at(row.row)) || Some(row.row) == at || Some(row.row) == editing || !row.content.slots.is_empty()
+                            }))
+                        });
+                        match (waits, desk) {
+                            (Some(true), Some(desk)) => desk.later(),
+                            _ => if pace.is_some() { filled.update(|filled| *filled += 1) },
+                        }
                         // Untracked: a read of the stamp or the selection here would run this at every calculation step.
                         untrack(|| {
                             if editable && reference_sheet.is_none() {
@@ -3428,6 +3451,15 @@ fn worksheet(
                         Some(CellHit { key, drawn: merged::extent(key, slot), merge, link, on_checkbox, element })
                     })
                 };
+                // The place on the sheet of an event over cells that wait ([`rows::Waiting`]).
+                let waiting_layout = StoredValue::new(layout.clone());
+                let band_column = column_bands.last().map_or(1, |band| band.0).max(frozen_columns + 1);
+                let waiting_cell = move |event: &leptos::ev::PointerEvent| {
+                    let element = event.target()?.dyn_into::<leptos::web_sys::Element>().ok().filter(|element| element.class_name() == "dna-waiting")?;
+                    let row = element.parent_element()?.get_attribute("aria-rowindex")?.parse().ok()?;
+                    let inside = f64::from(event.client_x()) - element.get_bounding_client_rect().left();
+                    Some((row, waiting_layout.with_value(|layout| layout.col_at(layout.col_start(band_column) + inside, LAST_COLUMN))))
+                };
                 let page_bodies: std::sync::Arc<[Area]> = page_bodies.into();
                 let shared = std::sync::Arc::new((frame.clone(), layout.clone(), columns.clone(), column_segments.clone(),
                     sheet_merges.clone(), page_bodies, page_breaks, normal_face.clone()));
@@ -3447,7 +3479,7 @@ fn worksheet(
                     untrack(|| drawn.with_value(rows::Drawn::rows).iter().for_each(|mark| mark()));
                 });
                 let rows_home = Owner::current().unwrap_or_default();
-                let draw_row = move |rows::Row { row, version, content }: rows::Row| {
+                let draw_row = move |rows::Row { row, version, content, bare }: rows::Row| {
                     let (frame, layout, columns, column_segments, sheet_merges, page_bodies, page_breaks, normal_face) = &*shared;
                     let (geometry, column_bands) = (&frame.geometry, &frame.column_bands);
                     let column_width = |column| layout.width(column) * column_scale;
@@ -3559,7 +3591,8 @@ fn worksheet(
                         .then(|| pixels(layout.header_h + layout.row_start(row)));
                     let mut contents: Vec<AnyView> = Vec::new();
                     let mut plain = rows::Plain::default();
-                    for column in columns.iter().copied() {
+                    let made = if bare { columns.partition_point(|&column| column <= frozen_columns) } else { columns.len() };
+                    for column in columns[..made].iter().copied() {
                         let key = Key(sheet.0, sheet.1, row, column);
                         let slot = merge_slots.get(&(row, column)).copied();
                         let piece = match slot {
@@ -3630,7 +3663,7 @@ fn worksheet(
                         } else if across > 0. {
                             alignment::across_text(text, general, across, stale_text, separate_strike)
                         } else if (horizontal == H::Fill || number || shrink) && !text.is_empty() {
-                            alignment::fitted(text, general, horizontal == H::Fill, shrink, stale_text, separate_strike)
+                            fitting::fitted(text, general, horizontal == H::Fill, shrink, stale_text, separate_strike)
                         } else if wrap {
                             view! {
                                 <span class="dna-wrapped-text" class:dna-stale-text=stale_text
@@ -3788,6 +3821,9 @@ fn worksheet(
                         }.into_any());
                     }
                     contents.extend(plain.take());
+                    if made < columns.len() {
+                        contents.push(view! { <td class="dna-waiting" colspan=(columns.len() - made).to_string()></td> }.into_any());
+                    }
                     view! { <tr node_ref=row_element aria-rowindex=row style:height=row_height.clone() style=("--dna-sheet-row", row_height)>
                         <th scope="row" class:dna-frozen-row=row <= frozen_rows
                             class:dna-frozen-row-edge=Some(row) == pane_row_edge
@@ -3816,6 +3852,16 @@ fn worksheet(
                         {contents}</tr> }.into_any()
                 };
                 let draw_row: rows::DrawRow = std::sync::Arc::new(draw_row);
+                // The table's cells as a picture, where the page has a graphics chip and a host that draws characters.
+                let picture = desk.filter(|_| reference_sheet.is_none()).map(|desk| painted::layer(
+                    desk,
+                    painted::Frame { sheet, geometry: geometry.clone(), layout: layout.clone(), segments: column_segments.clone(),
+                        band: column_bands.last().map_or(1, |band| band.0), frozen: (frozen_rows, frozen_columns),
+                        merges: sheet_merges.clone(), normal: normal_face.clone(), digit },
+                    drawn_rows,
+                    move |row| beside.with(|beside| beside.as_ref().filter(|beside| beside.sheet == sheet)?.rows.get(&row).cloned()),
+                    move || !provenance_tints() && !format_stale(),
+                ));
                 let chart_layout = layout.clone();
                 let all_merges: std::sync::Arc<[Area]> = geometry.as_ref().map_or_else(Default::default, |g| g.merges.as_slice().into());
                 // The grid's own layers stand on the sheet, not on the window that moves over it: they are drawn for
@@ -3857,7 +3903,7 @@ fn worksheet(
                 let table_style = CssText(format!("width:{table_width};--dna-sheet-digit:{heading_digit};"))
                     .and(normal_face.as_ref().map(|face| face.css(layout.scale, Some(digit))));
                 view! {
-                    <div class="dna-sheet-window"
+                    <div class="dna-sheet-window" class:dna-painted=move || desk.is_some_and(painted::Desk::covers)
                         style:margin-inline-start=move || space.map(|space| pixels(space.get().0))
                         style:margin-block-start=move || space.map(|space| pixels(space.get().1))>
                     <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
@@ -3882,6 +3928,17 @@ fn worksheet(
                         // away, at every row scrolled past, than the cell itself.
                         <tbody
                         on:pointerdown=move |event: leptos::ev::PointerEvent| {
+                            if let Some((row, column)) = waiting_cell(&event) {
+                                // A press right after a scroll, before the row has its cells: it selects at once, because the
+                                // click would find another element there.
+                                if let Some(desk) = desk {
+                                    desk.at_once();
+                                }
+                                if session.mode() == InputMode::Ready && event.button() == 0 && !event.shift_key() && !event.ctrl_key() && !event.meta_key() {
+                                    session.select_cell(Key(sheet.0, sheet.1, row, column));
+                                }
+                                return;
+                            }
                             let Some(CellHit { key, drawn, merge, link, .. }) = hit(&event) else { return };
                             let (has_hyperlink, row, column) = (link.is_some(), key.2, key.3);
                             if excerpt.is_some() {
@@ -3961,6 +4018,10 @@ fn worksheet(
                             }
                         }
                         on:pointerover=move |event: leptos::ev::PointerEvent| {
+                            // The row under the pointer has its cells before a press can come.
+                            if let (Some(desk), Some((row, _))) = (desk, waiting_cell(&event)) {
+                                desk.point_at(row);
+                            }
                             if event.buttons() & 1 == 0 {
                                 return;
                             }
@@ -4121,6 +4182,7 @@ fn worksheet(
                         
                         >{move || rows::RowList { frame: serial, rows: each_row(), draw: draw_row.clone(), home: rows_home.clone() }}</tbody>
                     </table>
+                    {picture}
                     </div>
                     {reach}
                     {selection}

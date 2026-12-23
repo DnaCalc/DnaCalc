@@ -837,7 +837,7 @@ const LEAST: (f64, f64) = (0.1, 0.5);
 /// would leave the rows around it unused.
 const JUMP_MS: f64 = 100.0;
 
-fn now() -> f64 {
+pub(super) fn now() -> f64 {
     leptos::web_sys::window().and_then(|window| window.performance()).map_or(0.0, |clock| clock.now())
 }
 

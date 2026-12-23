@@ -11,6 +11,8 @@ portability = "native-only"
 
 # The macro security level the two desktop applications store (macro_security.rs, dc-15dk).
 [dependencies]
+# What a page asks of characters and gets back (characters.rs, dc-bh2hz).
+calc-glyphs = { path = "../../crates/calc-glyphs" }
 calc-macro-security = { path = "../../crates/calc-macro-security" }
 # The add-in surrogate's envelope (surrogate.rs): its incarnation and, in the tests, its link ends.
 calc-surrogate-wire = { path = "../../crates/calc-surrogate-wire" }

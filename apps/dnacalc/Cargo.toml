@@ -16,6 +16,7 @@ portability = "native-only"
 # in a dependency's refusal (calc-platform-desktop) or in getrandom; the architecture check wasm-refusal wants the refusal from this package.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 calc-chart-render = { path = "../../crates/calc-chart-render" }
+calc-glyphs = { path = "../../crates/calc-glyphs" }
 calc-grid-draw = { path = "../../crates/calc-grid-draw" }
 calc-host = { path = "../../crates/calc-host" }
 calc-addin-host = { path = "../../crates/calc-addin-host" }
