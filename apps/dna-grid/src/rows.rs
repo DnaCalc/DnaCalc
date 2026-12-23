@@ -96,11 +96,13 @@ pub(super) struct Row {
     pub row: u32,
     pub version: u64,
     pub content: Arc<RowContent>,
+    /// Only its heading and its frozen cells are drawn yet; the picture shows the others ([`Waiting`]).
+    pub bare: bool,
 }
 
 impl PartialEq for Row {
     fn eq(&self, other: &Self) -> bool {
-        (self.row, self.version) == (other.row, other.version)
+        (self.row, self.version, self.bare) == (other.row, other.version, other.bare)
     }
 }
 
@@ -166,10 +168,53 @@ pub(super) fn rows(
             _ => {
                 next += 1;
                 let cells = found().cloned().collect();
-                Row { row, version: next, content: Arc::new(RowContent { cells, ..content }) }
+                Row { row, version: next, content: Arc::new(RowContent { cells, ..content }), bare: false }
             }
         }
     }).collect()
+}
+
+/// Changes when the table has all its cells again after a scroll, for what is placed over single cells.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Filled(pub RwSignal<u64>);
+
+/// The rows whose cells wait while the picture shows them (painted.rs). To make and lay out a row's cells takes far longer
+/// than to paint them, and a scroll passes most rows before anyone can use them. When it rests they are made, a few at
+/// each frame and those in the middle first.
+#[derive(Default)]
+pub(super) struct Waiting {
+    /// The rows drawn whole, with their versions.
+    whole: BTreeMap<u32, u64>,
+}
+
+impl Waiting {
+    /// How many rows are made at one frame. The table's rows cost up to a millisecond each.
+    const AT_ONCE: usize = 8;
+
+    /// Marks those of `rows` that wait. `None` for `pace` when no row may; `Some(false)` while a scroll goes on.
+    /// `needed` are rows that something uses at once. The answer says whether any waits.
+    pub fn mark(&mut self, rows: &mut [Row], pace: Option<bool>, needed: impl Fn(&Row) -> bool) -> bool {
+        let before = std::mem::take(&mut self.whole);
+        let mut left = if pace == Some(true) { Self::AT_ONCE } else { 0 };
+        let middle = rows.get(rows.len() / 2).map_or(0, |row| row.row);
+        let mut order: Vec<usize> = (0..rows.len()).collect();
+        order.sort_by_key(|&index| rows[index].row.abs_diff(middle));
+        let mut waits = false;
+        for index in order {
+            let row = &mut rows[index];
+            row.bare = pace.is_some() && before.get(&row.row) != Some(&row.version) && !needed(row) && {
+                let now = left > 0;
+                left = left.saturating_sub(1);
+                !now
+            };
+            if row.bare {
+                waits = true;
+            } else {
+                self.whole.insert(row.row, row.version);
+            }
+        }
+        waits
+    }
 }
 
 /// What the selection, and what lies over the cells, mark in one row.
@@ -320,6 +365,11 @@ impl Plain {
         self.0.push_str("</td>");
     }
 
+    /// The place of a cell that a merged one stands over.
+    pub fn covered(&mut self, column: u32) {
+        let _ = write!(self.0, "<i class=\"dna-covered {}\" aria-hidden=\"true\"></i>", crate::places::class(column).trim_end());
+    }
+
     /// The cells written since the last call, if there are any.
     pub fn take(&mut self) -> Option<AnyView> {
         (!self.0.is_empty()).then(|| Markup(std::mem::take(&mut self.0)).into_any())
@@ -440,14 +490,16 @@ pub(super) struct RowList {
     pub home: Owner,
 }
 
+type RowKey = (u64, u32, u64, bool);
+
 struct DrawnRow {
-    key: (u64, u32, u64),
+    key: RowKey,
     owner: Owner,
     state: <AnyView as Render>::State,
 }
 
 impl DrawnRow {
-    fn new(key: (u64, u32, u64), row: Row, home: &Owner, draw: &DrawRow) -> Self {
+    fn new(key: RowKey, row: Row, home: &Owner, draw: &DrawRow) -> Self {
         let owner = home.with(Owner::new);
         let state = owner.with(|| untrack(|| draw(row).build()));
         Self { key, owner, state }
@@ -497,14 +549,14 @@ impl Render for RowList {
     fn build(self) -> Self::State {
         let Self { frame, rows, draw, home } = self;
         RowListState {
-            rows: rows.into_iter().map(|row| DrawnRow::new((frame, row.row, row.version), row, &home, &draw)).collect(),
+            rows: rows.into_iter().map(|row| DrawnRow::new((frame, row.row, row.version, row.bare), row, &home, &draw)).collect(),
             end: Render::build(()),
         }
     }
 
     fn rebuild(self, state: &mut Self::State) {
         let Self { frame, rows, draw, home } = self;
-        let keys: std::collections::BTreeSet<_> = rows.iter().map(|row| (frame, row.row, row.version)).collect();
+        let keys: std::collections::BTreeSet<_> = rows.iter().map(|row| (frame, row.row, row.version, row.bare)).collect();
         let mut held = BTreeMap::new();
         for mut row in std::mem::take(&mut state.rows) {
             if keys.contains(&row.key) {
@@ -516,7 +568,7 @@ impl Render for RowList {
         let parent = state.end.parent_element();
         let mut added = Vec::new();
         state.rows = rows.into_iter().enumerate().map(|(index, row)| {
-            let key = (frame, row.row, row.version);
+            let key = (frame, row.row, row.version, row.bare);
             held.remove(&key).unwrap_or_else(|| {
                 added.push(index);
                 DrawnRow::new(key, row, &home, &draw)
@@ -605,6 +657,25 @@ mod tests {
 
     fn versions(rows: &[Row]) -> BTreeMap<u32, u64> {
         rows.iter().map(|row| (row.row, row.version)).collect()
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_rows_wait_during_a_scroll_and_are_made_from_the_middle_when_it_rests() {
+        let bare = |rows: &[Row]| rows.iter().filter(|row| row.bare).map(|row| row.row).collect::<Vec<_>>();
+        let mut waiting = Waiting::default();
+        let mut rows = drawn((1, 20), Vec::new(), &[]);
+        assert!(!waiting.mark(&mut rows, None, |_| false));
+        assert_eq!(bare(&rows), Vec::<u32>::new());
+        // Four new rows come into view: one is needed, and those drawn before stay.
+        let mut rows = drawn((5, 24), Vec::new(), &rows);
+        assert!(waiting.mark(&mut rows, Some(false), |row| row.row == 22));
+        assert_eq!(bare(&rows), [21, 23, 24]);
+        assert!(!waiting.mark(&mut rows, Some(true), |_| false));
+        // Another place on the sheet: at rest the middle comes first.
+        let mut rows = drawn((101, 120), Vec::new(), &rows);
+        assert!(waiting.mark(&mut rows, Some(true), |_| false));
+        assert_eq!(bare(&rows), [101, 102, 103, 104, 105, 106, 115, 116, 117, 118, 119, 120]);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -606,10 +606,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-glyphs"
+version = "0.1.0"
+dependencies = [
+ "skrifa 0.49.0",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "calc-grid-draw"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "calc-glyphs",
  "calc-skin",
  "harfrust",
  "krilla",
@@ -733,6 +742,7 @@ dependencies = [
 name = "calc-platform-desktop"
 version = "0.1.0"
 dependencies = [
+ "calc-glyphs",
  "calc-macro-security",
  "calc-surrogate-wire",
  "getrandom 0.4.3",
@@ -2101,9 +2111,11 @@ dependencies = [
 name = "dna-grid"
 version = "0.1.0"
 dependencies = [
+ "calc-glyphs",
  "calc-skin",
  "dna-formula-ui",
  "dna-kit",
+ "js-sys",
  "leptos",
  "serde_json",
  "wasm-bindgen-test",
@@ -2316,6 +2328,7 @@ dependencies = [
  "calc-chart-render",
  "calc-doc",
  "calc-func",
+ "calc-glyphs",
  "calc-grid-draw",
  "calc-host",
  "calc-host-vba",
