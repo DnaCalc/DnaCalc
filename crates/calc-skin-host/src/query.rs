@@ -491,6 +491,10 @@ pub(crate) fn invalidated(
                                     // A rule, or the style of a table, can dress cells that the change did not write.
                                     definitions.conditional_rules(area.sheet()).iter()
                                         .any(|rule| rule.areas.iter().any(|range| area.intersection(*range).is_some()))
+                                        // So does a sparkline whose numbers changed elsewhere.
+                                        || definitions.sparklines(area.sheet()).iter().flat_map(|group| &group.sparklines)
+                                            .filter_map(|line| session.host().sparkline_cell(area.sheet(), &line.cell))
+                                            .any(|cell| area.contains(cell))
                                         || definitions.tables().iter().any(|table| area.intersection(table.area).is_some())
                                         || definitions.pivots().sheet(area.sheet()).is_some_and(|sheet| {
                                             sheet.tables.iter().any(|table| area.intersection(table.area).is_some())
@@ -542,6 +546,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::PageSetup { .. } => authored,
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
+        WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
@@ -781,6 +786,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
     }
     let mut review_bytes = (budget.bytes / 4).min(1024 * 1024) as usize;
     let low_rows = low_rows(host, &areas);
+    let mut sparklines = crate::sparklines::shown(host, &areas);
     let cells = page
         .cells()
         .iter()
@@ -841,10 +847,14 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 };
                 Box::new(CellReview { threaded, messages })
             });
-            (visible || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
+            let sparkline = sparklines.remove(&at);
+            (visible || sparkline.is_some() || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
                 let mut cell = show_cell_with(state, projected, style.as_ref(), look.as_ref());
                 cell.hyperlink = hyperlink;
                 cell.review = review;
+                if sparkline.is_some() {
+                    cell.mark.get_or_insert_default().sparkline = sparkline;
+                }
                 cell.pivot_reference = pivot_reference;
                 cell.row_face = low_rows.get(&(at.sheet(), at.row())).filter(|face| {
                     cell.alignment.vertical == calc_skin::VerticalAlignment::Bottom
@@ -1227,6 +1237,7 @@ fn show_cell_with(
                     || look.icon.as_ref().is_some_and(|icon| !icon.show_value),
                 bar,
                 icon,
+                sparkline: None,
             })
         })
     });
@@ -1593,6 +1604,14 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             meter.work(1, 0, 0)?;
             query::PaletteOf::encode(&crate::palette::palette(host))?
         }
+        WorkbookQuery::TableStyles { at } => {
+            meter.work(1, 0, 0)?;
+            query::TableStylesAt::encode(&crate::style_gallery::tables(host, cell(*at)?))?
+        }
+        WorkbookQuery::CellStyles { at } => {
+            meter.work(1, 0, 0)?;
+            query::CellStylesAt::encode(&crate::style_gallery::cells(host, cell(*at)?))?
+        }
         WorkbookQuery::Properties => {
             meter.work(1, 0, 0)?;
             let properties = crate::properties::facts(host)?;
@@ -1679,6 +1698,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     edited_text(host, at, input)
                 },
                 formula,
+                percent: host.number_format(at).is_some_and(calc_host::shows_percent),
                 precedents: precedents.into_iter().map(Area::of).collect(),
                 authored,
                 as_saved,
@@ -2011,10 +2031,12 @@ fn print_preview(
     }
     let settings = calc_host::print_plan::page_settings(host, id);
     let comments = settings.get("pageSetup", "cellComments").unwrap_or("none");
-    if comments != "none" && (comments != "atEnd"
-        || host.loaded().sheet(id).is_some_and(|source| !source.review().unsupported.is_empty()))
-    {
-        return Err(unavailable("dc-971p.57", "Printing displayed comments or unread review fields"));
+    if comments != "none" && host.loaded().sheet(id).is_some_and(|source| !source.review().unsupported.is_empty()) {
+        return Err(unavailable("dc-971p.57", "Printing unread review fields"));
+    }
+    // A note prints on the sheet only where its box stays open there; the others show at the pointer and print nothing.
+    if comments == "asDisplayed" && host.loaded().shows_notes(id).map_err(|reason| unavailable("dc-971p.57", &reason))? {
+        return Err(unavailable("dc-971p.57", "Printing notes that stay open on the sheet"));
     }
     let explicit = match scope {
         PrintScope::Selection(_) => true,
@@ -2025,28 +2047,27 @@ fn print_preview(
     let geometry = geometry_with_plan(host, id, Some(&plan));
     let layout = worksheet_metrics(&geometry);
     let regions = crate::objects::PrintRegions { layout: &layout, plan: &plan, explicit };
-    regions.check_controls_and_sparklines(host, sheet, meter)?;
     // Excel UI27 q8-mono-draft keeps the cell pages but omits the text boxes,
     // picture and grouped chart. Do not fetch or render images for those pages.
-    let (charts, drawings) = if settings.flag("pageSetup", "draft", false) {
-        (Vec::new(), Vec::new())
+    let (charts, drawings, controls) = if settings.flag("pageSetup", "draft", false) {
+        (Vec::new(), Vec::new(), Vec::new())
     } else {
         host.loaded().check_print_objects(id).map_err(|reason| unavailable("dc-971p.57", &reason))?;
         let objects = crate::objects::worksheet_objects(host, sheet, Some(&regions), meter)?;
-        if (!objects.charts.is_empty() || !objects.drawings.is_empty()) && host.display_objects() != calc_host::DisplayObjects::All {
+        if (!objects.charts.is_empty() || !objects.drawings.is_empty() || !objects.controls.is_empty()) && host.display_objects() != calc_host::DisplayObjects::All {
             return Err(unavailable("dc-971p.57", "Printing with hidden or placeholder object display"));
         }
         if objects.unread_charts + objects.unread_drawings > 0 {
             return Err(unavailable("dc-971p.57", "Classic printing of worksheet objects"));
         }
-        (objects.charts, objects.drawings)
+        if let Some(control) = objects.controls.iter().find(|control| control.frame.is_none()) {
+            return Err(unavailable("dc-971p.57", &format!("Printing form control {}", control.name)));
+        }
+        (objects.charts, objects.drawings, objects.controls)
     };
     let budget = meter.limit;
     let mut notes = Vec::new();
     if comments == "atEnd" {
-        if plan.note_pages.is_empty() {
-            return Err(unavailable("dc-971p.57", "Comment printing without legacy notes in the printed areas"));
-        }
         let mut texts = BTreeMap::new();
         for note in host.model().definitions().review_notes(id) {
             meter.work(0, 1, 0)?;
@@ -2054,10 +2075,14 @@ fn print_preview(
                 texts.insert(Key::of(note.at), &note.text);
             }
         }
+        let mut parts = BTreeMap::new();
         for at in plan.note_pages.iter().flatten() {
-            let text = texts.get(at).ok_or_else(|| invalid("Refresh the worksheet notes before printing."))?;
+            let part = parts.entry(*at).or_insert(0);
+            let text = texts.get(at).and_then(|text| calc_host::print_plan::note_part(&plan, text, *part))
+                .ok_or_else(|| invalid("Refresh the worksheet notes before printing."))?;
+            *part += 1;
             meter.charge_payload(text.len() as u64)?;
-            notes.push(text.to_string());
+            notes.push(text);
         }
     }
     for drawing in &drawings {
@@ -2101,6 +2126,7 @@ fn print_preview(
         chart_layers: charts.iter().map(|chart| chart.layer).collect(),
         charts: charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
         pictures: drawings,
+        controls,
         geometry,
         plan,
         settings,

@@ -1,0 +1,33 @@
+{
+  "case": "save-under-manual-calculation",
+  "description": "while checking save: the save failed: The save calculation did not calculate all its required cells (dc-hsa5.4)",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "save-under-manual-calculation",
+    "detail": "while checking save: the save failed: The save calculation did not calculate all its required cells (dc-hsa5.4)",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "save",
+    "seed": 12,
+    "signature": "save | no run: the save failed: The save calculation did not calculate all its required cells (dc-hsa#.#)"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C3": "=C3"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

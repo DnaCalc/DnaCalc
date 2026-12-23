@@ -31,8 +31,8 @@ pub const USAGE: &str = "usage: cargo xtask skin-reference [--check | --write]";
 /// contract's.
 const CRATES: &[&str] = &["crates/calc-skin", "crates/calc-session-types", "crates/calc-syntax", "apps/dna-skin-runtime"];
 const INSTALLATION: &str = "apps/dnacalc/data/installation.json";
-/// What each command does on screen, one line by command id, written by whoever read the command's handler. A
-/// command without a line is listed without one; a line for a command that is not installed stops the check.
+/// What each command does on screen, one line by command id, written by whoever read the command's handler. An
+/// installed command without a line stops the check, and so does a line for a command that is not installed.
 const NOTES: &str = "apps/dnacalc/data/command-notes.json";
 pub const GUIDE: &str = "docs/guide/skinning";
 pub const CATALOGUE: &str = "docs/guide/skinning/catalogue.json";
@@ -1104,6 +1104,11 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
         }
         if line.trim().is_empty() || line.contains('\n') {
             findings.push(format!("{NOTES}: {id} needs one line that is not empty"));
+        }
+    }
+    for (id, _) in &installed.commands {
+        if !notes.contains_key(id.as_str()) {
+            findings.push(format!("{NOTES}: {id} has no line. Read its handler and say in one line what it does"));
         }
     }
     let commands: Vec<Value> = installed

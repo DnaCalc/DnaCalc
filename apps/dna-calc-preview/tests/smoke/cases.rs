@@ -23004,10 +23004,146 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Attr("[data-cell=A1]", "data-filter-header", "true"),
         ],
     },
+    // dc-1vsn6.6 item 2: the window checks what its views ask of it after the first frame, and says what it found.
+    Case {
+        name: "the window checks its views when it starts and finds nothing missing",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Wait(Check::Js(
+                "the check ran on Classic and found no fault",
+                "(found => !!found && found.views.includes('classic') && found.faults.length === 0)(__dnaProbe().composition)",
+            )),
+        ],
+        checks: &[Check::Js("no view outside the window's own was checked", "__dnaProbe().composition.views.every(view => !view.startsWith('custom.'))")],
+    },
+    Case {
+        name: "Classic's Format as Table and Cell Styles show the workbook's styles and apply the picked one",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Region\u{e007}West\u{e007}East\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "East")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("h", &["h-t"]),
+            Action::Wait(Check::Js("sixty small tables under three headings, in the window", "(() => { \
+                const menu = document.querySelector('.dna-bar-menu[data-gallery=tables]'); \
+                if (!menu) return false; \
+                const at = menu.getBoundingClientRect(); \
+                return ['Light', 'Medium', 'Dark'].every(name => menu.innerText.includes(name)) \
+                    && menu.querySelectorAll('.dna-style-table').length === 60 && !menu.querySelector('[data-chosen]') \
+                    && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
+            Action::Click("[data-node='h-t.style.TableStyleMedium3']"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            // One cell stands for the region around it.
+            Action::Wait(Check::Value("[data-field='create-table.range']", "=$A$2")),
+            Action::Keys("[data-field='create-table.range']", "\u{e007}"),
+            Action::Wait(Check::Js("the header is filled and bold and every other row striped", "(() => { \
+                const look = at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)); \
+                const [header, first, second] = ['A1', 'A2', 'A3'].map(look); \
+                return header.color === 'rgb(255, 255, 255)' && +header.fontWeight === 700 \
+                    && header.backgroundColor !== first.backgroundColor && first.backgroundColor !== second.backgroundColor; })()")),
+            // Now it shows the table's own style, and another one needs no dialog.
+            Action::Ribbon("h", &["h-t"]),
+            Action::Wait(Check::Rendered("[data-node='h-t.style.TableStyleMedium3'] [data-chosen]", true)),
+            Action::Click("[data-node='h-t.style.TableStyleLight1']"),
+            Action::Wait(Check::Js("Light 1 has no filled header", "getComputedStyle(document.querySelector('[data-cell=A1]')).color !== 'rgb(255, 255, 255)'")),
+            Action::Click("[data-cell=C2]"),
+            Action::Wait(Check::Attr("[data-cell=C2]", "aria-selected", "true")),
+            Action::Ribbon("h", &["h-j"]),
+            Action::Wait(Check::Js("the names in their own look, Normal chosen", "(() => { \
+                const menu = document.querySelector('.dna-bar-menu[data-gallery=cells]'); \
+                const at = menu?.getBoundingClientRect(); \
+                return at && menu.querySelectorAll('.dna-style-cell').length === 47 \
+                    && menu.querySelector('[data-chosen]')?.innerText === 'Normal' \
+                    && at.left >= 0 && at.right <= innerWidth && at.top >= 0 && at.bottom <= innerHeight; })()")),
+            Action::Click("[data-node='h-j.style.Good']"),
+            Action::Wait(Check::Js("C2 is Good: dark green on light green", "(() => { \
+                const look = getComputedStyle(document.querySelector('[data-cell=C2]')); \
+                return look.backgroundColor === 'rgb(198, 239, 206)' && look.color === 'rgb(0, 97, 0)'; })()")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // dc-971p.57.
+    Case {
+        name: "Classic draws sparklines in their cells and prints them",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/sparklines.xlsx"),
+            Action::Wait(Check::Text("[data-cell=F1]", "Spark")),
+            Action::Wait(Check::Js("a line, columns and win/loss are drawn", "[2, 3, 4, 5, 6, 7, 8].every(row => \
+                getComputedStyle(document.querySelector(`[data-cell=F${row}]`)).backgroundImage.includes('data:image/svg'))")),
+            Action::Wait(Check::Js("keep the first line",
+                "(window.firstSparkline = getComputedStyle(document.querySelector('[data-cell=F2]')).backgroundImage).length > 0")),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "9"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Js("the line follows its number",
+                "getComputedStyle(document.querySelector('[data-cell=F2]')).backgroundImage !== window.firstSparkline")),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Count("[data-print-page]", 1)),
+        ],
+        checks: &[
+            Check::Js("seven sparklines are on the page", "[...document.querySelectorAll('[data-print-page] td')] \
+                .filter(cell => getComputedStyle(cell).backgroundImage.includes('data:image/svg')).length === 7"),
+        ],
+    },
+    // dc-r6b20: typed-percent-editor.tsv in docs/research/formula-bar-2026-12-23.
+    Case {
+        name: "a number typed over a percent cell shows its percent sign from the first digit, and F2 adds none",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "50%\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "50%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "50%")),
+            Action::Keys("grid", "-"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "-")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "12.5"),
+            Action::Wait(Check::Js("the cell shows -12.5%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '-12.5%'")),
+            Action::Wait(Check::Value("formula-bar", "-12.5%")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "%"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "-12.5%")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "-13%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "-12.5%")),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "7%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "7%")),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e003}"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "7")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "700%")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // dc-971p.57.
+    Case {
+        name: "Classic prints the form controls of a sheet",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "form-controls.xlsx")),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Rendered("[data-print-page] [data-print-control]", true)),
+        ],
+        checks: &[
+            Check::Js("every control is drawn, with a size, inside its page", "(() => { \
+                const all = [...document.querySelectorAll('[data-print-page] [data-print-control]')]; \
+                return all.length > 3 && all.every(control => { \
+                    const box = control.getBoundingClientRect(); \
+                    return box.width > 0 && box.height > 0 && control.childElementCount > 0; }); })()"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 598;
+const DIALOG_CASES: usize = 603;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27537,4 +27673,9 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-typed-sign", 595),
     dialog_single_case("classic-view-switches", 596),
     dialog_single_case("protected-filter", 597),
+    dialog_single_case("start-check", 598),
+    dialog_single_case("classic-style-galleries", 599),
+    dialog_single_case("classic-print-sparklines", 600),
+    dialog_single_case("percent-entry", 601),
+    dialog_single_case("classic-print-controls", 602),
 ];

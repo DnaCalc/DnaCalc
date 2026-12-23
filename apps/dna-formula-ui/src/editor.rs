@@ -72,6 +72,8 @@ impl ReferenceCatalog for DraftCatalog<'_> {
     fn external_function_target(&self, _: &ExternalBookRef) -> Option<String> { None }
 }
 
+pub use calc_func::takes_percent_sign;
+
 /// A directly placed grid reference in an authored draft, with its UTF-16 source span.
 pub fn draft_grid_references(
     text: &str,

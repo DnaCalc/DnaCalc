@@ -20,6 +20,15 @@ const TYPED_SIGNS: &str = include_str!("../../../docs/research/entry-formats-202
 const PASTED: &str = include_str!("../../../docs/research/entry-formats-2026-12-22/pasted.tsv");
 const REPLACED: &str = include_str!("../../../docs/research/entry-formats-2026-12-22/replaced.tsv");
 
+const TYPED_PERCENT: &str = include_str!("../../../docs/research/formula-bar-2026-12-23/typed-percent.tsv");
+const PASTED_PERCENT: &str = include_str!("../../../docs/research/formula-bar-2026-12-23/pasted-percent.tsv");
+const PERCENT_EDITOR: &str = include_str!("../../../docs/research/formula-bar-2026-12-23/typed-percent-editor.tsv");
+const EDITED: [&str; 3] = [
+    include_str!("../../../docs/research/formula-bar-2026-12-23/f2.tsv"),
+    include_str!("../../../docs/research/formula-bar-2026-12-23/f2-more.tsv"),
+    include_str!("../../../docs/research/formula-bar-2026-12-23/f2-small.tsv"),
+];
+
 /// A workbook in the South African region of the recording PC, late on 22 December 2026.
 fn book(group: &str) -> HostSession {
     let locale = FormatProfile::for_culture("en-ZA").and_then(|profile| profile.with_separators(".", group));
@@ -239,6 +248,12 @@ fn type_in(book: &mut HostSession, at: CellKey, text: &str) -> Result<(), String
     receipt.error.map_or(Ok(()), |error| Err(format!("{error:?}")))
 }
 
+/// Typing that replaces what the cell held: a percent cell adds its percent sign.
+fn type_over(book: &mut HostSession, at: CellKey, text: &str) -> Result<(), String> {
+    let text = book.typed_over(at, text).into_owned();
+    type_in(book, at, &text)
+}
+
 /// A field of plain text from the clipboard.
 fn paste(book: &mut HostSession, at: CellKey, text: &str) -> Result<(), String> {
     let mut entry = book.prepare_pasted(at, text).map_err(|error| format!("{error:?}"))?;
@@ -269,11 +284,7 @@ fn dc_g0n31__a_typed_sign_makes_a_formula() {
         if matches!(row[1], "@" | "0.00%") {
             set_format(&mut book, at, row[1]);
         }
-        // A percent cell adds a % to what is typed into it, and `-5-` is read as -5: neither is built.
-        if row[1] == "0.00%" && matches!(row[0], "-5" | "+5" | "-1:30") || row[0] == "-5-" {
-            continue;
-        }
-        let entered = type_in(&mut book, at, row[0]);
+        let entered = type_over(&mut book, at, row[0]);
         let difference = if row[7].starts_with("refused") {
             entered.is_ok().then(|| format!("taken as {:?}, Excel refuses it", formula_of(&book, at)))
         } else if let Err(error) = entered {
@@ -396,4 +407,157 @@ fn dc_7xbin__numbers_are_edited_as_their_format_asks() {
             _ => assert_eq!(text(&book), edited, "{number} {format} entered again"),
         }
     }
+}
+
+/// A workbook for each thousands separator of a recording.
+fn books() -> [HostSession; 2] {
+    [book(" "), book(",")]
+}
+
+fn book_of<'a>(books: &'a mut [HostSession; 2], row: &[&str]) -> &'a mut HostSession {
+    &mut books[usize::from(row[0] == ",")]
+}
+
+#[test]
+fn dc_r6b20__a_percent_cell_completes_what_is_typed_over_it() {
+    let mut books = books();
+    let mut differences = Vec::new();
+    let mut compared = 0;
+    let rows = rows(TYPED_PERCENT);
+    for (index, row) in rows.iter().enumerate() {
+        let [_, automatic, held, format, typed, _, formula, value, kind, text, after, note] = row[..] else { panic!("{row:?}") };
+        if note == "NumberFormat refused" {
+            continue;
+        }
+        let book = book_of(&mut books, row);
+        let at = CellKey::new(sheet(book), index as u32 + 20, 3).unwrap();
+        set_format(book, at, format);
+        if !held.is_empty() {
+            type_in(book, at, held).unwrap();
+        }
+        compared += 1;
+        let typed = typed.replace("{nbsp}", "\u{a0}");
+        let entered = if automatic == "on" { type_over(book, at, &typed) } else { type_in(book, at, &typed) };
+        let difference = if note.starts_with("Enter refused") {
+            entered.is_ok().then(|| "taken, Excel refuses it".to_owned())
+        } else if let Err(error) = entered {
+            Some(error)
+        } else {
+            let shown = formula_of(book, at);
+            let excel = if formula.starts_with('=') || kind == "String" { formula.replace("{nbsp}", "\u{a0}") } else { String::new() };
+            (shown != excel).then(|| format!("{shown:?}, Excel {excel:?}")).or_else(|| {
+                // Excel gives a General cell the format of the cells above it, which these rows had.
+                let after = if format == "General" && after == "#,##0" { "General" } else { after };
+                // The grouped formats were set with a comma, which shows as itself where the region groups with a space.
+                let text = if format.starts_with("#,##0") && row[0] == "space" { "#" } else { text };
+                let after = if format == "General%" { format } else { after };
+                compare(book, at, &[after, kind, &value.replace("{nbsp}", "\u{a0}"), text])
+            })
+        };
+        differences.extend(difference.map(|difference| format!("{typed:?} in {format} ({automatic}, {:?}): {difference}", row[0])));
+    }
+    assert!(differences.is_empty(), "{} of {compared}\n{}", differences.len(), differences.join("\n"));
+}
+
+#[test]
+fn dc_r6b20__the_percent_sign_shows_from_the_first_digit() {
+    let mut book = book(" ");
+    let at = CellKey::new(sheet(&book), 2, 2).unwrap();
+    let mut compared = 0;
+    for row in rows(PERCENT_EDITOR) {
+        let (automatic, format, typed) = (row[0] == "on", row[2], row[3]);
+        if book.host().number_format(at) != Some(format) {
+            set_format(&mut book, at, format);
+        }
+        for (count, shown) in row[4].split(" | ").enumerate() {
+            let typed: String = typed.chars().take(count + 1).collect();
+            let ours = if automatic { book.typed_over(at, &typed).into_owned() } else { typed.clone() };
+            assert_eq!(ours, shown, "{typed:?} of {row:?}");
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 487);
+}
+
+#[test]
+fn dc_r6b20__pasted_text_gets_no_percent_sign() {
+    let mut books = books();
+    let mut differences = Vec::new();
+    let rows = rows(PASTED_PERCENT);
+    for (index, row) in rows.iter().enumerate() {
+        // Arabic digits bring a format of their own, which is not modelled.
+        if row[3] == "٥" {
+            continue;
+        }
+        let [_, format, _, line, formula, value, text, after] = row[..] else { panic!("{row:?}") };
+        let book = book_of(&mut books, row);
+        let at = CellKey::new(sheet(book), index as u32 + 20, 3).unwrap();
+        set_format(book, at, format);
+        let difference = paste(book, at, line).err().or_else(|| {
+            let shown = formula_of(book, at);
+            let is_text = value.parse::<f64>().is_err();
+            let excel = if formula.starts_with('=') || is_text { formula } else { "" };
+            (shown != excel).then(|| format!("{shown:?}, Excel {excel:?}"))
+                .or_else(|| compare(book, at, &[after, if is_text { "String" } else { "Double" }, value, text]))
+        });
+        differences.extend(difference.map(|difference| format!("{line:?} in {format} ({:?}): {difference}", row[0])));
+    }
+    assert!(differences.is_empty(), "{} of {}\n{}", differences.len(), rows.len(), differences.join("\n"));
+}
+
+/// A format of the recordings in the spelling of a file. The region's own patterns are the built-in formats, which
+/// give way to another kind; the same patterns in US spelling were custom formats there.
+fn regional_format(code: &str) -> String {
+    match code {
+        "yyyy/mm/dd" => "m/d/yyyy".to_owned(),
+        "yyyy/mm/dd hh:mm" => "m/d/yyyy h:mm".to_owned(),
+        "hh:mm" => "h:mm".to_owned(),
+        "hh:mm:ss" => "h:mm:ss".to_owned(),
+        "h:mm:ss" => "h:mm:ss;@".to_owned(),
+        _ => start_format(code),
+    }
+}
+
+#[test]
+fn dc_7xbin__every_recorded_cell_is_edited_and_entered_as_in_excel() {
+    let mut books = books();
+    let mut differences = Vec::new();
+    let mut compared = 0;
+    for (index, row) in EDITED.iter().flat_map(|table| rows(table)).enumerate() {
+        let [_, format, held, kind, _, edited, _, value, value_kind, after, note] = row[..] else { panic!("{row:?}") };
+        if edited.is_empty() || !note.is_empty() {
+            continue;
+        }
+        compared += 1;
+        let book = book_of(&mut books, &row);
+        let at = CellKey::new(sheet(book), index as u32 + 20, 3).unwrap();
+        // A text went into a Text cell, whose format was then changed.
+        if kind == "String" {
+            set_format(book, at, "@");
+        }
+        if kind == "Double" {
+            let number = calc_doc_model::FiniteNumber::new(held.parse().unwrap()).unwrap();
+            assert!(book.dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::Set { at, input: CellInput::Number(number) }] }).accepted());
+        } else {
+            type_in(book, at, held).unwrap();
+        }
+        let format = &regional_format(format);
+        if book.host().number_format(at) != Some(format) {
+            set_format(book, at, format);
+        }
+        let before = format_of(book, at);
+        let text = calc_host::search::edited_text(book.host(), at, book.host().model().cell(at));
+        // Whether a text was entered with an apostrophe is not kept (the cell format's quotePrefix), so ours shows one
+        // wherever the text would be read as something else.
+        let text = if kind == "String" && (format != "@" || held.starts_with('\'')) { edited.to_owned() } else { text };
+        let difference = (text != edited).then(|| format!("edited as {text:?}, Excel {edited:?}")).or_else(|| {
+            type_in(book, at, &text).err().or_else(|| {
+                let after = if after.is_empty() { &before } else { after };
+                let (kind, value) = if value_kind.is_empty() { (kind, held.trim_start_matches('\'')) } else { (value_kind, value) };
+                compare(book, at, &[after, kind, value, "#"])
+            })
+        });
+        differences.extend(difference.map(|difference| format!("{held} ({kind}) in {format} ({:?}): {difference}", row[0])));
+    }
+    assert!(differences.is_empty(), "{} of {compared}\n{}", differences.len(), differences.join("\n"));
 }

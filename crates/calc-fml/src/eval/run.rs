@@ -934,6 +934,17 @@ fn not_modelled_by(construct: &'static str, owner: &'static str) -> EvalFault {
     EvalFault::NotModelled { construct, owner }
 }
 
+/// The most elements a lifted call works out, two gigabytes of values.
+const MAX_LIFTED_ELEMENTS: usize = 1 << 25;
+
+/// How many elements a lifted call has. `=A:A*1:1` has 17 thousand million, and asking for the memory
+/// would end the process.
+fn lifted_size(rows: usize, cols: usize) -> Result<usize, EvalFault> {
+    rows.checked_mul(cols)
+        .filter(|elements| *elements <= MAX_LIFTED_ELEMENTS)
+        .ok_or_else(|| not_modelled_by("an array too large for memory", "dc-v3ikr.1"))
+}
+
 // Run after lazy argument evaluation. Keep array-conversion temporaries out of the
 // recursive scalar IF frame, including in unoptimised one-megabyte-stack builds.
 #[inline(never)]
@@ -2725,7 +2736,7 @@ impl Run<'_, '_> {
                 if line.as_reference().is_some() && mode.as_number() == Some(0.0))
             && self.reader.can_reuse_reads();
         let mut previous_match: Option<(CalcValue, CalcValue)> = None;
-        let mut cells = Vec::with_capacity(shape.rows * shape.cols);
+        let mut cells = Vec::with_capacity(lifted_size(shape.rows, shape.cols)?);
         let mut element: Vec<CalcValue> = arguments.to_vec();
         for range in &ranges {
             element[range.index] = CalcValue::error(WorksheetErrorCode::Value);
@@ -3331,7 +3342,7 @@ impl Run<'_, '_> {
         arguments: &[CalcValue],
     ) -> Result<CalcValue, EvalFault> {
         let shape = lift::shape(arguments.iter().filter_map(lifted_array));
-        let mut cells = Vec::with_capacity(shape.rows * shape.cols);
+        let mut cells = Vec::with_capacity(lifted_size(shape.rows, shape.cols)?);
         let mut element: Vec<CalcValue> = arguments.to_vec();
         let mut picked: Vec<CalcValue> = Vec::new();
         for row in 0..shape.rows {
@@ -7380,6 +7391,35 @@ mod tests {
                     1
                 );
             }
+        }
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_whole_row_times_a_whole_column_is_refused_and_takes_no_memory() {
+        for formula in ["=A:A*1:1", "=IF(A:A,1:1,1)"] {
+            let anchor = observed_anchor();
+            let plan = crate::compile_with(
+                &parse_formula(formula),
+                ReferenceNotation::A1,
+                anchor,
+                &NoSheets,
+                &mut PlanCache::new(),
+                FormulaForm::Dynamic,
+            )
+            .unwrap();
+            let outcome = evaluate(
+                EvalFrame::new(&instantiate(&plan, anchor), &mut EvalScratch::new()),
+                &mut FormulaEvaluationContext::new(
+                    &NumericMode::Fast,
+                    &mut Everywhere(CalcValue::number(1.0), 0),
+                    None,
+                    None,
+                    crate::ReadRequest::DEPENDENCY,
+                ),
+            );
+            let text = format!("{outcome:?}");
+            assert!(text.contains("an array too large for memory"), "{formula}: {text}");
         }
     }
 

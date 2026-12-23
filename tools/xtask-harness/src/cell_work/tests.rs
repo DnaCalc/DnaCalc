@@ -121,6 +121,17 @@ fn repaired_once(formula: &str, repairs: usize) -> f64 {
 }
 
 #[test]
+fn an_answer_of_an_excel_under_another_region_is_asked_again() {
+    let service = service(vec![Does::Number(1.0), Does::OtherRegion(7.0)], excel);
+    let mut bench = Pretend::new("region", |formula, _| excel(formula));
+    let mut work = function("=1\n=2\n", &[]);
+    go(&mut work, &service, &mut bench);
+    assert_eq!(asked(&service), ["=1", "=2", "=2"]);
+    let Asked::Answered(reading) = &work.batches[0].questions[1].asked else { panic!("no answer") };
+    assert_eq!(reading.answer["value"], "0x4010000000000000");
+}
+
+#[test]
 fn a_function_goes_from_questions_to_a_landed_repair_by_itself() {
     let service = service(Vec::new(), excel);
     let mut bench = Pretend::new("lands", repaired_once).repairs(1);

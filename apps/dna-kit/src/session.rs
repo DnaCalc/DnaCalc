@@ -1170,6 +1170,11 @@ impl Session {
         });
     }
 
+    /// The draft's text with what the workbook would have added to it: it is entered as it stands.
+    pub fn edit_completed_text(self, text: String) {
+        self.update(|client| client.edit_completed_text(text));
+    }
+
     pub fn move_draft_to_formula_bar(self) {
         self.update(Client::move_draft_to_formula_bar);
     }
@@ -1823,6 +1828,17 @@ impl Session {
     /// Every problem in what a view asks of this window, checked against what is installed here.
     pub fn composition_faults(self, view: &ViewId) -> Vec<dna_skin_runtime::blocks::Fault> {
         dna_skin_runtime::view::composed_faults(&self.composed(view), self.installed().known())
+    }
+
+    /// The same check for several views with the installation read once, as a window runs it when it starts:
+    /// each fault with the view it was found in.
+    pub fn compositions_faults(self, views: &[ViewId]) -> Vec<(ViewId, dna_skin_runtime::blocks::Fault)> {
+        let installed = self.installed();
+        views.iter()
+            .flat_map(|view| {
+                dna_skin_runtime::view::composed_faults(&self.composed(view), installed.known()).into_iter().map(|fault| (view.clone(), fault))
+            })
+            .collect()
     }
 
     pub(crate) fn install_block_cancels(self, cancels: Vec<(String, fn(Session) -> bool)>) {

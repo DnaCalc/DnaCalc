@@ -163,3 +163,34 @@ fn dc_bvceo__a_composition_takes_only_a_panel_that_one_of_its_blocks_offers() {
         registry.compose(Composition { id: "custom.wrong", panel: Some("explorer"), ..LEDGER });
     });
 }
+
+/// dc-1vsn6.6 item 2. Native-only: it runs the views against a real host session.
+#[test]
+fn dc_1vsn6_6__a_window_checks_its_views_when_it_starts() {
+    // A full window: Classic declares its stage and is checked; the views that place their own content are not.
+    let page = Page::open();
+    let probe = dna_shell::workbook::probe(page.session);
+    assert_eq!(probe["composition"], serde_json::json!({ "views": ["classic"], "faults": [] }));
+
+    // A composition that contributes a command nobody registered is found at start, by view and place.
+    const WRONG: Composition = Composition {
+        id: "custom.wrong",
+        layout: ViewLayout { contributions: &[Contribution { command: "classic.mail-merge", label: "Mail Merge" }], ..LEDGER.layout },
+        ..LEDGER
+    };
+    let page = window(|registry| {
+        dna_view_classic::install(registry);
+        dna_view_explorer::install_docked(registry);
+        registry.compose(WRONG);
+    });
+    let probe = dna_shell::workbook::probe(page.session);
+    assert_eq!(probe["composition"]["views"], serde_json::json!(["classic", "custom.wrong"]));
+    assert_eq!(
+        probe["composition"]["faults"],
+        serde_json::json!(["custom.wrong · contributions[0].command · command classic.mail-merge is not available"])
+    );
+    // The view still opens: the check reports and stops nothing.
+    page.session.show(ViewId("custom.wrong".into()));
+    page.settle();
+    assert_eq!(page.session.view(), ViewId("custom.wrong".into()));
+}

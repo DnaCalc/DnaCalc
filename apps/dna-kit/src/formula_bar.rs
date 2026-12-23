@@ -33,6 +33,7 @@ pub struct FormulaBar {
     caret: RwSignal<usize>,
     reference_badges: RwSignal<Vec<ReferenceBadge>>,
     shown: RwSignal<bool>,
+    suffix: RwSignal<Option<&'static str>>,
 }
 
 impl Default for FormulaBar {
@@ -45,11 +46,25 @@ impl Default for FormulaBar {
             caret: RwSignal::new(0),
             reference_badges: RwSignal::new(Vec::new()),
             shown: RwSignal::new(true),
+            suffix: RwSignal::new(None),
         }
     }
 }
 
 impl FormulaBar {
+    /// What the workbook adds behind the text typed in a cell, such as the percent sign of a percent cell. The bar
+    /// shows it as part of the text.
+    pub fn suffix(self) -> Option<&'static str> {
+        self.suffix.get()
+    }
+
+    /// The worksheet says what its cell editor shows behind the draft.
+    pub fn set_suffix(self, suffix: Option<&'static str>) {
+        if self.suffix.try_get_untracked().is_some_and(|held| held != suffix) {
+            self.suffix.set(suffix);
+        }
+    }
+
     /// Whether the window shows the formula bar, with the name box beside it.
     pub fn shown(self) -> bool {
         self.shown.get()

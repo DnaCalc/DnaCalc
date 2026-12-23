@@ -350,6 +350,10 @@ pub enum WorkbookQuery {
     },
     /// The theme colors a color palette offers in this workbook. New in 1.8.
     ColorPalette,
+    /// The table styles that the table at `at`, or a new one, can have. New in 1.27.
+    TableStyles { at: Key },
+    /// The cell styles that a cell can have. New in 1.27.
+    CellStyles { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
@@ -434,7 +438,7 @@ pub struct WorksheetPrint {
     /// Saved whole-row and whole-column bands, even when no page repeats them.
     #[serde(default)]
     pub print_titles: String,
-    /// Text of legacy notes in the printed areas, in the plan's page order.
+    /// Text of legacy notes in the printed areas, in the plan's page order and broken into the lines of the page.
     #[serde(default)]
     pub notes: Vec<String>,
     /// One image per visible chart, clipped to each printed region by the view.
@@ -447,6 +451,9 @@ pub struct WorksheetPrint {
     /// shapes, text boxes, connectors and groups with an appearance.
     #[serde(default)]
     pub pictures: Vec<crate::DrawingObject>,
+    /// The form controls that print, which lie over the drawings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<crate::FormControlObject>,
     pub settings: crate::print::PageSettings,
     pub geometry: WorksheetGeometry,
     pub cells: CellWindow,
@@ -514,6 +521,41 @@ pub struct ThemeSwatch {
     pub name: String,
     /// The color to draw, `RRGGBB`.
     pub rgb: String,
+}
+
+/// The styles that a gallery offers, in its order.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StyleChoices {
+    /// The name of the style that is there now.
+    pub chosen: Option<String>,
+    pub styles: Vec<StyleChoice>,
+}
+
+/// One style of a gallery.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StyleChoice {
+    /// The name a change gives it by.
+    pub name: String,
+    /// The name a person reads.
+    pub label: String,
+    /// The heading it stands under.
+    pub heading: String,
+    /// How it looks: a cell style as one cell, a table style as its header and four rows.
+    pub samples: Vec<StyleSample>,
+}
+
+/// How a style draws one cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StyleSample {
+    pub fill: Option<[u8; 3]>,
+    pub ink: Option<[u8; 3]>,
+    pub bold: bool,
+    pub italic: bool,
+    pub underline: bool,
+    /// The colors of the lines over, under and at the right of the cell.
+    pub above: Option<[u8; 3]>,
+    pub below: Option<[u8; 3]>,
+    pub beside: Option<[u8; 3]>,
 }
 
 /// The theme colors a color palette offers.
@@ -780,8 +822,8 @@ pub struct WorkbookCell {
     pub review: Option<Box<CellReview>>,
 }
 
-/// The data bar and the icon of a cell's conditional formats.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// The data bar and the icon of a cell's conditional formats, and the sparkline in the cell.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CellMark {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bar: Option<DataBar>,
@@ -790,6 +832,53 @@ pub struct CellMark {
     /// The rule shows its bar or icon only: the cell's text is not drawn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hides_text: bool,
+    /// The small chart in the cell, drawn under its text. New in 1.28.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sparkline: Option<Box<Sparkline>>,
+}
+
+/// A sparkline with the look of its group.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sparkline {
+    pub kind: SparklineKind,
+    /// The points in order. A cell without a number is an empty point.
+    pub values: Vec<Option<f64>>,
+    /// Where each point stands between the first date (0) and the last (1); empty for an even spacing. A point
+    /// without a date is not drawn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub positions: Vec<Option<f64>>,
+    /// The ends of the vertical axis.
+    pub min: f64,
+    pub max: f64,
+    pub empty: EmptyPoints,
+    /// The line's weight in points.
+    pub weight: f64,
+    pub right_to_left: bool,
+    pub series: [u8; 3],
+    /// The horizontal axis, and the points drawn apart, each with its color. `None` is not drawn apart.
+    pub axis: Option<[u8; 3]>,
+    pub markers: Option<[u8; 3]>,
+    pub negative: Option<[u8; 3]>,
+    pub first: Option<[u8; 3]>,
+    pub last: Option<[u8; 3]>,
+    pub high: Option<[u8; 3]>,
+    pub low: Option<[u8; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SparklineKind {
+    Line,
+    Column,
+    WinLoss,
+}
+
+/// What a sparkline shows for an empty point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EmptyPoints {
+    Gap,
+    Zero,
+    /// A line joins the points on both sides.
+    Span,
 }
 
 /// `fraction` of the cell's width, from 0 to 1.
@@ -1121,6 +1210,10 @@ pub enum ModelChange {
     Enter {
         at: Key,
         text: String,
+        /// Typed over the cell, not begun with F2 or in the formula bar: a percent cell then adds a percent sign to
+        /// a number without one, as Excel does. New in 1.29.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        over: bool,
     },
     /// One field of plain text from another program. Read as if typed, but a leading apostrophe is part of the
     /// text, and `1/2` is a day in every cell. New in 1.24.
@@ -1139,6 +1232,9 @@ pub enum ModelChange {
         at: Key,
         areas: Vec<Area>,
         text: String,
+        /// As in `Enter`.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        over: bool,
     },
     /// Confirm an unchanged value copied into a worksheet draft, retaining its exact type.
     EnterLiteral { at: Key, areas: Vec<Area>, value: RawValue },
@@ -1245,6 +1341,19 @@ pub enum ModelChange {
         selected: Area,
         /// "My table has headers": unticked, Excel inserts a header row (Column1, Column2, ...) above the range.
         headers: bool,
+        /// The name of its style; Excel's default when it is not given. New in 1.27.
+        #[serde(default)]
+        style: Option<String>,
+    },
+    /// Format as Table on a cell of a table: the table at `at` gets the style `style`. New in 1.27.
+    StyleTable {
+        at: Key,
+        style: String,
+    },
+    /// Cell Styles: the cells get the cell style `style`. New in 1.27.
+    ApplyCellStyle {
+        areas: Vec<Area>,
+        style: String,
     },
     /// Ctrl+Alt+L: apply the filter of the table at `at`, or of its worksheet, to the current values again.
     ReapplyFilter {

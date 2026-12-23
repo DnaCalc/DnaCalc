@@ -186,6 +186,9 @@
    "image": "fill-color",
    "args": "#FFFF00"
   },
+  "CellStylesGallery": {
+   "kind": "menu"
+  },
   "CellsDelete": {
    "kind": "button",
    "command": "classic.delete-cells"
@@ -622,6 +625,9 @@
    "kind": "button",
    "command": "grid.increase-font-size",
    "image": "font-size-up"
+  },
+  "FormatAsTableGallery": {
+   "kind": "menu"
   },
   "FormatCellsDialog": {
    "kind": "button",
@@ -1441,6 +1447,12 @@
    "kind": "button",
    "command": "classic.zoom"
   },
+  "dna:cell-style.normal": {
+   "kind": "button",
+   "label": "Normal",
+   "command": "grid.cell-style",
+   "args": "Normal"
+  },
   "dna:classic.select-paste-special-values": {
    "kind": "button",
    "label": "Values",
@@ -2059,6 +2071,12 @@
    "command": "classic.set-tab-color",
    "args": "#FFFF00",
    "image": "#FFFF00"
+  },
+  "dna:table-style.default": {
+   "kind": "button",
+   "label": "Table Style Medium 2",
+   "command": "grid.table-style",
+   "args": "TableStyleMedium2"
   }
  },
  "backstage": [
@@ -2638,6 +2656,42 @@
         {
          "key": "h-l-r",
          "ref": "ConditionalFormattingsManage"
+        }
+       ]
+      },
+      {
+       "key": "h-t",
+       "ref": "FormatAsTableGallery",
+       "children": [
+        {
+         "key": "h-t-first",
+         "ref": "dna:table-style.default"
+        },
+        {
+         "key": "TabHome.GroupStyles.FormatAsTableGallery.TableStyleNew",
+         "ref": "TableStyleNew"
+        },
+        {
+         "key": "TabHome.GroupStyles.FormatAsTableGallery.PivotTableNewStyle",
+         "ref": "PivotTableNewStyle"
+        }
+       ]
+      },
+      {
+       "key": "h-j",
+       "ref": "CellStylesGallery",
+       "children": [
+        {
+         "key": "h-j-first",
+         "ref": "dna:cell-style.normal"
+        },
+        {
+         "key": "TabHome.GroupStyles.CellStylesGallery.CellStyleNew",
+         "ref": "CellStyleNew"
+        },
+        {
+         "key": "TabHome.GroupStyles.CellStylesGallery.CellStylesMerge",
+         "ref": "CellStylesMerge"
         }
        ]
       }

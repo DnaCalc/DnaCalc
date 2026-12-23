@@ -1125,7 +1125,7 @@ fn prepare_one(
                     edits.push(CellEdit::Set { at, input: CellInput::Logical(!checked) });
                     areas.push(GridArea::cell(at));
                 }
-                ModelChange::Enter { at, text }
+                ModelChange::Enter { at, text, .. }
                 | ModelChange::PasteText { at, text }
                 | ModelChange::EnterStyled { at, text, .. }
                 | ModelChange::RewriteFormula {
@@ -1154,6 +1154,10 @@ fn prepare_one(
                         ModelChange::EnterStyled { .. } | ModelChange::PasteText { .. } => {
                             state.session().prepare_pasted(at, text).map_err(|error| entry_refusal(at, error))?
                         }
+                        ModelChange::Enter { over: true, .. } => {
+                            let session = state.session();
+                            prepare_typed(&session, at, &session.typed_over(at, text))?
+                        }
                         _ => prepare_typed(&state.session(), at, text)?,
                     };
                     if let ModelChange::EnterStyled { style, .. } = change {
@@ -1181,10 +1185,15 @@ fn prepare_one(
                         return Err(invalid("The selection must contain the draft's cell on the same worksheet"));
                     }
                     let entries = match change {
-                        ModelChange::EnterSelection { text, .. } => state.session().prepare_typed(at, text, &targets).map(|entry| {
-                            typed.push(entry.clone());
-                            entry.edits
-                        }),
+                        ModelChange::EnterSelection { text, over, .. } => {
+                            let session = state.session();
+                            // The cell typed in decides for the whole selection.
+                            let text = if *over { session.typed_over(at, text) } else { text.into() };
+                            session.prepare_typed(at, &text, &targets).map(|entry| {
+                                typed.push(entry.clone());
+                                entry.edits
+                            })
+                        }
                         ModelChange::EnterLiteral { value, .. } => {
                             state.session().prepare_literal_entries(at, literal_input(value)?, &targets)
                         }
@@ -1603,7 +1612,7 @@ fn prepare_one(
                     }
                     edits.extend(prepare_outline(state, *sheet, *rows, base.model, calc_host::OutlineChange::ShowLevel(*level))?);
                 }
-                ModelChange::CreateTable { selected, headers } => {
+                ModelChange::CreateTable { selected, headers, style } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
                         return Err(invalid("Create a table as one workbook change"));
@@ -1639,7 +1648,51 @@ fn prepare_one(
                     };
                     let command = calc_host::WorkbookCommand::Table { revision, change };
                     edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
+                    if let Some(style) = style {
+                        if !host.has_table_style(style) {
+                            return Err(invalid("The workbook has no such table style."));
+                        }
+                        for edit in &mut edits {
+                            if let CellEdit::Tables(tables) = edit && let Some(table) = tables.last_mut() {
+                                table.style.name = Some(style.clone());
+                            }
+                        }
+                    }
                     filter_sheets.insert(area.sheet());
+                }
+                ModelChange::StyleTable { at, style } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change a table's style as one workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session(); let host = held.host();
+                    let table = host.model().definitions().tables().iter().find(|table| table.area.contains(at))
+                        .ok_or_else(|| Refusal::Excel { reason: "Select a cell of a table.".into() })?;
+                    let look = table.style.clone();
+                    let change = calc_host::TableChange::Options {
+                        part: table.part.clone(),
+                        headers: table.header_rows > 0,
+                        totals: table.totals_rows > 0,
+                        style: style.clone(),
+                        row_stripes: look.row_stripes,
+                        column_stripes: look.column_stripes,
+                        first_column: look.first_column,
+                        last_column: look.last_column,
+                    };
+                    let command = calc_host::WorkbookCommand::Table { revision: base.model.0, change };
+                    edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
+                    filter_sheets.insert(at.sheet());
+                }
+                ModelChange::ApplyCellStyle { areas: selected, style } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Apply a cell style as one workbook change"));
+                    }
+                    let (prepared, touched) = crate::cell_format::apply_style(state, selected, style, request.selection_seq.is_some())?;
+                    edits.extend(prepared);
+                    areas.extend(touched.iter().copied());
+                    ranges_with_metadata.extend(touched);
                 }
                 ModelChange::ToggleAutoFilter { selected } => {
                     require_current_model(request, base.model)?;

@@ -154,7 +154,7 @@ pub use facts::alignment as style_alignment;
 pub use format::{
     BorderPatch, FillColor, FormatPatch, InteriorPatch, RangeEdges, border_affected_areas,
     border_for_style, format_regions, format_samples, indent_step, patched_style, prepare_all_borders,
-    prepare_format_cells, prepare_horizontal_borders, prepare_no_borders, prepare_outline_border,
+    prepare_cell_style, prepare_format_cells, prepare_horizontal_borders, prepare_no_borders, prepare_outline_border,
     prepare_side_border, prepare_thick_outline_border,
 };
 pub use format_edges::{EdgeChange, EdgeLine, EdgeWeight, EdgesPatch, decompose as decompose_edge};
@@ -217,7 +217,7 @@ pub use command::{CellEdit, CommandError, CommandReceipt, HostCommand, dispatch,
 pub use conditional::{BarLook, CellLook, ConditionalFormats, IconLook, LookColor, LookUnderline};
 pub use copy::{COPY_LIMIT, CopyRefusal, CopySnapshot, PasteMode, check_destination};
 pub use shown::{shown_formula, shown_formula_text};
-pub use entry_format::{EntryRoute, TypedEntry};
+pub use entry_format::{shows_percent, EntryRoute, TypedEntry};
 pub use entry::{EntryRefusal, interpret_entry, interpret_entry_in};
 pub use history::{Irreversible, IrreversibleReason, Selection};
 pub use runtime::window_table::WindowView;

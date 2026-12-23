@@ -7,7 +7,7 @@
 
 use crate::state::HostState;
 use calc_doc_model::value::{CalcValue, CellKey, CoreRef, GridArea, SheetId};
-use calc_doc_model::{ChartData, FormControl, SparklineGroup};
+use calc_doc_model::{ChartData, FormControl, Sparkline, SparklineGroup};
 
 fn sheet_of(area: calc_doc_model::value::GridArea) -> SheetId {
     area.first().sheet()
@@ -66,64 +66,106 @@ impl HostState {
                 let views = group
                     .sparklines
                     .iter()
-                    .filter_map(|line| {
-                        let cell = self.sparkline_cell(sheet, &line.cell)?;
-                        // A data area is read cell by cell, so a blank cell is an empty point (a reference's
-                        // evaluation gives it as 0); anything else is evaluated as a chart series is.
-                        let data_text = self.sparkline_formula(sheet, &line.cell, &line.data);
-                        if let crate::ReferenceTarget::Area(data) =
-                            self.resolve_reference_text(cell, &data_text)
-                            && data.cell_count() <= 10_000
-                        {
-                            let mut values = self.sparkline_numbers(data, group.hidden);
-                            let mut dates = Vec::new();
-                            if group.date_axis
-                                && let Some(text) = group.dates.as_deref()
-                                && let crate::ReferenceTarget::Area(range) = self
-                                    .resolve_reference_text(
-                                        cell,
-                                        // The group's own formula, as the save moves it: at the sheet's A1.
-                                        &self.sparkline_formula(sheet, "A1", text),
-                                    )
-                                && range.cell_count() <= 10_000
-                            {
-                                dates = self.sparkline_numbers(range, group.hidden);
-                                dates.resize(values.len(), None);
-                                values.truncate(dates.len());
-                            }
-                            return Some(SparklineView {
-                                cell,
-                                values,
-                                dates,
-                            });
-                        }
-                        let data = ChartData {
-                            formula: Some(line.data.clone()),
-                            cache: Vec::new(),
-                            numeric: true,
-                        };
-                        let (values, cached) = self.data_values(&data, cell);
-                        let values = if cached {
-                            Vec::new()
-                        } else {
-                            values
-                                .iter()
-                                .map(|v| match v.as_ref().map(|v| v.core_ref()) {
-                                    Some(CoreRef::Number(n)) => Some(n),
-                                    _ => None,
-                                })
-                                .collect()
-                        };
-                        Some(SparklineView {
-                            cell,
-                            values,
-                            dates: Vec::new(),
-                        })
-                    })
+                    .filter_map(|line| self.sparkline_view(sheet, group, line))
                     .collect();
                 (group.clone(), views)
             })
             .collect()
+    }
+
+    /// The groups of `sheet` with a sparkline in `areas`. A group whose sparklines share an end of their axis comes
+    /// whole, for the others only the sparklines in `areas` are read.
+    pub fn sparklines_in(
+        &self,
+        sheet: SheetId,
+        areas: &[GridArea],
+    ) -> Vec<(&SparklineGroup, Vec<SparklineView>)> {
+        let inside = |line: &Sparkline| {
+            self.sparkline_cell(sheet, &line.cell)
+                .is_some_and(|cell| areas.iter().any(|area| area.contains(cell)))
+        };
+        self.model
+            .definitions()
+            .sparklines(sheet)
+            .iter()
+            .filter_map(|group| {
+                let shared = [&group.min_axis, &group.max_axis]
+                    .into_iter()
+                    .any(|axis| axis.as_deref() == Some("group"));
+                let mut wanted: Vec<_> = group.sparklines.iter().filter(|line| inside(line)).collect();
+                if wanted.is_empty() {
+                    return None;
+                }
+                if shared {
+                    wanted = group.sparklines.iter().collect();
+                }
+                let views = wanted
+                    .into_iter()
+                    .filter_map(|line| self.sparkline_view(sheet, group, line))
+                    .collect();
+                Some((group, views))
+            })
+            .collect()
+    }
+
+    fn sparkline_view(
+        &self,
+        sheet: SheetId,
+        group: &SparklineGroup,
+        line: &Sparkline,
+    ) -> Option<SparklineView> {
+        let cell = self.sparkline_cell(sheet, &line.cell)?;
+        // A data area is read cell by cell, so a blank cell is an empty point (a reference's
+        // evaluation gives it as 0); anything else is evaluated as a chart series is.
+        let data_text = self.sparkline_formula(sheet, &line.cell, &line.data);
+        if let crate::ReferenceTarget::Area(data) =
+            self.resolve_reference_text(cell, &data_text)
+            && data.cell_count() <= 10_000
+        {
+            let mut values = self.sparkline_numbers(data, group.hidden);
+            let mut dates = Vec::new();
+            if group.date_axis
+                && let Some(text) = group.dates.as_deref()
+                && let crate::ReferenceTarget::Area(range) = self
+                    .resolve_reference_text(
+                        cell,
+                        // The group's own formula, as the save moves it: at the sheet's A1.
+                        &self.sparkline_formula(sheet, "A1", text),
+                    )
+                && range.cell_count() <= 10_000
+            {
+                dates = self.sparkline_numbers(range, group.hidden);
+                dates.resize(values.len(), None);
+                values.truncate(dates.len());
+            }
+            return Some(SparklineView {
+                cell,
+                values,
+                dates,
+            });
+        }
+        let data = ChartData {
+            formula: Some(line.data.clone()),
+            cache: Vec::new(),
+            numeric: true,
+        };
+        let (values, cached) = self.data_values(&data, cell);
+        let values = if cached {
+            Vec::new()
+        } else {
+            values
+                .iter()
+                .map(|v| match v.as_ref().map(|v| v.core_ref()) {
+                    Some(CoreRef::Number(n)) => Some(n),
+                    _ => None,
+                })
+                .collect()
+        };
+        Some(SparklineView {
+            cell,
+            values,
+            dates: Vec::new(),
+        })
     }
 }
 

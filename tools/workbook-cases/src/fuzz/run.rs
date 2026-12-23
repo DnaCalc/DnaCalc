@@ -1,0 +1,478 @@
+//! Running a case through a session, as the application does, and reading the workbook after every step. The
+//! same case can be run in several ways that must not show ([`Way`]).
+
+use super::case::Case;
+use crate::scenario::{
+    CellRef, DEFAULT_CLOCK, DnaBook, DnaCell, Drive, Entry, RangeRef, Standing, Step, apply,
+    area_of, cell_name, parse_entry, parse_range, read_dna, read_step, send,
+};
+use calc_doc::blank_package_for_sheets;
+use calc_host::value::CellKey;
+use calc_host::{
+    CalcMode, CellEdit, HostOptions, HostSession, HostState, MemorySource, OpenPolicy, PackageRead,
+    SkinIntent, TableChange, WorkBudget, WorkbookCommand,
+};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// How a case is run.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Way {
+    /// Evaluation threads; every wave runs on them, however short. 0 is the ordinary single thread.
+    pub threads: usize,
+    /// Formula evaluations before a calculation is put aside and taken up again; 0 for no limit.
+    pub slice: usize,
+    /// The workbook's cells entered one at a time, last first, each calculated.
+    pub one_by_one: bool,
+    /// Everything calculated again, dependencies included, after every step.
+    pub rebuild: bool,
+}
+
+/// The workbook after a step.
+#[derive(Clone, Debug)]
+pub(crate) struct State {
+    pub book: DnaBook,
+    /// Names with what they refer to, then tables with their ranges.
+    pub definitions: Vec<(String, String)>,
+    /// Why the step was refused; the workbook is then as it was.
+    pub refused: Option<String>,
+    /// What stopped a calculation.
+    pub trouble: Option<String>,
+    /// The workbook holds a circular reference, or an array whose cells feed itself, which is refused when it does
+    /// not settle: what is then shown depends on the way there.
+    pub circular: bool,
+    /// Undo entries.
+    pub depth: usize,
+}
+
+pub(crate) struct Run {
+    pub session: HostSession,
+    /// The state of the workbook as built, then after each step.
+    pub states: Vec<State>,
+    /// Entries of the workbook that were refused, with the reason.
+    pub refused_entries: Vec<(String, String)>,
+}
+
+/// The refusals of an array that feeds itself (dc-b1l, dc-hsa5).
+const UNSETTLED: [&str; 2] = ["did not stabilize", "kept changing size"];
+
+pub(crate) fn state_of(
+    session: &HostSession,
+    drive: Drive,
+    refused: Option<String>,
+) -> Result<State, String> {
+    let host = session.host();
+    let model = host.model();
+    let sheets: BTreeMap<_, _> = host
+        .sheets()
+        .iter()
+        .map(|s| (s.id(), s.name().text().to_string_lossy()))
+        .collect();
+    let held = model.definitions();
+    let mut definitions: Vec<(String, String)> = held
+        .name_table()
+        .definitions()
+        .map(|name| (format!("name {}", name.name), name.formula.clone()))
+        .collect();
+    definitions.extend(held.tables().iter().map(|table| {
+        let (first, last) = (table.area.first(), table.area.last());
+        let range =
+            crate::scenario::range_name((first.row(), first.column()), (last.row(), last.column()));
+        let sheet = sheets.get(&table.sheet).cloned().unwrap_or_default();
+        (
+            format!("table {}", table.display_name),
+            format!("{sheet}!{range} {:?}", table.columns),
+        )
+    }));
+    definitions.sort();
+    let book = read_dna(host, &drive.published)?;
+    let unsettled = |cell: &DnaCell| matches!(&cell.standing, Standing::Refused(why) if UNSETTLED.iter().any(|text| why.contains(text)));
+    let circular = !host.circular_cells().is_empty()
+        || book
+            .sheets
+            .iter()
+            .flat_map(|s| s.cells.values())
+            .any(unsettled);
+    Ok(State {
+        book,
+        definitions,
+        refused,
+        trouble: drive.trouble,
+        circular,
+        depth: session.history_depth().0,
+    })
+}
+
+/// A session over a package. Its clock stands still and its calculation is automatic.
+pub(crate) fn open(package: Vec<u8>, way: Way) -> Result<HostSession, String> {
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(package).named("book.xlsx"));
+    let options = HostOptions {
+        calc_mode: Some(CalcMode::Automatic),
+        ..HostOptions::default()
+    };
+    let mut host = HostState::open(source, &OpenPolicy::default(), options)
+        .map_err(|failure| failure.to_string())?;
+    if way.threads > 0 {
+        host.set_threads(way.threads);
+        host.set_parallel_minimum(1, 1);
+    }
+    let mut session = HostSession::new(host);
+    session.set_file_location("book.xlsx".to_owned());
+    session.set_clock(Some(DEFAULT_CLOCK));
+    if way.slice > 0 {
+        session.set_calculation_budget(WorkBudget::evaluations(way.slice));
+    }
+    Ok(session)
+}
+
+/// Builds the case's workbook: constants, tables, names, formulas, legacy arrays. An entry the session refuses
+/// is left out and listed.
+fn build(
+    session: &mut HostSession,
+    case: &Case,
+    way: Way,
+    drive: &mut Drive,
+) -> Vec<(String, String)> {
+    let mut refused = Vec::new();
+    let mut constants = Vec::new();
+    let mut formulas = Vec::new();
+    for sheet in &case.sheets {
+        for (at, value) in &sheet.cells {
+            let cell = CellRef {
+                sheet: sheet.name.clone(),
+                at: *at,
+            };
+            let name = format!("{}!{}", sheet.name, cell_name(*at));
+            match parse_entry(value) {
+                Ok(entry @ Entry::Formula(_)) => formulas.push((name, cell, entry)),
+                Ok(entry) => constants.push((name, cell, entry)),
+                Err(why) => refused.push((name, why)),
+            }
+        }
+    }
+    let mut enter = |session: &mut HostSession,
+                     drive: &mut Drive,
+                     mut entries: Vec<(String, CellRef, Entry)>| {
+        if way.one_by_one {
+            entries.reverse();
+        } else {
+            // As one edit, each formula read by the session as a typed one is.
+            let mut edits: Vec<CellEdit> = Vec::new();
+            let mut left = Vec::new();
+            for (name, cell, entry) in entries {
+                match prepared(session, &cell, &entry) {
+                    Ok(some) => edits.extend(some),
+                    Err(_) => left.push((name, cell, entry)),
+                }
+            }
+            if !edits.is_empty()
+                && send(
+                    session,
+                    SkinIntent::Edit {
+                        edits: edits.clone(),
+                    },
+                    drive,
+                )
+                .is_err()
+            {
+                // One bad edit refuses them all: they are then made one by one.
+                for edit in edits {
+                    let _ = send(session, SkinIntent::Edit { edits: vec![edit] }, drive);
+                }
+            }
+            entries = left;
+        }
+        for (name, cell, entry) in entries {
+            if let Err(why) = apply(session, &Step::Set { cell, entry }, drive) {
+                refused.push((name, why));
+            }
+        }
+    };
+    enter(session, drive, constants);
+    let mut others = Vec::new();
+    for sheet in &case.sheets {
+        for (name, range) in &sheet.tables {
+            others.push((
+                format!("table {name}"),
+                create_table(session, &sheet.name, name, range, drive),
+            ));
+        }
+    }
+    for (name, refers_to) in &case.names {
+        let step = Step::Name {
+            name: name.clone(),
+            refers_to: refers_to.clone(),
+        };
+        others.push((format!("name {name}"), apply(session, &step, drive)));
+    }
+    enter(session, drive, formulas);
+    for sheet in &case.sheets {
+        for (range, formula) in &sheet.arrays {
+            let entered = area(session, &sheet.name, range).and_then(|area| {
+                let edit = session
+                    .prepare_legacy_array(area, formula)
+                    .map_err(|error| error.to_string())?;
+                send(session, SkinIntent::Edit { edits: vec![edit] }, drive)
+            });
+            others.push((format!("array {range}"), entered));
+        }
+    }
+    refused.extend(
+        others
+            .into_iter()
+            .filter_map(|(name, result)| Some((name, result.err()?))),
+    );
+    refused
+}
+
+fn prepared(session: &HostSession, cell: &CellRef, entry: &Entry) -> Result<Vec<CellEdit>, String> {
+    let sheet = crate::scenario::sheet_id(session.host(), &cell.sheet)?;
+    let at = CellKey::new(sheet, cell.at.0, cell.at.1).map_err(|error| error.to_string())?;
+    match entry {
+        Entry::Formula(text) => session
+            .prepare_cell_entry(at, text)
+            .map_err(|error| error.to_string()),
+        _ => crate::scenario::constant_of(entry).map(|input| {
+            input
+                .map(|input| CellEdit::Set { at, input })
+                .into_iter()
+                .collect()
+        }),
+    }
+}
+
+fn area(
+    session: &HostSession,
+    sheet: &str,
+    range: &str,
+) -> Result<calc_host::value::GridArea, String> {
+    let (first, last) = parse_range(range).ok_or_else(|| format!("{range:?} is no range"))?;
+    area_of(
+        session.host(),
+        &RangeRef {
+            sheet: sheet.to_owned(),
+            first,
+            last,
+        },
+    )
+}
+
+fn create_table(
+    session: &mut HostSession,
+    sheet: &str,
+    name: &str,
+    range: &str,
+    drive: &mut Drive,
+) -> Result<(), String> {
+    let area = area(session, sheet, range)?;
+    let command = WorkbookCommand::Table {
+        revision: session.host().revision().get(),
+        change: TableChange::Create {
+            area,
+            name: name.to_owned(),
+        },
+    };
+    send(session, SkinIntent::Command(command), drive)
+}
+
+/// Takes one step, written as `scenario.json` writes it.
+pub(crate) fn take(
+    session: &mut HostSession,
+    step: &[Value],
+    drive: &mut Drive,
+) -> Result<(), String> {
+    let op = step
+        .first()
+        .and_then(Value::as_str)
+        .ok_or("a step without its operation")?;
+    apply(session, &read_step(op, &step[1..])?, drive)
+}
+
+/// The workbook the case starts from, built.
+pub(crate) fn start(case: &Case, way: Way) -> Result<Run, String> {
+    let names: Vec<&str> = case
+        .sheets
+        .iter()
+        .map(|sheet| sheet.name.as_str())
+        .collect();
+    let mut session = open(blank_package_for_sheets(&names)?, way)?;
+    let mut drive = Drive::default();
+    let refused_entries = build(&mut session, case, way, &mut drive);
+    if way.rebuild {
+        take(&mut session, &[json!("calculate-rebuild")], &mut drive)?;
+    }
+    let states = vec![state_of(&session, drive, None)?];
+    Ok(Run {
+        session,
+        states,
+        refused_entries,
+    })
+}
+
+/// Runs the whole case.
+pub(crate) fn run(case: &Case, way: Way) -> Result<Run, String> {
+    let mut run = start(case, way)?;
+    for step in &case.steps {
+        let mut drive = Drive::default();
+        let refused = take(&mut run.session, step, &mut drive).err();
+        if way.rebuild && !run.states.last().is_some_and(|state| state.book.manual) {
+            take(&mut run.session, &[json!("calculate-rebuild")], &mut drive)?;
+        }
+        run.states.push(state_of(&run.session, drive, refused)?);
+    }
+    Ok(run)
+}
+
+/// Where two states of a workbook differ first.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Difference {
+    /// `value`, `spill`, `formula`, `constant`, `cell`, `sheets` or `definitions`.
+    pub what: &'static str,
+    pub place: String,
+    pub left: String,
+    pub right: String,
+}
+
+/// What a comparison leaves out.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Except {
+    pub values: bool,
+    pub sheet_names: bool,
+    /// A file just opened keeps values and no refusals or spill ranges: those come with its first calculation.
+    pub uncalculated: bool,
+}
+
+const SPILL: &str = "e:2045";
+
+/// The first difference of `a` and `b`, or `Err` when two arrays that contend for the same cells came out
+/// the other way round: the first to fill them keeps them, which depends on the order of calculation.
+pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<Difference>, ()> {
+    let found = |what, place: String, left: String, right: String| {
+        Ok(Some(Difference {
+            what,
+            place,
+            left,
+            right,
+        }))
+    };
+    let names = |state: &State| {
+        state
+            .book
+            .sheets
+            .iter()
+            .map(|sheet| sheet.name.clone())
+            .collect::<Vec<_>>()
+    };
+    if !except.sheet_names && names(a) != names(b) || a.book.sheets.len() != b.book.sheets.len() {
+        return found(
+            "sheets",
+            String::new(),
+            format!("{:?}", names(a)),
+            format!("{:?}", names(b)),
+        );
+    }
+    if !except.values && contended(&a.book, &b.book) {
+        return Err(());
+    }
+    if !except.sheet_names && a.definitions != b.definitions {
+        let (left, right) = (
+            format!("{:?}", a.definitions),
+            format!("{:?}", b.definitions),
+        );
+        return found("definitions", String::new(), left, right);
+    }
+    for (x, y) in a.book.sheets.iter().zip(&b.book.sheets) {
+        let places = x
+            .cells
+            .keys()
+            .chain(y.cells.keys())
+            .collect::<std::collections::BTreeSet<_>>();
+        for at in places {
+            let place = format!("{}!{}", x.name, cell_name(*at));
+            let (left, right) = (x.cells.get(at), y.cells.get(at));
+            let constant = |cell: Option<&DnaCell>| {
+                cell.filter(|cell| cell.standing == Standing::Constant)
+                    .and_then(|cell| cell.value.clone())
+            };
+            if constant(left) != constant(right) {
+                return found(
+                    "constant",
+                    place,
+                    format!("{:?}", constant(left)),
+                    format!("{:?}", constant(right)),
+                );
+            }
+            let formula = |cell: Option<&DnaCell>| cell.and_then(|cell| cell.formula.clone());
+            if !except.sheet_names && formula(left) != formula(right) {
+                let plain = |cell| formula(cell).map(|text| text.replace('\'', "").to_uppercase());
+                return found(
+                    if plain(left) == plain(right) {
+                        "quotes and capitals"
+                    } else {
+                        "formula"
+                    },
+                    place,
+                    format!("{:?}", formula(left)),
+                    format!("{:?}", formula(right)),
+                );
+            }
+            if except.values {
+                continue;
+            }
+            let shown = |cell: Option<&DnaCell>| match cell {
+                None => "nothing".to_owned(),
+                Some(cell) => match &cell.standing {
+                    Standing::Refused(_) => "refused".to_owned(),
+                    standing => {
+                        let held = matches!(standing, Standing::Held(_))
+                            .then_some(" (stale)")
+                            .unwrap_or_default();
+                        format!("{}{held}", cell.value.as_deref().unwrap_or("nothing"))
+                    }
+                },
+            };
+            if except.uncalculated {
+                let refused = |cell: Option<&DnaCell>| {
+                    cell.is_some_and(|cell| matches!(cell.standing, Standing::Refused(_)))
+                };
+                if !refused(left) && shown(left) != shown(right) {
+                    return found("value", place, shown(left), shown(right));
+                }
+                continue;
+            }
+            if shown(left) != shown(right) {
+                return found("value", place, shown(left), shown(right));
+            }
+            let spill = |cell: Option<&DnaCell>| cell.and_then(|cell| cell.spill.clone());
+            if spill(left) != spill(right) {
+                return found(
+                    "spill",
+                    place,
+                    format!("{:?}", spill(left)),
+                    format!("{:?}", spill(right)),
+                );
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn contended(a: &DnaBook, b: &DnaBook) -> bool {
+    let blocked = |book: &DnaBook| {
+        let mut out = Vec::new();
+        let mut arrays = 0;
+        for sheet in &book.sheets {
+            for (at, cell) in &sheet.cells {
+                if cell.holds_formula && cell.value.as_deref() == Some(SPILL) {
+                    out.push((sheet.name.clone(), *at));
+                    arrays += 1;
+                }
+                arrays += usize::from(cell.spill.is_some());
+            }
+        }
+        (out, arrays)
+    };
+    let ((x, in_x), (y, in_y)) = (blocked(a), blocked(b));
+    x != y && in_x.max(in_y) > 1
+}

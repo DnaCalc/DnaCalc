@@ -285,9 +285,9 @@ fn change(host: &SkinHost, asked: &Value, first: bool, added: &mut Option<(Sheet
     }
     let entry = asked["enter"].as_str().filter(|text| !text.is_empty()).ok_or("Use clear to empty cells.")?;
     Ok((if area.0 == area.1 {
-        ModelChange::Enter { at: area.0, text: entry.into() }
+        ModelChange::Enter { at: area.0, text: entry.into(), over: false }
     } else {
-        ModelChange::EnterSelection { at: area.0, areas: vec![area], text: entry.into() }
+        ModelChange::EnterSelection { at: area.0, areas: vec![area], text: entry.into(), over: false }
     }, source))
 }
 
