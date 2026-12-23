@@ -27,6 +27,9 @@ mod calendars;
 mod code;
 pub(crate) mod datetime;
 mod names;
+mod region_codes;
+pub(crate) use names::region_months;
+pub(crate) use region_codes::invariant as invariant_code;
 mod numerals;
 mod tagged_calendar_names;
 mod tagged_hijri_names;
@@ -58,7 +61,7 @@ pub(crate) const TEXT_OUTPUT_LIMIT: usize = 255;
 /// year (`e`) read the Gregorian calendar there (Excel 16.0.20625 en-ZA). Other locales may default
 /// to another calendar, so those fields are refused under them.
 fn measured_calendar_locale(profile: &FormatProfile) -> bool {
-    matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost)
+    matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost | LocaleId::TrTr)
 }
 
 /// A literal that names the locale's currency symbol, in any ASCII case, is the symbol (Excel
@@ -80,6 +83,10 @@ fn weekday_run(rest: &str, c: char) -> bool {
 /// The AM or PM designator of a locale.
 pub(crate) fn designator(profile: &FormatProfile, am: bool) -> &'static str {
     let lower = matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost);
+    // 午後 under ja-JP, ÖS under tr-TR, PM under the other regions asked (docs/research/locale-regions-2026-12-23).
+    if !lower && let Some(designator) = names::tagged_designator(profile.id.excel_lcid().map(u32::from), am) {
+        return designator;
+    }
     match (am, lower) {
         (true, true) => "am",
         (false, true) => "pm",
@@ -253,22 +260,19 @@ fn split(decimal: &ExactDecimal, places: usize) -> (String, String) {
     (whole, fraction)
 }
 
-fn grouped(whole: &str, separator: &str) -> String {
-    if whole.len() <= 3 {
-        return whole.to_owned();
-    }
+/// Whether a separator stands before the last `remaining` integer digits: before every three, or before the
+/// last three and then every two where the profile groups in pairs (12,34,567 under en-IN).
+fn group_starts(profile: &FormatProfile, remaining: usize) -> bool {
+    if profile.groups_in_pairs() { remaining >= 3 && remaining % 2 == 1 } else { remaining > 0 && remaining % 3 == 0 }
+}
+
+fn grouped(profile: &FormatProfile, whole: &str) -> String {
     let mut out = String::new();
-    let first = whole.len() % 3;
-    if first > 0 {
-        out.push_str(&whole[..first]);
-    }
-    let mut at = first;
-    while at < whole.len() {
-        if !out.is_empty() {
-            out.push_str(separator);
+    for (at, digit) in whole.char_indices() {
+        if at > 0 && group_starts(profile, whole.len() - at) {
+            out.push_str(profile.thousands_separator);
         }
-        out.push_str(&whole[at..at + 3]);
-        at += 3;
+        out.push(digit);
     }
     out
 }
@@ -317,10 +321,7 @@ pub(crate) fn fixed_with_separators<'a>(
         // Grouping needs the host's thousands separator: the separators a profile-less route
         // supplies attest the decimal only, so a grouped number is refused there
         // (fixed_uses_recorded_decimal_without_guessing_grouping).
-        grouped(
-            &whole,
-            profile.ok_or(Failure::NotModelled)?.thousands_separator,
-        )
+        grouped(profile.ok_or(Failure::NotModelled)?, &whole)
     };
     let mut out = String::new();
     if negative {
@@ -347,7 +348,6 @@ pub(crate) fn dollar(
     let spacing = match profile.currency_spacing {
         CurrencySpacing::None => "",
         CurrencySpacing::Space => " ",
-        CurrencySpacing::NarrowNoBreakSpace => "\u{202F}",
     };
     let symbol = profile.currency_symbol;
     let negative =
@@ -1029,7 +1029,7 @@ fn comma_grouped_integer_part(
     let mut out = String::new();
     let (mut seen_digit, mut seen_space) = (false, false);
     for remaining in (1..=width).rev() {
-        if remaining < width && remaining % 3 == 0 {
+        if remaining < width && group_starts(profile, remaining) {
             if seen_digit {
                 out.push_str(profile.thousands_separator);
             } else if seen_space {
@@ -1129,14 +1129,12 @@ fn integer_part(
         while digits.len() < zeros {
             digits.insert(0, '0');
         }
-        let mut text = grouped(&digits, profile.thousands_separator);
+        let mut text = grouped(profile, &digits);
         // Keep the original grouping and literal placement in ASCII. Track
         // only the generated digits as literals are inserted.
         let mut generated = decimal_digits.map(|_| {
-            let last = digits.len().saturating_sub(1);
-            let separator_width = profile.thousands_separator.len();
-            (0..digits.len()).map(|index| index + (last / 3 - (last - index) / 3) * separator_width)
-                .collect::<Vec<_>>()
+            // Digits are ASCII and separators may be longer: where each digit stands in the grouped text.
+            text.char_indices().filter(|(_, c)| c.is_ascii_digit()).map(|(at, _)| at).collect::<Vec<_>>()
         });
         // Literals nearest the right first; each goes left of its digits.
         for (count, literal) in &literals {
@@ -3581,13 +3579,11 @@ mod tests {
         let de = format_profile(LocaleId::DeDe);
         assert_eq!(dollar(&de, -1234.567, 2, false).unwrap(), "-1.234,57 \u{20AC}");
         let us = format_profile(LocaleId::EnUs);
-        assert_eq!(dollar(&us, -1234.567, 2, false).unwrap(), "-$1,234.57");
-        let mut parenthesised = us;
-        parenthesised.currency_negative_pattern = CurrencyNegativePattern::Parentheses;
-        assert_eq!(dollar(&parenthesised, -1234.567, 2, false).unwrap(), "($1,234.57)");
-        assert_eq!(dollar(&parenthesised, -5.0, -2, true).unwrap(), "$0");
-        parenthesised.currency_negative_pattern = CurrencyNegativePattern::TrailingMinus;
-        assert_eq!(dollar(&parenthesised, -1.0, 2, false).unwrap(), "$1.00-");
+        assert_eq!(dollar(&us, -1234.567, 2, false).unwrap(), "($1,234.57)");
+        let mut trailing = us;
+        assert_eq!(dollar(&us, -5.0, -2, true).unwrap(), "$0");
+        trailing.currency_negative_pattern = CurrencyNegativePattern::TrailingMinus;
+        assert_eq!(dollar(&trailing, -1.0, 2, false).unwrap(), "$1.00-");
     }
 
     /// Excel 20527 en-ZA bank rows (dc-7ofm): b is the Buddhist-era year, two digits; a, c

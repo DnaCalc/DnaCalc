@@ -166,5 +166,43 @@ Excel 16.0.20625, 2026-12-23, `commands.tsv`. The ribbon's own commands (`Comman
 - With "Use AutoFilter" but not "Sort", choosing a sort does nothing and says nothing.
 - With both ticked the sort is taken when all cells are unlocked (read from Undo; the visible values were equal). With one locked cell in the range: the message.
 
+## Format cells, links, notes, PivotTables and scenarios (dc-5m6h8, parts 2 to 5)
+
+Excel 16.0.20625, 2026-12-23, `commands2.tsv`, asked the same way. Rows "by code" went through the object model, the others through the ribbon's command.
+
+**"Format cells" ticked, an unlocked cell with a fill and the format 0.00**
+
+- Clear All and Clear Formats also take the fill, the number format and **the cell's own unlocking: afterwards it is locked**. Ctrl+Z brings all of it back.
+- Paste brings the source's fill, bold and number format, but the cell stays unlocked, though the source is locked. Paste Formatting the same.
+- Not ticked: the table above holds; Clear Formats is grey and Paste brings the value only.
+- A copied formula arrives as a formula, with its references moved, whether the box is ticked or not.
+
+**"Insert hyperlinks"**
+
+| | Unlocked cell | Locked cell |
+|---|---|---|
+| Ticked | Link, Clear Hyperlinks and Remove Hyperlink(s) are enabled | all grey |
+| Not ticked | all grey | all grey |
+
+Clear Hyperlinks takes the link and leaves the look. Remove Hyperlinks also takes the cell's format, so **the cell is locked afterwards**.
+
+**"Edit objects"**: ticked, New Comment, Rectangle and Chart are enabled, and Delete takes away a note, on a locked cell too. Not ticked, all of them are
+grey. Clear Comments shows as enabled in every case, but running it by its command name fails with an error, so what it does is not known.
+
+**"Use PivotTable"**, a PivotTable made before protecting:
+
+- Refresh is grey, ticked or not. Refresh All is enabled and stops with a message: ticked, "That command cannot be performed while a protected sheet contains
+  another PivotTable report based on the same source data." and more; not ticked, "Cannot edit PivotTable on protected sheet."
+- By code, ticked: a field can be moved to the columns or taken out; hiding an item, setting the page filter and RefreshTable are refused. Not ticked: all are refused.
+  What a person's clicks in the PivotTable do is not asked yet.
+- "Edit objects" makes no difference.
+
+**"Edit scenarios"**, by code, two scenarios made before protecting, the changing cell unlocked: ticked, everything works. Not ticked, a scenario with "Prevent
+changes" can be shown but not changed or deleted; one without it can be shown, changed and deleted; adding a scenario works. Scenario Manager is enabled in both cases.
+
+**The apostrophe** (`apostrophe.tsv`, on a sheet that is not protected): `PrefixCharacter` of a range is `'` when all its cells have one, and Null when some do. A cell
+typed as `'5` keeps the apostrophe when it gets the style Good or Normal, another number format or bold, and when it is copied. Clear Formats takes the
+apostrophe away and leaves the text "5".
+
 Not answered yet: the value list and the Text, Number and color filters from the arrow, right-click > Filter, Format Painter on the protected
-sheet, and parts 2 to 5, 7 and 8.
+sheet, a person's clicks in a PivotTable, Scenario Manager's own list with a hidden scenario, and parts 7 and 8.

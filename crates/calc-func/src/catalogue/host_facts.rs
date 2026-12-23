@@ -470,6 +470,61 @@ fn shown_length_admitted(text: &str) -> bool {
     text.encode_utf16().count() <= 8192
 }
 
+/// A formula's text as the region writes it: `=SUM(1.5,{1.5,2;3,4})` is `=SUM(1,5;{1,5\2;3\4})` where the comma
+/// is the decimal separator (Excel 16.0.20625, docs/research/locale-regions-2026-12-23). Quoted text and names,
+/// and what stands in brackets, stay as they are, except the commas between a table's bracketed parts.
+fn in_region(site: &Site<'_>, text: &str) -> String {
+    let decimal = site.number_separators().map_or(".", |(decimal, _)| decimal);
+    let (list, column) = site.list_marks();
+    if (decimal, list) == (".", ",") {
+        return text.to_owned();
+    }
+    let mut shown = String::with_capacity(text.len());
+    let (mut quote, mut brackets, mut array) = (None, 0u32, false);
+    let mut rest = text.chars().peekable();
+    while let Some(c) = rest.next() {
+        if quote.is_some() || matches!(c, '"' | '\'') && brackets == 0 {
+            quote = match quote {
+                None => Some(c),
+                Some(open) if open == c => None,
+                open => open,
+            };
+            shown.push(c);
+        } else if brackets > 0 && c == '\'' {
+            // An apostrophe in brackets takes the next character as it is.
+            shown.push(c);
+            shown.extend(rest.next());
+        } else if brackets > 0 && !(brackets == 1 && c == ',' && shown.ends_with(']')) {
+            match c {
+                '[' => brackets += 1,
+                ']' => brackets -= 1,
+                _ => {}
+            }
+            shown.push(c);
+        } else if c.is_alphabetic() || matches!(c, '_' | '\\') {
+            // A name or a function, NORM.DIST too.
+            shown.push(c);
+            while let Some(c) = rest.next_if(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '\\')) {
+                shown.push(c);
+            }
+        } else {
+            match c {
+                '[' => brackets = 1,
+                '{' => array = true,
+                '}' => array = false,
+                _ => {}
+            }
+            match c {
+                '.' => shown.push_str(decimal),
+                ',' if array => shown.push_str(column),
+                ',' => shown.push_str(list),
+                _ => shown.push(c),
+            }
+        }
+    }
+    shown
+}
+
 fn formulatext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Step<CalcValue> {
     let at = first_cell(site, a, 0, sv)?;
     // Excel 20625 (dc-mlhgn): FORMULATEXT((A5:A6,B1:B2)) spills
@@ -494,7 +549,7 @@ fn formulatext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
                 Some(texts) => texts
                     .into_iter()
                     .map(|text| match text {
-                        Some(text) if shown_length_admitted(&text) => crate::catalogue::kit::text_value(&text),
+                        Some(text) if shown_length_admitted(&text) => crate::catalogue::kit::text_value(&in_region(site, &text)),
                         _ => CalcValue::error(WorksheetErrorCode::NA),
                     })
                     .collect(),
@@ -513,7 +568,7 @@ fn formulatext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
         return fail(WorksheetErrorCode::NA);
     }
     match sv.host().and_then(|host| host.formula_text(at)) {
-        Some(Some(text)) if shown_length_admitted(&text) => Ok(crate::catalogue::kit::text_value(&text)),
+        Some(Some(text)) if shown_length_admitted(&text) => Ok(crate::catalogue::kit::text_value(&in_region(site, &text))),
         Some(_) => fail(WorksheetErrorCode::NA),
         None => Err(site.not_modelled(Some(0))),
     }
@@ -606,7 +661,7 @@ fn transpose(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> Ste
 /// A data field's or field's name as text. Half a surrogate pair is a character no pivot name
 /// holds whole, read as U+FFFD, so the name matches nothing rather than being refused.
 fn pivot_name(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<String> {
-    let units = site.argument(index, coerce::text(value))?;
+    let units = site.text(index, value)?;
     Ok(String::from_utf16_lossy(&units))
 }
 

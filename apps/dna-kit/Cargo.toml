@@ -10,6 +10,7 @@ description = "Strand UI components and view registration."
 portability = "portable"
 
 [dependencies]
+calc-catalogue = { path = "../../crates/calc-catalogue" }
 calc-skin = { path = "../../crates/calc-skin" }
 dna-ext-sdk = { path = "../dna-ext-sdk" }
 dna-skin-runtime = { path = "../dna-skin-runtime" }

@@ -30,7 +30,8 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
 
    | Way | Cases |
    |---|---|
-   | `ordinary` | What people have in workbooks, by the meaning of each argument: money, rates, dates, series with a season, words, criteria |
+   | `ordinary` | What people have in workbooks, by the meaning of each argument: money, rates, dates, series with a season, words, criteria. Arguments fit together: a column the table has, a text that is in the other, units of one kind, a period within the loan |
+   | `block` | Ranges lookups and criteria go wrong on: rising with runs of the same number, falling, mixed kinds, sorted words, neighbouring doubles, blanks between, wildcards; what is sought is in the range or just beside |
    | `region`, `shape` | The regions, hint files and designed shapes of the older fuzzers |
    | `designed` | The rows of the designed batches, `tools/xtask-harness/fuzz/batches`, where earlier faults were |
    | `change` | A kept case with one thing changed |
@@ -45,7 +46,7 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    source file or family) forward in the queue and gives them its values. The queue also counts use, changed code, time since
    the last visit and behaviour not yet settled.
 5. **Excel is asked sheets of up to 128 cases**, behind all other work, and never a case with a record of
-   stopping it (`cell_never.rs`). When a sheet keeps Excel busy its cases are asked alone until the one is found; it is
+   stopping it (`cell_never.rs`, `fuzz/known.rs`). When a sheet keeps Excel busy its cases are asked alone until the one is found; it is
    recorded as a finding, and the run ends after two such.
 6. **A new kind of difference is made simple** by cutting it down against Excel, 64 cuts at a time, and asked once more
    in a workbook of its own. Only then is it a finding.

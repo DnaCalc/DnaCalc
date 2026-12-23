@@ -428,7 +428,8 @@ fn draw(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: Strip
             }}</span>
         }
         .into_any(),
-        StripItem::Clipboard => view! { <span>{move || dna_kit::paste_special::clipboard_notice(session)}</span> }.into_any(),
+        StripItem::Clipboard => view! { <span>{move || dna_kit::paste_special::clipboard_notice(session)}</span>
+            <span data-dnacalc="border-pen">{move || session.local::<dna_kit::border_pen::BorderPen>().notice()}</span> }.into_any(),
         StripItem::Notice => {
             claim_notice(session);
             view! { <span data-dnacalc="notice">{move || session.notice()}</span> }.into_any()

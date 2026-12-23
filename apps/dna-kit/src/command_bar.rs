@@ -10,8 +10,9 @@ use crate::commands::{CommandId, Invocation};
 use crate::view::PartContext;
 use crate::Live;
 use crate::dialogs::colors;
+use crate::functions;
 use crate::style_gallery::{self, Gallery};
-use calc_skin::{StyleChoices, ThemeSwatch, ViewToolbar, query};
+use calc_skin::{BorderLine, StyleChoices, ThemeSwatch, ViewToolbar, query};
 use calc_skin::grid::Key;
 use dna_skin_runtime::client::Watch;
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, COMMAND_NODES, Region};
@@ -398,8 +399,11 @@ fn bar_view(
         });
         on_cleanup(stop);
     }
+    let functions = kind == BarKind::Group && all.with_value(|tree| functions::holds(tree));
+    let recent = session.local::<functions::Recent>().0;
     let shown = Memo::new(move |_| {
         all.with_value(|tree| match kind {
+            BarKind::Group if functions => recent.with(|recent| functions::with_functions(tree, recent)),
             BarKind::Toolbar => nodes::overflow(&mount, tree, fit.get()),
             BarKind::Group => styles.with(|styles| styles.iter().fold(
                 theme.with(|theme| with_theme(tree, theme)),
@@ -597,7 +601,15 @@ fn bar_view(
         }
         let tree = shown.get_untracked();
         let mut state = nav.get_untracked();
-        let outcome = untrack(|| state.key(&tree, &|node| bar.look(node).enabled, key));
+        let mut outcome = untrack(|| state.key(&tree, &|node| bar.look(node).enabled, key));
+        // An arrow steps over the commands that the menu leaves out now.
+        for _ in 0..tree.len().max(32) {
+            let hidden = state.focused(&tree).is_some_and(|node| untrack(|| bar.look(node)).hidden);
+            if outcome != NavOutcome::Moved || !hidden {
+                break;
+            }
+            outcome = untrack(|| state.key(&tree, &|node| bar.look(node).enabled, if key == NavKey::End { NavKey::Up } else { key }));
+        }
         // While the keys are in the bar, a letter that matches nothing is not typed into the sheet.
         event.stop_propagation();
         match outcome {
@@ -749,12 +761,42 @@ fn picture(node: &CommandNode) -> Option<AnyView> {
     if is_color(name) {
         return Some(view! { <span class="dna-bar-swatch" style:background=name.to_owned() aria-hidden="true"></span> }.into_any());
     }
+    if let Some(line) = name.strip_prefix("line-").and_then(BorderLine::named) {
+        return Some(line_sample(line));
+    }
     if let Some(blend) = blend(name) {
         return Some(view! { <span class="dna-bar-swatch" style:background=blend aria-hidden="true"></span> }.into_any());
     }
     crate::icons::picture(name).map(|inside| view! {
         <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg>
     }.into_any())
+}
+
+/// The line as Line Style shows it, in the proportions the sheet draws it in.
+fn line_sample(line: BorderLine) -> AnyView {
+    use BorderLine as L;
+    let dashes = match line {
+        L::None => return view! { <span class="dna-bar-line" aria-hidden="true"></span> }.into_any(),
+        L::Hair => "1 1",
+        L::Dotted => "2 2",
+        L::Dashed => "3 1",
+        L::MediumDashed => "9 3",
+        L::DashDot | L::MediumDashDot => "9 3 3 3",
+        L::DashDotDot | L::MediumDashDotDot => "9 3 3 3 3 3",
+        L::SlantDashDot => "11 1 5 1",
+        L::Thin | L::Medium | L::Thick | L::Double => "none",
+    };
+    let (width, path) = match line {
+        L::Double => (1, "M0 2.5h80M0 4.5h80"),
+        L::Thick => (3, "M0 3.5h80"),
+        L::Medium | L::MediumDashed | L::MediumDashDot | L::MediumDashDotDot | L::SlantDashDot => (2, "M0 4h80"),
+        _ => (1, "M0 3.5h80"),
+    };
+    view! {
+        <svg class="dna-bar-line" viewBox="0 0 80 7" aria-hidden="true">
+            <path d=path fill="none" stroke="currentColor" stroke-width=width stroke-dasharray=dashes></path>
+        </svg>
+    }.into_any()
 }
 
 /// The background of a blend: colors from left to right, `#RRGGBB>#RRGGBB`, or from the top down, `#RRGGBB/#RRGGBB`.
@@ -1091,7 +1133,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 pictured => pictured,
             };
             // A toolbar shows only the picture, except on a ribbon's tall button, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || style_gallery::is_sample(icon)));
+            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || style_gallery::is_sample(icon)));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {
@@ -1125,6 +1167,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let open_for_main = open.clone();
             view! {
                 <span class="dna-bar-entry" data-kind=kind_name(node.kind) data-unbuilt=unbuilt data-open=move || open().to_string()
+                    hidden=move || look().hidden
                     on:pointerenter=pass>
                     <button type="button" class="dna-bar-item" role=role data-node=id.clone()
                         data-pictured=bare.then_some("true") aria-label=move || bare.then(|| called.get())
@@ -1157,9 +1200,12 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                     })}
                     {move || open_for_menu().then(|| {
                         let menu = NodeRef::<leptos::html::Div>::new();
+                        let room = with_room(menu);
+                        // A menu that opens no other one can scroll.
+                        let long = gallery.is_none() && children.with_value(|children| children.len() > 30 && children.iter().all(|child| child.children.is_empty()));
                         view! {
                             <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") data-gallery=gallery aria-label=menu_label.clone()
-                                data-side=side_with_room(menu) node_ref=menu>
+                                data-long=long.then_some("true") data-side=move || room.get().0 style:translate=move || room.get().1 node_ref=menu>
                                 {level(bar, children.get_value(), true)}
                             </div>
                         }
@@ -1171,20 +1217,25 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
     }
 }
 
-/// The side an open menu turns to when it would leave the window: `end` once it has been drawn past the edge.
-fn side_with_room(menu: NodeRef<leptos::html::Div>) -> Signal<Option<&'static str>> {
-    let side = RwSignal::new(None);
+/// Where an open menu goes when it would leave the window: `end` once it has been drawn past the edge, and as far
+/// up as its last entries need.
+fn with_room(menu: NodeRef<leptos::html::Div>) -> RwSignal<(Option<&'static str>, Option<String>)> {
+    let place = RwSignal::new((None, None));
     menu.on_load(move |menu| {
         request_animation_frame(move || {
-            let width = window().inner_width().ok().and_then(|width| width.as_f64()).unwrap_or(f64::INFINITY);
+            let size = |size: Result<leptos::wasm_bindgen::JsValue, _>| size.ok().and_then(|size| size.as_f64()).unwrap_or(f64::INFINITY);
+            let (width, height) = (size(window().inner_width()), size(window().inner_height()));
             let rect = menu.get_bounding_client_rect();
             // A menu that is wider than the room on the other side stays where it is.
-            if rect.right() > width && rect.left() >= rect.width() {
-                side.try_set(Some("end"));
+            let side = (rect.right() > width && rect.left() >= rect.width()).then_some("end");
+            let up = (rect.bottom() - height).min(rect.top());
+            let shift = (up > 0.0).then(|| format!("0 {}px", -up.ceil()));
+            if side.is_some() || shift.is_some() {
+                place.try_set((side, shift));
             }
         });
     });
-    side.into()
+    place
 }
 
 /// The descriptors of the menu bar and the toolbar blocks. Each takes its nodes as a property, which the
@@ -1668,15 +1719,16 @@ mod tests {
         let home = &tabs.iter().find(|tab| tab.label == "Home").unwrap().items;
         let split = |id: &str| remembering(home, id).map(|split| split.label.clone());
         assert_eq!(split("h-b-a").as_deref(), Some("Borders"));
-        assert_eq!(split("TabHome.GroupFont.BordersGallery.BordersMoreDialog"), None, "a dialog is opened again from the menu");
+        assert_eq!(split("h-b-m"), None, "a dialog is opened again from the menu");
         let sum = find(home, "TabHome.GroupEditingExcel.AutoSumMenu").unwrap();
-        assert_eq!(sum.children.iter().filter(|child| child.command.is_some()).count(), 5);
+        assert_eq!(sum.children.iter().filter(|child| child.command.is_some()).count(), 6);
+        assert!(find(home, "h-b-m").is_some());
         assert!(sum.children.iter().all(|child| split(&child.id).is_none()));
     }
 
     #[test]
     fn dc_coi23__more_colors_stands_after_the_colors() {
-        for place in ["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.FontColorPicker", "h-o-t"] {
+        for place in ["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.FontColorPicker", "h-o-t", "h-b-i"] {
             let menu = resolved_node(place);
             let more: Vec<_> = menu.children.iter().enumerate().filter(|(_, child)| child.label.starts_with("More Colors")).map(|(at, _)| at).collect();
             assert_eq!(more, [menu.children.len() - 1], "{place}");

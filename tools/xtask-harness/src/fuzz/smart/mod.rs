@@ -11,10 +11,11 @@
 //! | [`queue`] | Which function is next |
 //! | [`store`] | What stays between runs |
 
+mod blocks;
 mod case;
-mod cover;
 mod excel;
 mod explore;
+mod fitting;
 mod make;
 mod ordinary;
 mod queue;
@@ -24,7 +25,7 @@ mod visit;
 
 use super::domain::DomainSpec;
 use make::{Maker, Taught};
-use smart_fuzz::Arms;
+use smart_fuzz::{Arms, cover};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -100,7 +101,7 @@ fn functions(hints: &super::hints::HintBank) -> Vec<String> {
     let all = super::spec_gen::all_catalogue_call_functions();
     all.into_iter()
         .filter(|function| {
-            super::deep::deep_skip_reason(function).is_none()
+            super::known::skip_reason(function).is_none()
                 && !crate::cell_ask::OUTSIDE.contains(&function.as_str())
                 && DomainSpec::for_function_with_hints(function, hints)
                     .is_ok_and(|spec| spec.merged.sweep_static_skip_reason().is_none())

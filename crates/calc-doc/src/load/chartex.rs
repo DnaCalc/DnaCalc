@@ -274,6 +274,8 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         text_style: Default::default(),
         element_text: Default::default(),
         area_fill: None,
+        area_paint: Default::default(),
+        plot_paint: Default::default(),
         plot_fill: None,
         area_border: Default::default(),
         plot_border: Default::default(),
