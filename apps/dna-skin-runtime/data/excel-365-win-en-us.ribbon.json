@@ -1473,6 +1473,11 @@
    "command": "grid.toggle-headings",
    "state": "headings"
   },
+  "NavigationPaneExcelFeature": {
+   "kind": "toggle",
+   "command": "grid.navigation",
+   "state": "navigation-pane"
+  },
   "WatchWindow": {
    "kind": "toggle",
    "command": "grid.watch-window",
@@ -3673,7 +3678,8 @@
    "kind": "button",
    "command": "classic.chart-kind",
    "state": "chart",
-   "image": "chart-column"
+   "image": "chart-column",
+   "captioned": true
   },
   "dna:chart-axes.horizontal": {
    "kind": "toggle",

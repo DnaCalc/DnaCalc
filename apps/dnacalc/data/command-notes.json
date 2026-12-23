@@ -486,6 +486,7 @@
   "grid.move-range": "Moves the selected range, or the range named in the arguments, to the destination given. The worksheet sends it after a drag.",
   "grid.move-right": "Moves the active cell one cell right, past a merged cell as one cell. With Scroll Lock on it scrolls the sheet instead, after End it goes to the data edge, and in Extend Selection it grows the selection.",
   "grid.move-up": "Moves the active cell one cell up, past a merged cell as one cell. With Scroll Lock on it scrolls the sheet instead, after End it goes to the data edge, and in Extend Selection it grows the selection.",
+  "grid.navigation": "Shows the Navigation pane beside the sheet, or hides it again: the worksheets with their tables, PivotTables, names, charts and pictures. A click goes there.",
   "grid.new-worksheet": "Inserts a worksheet after the active sheet, as the New Sheet button beside the tabs does.",
   "grid.next-area": "With two or more areas selected, makes the first cell of the next area the active cell. The selection stays.",
   "grid.next-cell-menu-choice": "Moves the focus to the next choice of the open cell menu.",

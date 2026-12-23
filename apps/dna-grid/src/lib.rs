@@ -60,6 +60,7 @@ mod paging;
 mod pivot_detail;
 mod point_edge;
 mod comments_pane;
+mod navigation_pane;
 mod watch_pane;
 mod point_marks;
 mod preferences;
@@ -1927,6 +1928,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(reviews::commands(view, session));
     commands.push(comments_pane::command(view, session));
     commands.push(watch_pane::command(view, session));
+    commands.push(navigation_pane::command(view, session));
     commands.push(reviews::show_all(view, session));
     commands.push(reviews::show_one(view, session));
     commands.extend(invalid_circles::commands(view, session));

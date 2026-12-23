@@ -972,6 +972,8 @@ pub enum StateBinding {
     CommentsPane,
     /// Checked while Watch Window is beside the sheet.
     WatchWindow,
+    /// Checked while the Navigation pane is beside the sheet.
+    NavigationPane,
     /// Checked while the row and the column of the active cell stand out.
     FocusCell,
     /// Checked while the pointer selects objects and not cells.
@@ -1245,6 +1247,7 @@ impl StateBinding {
             Self::AllNotes => "all-notes".into(),
             Self::CommentsPane => "comments-pane".into(),
             Self::WatchWindow => "watch-window".into(),
+            Self::NavigationPane => "navigation-pane".into(),
             Self::FocusCell => "focus-cell".into(),
             Self::ObjectPicker => "object-picker".into(),
             Self::StaleValues => "stale-values".into(),
@@ -1286,7 +1289,7 @@ impl StateBinding {
 
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
-        !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::CommentsPane | Self::WatchWindow | Self::ObjectHeight | Self::ObjectWidth | Self::Zoom
+        !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::CommentsPane | Self::WatchWindow | Self::NavigationPane | Self::ObjectHeight | Self::ObjectWidth | Self::Zoom
             | Self::FocusCell | Self::ObjectPicker | Self::StaleValues
             | Self::SheetProtected | Self::StructureProtected | Self::Page(_) | Self::Table(_) | Self::Sparkline(_))
     }
@@ -1380,6 +1383,8 @@ pub struct StateFacts<'a> {
     pub comments_pane: bool,
     /// Watch Window is beside the sheet.
     pub watch_window: bool,
+    /// The Navigation pane is beside the sheet.
+    pub navigation_pane: bool,
     /// The height and the width of the selected objects in inches, each where they all have the same.
     pub object_size: Option<(Option<f64>, Option<f64>)>,
     pub focus_cell: bool,
@@ -1492,6 +1497,7 @@ impl CommandSpec {
             StateBinding::AllNotes => state.checked = Reading::Known(facts.all_notes),
             StateBinding::CommentsPane => state.checked = Reading::Known(facts.comments_pane),
             StateBinding::WatchWindow => state.checked = Reading::Known(facts.watch_window),
+            StateBinding::NavigationPane => state.checked = Reading::Known(facts.navigation_pane),
             StateBinding::FocusCell => state.checked = Reading::Known(facts.focus_cell),
             StateBinding::ObjectPicker => state.checked = Reading::Known(facts.object_picker),
             StateBinding::StaleValues => state.checked = Reading::Known(facts.format_stale_values),
@@ -2246,7 +2252,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { comments_pane: false, watch_window: false, object_size: None, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, object_picker: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
+        StateFacts { comments_pane: false, watch_window: false, navigation_pane: false, object_size: None, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, object_picker: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -2229,6 +2229,7 @@ impl Session {
                 _ => None,
             },
             watch_window: protected(|session| session.local::<crate::note_display::WatchDisplay>().beside(&session.view())),
+            navigation_pane: protected(|session| session.local::<crate::note_display::NoteDisplay>().navigation_beside(&session.view())),
             comments_pane: protected(|session| session.local::<crate::note_display::NoteDisplay>().comments_beside(&session.view())),
             object_picker: protected(|session| session.local::<crate::shapes::ObjectPicker>().0.get()),
             focus_cell: protected(|session| session.local::<crate::focus_cell::FocusCell>().0.get()),

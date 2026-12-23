@@ -25168,10 +25168,33 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "View > Navigation lists what each worksheet holds and goes there, from another worksheet too",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertIllustrations.ShapesInsertGallery", "TabInsert.GroupInsertIllustrations.ShapesInsertGallery.ellipse"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=draw-surface]", true)),
+            Action::Drag("[data-cell=B3]", "[data-cell=D8]"),
+            Action::Wait(Check::Rendered("[data-worksheet-shape^='Oval'][data-object-selected=true]", true)),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Js("another sheet is active", "document.querySelectorAll('.dna-book-sheets [data-sheet-tab]').length === 2")),
+            Action::Wait(Check::Absent("[data-worksheet-shape]")),
+            Action::Ribbon("w", &["TabView.GroupViewShowHide.NavigationPaneExcelFeature"]),
+            Action::Wait(Check::Js("both worksheets are listed", "document.querySelectorAll('[data-navigation-sheet]').length === 2")),
+            Action::Wait(Check::Absent("[data-navigation-place]")),
+            Action::Into("navigation-search", "oval"),
+            Action::Wait(Check::Js("one worksheet has an oval", "document.querySelectorAll('[data-navigation-sheet]').length === 1")),
+            Action::Click("[data-navigation-place^='Oval']"),
+            Action::Wait(Check::Rendered("[data-worksheet-shape^='Oval'][data-object-selected=true]", true)),
+            Action::Click("navigation-close"),
+            Action::Wait(Check::Absent("[data-dnacalc=navigation]")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 661;
+const DIALOG_CASES: usize = 662;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29764,4 +29787,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-customize-toolbar", 658),
     dialog_single_case("classic-customize-ribbon", 659),
     dialog_single_case("classic-ribbon-settings-file", 660),
+    dialog_single_case("classic-navigation", 661),
 ];
