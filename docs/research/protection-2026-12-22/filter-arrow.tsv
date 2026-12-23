@@ -1,0 +1,27 @@
+on	ticked	column's cells	pressed	menu opens	hidden rows before	hidden rows after	undo afterwards	message
+range	not protected	all unlocked	C clear	yes	3,5		enabled	
+range	not protected	all unlocked	O sort Z to A	yes	3,5	3,5	enabled	
+range	not protected	all unlocked	S sort A to Z	yes	3,5	3,5	enabled	
+range	not protected	one locked	O sort Z to A	yes	3,5	3,5	enabled	
+range	AutoFilter ticked	all unlocked	C clear	yes	3,5		enabled	
+range	AutoFilter ticked	all unlocked	O sort Z to A	yes	3,5	3,5	grey	
+range	AutoFilter ticked	all unlocked	S sort A to Z	yes	3,5	3,5	grey	
+range	AutoFilter ticked	one locked	O sort Z to A	yes	3,5	3,5	grey	
+range	AutoFilter and Sort ticked	all unlocked	C clear	yes	3,5		enabled	
+range	AutoFilter and Sort ticked	all unlocked	O sort Z to A	yes	3,5	3,5	enabled	
+range	AutoFilter and Sort ticked	all unlocked	S sort A to Z	yes	3,5	3,5	enabled	
+range	AutoFilter and Sort ticked	one locked	O sort Z to A	yes	3,5	3,5	grey	protected-sheet message
+range	nothing ticked	all unlocked	C clear	no	3,5	3,5	grey	
+table	not protected	all unlocked	C clear	yes	3,5		enabled	
+table	not protected	all unlocked	O sort Z to A	yes	3,5	3,5	enabled	
+table	not protected	all unlocked	S sort A to Z	yes	3,5	3,5	enabled	
+table	not protected	one locked	O sort Z to A	yes	3,5	3,5	enabled	
+table	AutoFilter ticked	all unlocked	C clear	yes	3,5		enabled	
+table	AutoFilter ticked	all unlocked	O sort Z to A	yes	3,5	3,5	grey	
+table	AutoFilter ticked	all unlocked	S sort A to Z	yes	3,5	3,5	grey	
+table	AutoFilter ticked	one locked	O sort Z to A	yes	3,5	3,5	grey	
+table	AutoFilter and Sort ticked	all unlocked	C clear	yes	3,5		enabled	
+table	AutoFilter and Sort ticked	all unlocked	O sort Z to A	yes	3,5	3,5	enabled	
+table	AutoFilter and Sort ticked	all unlocked	S sort A to Z	yes	3,5	3,5	enabled	
+table	AutoFilter and Sort ticked	one locked	O sort Z to A	yes	3,5	3,5	grey	protected-sheet message
+table	nothing ticked	all unlocked	C clear	no	3,5	3,5	grey	

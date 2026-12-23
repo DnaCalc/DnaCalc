@@ -14,6 +14,10 @@
 //! `landed` is for work a lane did outside this program: the functions it repaired go to `check`,
 //! read by the model that wrote them, so another one has to agree. The change of the list is yours to commit.
 //!
+//! `leftovers` judges the kept Excel answers of ticked functions again, all or those named, writes their rows in
+//! `crates/calc-func/function-leftovers.tsv` afresh and pushes that file. It is for lanes that add kept answers, such as
+//! the function fuzzer. It changes no tick.
+//!
 //! `run` takes the functions in units of one family and gives each unit these steps:
 //!
 //! | Step | What it does |
@@ -48,6 +52,7 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 pub const USAGE: &str = "cargo xtask cells sweep status | cargo xtask cells sweep landed <by> <note> <NAME>... | \
+    cargo xtask cells sweep leftovers [<NAME>...] | \
     cargo xtask cells sweep run <folder> \
     --agents <json> --reviewer <name> --checker <name> [--repairer <name>] [--family <text>]... \
     [--function <NAME>]... [--size <n>] [--units <n>] [--parked] [--recheck] [--again-after <minutes>] \
@@ -680,32 +685,80 @@ impl Real {
     /// Brings the list and the leftovers up to date on what master holds now, and pushes them.
     fn tick(&self, unit: &Unit) -> Result<(), String> {
         let root = &self.clone.root;
-        let mut last = String::new();
-        for _ in 0..REPAIRS {
-            pull_lists(root)?;
-            let read = |file: &str| std::fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"));
-            let mut rows = read_list(&read(LIST)?)?;
+        let named = |state: State| {
+            let rows = unit.rows.iter().filter(|row| row.state == state);
+            rows.map(|row| row.function.as_str()).collect::<Vec<_>>().join(" ")
+        };
+        let message = format!("{}: function sweep: ticked [{}], parked [{}]", unit.rows[0].bead,
+            named(State::Ticked), named(State::Parked));
+        put(&self.clone, &[LIST, LEFT], &message, || {
+            let mut rows = read_list(&file_text(root, LIST)?)?;
             for done in &unit.rows {
                 let row = rows.iter_mut().find(|row| row.function == done.function);
                 *row.ok_or_else(|| format!("{} is not in the list", done.function))? = done.clone();
             }
-            let write = |file: &str, text: String| std::fs::write(root.join(file), text).map_err(|e| format!("{file}: {e}"));
-            write(LIST, write_list(&rows))?;
-            write(LEFT, leftovers(&read(LEFT)?, unit))?;
-            let named = |state: State| {
-                let rows = unit.rows.iter().filter(|row| row.state == state);
-                rows.map(|row| row.function.as_str()).collect::<Vec<_>>().join(" ")
-            };
-            let message = format!("{}: function sweep: ticked [{}], parked [{}]", unit.rows[0].bead,
-                named(State::Ticked), named(State::Parked));
-            self.clone.commit(root, &[LIST.to_owned(), LEFT.to_owned()], &message)?;
-            match git(root, &["push", "-q", "origin", "HEAD:master"]) {
-                Ok(_) => return Ok(()),
-                Err(why) => last = why,
-            }
-        }
-        Err(format!("the push of the list was refused: {last}"))
+            put_text(root, LIST, &write_list(&rows))?;
+            put_text(root, LEFT, &leftovers(&file_text(root, LEFT)?, unit))
+        })
     }
+}
+
+fn file_text(root: &Path, file: &str) -> Result<String, String> {
+    std::fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"))
+}
+
+fn put_text(root: &Path, file: &str, text: &str) -> Result<(), String> {
+    std::fs::write(root.join(file), text).map_err(|e| format!("{file}: {e}"))
+}
+
+/// Pulls, lets `edit` change `files` as master has them, commits and pushes; from the start again when
+/// another lane pushed meanwhile.
+fn put(clone: &Clone_, files: &[&str], message: &str, edit: impl Fn() -> Result<(), String>) -> Result<(), String> {
+    let mut last = String::new();
+    for _ in 0..REPAIRS {
+        pull_lists(&clone.root)?;
+        edit()?;
+        clone.commit(&clone.root, &files.iter().map(|file| (*file).to_owned()).collect::<Vec<_>>(), message)?;
+        match git(&clone.root, &["push", "-q", "origin", "HEAD:master"]) {
+            Ok(_) => return Ok(()),
+            Err(why) => last = why,
+        }
+    }
+    Err(format!("the push of the list was refused: {last}"))
+}
+
+/// The ticked functions of the list, or those of `names`, as a unit whose differences go into the leftovers.
+fn ticked(rows: Vec<Row>, names: &[String]) -> Result<Unit, String> {
+    let is_ticked = |name: &String| rows.iter().any(|row| row.function == *name && row.state == State::Ticked);
+    if let Some(name) = names.iter().find(|name| !is_ticked(name)) {
+        return Err(format!("{name} is not a ticked function: the sweep lists its differences when it ticks it"));
+    }
+    let wanted = |row: &Row| row.state == State::Ticked && (names.is_empty() || names.contains(&row.function));
+    Ok(Unit::new("leftovers", rows.into_iter().filter(wanted).collect()))
+}
+
+/// Writes the leftovers of ticked functions afresh from the kept Excel answers, which other lanes add to.
+fn refresh(clone: &Clone_, names: &[String]) -> Result<(), String> {
+    let named = if names.is_empty() { "all ticked functions".to_owned() } else { names.join(" ") };
+    put(clone, &[LEFT], &format!("dc-mdn6p: what is left of {named}, judged again"), || {
+        git(&clone.evidence(), &["pull", "-q", "--no-rebase", "--no-edit"])?;
+        let mut unit = ticked(read_list(&file_text(&clone.root, LIST)?)?, names)?;
+        let report = clone.judge(&clone.build()?, names, "judge")?;
+        unit.differences = report["differences"].as_array().cloned().unwrap_or_default();
+        put_text(&clone.root, LEFT, &leftovers(&file_text(&clone.root, LEFT)?, &unit))
+    })
+}
+
+/// One run a clone, however its folder is called; the lock goes with the process.
+fn alone(ws: &Workspace) -> Result<std::fs::File, String> {
+    let lock = std::fs::File::create(ws.target_dir().join("cells-sweep.lock")).map_err(|e| e.to_string())?;
+    lock.try_lock().map_err(|_| "another sweep works in this clone".to_owned())?;
+    Ok(lock)
+}
+
+/// The log of the agent that runs this, for the commits.
+fn own_log() -> Option<String> {
+    std::env::var("DNACALC_AGENT_LOG").ok().map(|log| format!("Agent-Log: {log}"))
 }
 
 impl Hands for Real {
@@ -975,6 +1028,17 @@ fn start(args: &[String]) -> Result<ExitCode, String> {
         std::fs::write(ws.root.join(LIST), write_list(&rows)).map_err(|e| format!("{LIST}: {e}"))?;
         return Ok(ExitCode::SUCCESS);
     }
+    if let [verb, names @ ..] = args
+        && verb == "leftovers"
+    {
+        let _lock = alone(&ws)?;
+        let folder = ws.target_dir().join("cells-leftovers");
+        std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        let trailers = own_log().into_iter().collect();
+        let clone = Clone_ { root: ws.root.clone(), folder, function: String::new(), repairer: None, trailers };
+        refresh(&clone, names)?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let [verb, folder, options @ ..] = args else { return Err("a verb is required".to_owned()) };
     if verb != "run" || folder.starts_with("--") {
         return Err(format!("unknown verb {verb}, or no folder"));
@@ -1028,12 +1092,8 @@ fn start(args: &[String]) -> Result<ExitCode, String> {
     }
     let folder = std::path::absolute(folder).map_err(|e| format!("{folder}: {e}"))?;
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    // One run a clone, however its folder is called; the lock goes with the process.
-    let lock = std::fs::File::create(ws.target_dir().join("cells-sweep.lock")).map_err(|e| e.to_string())?;
-    lock.try_lock().map_err(|_| "another sweep works in this clone".to_owned())?;
-    if let Ok(log) = std::env::var("DNACALC_AGENT_LOG") {
-        trailers.push(format!("Agent-Log: {log}"));
-    }
+    let _lock = alone(&ws)?;
+    trailers.extend(own_log());
     let client = crate::fuzz::oracle::connect_client(None).map_err(|why| eprintln!("Excel: {why}")).ok();
     let clone = Clone_ { root: ws.root.clone(), folder, function: String::new(), repairer: None, trailers };
     let mut hands = Real { clone, agents, roles, client, calls: 0 };
