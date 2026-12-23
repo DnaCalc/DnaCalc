@@ -3,7 +3,7 @@
 use crate::query::QueryWork;
 use calc_host::{ColumnContent, FilterCriteria, FilterOperator, FilterPredicate, HostState, value::CellKey};
 use calc_skin::{
-    CellFilter, ChosenColor, ColumnFilter, FilterColor, FilterCondition, FilterContent, FilterPeriod, FilterTest, Refusal, grid::Key, query,
+    CellFilter, CellIcon, ChosenColor, ColumnFilter, FilterColor, FilterCondition, FilterContent, FilterPeriod, FilterTest, Refusal, grid::Key, query,
 };
 
 pub(crate) fn choices(host: &HostState, at: CellKey, meter: &mut QueryWork) -> Result<query::ColumnFilterChoices, Refusal> {
@@ -17,7 +17,24 @@ pub(crate) fn choices(host: &HostState, at: CellKey, meter: &mut QueryWork) -> R
         }
         _ => None,
     };
+    let icon = match &menu.criteria {
+        Some(FilterCriteria::Icon { set, index }) => menu.icons.iter().position(|(icon, _)| match (icon, index) {
+            (Some((shown, at)), Some(index)) => shown == set && *at == *index as usize,
+            (icon, None) => icon.is_none(),
+            (None, Some(_)) => false,
+        }),
+        _ => None,
+    };
     let answer = query::ColumnFilterChoices {
+        dates: if menu.values.iter().all(|value| value.date.is_empty()) {
+            Vec::new()
+        } else {
+            menu.values.iter().map(|value| value.date.clone()).collect()
+        },
+        icons: menu.icons.into_iter().map(|(icon, at)| {
+            (icon.map(|(set, index)| CellIcon { set, index: index as u8 }), Key::of(at))
+        }).collect(),
+        icon: icon.map(|icon| icon as u32),
         // A label is sent only where a cell shows its value in another way.
         labels: if menu.values.iter().all(|value| value.label == value.text) {
             Vec::new()
