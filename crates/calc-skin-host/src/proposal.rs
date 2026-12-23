@@ -575,7 +575,7 @@ fn trail_event(
                 }
             }
             ModelPropertyDiff::NumberFormat { area, .. } => {
-                if let Some(area) = area.grid() {
+                if let Ok(area) = crate::grid_area(*area) {
                     targets.insert(calc_skin::address::area(&names, area));
                 }
             }

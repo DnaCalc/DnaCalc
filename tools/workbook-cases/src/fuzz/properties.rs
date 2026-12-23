@@ -30,6 +30,8 @@ pub(crate) enum Property {
     Threads,
     /// A calculation put aside after every formula gives what an undisturbed one does.
     Slices,
+    /// Edits to the workbook opened from its file give what the same edits give where it was built.
+    Loaded,
     /// The order the cells were entered in does not show.
     Order,
     /// A saved workbook opens as it was, with the values it had, and calculates to them again.
@@ -45,13 +47,14 @@ pub(crate) enum Property {
 }
 
 impl Property {
-    pub const ALL: [Property; 12] = [
+    pub const ALL: [Property; 13] = [
         Property::Sound,
         Property::Settled,
         Property::Refusal,
         Property::Fresh,
         Property::Threads,
         Property::Slices,
+        Property::Loaded,
         Property::Order,
         Property::Save,
         Property::Undo,
@@ -68,6 +71,7 @@ impl Property {
             Property::Fresh => "fresh",
             Property::Threads => "threads",
             Property::Slices => "slices",
+            Property::Loaded => "loaded",
             Property::Order => "order",
             Property::Save => "save",
             Property::Undo => "undo",
@@ -281,6 +285,14 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
                     ..Way::default()
                 },
             ),
+            Property::Loaded => checker.other_way(
+                *property,
+                &states,
+                Way {
+                    loaded: true,
+                    ..Way::default()
+                },
+            ),
             Property::Order => checker.other_way(
                 *property,
                 &states[..1],
@@ -484,6 +496,18 @@ impl Checker<'_> {
             run(if way.one_by_one { &only_built } else { case }, way)
         })?;
         for (k, (state, again)) in states.iter().zip(&other.states).enumerate() {
+            if let (None, Some(trouble), false) = (&state.trouble, &again.trouble, state.circular) {
+                return Err(Failure {
+                    property,
+                    kind: format!("calculation: {}", without_numbers(trouble)),
+                    detail: format!("{}: {trouble}", step_text(case, k)),
+                });
+            }
+            // From here on the way there may show in every value that reads another's.
+            if state.circular || again.circular {
+                self.out.skipped += states.len() - k;
+                return Ok(());
+            }
             if state.refused.is_some() != again.refused.is_some() {
                 let detail = format!(
                     "{}: {:?}, not {:?}",
@@ -493,12 +517,22 @@ impl Checker<'_> {
                 );
                 return Err(Failure {
                     property,
-                    kind: "refused one way".to_owned(),
+                    kind: format!(
+                        "refused one way: {}",
+                        without_numbers(
+                            state
+                                .refused
+                                .as_ref()
+                                .or(again.refused.as_ref())
+                                .expect("one of the two")
+                        )
+                    ),
                     detail,
                 });
             }
             let except = Except {
                 values: way.rebuild && state.book.manual,
+                uncalculated: way.loaded,
                 ..Except::default()
             };
             self.alike(state, again, except)

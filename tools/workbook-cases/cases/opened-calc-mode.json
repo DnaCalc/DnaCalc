@@ -1,0 +1,36 @@
+{
+  "case": "opened-calc-mode",
+  "description": "after step 1 [\"calc-mode\",\"automatic\"]: the calculation was cancelled",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "opened-calc-mode",
+    "detail": "after step 1 [\"calc-mode\",\"automatic\"]: the calculation was cancelled",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 66
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "automatic"
+    ]
+  ],
+  "workbook": {
+    "names": [
+      {
+        "name": "Block",
+        "refers_to": "=S!$C$5"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {},
+        "name": "S"
+      }
+    ]
+  }
+}

@@ -5645,7 +5645,10 @@ dependencies = [
  "calc-fml",
  "calc-func",
  "calc-host",
+ "calc-vba",
  "calc-verdict",
+ "calcvba-ovba",
+ "miniz_oxide 0.8.9",
  "serde_json",
  "smart-fuzz",
 ]

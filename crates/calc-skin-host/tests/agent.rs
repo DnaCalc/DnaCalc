@@ -217,6 +217,19 @@ fn dc_8ic61__an_agent_proposes_a_number_format_with_the_formulas_it_is_for() {
     for (range, shows) in [("Sheet1!C2", "34%"), ("Rates!A1", "15.5%")] {
         assert_eq!(tool(&host, "read_cells", json!({ "range": range })).unwrap()["cells"][0]["shows"], shows);
     }
+    // Each step is an Undo of its own: the format, what the sheet holds, the sheet.
+    let sheets = || tool(&host, "look_at_workbook", json!({})).unwrap()["sheets"].as_array().unwrap().len();
+    let rate = || tool(&host, "read_cells", json!({ "range": "Rates!A1" })).unwrap()["cells"].clone();
+    person.run(Operation::Undo).unwrap();
+    assert_eq!(rate()[0]["shows"], "0.155");
+    person.run(Operation::Undo).unwrap();
+    assert_eq!((rate(), sheets()), (json!([]), 2));
+    person.run(Operation::Undo).unwrap();
+    assert_eq!(sheets(), 1);
+    for _ in 0..3 {
+        person.run(Operation::Redo).unwrap();
+    }
+    assert_eq!(rate()[0]["shows"], "15.5%");
     let said = tool(&host, "propose_changes", json!({ "why": "x", "changes": [{ "range": "Sheet1!A1", "number_format": "" }] })).unwrap_err();
     assert!(said.contains("such as 0.0%"), "{said}");
 }
