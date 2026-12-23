@@ -25,7 +25,9 @@ The grid on the screen has two layers (`dna-grid`, `painted.rs`). The table answ
 
 - `painted/cells.rs` turns rows into a drawing list in whole screen pixels, with Excel's measures. It knows nothing of a browser.
 - `painted/webgl.rs` paints the list, and `painted/characters.rs` gets the characters from the host as plain data (`crates/calc-glyphs`). Windows draws them itself (`calc-platform-desktop`, `characters.rs`), so the text has Excel's pixels. Elsewhere our own rasteriser draws them from the system's fonts.
-- A cell that the painter does not draw yet, such as turned or wrapped text, stays a gap in the picture, and the table shows through. Without a graphics chip, or in a page whose host gives no characters, the table shows everything.
+- A cell that the painter does not draw yet, such as turned text, stays a gap in the picture, and the table shows through. Without a graphics chip the table shows everything. In a page whose host gives no characters, the browser draws them.
+- Both layers take every place from the sheet's row heights and column widths (`places.rs`). Nothing measures the page, so a cell's content can't move a row.
+- `dnacalcGrid.report()` in the page tells a test where everything was drawn.
 
 A native window would keep `cells.rs` and `calc-glyphs` and replace the other two.
 

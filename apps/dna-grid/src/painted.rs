@@ -12,6 +12,7 @@ pub(crate) mod cells;
 mod characters;
 mod drawn;
 pub(crate) mod list;
+mod pictures;
 mod report;
 mod webgl;
 
@@ -71,6 +72,7 @@ const REST: f64 = 120.;
 struct Held {
     painter: RefCell<Option<webgl::Painter>>,
     characters: Rc<Characters>,
+    pictures: Rc<pictures::Pictures>,
 }
 
 impl Desk {
@@ -363,12 +365,13 @@ pub(super) fn layer(
                     });
                     if !same {
                         characters.begin();
+                        held.pictures.begin();
                         let list = sheet.draw(
                             &rows.iter().zip(&shows.beside).map(|(row, beside)| cells::Row { row: row.row, content: &row.content, beside: beside.as_ref() })
                                 .collect::<Vec<_>>(),
                             &above.iter().map(|row| cells::Row { row: row.row, content: &row.content, beside: None }).collect::<Vec<_>>());
-                        shows.lacking = characters.lacking().then_some(answers);
-                        painter.paint(&list, characters, &block.canvas)?;
+                        painter.paint(&list, characters, &held.pictures, &block.canvas)?;
+                        shows.lacking = (characters.lacking() || held.pictures.lacking()).then_some(answers);
                         let style = HtmlElement::style(&block.canvas);
                         let _ = style.set_property("width", &format!("{}px", f64::from(list.width) / ratio));
                         let _ = style.set_property("height", &format!("{}px", f64::from(list.height) / ratio));
@@ -391,7 +394,9 @@ pub(super) fn layer(
             });
             Some(())
         }).flatten());
-        characters.fetch(move || { desk.arrived.try_update(|arrived| *arrived += 1); });
+        let arrived = move || { desk.arrived.try_update(|arrived| *arrived += 1); };
+        characters.fetch(arrived);
+        held.pictures.fetch(arrived);
         done.filter(|()| characters.contrast().is_some())
     };
     desk.drawn.set_value(Some(Box::new(move || blocks.try_with_value(|blocks| serde_json::json!({
