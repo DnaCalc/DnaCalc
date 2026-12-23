@@ -319,7 +319,9 @@ impl Search {
         let checked = check(&case, &Property::ALL);
         self.slow += u64::from(checked.slow);
         let mut shown = behaviours(&case, &checked);
-        shown.extend(cover::reached());
+        // How often a place was reached is left out: in an engine this large nearly every case would be new by some
+        // count, and the corpus would keep them all.
+        shown.extend(cover::reached().into_iter().map(cover::place));
         self.cases += 1;
         self.compared += checked.compared as u64;
         self.skipped += checked.skipped as u64;
