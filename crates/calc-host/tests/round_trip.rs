@@ -24369,6 +24369,37 @@ fn dc_v3ikr_35__a_name_that_lost_its_sheet_makes_the_formula_its_area_did() {
     }
 }
 
+/// A name for one cell written as a range makes the formula a range makes, and it shows as typed (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_50__a_name_for_one_cell_written_as_a_range() {
+    use calc_doc_model::{FormulaForm, NameScope};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    let sheet = book.host().model().sheets()[0].name().text().to_string_lossy();
+    enter(&mut book, at(s, "B12"), "7");
+    for (name, area, form) in [
+        ("Rate", "$B$12:$B$12", FormulaForm::Dynamic),
+        ("Plain", "$B$12", FormulaForm::Legacy),
+    ] {
+        let set = CellEdit::SetName {
+            scope: NameScope::Workbook,
+            name: name.into(),
+            formula: Some(format!("{sheet}!{area}")),
+        };
+        assert!(book.dispatch(SkinIntent::Edit { edits: vec![set] }).accepted());
+        for (cell, typed, value) in [("D1", format!("={name}"), 7.), ("D2", format!("={name}+1"), 8.)] {
+            let cell = at(s, cell);
+            enter(&mut book, cell, &typed);
+            let model = book.host().model();
+            let Some(CellInput::Formula(formula)) = model.cell(cell) else { panic!("{typed}") };
+            assert_eq!(formula.form(), form, "{typed}");
+            assert_eq!(calc_host::shown_formula(model, cell), Some(typed));
+            assert_eq!(shown_value(&book, cell), Some(CalcValue::number(value)));
+        }
+    }
+}
+
 /// A formula's value, also while it waits for a calculation.
 fn shown_value(book: &HostSession, at: CellKey) -> Option<CalcValue> {
     match session_value(book, at) {
