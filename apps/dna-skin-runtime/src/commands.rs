@@ -2235,7 +2235,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { comments_pane: false, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
+        StateFacts { comments_pane: false, object_size: None, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

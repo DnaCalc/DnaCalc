@@ -4,7 +4,7 @@
 //! and returns no error.
 
 use crate::state::{EngineState, issue_node_id};
-use calc_doc_model::{
+use calc_doc_model::{DataTable, 
     AuthoredRevision, CellInput, ModelRoot, OpBatch, SheetEdit, WorkbookOp, moved_cell,
 };
 use calc_value::{CellKey, GridArea, NameKey, NodeId, SheetId};
@@ -361,11 +361,14 @@ pub fn prepare_edit<'s, 'r>(
     let mut cleared = Vec::new();
     // The areas of the array formulas the batch authors.
     let mut authored: Vec<GridArea> = Vec::new();
+    // The data tables the batch makes. One that a later operation of the batch meets is not made.
+    let mut tables: Vec<DataTable> = Vec::new();
     for (operation, op) in change.operations.iter().enumerate() {
         match op {
             WorkbookOp::SetCell { at, input } => {
                 require_sheet(inputs, operation, at.sheet())?;
                 after.insert(*at, Some(input));
+                tables.retain(|table| !table.area().contains(*at));
             }
             WorkbookOp::Clear { area } => {
                 require_sheet(inputs, operation, area.sheet())?;
@@ -381,6 +384,7 @@ pub fn prepare_edit<'s, 'r>(
                     }
                 }
                 cleared.push(*area);
+                tables.retain(|table| table.area().intersection(*area).is_none());
             }
             // An authored array formula: its area cleared, then its anchor set.
             WorkbookOp::SetArray { array, input } => {
@@ -400,6 +404,25 @@ pub fn prepare_edit<'s, 'r>(
                 cleared.push(area);
                 after.insert(array.anchor(), Some(input));
                 authored.push(area);
+                tables.retain(|table| table.area().intersection(area).is_none());
+            }
+            // A what-if data table (dc-1u7pt): its area cleared; its cells are nodes, added below.
+            WorkbookOp::SetDataTable(table) => {
+                let area = table.area();
+                require_sheet(inputs, operation, area.sheet())?;
+                for (at, _) in inputs.cells(area).into_iter().flatten() {
+                    after.insert(at, None);
+                }
+                for at in state.anchors_in(area) {
+                    after.insert(at, None);
+                }
+                for at in table.cells() {
+                    after.insert(at, None);
+                }
+                cleared.push(area);
+                authored.push(area);
+                tables.retain(|table| table.area().intersection(area).is_none());
+                tables.push(*table);
             }
             WorkbookOp::EditAxis(_) => unreachable!("structural batches are staged above"),
             WorkbookOp::EditSheet(edit) => match edit {
@@ -461,7 +484,8 @@ pub fn prepare_edit<'s, 'r>(
     let mut emptied = BTreeSet::new();
     for (&at, &input) in &after {
         let before = inputs.cell(at);
-        let formula = matches!(input, Some(CellInput::Formula(_)));
+        let formula = matches!(input, Some(CellInput::Formula(_)))
+            || tables.iter().any(|table| table.area().contains(at));
         match (state.node_at(at), formula) {
             (None, true) => adding.push(at),
             (Some(node), true) => {
@@ -610,7 +634,7 @@ pub fn prepare_edit<'s, 'r>(
                     .map(move |column| CellKey::new(area.sheet(), row, column))
             })
             .filter_map(Result::ok)
-            .filter(|at| *at != area.first())
+            .filter(|at| *at != area.first() || tables.iter().any(|table| table.area() == area))
             .collect();
         if !filled.is_empty() {
             seeds.push(InputSeed::Area {
@@ -736,6 +760,7 @@ pub fn prepare_edit<'s, 'r>(
             }
             WorkbookOp::Clear { area } => Some(*area),
             WorkbookOp::SetArray { array, .. } => Some(array.area()),
+            WorkbookOp::SetDataTable(table) => Some(table.area()),
             _ => None,
         })
         .collect();
@@ -921,6 +946,7 @@ fn structural_moves(
             WorkbookOp::SetCell { .. }
                 | WorkbookOp::Clear { .. }
                 | WorkbookOp::SetArray { .. }
+                | WorkbookOp::SetDataTable(_)
                 | WorkbookOp::SetFormat { .. }
                 | WorkbookOp::SetTextSources(_)
                 | WorkbookOp::SetStyles(_)
@@ -968,6 +994,7 @@ fn structural_moves(
             WorkbookOp::SetCell { .. }
             | WorkbookOp::Clear { .. }
             | WorkbookOp::SetArray { .. }
+            | WorkbookOp::SetDataTable(_)
             | WorkbookOp::SetFormat { .. }
             | WorkbookOp::SetTextSources(_)
             | WorkbookOp::SetStyles(_)

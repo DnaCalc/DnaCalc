@@ -116,6 +116,8 @@ impl MacroWrites {
                 CellEdit::Set { at, .. } | CellEdit::SetFormat { at, .. } => GridArea::cell(*at),
                 CellEdit::Clear { area } => *area,
                 CellEdit::SetArray { array, .. } => array.area(),
+            CellEdit::SetDataTable(table) => table.area(),
+                CellEdit::SetDataTable(table) => table.area(),
                 _ => {
                     self.structure = true;
                     continue;
@@ -339,7 +341,11 @@ pub(crate) fn inverse(
                 arrays.push(*array);
             }
         }
-        if let Some((at, _)) = definitions.unloaded_in(*area).next() {
+        // The cells of a data table are calculated from it, and the table is made again.
+        let lost = definitions.unloaded_in(*area).find(|(at, why)| {
+            !matches!(why, calc_doc_model::UnloadedCell::DataTable) || definitions.data_table_containing(*at).is_none()
+        });
+        if let Some((at, _)) = lost {
             return Err(Irreversible {
                 at,
                 reason: IrreversibleReason::UnloadedCell,
@@ -371,6 +377,11 @@ pub(crate) fn inverse(
             array: *array,
             formula,
         });
+    }
+    for table in definitions.data_tables() {
+        if inverse.iter().any(|edit| matches!(edit, CellEdit::Clear { area } if area.intersection(table.area()).is_some())) {
+            inverse.push(CellEdit::SetDataTable(*table));
+        }
     }
     inverse.extend(
         prior

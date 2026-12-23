@@ -15,6 +15,7 @@ pub mod fill_series;
 pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
+mod data_table;
 mod goal_seek;
 mod remove_duplicates;
 mod error_checking;
@@ -118,6 +119,7 @@ pub const FAMILIES: &[&Family] = &[
     &colors::SPARKLINES[6],
     &insert_function::FAMILY,
     &goal_seek::FAMILY,
+    &data_table::FAMILY,
     &remove_duplicates::FAMILY,
     &advanced_filter::FAMILY,
     &subtotal::FAMILY,

@@ -372,6 +372,10 @@
    "command": "classic.cut-cells",
    "image": "cut"
   },
+  "DataTable": {
+   "kind": "button",
+   "command": "classic.data-table"
+  },
   "DataValidation": {
    "kind": "button",
    "command": "classic.data-validation"
@@ -6164,6 +6168,10 @@
         {
          "key": "a-w-g",
          "ref": "GoalSeek"
+        },
+        {
+         "key": "a-w-t",
+         "ref": "DataTable"
         }
        ]
       }

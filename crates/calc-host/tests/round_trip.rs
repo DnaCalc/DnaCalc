@@ -35030,3 +35030,95 @@ fn dc_v3ikr_37__undoing_a_deletion_under_manual_calculation_brings_the_values_ba
         }
     }
 }
+
+/// dc-1u7pt: a data table made in the session calculates, is undone and made again, keeps its cells together, moves
+/// with inserted rows, and is saved as Excel writes it; one that is cleared leaves the file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1u7pt__a_data_table_is_made_saved_and_cleared() {
+    let settled = |book: &mut HostSession| while book.has_pending_calculation() {
+        book.advance_calculation();
+    };
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let area = |sheet, first, last| GridArea::new(at(sheet, first), at(sheet, last)).unwrap();
+    for (cell, text) in [("A1", "3"), ("A2", "5"), ("C1", "=A1*100+A2"), ("C2", "1"), ("C3", "2"), ("D1", "7"), ("E1", "8"), ("D3", "old"), ("G1", "=SUM(D2:E3)")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let numbers = |book: &HostSession, sheet, cells: &[&str]| -> Vec<Option<CalcValue>> {
+        cells.iter().map(|cell| session_calculated(book, at(sheet, cell))).collect()
+    };
+    let these = |values: &[f64]| -> Vec<Option<CalcValue>> { values.iter().map(|value| Some(CalcValue::number(*value))).collect() };
+    let prepare = |book: &HostSession, row, column| calc_host::prepare_data_table(book.host(), area(s, "C1", "E3"), row, column);
+    assert!(prepare(&book, None, None).is_err());
+    assert!(prepare(&book, Some(at(s, "D2")), None).is_err(), "an input cell among the results");
+    let edits = prepare(&book, Some(at(s, "A2")), Some(at(s, "A1"))).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    settled(&mut book);
+    let filled = ["D2", "E2", "D3", "E3", "G1"];
+    assert_eq!(numbers(&book, s, &filled), these(&[107.0, 108.0, 207.0, 208.0, 630.0]));
+    assert_eq!(calc_host::shown_formula(book.host().model(), at(s, "D3")).as_deref(), Some("=TABLE(A2,A1)"));
+
+    // One of its cells alone cannot change.
+    let refused = book.dispatch(SkinIntent::EnterCell { at: at(s, "E2"), text: "9".into() });
+    assert!(format!("{refused:?}").contains("DataTablePart"), "{refused:?}");
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    settled(&mut book);
+    assert!(matches!(book.host().model().cell(at(s, "D3")), Some(CellInput::Text(text)) if text.text().to_string_lossy() == "old"));
+    assert_eq!(numbers(&book, s, &["G1"]), these(&[0.0]));
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    settled(&mut book);
+    enter(&mut book, at(s, "C3"), "4");
+    settled(&mut book);
+    assert_eq!(numbers(&book, s, &filled), these(&[107.0, 108.0, 407.0, 408.0, 1030.0]));
+
+    // Saved over a cell that the file did not hold, and read back as the same table.
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(part.contains(r#"<c r="D2"><f t="dataTable" ref="D2:E3" dt2D="1" dtr="1" r1="A2" r2="A1"/><v>107</v></c><c r="E2"><v>108</v></c>"#), "{part}");
+    let mut again = session(&saved);
+    let r = again.host().sheets()[0].id();
+    let table = again.host().model().definitions().data_tables()[0];
+    assert_eq!((table.area(), table.inputs()), (area(r, "D2", "E3"), calc_doc_model::DataTableInputs::Both { row: at(r, "A2"), column: at(r, "A1") }));
+    enter(&mut again, at(r, "A3"), "1");
+    enter(&mut again, at(r, "D1"), "6");
+    settled(&mut again);
+    assert_eq!(numbers(&again, r, &["D2", "E3"]), these(&[106.0, 408.0]));
+
+    // Another table in the place of the one in the file, then none.
+    let edits = calc_host::prepare_data_table(again.host(), area(r, "C1", "E3"), None, Some(at(r, "A2"))).unwrap();
+    assert!(again.dispatch(SkinIntent::Edit { edits }).accepted());
+    settled(&mut again);
+    let mut saved = Vec::new();
+    again.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(part.contains(r#"<f t="dataTable" ref="D2:E3" dt2D="0" dtr="0" r1="A2"/>"#), "{part}");
+    assert!(again.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Clear { area: area(r, "C1", "F9") }] }).accepted());
+    settled(&mut again);
+    assert_eq!(numbers(&again, r, &["G1"]), these(&[0.0]));
+    let mut saved = Vec::new();
+    again.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(!part.contains("dataTable") && !part.contains("D2"), "{part}");
+
+    // A copy of the worksheet has its own table, which reads the copy's cells.
+    let plan = book.prepare_sheet_copy(s, None).unwrap();
+    let copy = plan.added;
+    assert!(book.dispatch(SkinIntent::Edit { edits: plan.edits.clone() }).accepted());
+    book.finish_sheet_copy(&plan);
+    settled(&mut book);
+    enter(&mut book, at(copy, "D1"), "0");
+    settled(&mut book);
+    assert_eq!((numbers(&book, copy, &["D2"]), numbers(&book, s, &["D2"])), (these(&[100.0]), these(&[107.0])));
+
+    // Rows put in above it move it, and the save writes it where it is.
+    let insert = AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 1, 2).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Axis(insert)] }).accepted());
+    settled(&mut book);
+    assert_eq!(numbers(&book, s, &["D4", "E5"]), these(&[107.0, 408.0]));
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(part.contains(r#"ref="D4:E5" dt2D="1" dtr="1" r1="A4" r2="A3"/>"#), "{part}");
+}

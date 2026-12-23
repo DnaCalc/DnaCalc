@@ -24627,10 +24627,40 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=H21]", "10"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Data > What-If Analysis > Data Table fills a range with what a formula gives for the values beside it",
+        actions: &[
+            Action::Into("name-box", "H12"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=H12]", "aria-selected", "true")),
+            Action::Keys("grid", "3\u{e007}"),
+            Action::Click("[data-cell=H14]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}"),
+            Action::Click("[data-cell=I13]"),
+            Action::Keys("grid", "=H12*10\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=I13]", "30")),
+            Action::Into("name-box", "H13:I15"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=I15]", "aria-selected", "true")),
+            Action::Ribbon("a", &["a-w", "a-w-t"]),
+            Action::Wait(Check::Rendered("[data-dialog='data-table'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='data-table.column']", "H12"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='data-table']")),
+            Action::Wait(Check::Text("[data-cell=I14]", "10")),
+            Action::Wait(Check::Text("[data-cell=I15]", "20")),
+            Action::Click("[data-cell=H14]"),
+            Action::Keys("grid", "4\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=I14]", "40")),
+            Action::Click("[data-cell=I15]"),
+            Action::Wait(Check::Value("formula-bar", "=TABLE(,H12)")),
+        ],
+        checks: &[Check::Text("[data-cell=I13]", "30"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 650;
+const DIALOG_CASES: usize = 651;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29212,4 +29242,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-fill-across", 647),
     dialog_single_case("classic-comments-pane", 648),
     dialog_single_case("classic-apply-names", 649),
+    dialog_single_case("classic-data-table", 650),
 ];

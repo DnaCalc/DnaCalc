@@ -1528,8 +1528,12 @@ pub enum ModelChange {
         direction: FillDirection,
     },
     /// Formulas > Define Name > Apply Names: in the formulas of `areas`, all on one worksheet, each reference that stands for
-    /// the cells of one of `names` becomes that name. With `absolute_only` the relative references stay. New in 1.43.
+    /// the cells of one of `names` becomes that name. With `absolute_only` the relative references stay. New in 1.44.
     ApplyNames { areas: Vec<Area>, names: Vec<String>, absolute_only: bool },
+    /// Data > What-If Analysis > Data Table: `area`'s first row and first column hold the values and the formulas, and
+    /// the table fills the rest. The values of the first row go into `row_input`, those of the first column into
+    /// `column_input`; at least one is given. New in 1.44.
+    DataTable { area: Area, row_input: Option<Key>, column_input: Option<Key> },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
     /// New in 1.43.
     FillAcross {
@@ -2405,6 +2409,8 @@ pub enum ModelProperty {
     Shapes,
     /// New in 1.32.
     Sparklines,
+    /// What-if data tables. New in 1.44.
+    DataTables,
     /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
     Worksheets,
 }

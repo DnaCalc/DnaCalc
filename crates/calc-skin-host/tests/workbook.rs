@@ -10181,6 +10181,29 @@ fn dc_coi23__a_page_may_follow_a_form_of_forty_fields_but_not_without_end() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1u7pt__a_page_makes_a_data_table() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, vec![enter(at(20, 1), "3"), enter(at(21, 4), "=A20*10"), enter(at(22, 3), "1"), enter(at(23, 3), "2")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let make = |id, column_input| revised(id, stamp(), ModelChange::DataTable { area: Area(at(21, 3), at(23, 4)), row_input: None, column_input });
+    assert!(matches!(operator.commit(make(2, None)), Err(Refusal::Excel { .. })));
+    operator.commit(make(3, Some(at(20, 1)))).unwrap();
+    let formula = |row| ask(&operator, query::Formula { at: at(row, 4) }).input;
+    assert_eq!((formula(22), formula(23)), ("=TABLE(,A20)".to_owned(), "=TABLE(,A20)".to_owned()));
+    let mut part = batch(4, vec![enter(at(22, 4), "9")]);
+    part.workbook = Some(stamp().workbook);
+    part.base = Some(stamp().model);
+    let refused = operator.commit(part);
+    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason.contains("Cannot change part of a data table.")), "{refused:?}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__apply_names_writes_the_chosen_names_in_the_formulas() {
     let (host, sheet) = workbook();
     let operator = port(&host);

@@ -2,7 +2,7 @@
 //! skin layout.
 
 use crate::cells::{Bounds, CellPage, OccupiedCells, SheetPages, locate};
-use crate::definitions::{ArrayFormula, ArrayKind, Definitions};
+use crate::definitions::{ArrayFormula, ArrayKind, DataTable, Definitions};
 use crate::input::CellInput;
 use crate::layout::{BlockId, LayoutError, SkinLayout, SkinLayoutEdit};
 use crate::op::{OpBatch, WorkbookOp};
@@ -831,6 +831,7 @@ impl ModelRoot {
                 WorkbookOp::SetCell { at, .. } => Some(GridArea::cell(*at)),
                 WorkbookOp::Clear { area } => Some(*area),
                 WorkbookOp::SetArray { array, .. } => Some(array.area()),
+                WorkbookOp::SetDataTable(table) => Some(table.area()),
                 _ => None,
             };
             if let Some(area) = area {
@@ -887,6 +888,8 @@ impl ModelRoot {
         // The array formulas the batch authors, with the operation that authored each, less those
         // a later operation of the batch set or cleared the anchor of.
         let mut added: Vec<(usize, ArrayFormula)> = Vec::new();
+        // The data tables the batch makes, less those a later operation of the batch met.
+        let mut data_tables: Vec<DataTable> = Vec::new();
         // The cell formats the batch sets, in order.
         let mut formats: Vec<(CellKey, Option<u32>)> = Vec::new();
         let mut styles = None;
@@ -1039,6 +1042,7 @@ impl ModelRoot {
                         sources.remove(at);
                     }
                     added.retain(|(_, array)| array.anchor() != *at);
+                    data_tables.retain(|table| !table.area().contains(*at));
                     let sheet = self.position_of(operation, at.sheet())?;
                     self.set_into(&mut touched, sheet, *at, input);
                 }
@@ -1048,6 +1052,7 @@ impl ModelRoot {
                         sources.retain(|at, _| !area.contains(*at));
                     }
                     added.retain(|(_, array)| !area.contains(array.anchor()));
+                    data_tables.retain(|table| !meets(table.area(), *area));
                     let sheet = self.position_of(operation, area.sheet())?;
                     self.clear_into(&mut touched, sheet, *area);
                 }
@@ -1061,10 +1066,23 @@ impl ModelRoot {
                         sources.retain(|at, _| !area.contains(*at));
                     }
                     added.retain(|(_, earlier)| !meets(earlier.area(), area));
+                    data_tables.retain(|table| !meets(table.area(), area));
                     let sheet = self.position_of(operation, area.sheet())?;
                     self.clear_into(&mut touched, sheet, area);
                     self.set_into(&mut touched, sheet, array.anchor(), input);
                     added.push((operation, *array));
+                }
+                WorkbookOp::SetDataTable(table) => {
+                    let area = table.area();
+                    edited.push(area);
+                    if let Some(sources) = &mut text_sources {
+                        sources.retain(|at, _| !area.contains(*at));
+                    }
+                    added.retain(|(_, array)| !area.contains(array.anchor()));
+                    data_tables.retain(|earlier| !meets(earlier.area(), area));
+                    let sheet = self.position_of(operation, area.sheet())?;
+                    self.clear_into(&mut touched, sheet, area);
+                    data_tables.push(*table);
                 }
                 WorkbookOp::SetFormat { at, format } => {
                     self.position_of(operation, at.sheet())?;
@@ -1213,7 +1231,7 @@ impl ModelRoot {
             }
         }
         let added: Vec<ArrayFormula> = added.into_iter().map(|(_, array)| array).collect();
-        let mut definitions = match self.definitions.after_edits(touched_anchor, &added) {
+        let mut definitions = match self.definitions.after_edits(&edited, &added, &data_tables) {
             Some(definitions) => Arc::new(definitions),
             None => Arc::clone(&self.definitions),
         };

@@ -353,6 +353,15 @@ impl DataTable {
         self.inputs
     }
 
+    /// Its cells, row by row.
+    pub fn cells(&self) -> impl Iterator<Item = CellKey> + use<> {
+        let (first, last) = (self.area.first(), self.area.last());
+        (first.row()..=last.row()).flat_map(move |row| {
+            (first.column()..=last.column())
+                .filter_map(move |column| CellKey::new(first.sheet(), row, column).ok())
+        })
+    }
+
     /// For the cell `at` of the table: the formula cell it calculates, and each input cell with
     /// the cell whose value it is set to. `None` when `at` is not in the table.
     pub fn what_if(&self, at: CellKey) -> Option<(CellKey, Vec<(CellKey, CellKey)>)> {
@@ -1349,27 +1358,38 @@ impl Definitions {
             )
     }
 
-    /// These definitions after cell edits that set or cleared the cells for which `touched`
-    /// answers true: an array formula whose anchor was touched is gone (the anchor now holds what
+    /// These definitions after cell edits that set or cleared the cells of `edited`: an array formula whose anchor was touched is gone (the anchor now holds what
     /// the edit put there, and the area it filled is free), and so is an unloaded cell that was
-    /// touched. `None` when nothing changed.
+    /// touched. A data table of which any cell was touched is gone too. `None` when nothing changed.
     ///
-    /// The arrays of `added`, which the edits authored, are then added.
+    /// The arrays of `added` and the data tables of `made`, which the edits authored, are then
+    /// added. A made table's cells are unloaded cells, as those of a table read from a file.
     pub(crate) fn after_edits(
         &self,
-        touched: impl Fn(CellKey) -> bool,
+        edited: &[GridArea],
         added: &[ArrayFormula],
+        made: &[DataTable],
     ) -> Option<Definitions> {
+        let touched = |at: CellKey| edited.iter().any(|area| area.contains(at));
+        let met = |table: &DataTable| edited.iter().any(|area| area.intersection(table.area).is_some());
+        let tables_gone = self.data_tables.iter().any(met);
         let arrays_gone = self.arrays.keys().any(|at| touched(*at));
         let unloaded_gone = self.unloaded.keys().any(|at| touched(*at));
         let text_gone = self.text_sources.keys().any(|at| touched(*at));
-        if !arrays_gone && !unloaded_gone && !text_gone && added.is_empty() {
+        if !arrays_gone && !unloaded_gone && !text_gone && !tables_gone && added.is_empty() && made.is_empty() {
             return None;
         }
         let mut next = self.clone();
         next.arrays.retain(|at, _| !touched(*at));
         next.unloaded.retain(|at, _| !touched(*at));
         next.text_sources.retain(|at, _| !touched(*at));
+        if tables_gone {
+            next.data_tables.retain(|table| !met(table));
+        }
+        for table in made {
+            next.data_tables.push(*table);
+            next.unloaded.extend(table.cells().map(|at| (at, UnloadedCell::DataTable)));
+        }
         for array in added {
             // What is entered in the area a dynamic array filled in the file now stands in its way (dc-v3ikr.16).
             let filled: Vec<CellKey> = next

@@ -2654,6 +2654,7 @@ impl HostSession {
                 edit,
                 CellEdit::Set { .. }
                     | CellEdit::SetArray { .. }
+                    | CellEdit::SetDataTable(_)
                     | CellEdit::Clear { .. }
                     | CellEdit::Styles(_)
                     | CellEdit::SetFormat { .. }

@@ -247,6 +247,15 @@ fn range_properties(
                 property: ModelProperty::ArrayFormulas,
             });
         }
+        let tables = |held: &calc_doc_model::Definitions| -> Vec<_> {
+            held.data_tables().iter().filter(|table| table.area().intersection(area).is_some()).copied().collect()
+        };
+        if tables(before) != tables(after) {
+            properties.push(ModelPropertyDiff::Scope {
+                source: source_area(area),
+                property: ModelProperty::DataTables,
+            });
+        }
         let old_text = before.text_sources()
             .range(area.first()..=area.last())
             .filter(|(at, _)| area.contains(**at));
@@ -1501,6 +1510,16 @@ fn prepare_one(
                     let painted = matches!(contents, PasteContents::Special { part: PastePart::Painted, .. });
                     let keep = !painted && host.sheet_contents_protected(to.sheet());
                     edits.extend(if keep { calc_host::keep_locks(host, pasted) } else { pasted });
+                }
+                ModelChange::DataTable { area, row_input, column_input } => {
+                    require_current_model(request, base.model)?;
+                    let area = grid_area(*area)?;
+                    let input = |at: &Option<Key>| at.map(cell).transpose();
+                    let made = calc_host::prepare_data_table(state.session().host(), area, input(row_input)?, input(column_input)?)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(made);
+                    areas.push(area);
+                    ranges_with_metadata.push(area);
                 }
                 ModelChange::ApplyNames { areas: within, names, absolute_only } => {
                     require_current_model(request, base.model)?;

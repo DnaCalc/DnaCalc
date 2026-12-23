@@ -1829,6 +1829,7 @@ impl LoadedWorkbook {
                 WorkbookOp::SetCell { at, .. } => own_sheet(at.sheet())?,
                 WorkbookOp::Clear { area } => own_sheet(area.sheet())?,
                 WorkbookOp::SetArray { array, .. } => own_sheet(array.area().sheet())?,
+                WorkbookOp::SetDataTable(table) => own_sheet(table.area().sheet())?,
                 WorkbookOp::SetPageSetup { sheet, .. } => own_sheet(*sheet)?,
                 WorkbookOp::SetScenarios { sheet, .. } => own_sheet(*sheet)?,
                 WorkbookOp::SetTabColor { sheet, .. } => {

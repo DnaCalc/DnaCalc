@@ -5,7 +5,7 @@
 //! [`SheetId`], which travels on the wire as that sheet's [`SheetKey`]; an insert names the sheet
 //! it adds by a new [`SheetKey`] alone.
 
-use crate::definitions::ArrayFormula;
+use crate::definitions::{ArrayFormula, DataTable};
 use crate::input::CellInput;
 use crate::layout::SkinLayoutEdit;
 use crate::revision::AuthoredRevision;
@@ -118,6 +118,10 @@ pub enum WorkbookOp {
         array: ArrayFormula,
         input: CellInput,
     },
+    /// Make a what-if data table: its area is emptied, and its cells calculate from it from then on.
+    /// A data table that an edit meets in any cell is gone after it, as an array formula whose
+    /// anchor an edit meets.
+    SetDataTable(DataTable),
     /// Give one cell a cell format: an index into the workbook's cell formats (a cell's `s`), or
     /// `None` to return it to the format the file gave it (dc-09v). It changes no input and no
     /// calculation.

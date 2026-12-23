@@ -462,6 +462,25 @@ pub(super) fn plan(
             None => sheet_changes(base, model, sheet.id(), literal_calls),
         })
         .collect();
+    // A data table the edits removed (dc-1u7pt): its cells are written with what they hold now.
+    // Where another table came in its place, the sheet writes that one.
+    for table in base.definitions().data_tables() {
+        let Some(index) = sheets.iter().position(|sheet| sheet.id() == table.area().sheet()) else {
+            continue;
+        };
+        for at in table.cells() {
+            let position = (at.row(), at.column());
+            let Some((row, column)) = moves[index].as_ref().map_or(Some(position), |moves| moves.forward(position)) else {
+                continue;
+            };
+            let now = CellKey::new(at.sheet(), row, column).ok();
+            if now.is_some_and(|now| model.definitions().data_table_containing(now).is_none()) {
+                changes[index]
+                    .entry((row, column))
+                    .or_insert_with(|| now.and_then(|now| model.cell(now)).cloned());
+            }
+        }
+    }
     if model.revision() != base.revision() {
         for repair in repairs {
             let crate::LoadRepair::RejectedFormulaValue { at, .. } = repair else {
@@ -577,6 +596,7 @@ pub(super) fn plan(
         .collect();
     let cells_changed = cache_state.is_some()
         || !changes.iter().all(SheetChanges::is_empty)
+        || base.definitions().data_tables() != model.definitions().data_tables()
         || moved.is_some()
         || formats.iter().any(|formats| !formats.is_empty())
         || model.definitions().styles().runs.iter().next().is_some()
@@ -1020,7 +1040,8 @@ pub(super) fn plan(
             })
         });
         // The chain also marks array formulas' anchors, so it goes when the arrays changed too.
-        let arrays_changed = base.definitions().arrays().ne(model.definitions().arrays());
+        let arrays_changed = base.definitions().arrays().ne(model.definitions().arrays())
+            || base.definitions().data_tables() != model.definitions().data_tables();
         if formulas_changed || arrays_changed || moved.is_some() {
             chain = load::workbook_part_of(package, workbook_part, CALC_CHAIN)
                 .map_err(|error| load_refusal(workbook_part, error))?;

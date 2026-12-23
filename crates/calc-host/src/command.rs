@@ -175,6 +175,9 @@ pub enum CellEdit {
         /// The formula text stored at the anchor.
         formula: FormulaText,
     },
+    /// Make a what-if data table: its cells calculate from it, and what they held is gone
+    /// ([`calc_doc_model::WorkbookOp::SetDataTable`]).
+    SetDataTable(calc_doc_model::DataTable),
     /// Inserts or deletes rows or columns of a sheet ([`calc_doc::prepare_structural_edit`]):
     /// the cells and what moves with them shift, and every formula's and defined name's
     /// references adjust as Excel's do. A command holding one holds only axis edits.
@@ -310,6 +313,7 @@ impl CellEdit {
                 input: input.clone(),
             },
             CellEdit::Clear { area } => WorkbookOp::Clear { area: *area },
+            CellEdit::SetDataTable(table) => WorkbookOp::SetDataTable(*table),
             CellEdit::SetArray { array, formula } => WorkbookOp::SetArray {
                 array: *array,
                 input: CellInput::Formula(formula.clone()),
@@ -773,6 +777,9 @@ fn stage_slice<T>(
                 WorkbookOp::Clear { area } => kept().any(|t| t.area.intersection(*area).is_some()),
                 WorkbookOp::SetArray { array, .. } => {
                     kept().any(|t| t.area.intersection(array.area()).is_some())
+                }
+                WorkbookOp::SetDataTable(table) => {
+                    kept().any(|t| t.area.intersection(table.area()).is_some())
                 }
                 _ => false,
             };
@@ -1614,6 +1621,7 @@ fn stage_slice<T>(
                 WorkbookOp::SetCell { at, .. } => Some(GridArea::cell(*at)),
                 WorkbookOp::Clear { area } => Some(*area),
                 WorkbookOp::SetArray { array, .. } => Some(array.area()),
+                WorkbookOp::SetDataTable(table) => Some(table.area()),
                 _ => None,
             })
             .collect(),
