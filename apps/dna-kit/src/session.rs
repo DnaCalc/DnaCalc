@@ -2128,8 +2128,15 @@ impl Session {
             Some(crate::commands::StateBinding::Sparkline(_)) => sparkline.get_untracked(),
             _ => None,
         };
+        let chart = self.local::<crate::charts::ActiveChart>().0;
+        let chart = match spec.state {
+            Some(crate::commands::StateBinding::Chart(_)) if aim => chart.get(),
+            Some(crate::commands::StateBinding::Chart(_)) => chart.get_untracked(),
+            _ => None,
+        };
         let mut state = spec.state(&context, &StateFacts {
             sparkline: sparkline.as_deref(),
+            chart: chart.as_deref().map(|chart| &chart.facts),
             stamp,
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
             format: fact(&format, |facts| Some(facts.active) == active),
@@ -2139,6 +2146,8 @@ impl Session {
             structure_protected: protected(crate::dialogs::protection::structure_protected),
             formula_bar: protected(|session| session.local::<crate::formula_bar::FormulaBar>().shown()),
             all_notes: protected(|session| session.local::<crate::note_display::NoteDisplay>().all.get()),
+            focus_cell: protected(|session| session.local::<crate::focus_cell::FocusCell>().0.get()),
+            format_stale_values: protected(|_| crate::stale_values::format_stale_values()),
             calculation: {
                 let mode = || self.summary().and_then(|book| book.calculation);
                 if aim { mode() } else { untrack(mode) }
@@ -2316,6 +2325,10 @@ impl Session {
                     self.dismiss_key_tips();
                     let _ = self.run(&run);
                 }
+            }
+            KeyTipAction::Box(place) => {
+                self.dismiss_key_tips();
+                crate::command_bar::enter_box(place);
             }
             KeyTipAction::NotModelled { owner } => {
                 self.dismiss_key_tips();

@@ -12,8 +12,12 @@ pub mod print;
 mod history;
 mod source_address;
 mod target;
+mod style_parts;
+mod text_split;
 
 pub use calc_syntax::{AnchorId, DocId, InvalidId, NoteId};
 pub use history::*;
 pub use source_address::*;
 pub use target::*;
+pub use style_parts::*;
+pub use text_split::*;

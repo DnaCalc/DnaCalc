@@ -10,7 +10,7 @@ use crate::commands::{CommandId, Invocation};
 use crate::view::PartContext;
 use crate::Live;
 use crate::dialogs::colors;
-use crate::functions;
+use crate::{functions, shapes};
 use crate::style_gallery::{self, Gallery};
 use calc_skin::{BorderLine, StyleChoices, ThemeSwatch, ViewToolbar, query};
 use calc_skin::grid::{Key, Sheet};
@@ -157,6 +157,7 @@ enum Reader {
     Tables(Watch<query::TableStylesAt>),
     Cells(Watch<query::CellStylesAt>),
     Names(Watch<query::Inventory>, Key),
+    Circular(Watch<query::CalcState>),
 }
 
 impl Reader {
@@ -165,6 +166,7 @@ impl Reader {
             Gallery::Tables => Self::Tables(session.watch(query::TableStylesAt { at })),
             Gallery::Cells => Self::Cells(session.watch(query::CellStylesAt { at })),
             Gallery::Names => Self::Names(crate::dialogs::paste_name::watch(session), at),
+            Gallery::Circular => Self::Circular(session.watch(query::CalcState)),
         }
     }
 
@@ -175,6 +177,12 @@ impl Reader {
             Self::Names(watch, at) => {
                 return match session.read(watch) {
                     Live::Ready(answer) => Some((Gallery::Names, crate::dialogs::paste_name::choices(answer.body, Sheet(at.0, at.1)))),
+                    _ => None,
+                };
+            }
+            Self::Circular(watch) => {
+                return match session.read(watch) {
+                    Live::Ready(answer) => Some((Gallery::Circular, crate::circular::choices(session, answer.body.circular))),
                     _ => None,
                 };
             }
@@ -190,6 +198,7 @@ impl Reader {
             Self::Tables(watch) => session.unwatch(watch),
             Self::Cells(watch) => session.unwatch(watch),
             Self::Names(watch, _) => session.unwatch(watch),
+            Self::Circular(watch) => session.unwatch(watch),
         }
     }
 }
@@ -420,6 +429,9 @@ fn bar_view(
             }
         });
         on_cleanup(stop);
+    }
+    if kind == BarKind::Group && all.with_value(|tree| shapes::holds(tree)) {
+        all.update_value(|tree| *tree = shapes::with_shapes(tree));
     }
     let functions = kind == BarKind::Group && all.with_value(|tree| functions::holds(tree));
     let recent = session.local::<functions::Recent>().0;
@@ -811,6 +823,29 @@ fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
     }
 }
 
+/// Puts the caret in the box at a place of the ribbon, as its key tip asks. In a narrow window the box can stand in the
+/// menu of its group, which is opened first.
+pub(crate) fn enter_box(place: String) {
+    let element = |attribute: &str, id: &str| {
+        document().query_selector(&format!("[{attribute}='{id}']")).ok().flatten()?.dyn_into::<web_sys::HtmlElement>().ok()
+    };
+    request_animation_frame(move || {
+        if let Some(field) = element("data-node", &place) {
+            let _ = field.focus();
+            return;
+        }
+        let group = place.rsplit_once('.').and_then(|(group, _)| element("data-node-open", group).or_else(|| element("data-node", group)));
+        if let Some(group) = group {
+            group.click();
+            request_animation_frame(move || {
+                if let Some(field) = element("data-node", &place) {
+                    let _ = field.focus();
+                }
+            });
+        }
+    });
+}
+
 /// The picture of a node's icon. An icon can be a color, `#RRGGBB`, which is a swatch, or a blend of colors.
 fn picture(node: &CommandNode) -> Option<AnyView> {
     let name = node.icon.as_deref()?;
@@ -825,6 +860,9 @@ fn picture(node: &CommandNode) -> Option<AnyView> {
     }
     if let Some(blend) = blend(name) {
         return Some(view! { <span class="dna-bar-swatch" style:background=blend aria-hidden="true"></span> }.into_any());
+    }
+    if let Some(inside) = shapes::picture(name) {
+        return Some(view! { <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg> }.into_any());
     }
     crate::icons::picture(name).map(|inside| view! {
         <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg>
@@ -1179,7 +1217,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let children = StoredValue::new(node.children.clone());
             let menu_label = node.label.clone();
             let palette = is_palette(&node);
-            let gallery = Gallery::of(&node).map(Gallery::name);
+            let gallery = Gallery::of(&node).map(Gallery::name).or_else(|| shapes::fills(&node).then_some("shapes"));
             let in_group = |line: NodeLine| bar.kind.grouped() && !in_menu && node.line == Some(line);
             let corner = in_group(NodeLine::Corner);
             let pictured = if corner {
@@ -1191,8 +1229,8 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 Some(_) if node.remember => Some((move || stored.with_value(|node| picture(&bar.faced(node)).or_else(|| picture(node)))).into_any()),
                 pictured => pictured,
             };
-            // A toolbar shows only the picture, except on a ribbon's tall button, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || style_gallery::is_sample(icon)));
+            // A toolbar shows only the picture, except on a ribbon's tall button and where the node asks for its label, and says the rest when the pointer rests on it.
+            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {

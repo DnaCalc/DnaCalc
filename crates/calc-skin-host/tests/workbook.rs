@@ -6515,6 +6515,68 @@ fn dc_s9mzo__format_as_table_and_cell_styles() {
     assert!(apply(9, "No Such Style").is_err());
     operator.run(Operation::Undo).unwrap();
     assert_eq!(shown().2, "50%");
+
+    // A new style takes the parts that are asked for from the cell, here its fill alone.
+    let add = |number, name: &str| operator.commit(revised(number, stamp(), ModelChange::AddCellStyle {
+        at: at(6, 1), name: name.into(), parts: calc_skin::StyleParts { fill: true, ..Default::default() },
+    }));
+    add(10, "Mine").unwrap();
+    assert!(add(11, "mine").is_err(), "the name is taken");
+    assert_eq!(cells().chosen.as_deref(), Some("Percent"), "the cell keeps its style");
+    let mine = cells().styles.into_iter().find(|style| style.name == "Mine").unwrap();
+    assert_eq!((mine.heading.as_str(), mine.samples[0].fill, mine.samples[0].ink), ("Custom", good.fill, None));
+    apply(12, "Normal").unwrap();
+    assert_eq!(shown(), plain);
+    apply(13, "Mine").unwrap();
+    assert_eq!(shown(), (good.fill, plain.1, plain.2));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__consolidate_brings_ranges_together_by_position_or_by_label() {
+    use calc_skin::SubtotalFunction;
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    // A1:C3 and E1:G3 share the label East and the column Q2, in other places.
+    let rows = [
+        ["Area", "Q1", "Q2", "", "Area", "Q2", "Q3"],
+        ["East", "1", "2", "", "West", "5", "6"],
+        ["North", "3", "", "", "east", "7", "8"],
+    ];
+    let mut cells = Vec::new();
+    for (row, texts) in (1..).zip(rows) {
+        for (column, text) in (1..).zip(texts).filter(|(_, text)| !text.is_empty()) {
+            cells.push(enter(at(row, column), text));
+        }
+    }
+    let mut data = batch(1, cells);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let consolidate = |number, to, sources: &[&str], function, labels| {
+        let done = operator.commit(revised(number, stamp(), ModelChange::Consolidate {
+            to, sources: sources.iter().map(|text| text.to_string()).collect(), function, top_labels: labels, left_labels: labels,
+        }));
+        while host.advance() {}
+        done
+    };
+    let shown = |first, last| {
+        let page = ask(&operator, query::Cells { interest: Interest::Area(Area(first, last)) }).cells;
+        (first.2..=last.2).map(|row| (first.3..=last.3).map(|column| {
+            page.iter().find(|cell| cell.at == at(row, column)).map(|cell| cell.text.clone()).unwrap_or_default()
+        }).collect::<Vec<_>>().join("|")).collect::<Vec<_>>()
+    };
+    consolidate(2, at(10, 1), &["A1:C3", "$E$1:$G$3"], SubtotalFunction::Sum, true).unwrap();
+    assert_eq!(shown(at(10, 1), at(13, 4)), ["|Q1|Q2|Q3", "East|1|9|8", "North|3||", "West||5|6"]);
+    // By position the texts bring nothing, and a cell without numbers stays empty.
+    consolidate(3, at(20, 1), &["B2:C3", "F2:G3"], SubtotalFunction::Average, false).unwrap();
+    assert_eq!(shown(at(20, 1), at(21, 2)), ["3|4", "5|8"]);
+    assert!(consolidate(4, at(30, 1), &["Nowhere!A1"], SubtotalFunction::Sum, false).is_err());
+    assert!(consolidate(5, at(30, 1), &["A30:B31"], SubtotalFunction::Sum, false).is_err(), "nothing to bring together");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(shown(at(20, 1), at(21, 2)), ["|", "|"]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -6577,16 +6639,266 @@ fn dc_sei2d__insert_chart_plots_the_selection_in_the_middle_of_the_window() {
         operator.run(Operation::Undo).unwrap();
         assert_eq!(charts().len(), 1, "{chart:?}");
     }
+    // The kinds that read their data in their own way: names with one series, two, or prices.
+    for (number, chart, series) in [
+        (40, ChartChoice::Radar, 2), (41, ChartChoice::RadarMarkers, 2), (42, ChartChoice::RadarFilled, 2), (43, ChartChoice::Bubble, 1),
+        (44, ChartChoice::Treemap, 1), (45, ChartChoice::Sunburst, 1), (46, ChartChoice::Histogram, 1), (47, ChartChoice::Pareto, 1),
+        (48, ChartChoice::BoxWhisker, 2), (49, ChartChoice::Waterfall, 1), (50, ChartChoice::Funnel, 1),
+    ] {
+        insert(number, whole, chart).unwrap_or_else(|refusal| panic!("{chart:?}: {refusal:?}"));
+        assert_eq!(charts()[1].plots[0].series.len(), series, "{chart:?}");
+        let drawn = read_objects(&operator, sheet).charts;
+        assert_eq!(drawn[1].design.as_ref().unwrap().kind, Some(chart));
+        operator.run(Operation::Undo).unwrap();
+    }
+    // A stock chart needs three or four columns of prices.
+    assert!(matches!(insert(51, whole, ChartChoice::Stock), Err(Refusal::Excel { .. })));
     // Empty cells give an empty chart; one series is too few for a combination.
-    insert(30, Area(at(20, 5), at(20, 5)), ChartChoice::Line).unwrap();
+    insert(60, Area(at(20, 5), at(20, 5)), ChartChoice::Line).unwrap();
     assert!(charts()[1].plots[0].series.is_empty());
-    assert!(matches!(insert(31, Area(at(1, 1), at(4, 2)), ChartChoice::Combo), Err(Refusal::Excel { .. })));
+    assert!(matches!(insert(61, Area(at(1, 1), at(4, 2)), ChartChoice::Combo), Err(Refusal::Excel { .. })));
     // The charts are saved and read again.
     let mut saved = Vec::new();
     host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
     let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
     let first = again.host().sheets()[0].id();
     assert_eq!(again.host().model().definitions().charts(first).len(), 2);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__chart_design_changes_a_new_chart_and_one_the_file_holds() {
+    let (mut host, mut sheet) = workbook();
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let operator = port(&host);
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let mut data = batch(1, vec![
+        enter(at(sheet, 1, 1), "Region"), enter(at(sheet, 1, 2), "Q1"), enter(at(sheet, 1, 3), "Q2"),
+        enter(at(sheet, 2, 1), "North"), enter(at(sheet, 2, 2), "10"), enter(at(sheet, 2, 3), "20"),
+        enter(at(sheet, 3, 1), "South"), enter(at(sheet, 3, 2), "30"), enter(at(sheet, 3, 3), "40"),
+        enter(at(sheet, 4, 1), "West"), enter(at(sheet, 4, 2), "5"), enter(at(sheet, 4, 3), "6"),
+    ]);
+    (data.workbook, data.base) = (Some(stamp.workbook), Some(stamp.model));
+    operator.commit(data).unwrap();
+    while host.advance() {}
+    let mut number = 1;
+    let mut run = |host: &SkinHost, sheet: Sheet, change: ModelChange| {
+        number += 1;
+        let operator = port(host);
+        let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = operator.commit(revised(number, stamp, change));
+        while host.advance() {}
+        done
+    };
+    let selected = Area(at(sheet, 1, 1), at(sheet, 4, 3));
+    run(&host, sheet, ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)) }).unwrap();
+    let chart = |host: &SkinHost, sheet: Sheet| read_objects(&port(host), sheet).charts.remove(0);
+    let facts = |host: &SkinHost, sheet: Sheet| *chart(host, sheet).design.unwrap();
+    let SourceRef::Object { name, .. } = chart(&host, sheet).source else { panic!("a chart is an object") };
+
+    // The same changes on the chart as it was made and on the one the saved file holds.
+    for held in [false, true] {
+        if held {
+            let mut saved = Vec::new();
+            host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+            let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+            sheet = Sheet::of(again.host().sheets()[0].id());
+            host = SkinHost::new(again);
+            while host.advance() {}
+        }
+        let mut edit = |change| run(&host, sheet, ModelChange::ChangeChart { sheet, name: name.clone(), change });
+        let now = || facts(&host, sheet);
+        assert_eq!((now().kind, now().by_rows, now().title.as_deref()), (Some(ChartChoice::Column), false, Some("Chart Title")));
+        assert_eq!(now().source, Some(Area(at(sheet, 1, 1), at(sheet, 4, 3))));
+
+        edit(ChartEdit::Title(Some("Sales".into()))).unwrap();
+        assert_eq!(now().title.as_deref(), Some("Sales"));
+        edit(ChartEdit::AxisTitle { axis: ChartSide::Vertical, title: Some("Tons".into()) }).unwrap();
+        assert_eq!(now().vertical.unwrap().title.as_deref(), Some("Tons"));
+        edit(ChartEdit::AxisTitle { axis: ChartSide::Vertical, title: None }).unwrap();
+        edit(ChartEdit::Axis { axis: ChartSide::Horizontal, shown: false }).unwrap();
+        assert!(!now().horizontal.unwrap().shown && now().vertical.unwrap().shown);
+        edit(ChartEdit::Axis { axis: ChartSide::Horizontal, shown: true }).unwrap();
+        edit(ChartEdit::Legend(Some(LegendPlace::Bottom))).unwrap();
+        assert_eq!(now().legend, Some(LegendPlace::Bottom));
+        edit(ChartEdit::Legend(None)).unwrap();
+        assert_eq!(now().legend, None);
+        assert_eq!(now().labels, None);
+        edit(ChartEdit::Labels(Some(LabelPlace::InsideEnd))).unwrap();
+        assert_eq!(now().labels, Some(LabelPlace::InsideEnd));
+
+        // Rows for columns: three series of two points. The labels stay on the series that stay.
+        edit(ChartEdit::SwitchRowColumn).unwrap();
+        let drawn = chart(&host, sheet).data.plots.remove(0);
+        assert_eq!(drawn.series.iter().map(|series| series.name.as_str()).collect::<Vec<_>>(), ["North", "South", "West"]);
+        assert_eq!(drawn.series[2].values, [Some(5f64.to_bits()), Some(6f64.to_bits())]);
+        assert!(now().by_rows);
+        edit(ChartEdit::SwitchRowColumn).unwrap();
+        edit(ChartEdit::Source(Area(at(sheet, 1, 1), at(sheet, 3, 2)))).unwrap();
+        assert_eq!(chart(&host, sheet).data.plots[0].series.len(), 1);
+        edit(ChartEdit::Source(Area(at(sheet, 1, 1), at(sheet, 4, 3)))).unwrap();
+
+        // A line has no place inside the end of a column.
+        edit(ChartEdit::Kind(ChartChoice::Line)).unwrap();
+        assert_eq!((now().kind, now().labels), (Some(ChartChoice::Line), Some(LabelPlace::Right)));
+        edit(ChartEdit::Labels(None)).unwrap();
+        assert_eq!(now().labels, None);
+        edit(ChartEdit::Kind(ChartChoice::BarStacked)).unwrap();
+        assert_eq!((now().kind, now().title.as_deref()), (Some(ChartChoice::BarStacked), Some("Sales")));
+        let kinds = [ChartChoice::Pie, ChartChoice::Scatter, ChartChoice::Combo, ChartChoice::ColumnPercent];
+        for kind in kinds {
+            let done = edit(ChartEdit::Kind(kind));
+            assert_eq!(done.is_ok(), !held, "{kind:?}: {done:?}");
+            assert_eq!(now().kind, Some(if held { ChartChoice::BarStacked } else { kind }));
+        }
+        edit(ChartEdit::Kind(ChartChoice::Column)).unwrap();
+
+        let lines = |minor, shown| ChartEdit::Gridlines { axis: ChartSide::Vertical, minor, shown };
+        assert_eq!(edit(lines(true, true)).is_ok(), !held, "the saver does not rewrite the gridlines of a chart it read");
+        if !held {
+            assert!(now().vertical.unwrap().minor_gridlines);
+            edit(lines(true, false)).unwrap();
+        }
+        edit(ChartEdit::Title(Some("Chart Title".into()))).unwrap();
+
+        // Moved and resized, then deleted and brought back.
+        let frame = ObjectFrame::Absolute { x: 100.0, y: 200.0, width: 300.0, height: 150.0 };
+        run(&host, sheet, ModelChange::PlaceObjects { sheet, places: vec![(name.clone(), frame)] }).unwrap();
+        let rectangle = host.with_session(SelectionCause::Open, |session| {
+            let charts = session.host().model().definitions().charts(sheet.id());
+            session.host().anchor_rectangle(sheet.id(), &charts[0].anchor)
+        });
+        for (is, asked) in [rectangle.0, rectangle.1, rectangle.2, rectangle.3].into_iter().zip([75.0, 150.0, 225.0, 112.5]) {
+            assert!((is - asked).abs() < 0.01, "{rectangle:?}");
+        }
+        run(&host, sheet, ModelChange::DeleteObjects { sheet, names: vec![name.clone()] }).unwrap();
+        assert!(read_objects(&port(&host), sheet).charts.is_empty());
+        assert!(run(&host, sheet, ModelChange::DeleteObjects { sheet, names: vec![name.clone()] }).is_err());
+        let mut saved = Vec::new();
+        host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+        let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert!(again.host().model().definitions().charts(again.host().sheets()[0].id()).is_empty());
+        port(&host).run(Operation::Undo).unwrap();
+        assert_eq!(chart(&host, sheet).data.plots[0].series.len(), 2);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__shapes_and_charts_are_deleted_and_moved_together() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/layers.xlsx"));
+    let connection = port(&host);
+    let stamp = || connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let names = |objects: &WorksheetObjects| {
+        let charts = objects.charts.iter().map(|chart| match &chart.source {
+            SourceRef::Object { name, .. } => name.clone(),
+            _ => String::new(),
+        });
+        charts.chain(objects.drawings.iter().map(|drawing| drawing.name.clone())).collect::<Vec<_>>()
+    };
+    let before = names(&read_objects(&connection, sheet));
+    let first = before[0].clone();
+    let done = connection.commit(revised(1, stamp(), ModelChange::DeleteObjects { sheet, names: vec!["Badge".into(), first.clone(), "Panel".into()] }));
+    done.unwrap();
+    while host.advance() {}
+    let left = names(&read_objects(&connection, sheet));
+    assert_eq!(left, before[1..2]);
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!(names(&read_objects(&connection, sheet)), before);
+    // One name that is not there leaves all of them.
+    let done = connection.commit(revised(2, stamp(), ModelChange::DeleteObjects { sheet, names: vec!["Badge".into(), "Nothing".into()] }));
+    assert!(matches!(done, Err(Refusal::Excel { .. })), "{done:?}");
+    assert_eq!(names(&read_objects(&connection, sheet)), before);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__shapes_text_boxes_lines_and_pictures_are_inserted_and_changed() {
+    use calc_skin::{DrawingEdit, FormatColor, NewDrawing};
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/layers.xlsx"));
+    let frame = |x: f64| ObjectFrame::Absolute { x, y: 40.0, width: 96.0, height: 48.0 };
+    let connection = port(&host);
+    let batch = std::cell::Cell::new(0);
+    let run = |change| {
+        batch.set(batch.get() + 1);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(batch.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    let insert = |drawing, x| run(ModelChange::InsertDrawing { sheet, drawing, frame: frame(x) });
+    let change = |names: &[&str], change| {
+        let names = names.iter().map(|name| (*name).to_owned()).collect();
+        run(ModelChange::ChangeDrawings { sheet, names, change })
+    };
+    let drawings = || {
+        let mut drawings = read_objects(&port(&host), sheet).drawings;
+        drawings.sort_by_key(|drawing| drawing.layer);
+        drawings
+    };
+    let held: Vec<String> = drawings().into_iter().map(|drawing| drawing.name).collect();
+    let top = read_objects(&port(&host), sheet).drawings.iter().map(|drawing| drawing.layer).max().unwrap();
+
+    insert(NewDrawing::Shape { geometry: "ellipse".into(), caption: "Oval".into() }, 10.0).unwrap();
+    insert(NewDrawing::TextBox, 120.0).unwrap();
+    insert(NewDrawing::Line { start_arrow: false, end_arrow: true, flip_horizontal: true, flip_vertical: false }, 230.0).unwrap();
+    let dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    insert(NewDrawing::Picture { data_url: dot.into(), description: Some("dot.png".into()) }, 340.0).unwrap();
+    for wrong in [
+        NewDrawing::Shape { geometry: "blob".into(), caption: "Blob".into() },
+        NewDrawing::Picture { data_url: "data:text/plain;base64,QQ==".into(), description: None },
+        NewDrawing::Picture { data_url: "http://example.com/a.png".into(), description: None },
+    ] {
+        assert!(matches!(insert(wrong, 1.0), Err(Refusal::Excel { .. })));
+    }
+    let new: Vec<_> = drawings().split_off(held.len());
+    let names: Vec<String> = new.iter().map(|drawing| drawing.name.clone()).collect();
+    let [oval, text, arrow, picture] = [0, 1, 2, 3].map(|index| names[index].as_str());
+    assert!(new.iter().all(|drawing| drawing.layer > top));
+    assert_eq!(new.iter().map(|drawing| drawing.kind).collect::<Vec<_>>(), [DrawingKind::Shape, DrawingKind::TextBox, DrawingKind::Connector, DrawingKind::Picture]);
+    assert!(oval.starts_with("Oval ") && text.starts_with("TextBox ") && arrow.starts_with("Straight Arrow ") && picture.starts_with("Picture "), "{names:?}");
+    assert!(new[2].flip_horizontal && new[0].appearance.is_some() && new[3].picture.as_ref().unwrap().data_url.as_deref() == Some(dot));
+
+    // The two selected ones keep their order, wherever they go.
+    let order = || drawings().into_iter().map(|drawing| drawing.name).collect::<Vec<_>>();
+    change(&[oval, text], DrawingEdit::BringForward).unwrap();
+    assert_eq!(order()[held.len()..], [arrow, oval, text, picture]);
+    change(&[text, oval], DrawingEdit::BringToFront).unwrap();
+    assert_eq!(order()[held.len()..], [arrow, picture, oval, text]);
+    change(&[oval, text], DrawingEdit::SendToBack).unwrap();
+    assert_eq!(order()[..2], [oval, text]);
+    change(&[text, oval], DrawingEdit::BringToFront).unwrap();
+    change(&[picture], DrawingEdit::SendBackward).unwrap();
+    assert_eq!(order()[held.len()..], [picture, arrow, oval, text]);
+
+    let find = |name: &str| drawings().into_iter().find(|drawing| drawing.name == name).unwrap();
+    change(&[oval], DrawingEdit::Turn(-90)).unwrap();
+    assert_eq!(find(oval).rotation, 270 * 60_000);
+    change(&[oval], DrawingEdit::Turn(90)).unwrap();
+    change(&[oval], DrawingEdit::FlipVertical).unwrap();
+    assert!(find(oval).flip_vertical && find(oval).rotation == 0);
+    change(&[text], DrawingEdit::Text("Plan\nand facts".into())).unwrap();
+    assert_eq!(find(text).text, Some(vec!["Plan".into(), "and facts".into()]));
+    let before = find(oval).appearance;
+    change(&[oval, arrow, picture], DrawingEdit::Fill(Some(FormatColor::Theme { index: 5, tint: 13_107 }))).unwrap();
+    change(&[oval, arrow], DrawingEdit::Outline(Some(FormatColor::Rgb([255, 0, 0])))).unwrap();
+    change(&[oval], DrawingEdit::OutlineWidth(12)).unwrap();
+    assert_ne!(find(oval).appearance, before);
+    assert!(change(&[oval, "Nothing"], DrawingEdit::Fill(None)).is_err());
+
+    change(&[oval, text], DrawingEdit::Group).unwrap();
+    let group = drawings().pop().unwrap();
+    assert_eq!((group.kind, group.children.len()), (DrawingKind::Group, 2));
+    let saved = |host: &SkinHost| {
+        let mut saved = Vec::new();
+        host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+        let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let shapes = again.host().shapes(again.host().sheets()[0].id()).to_vec();
+        shapes.into_iter().map(|shape| (shape.name, shape.children.len())).collect::<Vec<_>>()
+    };
+    assert_eq!(saved(&host).last(), Some(&(group.name.clone(), 2)));
+    change(&[&group.name], DrawingEdit::Ungroup).unwrap();
+    assert_eq!(saved(&host)[held.len()..].iter().map(|(name, _)| name).collect::<Vec<_>>(), [picture, arrow, oval, text]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -6735,6 +7047,85 @@ fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_
     let area = host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].area);
     assert_eq!((area.first().row(), area.last().row()), (1, 4));
     assert_eq!(shown(at(1, 1), at(3, 3)), ["Name Qty City", "ann 1 X", "Bob 2 Y"]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__subtotals_are_added_replaced_and_removed_as_one_step() {
+    use calc_skin::SubtotalFunction;
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let rows = [["Area", "Item", "Qty"], ["East", "a", "1"], ["east", "b", "2"], ["West", "c", "4"], ["West", "d", "=C2+7"], ["South", "e", "16"]];
+    let mut data: Vec<_> = (1..).zip(rows).flat_map(|(row, texts)| (1..).zip(texts).map(move |(column, text)| enter(at(row, column), text))).collect();
+    data.extend([enter(at(1, 6), "=SUM(C2:C6)"), enter(at(8, 1), "below"), enter(at(8, 2), "=C6")]);
+    let mut data = batch(1, data);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let shown = || {
+        while host.advance() {}
+        let mut rows = std::collections::BTreeMap::<u32, Vec<String>>::new();
+        for cell in ask(&operator, query::Cells { interest: Interest::Area(Area(at(1, 1), at(20, 6))) }).cells {
+            if !cell.text.is_empty() { rows.entry(cell.at.2).or_default().push(cell.text); }
+        }
+        rows.into_iter().map(|(row, texts)| format!("{row}: {}", texts.join(" "))).collect::<Vec<_>>()
+    };
+    let levels = || host.with_session(SelectionCause::Open, |session| {
+        let layouts = session.host().model().definitions().axis_layouts();
+        (1..=11).map(|row| layouts.get(sheet.id(), calc_doc_model::Axis::Rows, row).outline_level()).collect::<Vec<_>>()
+    });
+    let breaks = || host.with_session(SelectionCause::Open, |session| {
+        session.host().model().definitions().page_setup(sheet.id()).row_breaks.iter().map(|held| held.id).collect::<Vec<_>>()
+    });
+    let before = shown();
+    let one = Area(at(2, 2), at(2, 2));
+    let add = |number, function, columns: &[u32], replace, below| operator.commit(revised(number, stamp(), ModelChange::Subtotal {
+        selected: one, by: 0, function, columns: columns.to_vec(), replace, page_breaks: below, below,
+    }));
+    add(2, SubtotalFunction::Sum, &[2], true, true).unwrap();
+    let summed = [
+        "1: Area Item Qty 46", "2: East a 1", "3: east b 2", "4: East Total 3", "5: West c 4", "6: West d 8", "7: West Total 12",
+        "8: South e 16", "9: South Total 16", "10: Grand Total 31", "12: below 16",
+    ];
+    // The sum beside the labels takes the subtotals inside its range in; the reference below the list followed its cell.
+    assert_eq!(shown(), summed);
+    assert_eq!(levels(), [0, 2, 2, 1, 2, 2, 1, 2, 1, 0, 0]);
+    assert_eq!(breaks(), [4, 7]);
+    let source = |row, column| host.with_session(SelectionCause::Open, |session| {
+        match session.host().model().cell(calc_host::value::CellKey::new(sheet.id(), row, column).unwrap()) {
+            Some(calc_doc_model::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+            other => format!("{other:?}"),
+        }
+    });
+    assert_eq!([source(4, 3), source(10, 3), source(6, 3)], ["SUBTOTAL(9,C2:C3)", "SUBTOTAL(9,C2:C9)", "C2+7"]);
+    let bold = |row| ask(&operator, query::Cells { interest: Interest::Area(Area(at(row, 1), at(row, 1))) }).cells[0].font_effects.bold;
+    assert_eq!([bold(3), bold(4), bold(10)], [false, true, true]);
+    // One step back and forward.
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((shown(), levels(), breaks()), (before.clone(), vec![0; 11], vec![]));
+    operator.run(Operation::Redo).unwrap();
+    assert_eq!((shown(), breaks()), (summed.map(str::to_owned).to_vec(), vec![4, 7]));
+    // Those that are there are not covered twice: they are replaced, or the command says why not.
+    assert!(matches!(add(3, SubtotalFunction::Max, &[2], false, true), Err(Refusal::Excel { reason }) if reason.contains("Replace")));
+    assert!(add(4, SubtotalFunction::Sum, &[0], true, true).is_err());
+    assert!(add(5, SubtotalFunction::Sum, &[], true, true).is_err());
+    add(6, SubtotalFunction::Average, &[2], true, false).unwrap();
+    assert_eq!(shown()[1..], [
+        "2: Grand Average 6.2", "3: East Average 1.5", "4: East a 1", "5: east b 2", "6: West Average 6", "7: West c 4", "8: West d 8",
+        "9: South Average 16", "10: South e 16", "12: below 16",
+    ]);
+    assert_eq!(levels(), [0, 0, 1, 2, 2, 1, 2, 2, 1, 2, 0]);
+    let remove = |number| operator.commit(revised(number, stamp(), ModelChange::RemoveSubtotals { selected: one }));
+    remove(7).unwrap();
+    assert_eq!((shown(), levels()), (before, vec![0; 11]));
+    let model = stamp().model;
+    remove(8).unwrap();
+    assert_eq!(stamp().model, model);
+    // A table has its own totals row.
+    operator.commit(revised(9, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(6, 3)), headers: true, style: None })).unwrap();
+    assert!(matches!(add(10, SubtotalFunction::Sum, &[2], true, true), Err(Refusal::Excel { reason }) if reason.contains("table")));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -8335,7 +8726,7 @@ fn accepted_spill_group(edit_first: bool) -> (SkinHost, calc_skin_host::Connecti
     (host, operator, sheet)
 }
 
-fn selected(operator: &calc_skin_host::Connection) -> Vec<Area> {
+fn selected(operator: &impl WorkbookPort) -> Vec<Area> {
     let cells = ask(operator, query::Cells { interest: Interest::Selection }).cells;
     cells.iter().map(|cell| Area(cell.at, cell.at)).collect()
 }
@@ -9349,6 +9740,112 @@ fn dc_7xbin__an_entry_is_edited_as_its_format_shows_it() {
     );
 }
 
+/// Go To and the Name Box select the cells that a name stands for (dc-sei2d).
+#[test]
+fn dc_sei2d__a_defined_name_leads_to_its_cells() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+    });
+    let stamp = operator.commit(batch(1, vec![
+        enter(at(1, 1), "=SEQUENCE(4,4)"),
+        enter(at(10, 1), "=SEQUENCE(3,2)"),
+    ])).unwrap();
+    let mut names = batch(2, vec![
+        define("Rates", "=Sheet1!$B$2:$B$3"),
+        define("Two", "=Sheet1!$A$1:$A$2,Sheet1!$C$1"),
+        define("Spilled", "=Sheet1!$A$10#"),
+        define("Five", "=5"),
+    ]);
+    names.base = Some(stamp.model);
+    operator.commit(names).unwrap();
+    while host.advance() {}
+    let go = |name: &str| {
+        let target = ask(&operator, query::Resolve { address: name.into() });
+        operator.navigate(Target::Source(target))
+    };
+    for (name, cells) in [
+        ("rates", vec![at(2, 2), at(3, 2)]),
+        ("Two", vec![at(1, 1), at(2, 1), at(1, 3)]),
+        ("Spilled", (10..=12).flat_map(|row| [at(row, 1), at(row, 2)]).collect()),
+    ] {
+        go(name).unwrap();
+        let mut selected: Vec<_> = selected(&operator).into_iter().map(|cell| cell.0).collect();
+        let mut cells: Vec<_> = cells;
+        selected.sort();
+        cells.sort();
+        assert_eq!(selected, cells, "{name}");
+    }
+    let refused = go("Five").unwrap_err();
+    assert!(matches!(&refused, Refusal::Invalid { reason } if reason == "Five does not refer to a range of cells"), "{refused:?}");
+}
+
+/// The Table Design tab on a table with a formula that names it (dc-sei2d).
+#[test]
+fn dc_sei2d__table_design_changes_the_table_at_the_active_cell() {
+    use calc_skin::{TableEdit, TableOption};
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let sequence = std::cell::Cell::new(0);
+    let next = || { sequence.set(sequence.get() + 1); sequence.get() };
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let change = |change| {
+        let result = operator.commit(revised(next(), stamp(), change));
+        while host.advance() {}
+        result
+    };
+    let design = |edit| change(ModelChange::ChangeTable { at: at(2, 1), change: edit });
+    let facts = || ask(&operator, query::Geometry { sheet }).tables;
+    let texts = |row| ask(&operator, query::Cells { interest: Interest::Area(Area(at(row, 1), at(row, 3))) })
+        .cells.iter().map(|cell| cell.text.clone()).collect::<Vec<_>>();
+    let entries = [["Area", "Qty"], ["East", "4"], ["West", "9"]];
+    operator.commit(batch(next(), entries.iter().enumerate().flat_map(|(row, line)| {
+        line.iter().enumerate().map(move |(column, text)| (row as u32 + 1, column as u32 + 1, *text))
+    }).map(|(row, column, text)| enter(at(row, column), text)).collect())).unwrap();
+    change(ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)), headers: true, style: None }).unwrap();
+    operator.commit(batch(next(), vec![enter(at(1, 5), "=SUM(Table1[Qty])")])).unwrap();
+    while host.advance() {}
+    let made = facts();
+    assert_eq!((made.len(), made[0].name.as_str(), made[0].area), (1, "Table1", Area(at(1, 1), at(3, 2))));
+    assert_eq!(made[0].options, [TableOption::HeaderRow, TableOption::BandedRows, TableOption::FilterButton]);
+
+    design(TableEdit::Rename("Orders".into())).unwrap();
+    assert_eq!(facts()[0].name, "Orders");
+    let formula = || ask(&operator, query::Formula { at: at(1, 5) }).input;
+    assert_eq!(formula(), "=SUM(Orders[Qty])");
+    for name in ["Two words", "A1", "3rd", ""] {
+        assert!(matches!(design(TableEdit::Rename(name.into())), Err(Refusal::Excel { .. })), "{name}");
+    }
+
+    design(TableEdit::Set { option: TableOption::TotalRow, on: true }).unwrap();
+    assert_eq!(texts(4), ["Total", "13"]);
+    design(TableEdit::Set { option: TableOption::TotalRow, on: false }).unwrap();
+    assert_eq!(texts(4), Vec::<String>::new());
+    for (option, on) in [
+        (TableOption::BandedRows, false), (TableOption::BandedColumns, true), (TableOption::FirstColumn, true),
+        (TableOption::LastColumn, true), (TableOption::FilterButton, false),
+    ] {
+        design(TableEdit::Set { option, on }).unwrap();
+        assert_eq!(facts()[0].options.contains(&option), on, "{option:?}");
+    }
+
+    // The header row stays where it is.
+    assert!(design(TableEdit::Resize(Area(at(2, 1), at(4, 2)))).is_err());
+    design(TableEdit::Resize(Area(at(1, 1), at(4, 3)))).unwrap();
+    assert_eq!(facts()[0].area, Area(at(1, 1), at(4, 3)));
+
+    design(TableEdit::ConvertToRange).unwrap();
+    assert!(facts().is_empty());
+    assert_eq!(formula(), "=SUM($B$2:$B$4)");
+    assert_eq!(texts(2), ["East", "4"]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(facts()[0].name, "Orders");
+}
+
 /// The menu of a filter arrow: what it says of its column, and the filters by condition, rank, average and period.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -9435,6 +9932,89 @@ fn dc_q4i5y__the_menu_of_a_filter_arrow_reads_and_filters_its_column() {
     ] {
         let answer = operator.commit(revised(90, stamp(), ModelChange::FilterColumn { at: at(1, 2), filter: refused }));
         assert!(matches!(answer, Err(Refusal::Invalid { .. })), "{answer:?}");
+    }
+}
+
+/// The dates of a filter arrow stand by year, month and day. The chosen ones are kept in the file as whole years,
+/// months, days or times, and the icons of the cells are offered with the cells without one last.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_filter_arrow_keeps_dates_by_year_month_and_day_and_offers_icons() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let columns = [
+        ["Day", "2026-01-05", "2026-01-06", "2026-02-05", "2025-02-11", "2025-03-12 09:30", "none"],
+        ["Count", "3", "1", "2", "3", "", "1"],
+    ];
+    let entries = (1..).zip(&columns).flat_map(|(column, texts)| {
+        (1..).zip(texts).map(move |(row, text)| enter(at(row, column), *text))
+    }).collect();
+    let mut data = batch(1, entries);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::AddConditionalRule {
+        sheet,
+        rule: Box::new(NewConditionalRule {
+            areas: vec![Area(at(2, 2), at(7, 2))],
+            test: ConditionalTest::IconSet { set: "3Arrows".into(), reverse: false, icon_only: false },
+            fill_rgb: None, look: Default::default(), stop_if_true: false,
+        }),
+    })).unwrap();
+    operator.commit(revised(3, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(7, 2)) })).unwrap();
+    let hidden = |host: &SkinHost, sheet| -> Vec<u32> {
+        ask(&port(host), query::Geometry { sheet }).rows.iter().filter(|row| row.2).map(|row| row.0).collect()
+    };
+    let menu = |host: &SkinHost, sheet: Sheet, column| {
+        ask(&port(host), query::ColumnEntries { at: Key(sheet.0, sheet.1, 1, column), use_validation: true }).filter.expect("a filter arrow")
+    };
+    let days = menu(&host, sheet, 1);
+    assert_eq!(days.content, FilterContent::Date);
+    assert_eq!(days.dates, [
+        vec![2025, 2, 11], vec![2025, 3, 12, 9, 30, 0], vec![2026, 1, 5], vec![2026, 1, 6], vec![2026, 2, 5], vec![],
+    ]);
+    assert!(days.icons.is_empty() || days.icons.len() == 1);
+
+    let mut id = 4;
+    let mut choose = |chosen: [bool; 6], rows: &[u32], kept: &[&str], gone: &[&str]| {
+        let values = days.values.iter().zip(chosen).filter(|(_, chosen)| *chosen).map(|(value, _)| value.0.clone()).collect();
+        operator.commit(revised(id, stamp(), ModelChange::SetColumnFilter { at: at(1, 1), values, blank: false, clear: false })).unwrap();
+        id += 1;
+        assert_eq!(hidden(&host, sheet), rows);
+        let ticks = |menu: query::ColumnFilterChoices| menu.values.iter().map(|value| value.1).collect::<Vec<_>>();
+        assert_eq!(ticks(menu(&host, sheet, 1)), chosen);
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let source = std::sync::Arc::new(calc_doc::MemorySource::new(saved.clone()));
+        let package = calc_doc::open(source, &calc_doc::OpenPolicy::default()).unwrap();
+        let xml = String::from_utf8(package.package().read_part("xl/worksheets/sheet1.xml").unwrap()).unwrap();
+        for part in kept {
+            assert!(xml.contains(part), "{part} in {xml}");
+        }
+        for part in gone {
+            assert!(!xml.contains(part), "{part} in {xml}");
+        }
+        let (reopened, sheet) = object_fixture(&saved);
+        assert_eq!((hidden(&reopened, sheet), ticks(menu(&reopened, sheet, 1))), (rows.to_vec(), chosen.to_vec()));
+    };
+    choose([true, true, false, false, true, true], &[2, 3],
+        &["dateTimeGrouping=\"year\" year=\"2025\"", "dateTimeGrouping=\"month\" year=\"2026\" month=\"2\"", "val=\"none\""],
+        &["dateTimeGrouping=\"day\""]);
+    choose([false, false, true, false, false, false], &[3, 4, 5, 6, 7],
+        &["dateTimeGrouping=\"day\" year=\"2026\" month=\"1\" day=\"5\""], &["dateTimeGrouping=\"month\"", "val=\"none\""]);
+    operator.commit(revised(20, stamp(), ModelChange::SetColumnFilter { at: at(1, 1), values: vec![], blank: false, clear: true })).unwrap();
+
+    let counts = menu(&host, sheet, 2);
+    let icons: Vec<_> = counts.icons.iter().map(|(icon, at)| (icon.as_ref().map(|icon| (icon.set.as_str(), icon.index)), at.2)).collect();
+    assert_eq!(icons, [(Some(("3Arrows", 2)), 2), (Some(("3Arrows", 0)), 3), (Some(("3Arrows", 1)), 4), (None, 6)]);
+    for (id, icon, rows) in [(21, 1, vec![2, 4, 5, 6]), (22, 3, vec![2, 3, 4, 5, 7])] {
+        operator.commit(revised(id, stamp(), ModelChange::FilterByCell { at: counts.icons[icon].1, by: CellFilter::Icon })).unwrap();
+        assert_eq!((hidden(&host, sheet), menu(&host, sheet, 2).icon), (rows, Some(icon as u32)));
     }
 }
 

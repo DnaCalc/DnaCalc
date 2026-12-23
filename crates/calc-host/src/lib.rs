@@ -138,13 +138,19 @@ mod format_edges;
 pub use filter::current_region;
 pub use filter::{
     AutoFilter, FilterChange, FilterCriteria, FilterOperator, FilterPredicate, MarkKind,
-    SelectedCellFilter, ColumnColor, ColumnContent, FilterMenu, FilterValue, filter_header_area, filter_menu, filter_operand, filter_protected,
+    SelectedCellFilter, ColumnColor, ColumnContent, ColumnIcon, FilterMenu, FilterValue, filter_header_area, filter_menu, filter_operand, filter_protected,
     filter_values, filter_values_for, prepare_filter_criteria, shown_filter_operand,
     prepare_filter_by_cell, prepare_filter_by_icon, prepare_filter_clear, prepare_filter_header, prepare_filter_reapply,
     prepare_filter_toggle,
 };
 mod clear;
 mod duplicates;
+mod consolidate;
+pub use consolidate::Consolidation;
+mod split_text;
+pub use split_text::SplitField;
+mod subtotals;
+pub use subtotals::Subtotals;
 pub use duplicates::{Duplicates, find_duplicates, shown_text};
 pub use clear::{ClearWhat, prepare_clear};
 mod merge;
@@ -166,6 +172,10 @@ pub use name_calculation::{NameCalculation, NameCalculationProgress, NameCalcula
 pub use calc_engine::{FormulaInspection, InspectionRefusal};
 pub use names::{inspection_reason, NameDiagnosticEvaluation, NameEdit, NameInvocationView, lambda_parameters};
 pub mod chart;
+mod chart_design;
+mod drawing_edit;
+pub use drawing_edit::{DrawingChange, NewObject};
+pub use chart_design::{ChartDesign, ObjectsChange, label_places, primary_axis};
 mod chart_source;
 mod command;
 mod domain;

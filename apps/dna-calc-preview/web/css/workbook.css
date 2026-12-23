@@ -83,6 +83,8 @@
     outline-offset: -2px;
 }
 .dna-book-name { inline-size: 7rem; }
+/* Only the arrow: the box beside it shows the name. */
+.dna-book-names { inline-size: 1.4rem; min-width: 0; padding: 0; margin-inline-start: -.25rem; }
 .dna-book-bridge { position: relative; }
 .dna-book-formula { flex: 1 1 8rem; min-width: 4rem; font-family: monospace !important; resize: none; }
 .dna-book-formula[data-expanded=true] { box-sizing: border-box; max-block-size: 35dvh; }
@@ -232,6 +234,25 @@
     color: var(--dna-ink);
 }
 .dna-sheet-picture { overflow: hidden; background: transparent; }
+/* The eight handles of a selected object, and its outline while one of them is pulled. */
+.dna-object-handle {
+    position: absolute;
+    inline-size: 9px;
+    block-size: 9px;
+    margin: -4.5px 0 0 -4.5px;
+    border: 1px solid var(--dna-accent-ink);
+    border-radius: 50%;
+    background: var(--dna-paper);
+    pointer-events: auto;
+    touch-action: none;
+}
+.dna-sheet-object.dna-sheet-control { background: transparent; }
+/* What takes the pointer while a shape is drawn, and the text of a shape while it is written. */
+.dna-draw-surface { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; touch-action: none; }
+.dna-draw-line { position: absolute; pointer-events: none; }
+.dna-draw-line > svg { position: absolute; inline-size: 100%; block-size: 100%; overflow: visible; stroke: var(--dna-accent-ink); }
+.dna-shape-text { position: absolute; box-sizing: border-box; margin: 0; padding: 0.3rem 0.6rem; border: 1px dashed var(--dna-accent-ink); background: var(--dna-paper); color: var(--dna-ink); font-family: inherit; resize: none; pointer-events: auto; }
+.dna-object-outline { position: absolute; outline: 1px dashed var(--dna-accent-ink); pointer-events: none; }
 /* A click takes hold of a shape only where it is painted: elsewhere in its box the cells below answer. */
 .dna-workbook .dna-sheet-object.dna-sheet-shape { background: transparent; pointer-events: none; line-height: normal; }
 .dna-sheet-shape svg :is(path, rect), .dna-sheet-object.dna-sheet-shape :is(img, p, math) { pointer-events: visiblePainted; }
@@ -387,6 +408,8 @@
     background: var(--dna-accent-soft);
 }
 
+.dna-focus-bands { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.dna-focus-band { position: absolute; box-sizing: border-box; background: rgb(33 115 70 / 14%); }
 .dna-invalid-circles { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .dna-invalid-circle { position: absolute; box-sizing: border-box; border: 1.5px solid #f00; border-radius: 50%; }
 .dna-open-notes { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
@@ -780,6 +803,28 @@
 .dna-filter-menu [role="group"][aria-label$="Color"] { display: grid; }
 .dna-filter-title { margin: 0; padding: 0.3rem 0.55rem; background: var(--dna-paper-2); font-weight: 600; }
 .dna-filter-swatch { display: block; inline-size: 100%; min-inline-size: 6rem; block-size: 1rem; border: 1px solid var(--dna-line); }
+.dna-filter-icon { display: block; inline-size: 1.1rem; block-size: 1.1rem; background-size: contain; background-repeat: no-repeat; }
+.dna-filter-search { display: flex; gap: 0.25rem; }
+.dna-filter-search input { flex: 1; min-inline-size: 0; }
+.dna-filter-search select { inline-size: 4.5rem; }
+.dna-filter-nothing { margin: 0; padding: 0.5rem; color: var(--dna-ink-3); text-align: center; }
+.dna-filter-dates[hidden], .dna-filter-nothing[hidden] { display: none; }
+.dna-filter-dates .dna-filter-dates, .dna-filter-date { padding-inline-start: 1.1rem; }
+.dna-filter-date { position: relative; }
+.dna-filter-menu .dna-filter-date button {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: 0.2rem;
+    display: grid;
+    place-content: center;
+    inline-size: 0.85rem;
+    block-size: 0.85rem;
+    min-block-size: 0;
+    padding: 0;
+    border: 1px solid var(--dna-line);
+    font-size: 0.7rem;
+    line-height: 1;
+}
 .dna-filter-choices { display: grid; gap: 0.25rem; padding: 0.25rem 0.55rem; }
 .dna-filter-value-list {
     max-block-size: 12rem;
@@ -1534,6 +1579,11 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-bar-menu[data-palette] { grid-template-columns: repeat(8, max-content); gap: 0.1rem; min-inline-size: 0; }
 /* Excel's ten standard colors in one row. */
 .dna-ribbon .dna-bar-menu[data-palette] { grid-template-columns: repeat(10, max-content); }
+/* The shapes by their pictures, under headings. */
+.dna-ribbon .dna-bar-menu[data-gallery=shapes] { display: grid; grid-template-columns: repeat(12, max-content); gap: 0; max-block-size: min(32rem, 70vh); overflow: auto; }
+.dna-ribbon .dna-bar-menu[data-gallery=shapes] > .dna-bar-separator { grid-column: 1 / -1; font-size: 0.8rem; }
+.dna-ribbon .dna-bar-menu[data-gallery=shapes] > .dna-bar-entry > .dna-bar-item { padding: 0.25rem; }
+.dna-ribbon .dna-bar-menu[data-gallery=shapes] > .dna-bar-entry > .dna-bar-item > .dna-bar-icon { position: static; inline-size: 1.25rem; block-size: 1.25rem; vertical-align: middle; }
 .dna-bar-menu[data-palette] > .dna-bar-separator { grid-column: 1 / -1; font-size: 0.8rem; }
 .dna-bar-menu[data-palette] > .dna-bar-entry:not(:has(> .dna-bar-item > .dna-bar-swatch)) { grid-column: 1 / -1; }
 /* A menu of many entries, as the functions of a category, scrolls. */
@@ -1543,7 +1593,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-bar-menu[data-gallery=tables] { grid-template-columns: repeat(7, max-content); }
 .dna-bar-menu[data-gallery=cells] { grid-template-columns: repeat(6, 7.4rem); }
 .dna-bar-menu[data-gallery] > .dna-bar-separator { grid-column: 1 / -1; font-size: 0.8rem; font-weight: 600; }
-.dna-bar-menu[data-gallery] > .dna-bar-entry:not(:has(.dna-style-table, .dna-style-cell)) { grid-column: 1 / -1; }
+.dna-bar-menu[data-gallery]:not([data-gallery=shapes]) > .dna-bar-entry:not(:has(.dna-style-table, .dna-style-cell)) { grid-column: 1 / -1; }
 .dna-ribbon .dna-bar-menu[data-gallery] .dna-bar-item:has(> .dna-style-table, > .dna-style-cell) { padding: 0.15rem; min-inline-size: 0; }
 .dna-ribbon .dna-bar-menu[data-gallery=cells] .dna-bar-item:has(> .dna-style-cell) { flex: 1; inline-size: 100%; box-sizing: border-box; }
 .dna-style-table { inline-size: 3.6rem; block-size: 2.5rem; background: #fff; shape-rendering: crispEdges; }
@@ -1578,6 +1628,11 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label > span:not(:last-child) { display: block; }
 .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-icon { display: block; inline-size: 1.75rem; block-size: 1.75rem; margin: 0 auto 0.2rem; }
 .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label { margin-inline-start: 0; }
+/* The pictures of a group's tall buttons stand on one line, whatever their names need below them. */
+.dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item:has(> .dna-bar-icon) { display: flex; flex-direction: column; justify-content: start; padding-block-start: 0.35rem; }
+/* A check box says by its tick whether it is on, not by the look of a pressed button. */
+.dna-bar-item:not([aria-pressed=true]) .dna-bar-tick { display: none; }
+.dna-workbook .dna-book-bars .dna-bar-item[aria-pressed=true]:has(.dna-bar-tick):not(:hover, :focus-visible) { border-color: transparent; background: none; }
 /* The button that opens the group's dialog, in the corner beside the name. */
 .dna-ribbon-block[data-form=corner] { position: absolute; inset-block-end: 0; inset-inline-end: 0.1rem; }
 .dna-workbook .dna-ribbon-block[data-form=corner] .dna-bar-item[data-pictured] { padding: 0.1rem 0.2rem; font-size: 0.7rem; }
@@ -1600,11 +1655,11 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block:not([data-form=tall], [data-form=corner]) { grid-row: 1 / span 3; }
 .dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] { justify-content: center; }
 .dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex-direction: row; }
-.dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { padding-block: 0.1rem; text-align: start; white-space: nowrap; }
+.dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { flex-direction: row; align-items: center; padding-block: 0.1rem; text-align: start; white-space: nowrap; }
 .dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-icon { display: inline-block; inline-size: 1rem; block-size: 1rem; margin: 0 0.3rem 0 0; }
 .dna-ribbon-group[data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item > .dna-bar-label > span:not(:last-child) { display: inline; }
 /* bare: a caption goes where a picture stands for it. With stack, the large buttons' captions go too. */
-.dna-ribbon-group[data-form~=bare] > .dna-bar > .dna-ribbon-block:not([data-form=tall]) .dna-ribbon-line > .dna-bar-entry > .dna-bar-item:has(> .dna-bar-icon) > .dna-bar-label { display: none; }
+.dna-ribbon-group[data-form~=bare] > .dna-bar > .dna-ribbon-block:not([data-form=tall]) .dna-ribbon-line > .dna-bar-entry > .dna-bar-item:has(> .dna-bar-icon):not(:has(.dna-bar-tick)) > .dna-bar-label { display: none; }
 .dna-ribbon-group[data-form~=bare][data-form~=stack] > .dna-bar > .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry > .dna-bar-item:has(> .dna-bar-icon) > .dna-bar-label { display: none; }
 /* slim: boxes get narrower. */
 .dna-ribbon-group[data-form~=slim] > .dna-bar .dna-bar-box { inline-size: 3.4rem; }

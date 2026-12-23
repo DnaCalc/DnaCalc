@@ -148,20 +148,5 @@ fn columns(session: Session, _: FieldId) -> AnyView {
             })
             .collect::<Vec<_>>()
     });
-    view! {
-        <fieldset class="dna-column-choices">
-            <legend>"Columns"</legend>
-            {move || names.get().into_iter().enumerate().map(|(index, name)| view! {
-                <label>
-                    <input type="checkbox" data-dnacalc="remove-duplicates-column"
-                        prop:checked=move || local.chosen.with(|chosen| chosen.get(index).copied().unwrap_or(false))
-                        on:change=move |event| {
-                            let on = event_target_checked(&event);
-                            local.chosen.update(|chosen| if let Some(one) = chosen.get_mut(index) { *one = on; });
-                        }/>
-                    {name}
-                </label>
-            }).collect_view()}
-        </fieldset>
-    }.into_any()
+    super::column_boxes("Columns", "remove-duplicates-column", names, local.chosen)
 }
