@@ -430,9 +430,12 @@ pub struct EngineState {
     pub(crate) subtotal_cells: BTreeSet<CellKey>,
     /// The published spills: each array formula's filled cells, by anchor.
     pub(crate) spills: SpillIndex,
-    /// Complete imported array images, keyed by the original formula instance.
+    /// The spills of formulas an edit took away: their cells are empty at once, and the next
+    /// calculation reports the change.
+    pub(crate) released_spills: BTreeMap<CellKey, Spill>,
+    /// Complete imported array images, by the anchor of the original formula instance.
     /// They are never calculated spills or producing invocations.
-    pub(crate) cached_arrays: BTreeMap<NodeId, Spill>,
+    pub(crate) cached_arrays: SpillIndex,
     pub(crate) blocked_spills: BTreeMap<CellKey, GridArea>,
     /// The seed RAND, RANDBETWEEN and RANDARRAY draw from, mixed with each recalculation's tick.
     pub(crate) random_seed: u64,
@@ -693,6 +696,7 @@ impl EngineState {
             volatile: self.volatile.clone(),
             subtotal_cells: self.subtotal_cells.clone(),
             spills: self.spills.clone(),
+            released_spills: self.released_spills.clone(),
             cached_arrays: self.cached_arrays.clone(),
             blocked_spills: self.blocked_spills.clone(),
             random_seed: self.random_seed,
@@ -881,7 +885,8 @@ impl EngineState {
             volatile: BTreeSet::new(),
             subtotal_cells: BTreeSet::new(),
             spills: SpillIndex::default(),
-            cached_arrays: BTreeMap::new(),
+            released_spills: BTreeMap::new(),
+            cached_arrays: SpillIndex::default(),
             blocked_spills: BTreeMap::new(),
             random_seed: 0,
             templates: HashMap::new(),
@@ -1033,14 +1038,11 @@ impl EngineState {
                 };
                 let values = calc_value::CalcArray::new(shape, values.into_values().collect())
                     .expect("one cached value per array cell");
-                state.cached_arrays.insert(
-                    node,
-                    crate::spill::cached_spill(
-                        array.area(),
-                        values,
-                        matches!(array.kind(), calc_doc_model::ArrayKind::Legacy),
-                    ),
-                );
+                state.cached_arrays.insert(crate::spill::cached_spill(
+                    array.area(),
+                    values,
+                    matches!(array.kind(), calc_doc_model::ArrayKind::Legacy),
+                ));
             }
         }
         Ok(state)
@@ -1327,7 +1329,18 @@ impl EngineState {
     /// The values the file held for the array formula anchored at `anchor`, until the formula is calculated. They
     /// move with it.
     pub fn cached_array(&self, anchor: CellKey) -> Option<&Spill> {
-        self.cached_arrays.get(&self.node_at(anchor)?)
+        self.cached_arrays.get(anchor)
+    }
+
+    /// Every array formula's values the file held, as [`Self::cached_array`].
+    pub fn cached_arrays(&self) -> impl Iterator<Item = &Spill> {
+        self.cached_arrays.iter()
+    }
+
+    /// The values the file held for an array formula whose cells include `at`, as [`Self::cached_array`].
+    /// Deleting rows leaves them at full size, where the array's declared range shrinks.
+    pub fn cached_array_covering(&self, at: CellKey) -> Option<&Spill> {
+        self.cached_arrays.covering(at)
     }
 
     /// A held cache owned by the current formula node, excluding re-entry and orphaned
@@ -1561,10 +1574,9 @@ impl EngineState {
                 state.results.publish(node, at, result.clone(), None);
             }
         }
-        for (node, spill) in &imported.cached_arrays {
-            let at = imported.node(*node).expect("cached array owner").anchor();
-            if let Some(node) = state.node_at(at) {
-                state.cached_arrays.insert(node, spill.clone());
+        for spill in imported.cached_arrays.iter() {
+            if state.node_at(spill.anchor()).is_some() {
+                state.cached_arrays.insert(spill.clone());
             }
         }
         for old in self.nodes() {
@@ -1601,8 +1613,8 @@ impl EngineState {
             if let Some(spill) = self.spills.get(at) {
                 state.spills.insert(spill.clone());
             }
-            if let Some(spill) = self.cached_arrays.get(&old.id()) {
-                state.cached_arrays.insert(node, spill.clone());
+            if let Some(spill) = self.cached_arrays.get(at) {
+                state.cached_arrays.insert(spill.clone());
             }
             if let Some(area) = self.blocked_spills.get(&at) {
                 state.blocked_spills.insert(at, *area);
@@ -1937,7 +1949,12 @@ impl EngineState {
             self.index.remove(node, &record.dynamic);
             self.index.set_name_bindings(node, Vec::new());
             self.bindings.remove(&node);
-            self.cached_arrays.remove(&node);
+            self.cached_arrays.remove(record.anchor);
+            // Excel empties the cells beside the anchor at once, also under Manual calculation
+            // (16.0.20625; dc-v3ikr.32).
+            if let Some(spill) = self.spills.remove(record.anchor) {
+                self.released_spills.insert(record.anchor, spill);
+            }
             self.contract.retire(node);
             self.certificate_watch.remove(&node);
             self.certificate_candidates.remove(&node);
@@ -2006,7 +2023,7 @@ impl EngineState {
         self.contract.coordinates = self.contract.advance();
         let mut removed = Vec::new();
         let mut held_spills = Vec::<Spill>::new();
-        let mut cached_arrays = BTreeMap::new();
+        let mut cached_arrays = SpillIndex::default();
         let mut anchors = BTreeMap::new();
         for (node, anchor) in moves {
             if self.node(node).is_none() {
@@ -2026,8 +2043,9 @@ impl EngineState {
                     if let Some(spill) = was.and_then(|was| self.spills.get(was)) {
                         held_spills.extend(spill.moved_to(at));
                     }
-                    if let Some(spill) = self.cached_arrays.remove(&node) {
-                        cached_arrays.extend(spill.moved_to(at).map(|spill| (node, spill)));
+                    let cached = was.and_then(|was| self.cached_arrays.get(was));
+                    if let Some(spill) = cached.and_then(|spill| spill.moved_to(at)) {
+                        cached_arrays.insert(spill);
                     }
                     self.unbind_node(node);
                     anchors.insert(node, at);
@@ -2054,6 +2072,7 @@ impl EngineState {
         // The results removed nodes left go with them.
         self.results.clear_orphans();
         self.retired.clear();
+        self.released_spills.clear();
         self.spills = SpillIndex::default();
         for spill in held_spills {
             // Deleted rows or columns can bring a spill onto one above or left of it.
@@ -2070,6 +2089,12 @@ impl EngineState {
         self.templates.clear();
         self.subtotal_cells.clear();
         removed
+    }
+
+    /// Takes the spill last published at `anchor`, also where an edit has taken its formula away.
+    pub(crate) fn take_spill(&mut self, anchor: CellKey) -> Option<Spill> {
+        let released = self.released_spills.remove(&anchor);
+        self.spills.remove(anchor).or(released)
     }
 
     /// Records a node issued by this state's allocator at `anchor`, unbound. The caller makes it

@@ -10,6 +10,7 @@ use super::store::{Kept, Record, Store, Visit, shape, sort_of};
 use crate::cell_never::never;
 use crate::cell_service::Failure;
 use crate::fuzz::domain::DomainSpec;
+use crate::fuzz::known::{WeekStart, week_start};
 use serde_json::{Value, json};
 use smart_fuzz::{Arms, Finding, Observation, Shrinker, hash64};
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +48,9 @@ pub struct Setting<'a> {
     pub seed: u64,
     pub limits: Limits,
 }
+
+/// The calls our own code gives up on that are recorded in one visit.
+const FAULTS: usize = 4;
 
 /// So many single questions refused in a row mean that something is wrong with all of them.
 const REFUSED: usize = 8;
@@ -100,6 +104,9 @@ fn held_back(case: &Case) -> Option<String> {
     if crate::fuzz::known::excel_hang_risk(&case.function, &case.args) {
         return Some("a pattern that has kept Excel busy".to_owned());
     }
+    if week_start(&case.function, &case.args) == WeekStart::Mixed {
+        return Some("an answer that depends on the order Excel calculates in".to_owned());
+    }
     match case.alone() {
         Ok((cells, formula)) => never(&cells, &formula),
         Err(why) => Some(why),
@@ -139,7 +146,15 @@ impl Visitor<'_, '_> {
     fn ask(&mut self, candidates: Vec<Candidate>) -> Vec<Answered> {
         let mut out = Vec::with_capacity(candidates.len());
         let sendable: Vec<Candidate> = candidates.into_iter().filter(|c| held_back(&c.case).is_none() && !self.costly(&c.case)).collect();
-        let mut left = sendable.as_slice();
+        // Cases that take what an earlier WEEKNUM leaves stand on sheets with none that leaves anything.
+        let takes = |c: &Candidate| week_start(&c.case.function, &c.case.args) == WeekStart::Takes;
+        let (takers, free): (Vec<_>, Vec<_>) = sendable.into_iter().partition(takes);
+        self.ask_sheets(&free, &mut out);
+        self.ask_sheets(&takers, &mut out);
+        out
+    }
+
+    fn ask_sheets(&mut self, mut left: &[Candidate], out: &mut Vec<Answered>) {
         while !left.is_empty() {
             let mut cells = 0;
             let room = left.iter().take(MOST).take_while(|c| {
@@ -147,10 +162,9 @@ impl Visitor<'_, '_> {
                 cells <= CELLS
             });
             let (part, rest) = left.split_at(room.count().max(1));
-            self.ask_part(part, &mut out);
+            self.ask_part(part, out);
             left = rest;
         }
-        out
     }
 
     fn ask_part(&mut self, part: &[Candidate], out: &mut Vec<Answered>) {
@@ -474,14 +488,26 @@ pub fn visit(setting: &Setting, excel: &mut dyn Excel, arms: &mut Arms) -> (Visi
         }
         visitor.confirm(answer, verdict, sort);
     }
-    for (candidate, answer) in std::mem::take(&mut visitor.explorer.faults) {
+    let faults = std::mem::take(&mut visitor.explorer.faults);
+    let mut told = 0;
+    for (candidate, answer) in faults {
+        if told == FAULTS {
+            break;
+        }
         let ours = json!({"value": answer, "spill": null});
         // The direct route gives up on some forms that a sheet never hands a function.
         if let Ok((cells, formula)) = candidate.case.alone()
             && judge(&Value::Null, &ours_alone(&cells, &formula, visitor.excel.settings())) == Verdict::Fault
         {
-            let nothing = json!({"value": "none", "spill": null});
-            visitor.record(&candidate, &candidate.case.clone(), "our code gives an answer", nothing, ours, Verdict::Fault);
+            told += 1;
+            // What Excel says is worth knowing, unless the question or the service forbids asking.
+            let free = visitor.stop.is_none() && held_back(&candidate.case).is_none();
+            let reading = if free { visitor.excel.alone(&cells, &formula).ok() } else { None };
+            let (property, answer) = match reading {
+                Some(reading) => ("same answer as Excel", reading.answer),
+                None => ("our code gives an answer", json!({"value": "none", "spill": null})),
+            };
+            visitor.record(&candidate, &candidate.case.clone(), property, answer, ours, Verdict::Fault);
         }
     }
     let Visitor { mut visit, kept, records, mut stop, explorer, excel, .. } = visitor;

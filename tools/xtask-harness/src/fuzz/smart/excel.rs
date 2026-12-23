@@ -1,5 +1,6 @@
 //! Asking Excel and our own code the same sheet, and what counts as a difference.
 
+use crate::fuzz::known::{WeekStart, week_start};
 use super::case::{BAND, Case};
 use crate::cell_ask::{case as single_case, other_settings, provenance};
 use crate::cell_context::{evaluate_probes, on_a_deep_stack, recorded_clock, recorded_locale, spill_unread};
@@ -39,6 +40,10 @@ fn guarded(work: impl FnOnce() -> Result<Vec<Value>, String> + Send) -> Result<V
 /// Our answers to `cases` on one sheet, as [`ask_sheet`] has Excel answer them. When our code gives up on the
 /// sheet, each case is asked alone to find the one that did it.
 pub fn ours(cases: &[Case], settings: &Value) -> Vec<Value> {
+    // A WEEKNUM that takes the week start of the one before it finds none on a sheet of its like.
+    if cases.len() > 1 && cases.iter().any(|case| week_start(&case.function, &case.args) == WeekStart::Takes) {
+        return cases.iter().flat_map(|case| ours(std::slice::from_ref(case), settings)).collect();
+    }
     let set = json!({ "capture_provenance": settings });
     let (locale, clock) = (recorded_locale(&set), recorded_clock(&set));
     let book = |cases: &[Case]| {
@@ -314,6 +319,13 @@ mod tests {
             let (cells, formula) = case.alone().unwrap();
             assert_eq!(ours_alone(&cells, &formula, &settings), *answer, "{formula}");
         }
+    }
+
+    #[test]
+    fn weeknums_of_unusual_types_answer_on_a_sheet_of_their_own() {
+        // Excel 16.0.20625, the function fuzzer's run of 23 December 2026: 94 of them are #NUM!, asked in any order.
+        let cases = [0.0, 22.0, -1.0].map(|kind| case("WEEKNUM", vec![hex_f64(45_000.0), hex_f64(kind)]));
+        assert!(ours(&cases, &usual_settings()).iter().all(|answer| answer["value"] == "error:Num"));
     }
 
     #[test]
