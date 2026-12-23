@@ -1,5 +1,5 @@
 //! The custom workbook ribbon controls the desktop shell can display.
-use calc_doc::{RibbonDocument, RibbonElement, RibbonKind, XmlPart};
+use calc_xml::{RibbonDocument, RibbonElement, RibbonKind, XmlPart};
 
 pub(crate) struct Ribbon {
     pub on_load: Option<String>,
