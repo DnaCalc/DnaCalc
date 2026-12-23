@@ -1244,7 +1244,8 @@ impl RecalcWork {
         self.progress.scheduled()
     }
 
-    pub(crate) fn remaining(&self) -> usize {
+    /// How many nodes it still has to evaluate.
+    pub fn remaining(&self) -> usize {
         (self.order.len() - self.next)
             + self.ready.len()
             + self.waits_on.len()
