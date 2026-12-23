@@ -47,7 +47,7 @@
 
 use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, Token, TokenKind};
 use calc_catalogue::{BindingForm, FileShapeRule, FunctionFileForm};
-use calc_func::value::{MAX_COLUMNS, MAX_ROWS};
+use crate::reference::a1_cell as is_cell;
 use std::collections::BTreeMap;
 
 /// What [`walk`] is asked of a formula; see the module documentation.
@@ -217,8 +217,7 @@ fn cell(text: &str) -> Option<(u32, u32)> {
     }
     let (letters, digits) = text.split_at(text.find(|c: char| c.is_ascii_digit())?);
     let column = letters.bytes().fold(0, |column, b| column * 26 + u32::from(b.to_ascii_uppercase() - b'A') + 1);
-    let row = digits.parse().ok()?;
-    (column <= MAX_COLUMNS && row <= MAX_ROWS).then_some((row, column))
+    Some((digits.parse().ok()?, column))
 }
 
 struct Walk<'n, 'd> {
@@ -248,28 +247,6 @@ struct Parameter {
     /// It is declared with its file prefix (`_xlpm.x`), so its uses carry one too, and a bare name
     /// spelt like a cell is the cell ([`crate::reference::read_entry_in_r1c1`]).
     prefixed: bool,
-}
-
-/// Whether `text` is a single-cell A1 reference (`B3`, `$B$3`).
-fn is_cell(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let mut at = 0;
-    if bytes.get(at) == Some(&b'$') {
-        at += 1;
-    }
-    let letters = bytes[at..]
-        .iter()
-        .take_while(|b| b.is_ascii_alphabetic())
-        .count();
-    if !(1..=3).contains(&letters) {
-        return false;
-    }
-    at += letters;
-    if bytes.get(at) == Some(&b'$') {
-        at += 1;
-    }
-    let digits = &bytes[at..];
-    !digits.is_empty() && digits.iter().all(u8::is_ascii_digit) && digits[0] != b'0'
 }
 
 /// Whether a defined name's formula is a constant (a number, a text, a logical or an error).

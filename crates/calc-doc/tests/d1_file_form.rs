@@ -577,16 +577,7 @@ fn xlookup_returns_a_row_or_column_from_a_rectangle() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn array_form_review__stored_as_excel_stores_them() {
-    let open: [(&str, &[&str]); 6] = [
-        (
-            "dc-ca2mp",
-            &[
-                "ZIP5*2",
-                "SUM(ZIP5*2)",
-                "ZIP5",
-                "XYZ7+1",
-            ],
-        ),
+    let open: [(&str, &[&str]); 5] = [
         (
             "dc-lugja",
             &[
@@ -770,5 +761,22 @@ fn a_parameter_spelt_like_a_cell_keeps_its_prefix() {
         ("LET(f1,LAMBDA(x,x+1),f1(2))", "_xlfn.LET(_xlpm.f1,_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1),_xlpm.f1(2))", true),
     ] {
         assert_eq!(form(entered, &[]), (stored.to_owned(), array), "{entered}");
+    }
+}
+
+/// A name outside the grid is a defined name, also on a sheet and by its row (dc-ca2mp).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_name_outside_the_grid_is_no_cell() {
+    let names = review_names();
+    for (entered, array) in [
+        ("SUM(ZIP5*2)", true),
+        ("SUM(S!ZIP5*2)", true),
+        ("SUM(XFD5*2)", false),
+        ("SUM(S!XFD5*2)", false),
+        ("SUM(A1048576*2)", false),
+        ("SUM(A1048577*2)", true),
+    ] {
+        assert_eq!(form(entered, &names).1, array, "{entered}");
     }
 }
