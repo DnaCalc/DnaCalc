@@ -55,6 +55,7 @@
   "classic.chart-data": "Opens a dialog with the cells the selected chart is drawn from, to choose others.",
   "classic.chart-kind": "Opens the list of chart kinds and draws the selected chart as the one chosen.",
   "classic.chart-titles": "Opens a dialog with the titles of the selected chart and its axes.",
+  "classic.circular-reference": "Goes to the cell that the workbook reports for a circular reference.",
   "classic.clear-print-area": "Takes the print area off the active sheet.",
   "classic.column-sparklines": "Opens Create Sparklines, which puts a small column chart of a row or column of data in each cell of the location.",
   "classic.column-width": "Opens Column Width on the width the selected columns share. OK gives them all one width; 0 hides them.",

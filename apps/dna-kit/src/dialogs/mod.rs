@@ -151,6 +151,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.push(find_replace::repeat_command(view, session));
     commands.push(crate::functions::command(view, session));
     commands.push(paste_name::command(view, session));
+    commands.push(crate::circular::command(view, session));
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));
     commands.extend(sheet_tabs::commands(view, session));

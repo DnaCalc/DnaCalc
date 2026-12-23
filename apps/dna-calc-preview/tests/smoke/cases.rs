@@ -24410,10 +24410,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "A circular reference is named in the status bar and in Error Checking's menu, which goes to it",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "=B3+1\u{e007}"),
+            Action::Wait(Check::Absent("[data-dnacalc=calculation]:not(:empty)")),
+            Action::Keys("grid", "=B2\u{e007}"),
+            Action::Wait(Check::Js("the status bar names the cell", "/^Circular References: B[23]$/.test(document.querySelector('[data-dnacalc=calculation]').textContent)")),
+            Action::Click("[data-cell=D5]"),
+            Action::Ribbon("m", &["TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu", "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu.CircularReferences"]),
+            Action::Wait(Check::Js("the menu has the cell's address", "/^\\$B\\$[23]$/.test(document.querySelector('[data-node*=\".CircularReferences.style.\"]')?.textContent.trim())")),
+            Action::Click("[data-node*='.CircularReferences.style.']"),
+            Action::Wait(Check::Js("the cell is active", "'Circular References: ' + document.querySelector('[data-dnacalc=name-box]').value === document.querySelector('[data-dnacalc=calculation]').textContent")),
+            Action::Click("new-sheet"),
+            Action::Wait(Check::Text("calculation", "Circular References")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 644;
+const DIALOG_CASES: usize = 645;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28989,4 +29007,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-table-design", 641),
     dialog_single_case("classic-chart-design", 642),
     dialog_single_case("classic-draw-shapes", 643),
+    dialog_single_case("classic-circular-references", 644),
 ];
