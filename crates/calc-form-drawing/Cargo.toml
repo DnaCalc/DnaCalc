@@ -1,0 +1,16 @@
+[package]
+name = "calc-form-drawing"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "A CalcForms drawing and its controls as plain data for a page, and text measured with the page's letters"
+
+[package.metadata.dnacalc]
+portability = "portable"
+
+[dependencies]
+base64 = "=0.22.1"
+calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "dbfe185a69bade2e514de0f6084fcd3fc21d2302" }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.154"
