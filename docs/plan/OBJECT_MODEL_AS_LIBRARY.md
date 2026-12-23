@@ -50,6 +50,8 @@ the right form for callers outside VBA.
 
 ## Steps to C
 
+All five are done (2026-12-23, dc-dls0z); `docs/architecture/OBJECT_MODEL.md` section 8 says how it works now.
+
 Each is one change with its tests, and A keeps working in between.
 
 1. CalcVBA: on the general route, a call, enumeration, event subscription, type name or default value on a

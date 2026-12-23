@@ -42,13 +42,11 @@ const DISP_E_BADPARAMCOUNT: i32 = 0x8002_000Eu32 as i32;
 
 // Per-thread registry of active session `ObjectModel`s, keyed by an opaque `u64`
 // id held by `SpreadsheetHost` (which must be `Send + Sync` for `HostServices`).
-struct ModelRegistration {
-    model: Rc<dyn ObjectModel>,
-    application_events: Weak<EventHub>,
-}
-
 thread_local! {
-    static SESSION_MODELS: RefCell<HashMap<u64, ModelRegistration>> = RefCell::new(HashMap::new());
+    static SESSION_MODELS: RefCell<HashMap<u64, Rc<dyn ObjectModel>>> = RefCell::new(HashMap::new());
+    /// The objects that raise events, latest last. Every wrapper of such an object finds its hub
+    /// here, so a `WithEvents` variable may hold any of them.
+    static EVENT_HUBS: RefCell<Vec<(Weak<dyn ObjectModel>, ObjectRef, Weak<EventHub>)>> = const { RefCell::new(Vec::new()) };
 }
 
 static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);
@@ -58,7 +56,7 @@ pub(crate) fn register_model(model: Rc<dyn ObjectModel>) -> u64 {
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
         .expect("VBA object-model id exhausted");
     SESSION_MODELS.with(|map| {
-        map.borrow_mut().insert(id, ModelRegistration { model, application_events: Weak::new() });
+        map.borrow_mut().insert(id, model);
     });
     id
 }
@@ -73,7 +71,7 @@ pub(crate) fn get_model(id: u64) -> Option<Rc<dyn ObjectModel>> {
     if id == 0 {
         return None;
     }
-    SESSION_MODELS.with(|map| map.borrow().get(&id).map(|entry| entry.model.clone()))
+    SESSION_MODELS.with(|map| map.borrow().get(&id).cloned())
 }
 
 /// Active event subscriptions for a projected event source.
@@ -84,11 +82,27 @@ pub(crate) struct EventHub {
 }
 
 impl EventHub {
-    pub(crate) fn new(interface: InterfaceId) -> Rc<Self> {
-        Rc::new(Self {
-            interface,
+    /// The hub of `object`, which raises events from now until the hub is dropped.
+    pub(crate) fn new(model: &Rc<dyn ObjectModel>, object: &ObjectRef) -> Rc<Self> {
+        let hub = Rc::new(Self {
+            interface: object.interface,
             next: Cell::new(1),
             callbacks: RefCell::default(),
+        });
+        EVENT_HUBS.with(|hubs| {
+            let mut hubs = hubs.borrow_mut();
+            hubs.retain(|(_, _, hub)| hub.strong_count() > 0);
+            hubs.push((Rc::downgrade(model), object.clone(), Rc::downgrade(&hub)));
+        });
+        hub
+    }
+
+    fn of(model: &Rc<dyn ObjectModel>, object: &ObjectRef) -> Option<Rc<Self>> {
+        let model = Rc::downgrade(model);
+        EVENT_HUBS.with(|hubs| {
+            let hubs = hubs.borrow();
+            let mut found = hubs.iter().rev().filter(|(owner, source, _)| source == object && owner.ptr_eq(&model));
+            found.find_map(|(_, _, hub)| hub.upgrade())
         })
     }
 
@@ -96,14 +110,15 @@ impl EventHub {
         self.callbacks.borrow().len()
     }
 
+    /// Who hears `name`, in Excel's order: the `WithEvents` variables, then the module of the object
+    /// itself (Excel 16.0.20625, dc-dls0z).
     pub(crate) fn matching_ids(&self, name: &str) -> Vec<u64> {
-        self.callbacks
-            .borrow()
-            .iter()
-            .filter_map(|(id, (descriptor, _))| {
-                descriptor.name.eq_ignore_ascii_case(name).then_some(*id)
-            })
-            .collect()
+        let callbacks = self.callbacks.borrow();
+        let ids = |own_module| {
+            let listens = move |d: &EventDescriptor| d.own_module == own_module && d.name.eq_ignore_ascii_case(name);
+            callbacks.iter().filter(move |(_, (descriptor, _))| listens(descriptor)).map(|(id, _)| *id)
+        };
+        ids(false).chain(ids(true)).collect()
     }
 
     pub(crate) fn has_callbacks(&self, name: &str) -> bool {
@@ -113,14 +128,6 @@ impl EventHub {
     pub(crate) fn callback(&self, id: u64) -> Option<EventCallback> {
         self.callbacks.borrow().get(&id).map(|(_, cb)| cb.clone())
     }
-}
-
-pub(crate) fn register_application_events(id: u64, hub: &Rc<EventHub>) {
-    SESSION_MODELS.with(|map| {
-        if let Some(entry) = map.borrow_mut().get_mut(&id) {
-            entry.application_events = Rc::downgrade(hub);
-        }
-    });
 }
 
 struct Subscription {
@@ -144,7 +151,6 @@ pub(crate) struct ModelObject {
     pub(crate) object: ObjectRef,
     /// When `Some`, this object is an event `Target` bound to a specific event lease.
     pub(crate) lease: Option<u64>,
-    pub(crate) hub: Option<Rc<EventHub>>,
 }
 
 struct ModelPayload(Rc<ModelObject>);
@@ -160,23 +166,13 @@ pub(crate) fn wrap_object(
     model: Rc<dyn ObjectModel>,
     object: ObjectRef,
     lease: Option<u64>,
-    hub: Option<Rc<EventHub>>,
 ) -> HostObject {
     let iid = descriptor::interface_iid_bytes(object.interface);
-    let hub = hub.or_else(|| {
-        if Some(object.interface) != descriptor::interface_id_by_name("Application") {
-            return None;
-        }
-        SESSION_MODELS.with(|map| map.borrow().values().find_map(|entry| {
-            if Rc::ptr_eq(&entry.model, &model) { entry.application_events.upgrade() } else { None }
-        }))
-    });
     let inner = Rc::new_cyclic(|weak| ModelObject {
         self_weak: weak.clone(),
         model,
         object,
         lease,
-        hub,
     });
     make_view(inner, iid)
 }
@@ -542,7 +538,7 @@ pub(crate) fn auto_to_variant(
             Variant::from_string(text)
         }
         AutoValue::Object(obj) => {
-            Variant::from_object_ref(wrap_object(model.clone(), obj, None, None).object_ref())
+            Variant::from_object_ref(wrap_object(model.clone(), obj, None).object_ref())
         }
         AutoValue::Foreign(_) => {
             return Err(AutoError::not_modelled(
@@ -601,7 +597,7 @@ mod dispatch_tests {
         }
 
         let range = ObjectRef::new(Descriptor::get().id("Range").unwrap(), ObjectKey::Host(1));
-        let range = wrap_object(Rc::new(EmptyRange), range, None, None);
+        let range = wrap_object(Rc::new(EmptyRange), range, None);
         let range = unwrap_model_object(&range.object_ref()).unwrap();
         let call = |member| range.invoke_late(Some(member), InvokeKind::Get, &[], &[]).unwrap();
         let table = call("ListObject");
@@ -630,7 +626,7 @@ mod dispatch_tests {
         }
 
         let model = Rc::new(OfficeModel::default());
-        let application = wrap_object(model.clone(), model.application(), None, None);
+        let application = wrap_object(model.clone(), model.application(), None);
         let application = unwrap_model_object(&application.object_ref()).unwrap();
         let bars = application
             .invoke_late(Some("CommandBars"), InvokeKind::Get, &[], &[])
@@ -902,7 +898,6 @@ impl ModelObject {
                 model: self.model.clone(),
                 object: areas_ref,
                 lease: None,
-                hub: None,
             });
             let area_count = areas_obj.collection_count()?;
             let mut items = Vec::new();
@@ -1038,7 +1033,7 @@ impl HostObjectServices for ModelObject {
         callback: EventCallback,
     ) -> Result<EventSubscription, i32> {
         let application = Some(self.object.interface) == descriptor::interface_id_by_name("Application");
-        let hub = self.hub.as_ref().filter(|_| {
+        let hub = EventHub::of(&self.model, &self.object).filter(|_| {
             !application || !crate::runtime::spreadsheet::worksheet_function_call_active()
         });
         let Some(hub) = hub else {
@@ -1096,7 +1091,7 @@ impl HostObjectServices for ModelObject {
             .borrow_mut()
             .insert(id, (descriptor.clone(), callback));
         Ok(EventSubscription::new(Subscription {
-            hub: Rc::downgrade(hub),
+            hub: Rc::downgrade(&hub),
             id,
         }))
     }
