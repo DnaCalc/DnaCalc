@@ -3475,6 +3475,50 @@
   "SparklineLastPointMoreColors": {
    "kind": "button",
    "command": "classic.sparkline-last-colors"
+  },
+  "SparklineEditLocationAndDataMenu": {
+   "kind": "split",
+   "command": "classic.sparkline-edit-group"
+  },
+  "SparklineEditLocationAndData": {
+   "kind": "button",
+   "command": "classic.sparkline-edit-group"
+  },
+  "SparklineEditSingleData": {
+   "kind": "button",
+   "command": "classic.sparkline-edit-data"
+  },
+  "SparklineHiddenAndEmptyCells": {
+   "kind": "button",
+   "command": "classic.sparkline-empty-cells"
+  },
+  "SwitchSparklineRowColumn": {
+   "kind": "button",
+   "command": "grid.sparkline-switch"
+  },
+  "SparklineCustomWeight": {
+   "kind": "button",
+   "command": "classic.sparkline-weight"
+  },
+  "SparklineAxisGeneralType": {
+   "kind": "toggle",
+   "command": "grid.sparkline-general-axis",
+   "state": "sparkline-axis-type:general"
+  },
+  "SparklineAxisDateType": {
+   "kind": "toggle",
+   "command": "classic.sparkline-dates",
+   "state": "sparkline-axis-type:date"
+  },
+  "SparklineVerticalAxisCustomMinimumValue": {
+   "kind": "toggle",
+   "command": "classic.sparkline-minimum",
+   "state": "sparkline-minimum:value"
+  },
+  "SparklineVerticalAxisCustomMaximumValue": {
+   "kind": "toggle",
+   "command": "classic.sparkline-maximum",
+   "state": "sparkline-maximum:value"
   }
  },
  "backstage": [

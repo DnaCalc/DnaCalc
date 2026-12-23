@@ -1139,7 +1139,7 @@ fn corpus_counts(root: &Path) -> Result<Measured, String> {
     let manifest = cargo::git(root, &["show", &format!("{commit}:Cargo.toml")])?;
     let version = super::version_from_manifest(&manifest)?;
     let evidence = format!(
-        "Oracle workbook formula cells · Linux debug · {} · {} · v{}",
+        "Oracle workbook formula cells · Linux · {} · {} · v{}",
         date.trim(),
         escape(commit),
         escape(&version)
