@@ -85,6 +85,8 @@ use crate::read::{
     NodeStanding, ObservedEvaluation, Progress, ReadObserver, RecalcView, SnapshotCatalog,
     WorkbookReader,
 };
+#[cfg(feature = "schedule-trace")]
+use crate::schedule_trace::{self, ScheduleStep};
 use crate::result::{
     CalcTick, Calculation, FormulaResult, NotModeled, ResultDifferences, SpillChange, ValueChange,
     ValueDelta,
@@ -821,6 +823,31 @@ macro_rules! shared_of {
 }
 
 impl RecalcWork {
+    /// The scheduler's tables after `step`.
+    #[cfg(feature = "schedule-trace")]
+    pub(crate) fn schedule_record(&self, step: ScheduleStep) -> crate::ScheduleRecord {
+        use schedule_trace::slots;
+        let outside = [
+            (self.iteration.enabled(), "iteration"),
+            (!self.range_refused.is_empty(), "a refused range target"),
+            (self.has_fences || !self.interest.is_empty(), "viewport interest"),
+            (!self.semantic_waits.is_empty(), "a user function evaluated again"),
+            (!self.async_waits.is_empty(), "an asynchronous call"),
+        ]
+        .into_iter()
+        .find_map(|(holds, why)| holds.then_some(why));
+        crate::ScheduleRecord {
+            step,
+            left: slots(&self.order[self.next.min(self.order.len())..]),
+            ready: slots(&self.ready),
+            waits: (self.waits_on.iter())
+                .map(|(node, wait)| (node.slot(), wait.on.slot()))
+                .collect(),
+            again: slots(&self.rewave),
+            outside,
+        }
+    }
+
     fn already_published(&self, node: NodeId, result: &FormulaResult) -> bool {
         let Some(published) = self.early_published.get(&node) else {
             return false;
@@ -1917,6 +1944,8 @@ fn begin_with_scope(
                 owner: "dc-y2o",
             });
         }
+        #[cfg(feature = "schedule-trace")]
+        schedule_trace::record(&work, || ScheduleStep::Begin);
         work
     })
 }
@@ -2198,11 +2227,17 @@ pub fn step(
             break;
         }
         let Some(node) = next_node(state, inputs, work) else {
+            #[cfg(feature = "schedule-trace")]
+            schedule_trace::record(work, || ScheduleStep::Spent);
             if queue_certificate_repairs(state, inputs, work) {
+                #[cfg(feature = "schedule-trace")]
+                schedule_trace::record(work, || ScheduleStep::Repair);
                 continue;
             }
             break;
         };
+        #[cfg(feature = "schedule-trace")]
+        schedule_trace::record(work, || ScheduleStep::Take(node.slot()));
         evaluations += 1;
         process(state, inputs, work, node, &mut *observer);
         // A newly promoted scalar gets a publication opportunity before another off-interest
@@ -2219,8 +2254,12 @@ pub fn step(
             break;
         }
     }
-    if work.failure.is_none() && work.remaining() == 0 {
-        queue_certificate_repairs(state, inputs, work);
+    if work.failure.is_none()
+        && work.remaining() == 0
+        && queue_certificate_repairs(state, inputs, work)
+    {
+        #[cfg(feature = "schedule-trace")]
+        schedule_trace::record(work, || ScheduleStep::Repair);
     }
     let progress = work.progress();
     if let RecalcProgress::Pending { remaining } = progress {
@@ -2357,7 +2396,11 @@ fn apply(
     observer: &mut dyn ReadObserver,
 ) {
     match attempt {
-        Ok(Attempt::Suspended) => work.ready.push_front(node),
+        Ok(Attempt::Suspended) => {
+            work.ready.push_front(node);
+            #[cfg(feature = "schedule-trace")]
+            schedule_trace::record(work, || ScheduleStep::Yield(node.slot()));
+        }
         Ok(Attempt::NeedsOwner) => unreachable!("only a level worker returns NeedsOwner"),
         Ok(Attempt::AwaitExternal) => {
             let local = std::mem::take(&mut work.local);
@@ -5511,6 +5554,8 @@ fn next_node(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) -> 
             let stuck: Vec<NodeId> = work.waits_on.keys().copied().collect();
             work.waits_on.clear();
             work.waiting.clear();
+            #[cfg(feature = "schedule-trace")]
+            schedule_trace::record(work, || ScheduleStep::Stuck(schedule_trace::slots(&stuck)));
             if work.iterative_range() {
                 // Preserve the historical values needed by a later ordinary
                 // calculation; a refusal result would overwrite those seeds.
@@ -6103,8 +6148,12 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
             }
             work.order = order;
             work.next = 0;
+            #[cfg(feature = "schedule-trace")]
+            schedule_trace::record(work, || ScheduleStep::Wave);
         }
         Err(()) => {
+            #[cfg(feature = "schedule-trace")]
+            schedule_trace::record(work, || ScheduleStep::Refuse(schedule_trace::slots(&roots)));
             let refusal = NotModeled::Evaluation(EvalFault::NotModelled {
                 construct: "spill ranges that kept changing size within one recalculation",
                 owner: "dc-b1l",
@@ -6330,6 +6379,11 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
     }
     work.waits_on.insert(node, Wait { on, reference });
     work.waiting.entry(on).or_default().push(node);
+    #[cfg(feature = "schedule-trace")]
+    schedule_trace::record(work, || ScheduleStep::Wait {
+        node: node.slot(),
+        on: on.slot(),
+    });
 }
 
 /// Existing scalar Range admission, shared by static and closed-wait discovery.
@@ -6478,6 +6532,8 @@ fn resume_cycle(
                 .filter(|node| !progress.is_evaluated(*node) && !queued.contains(node)),
         );
     } else {
+        #[cfg(feature = "schedule-trace")]
+        schedule_trace::record(work, || ScheduleStep::Cycle(schedule_trace::slots(&chain)));
         // With iteration off no formula of the cycle is calculated (dc-10y).
         for member in chain {
             keep(state, inputs, work, member);
@@ -6672,6 +6728,8 @@ fn stage(
             work.ready.push_back(waiter);
         }
     }
+    #[cfg(feature = "schedule-trace")]
+    schedule_trace::record(work, || ScheduleStep::Stage(node.slot()));
 }
 
 /// The caller's observer during one formula's evaluation, shared by the engine's reader, which
@@ -7143,6 +7201,8 @@ fn queue_certificate_repairs(
             construct: "dependency or occupancy certificates that did not stabilize within the bounded recalculation",
             owner: "dc-hsa5",
         });
+        #[cfg(feature = "schedule-trace")]
+        schedule_trace::record(work, || ScheduleStep::Reject(schedule_trace::slots(&invalid)));
         for node in invalid {
             let done = refused(work, refusal.clone());
             stage(state, inputs, work, node, done);

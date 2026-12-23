@@ -7,7 +7,8 @@ use crate::scenario::{Drive, Standing, cell_name, key_at, sheet_id};
 use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
     ArrayKind, DeltaMirror, HostDelta, HostSession, Interest, ProjectedCell, ProjectedValue,
-    ProjectionRequest, SavePolicy, SkinIntent, project,
+    ProjectionRequest, SavePolicy, ScheduleRecord, SkinIntent, project, record_schedule,
+    take_schedule,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -44,10 +45,12 @@ pub(crate) enum Property {
     Followed,
     /// A formula entered again as it is shown is the same formula.
     Reentry,
+    /// The recalculations took only steps that the TLA+ model of the scheduler allows.
+    Modelled,
 }
 
 impl Property {
-    pub const ALL: [Property; 13] = [
+    pub const ALL: [Property; 14] = [
         Property::Sound,
         Property::Settled,
         Property::Refusal,
@@ -61,6 +64,7 @@ impl Property {
         Property::ThereAndBack,
         Property::Followed,
         Property::Reentry,
+        Property::Modelled,
     ];
 
     pub fn name(self) -> &'static str {
@@ -78,6 +82,7 @@ impl Property {
             Property::ThereAndBack => "there-and-back",
             Property::Followed => "followed",
             Property::Reentry => "reentry",
+            Property::Modelled => "modelled",
         }
     }
 
@@ -226,7 +231,17 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
         out: Checked::default(),
     };
     let began = Instant::now();
-    let plain = match guarded(|| run(case, Way::default())) {
+    let modelled = properties.contains(&Property::Modelled);
+    if modelled {
+        record_schedule();
+    }
+    let plain = guarded(|| run(case, Way::default()));
+    let schedule = if modelled {
+        take_schedule()
+    } else {
+        Vec::new()
+    };
+    let plain = match plain {
         Ok(plain) => plain,
         Err(failure) => {
             checker.out.failures.push(failure);
@@ -245,7 +260,7 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
         if checker.out.slow
             && !matches!(
                 property,
-                Property::Sound | Property::Settled | Property::Refusal
+                Property::Sound | Property::Settled | Property::Refusal | Property::Modelled
             )
         {
             continue;
@@ -261,6 +276,7 @@ pub(crate) fn check(case: &Case, properties: &[Property]) -> Checked {
             Property::Settled => checker.settled(&states),
             Property::Refusal => checker.refusal(&states),
             Property::Followed => checker.followed(&states),
+            Property::Modelled => checker.modelled(&schedule),
             Property::Fresh => checker.other_way(
                 *property,
                 &states,
@@ -401,6 +417,17 @@ impl Follower {
 }
 
 impl Checker<'_> {
+    fn modelled(&mut self, schedule: &[ScheduleRecord]) -> Result<(), Failure> {
+        let judged = super::waves::follow(schedule);
+        self.out.compared += judged.steps;
+        self.out.skipped += judged.outside;
+        judged.verdict.map_err(|(rule, detail)| Failure {
+            property: Property::Modelled,
+            kind: rule.to_owned(),
+            detail,
+        })
+    }
+
     /// Compares, counting; a skipped comparison agrees.
     fn alike(&mut self, a: &State, b: &State, except: Except) -> Result<(), Difference> {
         // While a circular reference stands, a cell keeps what it had before, so the way there shows.

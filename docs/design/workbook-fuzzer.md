@@ -95,8 +95,9 @@ Long runs belong on a host with time to spare, never in the ordinary check. What
 
 The TLA+ models (dc-c9xia, `docs/research/state-models/`) and the Lean proofs (dc-jb6wd) settle small state machines for every
 interleaving; the fuzzer runs the real engine on some. They meet in two places. A trace TLA+ finds against a
-model is written as a case here, to see whether the engine does it too. And the engine's recorded waves can be checked
-against the model's allowed steps, so that the model is known to describe the engine. The second is still to be built.
+model is written as a case here, to see whether the engine does it too. And the engine's recorded scheduler steps are checked
+against the model `Waves` in every case (property `modelled`); `traces` writes them for the TLA+ checker itself. How that was
+tested, and what it corrected in the model: `docs/research/state-models/E1-recalculation/README.md`, Recorded runs.
 
 ## What this replaced
 

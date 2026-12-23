@@ -14,7 +14,7 @@ portability = "native-only"
 calc-doc = { path = "../../crates/calc-doc" }
 calc-fml = { path = "../../crates/calc-fml" }
 calc-func = { path = "../../crates/calc-func" }
-calc-host = { path = "../../crates/calc-host" }
+calc-host = { path = "../../crates/calc-host", features = ["schedule-trace"] }
 calc-vba = { path = "../../crates/calc-vba" }
 calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "94bd39e13b079fc4c80432db9af4aaba558bfd41" }
 calc-verdict = { path = "../calc-verdict" }
