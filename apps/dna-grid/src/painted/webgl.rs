@@ -150,8 +150,17 @@ impl Painter {
             Gl::TEXTURE_2D, 0, at.0, at.1, size.0, size.1, Gl::RGBA, Gl::UNSIGNED_BYTE, Some(pixels)).ok()
     }
 
-    /// Makes room for a picture of this size.
+    /// The graphics chip was reset, by sleep or a new driver for one. This painter paints nothing more.
+    pub fn lost(&self) -> bool {
+        self.gl.is_context_lost()
+    }
+
+    /// Makes room for a picture of this size. `None` for one that the graphics chip cannot hold.
     fn fit(&mut self, width: i32, height: i32) -> Option<()> {
+        let most = self.gl.get_parameter(Gl::MAX_TEXTURE_SIZE).ok()?.as_f64()? as i32;
+        if width > most || height > most {
+            return None;
+        }
         if (self.canvas.width() as i32, self.canvas.height() as i32) != (width, height) {
             self.canvas.set_width(width as u32);
             self.canvas.set_height(height as u32);

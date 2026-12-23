@@ -255,6 +255,10 @@ pub(super) fn layer(
 ) -> impl IntoView {
     let host = NodeRef::<leptos::html::Div>::new();
     let blocks = StoredValue::new_local(BTreeMap::<(Pane, u32), Block>::new());
+    // The page keeps the element for the next picture, which puts its own blocks in it.
+    on_cleanup(move || {
+        blocks.try_update_value(|blocks| std::mem::take(blocks).into_values().for_each(|block| block.canvas.remove()));
+    });
     let plain = frame.plain();
     let paint = move || -> Option<()> {
         let host = host.get()?;
@@ -266,6 +270,14 @@ pub(super) fn layer(
         let editing = editing();
         let held = desk.held.try_with_value(Rc::clone)?;
         let mut painter = held.painter.borrow_mut();
+        if painter.as_ref()?.lost() {
+            // The table shows the cells until the chip is back.
+            let Some(new) = webgl::Painter::new(choice().as_deref() == Some("always")) else {
+                set_timeout(move || { desk.look.try_update(|look| *look += 1); }, std::time::Duration::from_secs(2));
+                return None;
+            };
+            *painter = Some(new);
+        }
         let painter = painter.as_mut()?;
         let characters = &held.characters;
         if characters.refused() {
