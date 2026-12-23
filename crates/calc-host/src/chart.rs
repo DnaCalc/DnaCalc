@@ -463,11 +463,11 @@ impl HostState {
         include: impl Fn(&calc_doc_model::Chart) -> bool,
         include_unplotted: bool,
     ) -> (Vec<ChartView>, usize) {
-        // A chart sheet a macro made has no loaded part and nothing unread (dc-oxh8w.23).
+        // A sheet this session made has no loaded part and nothing unread (dc-oxh8w.23).
         let no_charts = calc_doc_model::SheetCharts::default();
         let read = match self.loaded.sheet(sheet) {
             Some(loaded) => loaded.charts(),
-            None if is_chart_sheet(self, sheet) => &no_charts,
+            None if self.model().sheet_by_id(sheet).is_some() => &no_charts,
             None => return (Vec::new(), 0),
         };
         let theme = self.theme_colours();
@@ -548,11 +548,12 @@ impl HostState {
             .iter()
             .filter(|chart| include(chart))
         {
-            let Some(place) = self.frame_place(sheet, &chart.anchor, chart.edit_as.as_deref())
+            let Some(place) = self.frame_place(sheet, &chart.anchor, chart.edit_as.as_deref(), chart.made)
             else {
                 // Its cells were deleted: Excel deletes the chart with them.
                 continue;
             };
+            let chart = &*self.current_chart(sheet, chart);
             let layouts = layouts.as_ref().filter(|_| chart.plot_visible_only);
             let colours = chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>();
             let defaults = ChartDefaults::new(self.theme_line_widths(), chart.looks.older);
@@ -994,7 +995,7 @@ impl HostState {
         }
         let origin = CellKey::new(sheet, 1, 1).ok()?;
         let charts = self.model().definitions().charts(sheet);
-        let chart = charts.iter().find(|chart| chart.name == name)?;
+        let chart = self.current_chart(sheet, charts.iter().find(|chart| chart.name == name)?);
         let mut areas = Vec::new();
         for series in chart.plots.iter().flat_map(|plot| &plot.series) {
             for data in [&series.name, &series.categories, &series.values, &series.bubble_sizes] {
@@ -1078,13 +1079,9 @@ impl HostState {
 
     /// A drawing point's cell where the session's insertions and deletions moved it, with its
     /// offset in pixels; `None` when its cell was deleted.
-    fn chart_corner(&self, sheet: SheetId, point: &DrawingPoint) -> Option<ChartCorner> {
-        let (row, column) = (point.row + 1, point.column + 1);
-        let area = *self
-            .current_areas(sheet, &[(row, column, row, column)])
-            .first()?;
+    fn chart_corner(sheet: SheetId, point: &DrawingPoint) -> Option<ChartCorner> {
         Some(ChartCorner {
-            cell: area.first(),
+            cell: CellKey::new(sheet, point.row + 1, point.column + 1).ok()?,
             dx: point.column_offset as f64 / EMU_PER_PIXEL,
             dy: point.row_offset as f64 / EMU_PER_PIXEL,
         })
@@ -1113,132 +1110,61 @@ impl HostState {
         (size.0.is_finite() && size.1.is_finite() && size.0 > 0.0 && size.1 > 0.0).then_some(size)
     }
 
-    /// Where a drawing object's anchor puts it: a chart's, a shape's.
-    pub fn chart_place(&self, sheet: SheetId, anchor: &ChartAnchor) -> Option<ChartPlace> {
-        self.drawing_place(sheet, anchor, None)
-    }
-
-    /// Where a chart frame is: by its anchor, with `editAs="oneCell"` (moves but does not size) reported as `Sized`
-    /// from its top-left corner and `editAs="absolute"` as `Absolute` using the current row heights and column widths
-    /// (`shapes::kept_sizes` rewrites the stored anchor on row/column format changes and Save writes it, dc-zjsg.14).
+    /// Where a drawing object's frame is: a two-cell anchor's corners, `editAs="oneCell"` (moves but does not size)
+    /// reported as `Sized` from its top-left corner and `editAs="absolute"` as `Absolute`, using the current row heights
+    /// and column widths (`shapes::kept_sizes` rewrites the stored anchor on row/column format changes and Save writes
+    /// it, dc-zjsg.14). An object of the file has the anchor the file states, moved here through the session's row and
+    /// column inserts and deletes as the save moves the stored part; one the session `made` has the anchor it has now.
+    /// `None` where all its cells were deleted.
     pub fn frame_place(
         &self,
         sheet: SheetId,
         anchor: &ChartAnchor,
         edit_as: Option<&str>,
+        made: bool,
     ) -> Option<ChartPlace> {
-        let (ChartAnchor::TwoCell { from, to }, Some("oneCell" | "absolute")) = (anchor, edit_as)
-        else {
-            return self.drawing_place(sheet, anchor, edit_as);
-        };
-        let start = if edit_as == Some("absolute") {
-            ChartCorner {
-                cell: CellKey::new(sheet, from.row + 1, from.column + 1).ok()?,
-                dx: from.column_offset as f64 / EMU_PER_PIXEL,
-                dy: from.row_offset as f64 / EMU_PER_PIXEL,
+        let anchor = self.current_anchor(sheet, anchor, edit_as, made)?;
+        let px = |emu: i64| emu as f64 / EMU_PER_PIXEL;
+        Some(match &anchor {
+            ChartAnchor::TwoCell { from, .. } if matches!(edit_as, Some("oneCell" | "absolute")) => {
+                let (left, top, width, height) = self.anchor_rectangle(sheet, &anchor);
+                let px = crate::facts::REFERENCE_DPI / 72.0;
+                let (width, height) = (width * px, height * px);
+                if edit_as == Some("absolute") {
+                    ChartPlace::Absolute { x: left * px, y: top * px, width, height }
+                } else {
+                    ChartPlace::Sized { from: Self::chart_corner(sheet, from)?, width, height }
+                }
             }
-        } else {
-            self.chart_corner(sheet, from)?
-        };
-        let current_from = DrawingPoint {
-            column: start.cell.column() - 1,
-            column_offset: from.column_offset,
-            row: start.cell.row() - 1,
-            row_offset: from.row_offset,
-        };
-        let current_to = DrawingPoint {
-            column: current_from.column + to.column.saturating_sub(from.column),
-            column_offset: to.column_offset,
-            row: current_from.row + to.row.saturating_sub(from.row),
-            row_offset: to.row_offset,
-        };
-        let (left, top, width, height) = self.anchor_rectangle(
-            sheet,
-            &ChartAnchor::TwoCell {
-                from: current_from,
-                to: current_to,
-            },
-        );
-        let px = crate::facts::REFERENCE_DPI / 72.0;
-        if edit_as == Some("absolute") {
-            return Some(ChartPlace::Absolute {
-                x: left * px,
-                y: top * px,
-                width: width * px,
-                height: height * px,
-            });
-        }
-        Some(ChartPlace::Sized {
-            from: start,
-            width: width * px,
-            height: height * px,
+            ChartAnchor::TwoCell { from, to } => {
+                ChartPlace::Cells { from: Self::chart_corner(sheet, from)?, to: Self::chart_corner(sheet, to)? }
+            }
+            ChartAnchor::OneCell { from, width, height } => {
+                ChartPlace::Sized { from: Self::chart_corner(sheet, from)?, width: px(*width), height: px(*height) }
+            }
+            ChartAnchor::Absolute { x, y, width, height } => {
+                ChartPlace::Absolute { x: px(*x), y: px(*y), width: px(*width), height: px(*height) }
+            }
         })
     }
 
-    /// Where a drawing object's anchor puts it now, moved through the session's row and column inserts and deletes as
-    /// Excel moves an object over inserted or deleted cells (the save's anchor pass does the same to the stored part):
-    /// a two-cell anchor's corners each to where their cell goes; a one-cell anchor, or a two-cell one whose `editAs`
-    /// is `oneCell`, by its top-left corner with its span kept; a two-cell anchor whose `editAs` is `absolute` not at all.
-    pub fn drawing_place(
-        &self,
-        sheet: SheetId,
-        anchor: &ChartAnchor,
-        edit_as: Option<&str>,
-    ) -> Option<ChartPlace> {
-        let px = |emu: i64| emu as f64 / EMU_PER_PIXEL;
-        if let ChartAnchor::TwoCell { from, to } = anchor
-            && matches!(edit_as, Some("oneCell" | "absolute"))
-        {
-            let start = if edit_as == Some("absolute") {
-                ChartCorner {
-                    cell: CellKey::new(sheet, from.row + 1, from.column + 1).ok()?,
-                    dx: px(from.column_offset),
-                    dy: px(from.row_offset),
-                }
-            } else {
-                self.chart_corner(sheet, from)?
-            };
-            let end = ChartCorner {
-                cell: CellKey::new(
-                    sheet,
-                    start.cell.row() + to.row.saturating_sub(from.row),
-                    start.cell.column() + to.column.saturating_sub(from.column),
-                )
-                .ok()?,
-                dx: px(to.column_offset),
-                dy: px(to.row_offset),
-            };
-            return Some(ChartPlace::Cells {
-                from: start,
-                to: end,
-            });
+    /// An object's anchor on the sheet as it is now (see [`HostState::frame_place`]).
+    pub(crate) fn current_anchor(&self, sheet: SheetId, anchor: &ChartAnchor, edit_as: Option<&str>, made: bool) -> Option<ChartAnchor> {
+        let edits = self.axis_edits.iter().filter(|edit| !made && edit.sheet() == sheet);
+        edits.copied().try_fold(anchor.clone(), |anchor, edit| calc_doc_model::moved_anchor(edit, &anchor, edit_as))
+    }
+
+    /// The chart with its formulas as they read now: those of a chart the file holds are moved through the session's row
+    /// and column inserts and deletes.
+    pub fn current_chart<'a>(&self, sheet: SheetId, chart: &'a calc_doc_model::Chart) -> std::borrow::Cow<'a, calc_doc_model::Chart> {
+        if chart.made || self.axis_edits.is_empty() {
+            return std::borrow::Cow::Borrowed(chart);
         }
-        Some(match anchor {
-            ChartAnchor::TwoCell { from, to } => ChartPlace::Cells {
-                from: self.chart_corner(sheet, from)?,
-                to: self.chart_corner(sheet, to)?,
-            },
-            ChartAnchor::OneCell {
-                from,
-                width,
-                height,
-            } => ChartPlace::Sized {
-                from: self.chart_corner(sheet, from)?,
-                width: px(*width),
-                height: px(*height),
-            },
-            ChartAnchor::Absolute {
-                x,
-                y,
-                width,
-                height,
-            } => ChartPlace::Absolute {
-                x: px(*x),
-                y: px(*y),
-                width: px(*width),
-                height: px(*height),
-            },
-        })
+        let mut chart = chart.clone();
+        for formula in chart.formulas_mut() {
+            *formula = self.current_reference(formula, sheet);
+        }
+        std::borrow::Cow::Owned(chart)
     }
 
     /// A reference the file wrote on `sheet`, rewritten through the session's row and column inserts and deletes.
@@ -1280,8 +1206,7 @@ impl HostState {
         layouts: Option<&AxisLayouts>,
     ) -> (Vec<Option<CalcValue>>, bool) {
         if let Some(values) = data.formula.as_deref().and_then(|formula| {
-            let current = self.current_reference(formula, origin.sheet());
-            self.formula_values(&current, origin, origin, layouts)
+            self.formula_values(formula, origin, origin, layouts)
         }) {
             return (values, false);
         }
@@ -1314,7 +1239,7 @@ impl HostState {
         layouts: Option<&AxisLayouts>,
     ) -> Option<(Vec<Option<CalcValue>>, Vec<Vec<Option<String>>>)> {
         let area = |data: &Option<ChartData>| {
-            let formula = self.current_reference(data.as_ref()?.formula.as_deref()?, origin.sheet());
+            let formula = data.as_ref()?.formula.as_deref()?;
             match self.resolve_reference_text(origin, formula.trim_start_matches('=')) {
                 crate::ReferenceTarget::Area(area) => Some(area),
                 _ => None,
@@ -1405,7 +1330,7 @@ impl HostState {
         origin: CellKey,
         layouts: Option<&AxisLayouts>,
     ) -> Vec<Option<String>> {
-        if cached || !self.axis_edits.is_empty() {
+        if cached {
             return Vec::new();
         }
         let Some(formula) = data.and_then(|data| data.formula.as_deref()) else {
@@ -1561,9 +1486,9 @@ pub(crate) fn prepare_properties(
     if revision != host.revision().get() {
         return Err("The workbook changed; reopen the chart controls (dc-zjsg)".into());
     }
-    // A chart sheet a macro made has no loaded part (dc-oxh8w.23).
+    // A sheet added since the file was opened has no loaded part (dc-oxh8w.23).
     let source = host.loaded().sheet(sheet);
-    if source.is_none() && !is_chart_sheet(host, sheet) {
+    if source.is_none() && host.model().sheet_by_id(sheet).is_none() {
         return Err("The chart worksheet no longer exists".into());
     }
     if source.is_some_and(|s| s.is_macro_sheet()) || host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
@@ -1627,7 +1552,7 @@ pub(crate) fn prepare_series(
 ) -> Result<Vec<crate::CellEdit>, String> {
     // Reuse the chart target, protection, format and revision checks.
     prepare_properties(host, sheet, revision, part, None, false, None)?;
-    if !host.axis_edits.is_empty() {
+    if !host.axis_edits.is_empty() && file_held(host, part) {
         return Err("Save and reopen before editing chart sources after inserting or deleting rows or columns (dc-zjsg)".into());
     }
     let mut charts = host.model().definitions().charts(sheet).to_vec();
@@ -3091,23 +3016,16 @@ pub(crate) fn is_chart_sheet(host: &HostState, sheet: SheetId) -> bool {
 }
 
 fn editable(host: &HostState, sheet: SheetId, fail: &dyn Fn(&str) -> String) -> Result<(), String> {
-    // A chart sheet a macro made has no loaded part yet; the saver writes it from the model.
+    // A sheet added since the file was opened has no loaded part; the saver writes it from the model.
     let source = host.loaded().sheet(sheet);
-    if source.is_none() && !is_chart_sheet(host, sheet) {
-        return Err(fail(
-            "Save and reopen the new worksheet before creating a chart",
-        ));
+    if source.is_none() && host.model().sheet_by_id(sheet).is_none() {
+        return Err(fail("The sheet is not in the workbook any more"));
     }
     if source.is_some_and(|s| s.is_macro_sheet()) || host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
         return Err(fail("Creating charts requires an editable worksheet"));
     }
     if host.loaded().workbook_part().ends_with(".bin") {
         return Err(fail("Save as XLSX and reopen before creating charts"));
-    }
-    if !host.axis_edits.is_empty() {
-        return Err(fail(
-            "Save and reopen before creating charts after row or column insertion or deletion",
-        ));
     }
     Ok(())
 }
@@ -3498,10 +3416,11 @@ pub(crate) fn prepare_move(
         {
             return Err(fail("Use a position and a size on the worksheet"));
         }
-        chart.anchor = calc_doc_model::ChartAnchor::TwoCell {
+        let anchor = calc_doc_model::ChartAnchor::TwoCell {
             from: host.point_at(to, left, top),
             to: host.point_at(to, left + width, top + height),
         };
+        chart.anchor = crate::shapes::stated_anchor(host, to, anchor, &chart).map_err(|reason| fail(&reason))?;
     }
     // A chart the file holds keeps its name and its part: its frame is written anew on the sheet that receives it.
     if !file_held {
@@ -3929,6 +3848,7 @@ pub(crate) fn assemble(
         unique_next: new.unique_start,
         title: new.title,
         title_formula: None,
+        made: true,
         auto_title_deleted: new.auto_title_deleted,
         plot_visible_only: true,
         legend: match kind {
@@ -4006,10 +3926,11 @@ pub(crate) fn prepare_frame(
             return Err(fail("Use a position and a size on the worksheet"));
         }
         // Excel writes a macro's chart as a two-cell anchor (dc-piw0 Q0).
-        charts[index].anchor = ChartAnchor::TwoCell {
+        let anchor = ChartAnchor::TwoCell {
             from: host.point_at(sheet, left, top),
             to: host.point_at(sheet, left + width, top + height),
         };
+        charts[index].anchor = crate::shapes::stated_anchor(host, sheet, anchor, &charts[index]).map_err(|reason| fail(&reason))?;
     }
     host.loaded()
         .check_chart_set_on(sheet, &charts, is_chart_sheet(host, sheet))

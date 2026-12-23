@@ -58,7 +58,7 @@ pub(crate) fn worksheet_objects(
             // A chart keeps its name but not its id. Its frame is no drawing the reader holds.
             let layer = layer(&|(id, name)| *name == chart.name && !shape_ids.contains(id));
             let design = print.is_none().then(|| definitions.charts(id).iter().find(|held| held.part == chart.part)).flatten()
-                .map(|held| Box::new(crate::chart_design::facts(host, id, held)));
+                .map(|held| Box::new(crate::chart_design::facts(host, id, &host.current_chart(id, held))));
             let plots = chart
                 .plots
                 .into_iter()
@@ -103,7 +103,7 @@ pub(crate) fn worksheet_objects(
         }
         let scope = if shape.kind == ShapeKind::Picture { print } else { restricted };
         if let Some(regions) = scope
-            && let Some(place) = host.frame_place(id, &shape.anchor, shape.edit_as.as_deref())
+            && let Some(place) = host.frame_place(id, &shape.anchor, shape.edit_as.as_deref(), shape.made)
             && !regions.intersects(place, shape.rotation)
         {
             meter.work(0, 1, 0)?;
@@ -132,7 +132,7 @@ pub(crate) fn worksheet_objects(
         .filter(|display| {
             let control = &display.view.control;
             print.is_none_or(|regions| {
-                control.prints && host.frame_place(id, &control.anchor, None).is_none_or(|place| regions.intersects(place, 0))
+                control.prints && host.frame_place(id, &control.anchor, None, false).is_none_or(|place| regions.intersects(place, 0))
             })
         })
         .map(|display| {
@@ -148,7 +148,7 @@ pub(crate) fn worksheet_objects(
                 id: control.id,
                 name: control.name,
                 kind: control.kind,
-                frame: host.frame_place(id, &control.anchor, None).map(frame),
+                frame: host.frame_place(id, &control.anchor, None, false).map(frame),
                 caption: control.caption,
                 linked_cell,
                 linked_value: linked_cell.and(view.linked.as_ref().map(raw)),
@@ -270,7 +270,7 @@ fn drawing(
         name: shape.name.clone(),
         kind,
         frame: host
-            .frame_place(sheet.id(), &shape.anchor, shape.edit_as.as_deref())
+            .frame_place(sheet.id(), &shape.anchor, shape.edit_as.as_deref(), shape.made)
             .map(frame),
         hidden: shape.hidden,
         rotation: shape.rotation,

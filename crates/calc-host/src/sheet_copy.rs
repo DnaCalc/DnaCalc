@@ -515,23 +515,11 @@ fn retarget_chart(
     mut chart: calc_doc_model::Chart,
     copied: &impl Fn(&str) -> Option<String>,
 ) -> calc_doc_model::Chart {
-    let swap = |formula: &mut Option<String>| {
-        if let Some(text) = formula
-            && let Some(next) = copied(text)
-        {
-            *text = next;
-        }
-    };
-    swap(&mut chart.title_formula);
-    for plot in &mut chart.plots {
-        for series in &mut plot.series {
-            for data in [&mut series.name, &mut series.categories, &mut series.values]
-                .into_iter()
-                .flatten()
-            {
-                swap(&mut data.formula);
-            }
+    for formula in chart.formulas_mut() {
+        if let Some(next) = copied(formula) {
+            *formula = next;
         }
     }
+    chart.made = true;
     chart
 }

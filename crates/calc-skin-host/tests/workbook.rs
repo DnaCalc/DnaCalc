@@ -10493,3 +10493,150 @@ fn dc_sei2d__apply_names_writes_the_chosen_names_in_the_formulas() {
     assert_eq!((formula(20), formula(21)), ("=Rate*2".to_owned(), "=SUM(Parts)+Rate".to_owned()));
     assert!(matches!(apply(6, &["Rate", "Parts"], false), Err(Refusal::Excel { .. })));
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__charts_shapes_pictures_and_sparklines_go_on_a_sheet_just_added() {
+    use calc_skin::NewDrawing;
+    let (mut host, first) = workbook();
+    let mut number = 0;
+    let mut run = |host: &SkinHost, sheet: Sheet, change: ModelChange| {
+        number += 1;
+        let operator = port(host);
+        let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = operator.commit(revised(number, stamp, change));
+        while host.advance() {}
+        done
+    };
+    let last = |host: &SkinHost| host.with_session(SelectionCause::Open, |session| Sheet::of(session.host().sheets().last().unwrap().id()));
+    run(&host, first, ModelChange::InsertWorksheetAfter { after: first }).unwrap();
+    let mut sheet = last(&host);
+    assert_ne!(sheet, first);
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+
+    let operator = port(&host);
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let mut data = batch(100, (1..=3).flat_map(|row| (1..=3).map(move |column| (row, column)))
+        .map(|(row, column)| enter(at(sheet, row, column), &(row * 10 + column).to_string())).collect());
+    (data.workbook, data.base) = (Some(stamp.workbook), Some(stamp.model));
+    operator.commit(data).unwrap();
+    while host.advance() {}
+
+    let range = Area(at(sheet, 1, 1), at(sheet, 3, 3));
+    let chart = ModelChange::InsertChart { selected: range, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)) };
+    run(&host, sheet, chart).unwrap();
+    let frame = |x: f64| ObjectFrame::Absolute { x, y: 40.0, width: 96.0, height: 48.0 };
+    let dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    for (x, drawing) in [
+        (10.0, NewDrawing::Shape { geometry: "ellipse".into(), caption: "Oval".into() }),
+        (120.0, NewDrawing::TextBox),
+        (230.0, NewDrawing::Picture { data_url: dot.into(), description: Some("dot.png".into()) }),
+    ] {
+        run(&host, sheet, ModelChange::InsertDrawing { sheet, drawing, frame: frame(x) }).unwrap();
+    }
+    run(&host, sheet, ModelChange::InsertSparklines { data: range, cells: Area(at(sheet, 1, 5), at(sheet, 3, 5)), kind: SparklineKind::Line }).unwrap();
+
+    let facts = |host: &SkinHost, sheet: Sheet| {
+        let objects = read_objects(&port(host), sheet);
+        let mut drawings: Vec<_> = objects.drawings.iter().map(|drawing| (drawing.kind, drawing.name.clone(), drawing.frame.clone())).collect();
+        drawings.sort_by(|a, b| a.1.cmp(&b.1));
+        let sparklines = host.with_session(SelectionCause::Open, |session| {
+            session.host().model().definitions().sparklines(sheet.id()).iter()
+                .flat_map(|group| group.sparklines.iter().map(|one| format!("{} {}", one.cell, one.data))).collect::<Vec<_>>()
+        });
+        let design = objects.charts[0].design.clone().unwrap();
+        (objects.charts.len(), design.kind, design.title, design.source.map(|area| (area.0.2, area.0.3, area.1.2, area.1.3)), drawings, sparklines)
+    };
+    let before = facts(&host, sheet);
+    assert_eq!((before.0, before.4.len(), before.5.len()), (1, 3, 3));
+    assert!(before.5[0].ends_with("!A1:C1"), "{:?}", before.5);
+
+    let mut saved = Vec::new();
+    host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+    let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    host = SkinHost::new(again);
+    while host.advance() {}
+    sheet = last(&host);
+    assert_eq!(facts(&host, sheet), before);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_nje6x__a_new_chart_and_a_new_shape_go_into_rows_just_inserted_and_move_with_their_cells() {
+    use calc_skin::NewDrawing;
+    let (mut host, mut sheet) = workbook();
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let mut number = 0;
+    let mut run = |host: &SkinHost, sheet: Sheet, changes: Vec<Change>| {
+        number += 1;
+        let operator = port(host);
+        let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let mut edit = batch(number, changes);
+        (edit.workbook, edit.base) = (Some(stamp.workbook), Some(stamp.model));
+        operator.commit(edit).unwrap();
+        while host.advance() {}
+    };
+    let model = |change| vec![Change::Model(change)];
+    let rows = |sheet, first, last| Area(at(sheet, first, 1), at(sheet, last, 1));
+    let above = |first, last| ModelChange::InsertCells { selected: rows(sheet, first, last), shift: InsertShift::EntireRow };
+    run(&host, sheet, (1..=3).flat_map(|row| (1..=2).map(move |column| (row, column)))
+        .map(|(row, column)| enter(at(sheet, row, column), &(row * 10 + column).to_string())).collect());
+    // Two rows above the data, then a row inside it, filled.
+    run(&host, sheet, model(above(1, 2)));
+    run(&host, sheet, model(above(5, 5)));
+    run(&host, sheet, vec![enter(at(sheet, 5, 1), "91"), enter(at(sheet, 5, 2), "92")]);
+    let selected = Area(at(sheet, 3, 1), at(sheet, 6, 2));
+    run(&host, sheet, model(ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 1, 1), at(sheet, 30, 12)) }));
+    let name = |host: &SkinHost, sheet: Sheet| match read_objects(&port(host), sheet).charts.remove(0).source {
+        SourceRef::Object { name, .. } => name,
+        other => panic!("a chart is an object: {other:?}"),
+    };
+    let corner = |row, column| calc_skin::ObjectCorner { cell: at(sheet, row, column), dx: 0.0, dy: 0.0 };
+    let frame = |top, bottom| ObjectFrame::Cells { from: corner(top, 4), to: corner(bottom, 8) };
+    run(&host, sheet, model(ModelChange::PlaceObjects { sheet, places: vec![(name(&host, sheet), frame(1, 5))] }));
+    let shape = NewDrawing::Shape { geometry: "rect".into(), caption: "Rectangle".into() };
+    run(&host, sheet, model(ModelChange::InsertDrawing { sheet, drawing: shape, frame: frame(2, 5) }));
+
+    let rows_of = |frame: &ObjectFrame| match frame {
+        ObjectFrame::Cells { from, to } => (from.cell.2, to.cell.2),
+        other => panic!("a frame between cells: {other:?}"),
+    };
+    let facts = |host: &SkinHost, sheet: Sheet| {
+        let objects = read_objects(&port(host), sheet);
+        let chart = &objects.charts[0];
+        let source = chart.design.as_ref().unwrap().source.unwrap();
+        let values: Vec<_> = chart.data.plots[0].series.iter().map(|series| series.values.iter().map(|bits| bits.map(f64::from_bits)).collect::<Vec<_>>()).collect();
+        (rows_of(&chart.frame), rows_of(objects.drawings[0].frame.as_ref().unwrap()), (source.0.2, source.1.2), values)
+    };
+    let first = facts(&host, sheet);
+    assert_eq!((first.0, first.1, first.2), ((1, 5), (2, 5), (3, 6)));
+    assert_eq!(first.3[1], [12.0, 22.0, 92.0, 32.0].map(Some));
+
+    // A row above all, one inside the data and the objects, and a deleted one move both.
+    run(&host, sheet, model(above(1, 1)));
+    run(&host, sheet, model(above(5, 5)));
+    let second = facts(&host, sheet);
+    assert_eq!((second.0, second.1, second.2), ((2, 7), (3, 7), (4, 8)));
+    port(&host).run(Operation::Undo).unwrap();
+    port(&host).run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!(facts(&host, sheet), first);
+    run(&host, sheet, model(ModelChange::DeleteCells { selected: rows(sheet, 1, 1), shift: DeleteShift::EntireRow }));
+    // Another name for the sheet is the chart's too.
+    run(&host, sheet, model(ModelChange::RenameSheet { sheet, name: "New name".into() }));
+    let last = facts(&host, sheet);
+    assert_eq!((last.0, last.1, last.2), ((1, 4), (1, 4), (2, 5)));
+
+    let mut saved = Vec::new();
+    host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+    let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    sheet = Sheet::of(again.host().sheets()[0].id());
+    host = SkinHost::new(again);
+    while host.advance() {}
+    assert_eq!(facts(&host, sheet), last);
+    // The chart the file holds now, after a row more.
+    run(&host, sheet, model(ModelChange::InsertCells { selected: rows(sheet, 1, 1), shift: InsertShift::EntireRow }));
+    let held = facts(&host, sheet);
+    assert_eq!((held.0, held.1, held.2), ((2, 5), (2, 5), (3, 6)));
+    assert_eq!(held.3, last.3);
+}

@@ -712,6 +712,7 @@ fn empty(part: String) -> Chart {
         unique_next: 0,
         title: None,
         title_formula: None,
+        made: true,
         auto_title_deleted: false,
         plot_visible_only: true,
         legend: None,
@@ -1058,6 +1059,8 @@ pub(crate) fn add_with(
             _ => chart,
         };
         let mut bytes = render(chart)?;
+        // A chart of this session is already where the row and column edits moved it.
+        let structural = structural.filter(|_| !chart.made);
         if let Some((edits, before)) = structural {
             for &edit in edits.edits() {
                 let xml = crate::xml::XmlPart::new(
@@ -1160,7 +1163,7 @@ pub(crate) fn add_with(
     let mut shape_frames = Vec::new();
     for shape in new_shapes {
         let body = super::super::shapes::frame(shape, &remap, &media, &stored_element)?;
-        shape_frames.push(finish_body(body, &drawing, source, structural)?);
+        shape_frames.push(finish_body(body, &drawing, source, structural.filter(|_| !shape.made))?);
     }
     match plan.and_then(|p| p.layout.as_deref()) {
         Some(layout) => xml = xml.with_bytes(super::stored::arrange(&xml, layout, &shape_frames, &frames)?),

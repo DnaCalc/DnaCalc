@@ -210,6 +210,10 @@ pub enum ShapeOrder {
 struct Stored(std::collections::BTreeMap<u32, ShapeKind>);
 
 impl Stored {
+    fn of(host: &HostState, sheet: SheetId) -> Self {
+        Stored(host.loaded().model().definitions().shapes(sheet).iter().map(|s| (s.id, s.kind)).collect())
+    }
+
     fn holds(&self, shape: &Shape) -> bool {
         self.0.get(&shape.id) == Some(&shape.kind)
     }
@@ -1178,11 +1182,12 @@ pub(crate) fn prepare(
     if revision != host.revision().get() {
         return Err(refusal("The workbook changed; read the shapes again"));
     }
-    let source = host
-        .loaded()
-        .sheet(sheet)
-        .ok_or_else(|| refusal("Save and reopen the new worksheet before adding a shape"))?;
-    if source.is_macro_sheet() || host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
+    // A worksheet added since the file was opened has no loaded part; the save writes it from the model.
+    let source = host.loaded().sheet(sheet);
+    if source.is_none() && host.model().sheet_by_id(sheet).is_none_or(|s| s.kind() != calc_doc_model::SheetKind::Worksheet) {
+        return Err(refusal("Drawing objects need an editable worksheet"));
+    }
+    if source.is_some_and(|source| source.is_macro_sheet()) || host.protection_refuses(sheet, crate::ProtectedEdit::Objects).unwrap_or(true) {
         return Err(refusal("Drawing objects need an editable worksheet"));
     }
     if host.loaded().workbook_part().ends_with(".bin") {
@@ -1192,16 +1197,7 @@ pub(crate) fn prepare(
     let mut shapes = frame.current(host, host.shapes(sheet));
     // The file's own top-level objects, by identity (a deleted one's identity is never issued again, so one is
     // stored while it is at the top level with its kind): a stored one's rectangle is its anchor's.
-    let originals = Stored(
-        host.loaded()
-            .model()
-            .definitions()
-            .shapes(sheet)
-            .iter()
-            .map(|s| (s.id, s.kind))
-            .collect(),
-    );
-    let originals = &originals;
+    let originals = &Stored::of(host, sheet);
     let find = |shapes: &[Shape], id: u32| -> Result<usize, String> {
         let index = shapes
             .iter()
@@ -1704,7 +1700,7 @@ pub(crate) fn prepare(
             reroute(host, sheet, &mut shapes, index, originals);
         }
     }
-    let shapes = frame.stored(host, host.shapes(sheet), shapes)?;
+    let shapes = frame.stored(originals, host.shapes(sheet), shapes)?;
     host.loaded()
         .check_shape_set(sheet, &shapes)
         .map_err(|e| e.to_string())?;
@@ -1714,7 +1710,8 @@ pub(crate) fn prepare(
 /// The session's row and column inserts and deletes on one sheet. The model holds a drawing object's anchor as the
 /// file states it and the save moves the stored part through these edits, so an edit of an object works on its anchor
 /// moved through them (where it is now: [`Frame::current`]) and writes the result back through them undone
-/// ([`Frame::stored`]); an object the edit leaves where it is keeps its anchor exactly.
+/// ([`Frame::stored`]); an object the edit leaves where it is keeps its anchor exactly. An object the session made has
+/// the anchor it has now: the model moves it with its cells (dc-nje6x).
 struct Frame(Vec<calc_doc_model::AxisEdit>);
 
 impl Frame {
@@ -1828,20 +1825,11 @@ impl Frame {
             return shapes;
         }
         let sheet = self.0[0].sheet();
-        let stored = Stored(
-            host.loaded()
-                .model()
-                .definitions()
-                .shapes(sheet)
-                .iter()
-                .map(|s| (s.id, s.kind))
-                .collect(),
-        );
+        let stored = Stored::of(host, sheet);
         for s in &mut shapes {
-            let Some(anchor) = self.map_anchor(&s.anchor, s.edit_as.as_deref(), false) else {
-                continue;
-            };
-            s.anchor = anchor;
+            if !s.made && let Some(anchor) = self.map_anchor(&s.anchor, s.edit_as.as_deref(), false) {
+                s.anchor = anchor;
+            }
             if !stored.holds(s) {
                 let r = host.anchor_rectangle(sheet, &s.anchor);
                 let (l, t, w, h) = if quarter(s.rotation) { swapped(r) } else { r };
@@ -1861,14 +1849,15 @@ impl Frame {
     /// object's corner lies in cells the session inserted (it has no place in the file's coordinates).
     fn stored(
         &self,
-        _host: &HostState,
+        file: &Stored,
         before: &[Shape],
         mut now: Vec<Shape>,
     ) -> Result<Vec<Shape>, String> {
-        if self.0.is_empty() {
-            return Ok(now);
-        }
         for s in &mut now {
+            s.made = !file.holds(s);
+            if s.made || self.0.is_empty() {
+                continue;
+            }
             let original = before.iter().find(|b| b.id == s.id && b.kind == s.kind);
             if let Some(b) = original
                 && self
@@ -1885,6 +1874,17 @@ impl Frame {
         }
         Ok(now)
     }
+}
+
+/// The place `anchor` a chart takes now, as the model holds it: for a chart of the file with the session's row and column
+/// edits undone, as the save moves it through them.
+pub(crate) fn stated_anchor(host: &HostState, sheet: SheetId, anchor: ChartAnchor, chart: &calc_doc_model::Chart) -> Result<ChartAnchor, String> {
+    if chart.made {
+        return Ok(anchor);
+    }
+    Frame::new(host, sheet)
+        .map_anchor(&anchor, chart.edit_as.as_deref(), true)
+        .ok_or_else(|| "Save and reopen before placing a chart of the file in rows or columns inserted since it was opened".into())
 }
 
 /// The shapes and charts of `sheet` after the row and column format edits `edits` (dc-zjsg.4, dc-zjsg.14), as Excel
@@ -2017,7 +2017,7 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
     let mut out = Vec::new();
     if any {
         // A shape whose corner would lie in inserted cells has no place in the file's coordinates: left as it is.
-        if let Ok(shapes) = frame.stored(host, host.shapes(sheet), shapes) {
+        if let Ok(shapes) = frame.stored(&Stored::of(host, sheet), host.shapes(sheet), shapes) {
             out.push(CellEdit::Shapes { sheet, shapes });
         }
     }
@@ -2029,14 +2029,17 @@ pub(crate) fn kept_sizes(host: &HostState, sheet: SheetId, edits: &[CellEdit]) -
             if !matches!(c.edit_as.as_deref(), Some("oneCell" | "absolute")) {
                 continue;
             }
-            let Some(current) = frame.map_anchor(&orig.anchor, orig.edit_as.as_deref(), false)
+            let map = |anchor: &ChartAnchor, back| {
+                if orig.made { Some(anchor.clone()) } else { frame.map_anchor(anchor, orig.edit_as.as_deref(), back) }
+            };
+            let Some(current) = map(&orig.anchor, false)
             else {
                 continue;
             };
             let Some(kept) = keep(&current, orig.edit_as.as_deref()) else {
                 continue;
             };
-            let Some(stored) = frame.map_anchor(&kept, orig.edit_as.as_deref(), true) else {
+            let Some(stored) = map(&kept, true) else {
                 continue;
             };
             if stored != orig.anchor {

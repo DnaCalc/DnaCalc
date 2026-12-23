@@ -1428,23 +1428,15 @@ fn stage_slice<T>(
                     owner: "dc-2g5fn",
                 });
             }
-            // A chart sheet holds no cell, so no chart series refers to it: renaming or removing one leaves the
-            // charts a session authored as they are (dc-oxh8w.23).
+            // The model rewrites the references of the charts this session made, and the save those of the file's.
             let on_chart_sheet = host
                 .model
                 .sheet_by_id(*sheet)
                 .is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart);
-            let authored_charts = !on_chart_sheet && host
-                .model
-                .definitions()
-                .all_charts()
-                .flat_map(|(_, charts)| charts)
-                .any(|chart| !crate::chart::file_held(host, &chart.part));
             if host.loaded.defined_names_outside_model() != 0
                 || !host.loaded.layout_warnings().is_empty()
                 || host.model.definitions().unloaded_cells().next().is_some()
                 || !host.loaded.sheet_reference_metadata_supported()
-                || authored_charts
                 || host.loaded.sheets().iter().any(|s| !host.loaded.sheet_rename_metadata_supported(s.id())
                     || s.conditional_formats().iter().any(|b| b.unread_container)
                     || s.charts().unread != 0 || s.is_macro_sheet()
@@ -1455,7 +1447,7 @@ fn stage_slice<T>(
                 || (is_remove && (
                     host.model.layout().blocks().iter().any(|b| b.anchor().is_some_and(|a| a.sheet() == *sheet))
                     || host.model.definitions().tables().iter().any(|t| t.sheet == *sheet)
-                    || !on_chart_sheet && !host.model.definitions().charts(*sheet).is_empty()))
+                    || !on_chart_sheet && host.model.definitions().charts(*sheet).iter().any(|chart| !chart.made)))
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
                     "Renaming or deleting sheets with layout, table, rule, chart or other package references is not modelled (dc-971p); nothing changed"

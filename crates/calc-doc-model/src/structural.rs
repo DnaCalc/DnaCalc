@@ -7,6 +7,7 @@
 //! references of every formula and defined name, so this package keeps depending on no formula
 //! language.
 
+use crate::chart::{ChartAnchor, DrawingPoint};
 use crate::definitions::{ArrayFormula, DefinedName, Definitions, NameScope};
 use crate::input::{CellInput, FormulaText};
 use crate::op::{Axis, AxisChange, AxisEdit, OpBatch, SheetEdit, WorkbookOp};
@@ -86,6 +87,40 @@ pub fn moved_position(edit: AxisEdit, index: u32) -> Option<u32> {
             }
         }
     }
+}
+
+/// A drawing object's anchor after `edit` on its sheet, as Excel moves an object with its cells: a two-cell anchor's
+/// corners each with their cell; a one-cell anchor, or a two-cell one whose `editAs` is `oneCell`, by its top-left
+/// corner with its span kept; an absolute one not at all. A corner whose cell is deleted goes to where the deleted
+/// cells were. `None` where the edit deletes both corners' cells.
+pub fn moved_anchor(edit: AxisEdit, anchor: &ChartAnchor, edit_as: Option<&str>) -> Option<ChartAnchor> {
+    let rows = edit.axis() == Axis::Rows;
+    let index = |point: &DrawingPoint| if rows { point.row } else { point.column };
+    let deleted = |point: &DrawingPoint| edit.change() == AxisChange::Delete && moved_position(edit, index(point) + 1).is_none();
+    let at = |point: &DrawingPoint, index: u32| DrawingPoint {
+        row: if rows { index } else { point.row },
+        column: if rows { point.column } else { index },
+        ..*point
+    };
+    let moved = |point: &DrawingPoint| {
+        let position = moved_position(edit, index(point) + 1).unwrap_or_else(|| match edit.change() {
+            AxisChange::Delete => edit.first().min(edit.axis().size()),
+            AxisChange::Insert => edit.axis().size(),
+        });
+        at(point, position - 1)
+    };
+    Some(match anchor {
+        ChartAnchor::Absolute { .. } => anchor.clone(),
+        ChartAnchor::TwoCell { .. } if edit_as == Some("absolute") => anchor.clone(),
+        ChartAnchor::TwoCell { from, to } if deleted(from) && deleted(to) => return None,
+        ChartAnchor::TwoCell { from, to } if edit_as == Some("oneCell") => {
+            let start = moved(from);
+            let end = at(to, index(&start) + index(to).saturating_sub(index(from)));
+            ChartAnchor::TwoCell { from: start, to: end }
+        }
+        ChartAnchor::TwoCell { from, to } => ChartAnchor::TwoCell { from: moved(from), to: moved(to) },
+        ChartAnchor::OneCell { from, width, height } => ChartAnchor::OneCell { from: moved(from), width: *width, height: *height },
+    })
 }
 
 /// The position before `edit` whose format the position `index` after it has: the position it
@@ -540,12 +575,33 @@ impl ModelRoot {
             next = next.with_page_setup(sheet, setup);
         }
         for (sheet, charts) in definitions.all_charts() {
-            next = next.with_charts(sheet, charts.to_vec());
+            let charts = charts.iter().cloned().filter_map(|mut chart| {
+                // A chart of this session has no source to keep to: it moves here, and goes with its cells.
+                if chart.made {
+                    if sheet == edit.sheet() {
+                        chart.anchor = moved_anchor(edit, &chart.anchor, chart.edit_as.as_deref())?;
+                    }
+                    for text in chart.formulas_mut() {
+                        if let Some(moved) = rewriter.name(self, text, NameScope::Sheet(sheet), &change) {
+                            *text = moved;
+                        }
+                    }
+                }
+                Some(chart)
+            });
+            next = next.with_charts(sheet, charts.collect());
         }
         // Drawing objects and sparklines keep their stored anchors and references: what the page shows moves them
-        // through the session's axis edits, and the save moves them in their parts (dc-zjsg.4, dc-zjsg.7).
+        // through the session's axis edits, and the save moves them in their parts (dc-zjsg.4, dc-zjsg.7). An object of
+        // this session moves here (dc-nje6x).
         for (sheet, shapes) in definitions.all_shapes() {
-            next = next.with_shapes(sheet, shapes.to_vec());
+            let mut shapes = shapes.to_vec();
+            for shape in shapes.iter_mut().filter(|shape| shape.made && sheet == edit.sheet()) {
+                if let Some(anchor) = moved_anchor(edit, &shape.anchor, shape.edit_as.as_deref()) {
+                    shape.anchor = anchor;
+                }
+            }
+            next = next.with_shapes(sheet, shapes);
         }
         for (sheet, controls) in definitions.all_controls() {
             next = next.with_controls(sheet, controls.to_vec());
@@ -808,19 +864,7 @@ impl ModelRoot {
         for (sheet, charts) in self.definitions().all_charts() {
             let mut charts = charts.to_vec();
             for chart in &mut charts {
-                if let Some(formula) = &mut chart.title_formula {
-                    text(formula);
-                }
-                for series in chart.plots.iter_mut().flat_map(|plot| &mut plot.series) {
-                    for data in [&mut series.name, &mut series.categories, &mut series.values]
-                        .into_iter()
-                        .flatten()
-                    {
-                        if let Some(formula) = &mut data.formula {
-                            text(formula);
-                        }
-                    }
-                }
+                chart.formulas_mut().for_each(&text);
             }
             definitions = definitions.with_charts(sheet, charts);
         }
