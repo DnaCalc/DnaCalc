@@ -615,6 +615,7 @@ pub(super) fn page_field_items(
                 hidden: false,
                 missing: false,
                 calculated: false,
+                collapsed: false,
                 caption: g.caption.clone(),
             })
             .collect::<Vec<_>>();
@@ -624,6 +625,7 @@ pub(super) fn page_field_items(
             hidden: false,
             missing: false,
             calculated: false,
+            collapsed: false,
             caption: None,
         });
         next.fields[page].items = items;

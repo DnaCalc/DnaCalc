@@ -44,8 +44,9 @@ cargo xtask fuzz smart status [--folder F]
 F is ~/function-fuzzer unless given; nothing is asked while a file PAUSE is in it, or while the --reserved file is there
 (~/codex-runs/EXCEL-RESERVED unless given)";
 
-/// After this many missed deadlines within an hour the run ends: six close the service to everyone. A hang that is
-/// found takes three, so a run goes on after one and ends at the next sheet that misses its deadline.
+/// After this many missed deadlines within an hour nothing is asked until one of them is older than that: six close
+/// the service to everyone. A hang that is found takes three, so a run goes on after one and waits at the next sheet
+/// that misses its deadline.
 const MISSES: usize = 4;
 
 /// How long a run waits when the service has trouble.
@@ -210,21 +211,26 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
     }
     let mut excel = excel::Live::new(client, &options.culture, holds, excel::Misses(store.folder.join("misses.txt")), PAUSE)?;
     let (engine, started) = (engine(root), Instant::now());
-    let (mut waits, mut turn) = (0, 0);
+    let (mut waits, mut turn, mut full) = (0, 0, false);
     let mut done = std::collections::BTreeSet::new();
     loop {
-        let misses = excel::Excel::misses(&excel);
-        if misses >= MISSES {
-            println!("{misses} deadlines missed within an hour: the run ends");
-            break;
-        }
         let spent = excel::Excel::spent(&excel);
         if started.elapsed().as_secs_f64() > options.minutes * 60.0 || spent > options.excel_seconds {
             break;
         }
+        let misses = excel::Excel::misses(&excel);
+        if misses >= MISSES {
+            if !std::mem::replace(&mut full, true) {
+                println!("{misses} deadlines missed within an hour: nothing is asked until one of them is older");
+            }
+            std::thread::sleep(Duration::from_secs(30));
+            continue;
+        }
+        full = false;
+        let suspected = store.suspected().into_iter().filter(|f| misses + 2 <= MISSES && all.contains(f));
         let order = queue::order(&all, &known, &store.visits(), &crate::accept::utc_now(), |file| source(root, file));
         // Named functions are visited once; a run over all of them goes on with what is worth most.
-        let Some(function) = order.into_iter().find(|f| options.functions.is_empty() || !done.contains(f)) else { break };
+        let Some(function) = suspected.chain(order).find(|f| options.functions.is_empty() || !done.contains(f)) else { break };
         done.insert(function.clone());
         let spec = DomainSpec::for_function_with_hints(&function, &hints)?;
         let setting = Setting {

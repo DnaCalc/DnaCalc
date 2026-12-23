@@ -1182,7 +1182,11 @@ fn collect_filter_values(
                     }
                     (0, number)
                 }
-                Some(CoreRef::Logical(_)) => (2, 0.0),
+                // TRUE and FALSE count with the numbers (Excel, dc-2y7n7).
+                Some(CoreRef::Logical(_)) => {
+                    numbers += 1;
+                    (2, 0.0)
+                }
                 Some(CoreRef::Error(_)) => (3, 0.0),
                 _ => {
                     texts += 1;

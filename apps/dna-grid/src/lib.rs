@@ -50,6 +50,7 @@ mod object_menu;
 mod objects;
 mod outline;
 mod paging;
+mod pivot_detail;
 mod point_edge;
 mod point_marks;
 mod preferences;
@@ -4010,6 +4011,10 @@ fn worksheet(
                                         command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                         args: serde_json::Value::Null,
                                     });
+                                } else if matches!(session.worksheet_geometry(), Live::Ready(geometry)
+                                    if pivot_detail::covers(&geometry.body.pivot_tables, key))
+                                {
+                                    pivot_detail::show(session, key);
                                 } else if !preferences::direct_editing(session).enabled() {
                                     let _ = session.run(&Invocation {
                                         command: CommandId::new("grid.select-direct-precedents"),

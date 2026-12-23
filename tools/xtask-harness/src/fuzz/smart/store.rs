@@ -128,6 +128,28 @@ impl Store {
         self.append("published.jsonl", signatures)
     }
 
+    /// The cases of a sheet that kept Excel busy, one of which did it, for a later visit to find.
+    pub fn suspects(&self, function: &str) -> Vec<Case> {
+        self.lines(&format!("suspects/{function}.jsonl"))
+    }
+
+    pub fn suspect(&self, function: &str, cases: &[Case]) -> Result<(), String> {
+        std::fs::create_dir_all(self.folder.join("suspects")).map_err(|e| failed(&self.folder, e))?;
+        self.append(&format!("suspects/{function}.jsonl"), cases)
+    }
+
+    pub fn clear_suspects(&self, function: &str) {
+        let _ = std::fs::remove_file(self.folder.join(format!("suspects/{function}.jsonl")));
+    }
+
+    /// The functions with a sheet to look into.
+    pub fn suspected(&self) -> Vec<String> {
+        let files = std::fs::read_dir(self.folder.join("suspects")).into_iter().flatten().flatten();
+        let mut out: Vec<String> = files.filter_map(|file| Some(file.file_name().to_str()?.strip_suffix(".jsonl")?.to_owned())).collect();
+        out.sort();
+        out
+    }
+
     pub fn visits(&self) -> Vec<Visit> {
         self.lines("visits.jsonl")
     }

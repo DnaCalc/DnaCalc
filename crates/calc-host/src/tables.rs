@@ -154,7 +154,7 @@ fn cell_text(host: &HostState, at: CellKey) -> Result<String, String> {
         _ => return Err(refusal("Table headers need scalar values")),
     })
 }
-fn text(text: &str) -> CellInput {
+pub(crate) fn text(text: &str) -> CellInput {
     CellInput::Text(
         CellText::new(ExcelText::from_utf16_code_units(
             text.encode_utf16().collect(),
@@ -677,6 +677,37 @@ fn table_has_name(table: &Table, name: &str) -> bool {
     fold_workbook_name(&table.name) == fold_workbook_name(name)
         || fold_workbook_name(&table.display_name) == fold_workbook_name(name)
 }
+/// A new table over `area` in the style Excel gives one, with a header row and filter buttons.
+pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: String, columns: Vec<String>) -> Table {
+    let display_name = derived_display_name(host, tables, None, &name);
+    let reserved = tables.iter().map(|t| t.part.clone()).collect::<Vec<_>>();
+    Table {
+        id: host.next_table_id(tables),
+        name,
+        display_name,
+        part: host.loaded().available_part_name("tables/dnaTable", "xml", &reserved),
+        sheet: area.sheet(),
+        area,
+        header_rows: 1,
+        totals_rows: 0,
+        totals_functions: vec![None; columns.len()],
+        totals_labels: vec![None; columns.len()],
+        column_formulas: vec![None; columns.len()],
+        columns,
+        style: TableStyle {
+            name: Some("TableStyleMedium2".into()),
+            row_stripes: true,
+            ..Default::default()
+        },
+        filter: Some(AutoFilter::new(area)),
+        opaque: false,
+        axis_opaque: false,
+    }
+}
+/// The lowest free name of the series Table1, Table2 and so on.
+pub(crate) fn free_name(tables: &[Table]) -> String {
+    (1..).map(|n| format!("Table{n}")).find(|name| !tables.iter().any(|table| table_has_name(table, name))).expect("a free name")
+}
 /// The displayName of a table called `name`: Excel's derivation, made unique among the other tables'
 /// names and the workbook's defined names (dc-piw0.10 Q11: a table named like a defined name gets `_1`).
 fn derived_display_name(
@@ -724,38 +755,12 @@ pub(crate) fn prepare(
             {
                 return Err(refusal("Choose a unique Excel table name"));
             }
-            let display_name = derived_display_name(host, &tables, None, &name);
-            let reserved = tables.iter().map(|t| t.part.clone()).collect::<Vec<_>>();
             let columns = if inserted {
                 (1..=area.column_count()).map(|n| format!("Column{n}")).collect()
             } else {
                 header_names(host, area, &[])?
             };
-            let id = host.next_table_id(&tables);
-            let table = Table {
-                id,
-                name,
-                display_name,
-                part: host
-                    .loaded()
-                    .available_part_name("tables/dnaTable", "xml", &reserved),
-                sheet: area.sheet(),
-                area,
-                header_rows: 1,
-                totals_rows: 0,
-                totals_functions: vec![None; columns.len()],
-                totals_labels: vec![None; columns.len()],
-                column_formulas: vec![None; columns.len()],
-                columns,
-                style: TableStyle {
-                    name: Some("TableStyleMedium2".into()),
-                    row_stripes: true,
-                    ..Default::default()
-                },
-                filter: Some(AutoFilter::new(area)),
-                opaque: false,
-                axis_opaque: false,
-            };
+            let table = created(host, &tables, area, name, columns);
             for (i, name) in table.columns.iter().enumerate() {
                 edits.push(CellEdit::Set {
                     at: CellKey::new(
