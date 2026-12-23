@@ -4,7 +4,7 @@ use calc_doc_model::pivot::{PivotCache, PivotDataField, PivotItem, PivotTable};
 use calc_host::{HostState, PivotValueField};
 use calc_host::value::{CellKey, GridArea};
 use calc_skin::grid::Area;
-use calc_skin::{PivotArrangement, PivotFacts, PivotFieldFacts, PivotPlace, PivotSummary, PivotValue, Refusal};
+use calc_skin::{PivotArrangement, PivotFacts, PivotFieldFacts, PivotOption, PivotPlace, PivotSummary, PivotValue, Refusal};
 
 /// The place of the value fields' names in a file's list of row or column fields.
 const VALUES: i32 = -2;
@@ -99,9 +99,21 @@ pub(crate) fn facts(host: &HostState, at: CellKey) -> Option<PivotFacts> {
             filters: table.page_fields.iter().map(|page| page.field).collect(),
             values: table.data_fields.iter().enumerate().map(value).collect(),
         },
+        style: attribute(table, "name").map(str::to_owned),
+        options: [
+            ("showRowHeaders", PivotOption::RowHeaders),
+            ("showColHeaders", PivotOption::ColumnHeaders),
+            ("showRowStripes", PivotOption::BandedRows),
+            ("showColStripes", PivotOption::BandedColumns),
+        ].into_iter().filter(|(name, _)| matches!(attribute(table, name), Some("1" | "true"))).map(|(_, option)| option).collect(),
         fixed: (!table.unsupported.is_empty() || cache.source_type != "worksheet")
             .then(|| "The fields of this PivotTable cannot be moved here.".to_owned()),
     })
+}
+
+/// One attribute of a PivotTable's style.
+fn attribute<'a>(table: &'a PivotTable, name: &str) -> Option<&'a str> {
+    table.style.as_ref()?.attributes.get(name).map(String::as_str)
 }
 
 /// The arrangement as the workbook command takes it: the rows, the columns, the report filters and the values.

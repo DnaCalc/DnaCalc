@@ -52,6 +52,52 @@ pub enum PivotSummary {
     VarP,
 }
 
+/// PivotTable Style Options. New in 1.60.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotOption {
+    RowHeaders,
+    ColumnHeaders,
+    BandedRows,
+    BandedColumns,
+}
+
+/// Report Layout: where the row fields stand. New in 1.60.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotForm {
+    Compact,
+    Outline,
+    Tabular,
+}
+
+/// Where the subtotals of the outer fields stand. New in 1.60.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotSubtotals {
+    Hidden,
+    Bottom,
+    Top,
+}
+
+/// What the PivotTable Analyze and Design tabs change of a PivotTable beside its fields. New in 1.60.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PivotEdit {
+    Name(String),
+    Form(PivotForm),
+    /// Repeat All Item Labels, or not.
+    RepeatLabels(bool),
+    Subtotals(PivotSubtotals),
+    /// For which of the two there are grand totals.
+    GrandTotals { rows: bool, columns: bool },
+    /// A blank line after each item, or none.
+    BlankRows(bool),
+    /// A style by its name, or none.
+    Style(Option<String>),
+    Option { option: PivotOption, on: bool },
+}
+
 /// One field of a PivotTable's source. New in 1.60.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotFieldFacts {
@@ -75,6 +121,12 @@ pub struct PivotFacts {
     pub source: Option<String>,
     pub fields: Vec<PivotFieldFacts>,
     pub arrangement: PivotArrangement,
+    /// Its style's name, or none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<String>,
+    /// The PivotTable Style Options that are on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub options: Vec<PivotOption>,
     /// Why its fields cannot be moved here, where they cannot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fixed: Option<String>,

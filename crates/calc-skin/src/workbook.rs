@@ -1930,6 +1930,8 @@ pub enum ModelChange {
     InsertPivot { source: Area, to: Option<Key> },
     /// Give the PivotTable at `at` these fields in its four areas. New in 1.60.
     ArrangePivot { at: Key, arrangement: crate::PivotArrangement },
+    /// Change the layout, the style or the name of the PivotTable at `at`. New in 1.60.
+    ChangePivot { at: Key, change: crate::PivotEdit },
     /// Move PivotTable: the first cell of the PivotTable at `at` becomes `to`. New in 1.60.
     MovePivot { at: Key, to: Key },
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the

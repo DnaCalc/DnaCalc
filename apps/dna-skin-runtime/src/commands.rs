@@ -1116,6 +1116,8 @@ pub enum PivotState {
     /// Whether the PivotTable Fields pane is shown.
     FieldList,
     Name,
+    /// Whether a PivotTable Style Option is on.
+    Option(PivotOption),
 }
 
 /// What a command shows of the group of sparklines at the active cell.
@@ -1311,6 +1313,10 @@ impl StateBinding {
             Self::Pivot(PivotState::Any) => "pivot".into(),
             Self::Pivot(PivotState::FieldList) => "pivot-field-list".into(),
             Self::Pivot(PivotState::Name) => "pivot-name".into(),
+            Self::Pivot(PivotState::Option(PivotOption::RowHeaders)) => "pivot-row-headers".into(),
+            Self::Pivot(PivotState::Option(PivotOption::ColumnHeaders)) => "pivot-column-headers".into(),
+            Self::Pivot(PivotState::Option(PivotOption::BandedRows)) => "pivot-banded-rows".into(),
+            Self::Pivot(PivotState::Option(PivotOption::BandedColumns)) => "pivot-banded-columns".into(),
             Self::Chart(state) => state.key(),
             Self::Table(None) => "table".into(),
             Self::TableName => "table-name".into(),
@@ -1590,6 +1596,7 @@ impl CommandSpec {
             StateBinding::Pivot(set) => match (facts.pivot, set) {
                 (Some(_), PivotState::Any) => {}
                 (Some(_), PivotState::FieldList) => state.checked = Reading::Known(facts.pivot_fields),
+                (Some(pivot), PivotState::Option(option)) => state.checked = Reading::Known(pivot.options.contains(option)),
                 (Some(pivot), PivotState::Name) => state.value = Reading::Known(StateValue::Text(pivot.name.clone())),
                 (None, _) if state.enabled => {
                     state.enabled = false;
