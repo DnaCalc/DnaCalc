@@ -1,7 +1,8 @@
 //! Classic's dialog families, each a fill of the one dialog frame.
 
 pub mod advanced_filter;
-pub mod axis_size;
+pub mod apply_names;
+mod axis_size;
 pub mod colors;
 mod cell_read;
 pub mod column_filter;
@@ -120,6 +121,7 @@ pub const FAMILIES: &[&Family] = &[
     &remove_duplicates::FAMILY,
     &advanced_filter::FAMILY,
     &subtotal::FAMILY,
+    &apply_names::FAMILY,
     &fill_across::FAMILY,
     &error_checking::FAMILY,
     &new_cell_style::FAMILY,

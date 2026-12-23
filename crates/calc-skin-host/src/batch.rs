@@ -1502,6 +1502,16 @@ fn prepare_one(
                     let keep = !painted && host.sheet_contents_protected(to.sheet());
                     edits.extend(if keep { calc_host::keep_locks(host, pasted) } else { pasted });
                 }
+                ModelChange::ApplyNames { areas: within, names, absolute_only } => {
+                    require_current_model(request, base.model)?;
+                    let within = within.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
+                    if within.iter().any(|area| area.sheet() != within[0].sheet()) {
+                        return Err(invalid("Select the cells of one worksheet to apply names to"));
+                    }
+                    let named = calc_host::prepare_apply_names(state.session().host(), &within, names, *absolute_only)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(named);
+                }
                 ModelChange::FillAcross { areas: from, sheets, what } => {
                     require_current_model(request, base.model)?;
                     let from = from.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;

@@ -22,13 +22,31 @@ const SLACK: f64 = 3.0;
 
 /// Where the worksheet drew its objects last: their frames before the shift to the grid line, on its scale.
 #[derive(Clone, Copy)]
-pub(super) struct Drawn(pub StoredValue<Placed>);
+pub(super) struct Drawn(pub StoredValue<Placed>, RwSignal<u32>);
 
 impl Default for Drawn {
     fn default() -> Self {
-        Self(StoredValue::new(Placed::default()))
+        Self(StoredValue::new(Placed::default()), RwSignal::new(0))
     }
 }
+
+impl Drawn {
+    pub(super) fn put(&self, placed: Placed) {
+        self.0.set_value(placed);
+        self.1.update(|times| *times = times.wrapping_add(1));
+    }
+
+    /// The size of the selected objects, followed as they are drawn.
+    pub(super) fn selected_size(&self, session: Session) -> Option<(Option<f64>, Option<f64>)> {
+        self.1.track();
+        let selection = session.selection()?;
+        let (sheet, names) = selection.target.object_names()?;
+        self.0.with_value(|drawn| drawn.size(sheet, names))
+    }
+}
+
+/// The pixels of an inch on the sheet at 100%.
+pub(super) const INCH: f64 = 96.0;
 
 #[derive(Clone, Default)]
 pub(super) struct Placed {
@@ -45,6 +63,21 @@ impl Placed {
 
     pub(super) fn rect(&self, sheet: Sheet, name: &str) -> Option<ObjectRect> {
         self.frames.iter().filter(|_| self.sheet == Some(sheet)).find(|(held, _)| held == name).map(|(_, rect)| *rect)
+    }
+
+    /// How large one pixel of the sheet is drawn.
+    pub(super) fn scale(&self) -> f64 {
+        self.layout.scale
+    }
+
+    /// The height and the width of these objects in inches, each where they all have the same.
+    pub(super) fn size(&self, sheet: Sheet, names: &[String]) -> Option<(Option<f64>, Option<f64>)> {
+        let rects: Vec<_> = names.iter().filter_map(|name| self.rect(sheet, name)).collect();
+        let first = rects.first()?;
+        let one = |of: fn(&ObjectRect) -> f64| {
+            rects.iter().all(|rect| (of(rect) - of(first)).abs() < 0.01).then(|| of(first) / self.layout.scale / INCH)
+        };
+        Some((one(|rect| rect.height), one(|rect| rect.width)))
     }
 
     /// The frame as the workbook keeps it: its corners in the cells that hold them.

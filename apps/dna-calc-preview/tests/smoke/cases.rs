@@ -24493,6 +24493,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Upload("insert-picture", "crates/calc-doc/tests/fixtures/drawing/pictures/card.png"),
             Action::Wait(Check::Rendered("[data-worksheet-picture][data-object-selected=true]", true)),
             Action::Wait(Check::Rendered("[data-ribbon-tab=picture-format]", true)),
+            Action::Ribbon("picture-format", &[]),
+            Action::Into("[data-node='TabSetPictureTools.TabPictureToolsFormat.GroupPictureSize.ShapeHeight']", "1\u{e007}"),
+            Action::Wait(Check::Js("the picture is one inch high", "(() => { const at = document.querySelector('[data-worksheet-picture]').getBoundingClientRect(); window.__left = at.left; return Math.abs(at.height - 96) < 2; })()")),
+            Action::Keys("grid", "\u{e014}"),
+            Action::Wait(Check::Js("the arrow key moved it", "Math.abs(document.querySelector('[data-worksheet-picture]').getBoundingClientRect().left - window.__left - 10) < 1")),
+            Action::KeyChord("\u{e009}", "\u{e014}"),
+            Action::Wait(Check::Js("Ctrl and the arrow key moved it a pixel", "Math.abs(document.querySelector('[data-worksheet-picture]').getBoundingClientRect().left - window.__left - 11) < 0.6")),
             Action::Ribbon("n", &["TabInsert.GroupInsertIllustrations.ShapesInsertGallery", "TabInsert.GroupInsertIllustrations.ShapesInsertGallery.arrow"]),
             Action::Wait(Check::Rendered("[data-dnacalc=draw-surface]", true)),
             Action::Keys("grid", "\u{e00c}"),
@@ -24599,10 +24606,31 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=comments-pane]"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Formulas > Define Name > Apply Names writes a name in the selected formula",
+        actions: &[
+            Action::Into("name-box", "H20"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=H20]", "aria-selected", "true")),
+            Action::Keys("grid", "5\u{e007}=H20*2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=H21]", "10")),
+            Action::Click("[data-cell=H20]"),
+            Action::Into("name-box", "Rate"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "Rate")),
+            Action::Click("[data-cell=H21]"),
+            Action::Ribbon("m", &["m-m", "TabFormulas.GroupNamedCells.NameDefineMenu.NamesApply"]),
+            Action::Wait(Check::Rendered("[data-dialog='apply-names'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='apply-names']")),
+            Action::Wait(Check::Value("formula-bar", "=Rate*2")),
+        ],
+        checks: &[Check::Text("[data-cell=H21]", "10"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 649;
+const DIALOG_CASES: usize = 650;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29183,4 +29211,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("pivot-column-label", 646),
     dialog_single_case("classic-fill-across", 647),
     dialog_single_case("classic-comments-pane", 648),
+    dialog_single_case("classic-apply-names", 649),
 ];

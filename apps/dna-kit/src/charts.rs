@@ -22,3 +22,14 @@ impl Default for ActiveChart {
         Self(RwSignal::new(None))
     }
 }
+
+/// The height and the width of the selected objects in inches, each where they all have the same. The worksheet states
+/// it as it draws them.
+#[derive(Clone, Copy)]
+pub struct ObjectSize(pub RwSignal<Option<(Option<f64>, Option<f64>)>>);
+
+impl Default for ObjectSize {
+    fn default() -> Self {
+        Self(RwSignal::new(None))
+    }
+}

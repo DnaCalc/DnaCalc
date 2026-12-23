@@ -811,6 +811,10 @@
   "NameDefineMenu": {
    "kind": "menu"
   },
+  "NamesApply": {
+   "kind": "button",
+   "command": "classic.apply-names"
+  },
   "NameManager": {
    "kind": "button",
    "command": "classic.name-manager"
@@ -3549,6 +3553,16 @@
    "kind": "combo",
    "command": "grid.table-name",
    "state": "table-name"
+  },
+  "ShapeHeight": {
+   "kind": "combo",
+   "command": "grid.object-height",
+   "state": "object-height"
+  },
+  "ShapeWidth": {
+   "kind": "combo",
+   "command": "grid.object-width",
+   "state": "object-width"
   },
   "TableResize": {
    "kind": "button",
@@ -6458,6 +6472,48 @@
            ]
           }
          ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "chart-format",
+     "ref": "TabChartToolsFormatNew",
+     "children": [
+      {
+       "key": "TabSetChartTools.TabChartToolsFormatNew.GroupArrange",
+       "ref": "GroupArrange",
+       "children": [
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupArrange.ObjectBringForwardMenu",
+         "ref": "ObjectBringForwardMenu",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupArrange.ObjectSendBackwardMenu",
+         "ref": "ObjectSendBackwardMenu",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupArrange.SelectionPane",
+         "ref": "SelectionPane",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupArrange.ObjectAlignMenu",
+         "ref": "ObjectAlignMenu",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupArrange.ObjectsGroupMenu",
+         "ref": "ObjectsGroupMenu",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupArrange.ObjectRotateGallery",
+         "ref": "ObjectRotateGallery",
+         "line": "tall"
         }
        ]
       }

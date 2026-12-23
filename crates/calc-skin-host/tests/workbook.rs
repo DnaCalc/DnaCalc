@@ -10178,3 +10178,32 @@ fn dc_coi23__a_page_may_follow_a_form_of_forty_fields_but_not_without_end() {
     let opened = (0..200).map_while(|_| operator.watch(WorkbookQuery::CalcState, BUDGET).ok()).count();
     assert_eq!(opened, 128);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__apply_names_writes_the_chosen_names_in_the_formulas() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let title = ask(&operator, query::Summary).sheets[0].name.clone();
+    let mut data = batch(1, vec![enter(at(20, 1), "3"), enter(at(21, 1), "4"), enter(at(20, 3), "=A20*2"), enter(at(21, 3), "=SUM($A$20:$A$21)+$A$20")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    for (id, name, cells) in [(2, "Rate", "$A$20"), (3, "Parts", "$A$20:$A$21")] {
+        operator.commit(revised(id, stamp(), ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::Define { name: name.into(), formula: format!("='{title}'!{cells}"), comment: None },
+        })).unwrap();
+    }
+    let formula = |row| ask(&operator, query::Formula { at: at(row, 3) }).input;
+    let apply = |id, names: &[&str], absolute_only| operator.commit(revised(id, stamp(), ModelChange::ApplyNames {
+        areas: vec![Area(at(1, 1), at(30, 9))], names: names.iter().map(|name| (*name).to_owned()).collect(), absolute_only,
+    }));
+    apply(4, &["Rate"], true).unwrap();
+    assert_eq!((formula(20), formula(21)), ("=A20*2".to_owned(), "=SUM($A$20:$A$21)+Rate".to_owned()));
+    apply(5, &["Rate", "Parts"], false).unwrap();
+    assert_eq!((formula(20), formula(21)), ("=Rate*2".to_owned(), "=SUM(Parts)+Rate".to_owned()));
+    assert!(matches!(apply(6, &["Rate", "Parts"], false), Err(Refusal::Excel { .. })));
+}

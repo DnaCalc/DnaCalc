@@ -219,6 +219,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "Target", variant: "Typed", minor: 42, feature: None },
     Added { family: "ModelChange", variant: "FillAcross", minor: 43, feature: None },
     Added { family: "FillAcross", variant: "*", minor: 43, feature: None },
+    Added { family: "ModelChange", variant: "ApplyNames", minor: 43, feature: None },
     Added { family: "WorkbookQuery", variant: "Comments", minor: 43, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),

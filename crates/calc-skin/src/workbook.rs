@@ -1527,6 +1527,9 @@ pub enum ModelChange {
         selected: Area,
         direction: FillDirection,
     },
+    /// Formulas > Define Name > Apply Names: in the formulas of `areas`, all on one worksheet, each reference that stands for
+    /// the cells of one of `names` becomes that name. With `absolute_only` the relative references stay. New in 1.43.
+    ApplyNames { areas: Vec<Area>, names: Vec<String>, absolute_only: bool },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
     /// New in 1.43.
     FillAcross {

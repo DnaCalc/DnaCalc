@@ -25,6 +25,7 @@
 //! Anything that holds sheets and cells can implement them, a calculation engine or a small
 //! fixture alike.
 
+mod apply_names;
 mod bind;
 mod notation;
 mod read;
@@ -34,6 +35,7 @@ mod text;
 mod transform;
 mod written;
 
+pub use apply_names::{apply_names, named_area};
 pub use bind::{
     CellFormula,
     BindError, BoundName, ExternalBookRef, ExternalOperand, NameBindingProof, NameDefinition,

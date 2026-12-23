@@ -2154,6 +2154,13 @@ impl Session {
             structure_protected: protected(crate::dialogs::protection::structure_protected),
             formula_bar: protected(|session| session.local::<crate::formula_bar::FormulaBar>().shown()),
             all_notes: protected(|session| session.local::<crate::note_display::NoteDisplay>().all.get()),
+            object_size: match spec.state {
+                Some(crate::commands::StateBinding::ObjectHeight | crate::commands::StateBinding::ObjectWidth) => {
+                    let size = self.local::<crate::charts::ObjectSize>().0;
+                    if aim { size.get() } else { size.get_untracked() }
+                }
+                _ => None,
+            },
             comments_pane: protected(|session| session.local::<crate::note_display::NoteDisplay>().comments_beside(&session.view())),
             focus_cell: protected(|session| session.local::<crate::focus_cell::FocusCell>().0.get()),
             format_stale_values: protected(|_| crate::stale_values::format_stale_values()),

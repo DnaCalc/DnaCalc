@@ -150,6 +150,8 @@ pub use consolidate::Consolidation;
 mod split_text;
 pub use split_text::SplitField;
 mod subtotals;
+mod apply_names;
+pub use apply_names::prepare_apply_names;
 mod fill_across;
 pub use fill_across::{across, prepare_fill_across};
 pub use subtotals::Subtotals;
