@@ -1763,6 +1763,7 @@ mod date_flags {
         assert!(xml.contains(r#"containsNumber="0""#), "{xml}");
         assert!(xml.contains(r#"containsMixedTypes="0""#), "{xml}");
         assert!(xml.contains(r#"minDate="2024-01-15T00:00:00""#), "{xml}");
-        assert!(xml.contains(r#"maxDate="2024-02-15T00:00:00""#), "{xml}");
+        // Excel writes the day after the last whole date (calc-host tests/fixtures/pivot/filters).
+        assert!(xml.contains(r#"maxDate="2024-02-16T00:00:00""#), "{xml}");
     }
 }
