@@ -1889,6 +1889,9 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             query::Formula::encode(&query::FormulaFacts {
                 input: if formula {
                     calc_host::shown_formula_text(host.model(), at, &text)
+                } else if let Some(filled) = input.is_none().then(|| calc_host::shown_formula(host.model(), at)).flatten() {
+                    // A data table's `=TABLE(…)`.
+                    filled
                 } else {
                     calc_host::search::formula_bar_text(host, at)
                 },

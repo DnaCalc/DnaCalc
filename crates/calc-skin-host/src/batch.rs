@@ -1541,6 +1541,11 @@ fn prepare_one(
                     }
                     let named = calc_host::prepare_apply_names(state.session().host(), &within, names, *absolute_only)
                         .map_err(|reason| Refusal::Excel { reason })?;
+                    areas.extend(named.iter().filter_map(|edit| match edit {
+                        CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
+                        CellEdit::SetArray { array, .. } => Some(array.area()),
+                        _ => None,
+                    }));
                     edits.extend(named);
                 }
                 ModelChange::FillAcross { areas: from, sheets, what } => {

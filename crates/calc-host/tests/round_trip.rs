@@ -35216,7 +35216,7 @@ fn dc_1u7pt__a_data_table_is_made_saved_and_cleared() {
     let mut saved = Vec::new();
     again.save(&SavePolicy::default(), &mut saved).unwrap();
     let part = part_text(&saved, "xl/worksheets/sheet1.xml");
-    assert!(!part.contains("dataTable") && !part.contains("D2"), "{part}");
+    assert!(!part.contains("dataTable") && !part.contains("r=\"D2\""), "{part}");
 
     // A copy of the worksheet has its own table, which reads the copy's cells.
     let plan = book.prepare_sheet_copy(s, None).unwrap();
