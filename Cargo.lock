@@ -5194,6 +5194,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
+name = "ui-fuzz"
+version = "0.1.0"
+dependencies = [
+ "calc-host",
+ "calc-skin",
+ "calc-skin-host",
+ "serde",
+ "serde_json",
+ "smart-fuzz",
+]
+
+[[package]]
 name = "unicase"
 version = "2.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
