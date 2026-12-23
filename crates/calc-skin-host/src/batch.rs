@@ -342,6 +342,7 @@ fn review_action(
             parent: None, threaded: false, author: author.clone(), text: text.clone(), timestamp: String::new(),
         },
         ReviewChange::EditNote { text } => ReviewAction::Edit { index: existing(false)?, text: text.clone() },
+        ReviewChange::ShowNote { shown } => ReviewAction::Show { index: existing(false)?, shown: *shown },
         ReviewChange::Comment { author, text, timestamp, reply } => ReviewAction::Create {
             parent: if *reply { Some(existing(true)?) } else { None },
             threaded: true, author: author.clone(), text: text.clone(), timestamp: timestamp.clone(),
@@ -1634,6 +1635,15 @@ fn prepare_one(
                     let change = calc_host::OutlineChange::Detail { first: *first, last: *last, level: None, show: *show };
                     edits.extend(prepare_outline(state, *sheet, *rows, base.model, change)?);
                 }
+                ModelChange::ClearOutline { sheet } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Clear the outline as one workbook change"));
+                    }
+                    for rows in [true, false] {
+                        edits.extend(prepare_outline(state, *sheet, rows, base.model, calc_host::OutlineChange::Clear)?);
+                    }
+                }
                 ModelChange::OutlineLevel { sheet, rows, level } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -1770,6 +1780,91 @@ fn prepare_one(
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
                     areas.push(GridArea::cell(changing));
+                }
+                ModelChange::SplitText { column, to, split, reads, replace } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Split text as one workbook change"));
+                    }
+                    let (column, to) = (grid_area(*column)?, cell(*to)?);
+                    if column.column_count() != 1 {
+                        return Err(Refusal::Excel { reason: "Select cells of one column. They are split one column at a time.".into() });
+                    }
+                    let session = state.session();
+                    let first_row = column.first().row();
+                    let texts = shown_texts(session.host(), column)?;
+                    for (at, text) in texts {
+                        let mut column = to.column();
+                        for (index, field) in split.fields(&text).into_iter().enumerate() {
+                            let read = reads.get(index).copied().unwrap_or_default();
+                            if read == calc_skin::SplitColumn::Skip {
+                                continue;
+                            }
+                            let place = CellKey::new(to.sheet(), to.row() + (at.row() - first_row), column)
+                                .map_err(|_| Refusal::Excel { reason: "The fields do not fit on the worksheet.".into() })?;
+                            column += 1;
+                            if !replace && place != at && before.cell(place).is_some() {
+                                return Err(Refusal::Excel { reason: calc_skin::SPLIT_REPLACES.into() });
+                            }
+                            rules(&session, place)?;
+                            let date = match read {
+                                calc_skin::SplitColumn::Date(order) => order.read(&field),
+                                _ => None,
+                            };
+                            let entry = if read == calc_skin::SplitColumn::Text && !field.is_empty() {
+                                let style = calc_skin::clipboard::CellStyle { number_format: Some("@".into()), ..Default::default() };
+                                styled.insert(place, style);
+                                TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&session, place, &format!("'{field}"))? }
+                            } else {
+                                session.prepare_pasted(place, date.as_deref().unwrap_or(&field))
+                                    .map_err(|error| entry_refusal(place, error))?
+                            };
+                            typed.push(entry.clone());
+                            edits.extend(entry.edits);
+                            areas.push(GridArea::cell(place));
+                        }
+                    }
+                }
+                ModelChange::RemoveDuplicates { selected, columns, header } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Remove duplicates as one workbook change"));
+                    }
+                    let (prepared, found) = state.session()
+                        .prepare_remove_duplicates(grid_area(*selected)?, columns, *header)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    if !prepared.is_empty() {
+                        // A table's total row moves up too.
+                        let last = found.area.last();
+                        let end = CellKey::new(last.sheet(), calc_host::value::MAX_ROWS, last.column());
+                        let changed = match (&found.table, end) {
+                            (Some(_), Ok(end)) => GridArea::new(found.area.first(), end).expect("below the table"),
+                            _ => found.area,
+                        };
+                        edits.extend(prepared);
+                        areas.push(changed);
+                        ranges_with_metadata.push(changed);
+                        filter_sheets.insert(changed.sheet());
+                    }
+                }
+                ModelChange::AdvancedFilter { list, criteria, to, unique } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Filter a list as one workbook change"));
+                    }
+                    let list = grid_area(*list)?;
+                    let criteria = criteria.map(grid_area).transpose()?;
+                    let to = to.map(grid_area).transpose()?;
+                    let held = state.session();
+                    may_filter(held.host(), list.first(), true)?;
+                    let prepared = held.prepare_advanced_filter(list, criteria, to, *unique)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    areas.extend(prepared.iter().filter_map(|edit| match edit {
+                        CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
+                        CellEdit::Clear { area } => Some(*area),
+                        _ => None,
+                    }));
+                    edits.extend(prepared);
                 }
                 ModelChange::InsertSparklines { data, cells, kind } => {
                     require_current_model(request, base.model)?;
@@ -2417,7 +2512,7 @@ fn prepare_one(
         }
     }
     if !styled.is_empty() && request.changes.iter().any(|change| !matches!(
-        change, Change::Model(ModelChange::Enter { .. } | ModelChange::PasteText { .. } | ModelChange::EnterStyled { .. })
+        change, Change::Model(ModelChange::Enter { .. } | ModelChange::PasteText { .. } | ModelChange::EnterStyled { .. } | ModelChange::SplitText { .. })
     )) {
         return Err(invalid("Paste the table as one workbook change"));
     }
@@ -2621,6 +2716,19 @@ fn prepare_one(
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
     Ok(prepare_typed(session, at, text)?.edits)
+}
+
+/// The cells of a column that show something, down to the last used row, and what they show.
+fn shown_texts(host: &calc_host::HostState, column: GridArea) -> Result<Vec<(CellKey, String)>, Refusal> {
+    let Some(used) = host.used_area(column.sheet()).and_then(|used| used.intersection(column)) else {
+        return Err(Refusal::Excel { reason: "The selected cells are empty.".into() });
+    };
+    let cells = (used.first().row()..=used.last().row())
+        .map(|row| CellKey::new(used.sheet(), row, used.first().column()).expect("inside the column"))
+        .collect();
+    let page = calc_host::project(host, &calc_host::ProjectionRequest { cells })
+        .map_err(|error| Refusal::Excel { reason: error.to_string() })?;
+    Ok(page.cells().iter().map(|cell| (cell.at(), calc_host::shown_text(host, cell))).filter(|(_, text)| !text.is_empty()).collect())
 }
 
 fn prepare_typed(session: &HostSession, at: CellKey, text: &str) -> Result<TypedEntry, Refusal> {

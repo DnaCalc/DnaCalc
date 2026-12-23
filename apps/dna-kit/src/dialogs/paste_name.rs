@@ -1,13 +1,17 @@
 //! Paste Name leaves the worksheet draft open and inserts a name at its original caret.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
-use crate::{Live, Session, Watch};
-use calc_skin::grid::{Area, Key};
+use crate::{Live, Seam, Session, ViewCommand, Watch};
+use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::{
-    Change, Coverage, InventoryItem, InventoryKind, ModelChange, NameScope, RawValue, query,
+    Change, Coverage, InventoryItem, InventoryKind, ModelChange, NameScope, RawValue, StyleChoice, StyleChoices, query,
 };
+use dna_skin_runtime::commands::Args;
 use leptos::prelude::*;
+use serde_json::json;
 
+/// Enters a name in the formula being typed, or starts a formula with it.
+pub(crate) const USE: &str = "classic.use-name";
 const NAME: FieldId = "paste-name.name";
 const PASTE_LIST: FieldId = "paste-name.list";
 
@@ -64,10 +68,46 @@ pub(super) static FAMILY: Family = Family {
 struct Inventory(RwSignal<Option<Watch<query::Inventory>>>);
 
 fn begin(session: Session, _: &Target) {
-    let watch = session.watch(query::Inventory {
-        kinds: vec![InventoryKind::Names],
-    });
+    let watch = watch(session);
     session.local::<Inventory>().0.set(Some(watch));
+}
+
+pub(crate) fn watch(session: Session) -> Watch<query::Inventory> {
+    session.watch(query::Inventory { kinds: vec![InventoryKind::Names] })
+}
+
+/// The names that a formula on the sheet can use, as the entries of Use in Formula.
+pub(crate) fn choices(items: Vec<InventoryItem>, sheet: Sheet) -> StyleChoices {
+    let names = names_on_sheet(items, sheet).into_iter();
+    StyleChoices {
+        chosen: None,
+        styles: names
+            .map(|(name, _)| StyleChoice { label: name.clone(), name, heading: String::new(), samples: Vec::new() })
+            .collect(),
+    }
+}
+
+pub(super) fn command(view: &crate::view::Scope, session: Session) -> ViewCommand {
+    ViewCommand::new(view, USE, "Use in Formula", &[], move |invocation| {
+        let name = invocation.args.as_str().filter(|name| !name.is_empty()).ok_or("There are no defined names.")?;
+        if !matches!(session.seam(), Seam::Idle) {
+            return Err("Finish the current edit first.".into());
+        }
+        let start = format!("={name}");
+        match session.draft_insertion() {
+            Some(draft) => {
+                let empty = session.edit().is_some_and(|edit| edit.text.is_empty());
+                draft.insert(session, if empty { &start } else { name })
+            }
+            None => {
+                let at = session.active().ok_or("Select a worksheet cell.")?;
+                session.begin_edit(at, Some(start));
+                Ok(())
+            }
+        }
+    })
+    .when(super::insert_function::WHEN)
+    .args(Args::Schema(json!({ "type": "string" })))
 }
 
 fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
@@ -76,7 +116,7 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     };
     match session.read(watch) {
         Live::Ready(answer) => {
-            let names = names_on_sheet(answer.body, target);
+            let names = names_on_sheet(answer.body, target.sheet);
             let first = names.first().map(|(name, _)| name.clone());
             state.set_choices(
                 NAME,
@@ -99,7 +139,7 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     }
 }
 
-fn names_on_sheet(items: Vec<InventoryItem>, target: &Target) -> Vec<(String, String)> {
+fn names_on_sheet(items: Vec<InventoryItem>, sheet: Sheet) -> Vec<(String, String)> {
     let mut names: Vec<_> = items
         .into_iter()
         .filter_map(|item| match item {
@@ -109,7 +149,7 @@ fn names_on_sheet(items: Vec<InventoryItem>, target: &Target) -> Vec<(String, St
                 scope,
                 hidden: false,
                 ..
-            } if scope == NameScope::Workbook || scope == NameScope::Sheet(target.sheet) => {
+            } if scope == NameScope::Workbook || scope == NameScope::Sheet(sheet) => {
                 Some((name, formula, scope == NameScope::Workbook))
             }
             _ => None,
@@ -142,7 +182,7 @@ fn paste_list(session: Session) -> Result<(), String> {
     {
         return Err("The full list of names is unavailable. Reopen Paste Name.".into());
     }
-    let names = names_on_sheet(answer.body, &target);
+    let names = names_on_sheet(answer.body, target.sheet);
     let Key(slot, generation, row, column) = target.active;
     let rows = u32::try_from(names.len()).map_err(|_| "The list is too large.")?;
     let last = row

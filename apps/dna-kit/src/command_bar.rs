@@ -13,7 +13,7 @@ use crate::dialogs::colors;
 use crate::functions;
 use crate::style_gallery::{self, Gallery};
 use calc_skin::{BorderLine, StyleChoices, ThemeSwatch, ViewToolbar, query};
-use calc_skin::grid::Key;
+use calc_skin::grid::{Key, Sheet};
 use dna_skin_runtime::client::Watch;
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, COMMAND_NODES, Region};
 use dna_skin_runtime::commands::{Reading, StateValue};
@@ -156,6 +156,7 @@ struct Styles(RwSignal<Vec<(Gallery, StyleChoices)>>);
 enum Reader {
     Tables(Watch<query::TableStylesAt>),
     Cells(Watch<query::CellStylesAt>),
+    Names(Watch<query::Inventory>, Key),
 }
 
 impl Reader {
@@ -163,6 +164,7 @@ impl Reader {
         match gallery {
             Gallery::Tables => Self::Tables(session.watch(query::TableStylesAt { at })),
             Gallery::Cells => Self::Cells(session.watch(query::CellStylesAt { at })),
+            Gallery::Names => Self::Names(crate::dialogs::paste_name::watch(session), at),
         }
     }
 
@@ -170,6 +172,12 @@ impl Reader {
         let (gallery, answer) = match self {
             Self::Tables(watch) => (Gallery::Tables, session.read(watch)),
             Self::Cells(watch) => (Gallery::Cells, session.read(watch)),
+            Self::Names(watch, at) => {
+                return match session.read(watch) {
+                    Live::Ready(answer) => Some((Gallery::Names, crate::dialogs::paste_name::choices(answer.body, Sheet(at.0, at.1)))),
+                    _ => None,
+                };
+            }
         };
         match answer {
             Live::Ready(answer) => Some((gallery, answer.body)),
@@ -181,6 +189,7 @@ impl Reader {
         match self {
             Self::Tables(watch) => session.unwatch(watch),
             Self::Cells(watch) => session.unwatch(watch),
+            Self::Names(watch, _) => session.unwatch(watch),
         }
     }
 }

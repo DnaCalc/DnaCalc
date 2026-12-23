@@ -1,5 +1,6 @@
 //! Classic's dialog families, each a fill of the one dialog frame.
 
+pub mod advanced_filter;
 pub mod axis_size;
 pub mod colors;
 mod cell_read;
@@ -13,6 +14,10 @@ pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
 mod goal_seek;
+mod remove_duplicates;
+mod symbol;
+mod text_to_columns;
+mod workbook_statistics;
 pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
@@ -22,7 +27,7 @@ pub mod create_table;
 pub mod outline_group;
 pub mod number_format;
 pub mod page_setup;
-mod paste_name;
+pub(crate) mod paste_name;
 pub mod sparklines;
 pub mod protection;
 pub mod review;
@@ -96,6 +101,11 @@ pub const FAMILIES: &[&Family] = &[
     &colors::SPARKLINES[6],
     &insert_function::FAMILY,
     &goal_seek::FAMILY,
+    &remove_duplicates::FAMILY,
+    &advanced_filter::FAMILY,
+    &symbol::FAMILY,
+    &text_to_columns::FAMILY,
+    &workbook_statistics::FAMILY,
     &sparklines::FAMILIES[0],
     &sparklines::FAMILIES[1],
     &sparklines::FAMILIES[2],
@@ -112,6 +122,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.extend(page_setup::page_commands(view, session));
     commands.push(find_replace::repeat_command(view, session));
     commands.push(crate::functions::command(view, session));
+    commands.push(paste_name::command(view, session));
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));
     commands.extend(sheet_tabs::commands(view, session));

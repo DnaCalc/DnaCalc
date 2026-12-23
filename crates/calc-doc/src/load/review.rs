@@ -80,6 +80,12 @@ pub(crate) fn read(package: &Package, part: &str, sheet: SheetId) -> SheetReview
             note.editable = false;
         }
     }
+    let shown = shown_notes(package, part);
+    for note in &mut review.notes {
+        note.shown = !note.compatibility
+            && !note.source.as_ref().is_some_and(ReviewSource::threaded)
+            && shown.contains(&(note.at.row(), note.at.column()));
+    }
     let parts = review
         .notes
         .iter()
@@ -217,8 +223,51 @@ fn notes(package: &Package, part: &str, sheet: SheetId) -> Result<Vec<ReviewNote
             editable: true,
             annotated: false,
             compatibility: false,
+            shown: false,
         })
         .collect())
+}
+/// The cells of a worksheet whose note boxes stand open (`x:Visible` in the box's client data). A drawing that cannot be
+/// read opens none.
+fn shown_notes(package: &Package, part: &str) -> std::collections::BTreeSet<(u32, u32)> {
+    let drawings = package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items());
+    drawings
+        .filter(|rel| rel.kind.ends_with("/vmlDrawing") && rel.mode == TargetMode::Internal)
+        .filter_map(|rel| rel.resolved.as_deref())
+        .filter_map(|part| shown_boxes(&read_xml(package, part).ok()?).ok())
+        .flatten()
+        .collect()
+}
+
+fn shown_boxes(xml: &crate::xml::XmlPart) -> Result<Vec<(u32, u32)>, LoadError> {
+    const EXCEL: &str = "urn:schemas-microsoft-com:office:excel";
+    let mut shown = Vec::new();
+    let mut events = Events::new(xml);
+    while let Some(event) = events.next()? {
+        let XmlEvent::Start(client) = event else { continue };
+        if !client.name.is(EXCEL, "ClientData") || client.attribute("ObjectType") != Some("Note") {
+            continue;
+        }
+        let (mut row, mut column, mut open) = (None, None, false);
+        loop {
+            match events.next()? {
+                Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Visible") => {
+                    open = !matches!(events.text()?.trim(), "False" | "false" | "f");
+                }
+                Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Row") => row = events.text()?.trim().parse::<u32>().ok(),
+                Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Column") => {
+                    column = events.text()?.trim().parse::<u32>().ok();
+                }
+                Some(XmlEvent::Start(_)) => events.skip()?,
+                Some(XmlEvent::End(_)) | None => break,
+                Some(XmlEvent::Text(_)) => {}
+            }
+        }
+        if open && let (Some(row), Some(column)) = (row, column) {
+            shown.push((row.saturating_add(1), column.saturating_add(1)));
+        }
+    }
+    Ok(shown)
 }
 /// Authors are read by relationship, never by assuming a package path.
 pub(crate) fn persons(package: &Package) -> std::collections::BTreeMap<String, String> {
@@ -318,6 +367,7 @@ fn threaded(package: &Package, part: &str, sheet: SheetId) -> Result<Vec<ReviewN
                     editable,
                     annotated: !editable,
                     compatibility: false,
+                    shown: false,
                 },
             ));
         }
@@ -426,4 +476,22 @@ pub(super) fn links(
         }
     }
     Ok(links)
+}
+
+#[cfg(test)]
+mod shown_tests {
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_971p_57__a_note_box_that_stays_open_is_found() {
+        let drawing = |object: &str, state: &str| {
+            let text = format!(
+                r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:x="urn:schemas-microsoft-com:office:excel"><v:shape id="a"><x:ClientData ObjectType="{object}"><x:Row>0</x:Row>{state}<x:Column>2</x:Column></x:ClientData></v:shape></xml>"#
+            );
+            super::shown_boxes(&crate::xml::XmlPart::from_bytes("xl/drawings/vmlDrawing1.vml", text.into_bytes())).unwrap()
+        };
+        assert_eq!(drawing("Note", "<x:Visible/>"), [(1, 3)]);
+        assert_eq!(drawing("Note", "<x:Visible>True</x:Visible>"), [(1, 3)]);
+        assert_eq!(drawing("Note", ""), []);
+        assert_eq!(drawing("Checkbox", "<x:Visible/>"), []);
+    }
 }

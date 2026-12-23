@@ -182,7 +182,9 @@ pub(crate) fn prepare(
                         .into(),
                 );
             }
-            Some(out.join(","))
+            // As the workbook keeps it, so that the same settings again are no change.
+            let formula = out.join(",");
+            Some(crate::shown::written_references(host.model(), &formula).unwrap_or(formula))
         };
         let old = print_name(host, sheet, name);
         if old != formula && (old.is_some() || formula.is_some()) {
