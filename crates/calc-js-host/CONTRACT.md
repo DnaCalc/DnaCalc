@@ -58,7 +58,15 @@ Promise is `#VALUE!`, or the `CustomFunctions.Error` it was rejected with. A cal
 any more is cancelled: its `onCanceled` runs and its result is dropped. When a Worker is ended at
 its deadline, the calls that waited in it are `#VALUE!`. The deadline bounds each entry into the
 script, not how long a Promise takes. The embedded engines, and any call outside a calculation,
-still refuse a Promise by name (dc-26wtr.6), and every engine refuses streaming (dc-26wtr.7).
+still refuse a Promise by name (dc-26wtr.6).
+
+A streaming function runs on the same engine when the add-in is loaded with `JsAddin::load_with_streams`.
+Its call stays open and settles once for each value of `setResult`. `JsStreams` holds the running
+streams, one for equal arguments of one function, and is the connector the workbook reads them through:
+the host moves `take_news` into the calculation and calls `release` while nothing calculates, which ends
+the streams no formula reads and runs their `onCanceled`. A value that no cell can hold is `#VALUE!`.
+Everywhere else streaming is refused by name (dc-26wtr.7). A function that is both streaming and
+volatile is refused when the add-in loads.
 The shared-runtime webview and manifest
 discovery are part of the Office.js add-in host (dc-17spk.5). Excel-backed
 cross-UDF parity, including coercions and edge cases, belongs to dc-17spk.22.

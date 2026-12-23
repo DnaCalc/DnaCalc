@@ -1,6 +1,6 @@
 use crate::{
     DataType, Dimensionality, FunctionSpec, FunctionsMetadata, JsArgument, JsEngine, JsHostError,
-    JsInvocation, JsStart, Parameter,
+    JsInvocation, JsStart, JsStreams, Parameter, streams,
 };
 use calc_fml::{CallableDescriptor, CallableParameter, CallableProvider, CallableTable};
 use calc_func::{UserFunction, UserFunctionContext, UserFunctionInvocation, UserFunctionStep, UserInvocationFrame, new_async_request};
@@ -10,22 +10,45 @@ use std::{
     rc::{Rc, Weak},
 };
 
-type Engine = RefCell<Box<dyn JsEngine>>;
+pub(crate) type Engine = RefCell<Box<dyn JsEngine>>;
 
 /// A loaded add-in. Dropping the owner revokes its callables, including previously published tables.
 #[derive(Debug)]
 pub struct JsAddin {
     engine: Rc<Engine>,
     table: CallableTable,
+    streams: Option<Rc<JsStreams>>,
 }
 
 impl JsAddin {
-    /// Load source and publish every association atomically, after the owning host permits execution.
+    /// Load source and publish every association atomically, after the owning host permits execution. A
+    /// streaming function is then a typed refusal; [`Self::load_with_streams`] runs it.
     pub fn load(
+        engine: Box<dyn JsEngine>,
+        module_id: &str,
+        source: &str,
+        metadata: &FunctionsMetadata,
+    ) -> Result<Self, JsHostError> {
+        Self::load_into(engine, module_id, source, metadata, None)
+    }
+
+    /// As [`Self::load`], for a program that connects `streams` to its workbooks and moves their values.
+    pub fn load_with_streams(
+        engine: Box<dyn JsEngine>,
+        module_id: &str,
+        source: &str,
+        metadata: &FunctionsMetadata,
+        streams: Rc<JsStreams>,
+    ) -> Result<Self, JsHostError> {
+        Self::load_into(engine, module_id, source, metadata, Some(streams))
+    }
+
+    fn load_into(
         mut engine: Box<dyn JsEngine>,
         module_id: &str,
         source: &str,
         metadata: &FunctionsMetadata,
+        streams: Option<Rc<JsStreams>>,
     ) -> Result<Self, JsHostError> {
         metadata.validate()?;
         engine.load_module(module_id, source)?;
@@ -60,6 +83,7 @@ impl JsAddin {
                         name: name.clone(),
                         spec: spec.clone(),
                         allow_any_errors: metadata.allow_error_for_data_type_any,
+                        streams: streams.clone(),
                     }),
                     Some(descriptor),
                 )
@@ -68,6 +92,7 @@ impl JsAddin {
         Ok(Self {
             engine,
             table,
+            streams,
         })
     }
 
@@ -77,11 +102,16 @@ impl JsAddin {
     }
 
     /// The results of functions that returned a Promise, for the calls that wait under these requests. A
-    /// Promise that was rejected without a `CustomFunctions.Error` gives #VALUE!.
+    /// Promise that was rejected without a `CustomFunctions.Error` gives #VALUE!. The values of streaming
+    /// functions go to the [`JsStreams`].
     pub fn take_settled(&self) -> Vec<(u64, CalcValue)> {
         let Ok(mut engine) = self.engine.try_borrow_mut() else { return Vec::new() };
         let value = |result: Result<CalcValue, JsHostError>| result.unwrap_or_else(|_| CalcValue::error(W::Value));
-        engine.take_settled().into_iter().map(|settled| (settled.request, value(settled.result))).collect()
+        let mut settled = engine.take_settled().into_iter().map(|settled| (settled.request, value(settled.result))).collect();
+        if let Some(streams) = &self.streams {
+            streams.take_values(&mut settled);
+        }
+        settled
     }
 }
 
@@ -91,6 +121,7 @@ struct JsCallable {
     name: String,
     spec: FunctionSpec,
     allow_any_errors: bool,
+    streams: Option<Rc<JsStreams>>,
 }
 
 impl JsCallable {
@@ -102,7 +133,7 @@ impl JsCallable {
     ) -> Result<JsStart, JsHostError> {
         for (flag, reason, owner) in [
             (
-                self.spec.options.stream,
+                self.spec.options.stream && request.is_none(),
                 "streaming JavaScript custom functions",
                 "dc-26wtr.7",
             ),
@@ -251,7 +282,7 @@ impl JsCallable {
 
     /// Whether a call of this function may wait for a Promise.
     fn waits(&self) -> bool {
-        !self.spec.options.stream
+        (!self.spec.options.stream || self.streams.is_some())
             && self.engine.upgrade().is_some_and(|engine| engine.try_borrow().is_ok_and(|it| it.waits_for_promises()))
     }
 
@@ -291,13 +322,18 @@ impl UserFunction for JsCallable {
     fn begin_call(
         &self,
         args: &[CalcValue],
-        _frame: UserInvocationFrame,
+        frame: UserInvocationFrame,
         context: &mut dyn UserFunctionContext,
     ) -> Result<Option<Box<dyn UserFunctionInvocation>>, String> {
         if !self.waits() {
             return Ok(None);
         }
         let (args, invocation) = self.gather(args, context)?;
+        if let (true, Some(streams)) = (self.spec.options.stream, &self.streams) {
+            let topic = streams::topic(&self.engine, &self.name, &invocation, &args);
+            let call = streams.read(topic, &self.engine, frame.full_calculation, |request| self.invoke(&args, &invocation, Some(request)));
+            return Ok(Some(call.map_err(|error| told(error, context))?));
+        }
         let request = new_async_request();
         let call = match self.invoke(&args, &invocation, Some(request)).map_err(|error| told(error, context))? {
             JsStart::Value(value) => StartedCall { value: Some(value), waiting: None },
@@ -317,9 +353,9 @@ fn told(error: JsHostError, context: &mut dyn UserFunctionContext) -> String {
 /// A call that has started. Dropped while it waits, because its formula was calculated anew, edited or
 /// removed, it cancels the function.
 #[derive(Debug)]
-struct StartedCall {
-    value: Option<CalcValue>,
-    waiting: Option<(u64, Weak<Engine>)>,
+pub(crate) struct StartedCall {
+    pub(crate) value: Option<CalcValue>,
+    pub(crate) waiting: Option<(u64, Weak<Engine>)>,
 }
 
 impl UserFunctionInvocation for StartedCall {

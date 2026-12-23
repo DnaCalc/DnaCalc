@@ -23,7 +23,7 @@ use calc_value::{
     MAX_ROWS, WorksheetErrorCode as W,
 };
 use js_sys::{Array, Atomics, Date, Int32Array, Object, Reflect, SharedArrayBuffer, Uint8Array};
-use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use web_sys::{Blob, BlobPropertyBag, MessageEvent, Url, Worker};
 
@@ -43,7 +43,7 @@ pub struct BrowserWorker {
     live: Option<Live>,
     standby: Option<Live>,
     /// The calls whose Promise the live Worker has not settled.
-    waiting: BTreeSet<u64>,
+    waiting: BTreeMap<u64, bool>,
     /// The calls that ended with their Worker.
     lost: Vec<u64>,
 }
@@ -111,7 +111,7 @@ impl BrowserWorker {
 
     /// An unloaded backend that takes its Workers from the warmed pool. Without one, loading fails.
     pub fn new(limits: ExecLimits) -> Self {
-        Self { limits, loaded: None, live: Live::take(), standby: Live::take(), waiting: BTreeSet::new(), lost: Vec::new() }
+        Self { limits, loaded: None, live: Live::take(), standby: Live::take(), waiting: BTreeMap::new(), lost: Vec::new() }
     }
 
     /// Call `then` each time a Promise has settled or was lost with its Worker, also in the middle of another
@@ -469,7 +469,7 @@ impl JsEngine for BrowserWorker {
     ) -> Result<JsStart, JsHostError> {
         match self.call(spec, arguments, invocation, Some(request)) {
             Err(JsHostError::Deferred { .. }) => {
-                self.waiting.insert(request);
+                self.waiting.insert(request, spec.options.stream);
                 Ok(JsStart::Pending)
             }
             done => done.map(JsStart::Value),
@@ -482,14 +482,19 @@ impl JsEngine for BrowserWorker {
             result: Err(JsHostError::Execution("the add-in was stopped before the function answered".into())),
         });
         let inbox = self.live.as_ref().map(Live::inbox).unwrap_or_default();
-        let settled = inbox.into_iter().filter(|(request, _)| self.waiting.remove(request)).map(|(request, bytes)| {
+        let settled = inbox.into_iter().filter(|(request, _)| match self.waiting.get(request) {
+            Some(true) => true,
+            Some(false) => self.waiting.remove(request).is_some(),
+            None => false,
+        });
+        let settled = settled.map(|(request, bytes)| {
             JsSettled { request, result: self.limits.result(&bytes) }
         });
         lost.chain(settled).collect()
     }
 
     fn cancel(&mut self, request: u64) {
-        if let (true, Some(live)) = (self.waiting.remove(&request), &self.live) {
+        if let (true, Some(live)) = (self.waiting.remove(&request).is_some(), &self.live) {
             let message = Object::new();
             set(&message, "op", "cancel");
             set(&message, "request", request as f64);
@@ -550,13 +555,14 @@ impl BrowserWorker {
         set(&message, "invocation", serde_json::Value::Object(info).to_string());
         if let Some(request) = request {
             set(&message, "request", request as f64);
+            set(&message, "stream", spec.options.stream);
         }
         let timeout = self.timeout_ms();
         let live = self.live.as_ref().ok_or_else(|| registration("load the script first"))?;
         let bytes = match live.exchange(&message, timeout) {
             Err(JsHostError::Timeout) => {
                 self.live = None;
-                self.lost.extend(std::mem::take(&mut self.waiting));
+                self.lost.extend(std::mem::take(&mut self.waiting).into_keys());
                 if !self.lost.is_empty() {
                     settled();
                 }
