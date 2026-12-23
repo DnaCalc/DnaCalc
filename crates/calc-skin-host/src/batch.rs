@@ -83,6 +83,21 @@ pub(crate) fn allowed(host: &calc_host::HostState, area: GridArea, edit: calc_ho
     Ok(())
 }
 
+/// What a person's paste of `mode` writes: on a sheet that is protected without "Format cells" the content alone,
+/// and nothing for `Formats` (docs/research/protection-2026-12-22/commands.tsv). A program's paste brings the format.
+fn person_paste_mode(host: &calc_host::HostState, to: GridArea, mode: PasteMode) -> Option<PasteMode> {
+    if !host.protection_refuses_for(to.sheet(), calc_host::Editor::Person, calc_host::ProtectedEdit::Format).unwrap_or(true) {
+        return Some(mode);
+    }
+    match mode {
+        PasteMode::Formats => None,
+        PasteMode::All | PasteMode::AllExceptBorders | PasteMode::AllMergingConditionalFormats
+        | PasteMode::FormulasAndNumberFormats => Some(PasteMode::Formulas),
+        PasteMode::ValuesAndNumberFormats => Some(PasteMode::Values),
+        mode => Some(mode),
+    }
+}
+
 fn editability(session: &HostSession, area: GridArea, entry: bool) -> Result<(), Refusal> {
     let host = session.host();
     if host.model().sheet_by_id(area.sheet()).is_none() {
@@ -1421,6 +1436,12 @@ fn prepare_one(
                         edits.extend(widths);
                         continue;
                     };
+                    let Some(mode) = person_paste_mode(host, to, mode) else {
+                        // Paste Formatting is offered, does nothing and leaves nothing to undo.
+                        allowed(host, to, calc_host::ProtectedEdit::Cells(&[to]))?;
+                        areas.push(to);
+                        continue;
+                    };
                     let excel = |reason| Refusal::Excel { reason };
                     let plan = if *contents == PasteContents::Link {
                         prepare_paste_oriented(host, PasteSource::Link(snapshot), to, mode, transpose)
@@ -1709,7 +1730,8 @@ fn prepare_one(
                 ModelChange::ReapplyFilter { at } | ModelChange::ClearFilter { at } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
-                    may_filter(state.session().host(), at, false)?;
+                    // The Data tab's Clear and Reapply stay grey even where "Use AutoFilter" is ticked (commands.tsv).
+                    may_filter(state.session().host(), at, true)?;
                     let prepare = match change {
                         ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear,
                         _ => calc_host::prepare_filter_reapply,
