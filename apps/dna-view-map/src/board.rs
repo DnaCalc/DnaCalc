@@ -1,5 +1,5 @@
 use super::*;
-use crate::{commands::excerpt_at, detail, model};
+use crate::{add, commands::excerpt_at, detail, model};
 use calc_skin::query::{self, SheetCensus};
 use calc_skin::{
     Dependencies, DependencyAtlas, DependencyAtlasLink, DependencyDirection, DependencyGrouping,
@@ -18,6 +18,8 @@ const INVENTORY_PAGE: usize = 30;
 #[derive(Clone)]
 struct Node {
     label: String,
+    /// What the cell shows, for a box that stands for one cell.
+    value: Option<String>,
     detail: String,
     kind: &'static str,
     action: Action,
@@ -26,11 +28,13 @@ struct Node {
     source: Option<SourceRef>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Action {
     Scope(Scope),
     Cell(Key),
     Inventory,
+    /// Starts a line for a name that formulas read and the workbook does not have.
+    Define(String),
 }
 
 #[derive(Clone, Copy)]
@@ -63,7 +67,7 @@ pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
     });
 
     view! {
-        <section class="dna-map" data-dnacalc="model-map" aria-label="Model map">
+        <section class="dna-map" data-dnacalc="model-map" aria-label="Model map" tabindex="-1">
             <header class="dna-map-toolbar">
                 <nav aria-label="Map scope" class="dna-map-crumbs">
                     {open_button(session, "Workbook", Scope::Book)}
@@ -96,6 +100,7 @@ pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
                     Scope::Book => "workbook", Scope::Sheet(_) => "sheet",
                     Scope::Block(_) => "block", Scope::Excerpt(_) => "excerpt",
                 }>
+                    <Show when=move || session.offers_command("map.add")>{add::form(session, state)}</Show>
                     {move || {
                         let current = scope.get();
                         if state.inventory.get() {
@@ -105,7 +110,7 @@ pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
                             Scope::Book => {
                                 let stats = census.at(Some(query::CensusOf { scope: SourceRef::Workbook }));
                                 let small = matches!(&stats, Live::Ready(answer)
-                                    if (1..=model::SMALL_FORMULAS).contains(&answer.body.formulas)
+                                    if answer.body.formulas <= model::SMALL_FORMULAS
                                         && answer.body.sheets.len() <= OVERVIEW_NODES);
                                 let read = structure.at(small.then_some(query::StructureOf { scope: SourceRef::Workbook }));
                                 let links = connections.at(small.then_some(query::Deps {
@@ -117,7 +122,8 @@ pub(super) fn mount(session: Session, state: MapState) -> impl IntoView {
                                 match (read, links) {
                                     (Live::Ready(read), Live::Ready(links)) => {
                                         let whole = evidence(read.body).zip(evidence(links.body))
-                                            .and_then(|(structure, graph)| Some((model::model(&structure, &graph)?, structure)));
+                                            .and_then(|(structure, graph)| Some((model::model(&structure, &graph)?, structure)))
+                                            .filter(|(model, _)| !model.items.is_empty());
                                         if let Some((model, structure)) = whole {
                                             atlas.at(None);
                                             let areas: Vec<_> = model.items.iter().map(|item| item.area)
@@ -220,7 +226,18 @@ fn whole_model(
         }
     };
     let cells: BTreeMap<_, _> = cells.into_iter().map(|cell| (cell.at, cell)).collect();
-    let nodes: Vec<_> = model
+    let missing = missing(&model, &cells);
+    let undefined = missing.iter().map(|(name, _)| Node {
+        label: name.clone(),
+        value: None,
+        detail: "Not in the workbook yet · Press to add it".into(),
+        kind: "missing",
+        action: Action::Define(name.clone()),
+        selected: false,
+        area: None,
+        source: None,
+    });
+    let nodes: Vec<_> = undefined.chain(model
         .items
         .iter()
         .map(|item| {
@@ -237,7 +254,8 @@ fn whole_model(
             let formula = cell.filter(|_| item.role == model::Role::Formula).map(|cell| cell.input.clone());
             Node {
                 label: item.name.clone().unwrap_or_else(|| place(item.area)),
-                detail: [at, detail, value, formula].into_iter().flatten().collect::<Vec<_>>().join(" · "),
+                value,
+                detail: [formula, detail, at].into_iter().flatten().collect::<Vec<_>>().join(" · "),
                 kind: match item.role {
                     model::Role::Input if item.name.is_some() => "port",
                     model::Role::Input => "input",
@@ -253,12 +271,12 @@ fn whole_model(
                 area: Some(item.area),
                 source: None,
             }
-        })
+        }))
         .collect();
     let labels: Vec<_> = nodes.iter().map(|node| node.label.clone()).collect();
     let connections = state.listing.get().then(|| {
         let entries = model.links.iter().map(|link| view! {
-            <li>{labels[link.source].clone()}<span aria-label="feeds">" → "</span>{labels[link.reader].clone()}</li>
+            <li>{labels[link.source + missing.len()].clone()}<span aria-label="feeds">" → "</span>{labels[link.reader + missing.len()].clone()}</li>
         }).collect_view();
         view! {
             <section class="dna-map-list" aria-label="Workbook connections">
@@ -267,12 +285,24 @@ fn whole_model(
             </section>
         }
     });
+    let first = missing.len();
     let wires = model
         .links
         .iter()
-        .map(|link| Wire { source: link.source, reader: link.reader, dynamic: link.dynamic })
+        .map(|link| Wire {
+            source: link.source + missing.len(),
+            reader: link.reader + missing.len(),
+            dynamic: link.dynamic,
+        })
+        .chain(missing.iter().enumerate().flat_map(|(source, (_, readers))| {
+            readers.iter().map(move |reader| Wire { source, reader: reader + first, dynamic: true })
+        }))
         .collect();
-    let slots = slots(&model.rows);
+    // The names that are not there yet stand in a row of their own, above the rest.
+    let rows: Vec<_> = missing.iter().map(|_| 0)
+        .chain(model.rows.iter().map(|row| row + usize::from(!missing.is_empty())))
+        .collect();
+    let slots = slots(&rows);
     view! {
         <div class="dna-map-caption">
             <h2>"The whole workbook"</h2>
@@ -287,6 +317,28 @@ fn whole_model(
         {diagram_at(session, nodes, wires, slots)}
         {connections}
     }
+}
+
+/// The names that formulas read and the workbook does not have, each with the items that read it.
+fn missing(model: &model::Model, cells: &BTreeMap<Key, WorkbookCell>) -> Vec<(String, Vec<usize>)> {
+    let mut missing = Vec::<(String, Vec<usize>)>::new();
+    for (reader, item) in model.items.iter().enumerate() {
+        let Some(cell) = cells.get(&item.area.0).filter(|cell| {
+            item.role == model::Role::Formula && matches!(cell.shown.value, calc_skin::RawValue::Error(_)) && cell.text == "#NAME?"
+        }) else {
+            continue;
+        };
+        for name in model::names_read(&cell.input) {
+            if model.items.iter().any(|item| item.name.as_ref().is_some_and(|held| held.eq_ignore_ascii_case(&name))) {
+                continue;
+            }
+            match missing.iter_mut().find(|(held, _)| held.eq_ignore_ascii_case(&name)) {
+                Some((_, readers)) => readers.push(reader),
+                None => missing.push((name, vec![reader])),
+            }
+        }
+    }
+    missing
 }
 
 /// Where each item stands on the board: a row of the picture takes as many lines as it needs.
@@ -359,6 +411,7 @@ fn overview(
             let errors = error_text(stats.get(&sheet.sheet).copied());
             Node {
                 label: sheet.name.clone(),
+                value: None,
                 detail: [
                     count,
                     if sheet.visible {
@@ -393,6 +446,7 @@ fn overview(
         }
         nodes.push(Node {
             label: "‹More worksheets›".into(),
+            value: None,
             detail,
             kind: "group",
             action: Action::Inventory,
@@ -506,6 +560,7 @@ fn sheet_board(
         .collect();
     nodes.extend(structure.tables.iter().map(|table| Node {
         label: table.name.clone(),
+        value: None,
         detail: format!("Table · {}", extent(table.area)),
         kind: "table",
         action: Action::Scope(Scope::Block(table.area)),
@@ -516,6 +571,7 @@ fn sheet_board(
     let readings: BTreeMap<_, _> = ports.into_iter().map(|cell| (cell.at, cell)).collect();
     nodes.extend(structure.ports.iter().map(|port| Node {
         label: port.name.clone(),
+        value: None,
         detail: match readings.get(&port.area.0) {
             Some(cell) if port.area.0 == port.area.1 => format!(
                 "{} · {} · {}",
@@ -536,6 +592,7 @@ fn sheet_board(
     }));
     nodes.extend(structure.standalone.iter().map(|at| Node {
         label: a1(*at),
+        value: None,
         detail: "Formula".into(),
         kind: "formula",
         action: Action::Cell(*at),
@@ -619,6 +676,7 @@ fn run_node(run: &FormulaRun, active: Option<Key>, scope: Scope) -> Node {
         .sum();
     Node {
         label: format!("‹{}›", extent(run.extent)),
+        value: None,
         detail: format!(
             "{count} formulas · {} exceptions · {}",
             run.exceptions.len(),
@@ -679,6 +737,7 @@ fn local_wires(
                 let index = nodes.len();
                 nodes.push(Node {
                     label,
+                    value: None,
                     detail: "Referenced range".into(),
                     kind: "boundary",
                     action: Action::Cell(area.0),
@@ -844,10 +903,11 @@ fn diagram_at(session: Session, nodes: Vec<Node>, wires: Vec<Wire>, slots: Vec<u
     let canvas = NodeRef::<leptos::html::Canvas>::new();
     paint(canvas, wires, slots.clone());
     let items = nodes.into_iter().zip(slots).map(|(node, slot)| {
-        let command = match node.action {
+        let command = match &node.action {
             Action::Scope(_) => "map.open",
             Action::Cell(_) => "map.select",
             Action::Inventory => "map.inventory",
+            Action::Define(_) => "map.define",
         };
         let label = node.label;
         let detail = node.detail;
@@ -858,12 +918,14 @@ fn diagram_at(session: Session, nodes: Vec<Node>, wires: Vec<Wire>, slots: Vec<u
             <li class="dna-map-node" style:grid-row=(slot / BOARD_COLUMNS + 1).to_string()
                 style:grid-column=(slot % BOARD_COLUMNS + 1).to_string()>
                 <button type="button" data-command=command data-map-node=node.kind data-map-name=name aria-pressed=node.selected.to_string()
-                    on:click=move |_| match node.action {
-                        Action::Scope(scope) => invoke(session, command, scope),
-                        Action::Cell(at) => invoke(session, command, at),
+                    on:click=move |_| match &node.action {
+                        Action::Scope(scope) => invoke(session, command, *scope),
+                        Action::Cell(at) => invoke(session, command, *at),
+                        Action::Define(name) => invoke(session, command, name),
                         Action::Inventory => { let _ = session.command(command); },
                     }>
                     <strong title=node_title>{label}</strong>
+                    {node.value.map(|value| view! { <b class="dna-map-value" title=value.clone()>{value.clone()}</b> })}
                     <span title=detail_title>{detail}</span>
                 </button>
             </li>

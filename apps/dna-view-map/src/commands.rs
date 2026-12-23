@@ -68,6 +68,31 @@ pub(super) fn back(session: Session, state: MapState) -> bool {
 pub(super) fn install(session: Session, state: MapState) -> Vec<ViewCommand> {
     let id = ViewId(ID.into());
     vec![
+        ViewCommand::new(&id, "map.new", "Add a box", &["N"], move |_| {
+            add::focus(state);
+            Ok(())
+        })
+        .when("mode:ready")
+        .when("writable"),
+        ViewCommand::new(&id, "map.add", "Add the typed box", &[], move |invocation| {
+            add::add(session, state, &args::<String>(invocation)?)
+        })
+        .args(dna_kit::commands::Args::Any)
+        .when("writable"),
+        ViewCommand::new(&id, "map.define", "Add a box for a name", &[], move |invocation| {
+            let name: String = args(invocation)?;
+            state.line.set(format!("{name} = "));
+            add::focus(state);
+            Ok(())
+        })
+        .args(dna_kit::commands::Args::Any)
+        .when("writable"),
+        ViewCommand::new(&id, "map.edit", "Change box", &["F2"], move |_| add::edit(session, state))
+            .when("mode:ready")
+            .when("writable"),
+        ViewCommand::new(&id, "map.remove", "Remove box", &["Delete"], move |_| add::remove(session, state))
+            .when("mode:ready")
+            .when("writable"),
         ViewCommand::new(&id, "map.open", "Open map scope", &[], move |invocation| {
             let scope: Scope = args(invocation)?;
             if let Some(sheet) = scope.sheet() {
