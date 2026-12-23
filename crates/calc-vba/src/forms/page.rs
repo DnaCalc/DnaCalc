@@ -174,6 +174,10 @@ impl FormView for PageForm {
         self.send(serde_json::json!({ "state": state }))
     }
 
+    fn copy(&self, text: &str) -> Result<(), String> {
+        self.send(serde_json::json!({ "copy": text }))
+    }
+
     fn next_input(&self) -> Result<Option<String>, String> {
         let input = self.forms.input(self.id, &*self.link, true);
         if input.is_none() {
