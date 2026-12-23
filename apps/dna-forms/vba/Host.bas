@@ -53,8 +53,7 @@ Public Sub Begin(ByVal Id As Long, ByVal Title As String, ByVal Width As Double,
     mSetting = True
     mForm.Name = "Form"
     mForm.Caption = Title
-    mForm.Width = Width
-    mForm.Height = Height
+    Resize Width, Height
     mForm.BackColor = Ground
 End Sub
 
@@ -71,6 +70,11 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
     Glyph = Kind
     If Kind = "Drop" Then Glyph = "ComboBox"
     Set Made = mForm.Controls.Add("Forms." & Glyph & ".1", Name)
+    If Kind = "ListBox" Then
+        ' Before all else: a list of whole rows gives up its height at every change of its look.
+        Set List = Made
+        List.IntegralHeight = False
+    End If
     If Kind <> "SpinButton" Then
         Set Own = Made
         Own.Font.Name = FontName
@@ -117,7 +121,6 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             Watcher.OnToggle Toggle
         Case "ListBox"
             Set List = Made
-            List.IntegralHeight = False
             If InStr(Extra, "many") > 0 Then List.MultiSelect = fmMultiSelectMulti
             If InStr(Extra, "marks") > 0 Then List.ListStyle = 1
             If InStr(Extra, "columns=") > 0 Then
@@ -147,25 +150,24 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
             Set Group = Made
             Group.Caption = Caption
     End Select
-    Made.Core.Left = L
-    Made.Core.Top = T
-    Made.Core.Width = W
-    Made.Core.Height = H
+    Place Name, L, T, W, H
     mWatches.Add Watcher
 End Sub
 
 Public Sub Place(ByVal Name As String, ByVal L As Double, ByVal T As Double, ByVal W As Double, ByVal H As Double)
-    Dim X As MSForms.IOxControl
+    ' By the control's own properties: some kinds keep more than the place, as a list does of its rows.
+    Dim X As Object
     Set X = mForm.ControlByName(Name)
-    X.Core.Left = L
-    X.Core.Top = T
-    X.Core.Width = W
-    X.Core.Height = H
+    X.Left = L
+    X.Top = T
+    X.Width = W
+    X.Height = H
 End Sub
 
 Public Sub Resize(ByVal Width As Double, ByVal Height As Double)
-    mForm.Width = Width
-    mForm.Height = Height
+    ' MSForms counts the window's borders and caption bar, which these forms don't have.
+    mForm.Width = Width + 12
+    mForm.Height = Height + 29.25
 End Sub
 
 Public Sub SetCaption(ByVal Name As String, ByVal Caption As String)
@@ -208,7 +210,7 @@ Public Sub SetItems(ByVal Name As String, ByVal Items As String)
             Set Strip = X
             Strip.Tabs.Clear
             For R = 0 To UBound(Rows)
-                Strip.Tabs.Add Rows(R)
+                Strip.Tabs.Add "Tab" & CStr(R), Rows(R)
             Next R
     End Select
     mSetting = False
@@ -226,6 +228,7 @@ Public Sub SetValue(ByVal Name As String, ByVal Value As String)
             Box.Text = Value
         Case oxControlCheckBox
             Set Check = X
+            If Len(Value) = 0 Then Check.TripleState = True
             If Len(Value) = 0 Then Check.Value = Null Else Check.Value = (Value = "1")
         Case oxControlOptionButton
             Set Choice = X
@@ -316,5 +319,5 @@ Public Function Described() As String
 End Function
 
 Public Sub Look(ByVal Colors As String)
-    OxLookUse Colors
+    OxUseLook Colors
 End Sub

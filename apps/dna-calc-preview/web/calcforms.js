@@ -298,6 +298,12 @@
   }
   var nextRow = 0;
 
+  // The browser's name for each fmMousePointer.
+  var POINTERS = {
+    2: "crosshair", 3: "text", 6: "nesw-resize", 7: "ns-resize", 8: "nwse-resize", 9: "ew-resize", 10: "n-resize",
+    11: "wait", 12: "not-allowed", 13: "progress", 14: "help", 15: "move"
+  };
+
   // A canvas in the window's client area, whose input goes to `send` one turn of the runtime at a time.
   function open(client, label, send) {
     var canvas = document.createElement("canvas");
@@ -379,6 +385,7 @@
 
     return {
       describe: reader.describe,
+      point: function (pointer) { canvas.style.cursor = POINTERS[pointer] || "default"; },
       draw: function (state) { take(state.pictures); shown = state; show(state); }
     };
     function show(state) {

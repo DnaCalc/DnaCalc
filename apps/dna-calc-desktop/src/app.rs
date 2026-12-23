@@ -84,7 +84,8 @@ struct Options {
     /// `--macros off|guarded|unguarded`: pins the macro security level for this run (`safe` is
     /// accepted as an alias for `guarded`).
     macros: Option<calc_macro_security::MacroSecurity>,
-    /// `--forms calcforms`: UserForms run on the CalcForms library and the page draws them.
+    /// UserForms run on the CalcForms library and the page draws them; `--forms dnacalc` brings the
+    /// older windows back until those have gone.
     calcforms: bool,
     /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
     /// debugger and an IDE attaches to this process by its id (dc-21icn).
@@ -110,7 +111,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         headless: false,
         trust_macros: false,
         macros: None,
-        calcforms: false,
+        calcforms: true,
         debug_vba: false,
     };
     let mut args = args.iter().enumerate();
@@ -260,7 +261,7 @@ struct App {
     /// in order, and whether they are being delivered now.
     break_held: RefCell<VecDeque<String>>,
     replaying: Cell<bool>,
-    /// `--forms calcforms`: what the page and the workbooks' forms tell each other.
+    /// What the page and the workbooks' forms tell each other.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
 }
 

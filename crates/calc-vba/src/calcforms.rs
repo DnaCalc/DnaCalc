@@ -12,7 +12,7 @@ mod message_link;
 use crate::dialog::{self, DialogQuestion, DialogReply, Served};
 use crate::events::{ModuleKind, ProjectModule};
 use crate::forms::{ControlDesign, ControlKind, DECLARED_LINE, FormDesign, FormView, FormWindow, PictureFit};
-use calcforms_calcvba_adapter::office::{self, PersistedControl, PersistedPage, WorkbookForm};
+use calcforms_calcvba_adapter::office::{self, PersistedControl, PersistedPage, SavedForm, WorkbookForm};
 use calcforms_calcvba_adapter::surface::{SURFACE_PROG_ID, SurfaceFactory};
 use calcvba_com::platform::portable::{PortableDispatch, PortableObjectFactory};
 use calcvba_host_api::object::{DynamicMemberCall, DynamicMemberKind, HostObjectServices};
@@ -90,28 +90,43 @@ struct Window {
     pictures: BTreeSet<u64>,
 }
 
+/// The form that the storage of `module` holds in a VBA project's compound file.
+pub fn read_saved(project: &[u8], module: &str) -> Result<Arc<SavedForm>, String> {
+    office::read_saved_form(project, std::path::Path::new(&format!("/{module}"))).map(Arc::new)
+}
+
 /// A form module on CalcForms, or why its design cannot run there.
 pub fn compose(module: &ProjectModule, design: &FormDesign) -> Result<ProjectModule, String> {
     let caption = if design.caption.is_empty() { &module.name } else { &design.caption };
     let mut form = WorkbookForm::new(&module.name, design.inside_width.into(), design.inside_height.into());
     form.caption = caption.clone();
     form.start_up_position = design.start_up_position;
-    form.back_color = (design.back_color != FormDesign::default().back_color).then_some(design.back_color);
-    form.picture = design.picture.clone();
-    form.properties = picture_fit(design.picture_fit);
+    match &design.saved {
+        Some(saved) => {
+            let saved = SavedForm::clone(saved.as_ref().map_err(String::clone)?);
+            form.back_color = saved.back_color;
+            form.picture = saved.picture;
+            form.properties = saved.properties;
+            form.controls = saved.controls;
+        }
+        None => {
+            form.back_color = (design.back_color != FormDesign::default().back_color).then_some(design.back_color);
+            form.picture = design.picture.clone();
+            form.properties = picture_fit(design.picture_fit);
+            form.controls = design.controls.iter().map(control).collect();
+        }
+    }
     form.cells = true;
     form.original_source = module.source.clone();
-    form.controls = design.controls.iter().map(control).collect();
-    for (at, control) in design.controls.iter().enumerate() {
-        // The place in the tab order of its container: the saved numbers, and the site order
-        // where they are equal.
-        form.controls[at].tab_index = design
-            .controls
+    // The place in the tab order of its container: the saved numbers, and the site order where they
+    // are equal.
+    let places: Vec<_> = form.controls.iter().map(|own| (own.parent, own.page, own.tab_index)).collect();
+    for (at, &(parent, page, tab_index)) in places.iter().enumerate() {
+        form.controls[at].tab_index = places
             .iter()
             .enumerate()
             .filter(|(other, sibling)| {
-                (sibling.parent, sibling.page) == (control.parent, control.page)
-                    && (sibling.tab_index, *other) < (control.tab_index, at)
+                (sibling.0, sibling.1) == (parent, page) && (sibling.2, *other) < (tab_index, at)
             })
             .count() as i16;
     }
@@ -159,6 +174,7 @@ pub fn support_modules() -> impl Iterator<Item = ProjectModule> {
     })
 }
 
+/// A control of a form that no file holds.
 fn control(design: &ControlDesign) -> PersistedControl {
     use office::ControlKind as K;
     let kind = match design.kind {
@@ -190,6 +206,7 @@ fn control(design: &ControlDesign) -> PersistedControl {
     if design.kind.is_check() && control.value.is_empty() {
         control.value = "0".into();
     }
+    control.tab_index = design.tab_index;
     control.visible = design.visible;
     control.enabled = design.enabled;
     control.tab_stop = design.tab_stop;
@@ -228,7 +245,7 @@ fn control(design: &ControlDesign) -> PersistedControl {
     control.pages = design
         .pages
         .iter()
-        .map(|page| PersistedPage { name: page.name.clone(), caption: page.caption.clone() })
+        .map(|page| PersistedPage { name: page.name.clone(), caption: page.caption.clone(), ..Default::default() })
         .collect();
     if design.text_align != default.text_align {
         control.set_text_align(design.text_align);
@@ -412,6 +429,12 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
         "copied" => {
             if let Some(view) = view(whole(0)) {
                 view.copy(&text(1))?;
+            }
+            Ok(Variant::empty())
+        }
+        "pointer" => {
+            if let Some(view) = view(whole(0)) {
+                view.show_pointer(whole(1))?;
             }
             Ok(Variant::empty())
         }

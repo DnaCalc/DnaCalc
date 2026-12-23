@@ -22,9 +22,6 @@ use std::sync::Arc;
 type Result<T> = std::result::Result<T, String>;
 
 const LIBRARY: &str = "MSForms";
-/// The library's module that picks every color and edge, and DNA Calc's version of some of its procedures.
-const THEME: &str = "OxTheme";
-const OWN_THEME: &str = include_str!("../vba/Look.bas");
 /// The radius of the corners of buttons and fields, in points.
 const CORNER: f64 = 2.25;
 
@@ -110,36 +107,6 @@ pub fn text_size(text: &str, bold: bool, wrap: Option<f64>) -> (f64, f64) {
     (widest, height * f64::from(lines))
 }
 
-/// Puts DNA Calc's procedures in place of the ones of the same names, and its other lines before them.
-fn with_own_look(source: &str) -> String {
-    let is_start = |line: &str| {
-        let line = line.trim_start_matches("Public ").trim_start_matches("Private ");
-        line.starts_with("Sub ") || line.starts_with("Function ")
-    };
-    let is_end = |line: &str| matches!(line.trim_end(), "End Sub" | "End Function");
-    let name = |line: &str| {
-        let line = line.split('(').next().unwrap_or_default();
-        line.rsplit(' ').next().unwrap_or_default().to_owned()
-    };
-    let own: Vec<String> = OWN_THEME.lines().filter(|line| is_start(line)).map(name).collect();
-    let (mut before, mut procedures, mut started, mut leaves_out) = (String::new(), String::new(), false, false);
-    for line in source.lines() {
-        if is_start(line) {
-            started = true;
-            leaves_out = own.contains(&name(line));
-        }
-        if !leaves_out {
-            let part = if started { &mut procedures } else { &mut before };
-            part.push_str(line);
-            part.push('\n');
-        }
-        if is_end(line) {
-            leaves_out = false;
-        }
-    }
-    format!("{before}\n{OWN_THEME}\n{procedures}")
-}
-
 fn text(value: &str) -> Variant {
     Variant::from_string(value)
 }
@@ -148,6 +115,10 @@ fn number(value: f64) -> Variant {
 }
 fn whole(value: i32) -> Variant {
     Variant::from_i32(value)
+}
+/// A color as VBA's properties have it, with red in the last byte.
+fn red_last(color: u32) -> i32 {
+    (color.swap_bytes() >> 8) as i32
 }
 fn flag(value: bool) -> Variant {
     Variant::from_bool(value)
@@ -160,9 +131,6 @@ impl Runtime {
             if module.module_kind == m::ModuleKind::Class {
                 module.attributes.vb_exposed = true;
                 module.attributes.vb_creatable = true;
-            }
-            if module.module_name == THEME {
-                module.source = with_own_look(&module.source);
             }
         }
         let unit = |name: &str, module_kind, source: &str| m::ModuleUnit {
@@ -295,7 +263,7 @@ impl Board {
         }
         self.runtime.call(
             "Begin",
-            &[whole(self.id), text(&form.title), number(form.width), number(form.height), whole(look.ground as i32)],
+            &[whole(self.id), text(&form.title), number(form.width), number(form.height), whole(red_last(look.ground))],
         )?;
         self.runtime.current.set(self.id);
         for control in form.controls.iter().filter(|control| control.is_drawn()) {
@@ -823,18 +791,6 @@ mod tests {
         drop(other);
         board.focus("text").unwrap();
         assert_eq!(board.focused().unwrap().as_deref(), Some("text"));
-    }
-
-    #[test]
-    fn each_procedure_of_the_own_look_takes_the_place_of_one_in_the_library() {
-        let library = calcforms_calcvba_adapter::library_modules();
-        let theme = library.iter().find(|module| module.module_name == THEME).unwrap();
-        let source = with_own_look(&theme.source);
-        for name in ["OxThemeFaceColor(", "OxThemePaintControlFrame(", "PaintBevel("] {
-            let starts = source.lines().filter(|line| line.contains(&format!(" {name}")) && !line.contains('='));
-            let starts = starts.filter(|line| line.contains("Sub ") || line.contains("Function "));
-            assert_eq!(starts.count(), 1, "{name}");
-        }
     }
 
     #[test]

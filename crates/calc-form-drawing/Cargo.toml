@@ -11,6 +11,6 @@ portability = "portable"
 
 [dependencies]
 base64 = "=0.22.1"
-calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "18ebee9387ad480067f68a4e12ce253c3c4ef42a" }
+calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "dbfe185a69bade2e514de0f6084fcd3fc21d2302" }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
