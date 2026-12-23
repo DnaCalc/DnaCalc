@@ -1,0 +1,35 @@
+{
+  "case": "calculate-range-certificate",
+  "description": "after step 1 [\"calculate-range\",\"T-2!A2:A5\"]: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 5, column: 1 } no longer validates",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "calculate-range-certificate",
+    "detail": "after step 1 [\"calculate-range\",\"T-2!A2:A5\"]: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 5, column: 1 } no longer validates",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "slices",
+    "seed": 71,
+    "signature": "slices | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: "
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calculate-range",
+      "T-2!A2:A5"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A3": "=SUMIF(D$11:$E15,1,F3:F8)",
+          "A5": "=A1:$A$4",
+          "C6": "=C3:C7"
+        },
+        "name": "T-2"
+      }
+    ]
+  }
+}

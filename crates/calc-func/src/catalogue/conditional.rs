@@ -1133,6 +1133,11 @@ fn criterion_text(
     if op.is_equality() && rest.contains(&u16::from(b'~')) {
         return Ok(Criterion::Text(op, rest.to_vec()));
     }
+    // VALUE reads "€5" as 5 under every region, a criterion under none, de-DE included: COUNTIF(5,"€5") is 0
+    // (docs/research/locale-regions-2026-12-23).
+    if rest.contains(&0x20AC) {
+        return Ok(Criterion::Text(op, rest.to_vec()));
+    }
     let operand = CalcValue::text(ExcelText::from_utf16_code_units(rest.to_vec()));
     let number = if bounded {
         site.number_argument(index, &operand)

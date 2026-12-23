@@ -24,6 +24,15 @@ use calc_catalogue::ported::text_format::{CODE, ENTRIES as DECLARATIONS};
 /// not text; an error is the result; refused where reading needs a profile the call lacks
 /// ([`read_text`]).
 pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Reading> {
+    read_argument(site, a, index, false)
+}
+
+/// The text argument of DATEVALUE and TIMEVALUE: [`read_value`] with a date read before a number.
+pub(super) fn read_date(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Reading> {
+    read_argument(site, a, index, true)
+}
+
+fn read_argument(site: &Site<'_>, a: &[CalcValue], index: usize, dates_first: bool) -> Step<Reading> {
     match a[index].core_ref() {
         CoreRef::Text(text) => {
             // DATEVALUE and TIMEVALUE share VALUE's limit, including
@@ -31,7 +40,7 @@ pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step
             if text.len_utf16_code_units() > MAX_READER_TEXT {
                 return fail(WorksheetErrorCode::Value);
             }
-            read_text(site, text.utf16_code_units(), Some(index))?
+            read_text(site, text.utf16_code_units(), Some(index), dates_first)?
                 .ok_or(Exit::Error(WorksheetErrorCode::Value))
         }
         CoreRef::Error(code) => fail(code),
@@ -45,7 +54,12 @@ pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step
 /// no profile (a blank cell is distinct); other text is read under the call's locale profile, else
 /// under the host's separators alone, where the reader refuses what needs the host's culture, and is
 /// refused (at `argument`) without either.
-fn read_text(site: &Site<'_>, units: &[u16], argument: Option<usize>) -> Step<Option<Reading>> {
+fn read_text(
+    site: &Site<'_>,
+    units: &[u16],
+    argument: Option<usize>,
+    dates_first: bool,
+) -> Step<Option<Reading>> {
     if units.iter().all(|&unit| {
         unit == u16::from(b' ')
             || (u16::from(b'A')..=u16::from(b'Z')).contains(&unit)
@@ -55,13 +69,14 @@ fn read_text(site: &Site<'_>, units: &[u16], argument: Option<usize>) -> Step<Op
     }
     let environment = site.environment().ok_or_else(|| site.not_modelled(None))?;
     let (date_system, now) = (environment.date_system, environment.now);
-    let context = match environment.profile.as_ref() {
+    let mut context = match environment.profile.as_ref() {
         Some(profile) => ReadContext::new(profile, date_system, now),
         None => site
             .number_separators()
             .and_then(|(decimal, group)| ReadContext::separators(decimal, group, date_system, now))
             .ok_or_else(|| site.not_modelled(None))?,
     };
+    context.dates_first = dates_first;
     match value_text::read(units, &context) {
         Ok(reading) => Ok(Some(reading)),
         Err(Unread::Rejected) => Ok(None),
@@ -1832,7 +1847,7 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
     }
     // Text VALUE does not read stays text; it needs a profile only where reading it does.
     let units: Vec<u16> = text.encode_utf16().collect();
-    match read_text(site, &units, None)? {
+    match read_text(site, &units, None, false)? {
         Some(reading) => site.number(reading.value()),
         None => Ok(shown),
     }
