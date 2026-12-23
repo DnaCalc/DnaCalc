@@ -78,6 +78,13 @@ questions here and Excel's answers in the evidence repository. An answer that ma
 not written there. `cargo xtask cells sweep leftovers FUNCTION...` then lists the differences of ticked functions in
 `crates/calc-func/function-leftovers.tsv` under the family's bead. A wrong answer to everyday input is a P1 bead of its own.
 
+## Measuring it
+
+`run --against PROGRAM --folder F FUNCTION...` lets another build answer in Excel's place: PROGRAM is its harness,
+`target/covered/release/xtask-harness`, copied before the fault is put in. A build with an old fault put back asks, and the build without it answers. A finding with
+the property "same answer as Excel" that shows the fault means that the fuzzer's questions reach it. No Excel is used, so
+this says nothing of what Excel does and neither build knows.
+
 ## The hourly run
 
 Since 23 December 2026 a loop on dna-firehorse, `~/codex-runs/fuzz-hourly/hourly.sh`, starts
