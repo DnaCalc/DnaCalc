@@ -286,3 +286,45 @@ fn dc_ukuui__classic_takes_only_the_look_of_calm_review_and_a_copy_takes_the_res
     classic(&page);
     assert_eq!(session.stamp(), before);
 }
+
+/// Native-only: opens workbooks through the real workbook service.
+#[test]
+fn dc_1vsn6_7__an_arrangement_from_a_file_opens_its_first_view_at_apply_and_a_change_by_hand_does_not() {
+    let store = Store::default();
+    let page = start(None, &store);
+    let session = page.session;
+    assert_eq!(session.view(), id("classic"));
+    session.command("arrange.open").unwrap();
+    let file = serde_json::json!({
+        "schema": "dna.arrangement/1", "id": "notes-first", "name": "Notebook first",
+        "views": ["classic", "notebook"], "first": "notebook", "switch": true, "configure": true,
+    });
+    editor::import(session, &file.to_string()).unwrap();
+    // Nothing moves before Apply.
+    assert_eq!(session.view(), id("classic"));
+    session.command("arrange.apply").unwrap();
+    page.settle();
+    assert_eq!(session.view(), id("notebook"));
+    assert_eq!(offered(session), ["classic", "notebook"]);
+
+    // The person marks another view to open first: the window stays where they work.
+    session.command("arrange.open").unwrap();
+    editor::edit(session, |draft, now| draft.open_first(now, &id("classic"))).unwrap();
+    session.command("arrange.apply").unwrap();
+    page.settle();
+    assert_eq!(session.view(), id("notebook"));
+    assert_eq!(session.arrangement().unwrap().resolved.first, Some(id("classic")));
+
+    // A file's arrangement that is cancelled moves nothing, and the next Apply is an ordinary one.
+    session.show(id("classic"));
+    page.settle();
+    session.command("arrange.open").unwrap();
+    editor::import(session, &file.to_string()).unwrap();
+    session.command("arrange.cancel").unwrap();
+    session.command("arrange.open").unwrap();
+    editor::edit(session, |draft, now| draft.open_first(now, &id("notebook"))).unwrap();
+    session.command("arrange.apply").unwrap();
+    page.settle();
+    assert_eq!(session.view(), id("classic"));
+    assert_eq!(session.arrangement().unwrap().resolved.first, Some(id("notebook")));
+}

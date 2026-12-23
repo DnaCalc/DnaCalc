@@ -1134,7 +1134,7 @@ dnacalc: loan-desk.dnaview.json: pages.desk.root.children[0].bind.value · Loan!
   <ol class="steps">
     <li><h4>Open the workbook</h4><p>The one you bound, in a DNA Calc window: the desktop application, or the page at the address <code>dnacalc serve --port &lt;n&gt;</code> prints (File, Open there). Give <code>serve</code> a fixed port: the browser keeps a person's views for the page's address.</p></li>
     <li><h4>View menu, <em>Arrange views…</em></h4><p>Under <em>From a file</em>, import the view document, then the arrangement. The file names do not matter; the window reads <code>schema</code>. The summary line says what the window will offer.</p></li>
-    <li><h4>Apply</h4><p>The view is in the View menu at once. The window opens on <code>first</code> from the next time it opens. The person's views are kept by the browser for the page's address, or in the desktop profile.</p></li>
+    <li><h4>Apply</h4><p>The view is in the View menu at once. After an arrangement from a file, the window goes to its <code>first</code> view at Apply and opens on it from then on. A change made by hand in Arrange views leaves the window on the view it shows. The person's views are kept by the browser for the page's address, or in the desktop profile.</p></li>
   </ol>
   <p>An installation gives every window the same views with a <code>dna.deployment/1</code> document that holds the arrangement and the view documents under <code>bundled_views</code> (<code>dnacalc serve --deployment &lt;file&gt;</code>, or <code>dnacalc-deployment.json</code> beside the program). <code>examples/loan-desk.dnadeployment.json</code> is one: the arrangement and the view above in one file, with <code>locked</code> set. Its members:</p>
   <div class="scroll"><table>
