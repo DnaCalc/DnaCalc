@@ -126,6 +126,13 @@ pub struct PivotTable {
     pub formats: Vec<PivotFormat>,
     pub unsupported: Vec<String>,
 }
+impl PivotTable {
+    /// No field stands in the rows, the columns or the values: the table is the empty frame that Excel draws for a new
+    /// PivotTable, whose cells hold nothing.
+    pub fn is_frame(&self) -> bool {
+        self.row_fields.is_empty() && self.column_fields.is_empty() && self.data_fields.is_empty()
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PivotStyle {
     pub attributes: BTreeMap<String, String>,

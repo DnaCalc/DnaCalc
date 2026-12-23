@@ -1,0 +1,316 @@
+// DNA Calc's own forms in the page (apps/dna-forms). CalcForms draws the form, which arrives as a list of
+// drawing steps for a canvas (calcforms.js). Over the canvas stands one unseen native element for each
+// control, for screen readers, input methods and tests. It holds no behaviour: the mouse and the keys go to
+// the runtime, and the element follows what the runtime says. Positions are in points.
+(function () {
+  "use strict";
+  var ZOOM = 96 / 72, MOVE_EVERY = 50;
+  var nextGroup = 0;
+
+  function style(node, styles) { Object.keys(styles).forEach(function (key) { node.style[key] = styles[key]; }); }
+  function mark(node, name, value) {
+    if (value === null || value === undefined || value === false) { node.removeAttribute(name); }
+    else if (node.getAttribute(name) !== String(value)) { node.setAttribute(name, value); }
+  }
+  function words(node, text) { if (node.textContent !== text) { node.textContent = text; } }
+  function box(node, x, y, w, h) {
+    style(node, { left: x * ZOOM + "px", top: y * ZOOM + "px", width: w * ZOOM + "px", height: h * ZOOM + "px" });
+  }
+  // AltGr types a character: it is not Ctrl and Alt, as which Windows reports it.
+  function typing(event) { return Boolean(event.getModifierState && event.getModifierState("AltGraph")); }
+  function shift(event) {
+    var chord = !typing(event);
+    return (event.shiftKey ? 1 : 0) + (chord && (event.ctrlKey || event.metaKey) ? 2 : 0) + (chord && event.altKey ? 4 : 0);
+  }
+
+  // The page's colors, in the order of dna-forms' `Look`.
+  var TOKENS = ["bg", "paper", "ink", "ink-2", "line", "accent", "paper", "paper", "line"];
+  function look(client) {
+    var styles = getComputedStyle(client), probe = document.createElement("canvas").getContext("2d");
+    return TOKENS.map(function (token) {
+      var color = styles.getPropertyValue("--dna-" + token).trim();
+      if (!color) { return -1; }
+      probe.fillStyle = "#000000";
+      probe.fillStyle = color;
+      return /^#[0-9a-f]{6}$/.test(probe.fillStyle) ? parseInt(probe.fillStyle.slice(1), 16) : -1;
+    });
+  }
+
+  function open(client, canvas, layer, send) {
+    var shown = new Map(), order = "", focused = "", placing = false, composing = false, latest = [];
+    var group = "dna-form-" + (nextGroup += 1);
+
+    function target() { return shown.has(focused) ? shown.get(focused).node : layer; }
+    function focus() {
+      placing = true;
+      target().focus({ preventScroll: true });
+      placing = false;
+    }
+
+    function element(control) {
+      switch (control.kind) {
+        case "text": return document.createElement(control.lines ? "textarea" : "input");
+        case "check": case "choice": case "combo": return document.createElement("input");
+        case "button": case "toggle": return document.createElement("button");
+        case "list": case "drop": return document.createElement("select");
+        default: return document.createElement("div");
+      }
+    }
+
+    function make(control) {
+      var node = element(control), kind = control.kind;
+      var writes = kind === "text" || kind === "combo";
+      node.tabIndex = -1;
+      node.setAttribute("data-control", control.name);
+      if (kind !== "group") { node.style.opacity = "0"; }
+      if (kind === "group") { node.setAttribute("role", "group"); node.style.pointerEvents = "none"; }
+      if (kind === "text" && !control.lines) { node.type = control.secret ? "password" : "text"; }
+      if (kind === "check") { node.type = "checkbox"; }
+      if (kind === "choice") { node.type = "radio"; node.name = group + control.group; }
+      if (kind === "button" || kind === "toggle") { node.type = "button"; }
+      if (kind === "list") { node.multiple = control.many; node.size = 4; }
+      if (kind === "combo") { node.setAttribute("role", "combobox"); node.setAttribute("aria-expanded", "false"); }
+      if (kind === "tabs") { node.setAttribute("role", "tablist"); }
+      if (kind === "spin") { node.setAttribute("role", "presentation"); }
+      if (writes) { node.autocomplete = "off"; node.spellcheck = false; }
+      node.addEventListener("focus", function () {
+        if (!placing && control.name !== focused && kind !== "group" && kind !== "label") { send("enter\t" + control.name); }
+      });
+      // A test, or a reader's own way to choose: the native element changed by itself.
+      if (kind === "list" || kind === "drop") {
+        node.addEventListener("change", function () {
+          send("set\t" + control.name + "\t" + Array.from(node.selectedOptions).map(function (row) { return row.index; }).join());
+        });
+      }
+      return { node: node, writes: writes, control: control };
+    }
+
+    function parts(node, count, tag) {
+      while (node.children.length > count) { node.lastChild.remove(); }
+      while (node.children.length < count) { node.appendChild(document.createElement(tag)); }
+      return Array.from(node.children);
+    }
+
+    function tell(entry, control) {
+      var node = entry.node, kind = control.kind;
+      entry.control = control;
+      box(node, control.place[0], control.place[1], control.place[2], control.place[3]);
+      node.style.visibility = control.shown ? "" : "hidden";
+      control.marks.forEach(function (pair) { mark(node, pair[0], pair[1]); });
+      if ("disabled" in node) { node.disabled = !control.enabled; }
+      else { mark(node, "aria-disabled", control.enabled ? null : "true"); }
+      if (kind === "label") { words(node, control.caption); return; }
+      if (kind === "button" || kind === "toggle") { words(node, control.caption); }
+      else if (kind !== "spin") { mark(node, "aria-label", control.label || null); }
+      mark(node, "title", control.tip || null);
+      if (kind === "check") {
+        node.checked = control.value === true;
+        node.indeterminate = control.value === null || control.value === undefined;
+      } else if (kind === "choice") {
+        node.checked = control.value === true;
+      } else if (kind === "toggle") {
+        mark(node, "aria-pressed", control.value === true ? "true" : "false");
+      } else if (kind === "list" || kind === "drop") {
+        parts(node, (control.rows || []).length, "option").forEach(function (option, at) {
+          var row = control.rows[at];
+          mark(option, "value", row[0]);
+          words(option, row[1]);
+          var chosen = (control.value || []).indexOf(at) >= 0;
+          if (option.selected !== chosen) { option.selected = chosen; }
+        });
+        if (!(control.value || []).length && node.selectedIndex >= 0) { node.selectedIndex = -1; }
+      } else if (kind === "tabs") {
+        var left = 1.5;
+        parts(node, (control.rows || []).length, "button").forEach(function (tab, at) {
+          var on = (control.value || []).indexOf(at) >= 0;
+          tab.type = "button";
+          tab.tabIndex = -1;
+          tab.style.position = "absolute";
+          box(tab, left, 0, control.widths[at], control.place[3]);
+          left += control.widths[at];
+          mark(tab, "role", "tab");
+          mark(tab, "value", control.rows[at][0]);
+          mark(tab, "aria-selected", on ? "true" : "false");
+          words(tab, control.rows[at][1]);
+        });
+      } else if (kind === "spin") {
+        parts(node, 2, "button").forEach(function (arrow, at) {
+          arrow.type = "button";
+          arrow.tabIndex = -1;
+          arrow.style.position = "absolute";
+          box(arrow, 0, at * control.place[3] / 2, control.place[2], control.place[3] / 2);
+          mark(arrow, "data-step", at ? "down" : "up");
+          mark(arrow, "aria-label", at ? "Down" : "Up");
+        });
+      } else if (entry.writes) {
+        write(entry);
+      }
+    }
+
+    // Offsets count a line end as two characters in the runtime and as one here.
+    function offset(text, at) { return text.replace(/\n/g, "\r\n").slice(0, at).replace(/\r\n/g, "\n").length; }
+    function write(entry) {
+      if (composing) { return; }
+      var control = entry.control, node = entry.node, text = control.value || "";
+      if (node.value !== text) { node.value = text; }
+      if (control.start === undefined) { return; }
+      var start = offset(text, control.start), end = offset(text, control.start + control.length);
+      if (node.selectionStart !== start || node.selectionEnd !== end) { node.setSelectionRange(start, end); }
+    }
+
+    function describe(controls) {
+      latest = controls;
+      var holds = layer.contains(document.activeElement), names = new Set();
+      controls.forEach(function (control) {
+        if (control.kind === "hole") { return; }
+        names.add(control.name);
+        var entry = shown.get(control.name);
+        if (entry && entry.control.kind !== control.kind) { entry.node.remove(); entry = null; order = ""; }
+        if (!entry) { entry = make(control); shown.set(control.name, entry); }
+        tell(entry, control);
+      });
+      shown.forEach(function (entry, name) { if (!names.has(name)) { entry.node.remove(); shown.delete(name); } });
+      // Moving an element takes the focus from it, so they move only when their order changed.
+      var now = controls.map(function (control) { return control.name + "\t" + (control.parent || ""); }).join("\n");
+      if (now !== order) {
+        order = now;
+        placing = true;
+        controls.forEach(function (control) {
+          if (control.kind === "hole") { return; }
+          var parent = shown.get(control.parent);
+          (parent ? parent.node : layer).appendChild(shown.get(control.name).node);
+        });
+        placing = false;
+      }
+      var holder = controls.find(function (control) { return control.focused; });
+      focused = holder ? holder.name : "";
+      if (holds && document.activeElement !== target()) { focus(); }
+    }
+
+    // The mouse. The elements over the canvas get its events; the runtime gets the place.
+    var last = null, waiting = null, sentAt = 0, pressed = false;
+    function at(event) {
+      var corner = canvas.getBoundingClientRect();
+      return [Math.round((event.clientX - corner.left) / ZOOM), Math.round((event.clientY - corner.top) / ZOOM)];
+    }
+    function mouse(kind, event) {
+      var place = at(event);
+      // MSForms' numbers for the buttons: left 1, right 2, middle 4.
+      var button = kind === "mousemove" ? event.buttons & 7 : [1, 4, 2][event.button] || 0;
+      send(["mouse", kind, place[0], place[1], button, shift(event)].join("\t"));
+    }
+    function move() {
+      var event = waiting;
+      waiting = null;
+      if (!event) { return; }
+      sentAt = performance.now();
+      mouse("mousemove", event);
+    }
+    layer.addEventListener("pointermove", function (event) {
+      var place = at(event).join();
+      if (place === last) { return; }
+      last = place;
+      if (!waiting) { setTimeout(move, Math.max(0, sentAt + MOVE_EVERY - performance.now())); }
+      waiting = event;
+    });
+    function up(event) {
+      window.removeEventListener("mouseup", up, true);
+      move();
+      mouse("mouseup", event);
+    }
+    layer.addEventListener("mousedown", function (event) {
+      event.preventDefault();
+      pressed = true;
+      move();
+      if (!layer.contains(document.activeElement)) { focus(); }
+      // As in Windows, the second press of a double click comes in place of a mousedown.
+      mouse(event.detail && event.detail % 2 === 0 ? "dblclick" : "mousedown", event);
+      window.addEventListener("mouseup", up, true);
+    });
+    layer.addEventListener("click", function (event) {
+      // The native element must not change by itself: it says what the runtime says.
+      event.preventDefault();
+      var node = event.target.closest("[data-control]");
+      var entry = node && shown.get(node.getAttribute("data-control"));
+      var tab = event.target.closest("[role=tab]");
+      if (tab) {
+        send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(tab));
+      } else if (!pressed && entry && entry.control.enabled) {
+        // A screen reader's own way to press a control.
+        var place = event.target.getBoundingClientRect(), corner = canvas.getBoundingClientRect();
+        var x = Math.round((place.left - corner.left + Math.min(place.width / 2, 8)) / ZOOM);
+        var y = Math.round((place.top - corner.top + place.height / 2) / ZOOM);
+        ["mousedown", "mouseup"].forEach(function (kind) { send(["mouse", kind, x, y, 1, 0].join("\t")); });
+      }
+      pressed = false;
+      setTimeout(function () { describe(latest); }, 0);
+    });
+    layer.addEventListener("contextmenu", function (event) { event.preventDefault(); });
+    layer.addEventListener("wheel", function (event) {
+      var node = event.target.closest("[data-control]");
+      if (!node || !event.deltaY) { return; }
+      event.preventDefault();
+      send("scroll\t" + node.getAttribute("data-control") + "\t" + (event.deltaY > 0 ? 3 : -3));
+    }, { passive: false });
+
+    // The text an input method is still composing shows in the element itself, over the control.
+    function composes(event) { return event.isComposing || event.keyCode === 229 || event.key === "Dead"; }
+    layer.addEventListener("compositionstart", function (event) {
+      composing = true;
+      event.target.style.opacity = "1";
+    });
+    layer.addEventListener("compositionend", function (event) {
+      composing = false;
+      event.target.style.opacity = "0";
+      type(event.data);
+      describe(latest);
+    });
+    function type(text) { Array.from(text || "").forEach(function (letter) { send("char\t" + letter); }); }
+    function press(code) { ["keydown", "keyup"].forEach(function (kind) { send(["key", kind, code, 0, "", 0].join("\t")); }); }
+    // Text without a key of its own: a phone's keyboard, the emoji panel, dictation.
+    layer.addEventListener("beforeinput", function (event) {
+      if (composing || event.inputType === "insertCompositionText") { return; }
+      event.preventDefault();
+      if (event.inputType === "insertText" || event.inputType === "insertReplacementText") { type(event.data); }
+      else if (event.inputType === "deleteContentBackward") { press(8); }
+      else if (event.inputType === "deleteContentForward") { press(46); }
+      else if (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph") { press(13); }
+    });
+    // The element was written without a key, by a reader or a test.
+    layer.addEventListener("input", function (event) {
+      var entry = shown.get(event.target.getAttribute("data-control"));
+      if (!composing && entry && entry.writes && entry.node.value !== (entry.control.value || "")) {
+        send("set\t" + entry.control.name + "\t" + entry.node.value);
+      }
+    });
+    function key(event) {
+      event.stopPropagation();
+      if (composes(event)) { return; }
+      var chord = shift(event) & 6, down = event.type === "keydown";
+      // The browser answers this one with `paste`, which carries the text.
+      if (down && (chord === 2 && event.key.toLowerCase() === "v" || event.shiftKey && event.key === "Insert")) { return; }
+      event.preventDefault();
+      send(["key", event.type, event.keyCode, shift(event), event.key, typing(event) ? 1 : 0].join("\t"));
+    }
+    layer.addEventListener("keydown", key);
+    layer.addEventListener("keyup", key);
+    layer.addEventListener("paste", function (event) {
+      event.preventDefault();
+      send("clipboard\t" + event.clipboardData.getData("text/plain"));
+    });
+
+    function draw(state) {
+      var scale = ZOOM * (window.devicePixelRatio || 1);
+      var width = Math.round(state.width * scale), height = Math.round(state.height * scale);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width; canvas.height = height;
+        canvas.style.width = layer.style.width = state.width * ZOOM + "px";
+        canvas.style.height = layer.style.height = state.height * ZOOM + "px";
+      }
+      window.__dnacalcCalcForms.draw(canvas, state.steps, scale, new Map());
+    }
+    return { describe: describe, draw: draw, focus: focus };
+  }
+
+  window.__dnacalcOwnForms = { open: open, look: look };
+})();

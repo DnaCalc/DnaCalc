@@ -553,13 +553,8 @@ pub(super) fn plan(
         changes[index].insert((at.row(), at.column()), input);
         pivot_output_cells[index].insert((at.row(), at.column()));
     }
-    // (The empty pivot, a frame with no field, has no output.)
-    for table in model.definitions().pivots().tables().filter(|t| {
-        !(t.row_fields.is_empty()
-            && t.column_fields.is_empty()
-            && t.page_fields.is_empty()
-            && t.data_fields.is_empty())
-    }) {
+    // (The empty pivot has no output.)
+    for table in model.definitions().pivots().tables().filter(|t| !t.is_frame()) {
         if model
             .definitions()
             .pivots()

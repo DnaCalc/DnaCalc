@@ -271,7 +271,7 @@ fn pivot_freshness(session: Session) -> impl IntoView {
                         {report.saved_refresh.map(|date| view! { <p>"Saved refresh " {date}</p> })}
                         {report.unavailable.map(status)}
                         {(report.freshness == calc_skin::PivotFreshness::Stale).then(||
-                            crate::invoke(session, "inspector.refresh-pivot", serde_json::json!((at, expected)), "Refresh PivotTable".into()))}
+                            crate::invoke(session, "calc.refresh-pivot", serde_json::json!((at, expected)), "Refresh PivotTable".into()))}
                     </section>
                 }.into_any()
             }
