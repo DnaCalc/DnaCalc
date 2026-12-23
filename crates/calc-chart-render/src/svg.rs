@@ -866,7 +866,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             series.into_iter().map(move |series| (plot, series))
         })
         .collect();
-    let entries: Vec<(String, String)> = if pie || varies {
+    let mut entries: Vec<(String, String)> = if pie || varies {
         let series = plot.series.first();
         let count = series.map_or(0, |s| s.values.len());
         (0..count)
@@ -900,6 +900,13 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     } else {
         listed.iter().map(|(_, s)| (s.name.clone(), s.color.clone())).collect()
     };
+    // Trendlines follow what they are fitted to, each under the name Excel gives it.
+    let trends_from = entries.len();
+    if !pie && !varies {
+        entries.extend(listed.iter().flat_map(|(_, series)| {
+            series.trendlines.iter().map(|(line, color)| (trendline_name(line, &series.name), color.clone()))
+        }));
+    }
     // The key of a line is a line, with the series' marker; of all else a square in its fill.
     let keys: Vec<Option<&calc_host::chart::SeriesView>> = if pie {
         vec![None; entries.len()]
@@ -917,8 +924,11 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         }
     };
     // Room for the longest key: a line with its marker, or a square.
-    let key_width = if keys.iter().flatten().any(|series| !series.paint.no_line && !series.paint.no_fill) { 27. } else { 7. };
+    let key_width = if entries.len() > trends_from || keys.iter().flatten().any(|series| !series.paint.no_line && !series.paint.no_fill) { 27. } else { 7. };
     let key = |entry: usize, color: &str, middle: f64| match keys.get(entry).copied().flatten() {
+        _ if entry >= trends_from => {
+            format!("<line x1=\"1\" y1=\"{middle:.1}\" x2=\"{key_width}\" y2=\"{middle:.1}\" stroke=\"#{color}\" {TRENDLINE_STROKE}/>")
+        }
         Some(series) if series.paint.no_fill && series.marker.is_none() => {
             format!("<rect x=\"0\" y=\"{:.1}\" width=\"7\" height=\"7\" {}/>", middle - 3.5, filled(&series.paint, None, color))
         }
@@ -1476,6 +1486,21 @@ fn error_bar_svg(svg: &mut String, series: usize, point: usize, from: (f64, f64)
     let _ = write!(svg, "\" fill=\"none\" stroke=\"#{}\" stroke-width=\"{:.2}\"/>", paint.line.as_deref().unwrap_or("000000"), paint.width.map_or(1., |emu| f64::from(emu) / 9525.));
 }
 
+/// The name of a trendline in the legend.
+fn trendline_name(line: &calc_host::ChartTrendline, series: &str) -> String {
+    let kind = match line.kind.as_str() {
+        "exp" => "Expon.".to_owned(),
+        "log" => "Log.".to_owned(),
+        "poly" => "Poly.".to_owned(),
+        "power" => "Power".to_owned(),
+        "movingAvg" => format!("{} per. Mov. Avg.", line.period.unwrap_or(2)),
+        _ => "Linear".to_owned(),
+    };
+    format!("{kind} ({series})")
+}
+
+const TRENDLINE_STROKE: &str = "stroke-width=\"2\" stroke-dasharray=\"0 4\" stroke-linecap=\"round\"";
+
 /// A trendline's path in the plot: Excel's default look, a dotted line 1.5 points wide in the series' colour.
 fn trendline_svg(svg: &mut String, series: usize, colour: &str, points: &[(f64, f64)]) {
     let mut d = String::new();
@@ -1484,7 +1509,7 @@ fn trendline_svg(svg: &mut String, series: usize, colour: &str, points: &[(f64, 
     }
     let _ = write!(
         svg,
-        "<path data-dnacalc=\"chart-trendline\" data-series=\"{series}\" d=\"{d}\" fill=\"none\" stroke=\"#{colour}\" stroke-width=\"2\" stroke-dasharray=\"0 4\" stroke-linecap=\"round\"/>"
+        "<path data-dnacalc=\"chart-trendline\" data-series=\"{series}\" d=\"{d}\" fill=\"none\" stroke=\"#{colour}\" {TRENDLINE_STROKE}/>"
     );
 }
 
@@ -2291,6 +2316,15 @@ fn category_marks(
             if plot.high_low_lines && plot.kind == ChartKind::Line && values.len() >= 2 {
                 let (low, high) = values.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
                 let _ = write!(svg, "<line data-dnacalc=\"chart-high-low\" data-point=\"{j}\" x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\" {}/>", value_at(low), value_at(high), plot_line(&plot.high_low_paint));
+            }
+            // Up/down bars stand between the first series and the last, filled white where the values go up.
+            let end = |series: Option<&calc_host::chart::SeriesView>| series.and_then(|s| s.values.get(j).copied().flatten()).filter(|v| scale.position(*v).is_some());
+            if plot.up_down_bars && plot.kind == ChartKind::Line && active_series.len() > 1
+                && let (Some(open), Some(close)) = (end(active_series.first()), end(active_series.last()))
+            {
+                let (top, foot, wide) = (value_at(open.max(close)), value_at(open.min(close)), band / 2.5);
+                let fill = if close >= open { "#FFFFFF" } else { "#595959" };
+                let _ = write!(svg, "<rect data-dnacalc=\"chart-up-down-bar\" data-point=\"{j}\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{wide:.1}\" height=\"{:.1}\" fill=\"{fill}\" stroke=\"{AXIS}\" stroke-width=\"0.75\"/>", x - wide / 2., (foot - top).max(0.75));
             }
             if plot.drop_lines {
                 for v in &values {
@@ -5385,6 +5419,83 @@ mod ui29_chart_tests {
                     };
                     if result != expected {
                         failed.push(format!("{kind} {} {what}: {result}", if from_file { "file" } else { "new" }));
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    /// Add Chart Element's trendlines, error bars, lines and up/down bars show at once, are saved and read again, and go
+    /// again, in a chart just made and in one of a file (dc-sei2d). A kind that cannot have them loses them.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_sei2d__trendlines_error_bars_and_lines_come_and_go() {
+        use calc_host::{ChartDesign, ChartTrendline};
+        let trend = |series, kind: &str, order, period, forward: Option<&str>| ChartDesign::Trendline {
+            series,
+            line: ChartTrendline { kind: kind.into(), order, period, forward: forward.map(str::to_owned), ..Default::default() },
+        };
+        let bars = |kind, amount: Option<&str>| ChartDesign::ErrorBars(Some((kind, amount.map(str::to_owned))));
+        let mut failed = Vec::new();
+        for kind in ["column", "bar", "line", "area", "scatter", "bubble", "column-stacked", "line-percent", "combo", "pie", "radar", "stock", "waterfall"] {
+            let width = match kind { "bubble" => 5, "stock" => 4, "waterfall" => 2, _ => 3 };
+            for from_file in [false, true] {
+                let points = matches!(kind, "scatter" | "bubble");
+                let plain = points || matches!(kind, "column" | "bar" | "line" | "area" | "combo");
+                let can_error = plain || kind == "column-stacked";
+                let lines = matches!(kind, "line" | "area" | "combo");
+                let mut book = newer_chart(kind, width, from_file);
+                // Each on top of the ones before it.
+                for (what, change, can, mark, marks) in [
+                    ("linear", trend(0, "linear", None, None, Some("2")), plain, "chart-trendline", 1),
+                    ("poly", trend(0, "poly", Some(3), None, None), plain, "chart-trendline", 2),
+                    ("average", trend(usize::from(!points), "movingAvg", None, Some(2), None), plain, "chart-trendline", 3),
+                    ("order", trend(0, "poly", Some(7), None, None), false, "chart-trendline", 3),
+                    ("series", trend(9, "linear", None, None, None), false, "chart-trendline", 3),
+                    ("errors", bars("stdErr", None), can_error, "chart-error-bar", 1),
+                    ("percent", bars("percentage", Some("5")), can_error, "chart-error-bar", 1),
+                    ("drop", ChartDesign::Lines { drop: true, high_low: false }, lines, "chart-drop-line", 1),
+                    ("high-low", ChartDesign::Lines { drop: false, high_low: true }, matches!(kind, "line" | "combo"), "chart-high-low", if kind == "combo" { 0 } else { 6 }),
+                    ("up and down", ChartDesign::UpDownBars(true), kind == "line", "chart-up-down-bar", 6),
+                    ("labels", ChartDesign::Labels(Some(None)), plain, "chart-trendline", 3),
+                    ("no lines", ChartDesign::Lines { drop: false, high_low: false }, lines, "chart-high-low", 0),
+                    ("no up and down", ChartDesign::UpDownBars(false), kind == "line", "chart-up-down-bar", 0),
+                    ("no errors", ChartDesign::ErrorBars(None), can_error, "chart-error-bar", 0),
+                    ("no trendlines", ChartDesign::NoTrendlines, plain, "chart-trendline", 0),
+                ] {
+                    if what == "labels" && !can {
+                        continue;
+                    }
+                    let result = changed_chart(&mut book, &change);
+                    let drawn = one_picture(&book).matches(&format!("data-dnacalc=\"{mark}\"")).count();
+                    let fits = match (can, result) {
+                        (false, "refused" | "nothing to do") => true,
+                        (true, "changed") => if mark == "chart-error-bar" || mark == "chart-drop-line" { (drawn > 0) == (marks > 0) } else { drawn == marks },
+                        // Labels of an area chart that stand where they like are not drawn yet.
+                        (true, "same picture") if what == "labels" => kind == "area",
+                        // A line of one series in a combination has no highest and lowest point.
+                        (true, "same picture") => kind == "combo" && marks == 0,
+                        _ => false,
+                    };
+                    if !fits {
+                        failed.push(format!("{kind} {} {what}: {result}, {drawn} drawn", if from_file { "file" } else { "new" }));
+                    }
+                }
+                if kind == "line" {
+                    for change in [trend(0, "linear", None, None, None), bars("stdDev", Some("1")), ChartDesign::UpDownBars(true), ChartDesign::Lines { drop: false, high_low: true }] {
+                        assert_eq!(changed_chart(&mut book, &change), "changed");
+                    }
+                    assert!(one_picture(&book).contains("Linear (One)"));
+                    for next in ["line-stacked", "column", "pie"] {
+                        let mut copy = opened(written(&mut book).unwrap());
+                        for (which, book) in [("open", &mut copy)].into_iter().chain((next == "pie").then_some(("same", &mut book))) {
+                            let result = changed_chart(book, &ChartDesign::Kind(next.into()));
+                            let left = ["chart-trendline", "chart-up-down-bar", "chart-high-low"].map(|mark| one_picture(book).contains(mark));
+                            if result != "changed" || left[1] && next == "column" || left[0] && next != "column" {
+                                failed.push(format!("line to {next} {which}: {result} {left:?}"));
+                            }
+                        }
                     }
                 }
             }

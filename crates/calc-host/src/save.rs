@@ -253,6 +253,7 @@ pub fn prepare_save_with_cache_policy(
 pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> SavePolicy {
     if host.overrides().borrow().is_empty()
         && host.sheet_protection_saves.is_empty()
+        && host.edit_ranges.is_empty()
         && host.book_protection.is_none()
         && host.display_objects.is_none()
     {
@@ -268,6 +269,7 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             sheets: BTreeMap::new(),
             display_objects: None,
             protections: BTreeMap::new(),
+            edit_ranges: BTreeMap::new(),
             book_protection: None,
         });
     for (&sheet, o) in host.overrides().borrow().iter() {
@@ -315,6 +317,11 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
     for (&sheet, saved) in &host.sheet_protection_saves {
         if host.model.sheet_by_id(sheet).is_some() {
             views.protections.insert(sheet, saved.as_ref().map(|saved| saved.to_save()));
+        }
+    }
+    for &sheet in host.edit_ranges.keys() {
+        if host.model.sheet_by_id(sheet).is_some() {
+            views.edit_ranges.insert(sheet, host.edit_ranges(sheet));
         }
     }
     views.book_protection = host.book_protection.clone().or(views.book_protection);
@@ -490,7 +497,17 @@ pub(crate) fn prepare_image(
     // definition remains in the codec rather than in CellInput::Formula.
     for node in engine.nodes() {
         let at = node.anchor();
-        if definitions.data_table_containing(at).is_none() || stale.binary_search(&at).is_ok() {
+        if definitions.data_table_containing(at).is_none() {
+            continue;
+        }
+        if stale.binary_search(&at).is_ok() {
+            // Under Manual calculation the file gets what the cell shows (dc-v3ikr.48).
+            if cache_policy == SaveCachePolicy::PreservePermittedCaches
+                && let Some(FormulaResult::Calculated { value, .. }) = engine.permitted_cache(at)
+                && let Some(value) = cached(value)
+            {
+                values.insert(at, value);
+            }
             continue;
         }
         if let Some(FormulaResult::Calculated { value, calculation }) = engine.result(at)

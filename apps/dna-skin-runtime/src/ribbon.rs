@@ -258,6 +258,16 @@ pub struct Tip {
     pub hidden: bool,
 }
 
+/// A place of the ribbon that runs a command, as a search lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Leaf {
+    pub label: String,
+    /// The captions of what holds it, from its tab: `Data > Outline > Group`.
+    pub location: String,
+    pub command: String,
+    pub args: Value,
+}
+
 /// The profile as one ordered list, in reading order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resolved {
@@ -442,7 +452,7 @@ impl RibbonProfile {
             match self.nodes.get(&place.def) {
                 None => faults.push(Fault { path: format!("{path}.ref"), reason: format!("Place {} names the unknown definition {}", place.key, place.def) }),
                 Some(def) => {
-                    let leaf = matches!(def.kind, ControlKind::Button | ControlKind::Toggle | ControlKind::Combo | ControlKind::QuickAccess);
+                    let leaf = matches!(def.kind, ControlKind::Button | ControlKind::Toggle | ControlKind::CheckBox | ControlKind::Combo | ControlKind::QuickAccess);
                     if leaf && !place.children.is_empty() && def.command.is_none() {
                         faults.push(Fault { path: format!("{path}.children"), reason: format!("Place {} cannot hold other places", place.key) });
                     }
@@ -615,6 +625,33 @@ impl Resolved {
                 Some(Tip { path, label: control.label.clone(), action, args: control.args.clone(), hidden: control.hidden })
             })
             .collect()
+    }
+
+    /// The places of the tabs that a press runs, contextual tabs last. A command with a place on two tabs is there
+    /// twice.
+    pub fn leaves(&self) -> Vec<Leaf> {
+        let mut leaves = Vec::new();
+        for control in &self.controls {
+            let on_tab = matches!(control.section, Section::Tabs | Section::Contextual(_));
+            let Some(command) = control.command.as_ref().filter(|_| on_tab && control.kind != ControlKind::Combo) else { continue };
+            let mut holders = Vec::new();
+            let mut hidden = control.hidden || control.uncaptioned;
+            let mut at = control;
+            while let Some(holder) = at.parent.as_deref().and_then(|parent| self.control(parent)) {
+                hidden |= holder.hidden;
+                if !holder.uncaptioned && !holder.label.is_empty() {
+                    holders.push(holder.label.as_str());
+                }
+                at = holder;
+            }
+            if !hidden {
+                holders.reverse();
+                leaves.push(Leaf {
+                    label: control.label.clone(), location: holders.join(" > "), command: command.clone(), args: control.args.clone(),
+                });
+            }
+        }
+        leaves
     }
 
     pub fn control(&self, key: &str) -> Option<&Control> {
@@ -903,7 +940,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 328);
+        assert_eq!(profile.office_ids().len(), 332);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -923,6 +960,11 @@ mod tests {
         // "View" under the label Gridlines says of what.
         let options: Vec<_> = resolved.nodes("TabPageLayoutExcel.GroupPageLayoutSheetOptions").into_iter().map(|node| node.label).collect();
         assert_eq!(options, ["Gridlines: View", "Gridlines: Print", "Headings: View", "Headings: Print", "Sheet Options"]);
+        // They are check boxes, as in Excel, and so are those of View > Show.
+        for group in ["TabPageLayoutExcel.GroupPageLayoutSheetOptions", "w-v"] {
+            let boxes = resolved.nodes(group).into_iter().filter(|node| node.icon.as_deref() == Some("check-box")).count();
+            assert!(boxes >= 4, "{group}: {boxes}");
+        }
 
         // A group has no key tip, so the keys pass through it; a compatibility path stays out of the tabs.
         assert_eq!(resolved.control("home-font").unwrap().path, None);
@@ -1080,10 +1122,11 @@ mod tests {
         let (tables, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabTableToolsDesignExcel/"));
         assert_eq!(tables, ["TabTableToolsDesignExcel/GroupTableStylesExcel/TableStylesGalleryExcel/dna:table-style.default"]);
         // The entries of Add Chart Element: two axes, three for axis titles, three for the chart's title, eleven for
-        // labels, four gridlines and five for the legend.
+        // labels, four for error bars, four gridlines, five for the legend, three for lines, five for trendlines and two for
+        // up/down bars.
         let (elements, own): (Vec<_>, Vec<_>) =
             own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartLayouts/AddChartElementMenu/"));
-        assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 4 + 5);
+        assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 3 + 4 + 4 + 5 + 3 + 5 + 2);
         // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights, eight
         // dashes, four kinds of arrows and four turns. Picture Format has the outline without arrows, and the turns.
         let (shapes, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabDrawingToolsFormat/"));

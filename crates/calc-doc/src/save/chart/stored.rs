@@ -88,6 +88,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                 (same.fill, same.line, same.text) = (stored.fill.clone(), stored.line.clone(), stored.text.clone());
                 same.name = stored.name.clone();
                 same.hidden = stored.hidden;
+                same.description = stored.description.clone();
                 // A connector unglued (its shape deleted) or glued anew.
                 (same.begin, same.end) = (stored.begin, stored.end);
                 // An elbow rerouted to another class takes other adjust values with it.
@@ -95,7 +96,7 @@ pub(crate) fn plan<'a>(original: &'a [Shape], shapes: &'a [Shape]) -> Result<Sto
                     (same.geometry, same.adjust) = (stored.geometry.clone(), stored.adjust.clone());
                 }
                 if same != **stored || stored.kept.is_some() {
-                    return Err(refuse("Editing an imported drawing object outside its geometry, name, visibility, text, fill or outline is not modelled"));
+                    return Err(refuse("Editing an imported drawing object outside its geometry, name, visibility, alternative text, text, fill or outline is not modelled"));
                 }
                 edits.insert(stored.id, StoredEdit::Changed(stored, now));
             }
@@ -419,13 +420,14 @@ fn object_patches(
     if now.text != stored.text {
         text_patches(ix, at, obj, now, out)?;
     }
-    if now.name != stored.name || id != stored.id || now.hidden != stored.hidden {
+    if now.name != stored.name || id != stored.id || now.hidden != stored.hidden || now.description != stored.description {
         frame_c_nv_pr_patch(
             ix,
             at,
             (now.name != stored.name || id != stored.id).then_some(now.name.as_str()),
             (id != stored.id).then_some(id),
             (now.hidden != stored.hidden).then_some(now.hidden),
+            (now.description != stored.description).then(|| now.description.as_deref().unwrap_or_default()),
             out,
         )?;
     }
@@ -466,6 +468,7 @@ fn frame_c_nv_pr_patch(
     name: Option<&str>,
     copy_id: Option<u32>,
     hidden: Option<bool>,
+    description: Option<&str>,
     out: &mut Vec<Patch>,
 ) -> Result<(), SaveRefusal> {
     let quoted_name = match name {
@@ -479,6 +482,11 @@ fn frame_c_nv_pr_patch(
         }
         None => None,
     };
+    let description = description.map(|text| {
+        let mut value = Vec::new();
+        super::super::text::attribute_value(text, &mut value);
+        String::from_utf8(value).expect("descriptions are UTF-8")
+    });
     let id = ix
         .children(at)
         .find(|&c| ix.els[c].local.starts_with("nv"))
@@ -486,7 +494,7 @@ fn frame_c_nv_pr_patch(
         .ok_or_else(|| refuse("The stored object has no cNvPr to change"))?;
     let e = &ix.els[id];
     let tag = String::from_utf8_lossy(&ix.source[e.start..e.tag_end]).into_owned();
-    let rewritten = rewrite_c_nv_pr_tag(&tag, quoted_name.as_deref(), copy_id, hidden)?;
+    let rewritten = rewrite_c_nv_pr_tag(&tag, quoted_name.as_deref(), copy_id, hidden, description.as_deref())?;
     out.push(((e.start, e.tag_end), rewritten.into_bytes()));
     Ok(())
 }
@@ -528,12 +536,13 @@ fn tag_attributes(tag: &str) -> Vec<(&str, std::ops::Range<usize>)> {
     found
 }
 
-/// The start tag `tag` with its `name`, `id` and/or `hidden` attributes rewritten, everything else kept as written.
+/// The start tag `tag` with its `name`, `id`, `hidden` and/or `descr` attributes rewritten, everything else kept as written.
 fn rewrite_c_nv_pr_tag(
     tag: &str,
     quoted_name: Option<&str>,
     copy_id: Option<u32>,
     hidden: Option<bool>,
+    quoted_description: Option<&str>,
 ) -> Result<String, SaveRefusal> {
     let attributes = tag_attributes(tag);
     let span = |wanted: &str| attributes.iter().find(|(n, _)| *n == wanted).map(|(_, r)| r.clone());
@@ -556,6 +565,12 @@ fn rewrite_c_nv_pr_tag(
             (Some(range), false) => edits.push((range, "\"0\"".to_owned())),
             (None, true) => appends.push_str(" hidden=\"1\""),
             (None, false) => {}
+        }
+    }
+    if let Some(text) = quoted_description {
+        match span("descr") {
+            Some(range) => edits.push((range, text.to_owned())),
+            None => appends.push_str(&format!(" descr={text}")),
         }
     }
     if !appends.is_empty() {
@@ -709,6 +724,8 @@ pub(crate) struct FrameEdit {
     pub anchor: Option<ChartAnchor>,
     pub name: Option<String>,
     pub hidden: Option<bool>,
+    /// The alternative text; empty to have none.
+    pub description: Option<String>,
 }
 
 /// Like [`edit`], also rewriting the anchors and names of chart frames whose `c:chart` / `cx:chart` relationship id appears in
@@ -796,12 +813,12 @@ pub(crate) fn edit_with_charts(
         if !patched_anchor {
             return Err(refuse("A chart anchor to rewrite has no supported anchor element"));
         }
-        if edit.name.is_some() || edit.hidden.is_some() {
+        if edit.name.is_some() || edit.hidden.is_some() || edit.description.is_some() {
             let frame = (child..ix.els.len())
                 .take_while(|&i| ix.els[i].start < c.end)
                 .find(|&i| ix.els[i].local == "graphicFrame")
                 .ok_or_else(|| refuse("A chart frame to rewrite has no graphic frame"))?;
-            frame_c_nv_pr_patch(&ix, frame, edit.name.as_deref(), None, edit.hidden, &mut patches)?;
+            frame_c_nv_pr_patch(&ix, frame, edit.name.as_deref(), None, edit.hidden, edit.description.as_deref(), &mut patches)?;
         }
         matched_charts.insert(rel.to_owned());
     }
@@ -915,15 +932,17 @@ mod tests {
     fn rename_tag_reads_attributes_not_substrings() {
         let tag = "<xdr:cNvPr\tid=\"5\"\nname=\"Old\" descr='a id=\"9\" name=\"x\"' title='t id=\"7\"'/>";
         let quoted = "\"New &amp; name\"";
-        let renamed = rewrite_c_nv_pr_tag(tag, Some(quoted), Some(12), None).unwrap();
+        let renamed = rewrite_c_nv_pr_tag(tag, Some(quoted), Some(12), None, None).unwrap();
         assert_eq!(renamed, "<xdr:cNvPr\tid=\"12\"\nname=\"New &amp; name\" descr='a id=\"9\" name=\"x\"' title='t id=\"7\"'/>");
         // An id inside a description is not the identity, and a missing name is added.
         let tag = "<xdr:cNvPr descr='x id=\"3\"' id=\"4\"/>";
-        assert_eq!(rewrite_c_nv_pr_tag(tag, Some("\"N\""), None, None).unwrap(), "<xdr:cNvPr descr='x id=\"3\"' id=\"4\" name=\"N\"/>");
-        assert_eq!(rewrite_c_nv_pr_tag(tag, Some("\"N\""), Some(8), None).unwrap(), "<xdr:cNvPr descr='x id=\"3\"' id=\"8\" name=\"N\"/>");
-        let hidden = rewrite_c_nv_pr_tag(tag, None, None, Some(true)).unwrap();
+        assert_eq!(rewrite_c_nv_pr_tag(tag, Some("\"N\""), None, None, None).unwrap(), "<xdr:cNvPr descr='x id=\"3\"' id=\"4\" name=\"N\"/>");
+        assert_eq!(rewrite_c_nv_pr_tag(tag, Some("\"N\""), Some(8), None, None).unwrap(), "<xdr:cNvPr descr='x id=\"3\"' id=\"8\" name=\"N\"/>");
+        let hidden = rewrite_c_nv_pr_tag(tag, None, None, Some(true), None).unwrap();
         assert_eq!(hidden, "<xdr:cNvPr descr='x id=\"3\"' id=\"4\" hidden=\"1\"/>");
-        assert_eq!(rewrite_c_nv_pr_tag(&hidden, None, None, Some(false)).unwrap(), hidden.replace("hidden=\"1\"", "hidden=\"0\""));
+        assert_eq!(rewrite_c_nv_pr_tag(tag, None, None, None, Some("\"New\"")).unwrap(), "<xdr:cNvPr descr=\"New\" id=\"4\"/>");
+        assert_eq!(rewrite_c_nv_pr_tag("<xdr:cNvPr id=\"4\"/>", None, None, None, Some("\"New\"")).unwrap(), "<xdr:cNvPr id=\"4\" descr=\"New\"/>");
+        assert_eq!(rewrite_c_nv_pr_tag(&hidden, None, None, Some(false), None).unwrap(), hidden.replace("hidden=\"1\"", "hidden=\"0\""));
     }
 
     /// dc-zjsg.14: rewriting chart anchors updates `<xdr:from>`/`<xdr:to>` on both `c:chart` and `mc:AlternateContent`
@@ -981,7 +1000,7 @@ mod tests {
             ),
         ]);
         let frames = |m: BTreeMap<String, ChartAnchor>| -> BTreeMap<String, super::FrameEdit> {
-            m.into_iter().map(|(k, a)| (k, super::FrameEdit { anchor: Some(a), name: None, hidden: None })).collect()
+            m.into_iter().map(|(k, a)| (k, super::FrameEdit { anchor: Some(a), name: None, hidden: None, description: None })).collect()
         };
         let out = String::from_utf8(edit_with_charts(&part, &BTreeMap::new(), &frames(anchors), &BTreeSet::new()).unwrap()).unwrap();
         let expected = xml

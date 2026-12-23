@@ -415,7 +415,8 @@ fn ole_objects(package: &Package, relationships: Option<&crate::opc::Relationshi
         let mut shape = Shape::new(id, format!("Object {}", id.saturating_sub(1024)), ShapeKind::Picture, position);
         shape.kept = Some("OLE object".into());
         shape.picture = properties.attribute("r:id").map(str::to_owned);
-        shape.media = Some(ShapePicture { description: object.attribute("progId").map(str::to_owned), ..Default::default() });
+        shape.media = Some(ShapePicture::default());
+        shape.description = object.attribute("progId").map(str::to_owned);
         resolve_media(package, relationships, &mut shape, &mut kept);
         out.push(shape);
     }
@@ -800,6 +801,7 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
     );
     shape.macro_name = node.attribute("macro").filter(|name| !name.is_empty()).map(str::to_owned);
     shape.hidden = identity.flag("hidden");
+    shape.description = identity.attribute("descr").map(str::to_owned);
     if kind == ShapeKind::Shape && non_visual.child("cNvSpPr").is_some_and(|p| p.flag("txBox")) {
         shape.kind = ShapeKind::TextBox;
     }
@@ -815,7 +817,6 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
         shape.picture = Some(embed.clone());
         shape.media = Some(ShapePicture {
             crop: crop.map_or([0; 4], |r| ["l", "t", "r", "b"].map(|side| r.number(side).unwrap_or(0))),
-            description: identity.attribute("descr").map(str::to_owned),
             ..Default::default()
         });
     }
@@ -846,7 +847,6 @@ fn object_shape(node: &Node, anchor: ChartAnchor) -> Option<Shape> {
             let crop = node.child("blipFill").and_then(|f| f.child("srcRect"));
             shape.media = Some(ShapePicture {
                 crop: crop.map_or([0; 4], |r| ["l", "t", "r", "b"].map(|side| r.number(side).unwrap_or(0))),
-                description: identity.attribute("descr").map(str::to_owned),
                 ..Default::default()
             });
         }

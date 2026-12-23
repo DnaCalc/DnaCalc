@@ -617,6 +617,7 @@ pub(crate) fn with_inserted_sheet(
     let mut staged = host.isolated_at(document.into_model());
     // Redo of a copied sheet fills it again, under the protection it was given after the first commit.
     staged.sheet_protection_saves.remove(&sheet);
+    staged.edit_ranges.remove(&sheet);
     Ok((staged, sheet))
 }
 
@@ -1452,7 +1453,6 @@ fn stage_slice<T>(
                 })
                 || (is_remove && (
                     host.model.layout().blocks().iter().any(|b| b.anchor().is_some_and(|a| a.sheet() == *sheet))
-                    || host.model.definitions().tables().iter().any(|t| t.sheet == *sheet)
                     || !on_chart_sheet && host.model.definitions().charts(*sheet).iter().any(|chart| !chart.made)))
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
