@@ -4600,14 +4600,26 @@ mod histogram_tests {
         assert!(bins[0].underflow && bins[3].overflow);
     }
 
-    /// Scott's rule on 1..=10: width 3.49 * 3.0277 / 10^(1/3) = 4.905, so two bins of five.
+    /// Scott's rule on 1..=10: width 3.49 * 3.0277 / 10^(1/3) = 4.905, rounded up to 5 at two digits: the bins [1, 6] and (6, 11].
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn automatic_bins_follow_scotts_rule() {
         let values: Vec<f64> = (1..=10).map(f64::from).collect();
         let bins = histogram_bins(&values, None);
-        assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), [5, 5]);
-        assert!((bins[0].high - bins[0].low - 4.905).abs() < 0.01);
+        assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), [6, 4]);
+        assert!((bins[0].high - bins[0].low - 5.0).abs() < 1e-9);
+        // Excel 16.0.20625 (dc-zjsg.6): the edges come from the rounded width.
+        for (values, edges, held) in [
+            (vec![1., 2., 2., 3., 9.], [1., 7.6, 14.2], [4, 1]),
+            (vec![1., 2., 2., 3., 20.], [1., 18., 35.], [4, 1]),
+            (vec![5., 7., 1., 3.], [1., 6.7, 12.4], [3, 1]),
+        ] {
+            let bins = histogram_bins(&values, None);
+            assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), held);
+            for (bin, edge) in bins.iter().zip(edges.windows(2)) {
+                assert!((bin.low - edge[0]).abs() < 1e-9 && (bin.high - edge[1]).abs() < 1e-9, "{bin:?} {edge:?}");
+            }
+        }
     }
 
     /// Excel 16.0.20625 through VBA, seven series and an accent of FF0000 (dc-qmzzl).
