@@ -804,6 +804,7 @@ fn save_protected_allowing(book: &mut HostSession, sheet: calc_host::value::Shee
             active_sheet: Some(sheet),
             sheets: Default::default(),
             display_objects: None,
+            edit_ranges: Default::default(),
             protections: [(
                 sheet,
                 Some(calc_doc::SheetProtectionSave {
