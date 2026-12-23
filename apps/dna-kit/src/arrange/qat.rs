@@ -39,8 +39,8 @@ pub fn book_places(session: Session) -> Vec<QatPlacement> {
 
 /// What the window shows now, in order, each command with its digit.
 pub fn slots(session: Session) -> Vec<QatSlot> {
-    // Only a view with a ribbon of the window's has the toolbar. A view document draws its own.
-    if !session.layout().ribbon || session.document().is_some() {
+    // Every built-in view has the one toolbar. A view document draws its own.
+    if session.document().is_some() {
         return Vec::new();
     }
     session.local::<Providers>().0.track();

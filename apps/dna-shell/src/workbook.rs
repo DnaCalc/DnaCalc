@@ -53,7 +53,6 @@ const VIEW_DIGITS: [(&str, &str, bool); 5] = [
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SidePane {
-    Details,
     Help,
 }
 
@@ -284,22 +283,18 @@ pub fn install_blocks(registry: &mut Registry) {
     strip::install_blocks(registry);
 }
 
-/// The Deck's own buttons before a view's groups and after them, each the command it stands for and its
-/// label. The Deck draws them from here, and a view's composition is checked with them, so the shell has no
-/// button that the catalogue does not know.
-pub const DECK_FIRST: &[(&str, &str)] = &[
-    (dna_kit::files::PAGE, "File"),
-    ("edit.undo", "Undo"),
-    ("edit.redo", "Redo"),
-    ("calc.calculate", "Calculate"),
-];
-pub const DECK_LAST: &[(&str, &str)] = &[("shell.details", "Details"), ("studio.open", "Customise")];
-/// The Deck's buttons that are there only at times: with macros, with workbook pages, and its own fold.
-pub const DECK_AT_TIMES: &[&str] = &[macros::COMMAND, studio::PAGES, "shell.toggle-deck"];
+/// The shell's own buttons on the toolbar of a built-in view that has no ribbon, each the command it stands for
+/// and its label. The view's own commands follow them. A ribbon holds these commands itself, so a view with one
+/// has no such toolbar: a command has one place on a view's bars, and Undo and Redo are on the Quick Access
+/// Toolbar of every view. A view's composition is checked with them, so the shell has no button that the
+/// catalogue does not know.
+pub const DECK: &[(&str, &str)] = &[(dna_kit::files::PAGE, "File"), ("calc.calculate", "Calculate")];
+/// The button that is there only for a workbook with macros, and the ribbon's fold.
+pub const DECK_AT_TIMES: &[&str] = &[macros::COMMAND, dna_kit::command_bar::FOLD_RIBBON];
 
-/// Every command a control of the Deck stands for, in the order the Deck is declared.
+/// Every command a control of the shell's bars stands for, in the order they are declared.
 pub fn deck_commands() -> Vec<&'static str> {
-    DECK_FIRST.iter().chain(DECK_LAST).map(|(command, _)| *command).chain(DECK_AT_TIMES.iter().copied()).collect()
+    DECK.iter().map(|(command, _)| *command).chain(DECK_AT_TIMES.iter().copied()).collect()
 }
 
 /// Registers the shell's defaults and then the view commands, for a window that nothing arranges but Default.
@@ -460,12 +455,6 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             Ok(())
         },
     );
-    session.register(spec("shell.details", "Details", ""), move |_| {
-        chrome.side_pane.update(|pane| {
-            *pane = (*pane != Some(SidePane::Details)).then_some(SidePane::Details);
-        });
-        Ok(())
-    });
     session.register(spec("shell.help", "Keyboard shortcuts", ""), move |_| {
         session.dismiss_key_tips();
         chrome.side_pane.set(Some(SidePane::Help));
@@ -477,7 +466,14 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         }
         Ok(())
     });
-    session.register(spec("shell.toggle-deck", "Toggle Command Deck", "!editing"), move |_| {
+    session.register(spec(dna_kit::command_bar::FOLD_RIBBON, "Collapse or expand the Ribbon", "!editing"), move |_| {
+        let ribbon = untrack(|| match session.document() {
+            Some(document) => document.manifest.chrome.ribbon.is_some(),
+            None => session.layout().ribbon,
+        });
+        if !ribbon {
+            return Err("This view has no ribbon.".into());
+        }
         chrome.deck_folded.update(|folded| *folded = !*folded);
         Ok(())
     });
@@ -494,7 +490,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
     session.bind(Layer::Shell, When::ALWAYS, "Ctrl+Shift+U", CommandId::new(TOGGLE_FORMULA_BAR));
     let ready = When::parse("!editing").expect("a built-in condition parses");
     let editing = When::parse("editing").expect("a built-in condition parses");
-    session.bind(Layer::Shell, ready.clone(), "Ctrl+F1", CommandId::new("shell.toggle-deck"));
+    session.bind(Layer::Shell, ready.clone(), "Ctrl+F1", CommandId::new(dna_kit::command_bar::FOLD_RIBBON));
     for (when, chord, command) in [
         (ready.clone(), "Ctrl+Z", "edit.undo"),
         (ready, "Ctrl+Y", "edit.redo"),
@@ -859,22 +855,7 @@ fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
         .get_attribute("data-dna-key-component")
 }
 
-/// The Deck button that opens and closes a panel.
-fn dock_button(session: Session, dock: &dna_kit::DockSpec) -> impl IntoView + use<> {
-    let command = CommandId::from(dock.command.as_str());
-    let offered = dock.command.clone();
-    view! {
-        <button type="button" data-command=dock.command.clone() hidden=move || !session.offers_command(&offered) title={
-            let command = command.clone();
-            move || {
-                session.mode();
-                session.chords_for(&command).first().map(ToString::to_string).unwrap_or_default()
-            }
-        } on:click=move |_| { let _ = session.run(&Invocation::of(command.clone())); }>{dock.label.clone()}</button>
-    }
-}
-
-/// A Deck button: its label, its state and its key come from the command.
+/// A button of the shell's: its label, its state and its key come from the command.
 fn command_button(session: Session, id: &'static str, label: &'static str) -> impl IntoView {
     let command = CommandId::new(id);
     let hint = {
@@ -1009,7 +990,6 @@ pub fn workbook(
         }
     });
     let docks: Vec<_> = registry.docks().collect();
-    let dock_buttons = docks.iter().map(|dock| dock_button(session, dock)).collect_view();
     let mount_docks = |side: DockSide| docks.iter().map(|dock| {
         let (mount, command, id) = (StoredValue::new_local(dock.mount.clone()), dock.command.clone(), dock.id.clone());
         // A panel that a view places among its own is there, not here.
@@ -1168,7 +1148,7 @@ pub fn workbook(
                 <strong>"DNA Calc"</strong>
                 <span class="dna-book-title">{move || session.summary().map(|book| book.name).unwrap_or_default()}</span>
                 <span>{move || session.summary().map(|book| if book.capabilities.read_only { "Read-only" } else if book.edited { "Edited" } else if book.layout_edited { "Layout edited" } else { "Unchanged" }).unwrap_or("")}</span>
-                {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above, own_ribbon)}
+                {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Above)}
                 {view_menu::view(session)}
                 <button type="button" data-command="shell.search" on:click=move |_| { let _ = session.command("shell.search"); }>"Go to" <kbd>"Alt+Q"</kbd></button>
                 {command_button(session, "shell.help", "Help")}
@@ -1182,27 +1162,15 @@ pub fn workbook(
             // A view document says what stands around it, and the shell's own commands are not part of that.
             <nav class="dna-book-deck" aria-label="Workbook commands" hidden=move || own_chrome.get()
                 data-compact=move || chrome.studio.compact_deck(session).to_string()>
-                // Folding takes the ribbon's groups away where there is a ribbon, and these buttons elsewhere.
-                <div style:display=move || if chrome.deck_folded.get() && !own_ribbon.get() { "none" } else { "contents" }>
-                    // A ribbon has File as its first tab.
-                    {move || DECK_FIRST.iter().filter(|(command, _)| !own_ribbon.get() || *command != dna_kit::files::PAGE)
-                        .map(|(command, label)| command_button(session, command, label)).collect_view()}
-                    {move || {
-                        session.layout().contributions.iter()
+                {move || (!own_ribbon.get()).then(|| view! {
+                    <div class="dna-book-own" role="toolbar" aria-label="Commands of this view" data-dnacalc="view-toolbar">
+                        {DECK.iter().map(|(command, label)| command_button(session, command, label)).collect_view()}
+                        {session.layout().contributions.iter()
                             .map(|button| command_button(session, button.command, button.label))
-                            .collect_view()
-                    }}
-                    {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
-                    {DECK_LAST.iter().map(|(command, label)| command_button(session, command, label)).collect_view()}
-                    {chrome.studio.page_button(session)}
-                    {dock_buttons}
-                </div>
-                <button type="button" data-command="shell.toggle-deck" aria-keyshortcuts="Control+F1"
-                    aria-expanded=move || (!chrome.deck_folded.get()).to_string()
-                    disabled=move || session.mode().editing()
-                    on:click=move |_| { let _ = session.command("shell.toggle-deck"); }>
-                    {move || if chrome.deck_folded.get() { "Expand Deck" } else { "Collapse Deck" }}
-                </button>
+                            .collect_view()}
+                        {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
+                    </div>
+                })}
                 {move || own_ribbon.get().then(|| {
                     let profile = chrome.views.with_value(|views| views.iter()
                         .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile))?;
@@ -1216,7 +1184,7 @@ pub fn workbook(
                         </div>
                     })
                 })}
-                {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Below, own_ribbon)}
+                {quick_access::bar(session, dna_skin_runtime::qat::QatPosition::Below)}
                 {move || (!own_chrome.get()).then(|| key_tip_deck(session, chrome, stage_node))}
             </nav>
             {file_control}
@@ -1320,13 +1288,6 @@ pub fn workbook(
                     {chrome.studio.page_drawer(session)}
                     {arranging::panel(session, chrome.studio)}
                     {chrome.proposals.panel(session)}
-                    <Show when=move || chrome.side_pane.get() == Some(SidePane::Details)>
-                    <aside class="dna-book-details">
-                        <h2>"Details"</h2>
-                        <dl><dt>"Selected cell"</dt><dd>{move || session.active().map(a1).unwrap_or_default()}</dd>
-                            <dt>"Entry"</dt><dd>{move || session.entry()}</dd></dl>
-                    </aside>
-                    </Show>
                     <Show when=move || chrome.side_pane.get() == Some(SidePane::Help)>
                         {shortcut_help(session)}
                     </Show>
