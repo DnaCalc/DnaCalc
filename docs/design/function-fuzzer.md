@@ -100,4 +100,5 @@ here, because they name machines. The differences they found stay in the witness
 | `fuzz coverage` | Added all runs ever made into `crates/calc-func/fuzz-status.tsv` | The table stands as it was; one made from the present state is to take its place (dc-1xayr) |
 
 `fuzz deep` is out of use and goes after the first runs of this one. Still in use: `fuzz batch` (a designed batch
-asked whole), `fuzz canary` (the canary sets) and `fuzz readers` (hostile files for the file readers).
+asked whole), `fuzz canary` (the canary sets). Hostile files for the file readers are now
+`cargo xtask workbook-fuzz files` ([workbook-fuzzer.md](workbook-fuzzer.md)).

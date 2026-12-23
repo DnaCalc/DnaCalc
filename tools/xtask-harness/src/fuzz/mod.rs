@@ -4,7 +4,6 @@
 //! - `batch`: the designed batches (`dnacalc-gen/1`) expanded, evaluated, asked whole and compared.
 //! - `canary`: the canary sets of the function test portfolio.
 //! - `deep`: the fuzzer before `smart`, out of use.
-//! - `readers`: hostile workbook files for the file readers.
 
 mod batch;
 /// `crates/calc-func/batch-status.tsv`, written from verified captures (GB.8).
@@ -20,7 +19,6 @@ mod deep_sheets;
 pub mod domain;
 pub mod hints;
 pub mod oracle;
-pub mod readers;
 pub mod rng;
 mod smart;
 pub mod spec_gen;
@@ -34,7 +32,7 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 use steer::FuzzCase;
 
-pub const USAGE: &str = "cargo xtask fuzz (smart | batch | canary | readers | deep) ...";
+pub const USAGE: &str = "cargo xtask fuzz (smart | batch | canary | deep) ...";
 
 /// The settings the predictions were made with.
 #[derive(Clone, Debug, Default)]
@@ -113,7 +111,6 @@ pub fn run(raw: &[String]) -> ExitCode {
         "smart" => smart::run(args),
         "batch" => batch::run(args),
         "canary" => canary::run(args),
-        "readers" => readers::run(args),
         "deep" => deep::run(args),
         _ => {
             eprintln!("{USAGE}");

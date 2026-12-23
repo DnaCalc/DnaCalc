@@ -41,6 +41,11 @@ impl SheetTabMenu {
         let Some(stamp) = session.stamp() else {
             return false;
         };
+        // A view that declares a menu for a sheet tab shows its own.
+        if dna_kit::command_bar::open_view_menu(session, "sheet-tab", (x, y)) {
+            self.0.set(None);
+            return true;
+        }
         self.0.set(Some(Target {
             workbook: stamp.workbook,
             sheet,

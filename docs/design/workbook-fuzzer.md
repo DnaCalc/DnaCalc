@@ -15,6 +15,8 @@ cargo xtask workbook-fuzz run --seconds 60                 # all cores; findings
 cargo xtask workbook-fuzz --cover run --seconds 3600       # also steered by the code each case reaches
 cargo xtask workbook-fuzz check <case.json> [--property undo]
 cargo xtask workbook-fuzz shrink <case.json> [--property undo]
+cargo xtask workbook-fuzz questions --corpus target/workbook-fuzz/corpus --out <dir> --count 40
+cargo xtask workbook-fuzz files --seconds 600              # broken xlsx, xlsb, xls and VBA files
 ```
 
 A run goes on from the cases and the learning in its `--out` folder. A run says `new` for a fault that has no
@@ -36,8 +38,10 @@ as it is, and a case whose right answer only Excel knows goes to Excel without b
 | fresh | After each step the values are those of the same workbook built anew | Incremental recalculation |
 | threads | Four calculation threads give what one gives | Races, order in the parallel scheduler |
 | slices | A calculation stopped after every cell gives what an unbroken one gives | Suspended and resumed work |
+| loaded | Edits to the workbook opened from its file give what the same edits give where it was built | State that a file does not bring back |
 | order | Entering cells one by one gives what entering them at once gives | Dependencies on cells entered later |
 | save | The saved file opens, and calculates to the same values and formulas | Writer and reader |
+| followed | A client sent only changes holds what one that asks for every cell gets | The grid's updates |
 | undo | Undoing every step gives each earlier state, redoing gives each later one | History |
 | there-and-back | Inserting and deleting a row, or renaming a sheet and back, changes nothing | Structural edits, formula text |
 | reentry | The formula text a cell shows, entered again, gives the same formula and value | The formula bar, parser and printer |
@@ -47,8 +51,10 @@ arrays that feed themselves. These are counted as `left_out`.
 
 ## How it searches
 
-- **Making.** Sixteen kinds of formula and twenty-four kinds of step, with few cells, few sheets and small numbers, so that
+- **Making.** Sixteen kinds of formula and twenty-six kinds of step (undo and redo among them), with few cells, few sheets and small numbers, so that
   things meet: ranges overlap, spills hit constants, a deleted row holds a precedent.
+- **Manual calculation.** A quarter of the cases run some of their steps under manual calculation, so that values stay
+  out of date through many edits.
 - **Learning.** Each kind of formula, step or change is an arm. The share of the next cases an arm gets
   follows what it has given for its time, findings and new behaviour, and no arm drops to nothing (`Arms`).
 - **Keeping.** A case that shows something new is kept and changed further (`Corpus`). New means a new pair of steps, a new
@@ -65,6 +71,16 @@ arrays that feed themselves. These are counted as `left_out`.
 2. The repair takes the line out of `known.tsv`. From then on the case is a regression test.
 3. If the right answer is Excel's to give, the case goes to `crates/calc-host/tests/fixtures/engine` and Excel reads it.
 
+The folder also has a few crowded workbooks (`holds-*.json`) that keep every property, for the ordinary check.
+
+## Asking Excel
+
+DNA Calc can agree with itself and be wrong. `questions` takes from a run's corpus the few cases that between them
+show the most, each a folder with a `scenario.json`. `tools/excel-session/scenario-job.ps1 -Cases <dir>` has Excel
+build each workbook, take each step and write down every cell, and `cargo xtask scenario --root <dir>` compares.
+Left out are cases with circular references, as what they show depends on the way there, and cases with
+undo, which Excel does not keep for the calls of a script.
+
 Long runs belong on a host with time to spare, never in the ordinary check. What they find arrives as beads.
 
 ## Models and proofs
@@ -74,12 +90,16 @@ interleaving; the fuzzer runs the real engine on some. They meet in two places. 
 model is written as a case here, to see whether the engine does it too. And the engine's recorded waves can be checked
 against the model's allowed steps, so that the model is known to describe the engine. The second is still to be built.
 
-## What there was before
+## What this replaced
 
 | Fuzzer or random test | Good for | Now |
 |---|---|---|
-| `cargo xtask fuzz readers` (dc-pun36) | Broken files: xlsx, xlsb, xls and VBA readers | Kept; moves under this command |
-| `d2_review__random_sessions_agree_with_fresh_projections_and_calculations` (`calc-host/tests/round_trip.rs`) | Undo, fresh calculation, and pages followed through subscriptions | Its subscriptions are the only part not covered here |
-| `incremental.rs` (`calc-host/tests`, dc-dxm, dc-2m0) | Incremental against fresh, four threads | Named cases, not random; stays |
-| `make-scenarios.py` `random-dag-*`, `random-ops-*` | Random workbooks with Excel's answers | The answers stay as scenarios; the generator is superseded |
-| pages against an ordered map (`calc-doc-model/src/root.rs`) | One data structure | A unit test; stays |
+| `cargo xtask fuzz readers` (dc-pun36) | Broken files: xlsx, xlsb, xls and VBA readers | Moved here: `cargo xtask workbook-fuzz files`. The sweep step `reader-fuzz` runs it as before |
+| `d2_review__random_sessions_agree_with_fresh_projections_and_calculations` (`calc-host/tests/round_trip.rs`) | Undo, fresh calculation, saved values, and subscriptions followed; 720 steps on one fixture with ten formulas | Retired: `undo`, `fresh`, `save` and `followed` check the same. Its one kept seed is `cases/manual-entry-keeps-readers.json`, in 7 steps. The named cases beside it stay |
+| `random_dag` and `random_ops` in `make-scenarios.py` | Random workbooks with Excel's answers | Generators retired: `questions` makes new ones. The ten cases with their answers stay |
+| `dc_dxm__*`, `dc_2m0__*` (`calc-host/tests/incremental.rs`) | Edits to a loaded file with shared formulas, against a fresh open, also on four threads | Stays: a file with shared formulas is something the fuzzer does not write |
+| Pages against an ordered map (`calc-doc-model/src/root.rs`) | One data structure | Stays, a unit test |
+
+Before the random session test was retired, the fault it had once found (dc-hpng4, a line of `calc-engine/src/recalc.rs`) was put
+back. The old test found it. The fuzzer at first did not, which is why manual calculation and undo now come up as often
+as they do; it then found it within 80 seconds on four cores, from both seeds tried. A fuzzer is replaced only after such a trial.

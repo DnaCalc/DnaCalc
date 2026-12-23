@@ -70,9 +70,16 @@ pub(crate) fn known_as<'a>(
 /// what went wrong; a wrong value does not, so there the steps and the kinds of formula it takes count too.
 pub(crate) fn signature(case: &Case, failure: &Failure) -> String {
     let (property, kind) = (failure.property.name(), &failure.kind);
-    if ["no run", "calculation", "refused:", "panic", "died"]
-        .iter()
-        .any(|said| kind.starts_with(said))
+    if [
+        "no run",
+        "calculation",
+        "refused:",
+        "refused one way:",
+        "panic",
+        "died",
+    ]
+    .iter()
+    .any(|said| kind.starts_with(said))
     {
         return format!("{property} | {kind}");
     }
@@ -609,6 +616,58 @@ pub(crate) fn run(plan: &Plan) -> Result<bool, String> {
         .map_err(error)?;
     }
     report(plan, &dead)
+}
+
+/// Writes the cases that between them show the most, as engine scenarios for Excel to answer
+/// (`tools/excel-session/scenario-job.ps1`); `cargo xtask scenario --root` then judges them.
+pub(crate) fn questions(folders: &[PathBuf], count: usize, out: &Path) -> Result<bool, String> {
+    quiet_panics();
+    let mut held: Vec<(Case, BTreeSet<u64>)> = Vec::new();
+    for path in folders.iter().flat_map(|folder| cases_in(folder)) {
+        let Ok(case) = read_case(&path.to_string_lossy()) else {
+            continue;
+        };
+        let history = |step: &Vec<Value>| step[0] == "undo" || step[0] == "redo";
+        if case.cell_count() > LARGEST_CASE || case.steps.iter().any(history) {
+            continue;
+        }
+        let checked = check(&case, &[Property::Sound]);
+        // What depends on the way there is no question about the answer.
+        let settled = checked
+            .states
+            .iter()
+            .all(|state| !state.circular && state.trouble.is_none());
+        if settled && checked.failures.is_empty() {
+            let shown = behaviours(&case, &checked).into_iter().collect();
+            held.push((case, shown));
+        }
+    }
+    let mut asked = 0;
+    while asked < count {
+        let Some(best) = (0..held.len()).max_by_key(|index| held[*index].1.len()) else {
+            break;
+        };
+        let (case, shown) = held.swap_remove(best);
+        if shown.is_empty() {
+            break;
+        }
+        held.iter_mut()
+            .for_each(|(_, others)| others.retain(|one| !shown.contains(one)));
+        let name = format!(
+            "fuzz-{:016x}",
+            hash64(case.to_json("", "").to_string().as_bytes())
+        );
+        let folder = out.join(&name);
+        let text =
+            serde_json::to_string_pretty(&case.to_json(&name, "made by the workbook fuzzer"))
+                .expect("plain data");
+        fs::create_dir_all(&folder)
+            .and_then(|()| fs::write(folder.join("scenario.json"), text + "\n"))
+            .map_err(|error| format!("{}: {error}", folder.display()))?;
+        asked += 1;
+    }
+    println!("{asked} cases for Excel in {}", out.display());
+    Ok(true)
 }
 
 /// Adds the workers' counts up and prints them.

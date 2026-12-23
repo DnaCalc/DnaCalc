@@ -27,7 +27,9 @@ use std::process::ExitCode;
 
 pub const USAGE: &str = "usage: workbook-fuzz run [--seconds <S>] [--jobs <N>] [--seed <N>] [--out <dir>] [--corpus <dir>]...
        workbook-fuzz check <case.json>... [--property <name>]
-       workbook-fuzz shrink <case.json> [--property <name>] [--out <case.json>]";
+       workbook-fuzz shrink <case.json> [--property <name>] [--out <case.json>]
+       workbook-fuzz questions --corpus <dir>... --out <dir> [--count <N>]
+       workbook-fuzz files [--target all|xlsx|xlsb|xls|vba] [--seconds <S>] ... (broken files, readers.rs)";
 
 /// The command line: positional arguments and `--name value` pairs.
 struct Arguments {
@@ -162,11 +164,25 @@ fn command(args: &[String]) -> Result<bool, String> {
             }
             Ok(false)
         }
+        "questions" => {
+            let folders: Vec<PathBuf> = given.all("corpus").map(PathBuf::from).collect();
+            let out = given.all("out").last().ok_or("questions needs --out")?;
+            search::questions(
+                &folders,
+                given.number("count", 40)? as usize,
+                &PathBuf::from(out),
+            )
+        }
         other => Err(format!("{other:?} is no command")),
     }
 }
 
 pub fn main(args: &[String]) -> ExitCode {
+    if let Some((verb, rest)) = args.split_first()
+        && verb == "files"
+    {
+        return crate::readers::run(rest);
+    }
     match command(args) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(1),
@@ -177,8 +193,8 @@ pub fn main(args: &[String]) -> ExitCode {
     }
 }
 
-/// The committed cases (`cases/`): each failed once. A case holds, or `known.tsv` names the bead of what
-/// it still shows.
+/// The committed cases (`cases/`). One that failed names the property it broke: it holds now, or `known.tsv`
+/// has the bead of what it still shows. The `holds-` cases keep every property.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,13 +210,14 @@ mod tests {
             let path = entry.expect("a file of the folder").path();
             let text = std::fs::read_to_string(&path).expect("a readable file");
             let document: Value = serde_json::from_str(&text).expect("a case is JSON");
-            let named = document["fuzz"]["property"]
+            let properties = document["fuzz"]["property"]
                 .as_str()
-                .and_then(Property::named);
-            let property = named.unwrap_or_else(|| panic!("{} names no property", path.display()));
+                .map_or(Property::ALL.to_vec(), |name| {
+                    vec![Property::named(name).expect("the name of a property")]
+                });
             let case =
                 Case::read(&document).unwrap_or_else(|| panic!("{} is no case", path.display()));
-            for failure in check(&case, &[property]).failures {
+            for failure in check(&case, &properties).failures {
                 let signature = search::signature(&case, &failure);
                 match search::known_as(&known, &signature) {
                     Some((held, _)) => drop(seen.insert(held.to_owned())),
