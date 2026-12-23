@@ -312,16 +312,16 @@ pub(crate) fn clock(client: &Client, wait: Duration) -> Result<Value, Failure> {
 
 /// Why an answer given under `environment` does not belong in a set recorded with `settings`: the
 /// Excel that gave it had another region or other separators. One worker can start while somebody
-/// changes the region, and keep that when the others do not (2026-12-23).
+/// changes the region, and keep that when the others do not: that one named en-ZA and its separators
+/// as the others did, and only Excel's own `international` list had the $ and the month first
+/// (2026-12-23). A set kept before then has no such list.
 pub(crate) fn other_settings(environment: &Value, settings: &Value) -> Option<Failure> {
-    let given = provenance(environment, "");
-    let differs = ["user_culture", "international_decimal_separator", "international_thousands_separator"]
-        .iter()
-        .any(|key| given["calculation_settings"][key] != settings["calculation_settings"][key]);
-    differs.then(|| {
-        let culture = given["calculation_settings"]["user_culture"].as_str().unwrap_or_default();
-        Failure::Refused(format!("this Excel had other settings than the set's ({culture})"))
-    })
+    let (given, set) = (provenance(environment, ""), &settings["calculation_settings"]);
+    let given = &given["calculation_settings"];
+    let differs = |key: &&str| given[*key] != set[*key] && !(*key == "international" && set[*key].is_null());
+    let keys = ["user_culture", "international_decimal_separator", "international_thousands_separator", "international"];
+    let key = keys.iter().find(|key| differs(key))?;
+    Some(Failure::Refused(format!("this Excel had other settings than the set's ({key})")))
 }
 
 /// The formulas that kept Excel busy past its deadline, one a line in `path`.
@@ -487,6 +487,7 @@ pub(crate) fn provenance(environment: &Value, clock: &str) -> Value {
         "user_culture": text("user_culture"),
         "international_decimal_separator": text("decimal_separator"),
         "international_thousands_separator": text("thousands_separator"),
+        "international": environment["international"],
         "calculation_clock": clock, "calculation_clock_after": clock}, "excel_build": text("file_version")})
 }
 
@@ -787,12 +788,20 @@ mod tests {
     #[test]
     fn an_answer_under_another_region_does_not_belong_in_the_set() {
         let under = |culture: &str, thousands: &str| {
-            json!({"user_culture": culture, "decimal_separator": ".", "thousands_separator": thousands})
+            json!({"user_culture": culture, "decimal_separator": ".", "thousands_separator": thousands,
+                "international": {"xlCurrencyCode": "R", "xlMDY": false}})
         };
         let set = provenance(&under("en-ZA", "\u{a0}"), "40e6a5623d71201e");
         assert_eq!(other_settings(&under("en-ZA", "\u{a0}"), &set), None);
         assert!(other_settings(&under("en-US", ","), &set).is_some());
         assert!(other_settings(&under("en-ZA", ","), &set).is_some());
+        // What the service named for the worker of 23 December.
+        let mut dollars = under("en-ZA", "\u{a0}");
+        dollars["international"] = json!({"xlCurrencyCode": "$", "xlMDY": true});
+        assert!(other_settings(&dollars, &set).is_some());
+        let mut old = set.clone();
+        old["calculation_settings"].as_object_mut().unwrap().remove("international");
+        assert_eq!(other_settings(&under("en-ZA", "\u{a0}"), &old), None);
     }
 
     #[test]
