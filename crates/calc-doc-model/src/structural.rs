@@ -89,6 +89,14 @@ pub fn moved_position(edit: AxisEdit, index: u32) -> Option<u32> {
     }
 }
 
+/// Where a 1-based position goes, or the nearest one that is left when it is deleted or pushed past the grid's edge.
+pub(crate) fn kept_position(edit: AxisEdit, index: u32) -> u32 {
+    moved_position(edit, index).unwrap_or_else(|| match edit.change() {
+        AxisChange::Delete => edit.first().min(edit.axis().size()),
+        AxisChange::Insert => edit.axis().size(),
+    })
+}
+
 /// A drawing object's anchor after `edit` on its sheet, as Excel moves an object with its cells: a two-cell anchor's
 /// corners each with their cell; a one-cell anchor, or a two-cell one whose `editAs` is `oneCell`, by its top-left
 /// corner with its span kept; an absolute one not at all. A corner whose cell is deleted goes to where the deleted
@@ -103,11 +111,7 @@ pub fn moved_anchor(edit: AxisEdit, anchor: &ChartAnchor, edit_as: Option<&str>)
         ..*point
     };
     let moved = |point: &DrawingPoint| {
-        let position = moved_position(edit, index(point) + 1).unwrap_or_else(|| match edit.change() {
-            AxisChange::Delete => edit.first().min(edit.axis().size()),
-            AxisChange::Insert => edit.axis().size(),
-        });
-        at(point, position - 1)
+        at(point, kept_position(edit, index(point) + 1) - 1)
     };
     Some(match anchor {
         ChartAnchor::Absolute { .. } => anchor.clone(),
@@ -742,7 +746,9 @@ impl ModelRoot {
                 .iter()
                 .filter_map(|n| {
                     let mut n = n.clone();
-                    n.at = moved_cell(edit, n.at)?;
+                    let to = moved_cell(edit, n.at)?;
+                    n.frame = n.frame.map(|frame| frame.moved(edit, n.at, to));
+                    n.at = to;
                     Some(n)
                 })
                 .collect();

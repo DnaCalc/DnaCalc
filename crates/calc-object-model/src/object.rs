@@ -1,6 +1,6 @@
 //! Object identities. An [`ObjectRef`] names what an object is; it holds no workbook state.
-//! Projections wrap it (a COM wrapper per acquisition; Excel's own `Is` behaviour for two
-//! acquisitions of the same range is measured by dc-1nbp.6 E1 before anything relies on it).
+//! Projections wrap it, one wrapper per acquisition. Which wrappers are one object to VBA's `Is` is
+//! [`ObjectKey::is_one_object`].
 
 use crate::descriptor::InterfaceId;
 use calc_func::StoredReference;
@@ -135,6 +135,27 @@ pub enum ObjectKey {
     /// An object a projection owns by nature (COMAddIns, CommandBars, ribbon objects): the
     /// projection's own handle.
     Host(u64),
+}
+
+impl ObjectKey {
+    /// Whether Excel has one object for what this key names, so that two routes to it give the same one and
+    /// VBA's `Is` is True. The others are made anew at each call: two reads of `Range("A1")` are two objects.
+    /// Measured in Excel 16.0.20625 (dc-23dqm). A kind nobody asked Excel about counts as made anew.
+    pub fn is_one_object(&self) -> bool {
+        match self {
+            ObjectKey::Application | ObjectKey::Workbook(_) | ObjectKey::Worksheet { .. } | ObjectKey::Name { .. } => true,
+            ObjectKey::Report { item, .. } => matches!(
+                item,
+                ReportItem::Chart(_)
+                    | ReportItem::ChartSheet
+                    | ReportItem::ListObject(_)
+                    | ReportItem::ListColumn(..)
+                    | ReportItem::Shapes
+                    | ReportItem::Shape(_)
+            ),
+            _ => false,
+        }
+    }
 }
 
 impl ObjectRef {

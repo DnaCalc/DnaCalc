@@ -96,6 +96,7 @@ mod tests {
         let thread = Box::new(calc_skin::CellReview {
             threaded: true,
             shown: false,
+            look: None,
             messages: vec![calc_skin::ReviewMessage {
                 author: "Lee".into(), text: "\u{1}".repeat(2_400),
             }],
