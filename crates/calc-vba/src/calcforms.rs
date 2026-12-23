@@ -341,6 +341,12 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
             }
             None => nothing(),
         },
+        "copied" => {
+            if let Some(view) = view(whole(0)) {
+                view.copy(&text(1))?;
+            }
+            Ok(Variant::empty())
+        }
         "answer" => {
             ANSWER.with(|answer| *answer.borrow_mut() = Some(text(0)));
             Ok(Variant::empty())

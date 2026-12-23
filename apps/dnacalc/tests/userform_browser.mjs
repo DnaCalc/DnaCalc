@@ -116,6 +116,17 @@ async function closedWith(addresses, expected) {
   if (values.join(" ") !== expected) throw new Error(`expected ${expected}`);
 }
 
+// Select the box's whole text and copy it: it must be on the browser's clipboard. The text stays in the box.
+async function copied(expected) {
+  await page.send("Browser.grantPermissions", { permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  for (const [key, code, modifiers] of [["Home", 36, 8], ["c", 67, 2]]) {
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await page.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, modifiers });
+    }
+  }
+  await until(`"${expected}" on the clipboard`, async () => (await js("navigator.clipboard.readText()")) === expected, 30);
+}
+
 async function drawnControls() {
   await shot("01-drawn-shown.png");
   // The same steps as `controls`: a letter typed and rubbed out keeps the focus in the box, and the
@@ -126,6 +137,7 @@ async function drawnControls() {
   await press(12, 39);
   await shot("02-drawn-before-update-cancelled.png");
   await page.type("Ada");
+  await copied("Ada");
   await press(12, 39);
   await press(12, 75);
   await press(150, 45, 2);
