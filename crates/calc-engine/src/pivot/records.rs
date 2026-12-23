@@ -262,12 +262,20 @@ pub fn label_format(table: &PivotTable, cache: &PivotCache, field: usize) -> Opt
     })
 }
 
-/// The number format of one item's label: the field's, or where the source has several, that of the item.
+/// The number format of one item's label: the field's, or for a date whose field states none, because the source shows its
+/// dates in several, the system's short date, with the time where the date has one (Excel 16.0.20625, 23 December 2026,
+/// dc-2y7n7).
 pub fn item_format(table: &PivotTable, cache: &PivotCache, field: usize, shared: u32) -> Option<u32> {
     label_format(table, cache, field).or_else(|| {
-        cache.fields.get(field)?.item_formats.get(&shared).copied().filter(|&id| id != 0)
+        let source = cache.fields.get(field).filter(|source| source.group.is_none())?;
+        let serial = source.items.get(shared as usize)?.date_serial()?;
+        Some(if serial.fract() == 0. { SHORT_DATE } else { SHORT_DATE_AND_TIME })
     })
 }
+
+/// Built-in formats that follow the region.
+pub const SHORT_DATE: u32 = 14;
+pub const SHORT_DATE_AND_TIME: u32 = 22;
 
 /// The distinct labels of one row field in their final order (hidden items included and
 /// flagged), each with the totals of its records. The order is the saved manual order, or the
@@ -356,6 +364,7 @@ pub(super) fn field_groups(
                 old: usize::MAX,
                 hidden: false,
                 caption: None,
+                text: field.date_texts.get(&shared).cloned(),
                 format: item_format(table, cache, row, shared),
             });
         }
@@ -411,6 +420,7 @@ pub(super) fn field_groups(
                     old: usize::MAX,
                     hidden: false,
                     caption: None,
+                    text: field.date_texts.get(&shared).cloned(),
                     format: item_format(table, cache, row, shared),
                 });
             }

@@ -76,9 +76,6 @@ pub struct PivotCacheField {
     pub unused_items: Vec<u32>,
     pub formula_items: Vec<u32>,
     pub attributes: BTreeMap<String, String>,
-    /// Where the source shows its dates in several number formats, the one of each shared item: that of its first
-    /// cell. The file does not hold them.
-    pub item_formats: BTreeMap<u32, u32>,
 }
 /// A calculated item and its saved source field and shared-item index.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -242,6 +239,8 @@ pub struct PivotCondition {
     pub operand: String,
     /// The upper end, for a test with two operands.
     pub upper: Option<String>,
+    /// For dates: a time of day does not count (`useWholeDay`, MS-XLSX 2.6.95).
+    pub whole_days: bool,
 }
 /// The tests of label filters. Value filters have no `Begins`, `Ends` or `Contains`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -322,6 +321,9 @@ pub struct PivotField {
     pub items: Vec<PivotFieldItem>,
     /// Data-field index selected by the supported value-sort scope.
     pub sort_measure: Option<u32>,
+    /// The date items of the cache as their labels show them, by their index there. The host writes them before a layout:
+    /// the caption of a subtotal repeats such a label as text. The file does not hold them.
+    pub date_texts: BTreeMap<u32, String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PivotFieldItem {
@@ -393,10 +395,11 @@ fn serial_of(year: i64, month: i64, day: i64) -> i64 {
 
 impl PivotItem {
     /// The date item of a serial number in the 1900 date system, as [`PivotItem::date_serial`] reads it back, to the
-    /// millisecond. `None` for a number that is no date from 1900-03-01 to the end of 9999.
+    /// millisecond. A time alone is one of the day 0, which Excel writes as 1899-12-30 (16.0.20625, 23 December 2026,
+    /// dc-2y7n7). `None` for another number that is no date from 1900-03-01 to the end of 9999.
     pub fn of_date_serial(serial: f64) -> Option<Self> {
         const DAY: f64 = 86_400_000.;
-        if !(61. ..2_958_466.).contains(&serial) {
+        if !(0. ..1.).contains(&serial) && !(61. ..2_958_466.).contains(&serial) {
             return None;
         }
         let milliseconds = (serial * DAY).round() as i64;
@@ -424,7 +427,7 @@ impl PivotItem {
         let (date, time) = text.split_once('T').unwrap_or((text.as_str(), "00:00:00"));
         let mut d = date.splitn(3, '-').map(|p| p.parse::<i64>().ok());
         let (y, m, day) = (d.next()??, d.next()??, d.next()??);
-        if !(1..=12).contains(&m) || !(1..=31).contains(&day) || y < 1900 {
+        if !(1..=12).contains(&m) || !(1..=31).contains(&day) || (y < 1900 && (y, m, day) != (1899, 12, 30)) {
             return None;
         }
         let mut t = time.trim_end_matches('Z').splitn(3, ':');
@@ -432,7 +435,7 @@ impl PivotItem {
         let minutes = t.next().map_or(Some(0.), |p| p.parse::<f64>().ok())?;
         let seconds = t.next().map_or(Some(0.), |p| p.parse::<f64>().ok())?;
         let days = serial_of(y, m, day);
-        if days < 61 {
+        if days < 61 && days != 0 {
             return None;
         }
         Some(days as f64 + (hours * 3600. + minutes * 60. + seconds) / 86_400.)

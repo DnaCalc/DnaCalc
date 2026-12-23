@@ -25262,6 +25262,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-branch=Dates]"),
             Action::Click("[role=menu] [data-rule=between][data-current=true]"),
             Action::Wait(Check::Js("the date filter keeps its dates", "/2025/.test(document.querySelector(\"[data-field='pivot-filter.first']\").value) && /2026/.test(document.querySelector(\"[data-field='pivot-filter.upper']\").value)")),
+            Action::Click("[data-field='pivot-filter.whole-days']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::ClickArrow("[data-cell=A3]"),
+            Action::Click("[data-branch=Dates]"),
+            Action::Click("[role=menu] [data-rule=between][data-current=true]"),
+            Action::Wait(Check::Js("Whole Days stays ticked", "document.querySelector(\"[data-field='pivot-filter.whole-days']\")?.checked === true")),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("dialog")),
             // A period around today, whatever day the test runs on.

@@ -7,3 +7,7 @@ Units and Amount. `excel.tsv` has a line for each filter that Excel set on it: t
 `mixed-dates-rows.xlsx` and `mixed-dates-columns.xlsx`, saved by the same Excel on the same day, have the dates of one
 source on the rows and on the columns. One source cell shows a time as well and one is empty, so the file states no
 number format for the field: each label has the format of its own source cell.
+
+`dates` holds further workbooks of that Excel and day: blank source cells under Does Not Equal and Not Between, two number
+formats in one field, times without a date, the Whole Days choice of the Date Filter dialog, and a date outside another
+field, whose subtotals repeat it.

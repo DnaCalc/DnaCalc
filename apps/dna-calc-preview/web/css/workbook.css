@@ -457,6 +457,7 @@
   border: 1px solid #000; color: #000; font: 9pt/1.2 Tahoma, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .dna-open-note-line { position: absolute; height: 1px; background: #000; transform-origin: 0 0; }
+.dna-open-note-line::before { content: ""; position: absolute; left: 0; top: -2.5px; border: solid transparent; border-width: 3px 7px 3px 0; border-right-color: #000; }
 .dna-sheet-traces { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .dna-sheet-trace-arrow {
     position: absolute;

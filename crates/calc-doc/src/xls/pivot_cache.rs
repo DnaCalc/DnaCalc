@@ -166,7 +166,7 @@ pub(crate) fn read(bytes: &[u8], stream_id: u16) -> Option<Cache> {
         for _ in 0..count { items.push(item(records.get(at)?)?); at += 1; }
         sizes.push((all_shared, short));
         out.push(PivotCacheField { name, shared_items: Some(count as u32), group: None, items,
-            unused_items: Vec::new(), formula_items: Vec::new(), attributes: BTreeMap::new(), item_formats: BTreeMap::new() });
+            unused_items: Vec::new(), formula_items: Vec::new(), attributes: BTreeMap::new() });
     }
     let mut data = Vec::with_capacity(rows);
     for _ in 0..rows {

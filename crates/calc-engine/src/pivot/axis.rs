@@ -1044,6 +1044,7 @@ pub(super) fn render_axes(
                     old: 0,
                     hidden: false,
                     caption: None,
+                    text: None,
                     format: None,
                 }])
             } else if field == usize::MAX {
@@ -1063,6 +1064,7 @@ pub(super) fn render_axes(
                         old: i,
                         hidden: false,
                         caption: None,
+                        text: None,
                         format: None,
                     })
                     .collect())

@@ -97,11 +97,11 @@ fn set(book: &mut HostSession, field: usize, rule: Option<PivotRule>) {
 }
 
 fn label(test: PivotTest, operand: &str, upper: Option<&str>) -> PivotRule {
-    PivotRule::Label(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) })
+    PivotRule::Label(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned), whole_days: false })
 }
 
 fn value(measure: u32, test: PivotTest, operand: &str, upper: Option<&str>) -> PivotRule {
-    PivotRule::Value { measure, condition: PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) } }
+    PivotRule::Value { measure, condition: PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned), whole_days: false } }
 }
 
 fn top(by: PivotTop, smallest: bool, amount: &str) -> PivotRule {
@@ -563,7 +563,7 @@ fn dc_2y7n7__date_filters_show_and_save_what_excel_does() {
     // 2025-12-22, 2026-02-06, 2026-12-18, 2026-12-22, 2026-12-23, 2027-01-04.
     let lines = "D,S,N 46013,u,1 46059,u,2 46374,v,3 46378,v,4 46379,u,5 46391,v,6";
     let date = |test, operand: &str, upper: Option<&str>| {
-        PivotRule::Date(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) })
+        PivotRule::Date(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned), whole_days: false })
     };
     let period = |name: &str| PivotRule::Period(name.into());
     let custom = |kind: &str, both: bool, criteria: &[(&str, &str)]| {
@@ -728,4 +728,55 @@ fn dc_2y7n7__row_labels_stand_on_the_left_with_an_indent_for_an_inner_field() {
     assert_eq!(left, 3);
     set_layout(&mut book, vec![0, 1], vec![]).unwrap();
     assert_eq!(aligned(&book), whole);
+}
+
+/// Excel's own workbooks with dates: a refresh gives what it saved, and so does its filter set anew, in the table and in
+/// the file (Excel 16.0.20625, 23 December 2026, dc-2y7n7).
+#[test]
+/// Native-only: opens the Excel-saved workbook files of the fixture set.
+fn dc_2y7n7__dates_with_blanks_times_and_whole_days_are_as_in_excels_workbooks() {
+    macro_rules! file {
+        ($name:literal) => {
+            ($name, &include_bytes!(concat!("fixtures/pivot/filters/dates/", $name, ".xlsx"))[..])
+        };
+    }
+    // Excel gives a total's label the format of its field's dates as well. It is text, so nothing shows of it.
+    let looks = |book: &HostSession| looks(book).into_iter().map(|cell| {
+        cell.split_once("Total").filter(|(date, _)| !date.contains("Amount")).map(|(date, _)| format!("{date}Total")).unwrap_or(cell)
+    }).collect::<Vec<_>>();
+    for ((name, bytes), days) in [
+        (file!("1-not-equal"), Some(false)), (file!("1-not-between"), Some(false)), (file!("2-two-formats"), None),
+        (file!("3-times"), None), (file!("4-equal-whole-True"), Some(true)), (file!("4-before-whole-True"), Some(true)),
+        (file!("4-between-whole-True"), Some(true)), (file!("4-equal-whole-False"), Some(false)), (file!("6-outer"), None),
+    ] {
+        let excel = looks(&open(bytes));
+        let mut book = open(bytes);
+        refresh(&mut book).unwrap();
+        assert_eq!(looks(&book), excel, "{name}");
+        const CACHE: &str = "xl/pivotCache/pivotCacheDefinition1.xml";
+        let ends = |xml: String| ["minDate", "maxDate"].map(|end| xml.split_once(&format!("{end}=\"")).unwrap().1.split('"').next().unwrap().to_owned());
+        assert_eq!(ends(part_text(&saved(&mut book), CACHE)), ends(part_text(bytes, CACHE)), "{name}");
+        let at = area(&book).first();
+        let choices = calc_host::pivot_field_choices(book.host(), at, Some(0)).unwrap();
+        assert!(choices.by_date && !choices.by_label, "{name}");
+        let Some(days) = days else { continue };
+        let [PivotRule::Date(condition)] = &choices.rules[..] else { panic!("{name}: {:?}", choices.rules) };
+        assert_eq!(condition.whole_days, days, "{name}");
+        let clear = calc_host::prepare_pivot_rule(book.host(), at, 0, None).unwrap().unwrap();
+        commit(&mut book, clear);
+        assert_ne!(looks(&book), excel, "{name}");
+        let set = calc_host::prepare_pivot_rule(book.host(), at, 0, Some(choices.rules[0].clone())).unwrap().unwrap();
+        commit(&mut book, set);
+        assert_eq!(looks(&book), excel, "{name}");
+        assert_eq!(tags(&part_text(&saved(&mut book), PART), "filters"), tags(&part_text(bytes, PART), "filters"), "{name}");
+    }
+
+    // A subtotal repeats the date in the field's number format.
+    let mut book = open(include_bytes!("fixtures/pivot/filters/dates/6-outer.xlsx"));
+    let totals = |book: &HostSession| shown(book).matches(" Total").count();
+    let before = totals(&book);
+    assert!(before > 2, "{}", shown(&book));
+    set_layout(&mut book, vec![0], vec![]).unwrap();
+    set_layout(&mut book, vec![0, 1], vec![]).unwrap();
+    assert_eq!(totals(&book), before, "{}", shown(&book));
 }
