@@ -1,4 +1,4 @@
-//! Expanding and collapsing the items of a PivotTable's rows, and the field that Excel's dialog Show Detail puts under
+//! Expanding and collapsing the items on a PivotTable's rows and columns, and the field that Excel's dialog Show Detail puts under
 //! them (Excel 16.0.20625, docs/research/show-details-2026-12-23, dc-b4k8c).
 use crate::{CellEdit, HostState, pivot::relayout_one};
 use calc_doc_model::pivot::PivotTable;
@@ -6,7 +6,7 @@ use calc_value::CellKey;
 
 const OWNER: &str = "dc-b4k8c";
 
-/// The item whose label is in a cell of a PivotTable's rows.
+/// The item whose label is in a cell of a PivotTable's rows or columns.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PivotLabel {
     /// Whether the items under it show, or nothing when it is an item of the innermost field.
@@ -15,6 +15,7 @@ pub struct PivotLabel {
     pub fields: Vec<(usize, String)>,
     field: usize,
     position: usize,
+    columns: bool,
 }
 
 fn table_at(host: &HostState, at: CellKey) -> Option<&PivotTable> {
@@ -25,40 +26,53 @@ fn is_off(value: Option<&String>) -> bool {
     value.is_some_and(|value| value == "0" || value == "false")
 }
 
-/// The item whose row label `at` is, in a compact PivotTable that lets a person show details.
+/// The item whose row or column label `at` is, in a compact PivotTable that lets a person show details.
 pub fn pivot_label(host: &HostState, at: CellKey) -> Option<PivotLabel> {
     let table = table_at(host, at)?;
     let number = |name: &str| table.location.get(name).and_then(|value| value.parse::<u32>().ok());
     if table.collapsed
-        || at.column() != table.area.first().column()
         || number("firstDataCol") != Some(1)
         || is_off(table.attributes.get("enableDrill"))
         || is_off(table.attributes.get("compact"))
     {
         return None;
     }
-    let row = at.row().checked_sub(table.area.first().row() + number("firstDataRow")?)?;
-    let item = table.row_items.get(row as usize)?;
-    // In a compact table every row names one item: the outer fields' items stand in rows of their own.
-    let ([position], "data") = (item.indexes.as_slice(), item.kind.as_str()) else { return None };
-    let level = item.repeat as usize;
-    let field = usize::try_from(*table.row_fields.get(level)?).ok()?;
-    let held = table.fields.get(field)?.items.get(*position as usize)?;
-    let innermost = level + 1 == table.row_fields.len();
+    let row = at.row() - table.area.first().row();
+    let column = at.column() - table.area.first().column();
+    let data_row = number("firstDataRow")?;
+    let columns = column > 0;
+    let (axis, level, position) = if columns {
+        if row >= data_row || table.column_fields.contains(&-2) {
+            return None;
+        }
+        // Every column field has a header row of its own; an item names the levels that differ from the last one.
+        let level = row.checked_sub(number("firstHeaderRow")?)? as usize;
+        let item = table.col_items.get(column as usize - 1).filter(|item| item.kind == "data")?;
+        (&table.column_fields, level, *item.indexes.get(level.checked_sub(item.repeat as usize)?)?)
+    } else {
+        // In a compact table every row names one item: the outer fields' items stand in rows of their own.
+        let item = table.row_items.get(row.checked_sub(data_row)? as usize).filter(|item| item.kind == "data")?;
+        let [position] = item.indexes.as_slice() else { return None };
+        (&table.row_fields, item.repeat as usize, *position)
+    };
+    let field = usize::try_from(*axis.get(level)?).ok()?;
+    let held = table.fields.get(field)?.items.get(position as usize)?;
+    let innermost = level + 1 == axis.len();
     let fields = if innermost {
         let cache = host.model().definitions().pivots().caches.caches.get(&table.cache_id)?;
         let count = crate::pivot::worksheet_field_count(cache).unwrap_or(0);
-        (0..count).filter(|field| !table.row_fields.contains(&(*field as i32)))
+        (0..count).filter(|field| !axis.contains(&(*field as i32)))
             .map(|field| (field, cache.fields[field].name.clone()))
             .collect()
     } else {
         Vec::new()
     };
-    Some(PivotLabel { expanded: (!innermost).then_some(!held.collapsed), fields, field, position: *position as usize })
+    let expanded = (!innermost).then_some(!held.collapsed);
+    Some(PivotLabel { expanded, fields, field, position: position as usize, columns })
 }
 
 fn not_here() -> String {
-    "Choose a row label of the PivotTable".into()
+    "Choose a row or column label of the PivotTable".into()
 }
 
 /// Show or hide the items under the label at `at`. Nothing to do gives no edits.
@@ -75,23 +89,29 @@ pub fn prepare_pivot_expand(host: &HostState, at: CellKey, expand: bool) -> Resu
     })
 }
 
-/// Put the source field `field` under the label at `at`, as the innermost field of the rows. A field that is on the
-/// columns leaves them. Only the items under this label show; those under the others of its field are hidden.
+/// Put the source field `field` under the label at `at`, as the innermost field of its axis. A field that is on the
+/// other axis leaves it. Only the items under this label show; those under the others of its field are hidden.
 pub fn prepare_pivot_inner_field(host: &HostState, at: CellKey, field: usize) -> Result<Vec<CellEdit>, String> {
     let label = pivot_label(host, at).ok_or_else(not_here)?;
     if !label.fields.iter().any(|(offered, _)| *offered == field) {
-        return Err("Choose a field that is not on the rows".into());
+        return Err("Choose a field that is not on this axis".into());
     }
     let table = table_at(host, at).ok_or_else(not_here)?;
     if table.page_fields.iter().any(|page| page.field as usize == field) {
-        return Err(format!("Moving a report filter to the rows this way is not modelled ({OWNER})"));
+        return Err(format!("Moving a report filter this way is not modelled ({OWNER})"));
     }
     relayout_one(host, host.model().definitions().pivots(), table, Some(at.sheet()), Some(field), |changed, _| {
-        changed.column_fields.retain(|column| *column != field as i32);
-        changed.row_fields.push(field as i32);
-        changed.fields[field].attributes.insert("axis".into(), "axisRow".into());
+        let (from, to, axis) = if label.columns {
+            (&mut changed.row_fields, &mut changed.column_fields, "axisCol")
+        } else {
+            (&mut changed.column_fields, &mut changed.row_fields, "axisRow")
+        };
+        from.retain(|other| *other != field as i32);
+        to.push(field as i32);
+        changed.fields[field].attributes.insert("axis".into(), axis.into());
         for (position, item) in changed.fields[label.field].items.iter_mut().enumerate() {
-            item.collapsed = item.kind == "data" && position != label.position;
+            // The subtotal's item is closed with the others, as in Excel's files.
+            item.collapsed = position != label.position;
         }
         Ok(())
     })

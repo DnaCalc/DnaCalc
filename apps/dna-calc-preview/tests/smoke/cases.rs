@@ -3342,7 +3342,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("[data-notebook-function]", "LAMBDA")),
             Action::Click("[data-command='notebook.new-formula']"),
             Action::Wait(Check::TextContains("[data-notebook-placement]", "Analysis")),
-            Action::Into("[aria-label='Add formula'] input[type='text']", "=MarginPct(Inputs!B2*Inputs!B3,Inputs!B2*Inputs!B4)"),
+            Action::Into("[aria-label='Formula']", "=MarginPct(Inputs!B2*Inputs!B3,Inputs!B2*Inputs!B4)"),
             Action::Click("[data-command='notebook.author']"),
         ],
         checks: &[
@@ -4865,7 +4865,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WaitWorkbook(Check::Rendered("[data-map-cycle='iteration']", true)),
         ],
         checks: &[
-            Check::Value("name-box", "B8"),
+            Check::Value("name-box", "Stock.Reserve"),
             Check::Value("formula-bar", "=0.5*(B8+B7)"),
             Check::TextContains("[data-map-cycle='iteration']", "Iteration enclosure"),
             Check::Js("Opening and drilling left the workbook model unchanged", "__dnaProbe().stamp.model === 0"),
@@ -21547,7 +21547,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("all four cells are drawn with what they hold", r#"
                 [...document.querySelectorAll('[data-map-node]')].map((node) =>
                     [node.dataset.mapNode, ...[...node.children].map((part) => part.textContent)].join(' ')).join('|')
-                    === 'port Start A1 · 1|input A2 2|formula A3 3 · =Start+A2|formula A4 6 · =A3*2'
+                    === 'port Start 1 A1|input A2 2 |formula A3 3 =Start+A2|formula A4 6 =A3*2'
             "#)),
             Action::Wait(Check::Js("each reader stands below what it reads", r#"(() => {
                 const top = (name) => document.querySelector(`[data-map-name='${name}']`).getBoundingClientRect().top;
@@ -22718,6 +22718,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
             Action::Keys("grid", "5\u{e007}"),
             Action::Wait(Check::Text("[data-cell=A1]", "5")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e03a}aws"),
+            Action::Wait(Check::Rendered("[data-dialog='scenario-manager'][data-dialog-ready='true']", true)),
+            Action::Into("scenario-name", "Low"),
+            Action::Keys("scenario-name", "\u{e007}"),
+            Action::Wait(Check::TextContains("scenario-list", "Low")),
+            Action::Wait(Check::Js("an unprotected sheet's scenario can be deleted", "!document.querySelector(\"[data-dnacalc='scenario-delete']\").disabled")),
+            Action::Keys("scenario-name", "\u{e00c}"),
+            Action::Wait(Check::Absent("dialog")),
             Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
             Action::KeyChord("\u{e009}", "1"),
@@ -22756,6 +22765,22 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B2]", "7")),
             Action::Wait(Check::Js("A1 keeps its value and is not selected",
                 "document.querySelector('[data-cell=A1]').textContent.trim() === '5' && document.querySelector('[data-cell=A1]').getAttribute('aria-selected') !== 'true'")),
+            // The Name Box goes there all the same, and Scenario Manager shows the scenario but does not delete it (dc-5m6h8).
+            Action::Into("name-box", "A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            // A new name typed there defines nothing and says nothing.
+            Action::Into("name-box", "NewName"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A1")),
+            Action::Wait(Check::Absent("[data-dnacalc=refusal]")),
+            Action::Keys("grid", "\u{e03a}aws"),
+            Action::Wait(Check::TextContains("scenario-list", "Low")),
+            Action::Click("[data-dnacalc='scenario-list'] button"),
+            Action::Wait(Check::Js("Delete is grey and Show is not",
+                "document.querySelector(\"[data-dnacalc='scenario-delete']\").disabled && !document.querySelector(\"[data-dnacalc='scenario-show']\").disabled")),
+            Action::Keys("scenario-name", "\u{e00c}"),
+            Action::Wait(Check::Absent("dialog")),
             // Review's button is Unprotect Sheet now. A wrong password changes nothing.
             Action::Click("[data-ribbon-tab='r']"),
             Action::Click("[data-group='Protect'] > button"),
@@ -24491,6 +24516,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-b4k8c: the same on the columns, in the workbook Excel saved.
+    Case {
+        name: "A double-click on a PivotTable's column label opens and closes it, or asks for a field",
+        actions: &[
+            Action::WriteCast("ClassicPivotColumns"),
+            Action::UploadDownloadTo("ClassicPivotColumns.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivotColumns.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=F5]", "Q1 Total")),
+            Action::DoubleClick("[data-cell=D5]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=E5]", "Q2")),
+            Action::DoubleClick("[data-cell=E5]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=G5]", "Q2 Total")),
+            Action::DoubleClick("[data-cell=E6]"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-show-detail'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='pivot-detail.field'] option:nth-child(1)"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=G6]", "East Total")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=E7]", "1"),
+            Check::Text("[data-cell=F7]", "6"),
+            Check::Text("[data-cell=B8]", "Sum of Units"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
     Case {
         name: "Print writes threads and notes on one page at the end, with the labels right-aligned",
         actions: &[
@@ -24528,7 +24582,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 647;
+const DIALOG_CASES: usize = 648;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29106,5 +29160,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-chart-design", 643),
     dialog_single_case("classic-draw-shapes", 644),
     dialog_single_case("classic-circular-references", 645),
-    dialog_single_case("classic-print-threads", 646),
+    dialog_single_case("pivot-column-label", 646),
+    dialog_single_case("classic-print-threads", 647),
 ];

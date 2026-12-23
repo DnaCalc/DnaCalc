@@ -62,8 +62,33 @@ pub(crate) enum Inverse {
         model: Arc<ModelRoot>,
         axis_edits: Vec<AxisEdit>,
         source: Option<calc_doc::LoadedWorkbook>,
+        /// What the formulas the step deleted showed ([`Inverse::keep_deleted`]).
+        deleted: calc_engine::DeletedResults,
     },
     MacroCheckpoint(MacroCheckpoint),
+}
+
+impl Inverse {
+    /// Keeps what the formulas `edits` delete show in `engine`, for the revision brought back to show it again
+    /// before the next calculation (dc-v3ikr.37).
+    pub(crate) fn keep_deleted(&mut self, engine: &calc_engine::EngineState, edits: &[CellEdit]) {
+        let Inverse::Restore { deleted, .. } = self else {
+            return;
+        };
+        let mut sheets = Vec::new();
+        let mut axes = Vec::new();
+        for edit in edits {
+            match edit {
+                CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { sheet }) => sheets.push(*sheet),
+                CellEdit::Axis(edit) => axes.push(*edit),
+                _ => {}
+            }
+        }
+        *deleted = engine.deleted_results(&|at| {
+            sheets.contains(&at.sheet())
+                || axes.iter().try_fold(at, |at, edit| calc_doc_model::moved_cell(*edit, at)).is_none()
+        });
+    }
 }
 
 /// The authored workbook and application settings before one imperative macro.
@@ -299,6 +324,7 @@ pub(crate) fn inverse(
             model: Arc::clone(model),
             axis_edits: axis_edits.to_vec(),
             source: None,
+            deleted: Default::default(),
         });
     }
     let areas = touched(edits);

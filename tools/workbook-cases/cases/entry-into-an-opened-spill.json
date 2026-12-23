@@ -1,0 +1,40 @@
+{
+  "case": "entry-into-an-opened-spill",
+  "description": "after step 2 [\"set\",\"S!C3\",1]: value of S!C1: e:2045, not n:0000000000000000",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/formula/reference",
+    "case": "entry-into-an-opened-spill",
+    "detail": "after step 2 [\"set\",\"S!C3\",1]: value of S!C1: e:2045, not n:0000000000000000",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 1,
+    "signature": "loaded | value e:2045 for n | calc-mode set | =R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "S!C3",
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C1": "=$G$1:G$3"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+# Read and change a budget in Classic, then look at the same cell in the other views
+open Budget
+click [data-cell=B3]
+type "125"
+press Enter
+click "Summary"
+expect "276000"
+click [data-cell=B7]
+view Inspector
+expect "Summary"
+view Notebook
+click "Draft from workbook structure"
+expect "Keep"
+click "Keep"
+view Model map
+expect "Workbook structure"
+view App
+view Classic
+expect "Summary"

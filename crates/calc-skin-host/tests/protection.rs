@@ -342,6 +342,12 @@ fn dc_7z17s__selecting_stays_where_the_protection_lets_it() {
     }
     assert_eq!(press(K::Enter), (8, 1), "a locked cell too");
     assert_eq!(press(K::Tab), (2, 2));
+
+    // The Name Box goes anywhere, whatever may be selected (dc-5m6h8, Excel 16.0.20625).
+    for (row, column) in [(1, 1), (2, 2)] {
+        page.port.navigate(Target::Typed(SourceRef::Cells { sheet, areas: vec![one(sheet, row, column)] })).unwrap();
+        assert_eq!(active(), (row, column));
+    }
 }
 
 /// With "Use AutoFilter" a person changes the choices of a filter and, by Filter by Selected Cell's Value, switches one
@@ -384,6 +390,14 @@ fn dc_5m6h8__a_person_filters_links_and_annotates_where_the_list_allows_it() {
         areas: vec![one(sheet, 2, 1)],
     }).unwrap();
 
+    let fixed = || {
+        let answer = page.port.ask(query::Inventory { kinds: vec![InventoryKind::Scenarios] }.request(), BUDGET).unwrap();
+        query::Inventory::decode(answer).unwrap().body.into_iter().map(|item| match item {
+            InventoryItem::Scenario(scenario) => scenario.fixed,
+            _ => panic!("a scenario"),
+        }).collect::<Vec<_>>()
+    };
+
     let base = SheetAllowance::default();
     let filter = SheetAllowance { filter: true, ..base };
     page.protect(target, filter, None).unwrap();
@@ -399,6 +413,7 @@ fn dc_5m6h8__a_person_filters_links_and_annotates_where_the_list_allows_it() {
     }
     assert!(matches!(choices(), Err(Refusal::Protected(_))));
     protected(rename());
+    assert_eq!(fixed(), [true]);
     page.commit(ModelChange::Enter { at: key(sheet, 4, 4), text: "5".into(), over: false }).unwrap();
     page.commit(ModelChange::SaveScenarioCells {
         scenario: ScenarioRef { sheet, name: "Added".into() },
@@ -428,6 +443,7 @@ fn dc_5m6h8__a_person_filters_links_and_annotates_where_the_list_allows_it() {
     protected(unlink(2, 1));
     page.commit(note()).unwrap();
     page.commit(ModelChange::Clear { areas: vec![one(sheet, 1, 1)], what: ClearWhat::Notes }).unwrap();
+    assert_eq!(fixed(), [false, false]);
     page.commit(rename()).unwrap();
 }
 

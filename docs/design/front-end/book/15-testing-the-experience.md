@@ -17,6 +17,8 @@ Static screenshots alone never prove an interactive calculation tool works or te
    - Every storyboard step is also encoded as an exact keyboard/pointer script executed via `cargo xtask app smoke` in headless Chromium and Firefox across `cockpit-light`, `cockpit-dark`, `high-contrast`, `prefers-reduced-motion`, and `100%` / `200%` / `400%` zoom `[P19-FABLE-0040, P19-FABLE-0216, P19-GPT-0080, D-90]`.
    - Each run emits an **evidence bundle**: structured `__dnaProbe()` interaction logs, ARIA/screen-reader live-region transcripts, before/after `Stamp` + SHA-256 model comparisons, and round-tripped `.xlsx` archives verified in Excel `[P19-GPT-0080]`.
 
+3. **Played scenarios:** a scenario is a short text file of what a person does (`apps/dna-calc-preview/tests/scenarios/*.txt`): `view Notebook`, `click "New formula"`, `type "Cost = 4*850"`, `press Enter`, `expect "3400"`. `cargo xtask app play classic-preview <scenario.txt>…` plays it in the browser with the real pointer and keyboard only, takes a picture after each step, and writes a page of all pictures to look through. A step that finds its button hidden, covered or disabled fails. Each view that can start a model has a scenario that starts from an empty workbook.
+
 ### 15.1.1 Eleven Make-or-Break UX Moments Mapped Across Storyboards (`CL-15-02`)
 
 Every one of the eleven critical UX categories is exercised end-to-end by named storyboard steps `[P19-CARBON-0046, P19-FABLE-0118, P21-0132]`:
