@@ -462,6 +462,16 @@ pub enum SparklineChange {
         /// Sparkline kind. Omit it to use a line.
         kind: Option<String>,
     },
+    /// Insert > Sparklines: one group with a sparkline in each of `cells` (one row or one column), each over its own
+    /// row or column of `data`. A cell that holds a sparkline gets the new one instead.
+    AddGroup {
+        /// The data of all the sparklines.
+        data: calc_doc_model::value::GridArea,
+        /// Where they go, on the sheet the command names.
+        cells: calc_doc_model::value::GridArea,
+        /// Sparkline kind. Omit it to use a line.
+        kind: Option<String>,
+    },
     /// The type of the group holding the sparkline in `cell` (Excel changes the whole group).
     Kind {
         /// Cell identifying the group to update.
@@ -586,6 +596,63 @@ fn loaded_cell(host: &HostState, at: CellKey) -> Option<CellKey> {
     CellKey::new(at.sheet(), row, column).ok()
 }
 
+/// The part of `data` each of `cells` shows: a row of it when there are as many cells as rows, a column when as many
+/// as columns. A square range goes the way the cells lie.
+fn shares(data: GridArea, cells: GridArea) -> Result<Vec<(CellKey, GridArea)>, String> {
+    if cells.row_count() > 1 && cells.column_count() > 1 {
+        return Err("The location reference is not valid because the cells are not all in the same column or row.".into());
+    }
+    let count = cells.row_count().max(cells.column_count());
+    let (rows, columns) = (count == data.row_count(), count == data.column_count());
+    if !rows && !columns {
+        return Err("The reference for the location or data range is not valid.".into());
+    }
+    let by_rows = rows && (!columns || cells.column_count() == 1);
+    let key = |sheet, row, column| CellKey::new(sheet, row, column).expect("a cell of a range");
+    Ok((0..count)
+        .map(|i| {
+            let down = u32::from(cells.row_count() > 1) * i;
+            let cell = key(cells.sheet(), cells.first().row() + down, cells.first().column() + i - down);
+            let (first, last) = (data.first(), data.last());
+            let (first, last) = if by_rows {
+                (key(data.sheet(), first.row() + i, first.column()), key(data.sheet(), first.row() + i, last.column()))
+            } else {
+                (key(data.sheet(), first.row(), first.column() + i), key(data.sheet(), last.row(), first.column() + i))
+            };
+            (cell, GridArea::new(first, last).expect("a row or column of a range"))
+        })
+        .collect())
+}
+
+/// Excel's look for a sparkline it inserts: the first accent darkened by half, negative points in the second accent,
+/// a black axis, first and last points lightened (excel-answers, sparklines.xlsx).
+fn new_group(kind: Option<String>, sparklines: Vec<calc_doc_model::Sparkline>) -> SparklineGroup {
+    let colour = |theme: &str, tint: Option<&str>| calc_doc_model::StyleColor {
+        theme: Some(theme.into()),
+        tint: tint.map(str::to_owned),
+        ..Default::default()
+    };
+    let darker = Some("-0.499984740745262");
+    let lighter = Some("0.39997558519241921");
+    let black = calc_doc_model::StyleColor { rgb: Some("FF000000".into()), ..Default::default() };
+    SparklineGroup {
+        kind,
+        empty_cells: Some("gap".into()),
+        colours: vec![
+            ("colorSeries".into(), colour("4", darker)),
+            ("colorNegative".into(), colour("5", None)),
+            ("colorAxis".into(), black),
+            ("colorMarkers".into(), colour("4", darker)),
+            ("colorFirst".into(), colour("4", lighter)),
+            ("colorLast".into(), colour("4", lighter)),
+            ("colorHigh".into(), colour("4", None)),
+            ("colorLow".into(), colour("4", None)),
+        ],
+        sparklines,
+        ..Default::default()
+    }
+}
+
 fn a1(at: CellKey) -> String {
     let mut n = at.column();
     let mut letters = String::new();
@@ -655,41 +722,24 @@ pub(crate) fn prepare(
             // column inserts and deletes), so a new one is written there too.
             let cell = loaded_cell(host, cell).ok_or_else(inserted)?;
             let data_text = data_reference(host, data)?;
-            let colour = |theme: &str, tint: Option<&str>| calc_doc_model::StyleColor {
-                theme: Some(theme.into()),
-                tint: tint.map(str::to_owned),
-                ..Default::default()
-            };
-            let darker = Some("-0.499984740745262");
-            let lighter = Some("0.39997558519241921");
-            // Excel's look for a sparkline it inserts: the first accent darkened by half, negative points in the
-            // second accent, a black axis, first and last points lightened (excel-answers, sparklines.xlsx).
-            let group = SparklineGroup {
-                kind: kind_of(kind)?,
-                empty_cells: Some("gap".into()),
-                colours: vec![
-                    ("colorSeries".into(), colour("4", darker)),
-                    ("colorNegative".into(), colour("5", None)),
-                    (
-                        "colorAxis".into(),
-                        calc_doc_model::StyleColor {
-                            rgb: Some("FF000000".into()),
-                            ..Default::default()
-                        },
-                    ),
-                    ("colorMarkers".into(), colour("4", darker)),
-                    ("colorFirst".into(), colour("4", lighter)),
-                    ("colorLast".into(), colour("4", lighter)),
-                    ("colorHigh".into(), colour("4", None)),
-                    ("colorLow".into(), colour("4", None)),
-                ],
-                sparklines: vec![calc_doc_model::Sparkline {
-                    data: data_text,
-                    cell: a1(cell),
-                }],
-                ..Default::default()
-            };
-            groups.push(group);
+            groups.push(new_group(kind_of(kind)?, vec![calc_doc_model::Sparkline { data: data_text, cell: a1(cell) }]));
+        }
+        SparklineChange::AddGroup { data, cells, kind } => {
+            if cells.sheet() != sheet {
+                return Err(refusal("Put the sparklines on this sheet"));
+            }
+            let mut sparklines = Vec::new();
+            for (cell, data) in shares(data, cells)? {
+                if let Some((g, l)) = find(&groups, cell) {
+                    groups[g].sparklines.remove(l);
+                    if groups[g].sparklines.is_empty() {
+                        groups.remove(g);
+                    }
+                }
+                let at = loaded_cell(host, cell).ok_or_else(inserted)?;
+                sparklines.push(calc_doc_model::Sparkline { data: data_reference(host, data)?, cell: a1(at) });
+            }
+            groups.push(new_group(kind_of(kind)?, sparklines));
         }
         SparklineChange::Kind { cell, kind } => {
             let (g, _) =

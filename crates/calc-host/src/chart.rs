@@ -2932,6 +2932,73 @@ pub(crate) fn prepare_create_empty(
     assemble(host, sheet, kind, Vec::new(), 0, false, new, &fail)
 }
 
+/// Insert > Charts: a chart of `kind` over `selected`, made in one step as `Shapes.AddChart2` makes it (a title, a
+/// legend once there is data, the default 360 by 216 points) in the middle of the cells `shown`. Without data at the
+/// selection the chart is empty.
+pub(crate) fn prepare_insert(
+    host: &HostState,
+    selected: calc_value::GridArea,
+    kind: &str,
+    shown: calc_value::GridArea,
+) -> Result<Vec<crate::CellEdit>, String> {
+    let fail = |s: &str| s.to_owned();
+    let sheet = selected.sheet();
+    editable(host, sheet, &fail)?;
+    // Whole rows and columns stand for their used part.
+    let whole = selected.row_count() == calc_value::MAX_ROWS || selected.column_count() == calc_value::MAX_COLUMNS;
+    let selected = if whole { host.used_area(sheet).and_then(|used| used.intersection(selected)) } else { Some(selected) };
+    let mut series = Vec::new();
+    let mut categories = false;
+    if let Some(area) = selected.and_then(|area| crate::chart_source::data_region(host, area)) {
+        let layout = crate::chart_source::source_layout(host, area, None, None);
+        categories = layout.categories > 0;
+        let scatter = kind == "scatter";
+        series = make_series(host, area, scatter, layout.rows, layout.headers, layout.categories, &fail)?;
+        if scatter && !categories {
+            return Err("Select X values beside the Y values for a scatter chart.".into());
+        }
+    }
+    for (id, one) in (0..).zip(series.iter_mut()) {
+        one.unique_id = Some(id);
+    }
+    let combo = kind.starts_with("combo");
+    if combo && series.len() < 2 {
+        return Err("Select at least two series for a combination chart.".into());
+    }
+    let next = series.len() as u32;
+    // The first series alone shows in a pie or doughnut, which keeps the others (Excel Q17).
+    let count = if combo { next } else { 0 };
+    let corner = |at: CellKey, end: u32| DrawingPoint { row: at.row() - 1 + end, column: at.column() - 1 + end, ..Default::default() };
+    let (left, top, width, height) = host.anchor_rectangle(
+        sheet,
+        &ChartAnchor::TwoCell { from: corner(shown.first(), 0), to: corner(shown.last(), 1) },
+    );
+    let (chart_width, chart_height) = (360.0, 216.0);
+    let left = left + ((width - chart_width) / 2.0).max(0.0);
+    let top = top + ((height - chart_height) / 2.0).max(0.0);
+    let legend = next > 0;
+    assemble(
+        host,
+        sheet,
+        kind,
+        series,
+        count,
+        categories,
+        NewChart {
+            anchor: ChartAnchor::TwoCell {
+                from: host.point_at(sheet, left, top),
+                to: host.point_at(sheet, left + chart_width, top + chart_height),
+            },
+            drawing_id: Some(host.next_drawing_id(sheet)),
+            unique_start: next,
+            title: Some("Chart Title".into()),
+            auto_title_deleted: false,
+            legend,
+        },
+        &fail,
+    )
+}
+
 /// Whether the file the workbook was opened from holds the chart part (on any sheet).
 pub(crate) fn file_held(host: &HostState, part: &str) -> bool {
     host.loaded()
@@ -3089,9 +3156,11 @@ fn assemble(
     use calc_doc_model::{Chart, ChartAxis, ChartPlot};
     // UI30 P10: `column-percent`, `bar-percent`, `line-percent` and `area-percent` are the
     // 100% stacked plots (grouping percentStacked) of the same kinds.
-    let (kind, percent) = match kind.strip_suffix("-percent") {
-        Some(base @ ("column" | "bar" | "line" | "area")) => (base, true),
-        _ => (kind, false),
+    // `-stacked` puts each series on those before it (grouping stacked).
+    let (kind, percent, stacked) = match kind.rsplit_once('-') {
+        Some((base @ ("column" | "bar" | "line" | "area"), "percent")) => (base, true, false),
+        Some((base @ ("column" | "bar" | "line" | "area"), "stacked")) => (base, false, true),
+        _ => (kind, false, false),
     };
     let (plot_kind, dir) = match kind {
         "column" | "combo" | "combo-three" | "combo-column-area" => ("barChart", Some("col")),
@@ -3188,6 +3257,8 @@ fn assemble(
         grouping: (!pie && kind != "scatter").then(|| {
             if percent {
                 "percentStacked"
+            } else if stacked {
+                "stacked"
             } else if plot_kind == "barChart" {
                 "clustered"
             } else {
@@ -3201,7 +3272,7 @@ fn assemble(
         series,
         axis_ids: if pie { Vec::new() } else { vec![1, 2] },
         bar_gap: if plot_kind == "barChart" { 150 } else { 0 },
-        bar_overlap: if percent && plot_kind == "barChart" { 100 } else { 0 },
+        bar_overlap: if (percent || stacked) && plot_kind == "barChart" { 100 } else { 0 },
         ..ChartPlot::default()
     }];
     if kind == "combo-three" {

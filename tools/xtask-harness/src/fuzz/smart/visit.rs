@@ -48,6 +48,9 @@ pub struct Setting<'a> {
     pub limits: Limits,
 }
 
+/// So many single questions refused in a row mean that something is wrong with all of them.
+const REFUSED: usize = 8;
+
 /// Why a visit, and with it the run, ends early.
 #[derive(Debug)]
 pub enum Stop {
@@ -76,6 +79,8 @@ struct Visitor<'a, 'e> {
     signatures: BTreeSet<String>,
     /// The patterns of the cases that kept Excel busy or ended it.
     busy: BTreeSet<u64>,
+    /// The questions refused one after another.
+    refused: usize,
     records: Vec<Record>,
     stop: Option<Stop>,
 }
@@ -157,6 +162,7 @@ impl Visitor<'_, '_> {
             Ok(answers) => {
                 let ours = ours(&cases, self.excel.settings());
                 self.visit.asked += part.len();
+                self.refused = 0;
                 out.extend(part.iter().zip(answers).zip(ours).map(|((candidate, excel), ours)| Answered {
                     candidate: candidate.clone(),
                     excel,
@@ -164,10 +170,14 @@ impl Visitor<'_, '_> {
                 }));
             }
             Err(Failure::Deadline(_) | Failure::ExcelEnded(_)) => self.find_costly(part),
-            Err(why) if why.of_the_service() || part.len() == 1 && !matches!(why, Failure::Unread(_)) => {
+            Err(why) if why.of_the_service() || self.refused >= REFUSED => {
                 self.stop = Some(Stop::Service(why));
             }
-            Err(_) if part.len() == 1 => self.visit.unread += 1,
+            // A question the service bars or cannot take is left out.
+            Err(why) if part.len() == 1 => {
+                self.visit.unread += 1;
+                self.refused += usize::from(!matches!(why, Failure::Unread(_)));
+            }
             // One case the service cannot take spoils the sheet: halve it.
             Err(_) => {
                 let (first, second) = part.split_at(part.len() / 2);
@@ -381,6 +391,7 @@ pub fn visit(setting: &Setting, excel: &mut dyn Excel, arms: &mut Arms) -> (Visi
     let busy = records.iter().filter(|r| r.finding.property.starts_with("Excel ")).map(|r| pattern(&r.call, &context));
     let mut visitor = Visitor {
         busy: busy.collect(),
+        refused: 0,
         known: known.collect(),
         signatures: records.iter().map(|r| r.finding.signature.clone()).collect(),
         explorer: Explorer::new(maker, &context, setting.seed),
