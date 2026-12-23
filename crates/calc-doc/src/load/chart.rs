@@ -58,14 +58,17 @@ fn related(package: &Package, part: &str, id: Option<&str>, kind: &str) -> Optio
 /// read, and counted unread.
 pub(crate) const CHART_POINT_SLOTS: usize = 1 << 23;
 
-/// What is left of [`CHART_POINT_SLOTS`] while a workbook's charts are read.
+/// What is left of [`CHART_POINT_SLOTS`] while a workbook's charts are read, and what all of them share.
 pub(crate) struct PointBudget {
     left: usize,
+    /// The file is of Excel 2007, and what its charts leave out is off; in other files it is on, as the schema says
+    /// (docs/research/charts-2026-12-23, "Which program wrote the file").
+    pub(crate) older: bool,
 }
 
 impl PointBudget {
     pub(crate) fn new(slots: usize) -> Self {
-        PointBudget { left: slots }
+        PointBudget { left: slots, older: false }
     }
 
     /// Takes `slots` from what is left; false, taking none, when fewer are left.
@@ -319,7 +322,12 @@ fn read_chart_xml_within(
         "the document element is not a chart",
     )?;
     let mut chart = Chart {
-        looks: calc_doc_model::ChartLooks { rounded: true },
+        looks: calc_doc_model::ChartLooks {
+            rounded: !budget.older,
+            older: budget.older,
+            blanks: if budget.older { calc_doc_model::ChartBlanks::Gap } else { calc_doc_model::ChartBlanks::Zero },
+            ..Default::default()
+        },
         edit_as: None,
         part: part.to_owned(),
         name,
@@ -486,8 +494,8 @@ fn read_chart_xml_within(
                 // What a series leaves out is on (docs/research/charts-2026-12-23).
                 plot.series.push(ChartSeries {
                     filtered,
-                    smooth: matches!(plot.kind.as_str(), "lineChart" | "scatterChart"),
-                    invert: matches!(plot.kind.as_str(), "barChart" | "bar3DChart"),
+                    smooth: !budget.older && matches!(plot.kind.as_str(), "lineChart" | "scatterChart"),
+                    invert: !budget.older && matches!(plot.kind.as_str(), "barChart" | "bar3DChart"),
                     ..ChartSeries::default()
                 });
                 series_orders.push(None);
@@ -709,6 +717,7 @@ fn read_chart_xml_within(
             };
             if properties {
                 font_attributes(layer, &element);
+                chart.looks.title_bold |= local == "defRPr" && element.attribute("b").is_none();
             }
             if local == "latin" && run {
                 layer.family = element.attribute("typeface").map(str::to_owned);
@@ -787,6 +796,11 @@ fn read_chart_xml_within(
                 grid_color = None;
                 (axis_shape_seen, axis_line_seen, axis_line_invalid, axis_no_fill_seen) = (false, false, false, false);
                 chart.axes.push(calc_doc_model::ChartAxis {
+                    // Without the elements an axis has crosses for both, as the schema's default says and Excel draws
+                    // (docs/research/charts-2026-12-23, r5b).
+                    deleted: !budget.older && element.name.namespace.as_deref() == Some(CHART_NAMESPACE),
+                    major_tick: Some(if budget.older { "out" } else { "cross" }.into()),
+                    minor_tick: Some(if budget.older { "none" } else { "cross" }.into()),
                     kind: local.clone(),
                     ..Default::default()
                 });
@@ -860,7 +874,7 @@ fn read_chart_xml_within(
                 chart.plots.push(ChartPlot {
                     kind: kind.to_owned(),
                     // Without `c:varyColors` the points vary, and a line has markers whatever its plot says.
-                    vary_colors: true,
+                    vary_colors: !budget.older,
                     markers: kind == "lineChart",
                     bar_gap: if local.starts_with("bar") { 150 } else { 0 },
                     ..ChartPlot::default()
@@ -1399,11 +1413,12 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_oxh8w_3_axis_delete_retains_the_axis_record_and_its_presence_flag() {
         for (marker, deleted) in [
-            ("", false),
+            // An axis that does not say is not there (docs/research/charts-2026-12-23).
+            ("", true),
             ("<c:delete/>", true),
             (r#"<c:delete val="1"/>"#, true),
             (r#"<c:delete val="false"/>"#, false),
-            (r#"<u:delete val="1"/>"#, false),
+            (r#"<u:delete val="0"/>"#, true),
         ] {
             let text = format!(
                 r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}" xmlns:u="urn:other"><c:chart><c:plotArea><c:catAx><c:axId val="1"/>{marker}</c:catAx></c:plotArea></c:chart></c:chartSpace>"#
@@ -1708,6 +1723,7 @@ fn read_paint(
                 return;
             }
             (["spPr", rest @ ..], _) => (Some(&mut series.paint), rest),
+            (["errBars", "spPr", rest @ ..], _) => (series.error_bars.last_mut().map(|bars| &mut bars.paint), rest),
             (["marker", "spPr", rest @ ..], _) => (series.marker.as_mut().map(|marker| &mut marker.paint), rest),
             (["dPt", "spPr", rest @ ..], _) => (series.points.last_mut().map(|(_, paint)| paint), rest),
             _ => return,
@@ -1715,12 +1731,24 @@ fn read_paint(
     } else {
         match (names, local) {
             ([], "roundedCorners") => return chart.looks.rounded = on,
-            (["chart", "plotArea", axis], "majorGridlines" | "minorGridlines" | "minorUnit" | "majorTickMark") if axis.ends_with("Ax") => {
+            (["chart"], "title") => return chart.looks.title_over = !chart.looks.older,
+            (["chart"], "legend") => return chart.looks.legend_over = !chart.looks.older,
+            (["chart", "title"], "overlay") => return chart.looks.title_over = on,
+            (["chart", "legend"], "overlay") => return chart.looks.legend_over = on,
+            (["chart"], "dispBlanksAs") => {
+                return chart.looks.blanks = match val {
+                    Some("gap") => calc_doc_model::ChartBlanks::Gap,
+                    Some("span") => calc_doc_model::ChartBlanks::Span,
+                    _ => calc_doc_model::ChartBlanks::Zero,
+                };
+            }
+            (["chart", "plotArea", axis], "majorGridlines" | "minorGridlines" | "minorUnit" | "majorTickMark" | "minorTickMark") if axis.ends_with("Ax") => {
                 if let Some(axis) = chart.axes.last_mut() {
                     match local {
                         "majorGridlines" => axis.major_gridlines = Some(Default::default()),
                         "minorGridlines" => axis.minor_gridlines = Some(Default::default()),
-                        "majorTickMark" => axis.major_tick = val.map(str::to_owned),
+                        "majorTickMark" => axis.major_tick = Some(val.unwrap_or("cross").to_owned()),
+                        "minorTickMark" => axis.minor_tick = Some(val.unwrap_or("cross").to_owned()),
                         _ => axis.minor_unit = val.map(str::to_owned),
                     }
                 }

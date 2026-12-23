@@ -182,6 +182,8 @@ pub(crate) struct Chart {
     tick_seen: [bool; 2],
     tick_invalid: [bool; 2],
     tick_labels_hidden: [bool; 2],
+    /// The major marks, minor marks and label place of each axis' Tick record of [MS-XLS].
+    ticks: [Option<[u8; 3]>; 2],
     pending_axis_line: Option<usize>,
     axis_line_seen: [bool; 2],
     axis_line_invalid: [bool; 2],
@@ -476,6 +478,7 @@ impl Chart {
                     if code_page.is_none() && self.primary_axis_parent_valid && body.len() == 30
                         && record.continues.is_empty() && body[0] <= 3 && body[1] <= 3 && body[2] <= 3 {
                         self.tick_labels_hidden[index] = body[2] == 0;
+                        self.ticks[index] = Some([body[0], body[1], body[2]]);
                     } else { self.tick_invalid[index] = true; }
                 }
             }
@@ -1087,8 +1090,13 @@ impl Chart {
                     && let Some(code) = self.axis_formats[axis_index].as_ref() {
                     x.empty("c:numFmt", &[("formatCode", code.clone()), ("sourceLinked", "0".to_owned())]);
                 }
-                if !self.tick_invalid[axis_index] && self.tick_labels_hidden[axis_index] {
-                    x.empty("c:tickLblPos", &[("val", "none".to_owned())]);
+                // Without a Tick record that can be read the axis has Excel's usual marks.
+                let [major, minor, labels] = self.ticks[axis_index].filter(|_| !self.tick_invalid[axis_index]).unwrap_or([2, 0, 3]);
+                let marks = |kind: u8| ["none", "in", "out", "cross"][usize::from(kind.min(3))].to_owned();
+                x.empty("c:majorTickMark", &[("val", marks(major))]);
+                x.empty("c:minorTickMark", &[("val", marks(minor))]);
+                if let Some(place) = ["none", "low", "high"].get(usize::from(labels)) {
+                    x.empty("c:tickLblPos", &[("val", (*place).to_owned())]);
                 }
                 if !self.axis_line_invalid[axis_index] && self.axis_line_hidden[axis_index] {
                     x.open("c:spPr", &[]); x.open("a:ln", &[]); x.empty("a:noFill", &[]); x.close("a:ln"); x.close("c:spPr");

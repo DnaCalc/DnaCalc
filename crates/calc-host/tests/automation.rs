@@ -11013,11 +11013,12 @@ fn dc_oxh8w_11__a_macro_scales_the_value_axis_and_the_chart_saves_it() {
     let put =
         |name: &str, v: AutoValue| invoke_kind(&model, &value, name, InvokeKind::Put, vec![v]);
     // Automatic scale for 10, 30, 50 reads as the axis the chart draws (dc-oxh8w.13): the major unit fitted to the
-    // chart's 200 pt height as Excel fits it (dc-zjsg.13, ww4's readings; this chart itself is not measured).
+    // chart's 200 pt height as Excel fits it (dc-zjsg.13, ww4's readings; this chart itself is not measured, but one
+    // that also reaches 50 and is 195 pt high has 60 and 10: chart-rings.xlsx, docs/research/charts-2026-12-23).
     for (name, expected) in [
         ("MinimumScale", 0.0),
-        ("MaximumScale", 55.0),
-        ("MajorUnit", 5.0),
+        ("MaximumScale", 60.0),
+        ("MajorUnit", 10.0),
     ] {
         let read = invoke(&model, &value, name, vec![]);
         assert!(
@@ -11032,7 +11033,7 @@ fn dc_oxh8w_11__a_macro_scales_the_value_axis_and_the_chart_saves_it() {
         AutoValue::Bool(false)
     ));
     assert!(
-        matches!(invoke(&model, &value, "MajorUnit", vec![]).unwrap(), AutoValue::R8(v) if v == 5.0)
+        matches!(invoke(&model, &value, "MajorUnit", vec![]).unwrap(), AutoValue::R8(v) if v == 10.0)
     );
     put("MajorUnitIsAuto", AutoValue::Bool(true)).unwrap();
     put("MinimumScale", AutoValue::R8(0.0)).unwrap();
