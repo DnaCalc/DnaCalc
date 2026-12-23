@@ -44,11 +44,7 @@ pub(crate) fn choices(host: &HostState, at: CellKey, meter: &mut QueryWork) -> R
         values: menu.values.into_iter().map(|value| (value.text, value.chosen)).collect(),
         blank: menu.blank,
         name: menu.name,
-        content: match menu.content {
-            ColumnContent::Text => FilterContent::Text,
-            ColumnContent::Number => FilterContent::Number,
-            ColumnContent::Date => FilterContent::Date,
-        },
+        content: content(menu.content),
         fills: colors(menu.fills),
         fonts: colors(menu.fonts),
         colors_unread: menu.colors_unread,
@@ -161,4 +157,12 @@ fn periods() -> impl Iterator<Item = (FilterPeriod, String)> {
         }))
         .chain((1..=4).map(|quarter| (InQuarter(quarter), format!("Q{quarter}"))))
         .chain((1..=12).map(|month| (InMonth(month), format!("M{month}"))))
+}
+
+pub(crate) fn content(content: ColumnContent) -> FilterContent {
+    match content {
+        ColumnContent::Text => FilterContent::Text,
+        ColumnContent::Number => FilterContent::Number,
+        ColumnContent::Date => FilterContent::Date,
+    }
 }

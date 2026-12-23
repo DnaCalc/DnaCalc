@@ -1,0 +1,58 @@
+# Work out a home loan as a notebook: inputs, a payment, a table of years, mistakes and corrections
+view Notebook
+click "Blank notebook"
+click "Add Markdown"
+type "# Home loan\n\nWhat a loan costs each month, and what is still owed after each year."
+press Ctrl+Enter
+expect "Home loan"
+click "New formula"
+type "Loan = 1500000"
+press Shift+Enter
+expect "1500000"
+type "Interest = 11.5%"
+press Shift+Enter
+expect "11.5%"
+type "Years = 20"
+press Shift+Enter
+say A formula with a mistake in it: a name that does not exist.
+type "Payment = PMT(Interest/12, Term*12, -Loan)"
+press Enter
+expect "#NAME?"
+press Enter
+expect focus "Formula"
+press Ctrl+A
+type "=PMT(Interest/12, Years*12, -Loan)"
+press Ctrl+Enter
+expect "15,996"
+say A formula that gives many rows.
+press B
+press Enter
+expect focus "Formula"
+type "Owed = LET(n, SEQUENCE(Years), HSTACK(n, FV(Interest/12, n*12, Payment, -Loan)))"
+press Enter
+expect "Owed"
+say Change an input at the top: everything below follows. Then take it back.
+double "1500000"
+press Ctrl+A
+type "1200000"
+press Ctrl+Enter
+expect "12,797"
+press Ctrl+Z
+expect "15,996"
+say A bracket is missing at the end: it is added, as in Excel. A formula that makes no sense stays in the field.
+click "Owed"
+press B
+press Enter
+type "Total = Payment * 12 * * Years"
+press Enter
+expect focus "Formula"
+press Ctrl+A
+type "Total = Payment * 12 * (Years"
+press Enter
+expect "3839"
+press B
+press M
+press Enter
+type "In the end you pay **{=Total}** for a loan of {=Loan}."
+press Ctrl+Enter
+expect "In the end you pay"

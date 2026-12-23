@@ -373,7 +373,7 @@ pub enum WorkbookQuery {
     SparklineSources { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
-    /// The add-ins of the program. New in 1.43.
+    /// The add-ins of the program. New in 1.45.
     Addins,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
@@ -1736,6 +1736,8 @@ pub enum ModelChange {
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
+    /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
+    SortPivot { at: Key, field: u32, sort: crate::PivotSort },
     /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
     /// worksheet or table header.
     FilterColumn {
@@ -2682,7 +2684,7 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         credential: Option<crate::SecretHandle>,
     },
-    /// Load, unload or list an add-in of the program. New in 1.43.
+    /// Load, unload or list an add-in of the program. New in 1.45.
     Addin(crate::AddinCommand),
 }
 

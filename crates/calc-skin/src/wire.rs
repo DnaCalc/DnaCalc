@@ -126,7 +126,7 @@ pub enum WorkbookRequest {
     HoldSecret,
     /// Give the program an add-in's file, the packet's bytes, to list and load. The host replies
     /// [`WorkbookReply::Accepted`], or refuses a kind that it cannot load and a file that is loaded already.
-    /// New in 1.43.
+    /// New in 1.45.
     OfferAddin { name: String },
 }
 

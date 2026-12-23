@@ -1,4 +1,4 @@
-//! The add-ins of the program that runs the workbook, and what a person asks of them (dc-flud4, new in 1.43).
+//! The add-ins of the program that runs the workbook, and what a person asks of them (dc-flud4, new in 1.45).
 //!
 //! Add-ins belong to the program, so every workbook it has open can use their functions. The program loads and
 //! unloads them after it has answered; [`crate::WorkbookQuery::Addins`] tells how that went.

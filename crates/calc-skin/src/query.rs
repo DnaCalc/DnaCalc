@@ -611,6 +611,15 @@ pub struct PivotFilterChoices {
     pub field: u32,
     /// Each item's position in the field, its text and whether the table shows it.
     pub items: Vec<(u32, String, bool)>,
+    /// What the items are, which names the ways to sort them. New in 1.43, as the fields after it.
+    #[serde(default)]
+    pub content: crate::FilterContent,
+    /// How the table orders the items; `None` for a report filter, which has no order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sort: Option<crate::PivotSort>,
+    /// The value fields the items can be sorted by, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub measures: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

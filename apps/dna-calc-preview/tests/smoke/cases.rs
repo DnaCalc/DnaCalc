@@ -2314,7 +2314,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::TextContains("[data-inspector='saved-formula']", "2401300"),
             Check::TextContains(
                 "[data-inspector-tab='Precedents']",
-                "Dependency explanation; execution not recorded",
+                "as the formulas are written",
             ),
         ],
     },
@@ -24579,6 +24579,51 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             })()"#),
         ],
     },
+    Case {
+        name: "A PivotTable's arrow sorts its field, by label or by a value field",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Wait(Check::Text("[role=dialog][aria-label='Filter Region'] [data-filter-entry=sort-up]", "Sort A to Z")),
+            Action::Wait(Check::Rendered("[data-filter-entry=clear]:disabled", true)),
+            Action::Click("[data-filter-entry=sort-down]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Wait(Check::Attr("[data-filter-entry=sort-down]", "data-current", "true")),
+            Action::Click("[data-filter-entry=sort-options]"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-sort-options'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Text("[data-dnacalc=pivot-sort-field]", "Region")),
+            Action::Click("[data-field='pivot-sort.order'] [value=ascending]"),
+            Action::Choose("[data-field='pivot-sort.by']", "0:0"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "East")),
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Wait(Check::Attr("[data-filter-entry=sort-options]", "data-current", "true")),
+            // A field that hides an item cannot be sorted by a value field yet.
+            Action::Click("[data-filter-entry=sort-up]"),
+            Action::Wait(Check::Absent("[role=dialog]")),
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Wait(Check::Attr("[data-filter-entry=sort-up]", "data-current", "true")),
+            Action::SetChecked("[aria-label='Filter values'] input[value=West]", false),
+            Action::Click("[role=dialog] .dna-filter-list-buttons button:first-child"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Grand Total")),
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Wait(Check::Text("[data-filter-entry=clear]", "Clear Filter From \"Region\"")),
+            Action::Click("[data-filter-entry=clear]:enabled"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B5]", "West")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=B6]", "Grand Total"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
     // dc-flud4: the browser's own route: an .xlam a person chooses, and what only Windows can load.
     Case {
         name: "Add-ins loads an .xlam from a file, its functions calculate, and unloading takes them away",
@@ -24628,7 +24673,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 649;
+const DIALOG_CASES: usize = 650;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29208,5 +29253,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-circular-references", 645),
     dialog_single_case("pivot-column-label", 646),
     dialog_single_case("classic-print-threads", 647),
-    dialog_single_case("add-ins", 648),
+    dialog_single_case("pivot-sort", 648),
+    dialog_single_case("add-ins", 649),
 ];
