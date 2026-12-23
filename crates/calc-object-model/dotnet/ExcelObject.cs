@@ -110,6 +110,7 @@ namespace Microsoft.Office.Interop.Excel
                 case null: letter = 'n'; return 0.0;
                 case string _: case double _: case bool _: return value;
                 case DBNull _: letter = 'l'; return 0.0;
+                case ErrorWrapper error: letter = 'e'; return (double)(error.ErrorCode & 0xFFFF);
                 case DateTime date: letter = 'd'; return date.ToOADate();
                 case char character: return character.ToString();
                 case Enum constant:

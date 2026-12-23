@@ -539,6 +539,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-ffi-formulas"
+version = "0.1.0"
+dependencies = [
+ "calc-ffi-functions",
+ "calc-fml",
+ "calc-formula-host",
+ "calc-formula-kernel",
+ "calc-func",
+ "calc-value",
+]
+
+[[package]]
+name = "calc-ffi-functions"
+version = "0.1.0"
+dependencies = [
+ "calc-catalogue",
+ "calc-func",
+ "calc-value",
+]
+
+[[package]]
 name = "calc-fml"
 version = "0.1.0"
 dependencies = [
@@ -651,6 +672,22 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "serde_json",
  "wasm-bindgen-test",
+]
+
+[[package]]
+name = "calc-hosting-ffi"
+version = "0.1.0"
+dependencies = [
+ "calc-doc-model",
+ "calc-ffi-formulas",
+ "calc-ffi-functions",
+ "calc-fml",
+ "calc-func",
+ "calc-host",
+ "calc-host-vba",
+ "calc-macro-security",
+ "calc-object-model",
+ "calc-value",
 ]
 
 [[package]]

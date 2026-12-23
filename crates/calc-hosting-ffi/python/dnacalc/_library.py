@@ -1,0 +1,227 @@
+"""The C library underneath: its functions, and values to and from Python. Nothing but the standard library."""
+import ctypes as c, datetime, os
+
+P, S, I, U, D, L = c.c_void_p, c.c_char_p, c.c_int32, c.c_uint32, c.c_double, c.c_uint64
+
+
+class Value(c.Structure):
+    class As(c.Union):
+        _fields_ = [("number", D), ("integer", c.c_int64), ("text", P), ("array", P), ("object", L)]
+    _anonymous_ = ["as_"]
+    _fields_ = [("kind", c.c_uint16), ("state", c.c_uint16), ("length", U), ("as_", As)]
+
+
+class Table(c.Structure):
+    _fields_ = [("rows", U), ("columns", U), ("cells", c.POINTER(Value))]
+
+
+class Settings(c.Structure):
+    _fields_ = [("size", U), ("date_1904", U), ("locale", S), ("now", D), ("seed", L), ("utf16", U)]
+
+
+FUNCTION = c.CFUNCTYPE(None, P, P, c.POINTER(Value), U)
+
+#: What each library adds to the one before it.
+FUNCTIONS = {
+    "engine_new": [P, P], "engine_free": [P], "last_error": [P], "free": [P],
+    "call": [P, S, P, U, P], "functions": [P, P], "parameters": [P, S, P],
+}
+FORMULAS = {
+    "formula_new": [P, S, P], "formula_free": [P], "formula_text": [P, S], "formula_place": [P, S],
+    "formula_set": [P, S, P, U], "formula_name": [P, S, S], "formula_value": [P, P], "formula_shown": [P, S, P],
+    "formula_problems": [P, P], "formula_steps": [P, P], "formula_part": [P, U, U, P], "formula_reads": [P, P],
+    "complete": [P, S, U, P], "call_at": [P, S, U, P], "highlight": [P, S, P],
+    "define": [P, S, FUNCTION, P], "answer": [P, P],
+}
+WORKBOOKS = {
+    "allow_macros": [P, U], "book_new": [P, P], "book_open": [P, S, P], "book_save": [P, S], "book_close": [P],
+    "enter": [P, S, S], "set": [P, S, P, U], "get": [P, S, P], "why": [P, S, P], "calculate": [P, I],
+    "book_formula": [P, S, P], "book_steps": [P, S, P], "book_part": [P, S, U, U, P],
+    "class": [P, L, P], "member": [P, L, S, I, P, U, P], "release": [P, L],
+}
+NOTHING = {"engine_free", "free", "formula_free", "answer", "book_close", "release"}
+
+
+def load():
+    """The largest of the three libraries that is installed; DNACALC_LIBRARY names another."""
+    named = os.environ.get("DNACALC_LIBRARY")
+    for path in [named] if named else ["libdnacalc.so", "libdnacalc_formulas.so", "libdnacalc_functions.so"]:
+        try:
+            return c.CDLL(path)
+        except OSError as why:
+            missing = why
+    raise missing
+
+
+lib = load()
+for group in (FUNCTIONS, FORMULAS, WORKBOOKS):
+    if hasattr(lib, "dna_" + next(reversed(group))):
+        for name, types in group.items():
+            function = getattr(lib, "dna_" + name)
+            function.argtypes, function.restype = types, None if name in NOTHING else S if name == "last_error" else I
+
+EMPTY, NUMBER, TEXT, BOOL, ERROR, ARRAY, MISSING, INTEGER, DATE, CURRENCY, OBJECT, RANGE = range(12)
+ERRORS = {2000: "#NULL!", 2007: "#DIV/0!", 2015: "#VALUE!", 2023: "#REF!", 2029: "#NAME?", 2036: "#NUM!", 2042: "#N/A",
+          2043: "#GETTING_DATA", 2045: "#SPILL!", 2046: "#CONNECT!", 2047: "#BLOCKED!", 2049: "#FIELD!",
+          2050: "#CALC!", 2051: "#BUSY!"}
+
+
+class ExcelError(Exception):
+    """A call that DNA Calc refused. An error in a cell is a value, a CellError."""
+
+
+class CellError:
+    """An error as a cell holds it, such as #DIV/0!."""
+    def __init__(self, number):
+        self.number = number
+
+    def __eq__(self, other):
+        return isinstance(other, CellError) and self.number == other.number
+
+    def __hash__(self):
+        return hash(self.number)
+
+    def __repr__(self):
+        return ERRORS.get(self.number, f"error {self.number}")
+
+
+CellError.NULL, CellError.DIV, CellError.VALUE, CellError.REF, CellError.NAME, CellError.NUM, CellError.NA = map(
+    CellError, (2000, 2007, 2015, 2023, 2029, 2036, 2042))
+
+
+class Cells(list):
+    """Values that go to a function in cells. Other lists do so only where a parameter takes nothing else."""
+
+
+class _Missing:
+    def __repr__(self):
+        return "MISSING"
+
+    def __bool__(self):
+        return False
+
+
+#: An argument left out, and a part of a formula that was not needed.
+Missing = _Missing()
+
+
+def cells(values, keep):
+    """Rows of values as C cells. A flat list is one column; NumPy arrays and data frames work as rows."""
+    values = getattr(values, "values", values)
+    values = values.tolist() if hasattr(values, "tolist") else values
+    rows = [list(row) if isinstance(row, (list, tuple)) else [row] for row in values]
+    if not rows or len({len(row) for row in rows}) != 1:
+        raise ValueError("each row needs the same number of values, and at least one")
+    packed = (Value * (len(rows) * len(rows[0])))()
+    index = 0
+    for row in rows:
+        for one in row:
+            fill(packed[index], one, keep)
+            index += 1
+    keep.append(packed)
+    return len(rows), len(rows[0]), packed
+
+
+def fill(v, value, keep):
+    """Write one Python value into a C value."""
+    kind = type(value)
+    if kind is float or kind is int:
+        v.kind, v.number = NUMBER, value
+    elif value is None:
+        v.kind = EMPTY
+    elif value is Missing:
+        v.kind = MISSING
+    elif isinstance(value, bool):
+        v.kind, v.integer = BOOL, value
+    elif isinstance(value, (int, float)):
+        v.kind, v.number = NUMBER, value
+    elif isinstance(value, CellError):
+        v.kind, v.integer = ERROR, value.number
+    elif isinstance(value, str):
+        data = value.encode("utf-8", "surrogatepass")
+        keep.append(data)
+        v.kind, v.length, v.text = TEXT, len(data), c.cast(data, P).value
+    elif isinstance(value, datetime.date):  # and datetime.datetime
+        v.kind, v.number = DATE, serial(value)
+    elif hasattr(value, "_number"):
+        v.kind, v.object = OBJECT, value._number
+    else:
+        rows, columns, packed = cells(value, keep)
+        table = Table(rows, columns, packed)
+        keep.append(table)
+        v.kind, v.array = RANGE if isinstance(value, Cells) else ARRAY, c.addressof(table)
+
+
+DAY_0 = datetime.datetime(1899, 12, 30)
+
+
+def serial(date):
+    at = date if isinstance(date, datetime.datetime) else datetime.datetime(date.year, date.month, date.day)
+    return (at.replace(tzinfo=None) - DAY_0) / datetime.timedelta(1)
+
+
+def pack(values, keep):
+    packed = (Value * max(1, len(values)))()
+    for v, value in zip(packed, values):
+        fill(v, value, keep)
+    return packed
+
+
+def unpack(v, wrap=None):
+    kind = v.kind
+    if kind in (NUMBER, DATE): return v.number
+    if kind == EMPTY: return None
+    if kind == TEXT: return c.string_at(v.text, v.length).decode("utf-8", "surrogatepass")
+    if kind == BOOL: return bool(v.integer)
+    if kind == ERROR: return CellError(v.integer)
+    if kind in (ARRAY, RANGE): return rows(Table.from_address(v.array), wrap)
+    if kind == INTEGER: return v.integer
+    if kind == CURRENCY: return v.integer / 10000
+    if kind == OBJECT: return wrap(v.object)
+    return Missing
+
+
+def rows(table, wrap=None):
+    held, width = table.cells, table.columns
+    return [[unpack(held[row * width + column], wrap) for column in range(width)] for row in range(table.rows)]
+
+
+class Engine:
+    """The settings of the calls. An engine belongs to the thread that made it."""
+    def __init__(self, locale="en-US", now=0.0, seed=0, date_1904=False):
+        self.handle, self._keep = None, {}
+        made = P()
+        settings = Settings(c.sizeof(Settings), date_1904, locale.encode(), now, seed)
+        if lib.dna_engine_new(c.byref(settings), c.byref(made)):
+            raise ExcelError(f"the settings are not valid: {locale!r}")
+        self.handle = made
+
+    def check(self, status):
+        if status:
+            why = lib.dna_last_error(self.handle).decode() if status != 4 else ""
+            raise ExcelError(why or "an engine works only on the thread that made it")
+
+    def table(self, function, *arguments, wrap=None, single=False):
+        """Call a function that answers a table: its rows, or with `single` one value for a table of one cell."""
+        answer = c.POINTER(Table)()
+        self.check(getattr(lib, "dna_" + function)(*arguments, c.byref(answer)))
+        try:
+            held = answer.contents
+            if single and held.rows == held.columns == 1:
+                return unpack(held.cells[0], wrap)
+            return rows(held, wrap)
+        finally:
+            lib.dna_free(answer)
+
+    def close(self):
+        if self.handle:
+            lib.dna_engine_free(self.handle)
+            self.handle = None
+
+    __del__ = close
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
