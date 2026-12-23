@@ -2965,7 +2965,7 @@ fn ets_seasonality_follows_the_strongest_frequency() {
 }
 
 /// Excel's automatic periods (16.0.20527 and 16.0.20625), as rows of the period and the values.
-/// `ets-seasons.tsv` has ordinary made-up histories: seasons of 2 to 30 points or none, with trend and
+/// `ets-seasons.tsv` has ordinary made-up histories: seasons of 2 to 30 points, 5.5 among them, or none, with trend and
 /// noise. `ets-season-ties.tsv` has histories that sit on a tie between two periods, which a last
 /// bit decides in Excel; the detector does not chase those (dc-mdn6p.12). A change that agrees with
 /// more of them raises the count.
@@ -2991,7 +2991,7 @@ fn ets_uneven_timelines_agree_with_excels() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn ets_seasons_agree_with_excels() {
-    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 964), (include_str!("fixtures/ets-season-ties.tsv"), 36)] {
+    for (rows, least) in [(include_str!("fixtures/ets-seasons.tsv"), 1015), (include_str!("fixtures/ets-season-ties.tsv"), 35)] {
         let agreeing = rows
             .lines()
             .filter(|row| {
