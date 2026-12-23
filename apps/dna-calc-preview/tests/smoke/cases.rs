@@ -24825,6 +24825,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Review > Show Comments lists the sheet's comments and leads to those of the other sheets",
         actions: &[
+            Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "\u{e009}\u{e008}\u{e032}\u{e000}"),
             Action::Wait(Check::Rendered("[data-dialog='cell-comment'][data-dialog-ready=true]", true)),
             Action::Into("[data-field='review.author']", "Pat"),
