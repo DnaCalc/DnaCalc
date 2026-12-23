@@ -122,6 +122,12 @@ fn column_device(px: f64, rates: Rates) -> f64 {
 /// Page and margin sizes: 600 dpi device pixels per CSS pixel.
 const PAGE_DEVICE_PER_PX: f64 = 600. / 96.;
 /// Bands in device pixels at one print scale, indexed like the pixel metrics.
+/// The rows and columns of a page in whole pixels of a printer at 600 to an inch, the ones [`paginate`] fills a page
+/// with. `last_row` is the last printed row, which decides how wide the row headings are.
+pub fn printer_metrics(geometry: &Geometry, scale: f64, last_row: u32) -> GridMetrics {
+    device_metrics(&sheet_metrics(Some(geometry.bands())), geometry, scale, last_row)
+}
+
 fn device_metrics(m: &GridMetrics, geometry: &Geometry, scale: f64, last_row: u32) -> GridMetrics {
     let round = |v: f64| (v * scale).round();
     let rates = rates(geometry);
