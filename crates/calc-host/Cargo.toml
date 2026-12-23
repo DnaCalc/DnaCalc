@@ -13,6 +13,7 @@ portability = "portable"
 
 [features]
 growth-counts = ["calc-engine/growth-counts"]
+schedule-trace = ["calc-engine/schedule-trace"]
 
 # calc-doc opens, loads and edits the package (plan 2.1: HOST to DOC); calc-doc-model supplies the
 # authored revision, the operations and the file caches (HOST to MODEL); calc-engine holds the one

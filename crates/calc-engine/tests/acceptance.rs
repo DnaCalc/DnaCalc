@@ -4851,7 +4851,7 @@ fn dc_m3u__structural_edits() {
         &mut ids,
     );
     assert_eq!(l3_text(&root, c(1, 1)), "#REF!A3*10");
-    assert_eq!(l3_text(&root, c(5, 1)), "SUM(More:More!A3)");
+    assert_eq!(l3_text(&root, c(5, 1)), "SUM(More!A3)");
     assert_eq!(root.definitions().names()[0].formula, "#REF!$A$1:$A$4");
     recalc(&mut state, &root, &mut Unobserved);
     assert_eq!(

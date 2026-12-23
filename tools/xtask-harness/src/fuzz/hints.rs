@@ -1148,14 +1148,6 @@ fn parse_relation_expr_impl(expr: &str, arg_names: &[String], split_or: bool) ->
     out
 }
 
-/// Parse simple, compound, and wrapped comparisons (`a < b`, `issue < settlement < maturity`,
-/// `year < 0 or year >= 10000`, `abs(x) > 32767`, `trunc(end_date) < trunc(start_date)`,
-/// `serial_number < 0 or >= 2958466`) against `arg_names`.
-/// Free-text clauses that cannot be parsed as numeric comparisons are silently skipped.
-pub fn parse_relation_expr(expr: &str, arg_names: &[String]) -> Vec<ParsedRelation> {
-    parse_relation_expr_impl(expr, arg_names, true)
-}
-
 /// Parse conjunctive `relations` entries (splitting on `and`/`&&`/`,`/`;`, never enforcing
 /// mutually exclusive `or` branches simultaneously).
 pub fn parse_relations(relations: &[String], arg_names: &[String]) -> Vec<ParsedRelation> {
@@ -1376,13 +1368,13 @@ mod tests {
             .into_iter()
             .map(str::to_owned)
             .collect();
-        let r1 = parse_relation_expr("year < 0 or year >= 10000", &names);
+        let r1 = parse_relation_expr_impl("year < 0 or year >= 10000", &names, true);
         assert_eq!(r1.len(), 2, "expected 2 clauses from `or`: {r1:?}");
-        let r2 = parse_relation_expr("trunc(end_date) < trunc(start_date) or start_date < 0", &names);
+        let r2 = parse_relation_expr_impl("trunc(end_date) < trunc(start_date) or start_date < 0", &names, true);
         assert_eq!(r2.len(), 2, "expected 2 clauses from `trunc(...)` + `or`: {r2:?}");
-        let r3 = parse_relation_expr("abs(x) > 32767", &names);
+        let r3 = parse_relation_expr_impl("abs(x) > 32767", &names, true);
         assert_eq!(r3.len(), 2, "expected 2 clauses from `abs(x) > 32767`: {r3:?}");
-        let r4 = parse_relation_expr("start_date < 0 or >= 2958466", &names);
+        let r4 = parse_relation_expr_impl("start_date < 0 or >= 2958466", &names, true);
         assert_eq!(r4.len(), 2, "expected 2 clauses from shorthand `or >=`: {r4:?}");
 
         // 5. Across all committed repository hint files, zero specials/edges are silently dropped

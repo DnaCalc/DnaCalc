@@ -4159,18 +4159,13 @@ fn dc_09v__copy_arrays_and_cut_moves_references() {
         calculated(session.host(), at(s, "F3")),
         Some(CalcValue::number(0.0))
     );
-    // Part of it is refused.
-    let receipt = copy(&mut session, area("B2", "B3"), "H1", false);
-    assert!(
-        matches!(
-            receipt.error,
-            Some(IntentError::Copy(
-                calc_host::CopyRefusal::PartOfArray { .. }
-            ))
-        ),
-        "{:?}",
-        receipt.error
-    );
+    // A part of it becomes arrays of one cell, each as far from the array's first cell as its formula moves
+    // (Excel 16.0.20625, engine case fuzz-9415acd874e2a886; dc-v3ikr.23). It cannot be moved.
+    let receipt = copy(&mut session, area("B2", "B3"), "J4", false);
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+    assert_eq!(input_text(&session, "J4"), "=I4:I6*10");
+    assert_eq!(input_text(&session, "J5"), "");
+    assert!(!copy(&mut session, area("B2", "B3"), "H1", true).accepted());
     // The spilled D2:D3 without their anchor copy as values.
     let receipt = copy(&mut session, area("D2", "D3"), "G1", false);
     assert!(receipt.accepted(), "{:?}", receipt.error);
@@ -13561,7 +13556,7 @@ fn dc_hsa5_10__exact_spelling_dialects_and_arrays_remain_separate() {
             compact.after.retained_sources,
             compact.after.retained_members
         ),
-        (1, 2)
+        (1, 3)
     );
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
@@ -13577,7 +13572,7 @@ fn dc_hsa5_10__exact_spelling_dialects_and_arrays_remain_separate() {
         part_text(&saved, "xl/worksheets/sheet1.xml")
             .matches("t=\"shared\"")
             .count(),
-        2
+        3
     );
     assert!(
         reopened
@@ -20792,7 +20787,7 @@ fn dc_971p_38__fixed_other_sheet_cells_sort_with_local_formulas_and_physical_dep
         assert_eq!(
             book.host().model().cell(at(s, &format!("C{row}"))),
             Some(
-                &calc_host::interpret_entry(&format!("=B{row}*'tax ''rates'' ω'!$A$1"))
+                &calc_host::interpret_entry(&format!("=B{row}*'Tax ''rates'' Ω'!$A$1"))
                     .unwrap()
                     .unwrap()
             )
@@ -24192,6 +24187,35 @@ fn dc_971p_41__calculated_columns_author_copy_resize_history_and_reopen() {
     );
     assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert!(book.host().model().definitions().tables()[0].column_formulas[0].is_some());
+}
+
+/// Excel calculates the formulas a longer table takes in its columns at once, under Manual calculation too
+/// (Excel 16.0.20625, the fuzzer's workbook fuzz-ea460a73b698fd0f-stock, step 16).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_25__a_longer_table_calculates_its_new_formulas_under_manual_calculation() {
+    let mut book = session(&calc_host::blank_package());
+    let (s, _) = create_test_table(&mut book);
+    let formula = calc_host::TableChange::CalculatedColumn {
+        part: book.host().model().definitions().tables()[0].part.clone(),
+        column: 1,
+        formula: Some("B2*2".into()),
+    };
+    assert!(table_action(&mut book, formula).accepted());
+    assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    let table = book.host().model().definitions().tables()[0].clone();
+    let (first, last) = (table.area.first(), table.area.last());
+    assert_eq!(last, at(s, "B3"));
+    let longer = at(s, "B5");
+    let resize = calc_host::TableChange::Resize {
+        part: table.part.clone(),
+        area: GridArea::new(first, longer).unwrap(),
+    };
+    let receipt = table_action(&mut book, resize);
+    assert!(receipt.accepted(), "{receipt:?}");
+    for (cell, value) in [("A4", 4.), ("A5", 0.)] {
+        assert_eq!(session_calculated(&book, at(s, cell)), Some(CalcValue::number(value)), "{cell}");
+    }
 }
 
 /// Spill and table references are typed and shown as Excel spells them, and stored as a file
@@ -29601,9 +29625,9 @@ fn dc_971p_56__page_setup_commands_keep_scoped_print_names_atomic_and_reject_sta
     let receipt = book.dispatch(command());
     assert!(receipt.accepted(), "{:?}", receipt.error);
     let area = calc_host::print_name(book.host(), sheet, "_xlnm.Print_Area").unwrap();
-    assert_eq!(area, "'Sheet1'!$A$5:$H$80,'Sheet1'!$K$2:$N$15");
+    assert_eq!(area, "Sheet1!$A$5:$H$80,Sheet1!$K$2:$N$15");
     let titles = calc_host::print_name(book.host(), sheet, "_xlnm.Print_Titles").unwrap();
-    assert_eq!(titles, "'Sheet1'!$1:$2,'Sheet1'!$A:$B");
+    assert_eq!(titles, "Sheet1!$1:$2,Sheet1!$A:$B");
     let before = (book.host().revision(), book.history_depth());
     assert!(!book.dispatch(command()).accepted());
     assert_eq!((book.host().revision(), book.history_depth()), before);

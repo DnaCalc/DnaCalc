@@ -81,6 +81,27 @@ pub fn file_form_with_links(
     )
 }
 
+/// [`file_form_with_links`] of a formula the model holds, for the save. One entered in this session took its file
+/// form then, so a bare name in it that is a function's too (`Rate`, once the name is deleted) is that name and no
+/// function's value (dc-v3ikr.10).
+pub(super) fn held_file_form(
+    formula: &FormulaText,
+    names: &[DefinedName],
+    links: &[(u32, String)],
+) -> Result<FileForm, FileFormError> {
+    walked_file_form(
+        formula,
+        &|_, text| {
+            names
+                .iter()
+                .find(|name| calc_doc_model::value::defined_names_equal(&name.name, text))
+                .map(|name| name.formula.as_str())
+        },
+        links,
+        if formula.is_form_explicit() { Question::Held } else { Question::Stored },
+    )
+}
+
 /// The same file-form walk with a caller's scoped name lookup. This lets authored
 /// snapshots and pending batches use the canonical name table without flattening it.
 /// The first callback argument is an explicit sheet qualifier, or `None` for the caller's scope.
@@ -88,6 +109,15 @@ pub fn file_form_with_lookup<'d>(
     formula: &FormulaText,
     name_formula: &dyn Fn(Option<&str>, &str) -> Option<&'d str>,
     links: &[(u32, String)],
+) -> Result<FileForm, FileFormError> {
+    walked_file_form(formula, name_formula, links, Question::Stored)
+}
+
+fn walked_file_form<'d>(
+    formula: &FormulaText,
+    name_formula: &dyn Fn(Option<&str>, &str) -> Option<&'d str>,
+    links: &[(u32, String)],
+    question: Question,
 ) -> Result<FileForm, FileFormError> {
     let links: Vec<(u32, String)> = links
         .iter()
@@ -120,7 +150,7 @@ pub fn file_form_with_lookup<'d>(
             let span = token.span();
             match expression.child_nodes().next() {
                 Some(operand) => {
-                    let inside = walk(operand, Question::Stored, name_formula, &links)?;
+                    let inside = walk(operand, question, name_formula, &links)?;
                     if inside.intersects {
                         (expression, None)
                     } else {
@@ -132,7 +162,7 @@ pub fn file_form_with_lookup<'d>(
         }
         _ => (expression, None),
     };
-    let mut walked = walk(expression, Question::Stored, name_formula, &links)?;
+    let mut walked = walk(expression, question, name_formula, &links)?;
     let dynamic = dropped.is_none() && (walked.inside || walked.several);
     if let Some(span) = dropped {
         walked.edits.push((span.start, span.end(), String::new()));
