@@ -75,7 +75,7 @@ code through the object model, then read results back in bulk.
    explicit opt-in in the host configuration, audited like any grant.
 5. **Out-of-process COM stays a face of its own (owner, 2026-12-01).** On Windows the Excel object
    model is also callable out of process, as Excel's is (API_FACES 3.3: `CreateObject`, `GetObject`,
-   Python, PowerShell; registration modes 0-2). The hosting API's in-process COM handoff does not
+   Python, PowerShell; registration modes 0 and 1). The hosting API's in-process COM handoff does not
    replace it: a Python script may embed the engine through `dnacalc` or automate a running DNA Calc
    through COM, and both must work.
 
