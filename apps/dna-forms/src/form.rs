@@ -86,6 +86,11 @@ pub enum Kind {
     Drop,
     /// A text field with a list of texts to choose from.
     Combo,
+    /// Colors to choose from, in `items`: a row with one text is a heading, a row with two is a color as
+    /// `RRGGBB` and its name. `automatic` and `none` are the captions of the rows for the automatic color,
+    /// which is shown as `automatic_color`, and for no color; `more` is that of a row that is reported as
+    /// [`Event::Pressed`]. An empty caption leaves the row out. `drop`: a colored box that opens them.
+    Palette { columns: u32, automatic: String, automatic_color: u32, none: String, more: String, drop: bool },
     /// Two arrows, up and down.
     Spin,
     Tabs,
@@ -104,6 +109,19 @@ pub enum Value {
     Flag(Option<bool>),
     /// The chosen rows of a list, a [`Kind::Drop`] or a tab strip, from 0.
     Rows(Vec<usize>),
+    /// The choice of a [`Kind::Palette`].
+    Color(Pick),
+}
+
+/// What is chosen in a [`Kind::Palette`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Pick {
+    #[default]
+    Nothing,
+    Automatic,
+    NoColor,
+    /// One of the colors, from 0, without counting the headings.
+    Color(usize),
 }
 
 /// What the person did.

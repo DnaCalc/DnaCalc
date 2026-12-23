@@ -11,6 +11,7 @@ portability = "portable"
 
 [dependencies]
 calc-skin = { path = "../../crates/calc-skin" }
+dna-forms = { path = "../dna-forms" }
 dna-kit = { path = "../dna-kit" }
 dna-shell = { path = "../dna-shell" }
 dna-grid = { path = "../dna-grid" }

@@ -105,6 +105,7 @@ mod browser {
         let ready = document.document_element().ok_or("No document root")?;
         let root: web_sys::HtmlElement = root.dyn_into()?;
         root.set_text_content(None);
+        dna_forms::warm_soon();
         leptos::mount::mount_to(root, move || {
             // The carrier: packets out to the worker, packets in to the session. The session's
             // client owns the requests in flight and the tile frames.

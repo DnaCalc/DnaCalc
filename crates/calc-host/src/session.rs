@@ -3503,13 +3503,14 @@ impl HostSession {
     /// Commit `edits`, which already carry the view part through each of `coordinates`, as one history step.
     fn record_edit(
         &mut self,
-        edits: Vec<CellEdit>,
+        mut edits: Vec<CellEdit>,
         coordinates: Vec<calc_fml::reference::StructuralEdit>,
         after_shown: Option<Shown>,
         skin: Option<calc_session_types::HistoryEntry>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let before = self.shown();
+        edits.extend(crate::pivot::returning(&self.host, &edits));
         let mut inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
         if let Ok(inverse) = &mut inverse {
             inverse.keep_deleted(&self.host.engine, &edits);

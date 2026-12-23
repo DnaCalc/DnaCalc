@@ -23,6 +23,19 @@ pub const GUEST: &str = match core::str::from_utf8(include_bytes!("guest.js")) {
     Err(_) => panic!("guest.js is not UTF-8"),
 };
 
+/// What [`GUEST`] takes in place of a `.wasm` file for a .NET add-in that ships its runtime: the files of its
+/// package, `addin.dna` and `_framework/...`.
+pub fn dotnet_package(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut out = wire::Out::default();
+    out.u32(files.len() as u32);
+    for (name, content) in files {
+        out.name(name);
+        out.u32(content.len() as u32);
+        out.0.extend_from_slice(content);
+    }
+    out.0
+}
+
 /// Answers one `Excel12` call: its bytes in, the reply's bytes out.
 pub type Serve<'a> = &'a mut dyn FnMut(&[u8]) -> Vec<u8>;
 

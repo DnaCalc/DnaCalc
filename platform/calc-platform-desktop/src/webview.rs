@@ -403,8 +403,8 @@ impl WebView {
     }
 
     /// Serves `assets` as `https://<host>/`, answering the page's requests from memory: a page
-    /// that is embedded in the executable loads with no folder and no server. A request for a
-    /// file the block does not hold gets a 404.
+    /// that is embedded in the executable loads with no folder and no server. The worksheet's characters are drawn
+    /// when the page asks for them. A request for a file the block does not hold gets a 404.
     pub fn serve_assets(&self, host: &str, assets: Rc<Assets>) -> Result<(), String> {
         let filter = format!("https://{host}/*");
         let wide = CoTaskMemPWSTR::from(filter.as_str());
@@ -427,10 +427,18 @@ impl WebView {
                         let mut uri = PWSTR::null();
                         request.Uri(&mut uri)?;
                         let uri = take_pwstr(uri);
-                        let found = uri
-                            .strip_prefix(&prefix)
-                            .and_then(requested_name)
-                            .and_then(|name| assets.get(&name).map(|bytes| (name, bytes)));
+                        let path = uri.strip_prefix(&prefix);
+                        let drawn = path
+                            .and_then(|path| path.strip_prefix("/characters?"))
+                            .and_then(calc_glyphs::Wanted::parse)
+                            .and_then(|wanted| crate::characters::draw(&wanted))
+                            .map(|set| set.write());
+                        let found = match &drawn {
+                            Some(bytes) => Some(("characters".to_owned(), bytes.as_slice())),
+                            None => path
+                                .and_then(requested_name)
+                                .and_then(|name| assets.get(&name).map(|bytes| (name, bytes))),
+                        };
                         let (status, reason, kind, bytes): (i32, &str, &str, &[u8]) = match &found {
                             Some((name, bytes)) => (200, "OK", content_type(name), bytes),
                             None => (404, "Not Found", "text/plain", b"not found"),
@@ -714,7 +722,11 @@ pub fn per_monitor_dpi_aware() {
 /// It belongs to a window of its own, never seen. A timer without a window shares one set of ids with
 /// every other such timer of the thread, so an add-in's `KillTimer` or `SetTimer` with a stale id would
 /// stop it, and with it the calculation it drives.
-pub struct ThreadTimer(HWND);
+pub struct ThreadTimer {
+    window: HWND,
+    id: usize,
+    milliseconds: u32,
+}
 
 const TIMER_CLASS: windows_sys::core::PCWSTR = windows_sys::core::w!("DnaCalcTimer");
 
@@ -746,12 +758,24 @@ impl ThreadTimer {
             if window.is_null() {
                 return Err(failed("the timer's window"));
             }
-            let timer = Self(window);
+            let timer = Self { window, id, milliseconds };
             if SetTimer(window, id, milliseconds, None) == 0 {
                 return Err(failed("SetTimer"));
             }
             Ok(timer)
         }
+    }
+
+    /// Starts the timer again, whether or not Windows still has it, which is the answer.
+    pub(crate) fn restart(&self) -> bool {
+        let existed = self.stop();
+        unsafe { SetTimer(self.window, self.id, self.milliseconds, None) };
+        existed
+    }
+
+    /// Stops the timer. Whether Windows still had it.
+    pub(crate) fn stop(&self) -> bool {
+        unsafe { KillTimer(self.window, self.id) != 0 }
     }
 
     /// Whether `window` is the window of a [`ThreadTimer`].
@@ -765,7 +789,7 @@ impl ThreadTimer {
 impl Drop for ThreadTimer {
     fn drop(&mut self) {
         // The window's timer ends with it.
-        unsafe { DestroyWindow(self.0) };
+        unsafe { DestroyWindow(self.window) };
     }
 }
 

@@ -36,7 +36,9 @@
     });
   }
 
-  function open(client, canvas, layer, send) {
+  function open(client, canvas, layer, receive) {
+    // After `close` nobody listens, but a timer or the end of a click can still come.
+    function send(message) { if (receive) { receive(message); } }
     var shown = new Map(), order = "", focused = "", placing = false, composing = false, latest = [];
     var group = "dna-form-" + (nextGroup += 1);
 
@@ -52,7 +54,7 @@
         case "text": return document.createElement(control.lines ? "textarea" : "input");
         case "check": case "choice": case "combo": return document.createElement("input");
         case "button": case "toggle": return document.createElement("button");
-        case "list": case "drop": return document.createElement("select");
+        case "list": case "drop": case "palette": return document.createElement("select");
         default: return document.createElement("div");
       }
     }
@@ -63,7 +65,7 @@
       node.tabIndex = -1;
       node.setAttribute("data-control", control.name);
       if (kind !== "group") { node.style.opacity = "0"; }
-      if (kind === "group") { node.setAttribute("role", "group"); node.style.pointerEvents = "none"; }
+      if (kind === "group") { node.className = "dna-form-group"; node.setAttribute("role", "group"); node.style.pointerEvents = "none"; }
       if (kind === "text" && !control.lines) { node.type = control.secret ? "password" : "text"; }
       if (kind === "check") { node.type = "checkbox"; }
       if (kind === "choice") { node.type = "radio"; node.name = group + control.group; }
@@ -77,7 +79,7 @@
         if (!placing && control.name !== focused && kind !== "group" && kind !== "label") { send("enter\t" + control.name); }
       });
       // A test, or a reader's own way to choose: the native element changed by itself.
-      if (kind === "list" || kind === "drop") {
+      if (kind === "list" || kind === "drop" || kind === "palette") {
         node.addEventListener("change", function () {
           send("set\t" + control.name + "\t" + Array.from(node.selectedOptions).map(function (row) { return row.index; }).join());
         });
@@ -110,7 +112,7 @@
         node.checked = control.value === true;
       } else if (kind === "toggle") {
         mark(node, "aria-pressed", control.value === true ? "true" : "false");
-      } else if (kind === "list" || kind === "drop") {
+      } else if (kind === "list" || kind === "drop" || kind === "palette") {
         parts(node, (control.rows || []).length, "option").forEach(function (option, at) {
           var row = control.rows[at];
           mark(option, "value", row[0]);
@@ -213,6 +215,13 @@
       if (!waiting) { setTimeout(move, Math.max(0, sentAt + MOVE_EVERY - performance.now())); }
       waiting = event;
     });
+    layer.addEventListener("pointerleave", function (event) {
+      // Nothing stays lit under a pointer that has gone.
+      if (event.buttons) { return; }
+      waiting = null;
+      last = null;
+      send(["mouse", "mousemove", -1, -1, 0, 0].join("\t"));
+    });
     function up(event) {
       window.removeEventListener("mouseup", up, true);
       move();
@@ -235,8 +244,8 @@
       var tab = event.target.closest("[role=tab]");
       if (tab) {
         send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(tab));
-      } else if (!pressed && entry && entry.control.enabled) {
-        // A screen reader's own way to press a control.
+      } else if (!pressed && entry && entry.control.enabled && event.target.matches("button, [type=checkbox], [type=radio]")) {
+        // A screen reader's own way to press a control. It chooses a list's row without a press, by `change`.
         var place = event.target.getBoundingClientRect(), corner = canvas.getBoundingClientRect();
         var x = Math.round((place.left - corner.left + Math.min(place.width / 2, 8)) / ZOOM);
         var y = Math.round((place.top - corner.top + place.height / 2) / ZOOM);
@@ -309,7 +318,7 @@
       }
       window.__dnacalcCalcForms.draw(canvas, state.steps, scale, new Map());
     }
-    return { describe: describe, draw: draw, focus: focus };
+    return { describe: describe, draw: draw, focus: focus, close: function () { receive = null; } };
   }
 
   window.__dnacalcOwnForms = { open: open, look: look };

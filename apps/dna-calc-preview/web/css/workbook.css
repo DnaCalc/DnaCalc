@@ -201,7 +201,19 @@
     inset-block-end: 100%;
     inset-inline-start: clamp(0px, var(--dna-sheet-thumb-position), 100% - 7rem);
 }
-.dna-sheet table { table-layout: fixed; border-spacing: 0; border-collapse: separate; user-select: none; }
+/* Rows and cells have the places that the layout gives them (dna-grid places.rs); nothing in a cell can move another. */
+.dna-sheet :is(table, thead, tbody) { display: block; }
+.dna-sheet table { user-select: none; }
+.dna-sheet tbody { position: relative; }
+.dna-sheet tr { display: flex; align-items: flex-start; block-size: var(--dna-sheet-row); }
+.dna-sheet :is(td, th), .dna-covered { display: block; flex: none; block-size: var(--dna-sheet-row); }
+.dna-sheet :is(td, th) { align-content: center; }
+.dna-sheet td.dna-waiting { flex: 1 1 0; }
+.dna-covered { pointer-events: none; }
+/* A frozen row reaches down to the end of the drawn rows, so that its cells can stay in view all the way. */
+.dna-sheet .dna-pinned-row { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: auto; pointer-events: none; }
+.dna-pinned-row > * { pointer-events: auto; }
+.dna-sheet .dna-frozen-row { inset-block-start: var(--dna-pinned-top); }
 .dna-sheet-content {
     /* Its own block, so that the space before the drawn window stays inside it. */
     display: flow-root;
@@ -213,7 +225,22 @@
 /* The drawn part of the sheet, which stands in the body at its place on the sheet (dna-grid paging.rs), and the far
    end of what the body scrolls over. The window moves under a scroll that goes on, so nothing may anchor to it. */
 .dna-sheet { overflow-anchor: none; }
-.dna-sheet-window { inline-size: max-content; }
+.dna-sheet-window { inline-size: max-content; position: relative; }
+/* The cells as a picture (dna-grid painted.rs), over the table's cells and their text and under everything that marks them.
+   Each pane's part has no size of its own, so a frozen one sticks where its cells do. */
+.dna-sheet-painted { position: absolute; inset: 0; pointer-events: none; }
+.dna-sheet-painted[data-covers="false"] { visibility: hidden; }
+.dna-sheet-painted > div { position: sticky; inline-size: 0; block-size: 0; z-index: 1; }
+.dna-sheet-painted > [data-pane=top] { inset-block-start: 0; z-index: 6; }
+.dna-sheet-painted > [data-pane=left] { inset-inline-start: 0; z-index: 6; }
+.dna-sheet-painted > [data-pane=corner] { inset-block-start: 0; inset-inline-start: 0; z-index: 8; }
+.dna-sheet-painted canvas { position: absolute; display: block; max-inline-size: none; image-rendering: pixelated; }
+.dna-sheet-painted > i { display: none; }
+.dna-sheet-painted > [data-colour=paper] { color: var(--dna-paper); }
+.dna-sheet-painted > [data-colour=ink] { color: var(--dna-ink); }
+.dna-sheet-painted > [data-colour=line] { color: var(--dna-line); }
+.dna-sheet-painted > [data-colour=error] { color: var(--dna-red-ink); }
+.dna-sheet-painted > [data-colour=frozen] { color: var(--dna-ink-2); }
 .dna-sheet-reach { position: absolute; inline-size: 1px; block-size: 1px; visibility: hidden; }
 .dna-sheet-objects, .dna-sheet-selection { position: absolute; overflow: hidden; pointer-events: none; z-index: 2; }
 /* The selection (selection_layer): Excel darkens every selected cell but the active one, text and grid lines too. */
@@ -311,7 +338,7 @@
     pointer-events: none;
     border: 0 dashed var(--dna-accent-ink);
     box-sizing: border-box;
-    z-index: 1;
+    z-index: 2;
 }
 .dna-copy-top { border-block-start-width: 2px; }
 .dna-copy-bottom { border-block-end-width: 2px; }
@@ -324,7 +351,7 @@
     color: var(--dna-reference-ink, var(--dna-accent-ink));
     border: 0 solid currentColor;
     box-sizing: border-box;
-    z-index: 1;
+    z-index: 2;
 }
 :is(.dna-formula-reference, .dna-sheet-reference)[data-slot="1"] {
     --dna-reference-ink: var(--dna-petrol-500, var(--dna-prov-const));
@@ -606,6 +633,10 @@
     font-family: var(--dna-cell-family, inherit);
     font-size: var(--dna-cell-size, calc(2 * var(--dna-sheet-digit, 7px) * var(--dna-worksheet-scale, 1)));
     font-size-adjust: var(--dna-cell-adjust, ch-width 0.5);
+    /* Excel sets each character by its own width: Calibri's joined "ft" and "ti" never show in its cells. Scripts that
+       need shaping keep it, because their joins are not optional ligatures. */
+    font-variant-ligatures: none;
+    font-kerning: none;
 }
 .dna-sheet .dna-number { letter-spacing: var(--dna-cell-digit, normal); }
 .dna-sheet td.dna-number { white-space: pre; }
@@ -747,14 +778,20 @@
     white-space: nowrap;
 }
 .dna-sheet thead { position: sticky; top: 0; z-index: 10; }
-.dna-sheet tbody th { position: sticky; inset-inline-start: 0; z-index: 9; }
+.dna-sheet tbody th { position: sticky; inset-inline-start: 0; z-index: 8; }
 .dna-sheet-paned :is(.dna-frozen-row, .dna-frozen-column) { position: sticky; z-index: 6; }
+.dna-sheet-paned tbody th.dna-frozen-row { z-index: 9; }
 .dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column) { background: var(--dna-sheet-cell-fill, var(--dna-paper)); }
 /* Text drawn past its cell lies over the next cells of its own pane, and under the corner's. */
 .dna-sheet-paned td:is(.dna-extend-across, :has(> .dna-incoming-text)):is(.dna-frozen-row, .dna-frozen-column) { z-index: 7; }
 .dna-sheet-paned td.dna-frozen-row.dna-frozen-column { z-index: 8; }
 .dna-sheet-paned td.dna-extend-across.dna-frozen-row.dna-frozen-column { z-index: 9; }
-.dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column):has(> .dna-editor-slot) { z-index: 10; }
+/* Behind the picture text needs no place over its neighbours, and a cell with a mark stands over the picture. */
+.dna-painted .dna-sheet-paned td:is(.dna-extend-across, :has(> .dna-incoming-text)):is(.dna-frozen-row, .dna-frozen-column) { z-index: 6; }
+.dna-painted .dna-sheet-paned td.dna-frozen-row.dna-frozen-column { z-index: 8; }
+.dna-painted .dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column):has(> :is(.dna-formula-reference, .dna-copy-outline, .dna-review-marker, .dna-fill-preview, .dna-fill-clear-preview, .dna-move-preview, .dna-insert-preview)) { z-index: 7; }
+.dna-painted .dna-sheet-paned td.dna-frozen-row.dna-frozen-column:has(> :is(.dna-formula-reference, .dna-copy-outline, .dna-review-marker, .dna-fill-preview, .dna-fill-clear-preview, .dna-move-preview, .dna-insert-preview)) { z-index: 9; }
+.dna-sheet .dna-sheet-paned td:is(.dna-frozen-row, .dna-frozen-column):has(> .dna-editor-slot) { z-index: 10; }
 .dna-sheet-paned .dna-sheet-corner { position: sticky; inset-inline-start: 0; z-index: 2; }
 .dna-sheet .dna-sheet-paned .dna-frozen-column-edge { border-inline-end-color: var(--dna-ink-2); }
 /* Keep the worksheet editable at the print plan's boundaries. Insets leave
@@ -804,13 +841,11 @@
     inline-size: 2px;
     block-size: 2px;
 }
-.dna-sheet td:has(> .dna-fill-preview) {
-    background: color-mix(in srgb, var(--dna-accent-ink) 16%, var(--dna-sheet-cell-fill, var(--dna-paper)));
-}
-.dna-sheet td:has(> .dna-fill-clear-preview) {
-    background: repeating-linear-gradient(135deg, transparent 0 4px,
-        color-mix(in srgb, var(--dna-ink-3) 28%, transparent) 4px 5px),
-        var(--dna-sheet-cell-fill, var(--dna-paper));
+.dna-sheet td:has(> :is(.dna-fill-preview, .dna-fill-clear-preview)):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
+.dna-fill-preview, .dna-fill-clear-preview { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.dna-fill-preview { background: color-mix(in srgb, var(--dna-accent-ink) 16%, transparent); }
+.dna-fill-clear-preview {
+    background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--dna-ink-3) 28%, transparent) 4px 5px);
 }
 
 .dna-sheet:has(.dna-move-preview) { cursor: move; }
@@ -818,7 +853,7 @@
 .dna-sheet:has(.dna-insert-preview[data-insert-axis=row]) { cursor: ns-resize; }
 .dna-sheet:has(.dna-insert-preview[data-insert-axis=column]) { cursor: ew-resize; }
 .dna-sheet td:has(> :is(.dna-move-preview, .dna-insert-preview)):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
-.dna-move-preview, .dna-insert-preview { position: absolute; inset: 0; pointer-events: none; }
+.dna-move-preview, .dna-insert-preview { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .dna-insert-preview[data-insert-axis=row] { border-block-start: 3px solid var(--dna-amber-ink, #8a5a00); }
 .dna-insert-preview[data-insert-axis=column] { border-inline-start: 3px solid var(--dna-amber-ink, #8a5a00); }
 .dna-move-preview[data-occupied=true] { background: color-mix(in srgb, var(--dna-ink-3) 22%, transparent); }
@@ -990,6 +1025,8 @@
 }
 .dna-sheet :is(.dna-align-center, .dna-align-across) { text-align: center; }
 .dna-sheet .dna-extend-across { overflow: visible; }
+/* Over the cells beside it, whose grid lines would else be drawn after its text. */
+.dna-sheet td:is(.dna-extend-across, :has(> .dna-incoming-text)):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-across-text { display: block; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-overflow-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-overflow-text > span { flex: none; }
@@ -1045,11 +1082,11 @@
     text-align-last: justify;
     padding-inline: calc(var(--dna-cell-pad, var(--dna-gap-1)) + var(--dna-cell-indent, 0px));
 }
-.dna-sheet :is(.dna-valign-top, .dna-valign-justify) { vertical-align: top; }
-.dna-sheet :is(.dna-valign-center, .dna-valign-distributed) { vertical-align: middle; }
+.dna-sheet :is(.dna-valign-top, .dna-valign-justify) { align-content: start; }
+.dna-sheet :is(.dna-valign-center, .dna-valign-distributed) { align-content: center; }
 .dna-sheet :is(.dna-valign-top, .dna-valign-justify) > .dna-wrapped-text { justify-content: flex-start; }
 .dna-sheet :is(.dna-valign-center, .dna-valign-distributed) > .dna-wrapped-text { justify-content: center; }
-.dna-sheet .dna-valign-bottom { vertical-align: bottom; }
+.dna-sheet .dna-valign-bottom { align-content: end; }
 .dna-sheet .dna-error { color: var(--dna-red-ink); }
 .dna-sheet[data-provenance-tints="true"] [data-provenance="literal"] {
     box-shadow: inset 3px 0 var(--dna-ink-3);

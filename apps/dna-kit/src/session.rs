@@ -953,6 +953,14 @@ impl Session {
         offer
     }
 
+    /// The workbook that [`Self::summary`] tells about: the change it was read after.
+    pub fn summary_stamp(self) -> Option<Stamp> {
+        match self.read(self.inner().summary.get()?) {
+            Live::Ready(answer) => Some(answer.stamp),
+            _ => None,
+        }
+    }
+
     pub fn summary(self) -> Option<WorkbookSummary> {
         let watch = self.inner().summary.get()?;
         match self.read(watch) {

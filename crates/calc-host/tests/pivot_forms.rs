@@ -6,7 +6,8 @@
 use super::pivot_filters::{cell, open};
 use super::pivot_m5::{commit, refresh, saved};
 use calc_host::value::{CellKey, GridArea, SheetId};
-use calc_host::{HostSession, PivotFields, PivotValueField, SkinIntent, WorkbookCommand};
+use calc_host::value::CoreRef;
+use calc_host::{HostSession, PivotFields, PivotValueField, ProjectedValue, ProjectionRequest, SkinIntent, WorkbookCommand, project};
 
 const PLAIN: &[u8] = include_bytes!("fixtures/pivot/filters/plain.xlsx");
 const SOURCE: &str = "Region,Product,Quarter,Amount,Qty/North,Pen,Q1,10,1/North,Ink,Q2,20,2/South,Pen,Q1,30,3/\
@@ -525,4 +526,183 @@ fn lay_named(book: &mut HostSession, name: &str, rows: &[i32], columns: &[i32]) 
         rows: rows.to_vec(), columns: columns.to_vec(), pages: Vec::new(), values: None,
     }));
     assert!(receipt.accepted(), "{receipt:?}");
+}
+
+const MOVED: [&[u8]; 2] = [include_bytes!("fixtures/pivot/move/dc-2y7n7-pivot-location.xlsx"),
+    include_bytes!("fixtures/pivot/move/dc-2y7n7-pivot-move.xlsx")];
+
+/// The texts of A1:H24 on the sheet of the PivotTable called `name`, as dc-2y7n7-pivot-move.tsv writes them, after the
+/// table's own range.
+fn measured(book: &HostSession, name: &str) -> String {
+    let table = book.host().model().definitions().pivots().tables().find(|table| table.name == name).unwrap();
+    let name = |at: CellKey| format!("{}{}", char::from(b'A' + (at.column() - 1) as u8), at.row());
+    let (first, last) = (table.area.first(), table.area.last());
+    let text = |at| match project(book.host(), &ProjectionRequest { cells: vec![at] }).unwrap().cells()[0].value() {
+        ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => match value.core_ref() {
+            CoreRef::Error(error) => error.excel_spelling().to_string(),
+            _ => cell(book, at),
+        },
+        _ => cell(book, at),
+    };
+    let texts: Vec<String> = (1..=24).flat_map(|row| (1..=8).map(move |column| CellKey::new(first.sheet(), row, column).unwrap()))
+        .filter_map(|at| Some(text(at)).filter(|text| !text.is_empty()).map(|text| format!("{}={text}", name(at)))).collect();
+    let range = if first == last { name(first) } else { format!("{}:{}", name(first), name(last)) };
+    format!("{range}\t{}", texts.join(" | "))
+}
+
+/// Excel's line of dc-2y7n7-pivot-move.tsv, without TableRange2.
+fn excel_measured(case: &str, step: &str) -> String {
+    let line = include_str!("fixtures/pivot/move/dc-2y7n7-pivot-move.tsv").lines()
+        .map(|line| line.split('\t').collect::<Vec<_>>()).find(|line| line[0] == case && line[1] == step).unwrap();
+    format!("{}\t{}", line[3], line[5])
+}
+
+#[test]
+/// Native-only: opens the workbook that Excel saved.
+fn dc_2y7n7__a_pivot_table_moves_with_its_report_filters() {
+    for (case, to) in [("A1D10", "D10"), ("absD10", "$D$10"), ("absD1", "$D$1"), ("absD3", "$D$3")] {
+        let mut book = open(MOVED[0]);
+        let table = book.host().model().definitions().pivots().tables().find(|table| table.name == "P_read").unwrap().clone();
+        let sheet = table.area.sheet();
+        assert_eq!(measured(&book, "P_read"), excel_measured(case, "before"));
+        let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotMove {
+            sheet, revision: book.host().revision().get(), part: table.part, destination: to.into(),
+        }));
+        assert!(receipt.accepted(), "{case}: {receipt:?}");
+        for book in [&open(&saved(&mut book)), &book] {
+            assert_eq!(measured(book, "P_read"), excel_measured(case, "after"), "{case}");
+        }
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(measured(&book, "P_read"), excel_measured(case, "before"), "{case} undone");
+    }
+}
+
+#[test]
+/// Native-only: opens the workbook that Excel saved.
+fn dc_2y7n7__a_pivot_table_without_room_comes_back_when_the_cells_are_cleared() {
+    let mut book = open(MOVED[1]);
+    let sheet = book.host().model().definitions().pivots().tables().find(|table| table.name == "P_growkept").unwrap().area.sheet();
+    let at = |row| CellKey::new(sheet, row, 1).unwrap();
+    assert_eq!(measured(&book, "P_growkept"), excel_measured("grow", "keptInFile"));
+    // A cell that is not in the way changes nothing.
+    assert!(book.dispatch(SkinIntent::EnterCell { at: at(20), text: "Mine".into() }).accepted());
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::Clear { area: GridArea::cell(at(20)) }] }).accepted());
+    assert_eq!(measured(&book, "P_growkept"), excel_measured("grow", "keptInFile"));
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::Clear { area: GridArea::cell(at(12)) }] }).accepted());
+    for book in [&open(&saved(&mut book)), &book] {
+        assert_eq!(measured(book, "P_growkept"), excel_measured("grow", "textCleared"));
+    }
+    let undone = book.dispatch(SkinIntent::Undo);
+    assert!(undone.accepted(), "{undone:?}");
+    for book in [&open(&saved(&mut book)), &book] {
+        assert_eq!(measured(book, "P_growkept"), excel_measured("grow", "keptInFile"));
+    }
+}
+
+#[test]
+/// Native-only: opens the workbook that Excel saved.
+fn dc_2y7n7__a_pivot_table_that_grows_over_a_text_takes_its_report_filters_along() {
+    let mut book = open(MOVED[0]);
+    let table = book.host().model().definitions().pivots().tables().find(|table| table.name == "P_read").unwrap().clone();
+    let at = CellKey::new(table.area.sheet(), 12, 1).unwrap();
+    assert!(book.dispatch(SkinIntent::EnterCell { at, text: "text in A12".into() }).accepted());
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotSetLayout {
+        sheet: at.sheet(), revision: book.host().revision().get(), part: table.part,
+        rows: vec![0, 3], columns: Vec::new(), pages: table.page_fields.iter().map(|page| page.field).collect(), values: None,
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(measured(&book, "P_read"), excel_measured("grow", "after"));
+    // Emptied by typing, too.
+    assert!(book.dispatch(SkinIntent::EnterCell { at, text: String::new() }).accepted());
+    assert_eq!(measured(&book, "P_read"), excel_measured("grow", "textCleared"));
+    refresh(&mut book).unwrap();
+    assert_eq!(measured(&book, "P_read"), excel_measured("grow", "afterRefresh"));
+}
+
+#[test]
+/// Native-only: opens the workbook that Excel saved.
+fn dc_2y7n7__a_pivot_table_is_cut_and_pasted_whole() {
+    let area = |sheet, [top, left, bottom, right]: [u32; 4]| {
+        GridArea::new(CellKey::new(sheet, top, left).unwrap(), CellKey::new(sheet, bottom, right).unwrap()).unwrap()
+    };
+    for (case, to, formula) in [("cutD10", 10, "E17"), ("cutD1", 1, "E8")] {
+        let mut book = open(MOVED[0]);
+        let sheet = book.host().model().definitions().pivots().tables().find(|table| table.name == "P_read").unwrap().area.sheet();
+        let reads = CellKey::new(sheet, 30, 1).unwrap();
+        assert!(book.dispatch(SkinIntent::EnterCell { at: reads, text: "=B9".into() }).accepted());
+        // The table without its filters does not move.
+        let part = book.dispatch(SkinIntent::Copy { from: area(sheet, [5, 1, 9, 2]), to: area(sheet, [to, 4, to, 4]), cut: true });
+        assert!(part.error.as_ref().unwrap().to_string().contains("We can't make this change for the selected cells because it will affect a PivotTable."), "{part:?}");
+        assert_eq!(measured(&book, "P_read"), excel_measured("cut1D10", "after"));
+        let moved = book.dispatch(SkinIntent::Copy { from: area(sheet, [2, 1, 9, 2]), to: area(sheet, [to, 4, to, 4]), cut: true });
+        assert!(moved.accepted(), "{case}: {moved:?}");
+        for book in [&open(&saved(&mut book)), &book] {
+            assert_eq!(measured(book, "P_read"), excel_measured(case, "after"), "{case}");
+            // The formula that read the grand total follows it.
+            let table = book.host().model().definitions().pivots().tables().find(|table| table.name == "P_read").unwrap();
+            let reads = CellKey::new(table.area.sheet(), 30, 1).unwrap();
+            let Some(calc_host::CellInput::Formula(read)) = book.host().model().cell(reads) else { panic!("{case}: no formula") };
+            assert_eq!(read.text().to_string_lossy().trim_start_matches('='), formula, "{case}");
+        }
+        assert_eq!(cell(&book, reads), "150");
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(measured(&book, "P_read"), excel_measured(case, "before"), "{case} undone");
+        assert_eq!(cell(&book, reads), "150");
+    }
+}
+
+#[test]
+/// Native-only: opens a workbook saved by Excel.
+fn dc_2y7n7__a_pivot_table_is_made_after_rows_and_columns_were_inserted() {
+    use calc_host::{Axis, AxisChange, AxisEdit};
+    let fields = PivotFields { rows: vec![1], values: vec![(3, "sum".into())], pages: vec![0], ..Default::default() };
+    let want = shown(&started(&fields));
+    let mut book = started(&fields);
+    let source_sheet = book.host().model().definitions().tables().first().map(|table| table.area.sheet());
+    assert_eq!(source_sheet, None, "the source is a plain range");
+    let first = book.host().model().definitions().pivots().tables().next().unwrap().clone();
+    let source = book.host().model().sheets().iter().map(|sheet| sheet.id())
+        .find(|&sheet| cell(&book, CellKey::new(sheet, 60, 1).unwrap()) == "Region").unwrap();
+    for (axis, change, at, count) in [(Axis::Rows, AxisChange::Insert, 50, 3), (Axis::Rows, AxisChange::Delete, 40, 1), (Axis::Columns, AxisChange::Insert, 1, 2)] {
+        let receipt = book.dispatch(SkinIntent::EditAxis(AxisEdit::new(source, axis, change, at, count).unwrap()));
+        assert!(receipt.accepted(), "{receipt:?}");
+    }
+    let at = |row, column| CellKey::new(source, row, column).unwrap();
+    assert_eq!(cell(&book, at(62, 3)), "Region");
+    let made = book.prepare_pivot_on_new_sheet(GridArea::new(at(62, 3), at(70, 7)).unwrap(), source, &fields).unwrap();
+    commit(&mut book, made.edits);
+    let second = |book: &HostSession| {
+        let table = book.host().model().definitions().pivots().tables().find(|table| table.name != first.name).unwrap().clone();
+        (measured(book, &table.name), table.name)
+    };
+    let (cells, name) = second(&book);
+    assert_eq!(cells, measured(&book, &first.name), "as the one made before");
+    assert!(want.contains("Ink|130"), "{want}");
+    // A changed source cell shows after a refresh, also in the saved workbook.
+    assert!(book.dispatch(SkinIntent::EnterCell { at: at(63, 6), text: "1010".into() }).accepted());
+    let mut again = open(&saved(&mut book));
+    assert_eq!(second(&again), (cells, name));
+    for book in [&mut again, &mut book] {
+        let table = book.host().model().definitions().pivots().tables().find(|table| table.name != first.name).unwrap().clone();
+        let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotRefresh {
+            sheet: table.area.sheet(), revision: book.host().revision().get(), part: table.part,
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+        assert!(second(book).0.contains("=1230"), "{}", second(book).0);
+    }
+}
+
+#[test]
+/// Native-only: opens the workbook that Excel saved.
+fn dc_2y7n7__merged_cells_of_this_session_are_no_room_for_a_pivot_table() {
+    let mut book = open(MOVED[0]);
+    let table = book.host().model().definitions().pivots().tables().find(|table| table.name == "P_read").unwrap().clone();
+    let sheet = table.area.sheet();
+    let merged = GridArea::new(CellKey::new(sheet, 12, 4).unwrap(), CellKey::new(sheet, 12, 5).unwrap()).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::Merges { sheet, areas: vec![merged] }] }).accepted());
+    let mut go = |to: &str| book.dispatch(SkinIntent::Command(WorkbookCommand::PivotMove {
+        sheet, revision: book.host().revision().get(), part: table.part.clone(), destination: to.into(),
+    })).accepted();
+    assert!(!go("D10"));
+    assert!(go("D20"));
 }

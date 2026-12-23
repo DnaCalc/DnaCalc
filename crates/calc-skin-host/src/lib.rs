@@ -29,6 +29,7 @@ mod macros;
 mod names;
 mod omml;
 mod page_setup;
+mod pace;
 mod palette;
 mod properties;
 mod picture;
@@ -66,6 +67,7 @@ pub use addins::{
 };
 pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
+pub use pace::Pace;
 pub use macros::{MacroCarrier, RunningProject};
 pub use office_connection::OfficeConnection;
 pub use office_panes::OfficePane;
@@ -843,6 +845,25 @@ impl SkinHost {
     pub fn has_pending_calculation(&self) -> bool {
         let state = self.state.borrow();
         !state.runtime.macro_waits() && state.session().has_pending_calculation()
+    }
+
+    /// What the calculation in progress is at, in words for a diagnostic log; empty while there is none. The
+    /// part after `;` changes as it goes on.
+    pub fn describe_calculation(&self) -> String {
+        let state = self.state.borrow();
+        let session = state.session();
+        if !session.has_unfinished_calculation() {
+            return String::new();
+        }
+        let host = session.host();
+        let yes = |held: bool| if held { "yes" } else { "no" };
+        format!(
+            "active, can go on: {}, a macro waits: {}, waits for outside answers: {}; {}%",
+            yes(host.has_pending_calculation()),
+            yes(state.runtime.macro_waits()),
+            yes(!host.pending_async().is_empty()),
+            host.calculation_percent().map_or("?".into(), |percent| percent.to_string()),
+        )
     }
 
     /// Drive one host calculation slice. A carrier calls this while work remains.

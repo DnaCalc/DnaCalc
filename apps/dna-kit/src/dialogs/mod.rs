@@ -235,3 +235,28 @@ pub fn absolute_area(area: Area) -> String {
     let cell = |at: calc_skin::grid::Key| format!("${}${}", calc_skin::address::column_letters(at.3), at.2);
     if area.0 == area.1 { cell(area.0) } else { format!("{}:{}", cell(area.0), cell(area.1)) }
 }
+
+#[cfg(test)]
+mod layout_tests {
+    use crate::dialog::{State, Target, layout::{layout, tests::{SIZES, sound}}};
+    use calc_skin::grid::{Area, Key, Sheet};
+
+    #[test]
+    fn dc_sei2d__every_dialog_has_a_place_for_each_control() {
+        let at = Key(0, 1, 1, 1);
+        let target = Target {
+            workbook: calc_skin::WorkbookId(1),
+            revision: calc_skin::Revision(1),
+            sheet: Sheet(0, 1),
+            areas: vec![Area(at, at)],
+            active: at,
+        };
+        for family in super::FAMILIES {
+            let spec = (family.spec)(&target);
+            let state = State::new(spec.clone(), []);
+            let placed = layout(&spec, &|id| (family.shown)(&state, id), SIZES);
+            sound(family.id, &placed);
+            assert!(placed.width < 1000. && placed.height < 560., "{}: {} by {}", family.id, placed.width, placed.height);
+        }
+    }
+}

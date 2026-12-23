@@ -3,13 +3,15 @@
 //! [`Board`] is one form in it. It holds the [`Form`] as CalcForms has it, so that the next one
 //! costs only its differences.
 
-use crate::form::{Control, Event, FONT, FONT_SIZE, Form, Kind, Look, Value};
+use crate::form::{Control, Event, FONT, FONT_SIZE, Form, Kind, Look, Pick, Value};
 use calc_form_drawing::PageLetters;
+use calcforms_calcvba_adapter::{extra, office};
 use calcforms_calcvba_adapter::surface::{self, SharedShaper, SurfaceFactory};
 use calcforms_pal::scene::{FontFace, TextKey, TextShaper};
 use calcvba_hal::adapters::builder::HostBuilder;
 use calcvba_hal::callbacks::HostCallbacks;
 use calcvba_hal::model::{HalProfileId, HostPolicy, WasmRuntimeClass};
+use calcvba_host::portability::Mode;
 use calcvba_host::{Backend, BoundProcedure, Module, OwnedSession};
 use calcvba_runtime::Variant;
 use calcvba_symbol::manifest as m;
@@ -21,7 +23,6 @@ use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, String>;
 
-const LIBRARY: &str = "MSForms";
 /// The radius of the corners of buttons and fields, in points.
 const CORNER: f64 = 2.25;
 
@@ -61,6 +62,24 @@ pub fn ready() -> bool {
 /// Compile the library now, which holds the page for a moment.
 pub fn warm() -> Result<()> {
     runtime().map(drop)
+}
+
+/// Compile the library soon after the page has shown itself, so that the first form opens at once.
+pub fn warm_soon() {
+    leptos::prelude::set_timeout(
+        || {
+            // One form that no one sees: the browser then has the code of the usual controls ready too.
+            let text = Kind::Text { lines: false, secret: false, locked: false, most: 0 };
+            let kinds = [Kind::Label { wrap: false }, text, Kind::Check, Kind::Drop, Kind::Button { default: true }];
+            let controls = kinds.into_iter().enumerate().map(|(at, kind)| {
+                let place = crate::Place { x: 6.0, y: 24.0 * at as f64, w: 60.0, h: 18.0 };
+                Control { caption: "Text".into(), ..Control::new(format!("c{at}"), kind, place) }
+            });
+            let form = Form { title: String::new(), width: 100.0, height: 140.0, controls: controls.collect() };
+            let _ = Board::open(&form, Look::default()).and_then(|mut board| board.drawing());
+        },
+        std::time::Duration::from_millis(1500),
+    );
 }
 
 fn runtime() -> Result<Rc<Runtime>> {
@@ -126,44 +145,25 @@ fn flag(value: bool) -> Variant {
 
 impl Runtime {
     fn new(shaper: SharedShaper) -> Result<Self> {
-        let mut library = calcforms_calcvba_adapter::library_modules();
-        for module in &mut library {
-            if module.module_kind == m::ModuleKind::Class {
-                module.attributes.vb_exposed = true;
-                module.attributes.vb_creatable = true;
-            }
-        }
         let unit = |name: &str, module_kind, source: &str| m::ModuleUnit {
             module_name: name.into(),
             module_kind,
             attributes: m::ModuleAttributes::named(name),
             source: source.into(),
         };
-        let project = |name: &str, modules, references, reference_projects| m::SymbolProjectManifest {
-            project_name: name.into(),
+        let project = m::SymbolProjectManifest {
+            project_name: "DnaForms".into(),
             project_kind: m::ProjectKind::Library,
-            modules,
-            references,
-            reference_projects,
+            modules: vec![
+                unit("Watch", m::ModuleKind::Class, include_str!("../vba/Watch.cls")),
+                unit("Host", m::ModuleKind::Procedural, include_str!("../vba/Host.bas")),
+            ],
+            references: vec![office::library_reference(), extra::reference()],
+            reference_projects: vec![office::library_declarations(), extra::declarations()],
             conditional_constants: Default::default(),
             conditional_compilation_target: Default::default(),
             codepage: None,
         };
-        let own = project(
-            "DnaForms",
-            vec![
-                unit("Watch", m::ModuleKind::Class, include_str!("../vba/Watch.cls")),
-                unit("Host", m::ModuleKind::Procedural, include_str!("../vba/Host.bas")),
-            ],
-            vec![m::ProjectReference::Project { referenced_project_name: LIBRARY.into() }],
-            vec![m::ReferencedProjectManifest {
-                project_name: LIBRARY.into(),
-                project_kind: m::ProjectKind::Library,
-                modules: library.clone(),
-                conditional_constants: Default::default(),
-                conditional_compilation_target: None,
-            }],
-        );
         let surface = Arc::new(SurfaceFactory::with_shaper(shaper));
         let objects = Arc::new(calcvba_com::PortableComProjection::new());
         surface::register_surface(&objects, surface.clone());
@@ -174,9 +174,14 @@ impl Runtime {
             .callbacks(Arc::new(Quiet))
             .portable_objects(objects)
             .build();
-        let graph = [project(LIBRARY, library, vec![], vec![]), own];
-        let session = Module::load_project_graph(&graph, &calcvba_symbol::CatalogTypeLibResolver)
-            .map_err(|error| format!("the forms library does not compile: {error}"))?
+        // The library comes compiled from the build.
+        let session = Module::load_project_with_compiled_references(
+            &project,
+            &[office::library_image(), extra::image()],
+            &calcvba_symbol::CatalogTypeLibResolver,
+            Mode::WindowsFaithful,
+        )
+        .map_err(|error| format!("DNA Calc's forms do not compile: {error}"))?
             .with_host(host)
             .into_session(Backend::Interpreter)
             .map_err(|error| format!("the forms library does not start: {error}"))?;
@@ -298,6 +303,12 @@ impl Board {
                     }
                     ("ListBox", extra)
                 }
+                Kind::Palette { columns, automatic, automatic_color, none, more, drop } => (
+                    "ColorPalette",
+                    [&columns.to_string(), automatic, &automatic_color.to_string(), none, more, &drop.to_string()]
+                        .map(String::as_str)
+                        .join("\t"),
+                ),
                 Kind::Drop => ("Drop", String::new()),
                 Kind::Combo => ("ComboBox", String::new()),
                 Kind::Spin => ("SpinButton", String::new()),
@@ -349,7 +360,26 @@ impl Board {
         if control.items.is_empty() && self.form.controls.iter().all(|old| old.id != control.id || old.items.is_empty()) {
             return Ok(());
         }
-        let rows: Vec<String> = control.items.iter().map(|row| row.join("\t").replace('\n', " ")).collect();
+        let clean = |row: &[String], between: &str| row.join(between).replace('\n', " ");
+        let rows: Vec<String> = if matches!(control.kind, Kind::Palette { .. }) {
+            // One line for each heading, with the colors under it.
+            let mut sections: Vec<String> = Vec::new();
+            for row in &control.items {
+                if row.len() < 2 {
+                    sections.push(clean(row, ""));
+                    continue;
+                }
+                if sections.is_empty() {
+                    sections.push(String::new());
+                }
+                let section = sections.last_mut().expect("there is one");
+                section.push('\t');
+                section.push_str(&clean(row, " "));
+            }
+            sections
+        } else {
+            control.items.iter().map(|row| clean(row, "\t")).collect()
+        };
         self.runtime.call("SetItems", &[text(&control.id), text(&rows.join("\n"))]).map(drop)
     }
 
@@ -361,6 +391,13 @@ impl Board {
             (Kind::Drop | Kind::Tabs | Kind::List { many: false, .. }, Value::Rows(rows)) => {
                 rows.first().map_or("-1".into(), usize::to_string)
             }
+            (_, Value::Color(pick)) => match pick {
+                Pick::Nothing => -1,
+                Pick::Automatic => -2,
+                Pick::NoColor => -3,
+                Pick::Color(at) => *at as i64,
+            }
+            .to_string(),
             (_, Value::Rows(rows)) => rows.iter().map(usize::to_string).collect::<Vec<_>>().join(","),
         };
         self.runtime.call("SetValue", &[text(&control.id), text(&value)]).map(drop)
@@ -373,11 +410,13 @@ impl Board {
             && self.form.controls.iter().zip(&form.controls).all(|(old, new)| old.is_same_control(new));
         if !same || self.runtime.look.get() != look {
             let focused = self.focused().ok().flatten();
+            let selection = self.selection().ok().flatten();
             self.build(form, look)?;
             if let Some(focused) = focused
                 && form.controls.iter().any(|control| control.id == focused && control.takes_focus())
             {
-                self.focus(&focused)?;
+                // The person goes on typing where they were.
+                self.focus_at(&focused, selection.unwrap_or((0, -1)))?;
             }
             return Ok(());
         }
@@ -430,12 +469,24 @@ impl Board {
         Ok(Some(self.runtime.ask("Focused")?).filter(|name| !name.is_empty()))
     }
 
+    /// A text field that gets the focus has its whole text chosen, so that typing replaces it.
     pub fn focus(&mut self, id: &str) -> Result<Vec<Event>> {
+        self.focus_at(id, (0, -1))
+    }
+
+    /// Where the insertion point of the text field with the focus is, and how much of the text is chosen.
+    fn selection(&self) -> Result<Option<(i32, i32)>> {
+        let listed = calc_form_drawing::controls(&self.runtime.ask("Described")?)?;
+        let focused = listed.as_array().and_then(|list| list.iter().find(|entry| entry["focused"] == true && entry["name"] != ""));
+        Ok(focused.and_then(|entry| Some((entry["start"].as_i64()? as i32, entry["length"].as_i64()? as i32))))
+    }
+
+    fn focus_at(&mut self, id: &str, (start, length): (i32, i32)) -> Result<Vec<Event>> {
         self.choose()?;
         if self.control(id).is_some_and(|control| control.kind == Kind::Hole) {
             return Ok(vec![Event::EnteredHole { id: id.into(), forwards: true }]);
         }
-        self.runtime.call("Focus", &[text(id)])?;
+        self.runtime.call("Focus", &[text(id), whole(start), whole(length)])?;
         self.take()
     }
 
@@ -491,9 +542,45 @@ impl Board {
             let focused = self.focused()?;
             return self.focus_beside(focused.as_deref(), shift & 1 == 0);
         }
+        let step = match code {
+            37 | 38 => Some(false),
+            39 | 40 => Some(true),
+            _ => None,
+        };
+        if let Some(forwards) = step.filter(|_| shift & 7 == 0)
+            && let Some(at) = self.focused()?.and_then(|id| self.form.controls.iter().position(|control| control.id == id))
+            && let Kind::Choice { group } = self.form.controls[at].kind.clone()
+        {
+            return if kind == "keydown" { self.choose_beside(at, &group, forwards) } else { Ok(Vec::new()) };
+        }
         self.choose()?;
         self.runtime.call("Key", &[text(kind), Variant::from_i16(code), Variant::from_i16(shift)])?;
         self.take()
+    }
+
+    /// The arrow keys go round the options of a set and choose the one they come to.
+    fn choose_beside(&mut self, at: usize, group: &str, forwards: bool) -> Result<Vec<Event>> {
+        let count = self.form.controls.len();
+        let next = (1..count).map(|step| if forwards { at + step } else { at + count - step } % count).find(|at| {
+            let control = &self.form.controls[*at];
+            control.takes_focus() && matches!(&control.kind, Kind::Choice { group: of } if of == group)
+        });
+        let Some(next) = next else { return Ok(Vec::new()) };
+        for control in &mut self.form.controls {
+            if matches!(&control.kind, Kind::Choice { group: of } if of == group) {
+                control.value = Value::Flag(Some(false));
+            }
+        }
+        let value = Value::Flag(Some(true));
+        self.form.controls[next].value = value.clone();
+        let id = self.form.controls[next].id.clone();
+        self.choose()?;
+        self.set(&self.form.controls[next])?;
+        let mut events = self.focus(&id)?;
+        self.runtime.call("Render", &[])?;
+        events.retain(|event| !matches!(event, Event::Changed { .. }));
+        events.push(Event::Changed { id, value });
+        Ok(events)
     }
 
     pub fn character(&mut self, letter: &str) -> Result<Vec<Event>> {
@@ -514,6 +601,10 @@ impl Board {
         let control = &self.form.controls[at];
         let value = match control.kind {
             Kind::Text { .. } | Kind::Combo => Value::Text(value.into()),
+            Kind::Palette { .. } => {
+                let row = value.parse::<usize>().ok().and_then(|row| palette_rows(control).get(row).map(|row| row.0));
+                Value::Color(row.unwrap_or_default())
+            }
             _ => Value::Rows(value.split(',').filter_map(|row| row.parse().ok()).collect()),
         };
         if !control.enabled || control.value == value {
@@ -560,6 +651,11 @@ impl Board {
                 "text" => Value::Text(value.replace('\u{1}', "\n")),
                 "flag" => Value::Flag((!value.is_empty()).then_some(value == "1")),
                 "rows" => Value::Rows(rows()),
+                "color" => Value::Color(match value {
+                    "-2" => Pick::Automatic,
+                    "-3" => Pick::NoColor,
+                    _ => value.parse().map_or(Pick::Nothing, Pick::Color),
+                }),
                 _ => continue,
             };
             let Some(at) = self.form.controls.iter().position(|control| control.id == id) else { continue };
@@ -626,8 +722,14 @@ impl Board {
                 Value::Text(value) => entry["value"] = value.as_str().into(),
                 Value::Flag(value) => entry["value"] = (*value).into(),
                 Value::Rows(rows) => entry["value"] = rows.clone().into(),
+                Value::Color(pick) => {
+                    entry["value"] = palette_rows(control).iter().position(|row| row.0 == *pick).into_iter().collect::<Vec<_>>().into();
+                }
             }
-            if !control.items.is_empty() {
+            if matches!(control.kind, Kind::Palette { .. }) {
+                let rows = palette_rows(control);
+                entry["rows"] = rows.iter().map(|(_, name, text)| serde_json::json!([name, text])).collect::<Vec<_>>().into();
+            } else if !control.items.is_empty() {
                 let row = |(at, texts): (usize, &Vec<String>)| {
                     let name = control.names.get(at).or(texts.first()).cloned().unwrap_or_default();
                     serde_json::json!([name, texts.join(" ")])
@@ -651,6 +753,21 @@ impl Board {
 /// What CalcForms' tab strip adds to the width of each tab's text.
 const TAB_PADDING: f64 = 9.0;
 
+/// The choices of a palette for its page element: each with its value there and its caption.
+fn palette_rows(control: &Control) -> Vec<(Pick, String, String)> {
+    let Kind::Palette { automatic, none, .. } = &control.kind else { return Vec::new() };
+    let first = [(Pick::Automatic, "automatic", automatic), (Pick::NoColor, "none", none)];
+    let first = first.into_iter().filter(|row| !row.2.is_empty()).map(|(pick, name, caption)| (pick, name.into(), caption.clone()));
+    let colors = control.items.iter().filter_map(|row| match row.as_slice() {
+        [color, name, ..] => Some((color, name)),
+        _ => None,
+    });
+    let colors = colors.enumerate().map(|(at, (color, name))| {
+        (Pick::Color(at), control.names.get(at).unwrap_or(color).clone(), name.clone())
+    });
+    first.chain(colors).collect()
+}
+
 fn kind_word(kind: &Kind) -> &'static str {
     match kind {
         Kind::Label { .. } => "label",
@@ -661,6 +778,7 @@ fn kind_word(kind: &Kind) -> &'static str {
         Kind::Button { .. } => "button",
         Kind::Toggle => "toggle",
         Kind::List { .. } => "list",
+        Kind::Palette { .. } => "palette",
         Kind::Drop => "drop",
         Kind::Combo => "combo",
         Kind::Spin => "spin",
@@ -726,6 +844,25 @@ mod tests {
                     ..control("drop", Kind::Drop, 9.0, 190.0, 90.0, 18.0)
                 },
                 Control { shown: false, ..control("unseen", Kind::Check, 200.0, 190.0, 90.0, 15.0) },
+                Control {
+                    items: rows(&["Theme colors", "FF0000|Red", "00FF00|Green", "0000FF|Blue"]),
+                    value: Value::Color(Pick::Color(0)),
+                    ..control(
+                        "color",
+                        Kind::Palette {
+                            columns: 8,
+                            automatic: "Automatic".into(),
+                            automatic_color: 0,
+                            none: "No Color".into(),
+                            more: String::new(),
+                            drop: false,
+                        },
+                        190.0,
+                        90.0,
+                        100.0,
+                        90.0,
+                    )
+                },
                 control("ok", Kind::Button { default: true }, 160.0, 220.0, 60.0, 20.0),
             ],
         }
@@ -755,11 +892,23 @@ mod tests {
         assert_eq!(click(&mut board, "kind=b"), [Event::Changed { id: "kind=b".into(), value: Value::Flag(Some(true)) }]);
         assert_eq!(board.control("kind=a").unwrap().value, Value::Flag(Some(false)));
 
+        // The arrow keys go round the options.
+        assert_eq!(board.key("keydown", 38, 0).unwrap(), [Event::Changed { id: "kind=a".into(), value: Value::Flag(Some(true)) }]);
+        assert_eq!(board.focused().unwrap().as_deref(), Some("kind=a"));
+        assert_eq!(board.key("keydown", 37, 0).unwrap(), [Event::Changed { id: "kind=b".into(), value: Value::Flag(Some(true)) }]);
+        assert_eq!(board.control("kind=a").unwrap().value, Value::Flag(Some(false)));
+
         // Tab: from the options to the text field, past the label; then typing.
         assert_eq!(board.key("keydown", 9, 0).unwrap(), []);
         assert_eq!(board.focused().unwrap().as_deref(), Some("text"));
+        assert_eq!(board.selection().unwrap(), Some((0, 3)), "typing replaces the text");
         board.key("keydown", 35, 0).unwrap();
         assert_eq!(board.character("d").unwrap(), [Event::Changed { id: "text".into(), value: Value::Text("abcd".into()) }]);
+        // One control fewer, and the person types on.
+        let mut fewer = board.form.clone();
+        fewer.controls.retain(|control| control.id != "unseen");
+        board.update(&fewer, look).unwrap();
+        assert_eq!(board.selection().unwrap(), Some((4, 0)));
         // The spin arrows take no focus; after the list comes the hole.
         board.focus("list").unwrap();
         assert_eq!(board.key("keydown", 40, 0).unwrap(), [Event::Changed { id: "list".into(), value: Value::Rows(vec![2]) }]);
@@ -768,6 +917,10 @@ mod tests {
         assert_eq!(board.focused().unwrap().as_deref(), Some("drop"));
         assert_eq!(board.key("keydown", 38, 0).unwrap(), [Event::Changed { id: "drop".into(), value: Value::Rows(vec![0]) }]);
 
+        assert_eq!(board.enter("color", "1").unwrap(), [Event::Changed { id: "color".into(), value: Value::Color(Pick::NoColor) }]);
+        let changed = click(&mut board, "color");
+        assert!(matches!(changed.as_slice(), [Event::Changed { value: Value::Color(Pick::Color(_)), .. }]), "{changed:?}");
+
         // The owner's answer: a value of its own, a grey field and one more row.
         form = board.form.clone();
         for control in &mut form.controls {
@@ -775,7 +928,6 @@ mod tests {
                 "text" => control.value = Value::Text("owner".into()),
                 "check" => control.enabled = false,
                 "list" => control.items.push(vec!["r4".into(), "w".into()]),
-                "unseen" => control.shown = true,
                 _ => {}
             }
         }
@@ -791,6 +943,23 @@ mod tests {
         drop(other);
         board.focus("text").unwrap();
         assert_eq!(board.focused().unwrap().as_deref(), Some("text"));
+    }
+
+    /// `cargo test --release -p dna-forms -- --ignored --nocapture time_of`
+    #[test]
+    #[ignore = "a measurement"]
+    fn time_of_the_first_form_and_of_the_next() {
+        let at = std::time::Instant::now();
+        warm().unwrap();
+        let compiled = at.elapsed();
+        let mut board = Board::open(&sample(), Look::default()).unwrap();
+        board.drawing().unwrap();
+        let opened = at.elapsed();
+        for _ in 0..10 {
+            click(&mut board, "check");
+            board.drawing().unwrap();
+        }
+        println!("compiled {compiled:?}, opened {:?}, a click {:?}", opened - compiled, (at.elapsed() - opened) / 10);
     }
 
     #[test]
