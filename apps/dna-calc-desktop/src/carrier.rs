@@ -12,31 +12,58 @@ use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-/// The regional settings every workbook of the program opens with: en-US (the browser page's
-/// locale when the browser names none) with the short date and clock Windows reports now.
-pub(crate) fn regional_options() -> calc_host::HostOptions {
-    #[cfg(windows)]
-    let (short_date, time_leading_zero) = (
-        calc_xll_host::windows_short_date().ok(),
-        calc_xll_host::windows_time_leading_zero().unwrap_or_default(),
-    );
-    #[cfg(not(windows))]
-    let (short_date, time_leading_zero) = (None::<String>, false);
-    classic_options(short_date.as_deref(), time_leading_zero)
+/// What Windows reports of the user's region. A part it does not report keeps the region's own setting.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WindowsRegion {
+    /// The regional format's name, such as `en-ZA`.
+    pub name: Option<String>,
+    /// Decimal, thousands and list separators.
+    pub separators: Option<[String; 3]>,
+    /// The currency symbol, and Win32's numbers of the positive and the negative form.
+    pub currency: Option<(String, u32, u32)>,
+    pub short_date: Option<String>,
+    pub time_leading_zero: bool,
 }
 
-/// Regional settings of Classic's primary workbook, for both new and opened files.
-pub(crate) fn classic_options(short_date: Option<&str>, time_leading_zero: bool) -> calc_host::HostOptions {
-    use calc_func::locale::{CANONICAL_LOCALE_IDS, format_profile};
-
-    let mut options = calc_host::HostOptions {
-        locale: calc_host::FormatProfile::for_culture("en-US"),
-        ..calc_host::HostOptions::default()
+/// The regional settings every workbook of the program opens with: the Windows region as it is set now.
+pub(crate) fn regional_options() -> calc_host::HostOptions {
+    #[cfg(windows)]
+    let region = WindowsRegion {
+        name: calc_xll_host::windows_region().ok(),
+        separators: calc_xll_host::windows_separators().ok(),
+        currency: calc_xll_host::windows_currency().ok(),
+        short_date: calc_xll_host::windows_short_date().ok(),
+        time_leading_zero: calc_xll_host::windows_time_leading_zero().unwrap_or_default(),
     };
-    options.time_leading_zero = time_leading_zero;
+    #[cfg(not(windows))]
+    let region = WindowsRegion::default();
+    classic_options(&region)
+}
+
+/// Regional settings of Classic's primary workbook, for both new and opened files: the region's profile, or that of
+/// en-US for a region we have none for, with what the user changed in Windows.
+pub(crate) fn classic_options(region: &WindowsRegion) -> calc_host::HostOptions {
+    use calc_func::locale::{CANONICAL_LOCALE_IDS, format_profile};
+    use calc_host::FormatProfile;
+
+    let mut profile = region.name.as_deref().and_then(FormatProfile::for_culture)
+        .or_else(|| FormatProfile::for_culture("en-US"))
+        .expect("the en-US profile");
+    if let Some([decimal, thousands, list]) = &region.separators {
+        if let Some(own) = profile.with_separators(decimal, thousands)
+            && (own.decimal_separator, own.thousands_separator) != (profile.decimal_separator, profile.thousands_separator)
+        {
+            profile = own;
+        }
+        // Between arguments Excel uses a semicolon where the comma is the decimal separator.
+        profile.list_separator = if list == ";" || profile.decimal_separator == "," { ";" } else { "," };
+    }
+    if let Some((symbol, positive, negative)) = &region.currency {
+        set_currency(&mut profile, symbol, *positive, *negative);
+    }
     // Windows lets the user override the short date independently of
     // currency and numeric separators. Use a supported date pattern only.
-    if let (Some(profile), Some(pattern)) = (options.locale.as_mut(), short_date)
+    if let Some(pattern) = &region.short_date
         && let Some(date) = CANONICAL_LOCALE_IDS
             .into_iter()
             .map(format_profile)
@@ -46,7 +73,50 @@ pub(crate) fn classic_options(short_date: Option<&str>, time_leading_zero: bool)
         profile.short_date_order = date.short_date_order;
         profile.date_separator = date.date_separator;
     }
-    options
+    calc_host::HostOptions {
+        locale: Some(profile),
+        time_leading_zero: region.time_leading_zero,
+        ..calc_host::HostOptions::default()
+    }
+}
+
+/// Take the currency Windows reports: `positive` is LOCALE_ICURRENCY and `negative` LOCALE_INEGCURR.
+fn set_currency(profile: &mut calc_host::FormatProfile, symbol: &str, positive: u32, negative: u32) {
+    use calc_func::locale::{CurrencyNegativePattern as Negative, CurrencyPlacement, CurrencySpacing};
+
+    if !symbol.is_empty() {
+        profile.currency_symbol = kept(symbol);
+    }
+    let Some((placement, spacing)) = (match positive {
+        0 => Some((CurrencyPlacement::Before, CurrencySpacing::None)),
+        1 => Some((CurrencyPlacement::After, CurrencySpacing::None)),
+        2 => Some((CurrencyPlacement::Before, CurrencySpacing::Space)),
+        3 => Some((CurrencyPlacement::After, CurrencySpacing::Space)),
+        _ => None,
+    }) else {
+        return;
+    };
+    (profile.currency_placement, profile.currency_spacing) = (placement, spacing);
+    profile.currency_negative_pattern = match negative {
+        0 | 4 | 14 | 15 => Negative::Parentheses,
+        1 | 5 | 8 | 9 => Negative::LeadingMinus,
+        2 | 12 => Negative::MinusOnAmount,
+        3 | 7 | 10 | 11 => Negative::TrailingMinus,
+        // `1.1-$` and `1.1- $`, which no profile has.
+        _ => profile.currency_negative_pattern,
+    };
+}
+
+/// `symbol` for the life of the program, stored once however often it is read.
+fn kept(symbol: &str) -> &'static str {
+    static KEPT: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let mut held = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(same) = held.iter().find(|own| **own == symbol) {
+        return same;
+    }
+    let own: &'static str = Box::leak(symbol.into());
+    held.push(own);
+    own
 }
 
 /// The keyboard formats use the Windows clock and currency settings without
@@ -354,7 +424,7 @@ mod tests {
             (Some("unsupported"), "m/d/yyyy", "12/9/2025"),
             (None, "m/d/yyyy", "12/9/2025"),
         ] {
-            let options = classic_options(setting, false);
+            let options = classic_options(&WindowsRegion { short_date: setting.map(str::to_owned), ..Default::default() });
             let profile = options.locale.unwrap();
             assert_eq!(profile.decimal_separator, ".");
             assert_eq!(profile.thousands_separator, ",");
@@ -384,6 +454,47 @@ mod tests {
         }
     }
 
+    /// Native-only: uses the desktop workbook settings. The answers are Excel's (docs/research/locale-regions-2026-12-23);
+    /// each region's numbers are those Windows gives for it.
+    #[test]
+    fn dc_ezvt0__a_workbook_opens_in_the_windows_region() {
+        use calc_host::{HostSession, MemorySource, OpenPolicy, ProjectedValue, ProjectionRequest, SkinIntent, blank_package, value::CellKey};
+        use std::sync::Arc;
+
+        let region = |name: &str, separators: [&str; 3], currency: (&str, u32, u32)| WindowsRegion {
+            name: Some(name.into()),
+            separators: Some(separators.map(str::to_owned)),
+            currency: Some((currency.0.into(), currency.1, currency.2)),
+            ..Default::default()
+        };
+        for (region, entry, value, dollar) in [
+            (region("en-ZA", [".", "\u{a0}", ","], ("R", 0, 1)), "R5", 5.0, "-R1 234.57"),
+            (region("en-ZA", [",", "\u{a0}", ";"], ("R", 0, 1)), "2,5", 2.5, "-R1 234,57"),
+            (region("en-US", [".", ",", ","], ("$", 0, 0)), "$5", 5.0, "($1,234.57)"),
+            (region("en-GB", [".", ",", ","], ("£", 0, 1)), "£5", 5.0, "-£1,234.57"),
+            (region("de-DE", [",", ".", ";"], ("€", 3, 8)), "2,5", 2.5, "-1.234,57 €"),
+            (region("de-CH", [".", "\u{2019}", ";"], ("CHF", 2, 2)), "2.5", 2.5, "CHF -1\u{2019}234.57"),
+            // A region without a profile of its own keeps the user's separators and currency.
+            (region("da-DK", [",", ".", ";"], ("kr.", 3, 8)), "2,5", 2.5, "-1.234,57 kr."),
+        ] {
+            let options = classic_options(&region);
+            let mut book = HostSession::open(Arc::new(MemorySource::new(blank_package())), &OpenPolicy::default(), options).unwrap();
+            let sheet = book.host().sheets()[0].id();
+            let [typed, formula] = [1, 2].map(|row| CellKey::new(sheet, row, 1).unwrap());
+            for (at, text) in [(typed, entry), (formula, "=DOLLAR(-1234567/1000)")] {
+                let receipt = book.dispatch(SkinIntent::EnterCell { at, text: text.into() });
+                assert!(receipt.accepted(), "{region:?}: {receipt:?}");
+            }
+            let page = calc_host::project(book.host(), &ProjectionRequest { cells: vec![typed, formula] }).unwrap();
+            let shown = |index: usize| match page.cells()[index].value() {
+                ProjectedValue::Literal(value) | ProjectedValue::Calculated { value, .. } => value.clone(),
+                other => panic!("{region:?}: {other:?}"),
+            };
+            assert_eq!(shown(0), calc_value::CalcValue::number(value), "{region:?}");
+            assert_eq!(shown(1).as_text().map(|text| text.to_string_lossy()).as_deref(), Some(dollar), "{region:?}");
+        }
+    }
+
     /// Native-only: uses Classic's desktop settings and reopens its saved workbook.
     #[test]
     fn classic_builtin_date_time_respects_the_windows_hour_setting_after_reopen() {
@@ -391,7 +502,11 @@ mod tests {
         use std::sync::Arc;
 
         for (pad, time) in [(true, "07:05"), (false, "7:05")] {
-            let options = classic_options(Some("yyyy/MM/dd"), pad);
+            let options = classic_options(&WindowsRegion {
+                short_date: Some("yyyy/MM/dd".into()),
+                time_leading_zero: pad,
+                ..Default::default()
+            });
             let open = |bytes| HostSession::open(
                 Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), options.clone(),
             ).unwrap();

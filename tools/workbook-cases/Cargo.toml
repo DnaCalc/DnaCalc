@@ -16,7 +16,7 @@ calc-fml = { path = "../../crates/calc-fml" }
 calc-func = { path = "../../crates/calc-func" }
 calc-host = { path = "../../crates/calc-host", features = ["schedule-trace"] }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "256f9cfb8914267d5584f20f8ffa209d3c8153d0" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "0b52476c948b30c666da75c569960a4aadc725e5" }
 calc-verdict = { path = "../calc-verdict" }
 smart-fuzz = { path = "../smart-fuzz" }
 miniz_oxide = "=0.8.9"

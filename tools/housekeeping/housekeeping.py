@@ -57,7 +57,7 @@ def day(days):
 
 # Runs on each Linux host. Clones count only when idle for a day, so a working lane is never listed.
 # 23 Dec 2026: three of three messages for the owner said "Nothing to decide", so that one is no message.
-FOR_OWNER = r'^#+ *For the owner[: ]*\n(?!\s*Nothing (to decide|for the owner)\b)'
+FOR_OWNER = r'^#+ *For the owner[: ]*\n(?![\s*-]*Nothing (to decide|for the owner)\b)'
 PROBE = r'''
 import csv, glob, json, os, re, subprocess, sys, time, collections
 H =os.path.expanduser('~'); out = {'clones': [], 'fuzz': None}

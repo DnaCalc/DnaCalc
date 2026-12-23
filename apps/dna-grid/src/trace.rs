@@ -205,10 +205,10 @@ fn arrows(
             })
             .collect::<BTreeSet<_>>();
         request_animation_frame(move || {
-            if page.get_untracked() != page_at_read || session.stamp() != stamp_at_read {
+            if page.try_get_untracked().is_none_or(|page| page != page_at_read) || session.stamp() != stamp_at_read {
                 return;
             }
-            let Some(content) = content.get_untracked() else {
+            let Some(content) = content.try_get_untracked().flatten() else {
                 return;
             };
             let centre = |at| {

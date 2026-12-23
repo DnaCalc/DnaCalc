@@ -517,8 +517,10 @@ fn bar_view(
             nav.set(keys);
         }
         request_animation_frame(move || {
-            // A quick second key can have run the entry already, and its dialog has the keys then.
-            let here = root.get_untracked().is_some_and(|bar| bar.contains(document().active_element().as_deref()));
+            // A quick second key can have run the entry already, and its dialog has the keys then. The bar itself
+            // can be gone.
+            let Some(root) = root.try_get_untracked() else { return };
+            let here = root.is_some_and(|bar| bar.contains(document().active_element().as_deref()));
             if let (true, Some((id, _))) = (here, target()) {
                 focus_node(&id);
             }
@@ -680,8 +682,11 @@ fn bar_view(
     });
     on_cleanup(move || away.remove());
     if kind.folds() {
+        // It runs a frame late, when the bar may already be gone: opening a workbook draws the bars anew.
         let refit = move || {
-            let (Some(bar), Some(row)) = (root.get_untracked(), measure.get_untracked()) else { return };
+            let (Some(Some(bar)), Some(Some(row))) = (root.try_get_untracked(), measure.try_get_untracked()) else {
+                return;
+            };
             let entries = row.children();
             let widths: Vec<i32> = (0..entries.length())
                 .filter_map(|index| entries.item(index))
@@ -1612,7 +1617,7 @@ pub fn ribbon_with(
                 let measured = StoredValue::new((None::<bool>, vec![BTreeMap::<usize, f64>::new(); count]));
                 let names = StoredValue::new(groups.iter().map(|(label, _)| label.chars().count()).collect::<Vec<usize>>());
                 let refit = move || {
-                    let Some(panel) = panel.get_untracked() else { return };
+                    let Some(panel) = panel.try_get_untracked().flatten() else { return };
                     let low = web_sys::window().and_then(|window| window.inner_height().ok()).and_then(|height| height.as_f64()).is_some_and(|height| height < LOW_WINDOW);
                     if measured.with_value(|(was, _)| was.is_some_and(|was| was != low)) {
                         // The groups have another height now, and with it other widths: measure all again from full.
@@ -1724,7 +1729,7 @@ pub fn ribbon_with(
                                         // It closes when a command has run: after a press that leaves no menu open and
                                         // no box being typed in.
                                         let ran = move |_| request_animation_frame(move || {
-                                            let Some(group) = panel.get_untracked().and_then(|panel| panel.children().item(index as u32)) else { return };
+                                            let Some(group) = panel.try_get_untracked().flatten().and_then(|panel| panel.children().item(index as u32)) else { return };
                                             let menu = group.query_selector("[data-open=true]").ok().flatten().is_some();
                                             let typing = document().active_element()
                                                 .is_some_and(|active| group.contains(Some(&active)) && matches!(active.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA"));
