@@ -35342,3 +35342,53 @@ fn dc_6c98a__a_formula_with_an_unknown_function_reads_the_cells_it_names() {
     // The arguments are not evaluated, so this is no circular reference.
     assert_eq!(shown("E1"), Some(CalcValue::number(3.0)));
 }
+
+/// Excel's answers of 23 December 2026 (16.0.20625, on the bead) for a circle through a formula with an
+/// unknown function or name (dc-6c98a): a cell inside the unknown call's arguments makes none, a cell
+/// beside it does. With iteration on, no circle is reported; `=B1` there is ours, not measured.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_6c98a__only_a_cell_beside_an_unknown_call_makes_a_circle() {
+    let name = CalcValue::error(calc_value::WorksheetErrorCode::Name);
+    let number = CalcValue::number;
+    let mut wrong = Vec::new();
+    for (a1, b1, off, circular, on) in [
+        ("=NOFN(A1)", None, name.clone(), false, None),
+        ("=NOFN(A1)+1", None, name.clone(), false, None),
+        ("=SUM(NOFN(A1),1)", None, name.clone(), false, None),
+        ("=IFERROR(NOFN(A1),7)", None, number(7.0), false, None),
+        ("=IF(TRUE,1,NOFN(A1))", None, number(1.0), false, None),
+        ("=IF(TRUE,1,A1)", None, number(1.0), false, None),
+        ("=NOFN(B1)", Some("=A1"), name.clone(), false, None),
+        ("=B1", Some("=NOFN(A1)"), name.clone(), false, Some(name.clone())),
+        ("=NOFN(1)+A1", None, number(0.0), true, Some(name.clone())),
+        ("=NoName+A1", None, number(0.0), true, Some(name.clone())),
+        ("=A1+1", None, number(0.0), true, None),
+        ("=B1", Some("=A1"), number(0.0), true, None),
+    ] {
+        for iterate in [false, true] {
+            let mut session = session(&calc_host::blank_package());
+            let s = session.host().sheets()[0].id();
+            if iterate {
+                let receipt = session.dispatch(SkinIntent::Edit {
+                    edits: vec![CellEdit::SetIteration(calc_host::IterationSettings::new(true, 100, 0.001))],
+                });
+                assert!(receipt.accepted(), "{:?}", receipt.error);
+            }
+            for (address, text) in [Some(("A1", a1)), b1.map(|text| ("B1", text))].into_iter().flatten() {
+                let receipt = session.dispatch(SkinIntent::EnterCell { at: at(s, address), text: text.to_owned() });
+                assert!(receipt.accepted(), "{address}: {:?}", receipt.error);
+            }
+            let shown = |address| session_value(&session, at(s, address)).shown().map(|value| value.into_owned());
+            let expected = if iterate { on.as_ref() } else { Some(&off) };
+            let reported = session.host().circular_reported().is_some();
+            if expected.is_some_and(|expected| {
+                shown("A1").as_ref() != Some(expected) || (b1.is_some() && shown("B1").as_ref() != Some(expected))
+            }) || reported != (circular && !iterate)
+            {
+                wrong.push(format!("{a1} {b1:?} iterate {iterate}: {:?} reported {reported}", shown("A1")));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

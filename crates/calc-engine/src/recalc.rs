@@ -3746,7 +3746,7 @@ fn bind<'a>(
             let mut placed = prerequisites(instance);
             // A call of a function nobody publishes compiles to #NAME? without its arguments, and the
             // formula still names their cells (dc-6c98a).
-            if plan.callable_bindings().iter().any(|proof| proof.bound.is_none()) {
+            if calls_unknown(plan) {
                 for written in written_prerequisites(inputs, text, source, source_anchor, anchor) {
                     if !placed.contains(&written) {
                         placed.push(written);
@@ -3845,6 +3845,24 @@ fn prerequisites(instance: &FormulaInstance) -> Vec<Prerequisite> {
         }
     }
     out
+}
+
+/// Whether the plan holds a call of a function nobody publishes.
+fn calls_unknown(plan: &CompiledPlan) -> bool {
+    plan.callable_bindings().iter().any(|proof| proof.bound.is_none())
+}
+
+/// Those of a node's `placed` prerequisites its evaluation can read: not the cells named only in the
+/// arguments of an unknown call, which make no circular reference in Excel (dc-6c98a).
+fn read_prerequisites<'p>(
+    state: &EngineState,
+    node: NodeId,
+    placed: &'p [Prerequisite],
+) -> std::borrow::Cow<'p, [Prerequisite]> {
+    match state.bindings.get(&node) {
+        Some(Binding::Placed(instance, _)) if calls_unknown(instance.plan()) => prerequisites(instance).into(),
+        _ => placed.into(),
+    }
 }
 
 /// The cells a formula's text names, read as `source` stands at `source_anchor` and placed at `anchor`.
@@ -4844,7 +4862,7 @@ fn schedule(
                                 .node(*reader)
                                 .and_then(|record| record.prerequisites())
                                 .is_some_and(|placed| {
-                                    placed.iter().any(|prerequisite| {
+                                    read_prerequisites(state, *reader, placed).iter().any(|prerequisite| {
                                         prerequisite.covers(anchor)
                                             || node_areas
                                                 .iter()

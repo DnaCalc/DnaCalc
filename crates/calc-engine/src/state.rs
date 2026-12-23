@@ -1169,9 +1169,10 @@ impl EngineState {
     /// [`EngineState::circular_cells`]: after an entry closes a cycle, the caller of the repeated
     /// read for a direct reference ring as observed in Q19/Q23, or the entered cell; while the
     /// chosen cell stays circular, that cell; at first, the first circular cell the rule
-    /// holds in the saved chain's order; otherwise the first in cell order. `None` without one.
+    /// holds in the saved chain's order; otherwise the first in cell order. `None` without one, and
+    /// after a calculation with iteration on (Excel 16.0.20625, dc-6c98a).
     pub fn circular_reported(&self) -> Option<CellKey> {
-        self.circular_reported
+        self.circular_reported.filter(|_| !self.last_calculation_iterated)
     }
 
     /// Whether formulas bound from now on are traced (dc-dnbcq.1): their evaluation shows the
