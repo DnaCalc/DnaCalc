@@ -4208,6 +4208,8 @@ pub(crate) struct Closure {
     member_groups: Vec<u32>,
     /// Where each group's readers lie in `group_edges` (start and count).
     groups: Vec<(u32, u32)>,
+    /// The shared read each group is.
+    group_keys: Vec<ReadGroup>,
     /// Every group's readers, each group's run in ID order, one after the other; every one a
     /// member.
     group_edges: Vec<NodeId>,
@@ -4243,6 +4245,7 @@ impl Closure {
     }
 
     /// Every reader of the member `node`, direct or through a group, in ID order and each once.
+    #[cfg(test)]
     fn all_readers(&self, node: NodeId) -> Vec<NodeId> {
         let mut readers = self.readers(node).to_vec();
         for group in self.groups_of(node) {
@@ -4256,6 +4259,7 @@ impl Closure {
     }
 
     /// The members with all their readers, as a map: groups expanded.
+    #[cfg(test)]
     fn to_map(&self) -> BTreeMap<NodeId, Vec<NodeId>> {
         self.members
             .iter()
@@ -4773,6 +4777,7 @@ fn bounded_closure(
     > = HashMap::default();
     let mut expanded_groups: Vec<Vec<NodeId>> = Vec::new();
     let mut groups: Vec<(u32, u32)> = Vec::new();
+    let mut group_keys: Vec<ReadGroup> = Vec::new();
     let mut group_edges: Vec<NodeId> = Vec::new();
     let mut members: Vec<NodeId> = Vec::with_capacity(roots.len());
     for node in roots {
@@ -4823,6 +4828,7 @@ fn bounded_closure(
                         let count = u32::try_from(group_found.len())
                             .expect("fewer than 2^32 readers of a group");
                         groups.push((start, count));
+                        group_keys.push(*key);
                         group_edges.extend_from_slice(&group_found);
                         GroupSlot::Kept(index)
                     } else {
@@ -4914,6 +4920,7 @@ fn bounded_closure(
         edges,
         member_groups,
         groups,
+        group_keys,
         group_edges,
     })
 }
@@ -4925,9 +4932,9 @@ struct Scheduled {
 }
 
 /// The dirty closure of `roots`, in the order of the ready queue; when the dynamic prerequisites
-/// close a cycle, in the order of the placed references alone; and when the placed references
-/// close one too, the strongly connected components in the order of the ready queue, each one's
-/// members in cell order, with the members of each cycle.
+/// close a cycle, in the order of the placed references alone ([`placed_closure`]); and when the
+/// placed references close one too, the strongly connected components in the order of the ready
+/// queue, each one's members in cell order, with the members of each cycle.
 fn schedule(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -4983,36 +4990,9 @@ fn schedule(
     Ok(match ordered {
         Ok(order) => acyclic(order),
         Err(_) => {
-            let readers_of = closure.to_map();
-            // Keep only the edges a placed reference makes: a dynamic prerequisite may be stale
-            // (it is what the last evaluation read), and a formula that reads a cell evaluated
-            // later waits for it at evaluation.
-            let placed: BTreeMap<NodeId, Vec<NodeId>> = readers_of
-                .iter()
-                .map(|(node, readers)| {
-                    let anchor = live_anchor(state, *node);
-                    let node_areas = areas(*node);
-                    let kept = readers
-                        .iter()
-                        .copied()
-                        .filter(|reader| {
-                            state
-                                .node(*reader)
-                                .and_then(|record| record.prerequisites())
-                                .is_some_and(|placed| {
-                                    read_prerequisites(state, *reader, placed).iter().any(|prerequisite| {
-                                        prerequisite.covers(anchor)
-                                            || node_areas
-                                                .iter()
-                                                .any(|area| prerequisite.meets_area(*area))
-                                    })
-                                })
-                        })
-                        .collect();
-                    (*node, kept)
-                })
-                .collect();
-            match order_map(state, &placed) {
+            let placed = placed_closure(state, &closure, areas);
+            let key = |node| live_anchor(state, node);
+            match order(&placed, key, key) {
                 Ok(order) => acyclic(order),
                 Err(_) => order_with_cycles(
                     state,
@@ -5025,84 +5005,341 @@ fn schedule(
     })
 }
 
-/// The same graph's temporary integer indices for Tarjan, used by initial
-/// ordering and by a dynamic edge that joins an existing cyclic component.
-fn indexed_readers(readers_of: &BTreeMap<NodeId, Vec<NodeId>>) -> (Vec<NodeId>, Vec<Vec<usize>>) {
-    let nodes: Vec<NodeId> = readers_of.keys().copied().collect();
-    let index_of: BTreeMap<NodeId, usize> =
-        nodes.iter().enumerate().map(|(i, n)| (*n, i)).collect();
-    let edges: Vec<Vec<usize>> = nodes
-        .iter()
-        .map(|node| readers_of[node].iter().map(|r| index_of[r]).collect())
-        .collect();
-    (nodes, edges)
+/// Whether one of the placed references of `reader` reads the cell `anchor` or a cell of `areas`.
+fn placed_reads(
+    state: &EngineState,
+    reader: NodeId,
+    anchor: CellKey,
+    areas: &[GridArea],
+) -> bool {
+    state
+        .node(reader)
+        .and_then(|record| record.prerequisites())
+        .is_some_and(|placed| {
+            read_prerequisites(state, reader, placed)
+                .iter()
+                .any(|prerequisite| {
+                    prerequisite.covers(anchor)
+                        || areas.iter().any(|area| prerequisite.meets_area(*area))
+                })
+        })
 }
 
-/// The nodes of `readers_of` with its cycles: each strongly connected component (found by an
+/// Whether every edge the reverse index holds for `reader` is one a placed reference makes, so
+/// that none needs the test of [`placed_reads`]: it has no dynamic prerequisite, no call of an
+/// unknown function ([`read_prerequisites`]), and no 3-D span, whose middle sheets
+/// [`Prerequisite::covers`] leaves out.
+fn reads_only_placed(state: &EngineState, reader: NodeId) -> bool {
+    state.node(reader).is_some_and(|record| {
+        record.dynamic_prerequisites().is_empty()
+            && record.prerequisites().is_some_and(|placed| {
+                !placed
+                    .iter()
+                    .any(|prerequisite| matches!(prerequisite, Prerequisite::SheetSpan(_)))
+            })
+    }) && !matches!(
+        state.bindings.get(&reader),
+        Some(Binding::Placed(instance, _)) if calls_unknown(instance.plan())
+    )
+}
+
+/// `closure` with only the edges a placed reference makes: a dynamic prerequisite may be stale
+/// (it is what the last evaluation read), and a formula that reads a cell evaluated later waits
+/// for it at evaluation. A shared read stays a group, without the readers that read it only
+/// dynamically (dc-h25d7.1: every cell of a range was tested again against every reader of it).
+///
+/// A reader left out of a group loses no edge a placed reference makes: that reference is in the
+/// reverse index too, so the cell gives the reader directly or through the reference's own group.
+/// The one exception is a cell whose result fills an area: the index leaves out a formula that
+/// reads only the cells its own result fills, so its readers left out of a group are tested.
+fn placed_closure(
+    state: &EngineState,
+    closure: &Closure,
+    areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+) -> Closure {
+    let mut only_placed = crate::slots::Slots::new(closure.slots, closure.members.len());
+    for node in &closure.members {
+        only_placed.insert(node.slot(), reads_only_placed(state, *node));
+    }
+    let steady = |reader: NodeId| only_placed.get(reader.slot()) == Some(&true);
+    let bounded = |length: usize| u32::try_from(length).expect("no more edges than the closure");
+    let mut groups = Vec::with_capacity(closure.groups.len());
+    let mut group_edges = Vec::with_capacity(closure.group_edges.len());
+    let mut left_out: Vec<Vec<NodeId>> = Vec::with_capacity(closure.groups.len());
+    for (group, key) in closure.group_keys.iter().enumerate() {
+        let start = group_edges.len();
+        let mut out = Vec::new();
+        for &reader in closure.group_readers(bounded(group)) {
+            let reads = steady(reader)
+                || state
+                    .node(reader)
+                    .and_then(|record| record.prerequisites())
+                    .is_some_and(|placed| {
+                        read_prerequisites(state, reader, placed)
+                            .iter()
+                            .any(|prerequisite| prerequisite.group() == Some(*key))
+                    });
+            if reads {
+                group_edges.push(reader);
+            } else {
+                out.push(reader);
+            }
+        }
+        groups.push((bounded(start), bounded(group_edges.len() - start)));
+        left_out.push(out);
+    }
+    let mut readers = crate::slots::Slots::new(closure.slots, closure.members.len());
+    let mut edges = Vec::with_capacity(closure.edges.len());
+    let mut member_groups = Vec::with_capacity(closure.member_groups.len());
+    for &node in &closure.members {
+        let anchor = live_anchor(state, node);
+        let filled = areas(node);
+        let (start, groups_start) = (edges.len(), member_groups.len());
+        edges.extend(
+            closure
+                .readers(node)
+                .iter()
+                .copied()
+                .filter(|reader| steady(*reader) || placed_reads(state, *reader, anchor, &filled)),
+        );
+        for &group in closure.groups_of(node) {
+            let covered = closure.group_keys[group as usize].placed_covers(anchor);
+            if covered && groups[group as usize].1 > 0 {
+                member_groups.push(group);
+            }
+            if !filled.is_empty() {
+                let untested = if covered {
+                    &left_out[group as usize][..]
+                } else {
+                    closure.group_readers(group)
+                };
+                edges.extend(
+                    untested
+                        .iter()
+                        .copied()
+                        .filter(|reader| placed_reads(state, *reader, anchor, &filled)),
+                );
+            }
+        }
+        if !filled.is_empty() {
+            edges[start..].sort_unstable();
+            let mut kept = start;
+            for at in start..edges.len() {
+                if at == start || edges[at] != edges[kept - 1] {
+                    edges[kept] = edges[at];
+                    kept += 1;
+                }
+            }
+            edges.truncate(kept);
+        }
+        readers.insert(
+            node.slot(),
+            MemberEdges {
+                start: bounded(start),
+                count: bounded(edges.len() - start),
+                groups_start: bounded(groups_start),
+                groups_count: bounded(member_groups.len() - groups_start),
+            },
+        );
+    }
+    Closure {
+        slots: closure.slots,
+        members: closure.members.clone(),
+        readers,
+        edges,
+        member_groups,
+        groups,
+        group_keys: closure.group_keys.clone(),
+        group_edges,
+    }
+}
+
+/// A closure's graph as integers, for Tarjan: its members in ID order, then its groups. A member
+/// reaches its direct readers and its groups, a group its readers, so that each edge the closure
+/// holds is one edge here, and members reach one another as they do with the groups expanded.
+struct Vertices {
+    /// How many of the vertices are members; the rest are groups.
+    members: usize,
+    /// Where each vertex's edges begin in `targets`, and where the last one's end.
+    starts: Vec<u32>,
+    targets: Vec<u32>,
+}
+
+impl Vertices {
+    /// The graph of `closure`, whose members are in ID order, with one more edge from a member to
+    /// a reader when `awaited` gives one.
+    fn of(closure: &Closure, awaited: Option<(NodeId, NodeId)>) -> Self {
+        let members = closure.members.len();
+        let mut place = crate::slots::Slots::new(closure.slots, members);
+        for (at, node) in closure.members.iter().enumerate() {
+            place.insert(node.slot(), u32::try_from(at).expect("fewer than 2^32 nodes"));
+        }
+        let place = |node: &NodeId| *place.get(node.slot()).expect("a closure reader");
+        let first_group = u32::try_from(members).expect("fewer than 2^32 nodes");
+        let mut starts = Vec::with_capacity(members + closure.groups.len() + 1);
+        let mut targets = Vec::with_capacity(
+            closure.edges.len() + closure.member_groups.len() + closure.group_edges.len() + 1,
+        );
+        let end = |targets: &Vec<u32>| u32::try_from(targets.len()).expect("fewer than 2^32 edges");
+        for node in &closure.members {
+            starts.push(end(&targets));
+            targets.extend(closure.readers(*node).iter().map(&place));
+            targets.extend(closure.groups_of(*node).iter().map(|group| first_group + group));
+            if let Some((from, to)) = awaited
+                && from == *node
+            {
+                targets.push(place(&to));
+            }
+        }
+        for group in 0..closure.groups.len() {
+            starts.push(end(&targets));
+            let group = u32::try_from(group).expect("fewer than 2^32 groups");
+            targets.extend(closure.group_readers(group).iter().map(&place));
+        }
+        starts.push(end(&targets));
+        Vertices {
+            members,
+            starts,
+            targets,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.starts.len() - 1
+    }
+
+    /// The vertices `vertex` reaches by one edge.
+    fn reached(&self, vertex: usize) -> &[u32] {
+        &self.targets[self.starts[vertex] as usize..self.starts[vertex + 1] as usize]
+    }
+}
+
+/// The members of `closure` with its cycles: each strongly connected component (found by an
 /// iterative Tarjan, ported from OxCalc's `cycle_groups`) in the order of the ready queue over
 /// the components, a component ready once every component it reads is ordered and the one whose
 /// first anchor comes first ordered next, its members in cell order; and the members of the
-/// components that are cycles (more than one node, or a node that reads itself).
+/// components that are cycles (more than one node, or a node that reads itself). A group that no
+/// cycle runs through is a component without members: it is done the moment its last producer is
+/// ordered, as in [`order`].
 fn order_with_cycles(
     state: &EngineState,
     inputs: &ModelRoot,
-    readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
+    closure: &Closure,
     iterating: bool,
 ) -> Scheduled {
-    let (nodes, edges) = indexed_readers(readers_of);
-    let component = tarjan(&edges);
+    let graph = Vertices::of(closure, None);
+    let component = tarjan(&graph);
     let count = component.iter().copied().max().map_or(0, |max| max + 1);
-    let mut members: Vec<Vec<usize>> = vec![Vec::new(); count];
-    for (index, comp) in component.iter().enumerate() {
-        members[*comp].push(index);
+    // The vertices of each component, members before groups.
+    let mut held: Vec<Vec<usize>> = vec![Vec::new(); count];
+    for (vertex, comp) in component.iter().enumerate() {
+        held[*comp].push(vertex);
     }
+    let members_of = |comp: usize| {
+        let vertices = &held[comp];
+        &vertices[..vertices.partition_point(|vertex| *vertex < graph.members)]
+    };
     let mut cyclic = BTreeSet::new();
-    for held in &members {
-        let self_loop = held.len() == 1 && edges[held[0]].contains(&held[0]);
-        if held.len() > 1 || self_loop {
-            cyclic.extend(held.iter().map(|index| nodes[*index]));
+    for comp in 0..count {
+        let members = members_of(comp);
+        let reads_itself = members.len() == 1
+            && (held[comp].len() > 1
+                || graph
+                    .reached(members[0])
+                    .iter()
+                    .any(|to| *to as usize == members[0]));
+        if members.len() > 1 || reads_itself {
+            cyclic.extend(members.iter().map(|member| closure.members[*member]));
         }
     }
-    let mut readers: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); count];
-    let mut waiting = vec![0usize; count];
-    for (from, targets) in edges.iter().enumerate() {
-        for to in targets {
-            let (a, b) = (component[from], component[*to]);
-            if a != b && readers[a].insert(b) {
-                waiting[b] += 1;
+    let mut waiting = vec![0u32; count];
+    for vertex in 0..graph.len() {
+        for to in graph.reached(vertex) {
+            let to = component[*to as usize];
+            if to != component[vertex] {
+                waiting[to] += 1;
             }
         }
     }
     let first_anchor = |comp: usize| {
-        members[comp]
+        members_of(comp)
             .iter()
-            .map(|index| live_anchor(state, nodes[*index]))
+            .map(|member| live_anchor(state, closure.members[*member]))
             .min()
             .expect("a component has a member")
     };
-    let mut ready: BTreeSet<(CellKey, usize)> = (0..count)
-        .filter(|comp| waiting[*comp] == 0)
-        .map(|comp| (first_anchor(comp), comp))
-        .collect();
-    let mut order = Vec::with_capacity(nodes.len());
-    while let Some((_, comp)) = ready.pop_first() {
-        let mut held: Vec<NodeId> = members[comp].iter().map(|index| nodes[*index]).collect();
-        if held.len() > 1 {
-            sort_members(state, inputs, &mut held);
-        }
-        order.extend(held);
-        for reader in &readers[comp] {
-            waiting[*reader] -= 1;
-            if waiting[*reader] == 0 {
-                ready.insert((first_anchor(*reader), *reader));
+    let mut ready: BinaryHeap<Reverse<(CellKey, usize)>> = BinaryHeap::new();
+    // The components done and not yet taken from what waits for them.
+    let mut done = Vec::new();
+    for comp in 0..count {
+        if waiting[comp] == 0 {
+            if members_of(comp).is_empty() {
+                done.push(comp);
+            } else {
+                ready.push(Reverse((first_anchor(comp), comp)));
             }
         }
     }
-    debug_assert_eq!(order.len(), nodes.len(), "the components form no cycle");
+    let mut order = Vec::with_capacity(closure.members.len());
+    loop {
+        while let Some(comp) = done.pop() {
+            for vertex in &held[comp] {
+                for to in graph.reached(*vertex) {
+                    let to = component[*to as usize];
+                    if to == comp {
+                        continue;
+                    }
+                    waiting[to] -= 1;
+                    if waiting[to] == 0 {
+                        if members_of(to).is_empty() {
+                            done.push(to);
+                        } else {
+                            ready.push(Reverse((first_anchor(to), to)));
+                        }
+                    }
+                }
+            }
+        }
+        let Some(Reverse((_, comp))) = ready.pop() else {
+            break;
+        };
+        let mut nodes: Vec<NodeId> = members_of(comp)
+            .iter()
+            .map(|member| closure.members[*member])
+            .collect();
+        if nodes.len() > 1 {
+            sort_members(state, inputs, &mut nodes);
+        }
+        order.extend(nodes);
+        done.push(comp);
+    }
+    debug_assert_eq!(order.len(), closure.members.len(), "the components form no cycle");
     if iterating {
-        interleave_readers(state, inputs, readers_of, &mut order, &cyclic);
+        interleave_readers(state, inputs, closure, &graph, &mut order, &cyclic);
     }
     Scheduled { order, cyclic }
+}
+
+/// Which cycle the formulas read are on, as far as they have been looked at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReadsCycle {
+    /// None looked at yet.
+    Nothing,
+    /// All on this one cycle.
+    One(usize),
+    /// On several cycles, or one on none.
+    Other,
+}
+
+impl ReadsCycle {
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (ReadsCycle::Nothing, other) => other,
+            (held, ReadsCycle::Nothing) => held,
+            (held, other) if held == other => held,
+            _ => ReadsCycle::Other,
+        }
+    }
 }
 
 /// With iteration on, Excel sweeps the cells in cell order and evaluates a formula that only reads a
@@ -5110,68 +5347,84 @@ fn order_with_cycles(
 /// shows the cycle as the last sweep left it, one between its members mixes new and old, and none is
 /// evaluated again after the last sweep (Excel 16.0.20625.20108, engine case iteration-reader; dc-01coz).
 /// The readers whose every precedent in the order is a member of one cycle are placed among its
-/// members in cell order.
+/// members in cell order. `graph` is the graph of `closure`.
 fn interleave_readers(
     state: &EngineState,
     inputs: &ModelRoot,
-    readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
+    closure: &Closure,
+    graph: &Vertices,
     order: &mut Vec<NodeId>,
     cyclic: &BTreeSet<NodeId>,
 ) {
-    let mut precedents: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
-    for (node, readers) in readers_of {
-        for reader in readers {
-            precedents.entry(*reader).or_default().push(*node);
+    let members = graph.members;
+    let on_cycle: Vec<bool> = closure.members.iter().map(|node| cyclic.contains(node)).collect();
+    // The cycles: the members of `cyclic` joined where one reads another, each named by one of its
+    // vertices. A group joins the members of a cycle that read it with those it covers.
+    let mut names: Vec<usize> = (0..graph.len()).collect();
+    fn name(names: &mut [usize], mut vertex: usize) -> usize {
+        while names[vertex] != vertex {
+            names[vertex] = names[names[vertex]];
+            vertex = names[vertex];
         }
+        vertex
     }
-    // The cycles: the members of `cyclic` in `order` that read one another, found as runs of
-    // members that reach each other; here each group of members joined through readers_of.
-    let mut group_of: BTreeMap<NodeId, usize> = BTreeMap::new();
-    let mut groups: Vec<Vec<NodeId>> = Vec::new();
-    for member in order.iter().filter(|node| cyclic.contains(node)) {
-        if group_of.contains_key(member) {
-            continue;
-        }
-        let index = groups.len();
-        let mut stack = vec![*member];
-        let mut held = Vec::new();
-        group_of.insert(*member, index);
-        while let Some(node) = stack.pop() {
-            held.push(node);
-            let linked = readers_of
-                .get(&node)
-                .into_iter()
-                .flatten()
-                .chain(precedents.get(&node).into_iter().flatten());
-            for other in linked {
-                if cyclic.contains(other) && !group_of.contains_key(other) {
-                    group_of.insert(*other, index);
-                    stack.push(*other);
+    let read_by_cycle: Vec<bool> = (members..graph.len())
+        .map(|group| graph.reached(group).iter().any(|to| on_cycle[*to as usize]))
+        .collect();
+    let mut covers_cycle = vec![false; graph.len() - members];
+    for vertex in (0..members).filter(|vertex| on_cycle[*vertex]) {
+        for to in graph.reached(vertex).iter().map(|to| *to as usize) {
+            let joined = match to.checked_sub(members) {
+                None => on_cycle[to],
+                Some(group) => {
+                    covers_cycle[group] = true;
+                    read_by_cycle[group]
                 }
+            };
+            if joined {
+                let (one, other) = (name(&mut names, vertex), name(&mut names, to));
+                names[one] = other;
             }
         }
-        groups.push(held);
+    }
+    for group in (0..covers_cycle.len()).filter(|group| covers_cycle[*group]) {
+        for to in graph.reached(members + group).iter().map(|to| *to as usize) {
+            if on_cycle[to] {
+                let (one, other) = (name(&mut names, members + group), name(&mut names, to));
+                names[one] = other;
+            }
+        }
+    }
+    let mut cycles: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
+    let mut cycle_of: BTreeMap<NodeId, usize> = BTreeMap::new();
+    for vertex in (0..members).filter(|vertex| on_cycle[*vertex]) {
+        let cycle = name(&mut names, vertex);
+        cycles.entry(cycle).or_default().push(closure.members[vertex]);
+        cycle_of.insert(closure.members[vertex], cycle);
+    }
+    // What each vertex reads: a group what it covers, and a member what it reads directly and
+    // through its groups, which the members' edges have all reached by then.
+    let mut reads = vec![ReadsCycle::Nothing; graph.len()];
+    for vertex in 0..graph.len() {
+        let read = if vertex >= members {
+            reads[vertex]
+        } else if on_cycle[vertex] {
+            ReadsCycle::One(name(&mut names, vertex))
+        } else {
+            ReadsCycle::Other
+        };
+        for to in graph.reached(vertex) {
+            reads[*to as usize] = reads[*to as usize].and(read);
+        }
     }
     let mut readers_in: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
-    for node in order.iter() {
-        if cyclic.contains(node) {
-            continue;
-        }
-        let Some(before) = precedents.get(node) else {
-            continue;
-        };
-        let mut owner = None;
-        let mut only_cycle = true;
-        for precedent in before {
-            match group_of.get(precedent) {
-                Some(group) if owner.is_none_or(|held| held == *group) => owner = Some(*group),
-                _ => only_cycle = false,
-            }
-        }
+    for vertex in (0..members).filter(|vertex| !on_cycle[*vertex]) {
         // Excel's reading covers cycles of two or more cells; a cell that refers only to itself keeps
         // its readers after it (no Excel reading of that case yet).
-        if only_cycle && let Some(group) = owner && groups[group].len() > 1 {
-            readers_in.entry(group).or_default().push(*node);
+        if let ReadsCycle::One(cycle) = reads[vertex]
+            && cycles[&cycle].len() > 1
+        {
+            readers_in.entry(cycle).or_default().push(closure.members[vertex]);
         }
     }
     if readers_in.is_empty() {
@@ -5179,22 +5432,21 @@ fn interleave_readers(
     }
     let moved: BTreeSet<NodeId> = readers_in.values().flatten().copied().collect();
     let mut merged: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
-    for (group, members) in groups.iter().enumerate() {
-        let mut all = members.clone();
-        all.extend(readers_in.get(&group).into_iter().flatten().copied());
+    for (cycle, mut all) in cycles {
+        all.extend(readers_in.get(&cycle).into_iter().flatten().copied());
         sort_members(state, inputs, &mut all);
-        merged.insert(group, all);
+        merged.insert(cycle, all);
     }
-    let mut placed_groups = BTreeSet::new();
+    let mut placed_cycles = BTreeSet::new();
     let mut next = Vec::with_capacity(order.len());
     for node in order.iter() {
         if moved.contains(node) {
             continue;
         }
-        match group_of.get(node) {
-            Some(group) => {
-                if placed_groups.insert(*group) {
-                    next.extend(merged[group].iter().copied());
+        match cycle_of.get(node) {
+            Some(cycle) => {
+                if placed_cycles.insert(*cycle) {
+                    next.extend(merged[cycle].iter().copied());
                 }
             }
             None => next.push(*node),
@@ -5235,11 +5487,11 @@ fn sort_members(state: &EngineState, inputs: &ModelRoot, members: &mut [NodeId])
     });
 }
 
-/// The strongly connected component of each vertex of `edges` (vertex `i` reaches each of
-/// `edges[i]`), numbered from 0, by Tarjan's algorithm on an explicit stack.
-fn tarjan(edges: &[Vec<usize>]) -> Vec<usize> {
+/// The strongly connected component of each vertex of `graph`, numbered from 0, by Tarjan's
+/// algorithm on an explicit stack.
+fn tarjan(graph: &Vertices) -> Vec<usize> {
     const UNSEEN: usize = usize::MAX;
-    let n = edges.len();
+    let n = graph.len();
     let mut index = vec![UNSEEN; n];
     let mut low = vec![0usize; n];
     let mut on_stack = vec![false; n];
@@ -5259,7 +5511,8 @@ fn tarjan(edges: &[Vec<usize>]) -> Vec<usize> {
         stack.push(root);
         on_stack[root] = true;
         while let Some(&mut (vertex, ref mut edge)) = frames.last_mut() {
-            if let Some(&to) = edges[vertex].get(*edge) {
+            if let Some(&to) = graph.reached(vertex).get(*edge) {
+                let to = to as usize;
                 *edge += 1;
                 if index[to] == UNSEEN {
                     index[to] = next_index;
@@ -5489,6 +5742,7 @@ fn range_reference_closure(
         BuildHasherDefault<crate::graph::BlockHasher>,
     > = HashMap::default();
     let mut groups: Vec<(u32, u32)> = Vec::new();
+    let mut group_keys: Vec<ReadGroup> = Vec::new();
     let mut group_edges: Vec<NodeId> = Vec::new();
     let mut expanded_groups: Vec<Vec<NodeId>> = Vec::new();
     let (mut found, mut keys, mut group_found) = (Vec::new(), Vec::new(), Vec::new());
@@ -5512,6 +5766,7 @@ fn range_reference_closure(
                         let start = u32::try_from(group_edges.len()).expect("bounded edges");
                         let count = u32::try_from(group_found.len()).expect("bounded edges");
                         groups.push((start, count));
+                        group_keys.push(*key);
                         group_edges.extend_from_slice(&group_found);
                         GroupSlot::Kept(index)
                     } else {
@@ -5563,6 +5818,7 @@ fn range_reference_closure(
         edges,
         member_groups,
         groups,
+        group_keys,
         group_edges,
     }
 }
@@ -5636,51 +5892,6 @@ fn order<K: Ord + Copy>(
             .iter()
             .filter(|node| waiting.get(node.slot()).is_some_and(|count| *count > 0))
             .map(|node| anchor(*node))
-            .collect();
-        cells.sort();
-        return Err(cells);
-    }
-    Ok(order)
-}
-
-/// The nodes of `readers_of` in the order of the ready queue, or the anchors of those a cycle
-/// leaves unordered: [`order`] over a closure given as a map, as the placed references alone give
-/// it when the dynamic prerequisites close a cycle.
-fn order_map(
-    state: &EngineState,
-    readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
-) -> Result<Vec<NodeId>, Vec<CellKey>> {
-    let mut waiting: BTreeMap<NodeId, usize> = readers_of.keys().map(|node| (*node, 0)).collect();
-    for readers in readers_of.values() {
-        for reader in readers {
-            *waiting
-                .get_mut(reader)
-                .expect("a reader joined the closure") += 1;
-        }
-    }
-    let mut ready: BTreeSet<(CellKey, NodeId)> = waiting
-        .iter()
-        .filter(|(_, count)| **count == 0)
-        .map(|(node, _)| (live_anchor(state, *node), *node))
-        .collect();
-    let mut order = Vec::with_capacity(readers_of.len());
-    while let Some((_, node)) = ready.pop_first() {
-        order.push(node);
-        for &reader in &readers_of[&node] {
-            let count = waiting
-                .get_mut(&reader)
-                .expect("a reader joined the closure");
-            *count -= 1;
-            if *count == 0 {
-                ready.insert((live_anchor(state, reader), reader));
-            }
-        }
-    }
-    if order.len() < readers_of.len() {
-        let mut cells: Vec<CellKey> = waiting
-            .iter()
-            .filter(|(_, count)| **count > 0)
-            .map(|(node, _)| live_anchor(state, *node))
             .collect();
         cells.sort();
         return Err(cells);
@@ -6693,13 +6904,8 @@ fn defer(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork, node: N
             published_areas(state, inputs, member)
         });
         if closure.members().binary_search(&on).is_ok() {
-            let mut readers = closure.to_map();
-            readers
-                .get_mut(&on)
-                .expect("the awaited node is in the closure")
-                .push(node);
-            let (nodes, edges) = indexed_readers(&readers);
-            let components = tarjan(&edges);
+            let nodes = closure.members();
+            let components = tarjan(&Vertices::of(&closure, Some((on, node))));
             let group = components[nodes.binary_search(&node).expect("the closure root")];
             let chain: Vec<_> = nodes
                 .iter()
@@ -9237,8 +9443,351 @@ mod footprint_tests {
     }
 }
 
+/// The ordering of a graph with a cycle as it was before dc-h25d7.1: every shared read expanded
+/// into an edge from each cell it covers to each of its readers, and each edge tested against all
+/// the placed references of its reader. The grouped ordering is compared with it.
+#[cfg(test)]
+mod expanded_order {
+    use super::*;
+
+    pub(super) fn schedule(
+        state: &EngineState,
+        inputs: &ModelRoot,
+        closure: &Closure,
+        areas: &dyn Fn(NodeId) -> Vec<GridArea>,
+    ) -> Scheduled {
+        let acyclic = |order| Scheduled {
+            order,
+            cyclic: BTreeSet::new(),
+        };
+        if let Ok(order) = order_map(state, &closure.to_map()) {
+            return acyclic(order);
+        }
+        let readers_of = closure.to_map();
+        // Keep only the edges a placed reference makes: a dynamic prerequisite may be stale
+        // (it is what the last evaluation read), and a formula that reads a cell evaluated
+        // later waits for it at evaluation.
+        let placed: BTreeMap<NodeId, Vec<NodeId>> = readers_of
+            .iter()
+            .map(|(node, readers)| {
+                let anchor = live_anchor(state, *node);
+                let node_areas = areas(*node);
+                let kept = readers
+                    .iter()
+                    .copied()
+                    .filter(|reader| {
+                        state
+                            .node(*reader)
+                            .and_then(|record| record.prerequisites())
+                            .is_some_and(|placed| {
+                                read_prerequisites(state, *reader, placed).iter().any(|prerequisite| {
+                                    prerequisite.covers(anchor)
+                                        || node_areas
+                                            .iter()
+                                            .any(|area| prerequisite.meets_area(*area))
+                                })
+                            })
+                    })
+                    .collect();
+                (*node, kept)
+            })
+            .collect();
+        match order_map(state, &placed) {
+            Ok(order) => acyclic(order),
+            Err(_) => expanded_order_with_cycles(
+                state,
+                inputs,
+                &placed,
+                inputs.definitions().iteration().enabled(),
+            ),
+        }
+    }
+
+    /// The same graph's temporary integer indices for Tarjan, used by initial
+    /// ordering and by a dynamic edge that joins an existing cyclic component.
+    fn indexed_readers(readers_of: &BTreeMap<NodeId, Vec<NodeId>>) -> (Vec<NodeId>, Vec<Vec<usize>>) {
+        let nodes: Vec<NodeId> = readers_of.keys().copied().collect();
+        let index_of: BTreeMap<NodeId, usize> =
+            nodes.iter().enumerate().map(|(i, n)| (*n, i)).collect();
+        let edges: Vec<Vec<usize>> = nodes
+            .iter()
+            .map(|node| readers_of[node].iter().map(|r| index_of[r]).collect())
+            .collect();
+        (nodes, edges)
+    }
+
+    /// The nodes of `readers_of` with its cycles: each strongly connected component (found by an
+    /// iterative Tarjan, ported from OxCalc's `cycle_groups`) in the order of the ready queue over
+    /// the components, a component ready once every component it reads is ordered and the one whose
+    /// first anchor comes first ordered next, its members in cell order; and the members of the
+    /// components that are cycles (more than one node, or a node that reads itself).
+    fn expanded_order_with_cycles(
+        state: &EngineState,
+        inputs: &ModelRoot,
+        readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
+        iterating: bool,
+    ) -> Scheduled {
+        let (nodes, edges) = indexed_readers(readers_of);
+        let component = expanded_tarjan(&edges);
+        let count = component.iter().copied().max().map_or(0, |max| max + 1);
+        let mut members: Vec<Vec<usize>> = vec![Vec::new(); count];
+        for (index, comp) in component.iter().enumerate() {
+            members[*comp].push(index);
+        }
+        let mut cyclic = BTreeSet::new();
+        for held in &members {
+            let self_loop = held.len() == 1 && edges[held[0]].contains(&held[0]);
+            if held.len() > 1 || self_loop {
+                cyclic.extend(held.iter().map(|index| nodes[*index]));
+            }
+        }
+        let mut readers: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); count];
+        let mut waiting = vec![0usize; count];
+        for (from, targets) in edges.iter().enumerate() {
+            for to in targets {
+                let (a, b) = (component[from], component[*to]);
+                if a != b && readers[a].insert(b) {
+                    waiting[b] += 1;
+                }
+            }
+        }
+        let first_anchor = |comp: usize| {
+            members[comp]
+                .iter()
+                .map(|index| live_anchor(state, nodes[*index]))
+                .min()
+                .expect("a component has a member")
+        };
+        let mut ready: BTreeSet<(CellKey, usize)> = (0..count)
+            .filter(|comp| waiting[*comp] == 0)
+            .map(|comp| (first_anchor(comp), comp))
+            .collect();
+        let mut order = Vec::with_capacity(nodes.len());
+        while let Some((_, comp)) = ready.pop_first() {
+            let mut held: Vec<NodeId> = members[comp].iter().map(|index| nodes[*index]).collect();
+            if held.len() > 1 {
+                sort_members(state, inputs, &mut held);
+            }
+            order.extend(held);
+            for reader in &readers[comp] {
+                waiting[*reader] -= 1;
+                if waiting[*reader] == 0 {
+                    ready.insert((first_anchor(*reader), *reader));
+                }
+            }
+        }
+        debug_assert_eq!(order.len(), nodes.len(), "the components form no cycle");
+        if iterating {
+            expanded_interleave(state, inputs, readers_of, &mut order, &cyclic);
+        }
+        Scheduled { order, cyclic }
+    }
+
+    /// With iteration on, Excel sweeps the cells in cell order and evaluates a formula that only reads a
+    /// cycle at its own place in that sweep, with the values the cycle holds then: a reader before the cycle
+    /// shows the cycle as the last sweep left it, one between its members mixes new and old, and none is
+    /// evaluated again after the last sweep (Excel 16.0.20625.20108, engine case iteration-reader; dc-01coz).
+    /// The readers whose every precedent in the order is a member of one cycle are placed among its
+    /// members in cell order.
+    fn expanded_interleave(
+        state: &EngineState,
+        inputs: &ModelRoot,
+        readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
+        order: &mut Vec<NodeId>,
+        cyclic: &BTreeSet<NodeId>,
+    ) {
+        let mut precedents: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+        for (node, readers) in readers_of {
+            for reader in readers {
+                precedents.entry(*reader).or_default().push(*node);
+            }
+        }
+        // The cycles: the members of `cyclic` in `order` that read one another, found as runs of
+        // members that reach each other; here each group of members joined through readers_of.
+        let mut group_of: BTreeMap<NodeId, usize> = BTreeMap::new();
+        let mut groups: Vec<Vec<NodeId>> = Vec::new();
+        for member in order.iter().filter(|node| cyclic.contains(node)) {
+            if group_of.contains_key(member) {
+                continue;
+            }
+            let index = groups.len();
+            let mut stack = vec![*member];
+            let mut held = Vec::new();
+            group_of.insert(*member, index);
+            while let Some(node) = stack.pop() {
+                held.push(node);
+                let linked = readers_of
+                    .get(&node)
+                    .into_iter()
+                    .flatten()
+                    .chain(precedents.get(&node).into_iter().flatten());
+                for other in linked {
+                    if cyclic.contains(other) && !group_of.contains_key(other) {
+                        group_of.insert(*other, index);
+                        stack.push(*other);
+                    }
+                }
+            }
+            groups.push(held);
+        }
+        let mut readers_in: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
+        for node in order.iter() {
+            if cyclic.contains(node) {
+                continue;
+            }
+            let Some(before) = precedents.get(node) else {
+                continue;
+            };
+            let mut owner = None;
+            let mut only_cycle = true;
+            for precedent in before {
+                match group_of.get(precedent) {
+                    Some(group) if owner.is_none_or(|held| held == *group) => owner = Some(*group),
+                    _ => only_cycle = false,
+                }
+            }
+            // Excel's reading covers cycles of two or more cells; a cell that refers only to itself keeps
+            // its readers after it (no Excel reading of that case yet).
+            if only_cycle && let Some(group) = owner && groups[group].len() > 1 {
+                readers_in.entry(group).or_default().push(*node);
+            }
+        }
+        if readers_in.is_empty() {
+            return;
+        }
+        let moved: BTreeSet<NodeId> = readers_in.values().flatten().copied().collect();
+        let mut merged: BTreeMap<usize, Vec<NodeId>> = BTreeMap::new();
+        for (group, members) in groups.iter().enumerate() {
+            let mut all = members.clone();
+            all.extend(readers_in.get(&group).into_iter().flatten().copied());
+            sort_members(state, inputs, &mut all);
+            merged.insert(group, all);
+        }
+        let mut placed_groups = BTreeSet::new();
+        let mut next = Vec::with_capacity(order.len());
+        for node in order.iter() {
+            if moved.contains(node) {
+                continue;
+            }
+            match group_of.get(node) {
+                Some(group) => {
+                    if placed_groups.insert(*group) {
+                        next.extend(merged[group].iter().copied());
+                    }
+                }
+                None => next.push(*node),
+            }
+        }
+        *order = next;
+    }
+
+    /// The strongly connected component of each vertex of `edges` (vertex `i` reaches each of
+    /// `edges[i]`), numbered from 0, by Tarjan's algorithm on an explicit stack.
+    fn expanded_tarjan(edges: &[Vec<usize>]) -> Vec<usize> {
+        const UNSEEN: usize = usize::MAX;
+        let n = edges.len();
+        let mut index = vec![UNSEEN; n];
+        let mut low = vec![0usize; n];
+        let mut on_stack = vec![false; n];
+        let mut stack = Vec::new();
+        let mut component = vec![UNSEEN; n];
+        let mut next_index = 0;
+        let mut next_component = 0;
+        for root in 0..n {
+            if index[root] != UNSEEN {
+                continue;
+            }
+            // Each frame: a vertex and the position of its next edge.
+            let mut frames: Vec<(usize, usize)> = vec![(root, 0)];
+            index[root] = next_index;
+            low[root] = next_index;
+            next_index += 1;
+            stack.push(root);
+            on_stack[root] = true;
+            while let Some(&mut (vertex, ref mut edge)) = frames.last_mut() {
+                if let Some(&to) = edges[vertex].get(*edge) {
+                    *edge += 1;
+                    if index[to] == UNSEEN {
+                        index[to] = next_index;
+                        low[to] = next_index;
+                        next_index += 1;
+                        stack.push(to);
+                        on_stack[to] = true;
+                        frames.push((to, 0));
+                    } else if on_stack[to] {
+                        low[vertex] = low[vertex].min(index[to]);
+                    }
+                    continue;
+                }
+                frames.pop();
+                if let Some(&(parent, _)) = frames.last() {
+                    low[parent] = low[parent].min(low[vertex]);
+                }
+                if low[vertex] == index[vertex] {
+                    loop {
+                        let member = stack.pop().expect("the component's vertices are stacked");
+                        on_stack[member] = false;
+                        component[member] = next_component;
+                        if member == vertex {
+                            break;
+                        }
+                    }
+                    next_component += 1;
+                }
+            }
+        }
+        component
+    }
+
+    /// The nodes of `readers_of` in the order of the ready queue, or the anchors of those a cycle
+    /// leaves unordered: [`order`] over a closure given as a map, as the placed references alone give
+    /// it when the dynamic prerequisites close a cycle.
+    pub(super) fn order_map(
+        state: &EngineState,
+        readers_of: &BTreeMap<NodeId, Vec<NodeId>>,
+    ) -> Result<Vec<NodeId>, Vec<CellKey>> {
+        let mut waiting: BTreeMap<NodeId, usize> = readers_of.keys().map(|node| (*node, 0)).collect();
+        for readers in readers_of.values() {
+            for reader in readers {
+                *waiting
+                    .get_mut(reader)
+                    .expect("a reader joined the closure") += 1;
+            }
+        }
+        let mut ready: BTreeSet<(CellKey, NodeId)> = waiting
+            .iter()
+            .filter(|(_, count)| **count == 0)
+            .map(|(node, _)| (live_anchor(state, *node), *node))
+            .collect();
+        let mut order = Vec::with_capacity(readers_of.len());
+        while let Some((_, node)) = ready.pop_first() {
+            order.push(node);
+            for &reader in &readers_of[&node] {
+                let count = waiting
+                    .get_mut(&reader)
+                    .expect("a reader joined the closure");
+                *count -= 1;
+                if *count == 0 {
+                    ready.insert((live_anchor(state, reader), reader));
+                }
+            }
+        }
+        if order.len() < readers_of.len() {
+            let mut cells: Vec<CellKey> = waiting
+                .iter()
+                .filter(|(_, count)| **count > 0)
+                .map(|(node, _)| live_anchor(state, *node))
+                .collect();
+            cells.sort();
+            return Err(cells);
+        }
+        Ok(order)
+    }
+}
+
 #[cfg(test)]
 mod closure_tests {
+    use super::expanded_order::order_map;
     use super::*;
     use calc_doc_model::{
         AuthoredRevision, CellInput, FiniteNumber, FormulaText, OpBatch, SheetEntry, SheetKey,
@@ -9442,6 +9991,125 @@ mod closure_tests {
                 }
             }
         }
+    }
+
+    /// dc-h25d7.1: with a cycle, stale dynamic references or both, the ordering that keeps shared
+    /// reads as groups gives the order and the cycles of the one that expands every read and
+    /// tests every edge: over random workbooks, edits and roots, iteration on and off, spills
+    /// beside anchors and 3-D spans over a middle sheet among them.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_grouped_ordering_with_cycles_is_the_expanded_one() {
+        let (mut placed_only, mut circular, mut interleaved, mut acyclic) = (0, 0, 0, 0);
+        let mut failed = 0;
+        for seed in 0..16 {
+            let iterating = seed % 2 == 0;
+            let mut book = crate::random_workbook::RandomWorkbook::new(seed, seed % 5 != 0, iterating);
+            for round in 0..4 {
+                if round > 0 {
+                    book.edit();
+                }
+                // The orders are compared whether or not the calculation completes.
+                failed += usize::from(!book.calculate(WorkBudget::UNLIMITED, &mut |_, _, _| {}));
+                // The engine files a 3-D reference as an area for each sheet: a span edge is
+                // filed by hand, and dynamic ones that no evaluation left there.
+                let nodes: Vec<NodeId> = book.state.by_anchor.values().copied().collect();
+                let sheets = book.sheets.clone();
+                let mut filed = Vec::new();
+                for _ in 0..3 {
+                    let node = nodes[book.draw.below(nodes.len() as u32) as usize];
+                    let before = book.state.node(node).unwrap().dynamic_prerequisites().to_vec();
+                    let mut dynamic = before.clone();
+                    let sheet = book.draw.below(3) as usize;
+                    let area = book.draw.area(sheets[sheet]);
+                    dynamic.push(Prerequisite::Area(area));
+                    book.state.set_dynamic(node, dynamic);
+                    filed.push((node, before));
+                }
+                let spanning = nodes[book.draw.below(nodes.len() as u32) as usize];
+                let placed = book.state.node(spanning).unwrap().prerequisites().unwrap().to_vec();
+                let mut spanned = placed.clone();
+                let area = book.draw.area(sheets[0]);
+                spanned.push(Prerequisite::SheetSpan(crate::graph::SheetSpan::new(area, sheets[2])));
+                book.state.set_prerequisites(&book.root, spanning, spanned).unwrap();
+                // In every other round, a formula with a dynamic read of its own cell and a placed
+                // one of a cell beside it that its result fills: the index leaves out the second,
+                // which makes it a circle.
+                let circle = round % 2 == 1;
+                let own = nodes[book.draw.below(nodes.len() as u32) as usize];
+                let at = live_anchor(&book.state, own);
+                let below = |from: u32, to: u32| {
+                    let row = |down| CellKey::new(at.sheet(), at.row() + down, at.column()).unwrap();
+                    GridArea::new(row(from), row(to)).unwrap()
+                };
+                let own_dynamic = book.state.node(own).unwrap().dynamic_prerequisites().to_vec();
+                let own_placed = book.state.node(own).unwrap().prerequisites().unwrap().to_vec();
+                if circle {
+                    book.state.set_dynamic(own, vec![Prerequisite::Area(below(0, 1))]);
+                    let beside = vec![Prerequisite::Area(below(1, 2))];
+                    book.state.set_prerequisites(&book.root, own, beside).unwrap();
+                }
+                let (state, root) = (&book.state, &book.root);
+                // What each formula fills, as the next wave of a recalculation asks: its spill,
+                // or for some an area it does not fill now, its own cell among them.
+                let filled: BTreeMap<NodeId, Vec<GridArea>> = nodes
+                    .iter()
+                    .map(|node| {
+                        let at = live_anchor(state, *node);
+                        let mut areas = published_areas(state, root, *node);
+                        if book.draw.chance(10) {
+                            let (down, across) = (book.draw.below(3), book.draw.below(3));
+                            let end = CellKey::new(at.sheet(), at.row() + down, at.column() + across);
+                            areas = vec![GridArea::new(at, end.unwrap()).unwrap()];
+                        }
+                        if circle && *node == own {
+                            areas = vec![below(0, 2)];
+                        }
+                        (*node, areas)
+                    })
+                    .collect();
+                let mut roots = vec![nodes.iter().copied().collect::<BTreeSet<_>>()];
+                roots.extend((0..3).map(|_| {
+                    let one = |draw: &mut crate::random_workbook::Draw| {
+                        nodes[draw.below(nodes.len() as u32) as usize]
+                    };
+                    BTreeSet::from([one(&mut book.draw), one(&mut book.draw)])
+                }));
+                for roots in roots {
+                    let areas = |node: NodeId| filled[&node].clone();
+                    let closure =
+                        bounded_closure(state, root, &roots, None, &areas, None, None).unwrap();
+                    let expected = expanded_order::schedule(state, root, &closure, &areas);
+                    let found = schedule(state, root, roots, None, &areas, None, None).unwrap();
+                    assert_eq!(found.order, expected.order, "seed {seed} round {round}");
+                    assert_eq!(found.cyclic, expected.cyclic, "seed {seed} round {round}");
+                    let key = |node| live_anchor(state, node);
+                    if order(&closure, key, key).is_ok() {
+                        acyclic += 1;
+                    } else if found.cyclic.is_empty() {
+                        placed_only += 1;
+                    } else {
+                        circular += 1;
+                        // A reader of a cycle among its members.
+                        let place = |node: &NodeId| found.cyclic.contains(node);
+                        let first = found.order.iter().position(place).unwrap();
+                        let last = found.order.iter().rposition(place).unwrap();
+                        interleaved += usize::from(
+                            iterating && !found.order[first..=last].iter().all(place),
+                        );
+                    }
+                }
+                book.state.set_prerequisites(&book.root, own, own_placed).unwrap();
+                book.state.set_dynamic(own, own_dynamic);
+                book.state.set_prerequisites(&book.root, spanning, placed).unwrap();
+                for (node, before) in filed.into_iter().rev() {
+                    book.state.set_dynamic(node, before);
+                }
+            }
+        }
+        // Every way the ordering can end was met.
+        println!("acyclic {acyclic}, placed alone {placed_only}, circular {circular}, interleaved {interleaved}, not calculated {failed}");
+        assert!(acyclic > 1 && placed_only > 5 && circular > 150 && interleaved > 40);
     }
 
     /// dc-1nbp.10: the parallel levels read from the grouped readers cache are the levels of the

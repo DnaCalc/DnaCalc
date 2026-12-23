@@ -108,6 +108,8 @@ pub use name_change::{
 };
 mod pinned;
 mod random;
+#[cfg(test)]
+mod random_workbook;
 mod read;
 mod recalc;
 mod result;
