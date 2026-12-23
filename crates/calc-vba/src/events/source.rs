@@ -108,9 +108,12 @@ pub(crate) fn with_event_read<T>(
 /// An event handler that waits for the page, for the delivery that goes on with it.
 pub(crate) struct PausedRaise {
     name: String,
-    /// Which event of its delivery it handles, and which subscriber of that event it is.
+    /// Which event of its delivery it handles.
     raise: usize,
-    handler: usize,
+    /// The handler itself, which goes on though its variable was set or cleared since it began, and the
+    /// subscribers that are still to hear the event after it.
+    handler: api::object::EventCallback,
+    behind: Vec<u64>,
     lease: u64,
     refused: Option<EventRefusal>,
 }
@@ -286,9 +289,14 @@ pub struct EventSource {
 }
 
 impl EventSource {
-    /// Does this project currently have a callback for the event?
-    pub fn has_callbacks(&self, name: &str) -> bool {
-        self.hub.has_callbacks(name)
+    /// Whether to raise the event: somebody hears it, or the delivery goes back to a handler of it. An
+    /// event nobody hears keeps its place in the delivery, so that the later ones are found again.
+    pub fn wants(&self, name: &str) -> bool {
+        self.hub.has_callbacks(name) || DeliveryScope::current(|delivery| {
+            let goes_back = delivery.resumes.as_ref().is_some_and(|waited| waited.raise == delivery.raised);
+            delivery.raised += usize::from(!goes_back);
+            goes_back
+        }) == Some(true)
     }
 
     /// Deliver the application notification about a workbook that has opened.
@@ -663,25 +671,33 @@ impl EventSource {
         waiting: &mut Waiting,
     ) -> Result<(), EventFailure> {
         use calcvba_hal::wait;
-        let ids = self.hub.matching_ids(name);
-        let waited = waiting.waited.take();
-        let first = waited.as_ref().map_or(0, |waited| waited.handler);
-        let resumes = waited.is_some();
-        let refused = RefCell::new(waited.and_then(|waited| waited.refused));
+        let (mut waited, ids, refused) = match waiting.waited.take() {
+            Some(waited) => (Some(waited.handler), waited.behind, waited.refused),
+            None => (None, self.hub.matching_ids(name), None),
+        };
+        let refused = RefCell::new(refused);
         let mut paused = None;
         let result = crate::runtime::spreadsheet::with_context(&EventSpreadsheet, || {
             EVENT_SCOPE.set((context, lease, &refused), || {
                 api::with_native_call(budget, || {
-                    for (handler, id) in ids.into_iter().enumerate().skip(first) {
+                    let mut ids = ids.into_iter();
+                    loop {
+                        let how = if waited.is_some() { wait::Delivery::Resume } else { wait::Delivery::Start };
                         // Release the source table before entering user code. A reset/drop can
                         // unsubscribe a later callback; a newly subscribed callback waits for a new event.
-                        if let Some(callback) = self.hub.callback(id) {
-                            let how = if resumes && handler == first { wait::Delivery::Resume } else { wait::Delivery::Start };
+                        let callback = match waited.take() {
+                            Some(callback) => Some(callback),
+                            None => match ids.next() {
+                                Some(id) => self.hub.callback(id),
+                                None => break,
+                            },
+                        };
+                        if let Some(callback) = callback {
                             let delivery = waiting.raise.map(|_| wait::deliver(how));
                             let told = callback(arguments);
                             drop(delivery);
                             if waiting.raise.is_some() && wait::take_paused() {
-                                paused = Some(handler);
+                                paused = Some((callback, ids.collect()));
                                 return Ok(());
                             }
                             told.map_err(|number| {
@@ -701,11 +717,11 @@ impl EventSource {
             })
         })
         .map_err(|e| format!("{e} (dc-hsa5.12)"));
-        if let (Some(handler), Some(raise)) = (paused, waiting.raise) {
+        if let (Some((handler, behind)), Some(raise)) = (paused, waiting.raise) {
             let refused = refused.into_inner();
             DeliveryScope::handled(|delivery| delivery.paused = true);
             crate::dialog::exchange(|exchange| {
-                exchange.handlers.push(PausedRaise { name: name.to_owned(), raise, handler, lease, refused });
+                exchange.handlers.push(PausedRaise { name: name.to_owned(), raise, handler, behind, lease, refused });
             });
             return Err(EventFailure::Host(format!("VBA {name} waits for an answer")));
         }

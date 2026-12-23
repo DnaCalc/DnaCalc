@@ -41,7 +41,7 @@ impl WorkbookEvents {
             ApplicationEvent::WindowActivation { active: true, .. } => "WindowActivate",
             ApplicationEvent::WindowActivation { active: false, .. } => "WindowDeactivate",
         };
-        if !source.has_callbacks(name) {
+        if !source.wants(name) {
             return Ok(());
         }
 

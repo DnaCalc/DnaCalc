@@ -110,15 +110,15 @@ impl EventHub {
         self.callbacks.borrow().len()
     }
 
-    /// Who hears `name`, in Excel's order: the `WithEvents` variables, then the module of the object
-    /// itself (Excel 16.0.20625, dc-dls0z).
+    /// Who hears `name`, in Excel's order: the `WithEvents` variables, the one set last first, then the
+    /// module of the object itself (Excel 16.0.20625, dc-dls0z, dc-2b973).
     pub(crate) fn matching_ids(&self, name: &str) -> Vec<u64> {
         let callbacks = self.callbacks.borrow();
         let ids = |own_module| {
             let listens = move |d: &EventDescriptor| d.own_module == own_module && d.name.eq_ignore_ascii_case(name);
             callbacks.iter().filter(move |(_, (descriptor, _))| listens(descriptor)).map(|(id, _)| *id)
         };
-        ids(false).chain(ids(true)).collect()
+        ids(false).rev().chain(ids(true)).collect()
     }
 
     pub(crate) fn has_callbacks(&self, name: &str) -> bool {
@@ -982,6 +982,15 @@ impl HostObjectServices for ModelObject {
     fn type_name(&self) -> Option<String> {
         let name = &Descriptor::get().ty(self.object.interface).name;
         Some(name.trim_start_matches('_').to_owned())
+    }
+
+    fn is_same_object(&self, other: &HostObject) -> bool {
+        let Some(other) = other.payload().and_then(|payload| payload.downcast_ref::<ModelPayload>()) else {
+            return false;
+        };
+        self.object.key.is_one_object()
+            && self.object.key == other.0.object.key
+            && self.model.identity_space() == other.0.model.identity_space()
     }
 
     fn default_value(&self, context: &mut api::TypedContext) -> Option<Result<Variant, api::TypedFault>> {

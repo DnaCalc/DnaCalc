@@ -177,7 +177,17 @@ Rust test driving the real vtables and IDispatch (Windows), plus the page accept
   VBA project and one of our objects at once, and a UserForm is a class of the VBA project with a designer
   behind it. `WithEvents` on Application, Workbook and Worksheet objects uses the object's event service;
   Application events that DNA Calc does not raise yet are refused by name (dc-p89s2).
-  A variable's handler runs before the handler in the sheet's or workbook's own module, as in Excel.
+  Handlers run in Excel's order (Excel 16.0.20625, dc-2b973). For an event of Excel's own objects the variables
+  come first, the one set last before the others, and then the sheet's or workbook's own module. For an event
+  that a class of the project raises, the variable set first comes first. A form's own handler for a control
+  comes before the variables', which run in the order they were first set. A handler that waits for a dialog goes on as itself, and the ones after it follow,
+  whichever variables were set or cleared meanwhile.
+  **Identity.** Each read makes a new wrapper, and no table of them is kept. `Is` asks the library whether two
+  wrappers are one object (`HostObjectServices::is_same_object`), so a member call does nothing extra. One object
+  each: the Application, a workbook, a sheet, a chart sheet, a chart, a name, a drawn shape, a sheet's `Shapes`, a
+  table and a table's column. Made anew at each read: a range, a font, a window, a chart frame and its shape, a
+  series, an axis, a comment, a style, a table's row, `PageSetup` and the other collections
+  (`ObjectKey::is_one_object`; dc-23dqm). A `Dictionary` key is compared the same way.
 - **JavaScript**: Office.js-shaped batches over the same `ObjectModel`, once J1-J5 measure Office.js
   (deferred; harvest 14 section 6).
 

@@ -1,0 +1,11 @@
+Option Explicit
+Public WithEvents Page As Worksheet
+Private Sub AskButton_Click()
+    Note "form"
+End Sub
+Private Sub Page_Change(ByVal Target As Range)
+    Note "page"
+End Sub
+Private Sub UserForm_Terminate()
+    Note "terminate"
+End Sub
