@@ -321,6 +321,43 @@ fn dc_17spk_12_formula_array_enters_a_fixed_extent() {
     assert_eq!(array.area().last(), last);
 }
 
+/// Columns with a sheet at both ends, entered through Formula2 in E7 (Excel 16.0.20625, dc-qm205; the sheet
+/// is Data there).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_qm205_a_second_column_with_a_sheet_is_read_alone() {
+    let (_host, model, _) = blank_report();
+    let put = |address: &str, text: &str| {
+        let value = vec![AutoValue::text(text)];
+        invoke_kind(&model, &range(&model, address), "Formula2", InvokeKind::Put, value)
+    };
+    put("E1", "99").unwrap();
+    for (entered, stored) in [
+        ("=SUM(Sheet1!C:Sheet1!C)", "=SUM(Sheet1!E:E:Sheet1!E:E)"),
+        ("=SUM(C:Sheet1!C)", "=SUM(E:E:Sheet1!E:E)"),
+        ("=SUM(Sheet1!C:Sheet1!R)", "=SUM(Sheet1!E:E:Sheet1!7:7)"),
+        ("=SUM(Sheet1!A:Sheet1!B)", "=SUM(Sheet1!A:Sheet1!B)"),
+        ("=SUM(Sheet1!C:C)", "=SUM(Sheet1!C:C)"),
+        ("=SUM(Sheet1!R1C1:Sheet1!R2C3)", "=SUM(Sheet1!$A$1:Sheet1!$C$2)"),
+    ] {
+        put("E7", entered).unwrap();
+        let cell = range(&model, "E7");
+        assert_eq!(text(&model, &cell, "Formula2"), stored, "{entered}");
+        // The text the cell shows, entered again, is the same formula.
+        put("E7", stored).unwrap();
+        assert_eq!(text(&model, &cell, "Formula2"), stored, "{entered}, entered again");
+    }
+    for refused in ["=SUM(Sheet1!C:.Sheet1!C)", "=SUM(Sheet1!$C:Sheet1!$C)"] {
+        assert!(put("E7", refused).is_err(), "{refused}");
+    }
+    // Outside the column the two ends are one whole column.
+    put("G7", "=SUM(Sheet1!E:E:Sheet1!E:E)").unwrap();
+    put("E7", "").unwrap();
+    invoke_kind(&model, &model.application(), "CalculateFull", InvokeKind::Method, vec![]).unwrap();
+    let sum = invoke(&model, &range(&model, "G7"), "Value2", vec![]).unwrap();
+    assert!(matches!(sum, AutoValue::R8(99.0)), "{sum:?}");
+}
+
 // ww36 P09: FormulaArray reads one formula across any rectangle inside the fixed extent.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -15298,21 +15335,17 @@ fn dc_oc78o_merge_arguments_and_array_overlap_are_error_1004() {
         .0,
         1004
     );
-    // A merge across part of an array formula is refused.
+    // A merge across part of an array formula is refused, and one over a spill is not (Excel 16.0.20625: ww19,
+    // ww23 and dc-7f5dt).
     let sheet = host.session.borrow().host().sheets()[0].id();
+    invoke_kind(&model, &range(&model, "H2:H3"), "FormulaArray", InvokeKind::Put, vec![AutoValue::text("={1;2}")])
+        .unwrap();
+    assert_eq!(excel_error(merge_call(&model, "H2:I2", "Merge", InvokeKind::Method, vec![])).0, 1004);
+    assert!(matches!(merged(&model, "H2:I2"), AutoValue::Bool(false)));
     enter(&host, CellKey::new(sheet, 2, 5).unwrap(), "=SEQUENCE(2)");
-    assert_eq!(
-        excel_error(merge_call(
-            &model,
-            "E2:F3",
-            "Merge",
-            InvokeKind::Method,
-            vec![]
-        ))
-        .0,
-        1004
-    );
-    assert!(matches!(merged(&model, "E2:F3"), AutoValue::Bool(false)));
+    merge_call(&model, "E2:F3", "Merge", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(merged(&model, "E2:F3"), AutoValue::Bool(true)));
+    assert_eq!(text(&model, &range(&model, "E2"), "Text"), "#SPILL!");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -19972,6 +20005,41 @@ fn dc_sei2d__remove_duplicates_and_subtotals_of_a_range() {
     invoke_kind(&model, &sub("A1:B8"), "RemoveSubtotal", InvokeKind::Method, vec![]).unwrap();
     assert_eq!((column("A"), column("B")), ("Area East West East - - - -".into(), "Qty 1 4 2 - - - -".into()));
     invoke_kind(&model, &sub("A1:B8"), "RemoveSubtotal", InvokeKind::Method, vec![]).unwrap();
+}
+
+/// dc-coi23: Sheets.FillAcrossSheets gives the other worksheets a range of one of them, or its contents or formats alone.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__a_range_is_filled_across_worksheets() {
+    let (_host, model) = setup();
+    let sheets = worksheets(&model);
+    let [one, two, three] = [(); 3].map(|()| obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap()));
+    let on = |sheet: &ObjectRef, a: &str| obj(invoke(&model, sheet, "Range", vec![AutoValue::text(a)]).unwrap());
+    let formula = |sheet: &ObjectRef, a: &str| match invoke_kind(&model, &on(sheet, a), "Formula", InvokeKind::Get, vec![]).unwrap() {
+        AutoValue::Text(text) => text.to_string_lossy(),
+        other => format!("{other:?}"),
+    };
+    let bold = |sheet: &ObjectRef| {
+        let font = obj(invoke_kind(&model, &on(sheet, "B2"), "Font", InvokeKind::Get, vec![]).unwrap());
+        matches!(invoke_kind(&model, &font, "Bold", InvokeKind::Get, vec![]).unwrap(), AutoValue::Bool(true))
+    };
+    put_value(&model, &on(&one, "A2"), AutoValue::R8(4.0)).unwrap();
+    invoke_kind(&model, &on(&one, "B2"), "Formula", InvokeKind::Put, vec![AutoValue::text("=A2*2")]).unwrap();
+    put_value(&model, &on(&two, "A2"), AutoValue::text("old")).unwrap();
+    let font = obj(invoke_kind(&model, &on(&one, "B2"), "Font", InvokeKind::Get, vec![]).unwrap());
+    invoke_kind(&model, &font, "Bold", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    let fill = |args| invoke_kind(&model, &sheets, "FillAcrossSheets", InvokeKind::Method, args);
+    fill(vec![AutoValue::Object(on(&one, "A2:B2")), AutoValue::I4(2)]).unwrap();
+    for sheet in [&two, &three] {
+        assert_eq!([formula(sheet, "A2"), formula(sheet, "B2")], ["4", "=A2*2"]);
+        assert!(!bold(sheet), "the contents alone");
+    }
+    put_value(&model, &on(&three, "B2"), AutoValue::text("own")).unwrap();
+    fill(vec![AutoValue::Object(on(&one, "A2:B2")), AutoValue::I4(-4122)]).unwrap();
+    assert_eq!((formula(&three, "B2").as_str(), bold(&three)), ("own", true), "the formats alone");
+    fill(vec![AutoValue::Object(on(&one, "B2"))]).unwrap();
+    assert_eq!(formula(&three, "B2"), "=A2*2", "both, when nothing is said");
+    assert!(fill(vec![AutoValue::Object(on(&one, "B2")), AutoValue::I4(9)]).is_err());
 }
 
 /// dc-1g3je: Range.TextToColumns cuts at delimiters or after characters; FieldInfo says how each field is read, and a

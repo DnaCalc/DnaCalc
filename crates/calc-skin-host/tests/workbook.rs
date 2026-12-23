@@ -7153,6 +7153,36 @@ fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__the_selected_worksheets_are_filled_in_one_step() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::InsertWorksheetBefore { before: sheet })).unwrap();
+    let other = operator.ask(query::Summary.request(), BUDGET).unwrap();
+    let other = query::Summary::decode(other).unwrap().body.sheets.into_iter().map(|entry| entry.sheet).find(|held| *held != sheet).unwrap();
+    let at = |sheet: calc_skin::grid::Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(2, vec![enter(at(sheet, 1, 1), "3"), enter(at(sheet, 1, 2), "=A1+1")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let shown = |sheet| {
+        while host.advance() {}
+        ask(&operator, query::Cells { interest: Interest::Area(Area(at(sheet, 1, 1), at(sheet, 1, 2))) }).cells
+            .into_iter().map(|cell| cell.text).filter(|text| !text.is_empty()).collect::<Vec<_>>()
+    };
+    let areas = vec![Area(at(sheet, 1, 1), at(sheet, 1, 2))];
+    let fill = |number, sheets: Vec<_>| operator.commit(revised(number, stamp(), ModelChange::FillAcross {
+        areas: areas.clone(), sheets, what: calc_skin::FillAcross::All,
+    }));
+    fill(3, vec![sheet, other]).unwrap();
+    assert_eq!(shown(other), ["3", "4"]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((shown(other), shown(sheet)), (Vec::new(), vec!["3".to_owned(), "4".to_owned()]));
+    assert!(fill(5, vec![sheet]).is_err(), "no other worksheet is named");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__subtotals_are_added_replaced_and_removed_as_one_step() {
     use calc_skin::SubtotalFunction;
     let (host, sheet) = workbook();
@@ -10348,4 +10378,37 @@ fn dc_q4i5y__a_filter_arrow_offers_the_colors_of_the_cells_and_not_of_the_table_
     assert_eq!(menu().color, Some(ChosenColor { by: CellFilter::Fill, color: Some("#ffffff".into()) }));
     operator.commit(revised(7, stamp(), ModelChange::FilterByCell { at: shown.fonts[1].at, by: CellFilter::Font })).unwrap();
     assert_eq!(menu().color, Some(ChosenColor { by: CellFilter::Font, color: None }));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__a_sheet_lists_its_comments_with_replies_and_no_notes() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let comment = |author: &str, text: &str, reply| ReviewChange::Comment {
+        author: author.into(), text: text.into(), timestamp: "2026-12-23T10:00:00.000Z".into(), reply,
+    };
+    let steps = [
+        (at(7, 1), comment("Pat", "Second", false)),
+        (at(2, 4), comment("Pat", "First", false)),
+        (at(2, 4), comment("Sam", "Answer", true)),
+        (at(1, 1), ReviewChange::NewNote { author: "Lee".into(), text: "A note".into() }),
+    ];
+    for (id, (at, change)) in (1..).zip(steps) {
+        operator.commit(revised(id, stamp(), ModelChange::ReviewCell { at, change })).unwrap();
+    }
+    let said: Vec<_> = ask(&operator, query::CommentsOf { sheet }).comments.into_iter()
+        .map(|comment| (comment.at, comment.review.transcript())).collect();
+    assert_eq!(said, [(at(2, 4), "Pat: First\nSam: Answer".to_owned()), (at(7, 1), "Pat: Second".to_owned())]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__a_page_may_follow_a_form_of_forty_fields_but_not_without_end() {
+    let (host, _) = workbook();
+    let operator = port(&host);
+    let opened = (0..200).map_while(|_| operator.watch(WorkbookQuery::CalcState, BUDGET).ok()).count();
+    assert_eq!(opened, 128);
 }

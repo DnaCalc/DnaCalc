@@ -294,7 +294,7 @@ fn index_of_a_column_array_gives_a_one_element_row() {
 
 /// Excel 16.0.20625. INDEX of a value with a row or column number of 0 is an array the function
 /// makes, so a value parameter lifts over it and the formula is a dynamic array (sweep280 whole r16
-/// bx1: `=EDATE(INDEX(1,0,0),0)` #VALUE!, the dynamic answer); a root `@` is dropped and the
+/// bx1: `=EDATE(INDEX(1,0,0),0)` #VALUE!, the dynamic answer); under a root `@` the
 /// formula is legacy (cfr2 fx-fn-pxt-1: `=@EDATE(INDEX(1,0,0),0)` 1, the first element). The
 /// functions that read their argument themselves and run once per element lift over it too
 /// (sweep280 whole r16 bx1: `=N(INDEX(5,0,0))`, `=ISEVEN(INDEX(4,0,0))` and
@@ -341,7 +341,8 @@ fn index_of_a_value_with_a_zero_number_is_an_array() {
     ] {
         assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
     }
-    assert_eq!(form("@EDATE(INDEX(1,0,0),0)", &[]).0, "EDATE(INDEX(1,0,0),0)");
+    // The file keeps this one's `@` (Excel 16.0.20625, asked on 2026-12-23).
+    assert_eq!(form("@EDATE(INDEX(1,0,0),0)", &[]).0, "_xlfn.SINGLE(EDATE(INDEX(1,0,0),0))");
 }
 
 /// Excel 20625 (dc-mlhgn, Touchstone). A fractional INDEX selector
@@ -355,7 +356,12 @@ fn index_fractional_selectors_can_spill() {
         ("ISFORMULA(INDEX(A5:B6,0.1,0.2))", true),
         ("INDEX(A5:A6,0.5)", true),
         ("INDEX(A5:B6,1E-5,1)", true),
-        ("INDEX(A5:B6,1.5,1.9)", false),
+        // One cell, and an array formula all the same (Excel 16.0.20625: `=INDEX(S!A1:B6,2.9,1)`, asked on
+        // 2026-12-23).
+        ("INDEX(A5:B6,1.5,1.9)", true),
+        ("INDEX(A5:B6,2.9,1)", true),
+        ("INDEX(A5:A6,-1)", true),
+        ("INDEX(A5:A6,2)", false),
     ] {
         assert_eq!(form(entered, &[]).1, dynamic, "{entered}");
     }
@@ -577,99 +583,7 @@ fn xlookup_returns_a_row_or_column_from_a_rectangle() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn array_form_review__stored_as_excel_stores_them() {
-    let open: [(&str, &[&str]); 4] = [
-        (
-            "dc-lugja",
-            &[
-                "One",
-                "One*2",
-                "SUM(One*2)",
-                "ABS(One)",
-                "IF(One>1,1,2)",
-                "XLOOKUP(2,S!A:A,S!B:B)",
-                "XLOOKUP(2,S!$A:$A,S!$B:$B)",
-                "XLOOKUP(2,S!A1:A6,S!B:B)",
-                "XLOOKUP(2,S!1:1,S!2:2)",
-                "XLOOKUP(2,Tab[Key],Tab[Val])",
-                "XLOOKUP(2,Tab[Key],Tab[Val],\"none\")",
-                "XLOOKUP(2,ColA,ColB)",
-                "XLOOKUP(2,S!A:A,S!B:B)*2",
-                "SUM(XLOOKUP(2,S!A:A,S!B:B),1)",
-                "VLOOKUP(One,S!A:B,2,0)",
-                "INDEX(S!A1,0,0)",
-                "Tab[[#Totals],[Val]]",
-                "Tab[[#Headers],[Val]]",
-                "Tab[[#Headers],[Val]]&\"x\"",
-                "CHOOSE(One,1,2)",
-                "OFFSET(S!A1,1,1,1,1)",
-                "LET(x,One,x*2)",
-                "@One",
-                "IFERROR(XLOOKUP(2,Tab[Key],Tab[Val]),\"\")",
-                "IFERROR(VLOOKUP(One,S!A:B,2,0),\"\")",
-                "One+S!A1",
-                "One&\"x\"",
-                "S!A1*(1+One)",
-                "SUMIF(S!A1:A3,One,S!B1:B3)",
-                "ROUND(S!A1*One,2)",
-                "PMT(One,2,3)",
-            ],
-        ),
-        (
-            "dc-otkr6",
-            &[
-                "KCat&\"a\"",
-                "InfN*2",
-                "InfN",
-                "PHONETIC(S!A1:A3)",
-                "FORECAST.ETS(S!A1,S!B1:B3,S!A1:A3)",
-                "GETPIVOTDATA(\"x\",S!A1)",
-            ],
-        ),
-        (
-            "dc-phihx",
-            &[
-                "INDEX(S!B:B,MATCH(2,S!A:A,0))",
-                "INDEX(Tab[Val],MATCH(2,Tab[Key],0))",
-                "INDEX(S!A1:B6,(2),2)",
-                "INDEX(S!A1:B6,+2,2)",
-                "INDEX(S!A1:B6,0.0,2)",
-                "INDEX(S!A1:B6,-0,2)",
-                "INDEX(S!A1:B6,00,1)",
-                "INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),2)",
-                "INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),MATCH(2,S!A1:B1,0))",
-                "SUM(INDEX(S!B1:B6,MATCH(2,S!A1:A6,0)))",
-                "IFERROR(INDEX(S!B:B,MATCH(2,S!A:A,0)),\"\")",
-            ],
-        ),
-        (
-            "dc-i2k9s",
-            &[
-                "SUM(SORT(S!A1:A3))",
-                "SUM(BYROW(S!A1:B3,SUM))",
-                "SUM(UNIQUE(S!A1:A3))",
-                "SUM(FILTER(S!A1:A3,Tab[Key]))",
-                "SUM(TAKE(S!A1:A3,2))",
-                "SUM(DROP(S!A1:A3,1))",
-                "SUM(VSTACK(S!A1:A3,S!B1:B3))",
-                "SUM(TOCOL(S!A1:B3))",
-                "SUM(CHOOSECOLS(S!A1:B3,1))",
-                "SUM(SORTBY(S!A1:A3,S!B1:B3))",
-                "MAX(SORT(S!A1:A3))",
-                "ROWS(UNIQUE(S!A1:A3))",
-                "COUNTA(UNIQUE(S!A1:A3))",
-                "INDEX(SORT(S!A1:A3),1,1)",
-                "TEXTJOIN(\",\",TRUE,SORT(S!A1:A3))",
-                "SUM(BYCOL(S!A1:B3,SUM))",
-                "SUM(BYROW(S!A1:B3,LAMBDA(r,SUM(r))))",
-                "SUM(MAP(S!A1:A3,ABS))",
-                "SUM(SCAN(0,S!A1:A3,SUM))",
-                "SUM(MMULT(S!A1:B2,S!A1:B2))",
-                "SUM(LINEST(S!B1:B3,S!A1:A3))",
-                "SUM(INDEX(S!A1:B6,0,1))",
-                "SUM(XLOOKUP(2,S!A1:A6,S!B1:C6))",
-                "SUM(FREQUENCY(S!A1:A3,S!B1:B3))",
-            ],
-        ),
+    let open: [(&str, &[&str]); 0] = [
     ];
     let links = [(1, "Book2.xlsx".to_owned())];
     let names = review_names();
@@ -681,7 +595,11 @@ fn array_form_review__stored_as_excel_stores_them() {
         let [entered, stored, array, ..] = cells[..] else {
             panic!("{row}")
         };
-        let form = calc_doc::file_form_with_links(&text(entered), &names, &links)
+        // As entry does first: `+2` is written `2`, and `00` is written `0`.
+        let tree = calc_fml::parse_formula(&format!("={entered}"));
+        let typed = calc_fml::eval::canonicalize_entry_numbers(&tree);
+        let typed = typed.as_deref().map_or(entered, |typed| &typed[1..]);
+        let form = calc_doc::file_form_with_links(&text(typed), &names, &links)
             .unwrap_or_else(|error| panic!("{entered}: {error:?}"));
         let ours = (String::from_utf16(&form.text).unwrap(), form.dynamic);
         let agrees = ours == (stored.to_owned(), array == "true");
@@ -692,6 +610,32 @@ fn array_form_review__stored_as_excel_stores_them() {
     }
     assert_eq!(checked, 249);
     assert!(wrong.is_empty(), "{} are not as expected:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The `@` of a stored `_xlfn.SINGLE` is shown again, whatever it stands before, and `:.` for `_xlfn._TRO_TRAILING`
+/// (dc-vpp2p).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_stored_intersection_is_shown_as_it_was_entered() {
+    let bytes = fixture("excel-array-form-review.tsv");
+    let table = std::str::from_utf8(&bytes).expect("a table");
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for row in table.lines().filter(|line| !line.starts_with('#')) {
+        let mut cells = row.split('\t');
+        let (Some(entered), Some(stored)) = (cells.next(), cells.next()) else {
+            panic!("{row}")
+        };
+        if !stored.contains("_xlfn.SINGLE(") && !stored.contains("_xlfn._TRO_") {
+            continue;
+        }
+        checked += 1;
+        let shown = calc_fml::assist::display_formula(&format!("={stored}"));
+        if shown != format!("={entered}") {
+            wrong.push(format!("{stored} is shown as {shown}, not ={entered}"));
+        }
+    }
+    assert_eq!(checked, 34);
+    assert!(wrong.is_empty(), "{} are not as entered:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// The names of the workbook `excel-array-form-review.tsv` was asked in.
@@ -727,7 +671,8 @@ fn a_parameter_spelt_like_a_cell_keeps_its_prefix() {
         ("LET(q1,2,LET(q2,3,q1*q2))", "_xlfn.LET(_xlpm.q1,2,_xlfn.LET(_xlpm.q2,3,_xlpm.q1*_xlpm.q2))", false),
         ("LET(q1,2,q1)+q1", "_xlfn.LET(_xlpm.q1,2,_xlpm.q1)+q1", false),
         ("LET(q1,2,S!q1+q1)", "_xlfn.LET(_xlpm.q1,2,S!q1+_xlpm.q1)", false),
-        ("LAMBDA(x1,[y1],x1+y1)", "_xlfn.LAMBDA(_xlpm.x1,_xlop.y1,_xlpm.x1+_xlpm.y1)", false),
+        // An array formula, though it is never called (Excel 16.0.20625: `=LAMBDA(x,x+1)`, asked on 2026-12-23).
+        ("LAMBDA(x1,[y1],x1+y1)", "_xlfn.LAMBDA(_xlpm.x1,_xlop.y1,_xlpm.x1+_xlpm.y1)", true),
         ("MAP(S!A1:A3,LAMBDA(x1,x1*2))", "_xlfn.MAP(S!A1:A3,_xlfn.LAMBDA(_xlpm.x1,_xlpm.x1*2))", true),
         ("LET(f1,LAMBDA(x,x+1),f1(2))", "_xlfn.LET(_xlpm.f1,_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1),_xlpm.f1(2))", true),
     ] {
@@ -769,5 +714,58 @@ fn an_intersection_is_left_out_only_of_an_ordinary_formula() {
     assert_eq!(stored("@Rng", Dynamic), "_xlfn.SINGLE(Rng)");
     assert_eq!(stored("1+@Rng", Legacy), "1+Rng");
     assert_eq!(stored("1+@Rng", Dynamic), "1+_xlfn.SINGLE(Rng)");
+    // Asked on 2026-12-23.
+    for (entered, stored_text, array) in [
+        ("ABS(@S!A1:A3)", "ABS(S!A1:A3)", false),
+        ("SUM(@S!A1:A3)", "SUM(_xlfn.SINGLE(S!A1:A3))", false),
+        // These two were not asked: a parameter that takes no range keeps the `@`, and so does an array formula.
+        ("EOMONTH(@S!A1:A3,0)", "EOMONTH(_xlfn.SINGLE(S!A1:A3),0)", false),
+        ("ABS(@S!A1:A3)+S!A1:A3", "ABS(_xlfn.SINGLE(S!A1:A3))+S!A1:A3", true),
+        ("@LET(x,Rng,x)", "_xlfn.LET(_xlpm.x,Rng,_xlpm.x)", false),
+        ("@LAMBDA(x,x+1)(2)", "_xlfn.SINGLE(_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(2))", true),
+        (
+            "MAP(S!A1:A3,LAMBDA(x,@x+1))",
+            "_xlfn.MAP(S!A1:A3,_xlfn.LAMBDA(_xlpm.x,_xlfn.SINGLE(_xlpm.x)+1))",
+            true,
+        ),
+        ("SUM(LAMBDA(x,x)(2))", "SUM(_xlfn.LAMBDA(_xlpm.x,_xlpm.x)(2))", false),
+        ("SUM(LAMBDA(x,x+1)(2))", "SUM(_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(2))", true),
+        ("LAMBDA(x,x+1)", "_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)", true),
+        (
+            "SUM(BYROW(S!A1:B3,LAMBDA(r,SUM(r*2))))",
+            "SUM(_xlfn.BYROW(S!A1:B3,_xlfn.LAMBDA(_xlpm.r,SUM(_xlpm.r*2))))",
+            true,
+        ),
+    ] {
+        assert_eq!(form(entered, &review_names()), (stored_text.to_owned(), array), "{entered}");
+    }
     assert_eq!(form("Rng+@Rng", &review_names()), ("Rng+_xlfn.SINGLE(Rng)".to_owned(), true));
+}
+
+/// The functions asked as INDEX's row number: MATCH, a whole number and a LET that gives one of them select one
+/// position (Excel 16.0.20625, 2026-12-23, dc-phihx).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn index_takes_one_position_from_match_and_a_whole_number() {
+    for (row, array) in [
+        ("MATCH(2,S!A1:A6)", false),
+        ("(MATCH(2,S!A1:A6,0))", false),
+        ("LET(k,2,k)", false),
+        ("LET(k,MATCH(2,S!A1:A6,0),k)", false),
+        ("COLUMN()", true),
+        ("COLUMNS(S!A1:B1)", true),
+        ("COUNT(S!A1:A2)", true),
+        ("SUM(S!A1:A2)", true),
+        ("MAX(S!A1:A3)", true),
+        ("ABS(2)", true),
+        ("LEN(\"ab\")", true),
+        ("INT(2.5)", true),
+        ("VLOOKUP(2,S!A1:B6,1,0)", true),
+        ("LOOKUP(2,S!A1:A6)", true),
+        ("FIND(\"b\",\"ab\")", true),
+        ("TRUE", true),
+        ("-1", true),
+    ] {
+        assert_eq!(form(&format!("INDEX(S!B1:B6,{row})"), &[]).1, array, "{row}");
+    }
 }

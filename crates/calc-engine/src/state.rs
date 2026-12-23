@@ -1344,6 +1344,19 @@ impl EngineState {
         self.spills.get(anchor)
     }
 
+    /// The anchors of the arrays that spill over a cell of `area`, their own cell included, by their
+    /// published result or, until they are calculated, by the values their file held.
+    pub fn spill_anchors_meeting(&self, area: GridArea) -> Vec<CellKey> {
+        let cached = self.cached_arrays.iter().filter(|spill| spill.area().intersection(area).is_some());
+        self.spills
+            .meeting(area)
+            .into_iter()
+            .chain(cached)
+            .filter(|spill| !spill.is_fixed() && spill.area().first() != spill.area().last())
+            .map(Spill::anchor)
+            .collect()
+    }
+
     /// The published spill whose filled cells include `at`.
     pub fn spill_covering(&self, at: CellKey) -> Option<&Spill> {
         self.spills.covering(at)

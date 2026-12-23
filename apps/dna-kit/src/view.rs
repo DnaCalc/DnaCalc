@@ -519,6 +519,12 @@ impl crate::Registry {
         self.block_panels.borrow_mut().push((block.to_owned(), panel));
     }
 
+    /// Offers a panel that every view with the block's commands has. The panel's own command shows it.
+    pub fn block_dock(&mut self, panel: DockSpec) {
+        assert!(self.docks().all(|dock| dock.id != panel.id), "panel {} registered twice", panel.id);
+        self.block_docks.push(panel);
+    }
+
     /// Registers what opens a view document. Without it a document is refused with a reason.
     pub fn custom_view(&mut self, open: impl Fn(Rc<Definition>) -> Rc<dyn View> + 'static) {
         assert!(self.custom.is_none(), "view documents already have their view");
@@ -644,6 +650,7 @@ impl crate::Registry {
 
     pub fn docks(&self) -> impl Iterator<Item = DockSpec> + '_ {
         self.views.iter().filter_map(|view| view.dock())
+            .chain(self.block_docks.iter().cloned())
             .chain(self.tools.iter().map(|tool| tool.dock.clone()))
             .chain(self.pages.iter().cloned().map(crate::dock::page_dock))
     }

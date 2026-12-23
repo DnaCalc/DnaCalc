@@ -10,6 +10,7 @@ use calc_doc_model::{
     WorkbookOp,
 };
 use calc_engine::{CalcTick, FormulaNode, InputSeed, NodeChange, PrepareError};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::{convert::Infallible, fmt, ops::ControlFlow};
 
@@ -604,6 +605,32 @@ pub(crate) fn with_inserted_sheet(
     Ok((staged, sheet))
 }
 
+/// The number formats cells have after a batch of edits.
+pub(crate) struct FormatsAfter<'a> {
+    host: &'a HostState,
+    styles: &'a calc_doc_model::StyleTable,
+    given: BTreeMap<CellKey, Option<u32>>,
+}
+
+impl<'a> FormatsAfter<'a> {
+    pub(crate) fn new(host: &'a HostState, edits: &'a [CellEdit]) -> Self {
+        let styles = edits.iter().rev().find_map(|edit| match edit {
+            CellEdit::Styles(styles) => Some(styles.as_ref()),
+            _ => None,
+        });
+        let given = edits.iter().filter_map(|edit| match edit {
+            CellEdit::SetFormat { at, format } => Some((*at, *format)),
+            _ => None,
+        });
+        Self { host, styles: styles.unwrap_or_else(|| host.styles().as_ref()), given: given.collect() }
+    }
+
+    pub(crate) fn number_format(&self, at: CellKey) -> Option<&str> {
+        let style = self.host.cell_style_after(self.styles, self.given.get(&at).copied(), at);
+        self.host.style_number_format(self.styles, style)
+    }
+}
+
 pub(crate) fn displayed_number(
     code: Option<&str>,
     value: calc_doc_model::FiniteNumber,
@@ -699,13 +726,14 @@ fn stage_slice<T>(
     }
     // The cells of a copied sheet hold what their source displayed already.
     if host.precision_as_displayed() && filled.is_none() {
+        let formats = FormatsAfter::new(host, edits);
         for operation in &mut batch.operations {
             if let WorkbookOp::SetCell {
                 at,
                 input: CellInput::Number(number),
             } = operation
             {
-                *number = displayed_number(host.number_format(*at), *number)?;
+                *number = displayed_number(formats.number_format(*at), *number)?;
             }
         }
     }

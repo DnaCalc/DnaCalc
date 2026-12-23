@@ -21,6 +21,7 @@ mod error_checking;
 mod new_cell_style;
 mod consolidate;
 mod subtotal;
+mod fill_across;
 mod symbol;
 mod text_to_columns;
 mod workbook_statistics;
@@ -122,6 +123,7 @@ pub const FAMILIES: &[&Family] = &[
     &remove_duplicates::FAMILY,
     &advanced_filter::FAMILY,
     &subtotal::FAMILY,
+    &fill_across::FAMILY,
     &error_checking::FAMILY,
     &new_cell_style::FAMILY,
     &consolidate::FAMILY,
