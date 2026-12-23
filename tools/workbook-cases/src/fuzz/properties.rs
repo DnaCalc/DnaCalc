@@ -3,7 +3,7 @@
 
 use super::case::Case;
 use super::run::{Difference, Except, Run, State, Way, difference, open, run, state_of, take};
-use crate::scenario::{Drive, Standing, cell_name, key_at, sheet_id};
+use crate::scenario::{DnaCell, Drive, Standing, cell_name, key_at, sheet_id};
 use calc_host::value::{CellKey, GridArea, SheetId};
 use calc_host::{
     ArrayKind, DeltaMirror, HostDelta, HostSession, Interest, ProjectedCell, ProjectedValue,
@@ -21,9 +21,10 @@ use std::time::{Duration, Instant};
 pub(crate) enum Property {
     /// Nothing panics, and every calculation finishes.
     Sound,
-    /// Under automatic calculation no formula is left out of date or with a value it did not calculate.
+    /// Under automatic calculation, and after Calculate, no formula is left out of date or with a value it did not
+    /// calculate. Under manual calculation a formula may be out of date, but it always shows a value.
     Settled,
-    /// A refused step changes nothing.
+    /// A refused step changes nothing, and steps that Excel always takes are not refused.
     Refusal,
     /// After every step the values are those of a full rebuild: no dependency is lost.
     Fresh,
@@ -416,6 +417,31 @@ impl Follower {
     }
 }
 
+/// What an undo or redo from `before` to `now` has lost: a formula without a value, or on a sheet it brought back
+/// a cell that shows nothing where it did in `then`, the state it goes to. Nothing can have changed that sheet
+/// in between.
+fn lost_value(before: &State, now: &State, then: &State) -> Option<String> {
+    for sheet in &now.book.sheets {
+        let unvalued = |cell: &DnaCell| {
+            cell.holds_formula && matches!(cell.standing, Standing::Stale(_) | Standing::Empty)
+        };
+        if let Some((at, _)) = sheet.cells.iter().find(|(_, cell)| unvalued(cell)) {
+            return Some(format!("{}!{} shows no value", sheet.name, cell_name(*at)));
+        }
+        if then.circular || before.book.sheets.iter().any(|other| other.name == sheet.name) {
+            continue;
+        }
+        let was = then.book.sheets.iter().find(|other| other.name == sheet.name);
+        let shown = |at| sheet.cells.get(at).is_some_and(|cell| cell.value.is_some());
+        for (at, cell) in was.into_iter().flat_map(|was| &was.cells) {
+            if let Some(value) = cell.value.as_ref().filter(|_| !shown(at)) {
+                return Some(format!("{}!{} shows nothing, not {value}", sheet.name, cell_name(*at)));
+            }
+        }
+    }
+    None
+}
+
 impl Checker<'_> {
     fn modelled(&mut self, schedule: &[ScheduleRecord]) -> Result<(), Failure> {
         let judged = super::waves::follow(schedule);
@@ -463,12 +489,21 @@ impl Checker<'_> {
 
     fn settled(&self, states: &[State]) -> Result<(), Failure> {
         for (k, state) in states.iter().enumerate() {
-            if state.book.manual || state.circular {
+            if state.circular {
+                continue;
+            }
+            let calculate = k > 0 && self.case.steps[k - 1][0] == "calculate" && state.refused.is_none();
+            let waits = state.book.manual && !calculate;
+            if waits && states[..=k].iter().any(State::unvalued) {
                 continue;
             }
             for sheet in &state.book.sheets {
                 for (at, cell) in &sheet.cells {
                     let kind = match &cell.standing {
+                        Standing::Stale(_) | Standing::Empty if waits && cell.holds_formula => {
+                            "no value under manual calculation"
+                        }
+                        _ if waits => continue,
                         Standing::Held(_) => "out of date",
                         Standing::Stale(_) => "never calculated",
                         Standing::FileCache => "a file's value",
@@ -497,6 +532,13 @@ impl Checker<'_> {
 
     fn refusal(&mut self, states: &[State]) -> Result<(), Failure> {
         for k in 1..states.len() {
+            if let Some(why) = states[k].refused.as_ref().filter(|_| self.always_taken(&states[k - 1], k)) {
+                return Err(Failure {
+                    property: Property::Refusal,
+                    kind: format!("Excel always takes this step: {}", without_numbers(why)),
+                    detail: format!("{}: {why}", step_text(self.case, k)),
+                });
+            }
             // Adding a sheet at a place is two commands, and only the second may be refused.
             let two = self.case.steps[k - 1][0] == "add-sheet";
             if states[k].refused.is_some() && !two {
@@ -511,6 +553,27 @@ impl Checker<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Whether Excel takes step `k` whatever the cells hold: a calculation, or a sheet deleted while another is
+    /// left, moved, or renamed to a free name.
+    fn always_taken(&self, before: &State, k: usize) -> bool {
+        let step = &self.case.steps[k - 1];
+        let sheets = &before.book.sheets;
+        let held = |place: usize| {
+            let name = step.get(place).and_then(Value::as_str).unwrap_or_default();
+            sheets.iter().any(|sheet| sheet.name.eq_ignore_ascii_case(name))
+        };
+        match step[0].as_str().unwrap_or_default() {
+            "calculate" | "calculate-full" | "calculate-rebuild" => true,
+            "calculate-sheet" => held(1),
+            "delete-sheet" => held(1) && sheets.len() > 1,
+            "rename-sheet" => held(1) && !held(2),
+            "move-sheet" => {
+                held(1) && (step.get(2).and_then(Value::as_u64)).is_some_and(|to| (1..=sheets.len() as u64).contains(&to))
+            }
+            _ => false,
+        }
     }
 
     fn other_way(&mut self, property: Property, states: &[State], way: Way) -> Result<(), Failure> {
@@ -558,7 +621,8 @@ impl Checker<'_> {
                 });
             }
             let except = Except {
-                values: way.rebuild && state.book.manual,
+                values: state.book.manual
+                    && (way.rebuild || way.loaded && states[..=k].iter().any(State::unvalued)),
                 uncalculated: way.loaded,
                 ..Except::default()
             };
@@ -675,6 +739,7 @@ impl Checker<'_> {
         }
         let top = states.last().expect("a state").depth;
         let built = states[0].depth;
+        let mut before = states.last().expect("a state").clone();
         for (intent, depths) in [
             (SkinIntent::Undo, (built..top).rev().collect::<Vec<_>>()),
             (SkinIntent::Redo, (built + 1..=top).collect()),
@@ -699,8 +764,22 @@ impl Checker<'_> {
                 let Some(k) = at_depth.get(depth).copied().flatten() else {
                     continue;
                 };
+                let same_precision = state.displayed_precision == states[k].displayed_precision;
+                if same_precision
+                    && !state.unvalued()
+                    && !states.iter().any(State::unvalued)
+                    && let Some(detail) = lost_value(&before, &state, &states[k])
+                {
+                    self.out.failures.push(Failure {
+                        property: Property::Undo,
+                        kind: format!("{word} leaves a cell without its value"),
+                        detail: format!("{word} to the state {}: {detail}", step_text(self.case, k)),
+                    });
+                    return Ok(());
+                }
+                before = state.clone();
                 // Values are compared where both were calculated: the mode is no part of the history.
-                let values = state.book.manual || states[k].book.manual;
+                let values = state.book.manual || states[k].book.manual || !same_precision;
                 let except = Except {
                     values,
                     ..Except::default()
@@ -802,7 +881,8 @@ impl Checker<'_> {
         }
         for sheet in &last.book.sheets {
             for (at, cell) in &sheet.cells {
-                let Some(formula) = &cell.formula else {
+                // A data table's `=TABLE(,A1)` is shown and not entered.
+                let Some(formula) = cell.formula.as_ref().filter(|text| !text.starts_with("=TABLE(")) else {
                     continue;
                 };
                 let place = format!("{}!{}", sheet.name, cell_name(*at));

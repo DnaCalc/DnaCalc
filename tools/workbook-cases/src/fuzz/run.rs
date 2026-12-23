@@ -44,8 +44,19 @@ pub(crate) struct State {
     /// The workbook holds a circular reference, or an array whose cells feed itself, which is refused when it does
     /// not settle, or its calculation failed: what is then shown depends on the way there.
     pub circular: bool,
+    /// Precision is as displayed. Like the calculation mode it is no part of the history.
+    pub displayed_precision: bool,
     /// Undo entries.
     pub depth: usize,
+}
+
+impl State {
+    /// A formula was refused, or stands on a circle: what then shows until the next calculation depends on the way
+    /// there, and a cell can be left without a value.
+    pub fn unvalued(&self) -> bool {
+        let refused = |cell: &DnaCell| matches!(cell.standing, Standing::Refused(_));
+        self.circular || self.book.sheets.iter().flat_map(|sheet| sheet.cells.values()).any(refused)
+    }
 }
 
 pub(crate) struct Run {
@@ -103,6 +114,7 @@ pub(crate) fn state_of(
         refused,
         trouble: drive.trouble,
         circular,
+        displayed_precision: host.precision_as_displayed(),
         depth: session.history_depth().0,
     })
 }
@@ -459,7 +471,7 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
                 let refused = |cell: Option<&DnaCell>| {
                     cell.is_some_and(|cell| matches!(cell.standing, Standing::Refused(_)))
                 };
-                if !refused(left) && shown(left) != shown(right) {
+                if !refused(left) && !refused(right) && shown(left) != shown(right) {
                     return found("value", place, shown(left), shown(right));
                 }
                 continue;

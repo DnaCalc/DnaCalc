@@ -1,0 +1,43 @@
+{
+  "case": "sheet-with-a-table-deleted",
+  "description": "after step 1 [\"delete-sheet\",\"Data\"]: the edit was refused: the document refused the edit: Renaming or deleting sheets with layout, table, rule, chart or other package references is not modelled (dc-971p); nothing changed",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/formula/table",
+    "case": "sheet-with-a-table-deleted",
+    "detail": "after step 1 [\"delete-sheet\",\"Data\"]: the edit was refused: the document refused the edit: Renaming or deleting sheets with layout, table, rule, chart or other package references is not modelled (dc-971p); nothing changed",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "refusal",
+    "seed": 889,
+    "signature": "refusal | Excel always takes this step: the edit was refused: the document refused the edit: Renaming or deleting sheets with layout, table, rule, chart or othe | delete-sheet | "
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "delete-sheet",
+      "Data"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "Data",
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      },
+      {
+        "cells": {},
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

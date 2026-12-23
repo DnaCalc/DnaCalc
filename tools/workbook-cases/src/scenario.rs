@@ -63,7 +63,7 @@ use calc_host::value::{
 };
 use calc_host::{
     ArrayKind, Axis, AxisChange, AxisEdit, CalcMode, CalcScope, CellEdit, CellInput, CellText,
-    EvalSelection, FiniteNumber, FormatProfile, FormulaForm, HostOptions, HostProgress,
+    EvalSelection, FiniteNumber, FormatPatch, FormatProfile, FormulaForm, HostOptions, HostProgress,
     HostSession, HostState, IterationSettings, MemorySource, NameEdit, NameScope, OpenPolicy,
     PackageRead, ProjectedValue, ProjectionRequest, Selection, SheetChange, SkinIntent, SortKey,
     SortOptions, TableChange, ValueChange, WorkbookCommand, current_region, project,
@@ -376,12 +376,37 @@ pub(crate) enum Step {
         table: String,
         range: RangeRef,
     },
+    /// The next five are the workbook fuzzer's alone too: the Excel job does not know them.
+    TableRename {
+        table: String,
+        to: String,
+    },
+    Merge {
+        range: RangeRef,
+    },
+    Unmerge {
+        range: RangeRef,
+    },
+    NumberFormat {
+        range: RangeRef,
+        code: String,
+    },
+    /// Precision as displayed, which cannot be taken back.
+    DisplayedPrecision,
     /// Wait until the case's add-in has no asynchronous call in flight.
     WaitAsync,
     /// Let time pass (an RTD update, Excel's throttle interval).
     Wait {
         ms: u32,
     },
+}
+
+/// Whether `op` is a step only the workbook fuzzer's cases have, so that Excel is never asked about them.
+pub(crate) fn only_fuzzed(op: &str) -> bool {
+    matches!(
+        op,
+        "undo" | "redo" | "table-rename" | "merge" | "unmerge" | "number-format" | "displayed-precision"
+    )
 }
 
 /// The kind the README's table gives an operation; `unknown` for one it does not list.
@@ -399,7 +424,9 @@ pub(crate) fn kind_of(op: &str) -> &'static str {
         "iteration" | "max-iterations" | "max-change" => "iteration",
         "data-table" => "data-table",
         "undo" | "redo" => "history",
-        "table-resize" => "table",
+        "table-resize" | "table-rename" => "table",
+        "merge" | "unmerge" | "number-format" => "format",
+        "displayed-precision" => "calc-control",
         "wait-async" | "wait" => "async",
         _ => "unknown",
     }
@@ -716,6 +743,32 @@ pub(crate) fn read_step(op: &str, args: &[Value]) -> Result<Step, String> {
                 table: text(0)?,
                 range: range(1)?,
             }
+        }
+        "table-rename" => {
+            arity(2)?;
+            Step::TableRename {
+                table: text(0)?,
+                to: text(1)?,
+            }
+        }
+        "merge" => {
+            arity(1)?;
+            Step::Merge { range: range(0)? }
+        }
+        "unmerge" => {
+            arity(1)?;
+            Step::Unmerge { range: range(0)? }
+        }
+        "number-format" => {
+            arity(2)?;
+            Step::NumberFormat {
+                range: range(0)?,
+                code: text(1)?,
+            }
+        }
+        "displayed-precision" => {
+            arity(0)?;
+            Step::DisplayedPrecision
         }
         // The case's add-ins are stand-ins in the replay (`standins`, dc-iiv5d).
         "wait-async" => {
@@ -1787,25 +1840,32 @@ pub(crate) fn apply(
         }
         // ListObject.Resize.
         Step::TableResize { table, range } => {
-            let host = session.host();
-            let area = area_of(host, range)?;
-            let part = host
-                .model()
-                .definitions()
-                .tables()
-                .iter()
-                .find(|held| {
-                    workbook_names_equal(&held.display_name, table)
-                        || workbook_names_equal(&held.name, table)
-                })
-                .map(|held| held.part.clone())
-                .ok_or_else(|| format!("the workbook holds no table {table:?}"))?;
-            let command = WorkbookCommand::Table {
-                revision: host.revision().get(),
-                change: TableChange::Resize { part, area },
-            };
+            let area = area_of(session.host(), range)?;
+            let part = table_part(session.host(), table)?;
+            change_table(session, TableChange::Resize { part, area }, drive)
+        }
+        Step::TableRename { table, to } => {
+            let (part, name) = (table_part(session.host(), table)?, to.clone());
+            change_table(session, TableChange::Rename { part, name }, drive)
+        }
+        Step::Merge { range } => {
+            let areas = vec![area_of(session.host(), range)?];
+            let command = WorkbookCommand::MergeCells { areas, across: false };
             send(session, SkinIntent::Command(command), drive)
         }
+        Step::Unmerge { range } => {
+            let areas = vec![area_of(session.host(), range)?];
+            send(session, SkinIntent::Command(WorkbookCommand::UnmergeCells { areas }), drive)
+        }
+        Step::NumberFormat { range, code } => {
+            let areas = vec![area_of(session.host(), range)?];
+            let patch = FormatPatch {
+                number_format: Some(code.clone()),
+                ..FormatPatch::default()
+            };
+            send(session, SkinIntent::Command(WorkbookCommand::FormatCells { areas, patch }), drive)
+        }
+        Step::DisplayedPrecision => send(session, SkinIntent::SetDisplayedPrecision, drive),
         // The add-in's calls returned while the step before settled (`settle`); nothing is
         // dispatched. Without a stand-in there is no add-in to wait for.
         Step::WaitAsync => {
@@ -1822,6 +1882,21 @@ pub(crate) fn apply(
             Ok(())
         }
     }
+}
+
+/// The part name of the table called `table`.
+fn table_part(host: &HostState, table: &str) -> Result<String, String> {
+    let tables = host.model().definitions().tables();
+    tables
+        .iter()
+        .find(|held| workbook_names_equal(&held.display_name, table) || workbook_names_equal(&held.name, table))
+        .map(|held| held.part.clone())
+        .ok_or_else(|| format!("the workbook holds no table {table:?}"))
+}
+
+fn change_table(session: &mut HostSession, change: TableChange, drive: &mut Drive) -> Result<(), String> {
+    let revision = session.host().revision().get();
+    send(session, SkinIntent::Command(WorkbookCommand::Table { revision, change }), drive)
 }
 
 /// The locale profile of a user culture with these separators.

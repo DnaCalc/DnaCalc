@@ -14,9 +14,10 @@ const ROWS: u32 = 12;
 const COLUMNS: u32 = 8;
 const SHEET_NAMES: [&str; 5] = ["S", "Data", "My Sheet", "Q1", "T-2"];
 const NAMES: [&str; 3] = ["Rate", "Block", "Calc_1"];
-/// The name of the generated table. A name such as `Tab1` is also a cell address (column TAB): Excel saves that
-/// table as `Tab1_`, and formulas that name it cannot be entered.
-const TABLE_NAME: &str = "Stock";
+/// The names of the generated tables, on the first sheet and the second, and one more to rename to. A name such as
+/// `Tab1` is also a cell address (column TAB): Excel saves that table as `Tab1_`, and formulas that name it cannot
+/// be entered.
+const TABLE_NAMES: [&str; 3] = ["Stock", "Orders", "Items"];
 
 const TABLE_COLUMNS: [&str; 3] = ["Qty", "Price", "Total"];
 
@@ -95,6 +96,9 @@ const FORMS: [(&str, &[&str]); 16] = [
             "SUM(OFFSET(@,1,0,~,~))",
             "INDIRECT(\"A\"&@)",
             "INDIRECT(\"B\"&~)",
+            // What these find out they read can be a cell they also name.
+            "@+INDIRECT(\"A\"&@)",
+            "SUM(%)+INDIRECT(\"A\"&@)",
             "SUM(INDIRECT(\"A1:A\"&@))",
             "ROW(@)",
             "ROWS(%)",
@@ -221,7 +225,7 @@ const FORMS: [(&str, &[&str]); 16] = [
 ];
 
 /// The kinds of step, and how often each is taken in a case made around something else.
-const STEPS: [(&str, u32); 26] = [
+const STEPS: [(&str, u32); 31] = [
     ("set", 30),
     ("formula", 18),
     ("clear", 6),
@@ -242,6 +246,11 @@ const STEPS: [(&str, u32); 26] = [
     ("delete-name", 1),
     ("rename-name", 1),
     ("table-resize", 2),
+    ("table-rename", 1),
+    ("merge", 2),
+    ("unmerge", 1),
+    ("number-format", 2),
+    ("displayed-precision", 1),
     ("calc-mode", 2),
     ("undo", 6),
     ("redo", 3),
@@ -367,6 +376,10 @@ impl Maker<'_> {
         let around = self.form.filter(|_| depth == 2 && self.rng.percent(60));
         let index = match around {
             Some(form) => FORMS.iter().position(|(name, _)| *name == form),
+            // Without this a workbook with a table seldom has a formula that reads it.
+            None if depth == 2 && !self.tables.is_empty() && self.rng.percent(15) => {
+                FORMS.iter().position(|(name, _)| *name == "table")
+            }
             None => None,
         };
         let index = index.unwrap_or_else(|| self.rng.below(FORMS.len()));
@@ -527,9 +540,12 @@ impl Maker<'_> {
         {
             return name;
         }
+        if !self.tables.is_empty() && self.rng.percent(6) {
+            return "table-resize";
+        }
         let weights: Vec<f64> = STEPS.iter().map(|(_, weight)| f64::from(*weight)).collect();
         let kind = STEPS[self.rng.weighted(&weights).expect("some weight")].0;
-        if kind == "table-resize" && self.tables.is_empty() {
+        if matches!(kind, "table-resize" | "table-rename") && self.tables.is_empty() {
             return "set";
         }
         kind
@@ -628,15 +644,33 @@ impl Maker<'_> {
                 step.push(json!(*self.rng.pick(&NAMES)));
             }
             "table-resize" => {
-                // The table starts at E1 of the first sheet: longer or shorter. Excel does nothing, and says
+                // The tables start at E1 of the first sheets: longer or shorter. Excel does nothing, and says
                 // nothing, when the new range is on another sheet.
-                let (sheet, last) = (self.sheets[0].clone(), 3 + self.rng.below(7));
-                let table = self
-                    .tables
-                    .first()
-                    .cloned()
-                    .unwrap_or_else(|| TABLE_NAME.to_owned());
+                let index = self.rng.below(self.tables.len().max(1));
+                let sheet = self.sheets.get(index).unwrap_or(&self.sheets[0]).clone();
+                let last = 3 + self.rng.below(7);
+                let table = self.tables.get(index).map_or(TABLE_NAMES[0], String::as_str);
                 step.extend([json!(table), json!(format!("{sheet}!E1:G{last}"))]);
+            }
+            "table-rename" => {
+                let index = self.rng.below(self.tables.len().max(1));
+                let to = (*self.rng.pick(&TABLE_NAMES)).to_owned();
+                let table = self.tables.get(index).map_or(TABLE_NAMES[0], String::as_str);
+                step.extend([json!(table), json!(to)]);
+                if !self.tables.contains(&to)
+                    && let Some(held) = self.tables.get_mut(index)
+                {
+                    *held = to;
+                }
+            }
+            "merge" | "unmerge" => {
+                let (sheet, at) = (self.sheet(), self.at());
+                let last = (at.0 + self.rng.below(3) as u32, at.1 + 1 + self.rng.below(2) as u32);
+                step.push(json!(format!("{sheet}!{}", range_name(at, last))));
+            }
+            "number-format" => {
+                step.push(json!(self.range_ref()));
+                step.push(json!(*self.rng.pick(&["0", "0.0", "0%", "0.00", "General"])));
             }
             "calc-mode" => step.push(json!(*self.rng.pick(&["manual", "automatic", "automatic"]))),
             "calculate-sheet" => step.push(json!(self.sheet())),
@@ -658,7 +692,9 @@ impl Maker<'_> {
         let tables =
             self.form == Some("table") || self.step == Some("table-resize") || self.rng.percent(15);
         if tables {
-            self.tables.push(TABLE_NAME.to_owned());
+            // A second one has the same columns at the same places, so that a formula in it reads the same.
+            let count = 1 + usize::from(self.sheets.len() > 1 && self.rng.percent(50));
+            self.tables.extend(TABLE_NAMES[..count].iter().map(|name| (*name).to_owned()));
         }
         for index in 0..self.sheets.len() {
             let mut sheet = Sheet {
@@ -671,7 +707,7 @@ impl Maker<'_> {
                     sheet.cells.insert((row, 2), self.constant());
                 }
             }
-            if tables && index == 0 {
+            if let Some(table) = self.tables.get(index).cloned() {
                 for (column, name) in TABLE_COLUMNS.iter().enumerate() {
                     sheet.cells.insert((1, 5 + column as u32), json!(*name));
                     for row in 2..=4 {
@@ -683,9 +719,13 @@ impl Maker<'_> {
                         sheet.cells.insert((row, 5 + column as u32), value);
                     }
                 }
-                sheet
-                    .tables
-                    .push((TABLE_NAME.to_owned(), "E1:G4".to_owned()));
+                // Rows for the table to grow into.
+                if self.rng.percent(60) {
+                    for at in (5..=9).flat_map(|row| [(row, 5), (row, 6)]) {
+                        sheet.cells.insert(at, json!(1 + self.rng.below(5)));
+                    }
+                }
+                sheet.tables.push((table, "E1:G4".to_owned()));
             }
             for _ in 0..2 + self.rng.below(9) {
                 let at = self.at();
@@ -718,7 +758,7 @@ fn spread(at: At) -> String {
 fn known(case: &Case, steps: usize) -> (Vec<String>, Vec<String>, Vec<String>) {
     let mut sheets: Vec<String> = case.sheets.iter().map(|sheet| sheet.name.clone()).collect();
     let mut names: Vec<String> = case.names.iter().map(|(name, _)| name.clone()).collect();
-    let tables = case
+    let mut tables: Vec<String> = case
         .sheets
         .iter()
         .flat_map(|sheet| &sheet.tables)
@@ -740,6 +780,11 @@ fn known(case: &Case, steps: usize) -> (Vec<String>, Vec<String>, Vec<String>) {
                 }
             }
             Some("name") => names.push(text(1)),
+            Some("table-rename") if !tables.contains(&text(2)) => {
+                for table in tables.iter_mut().filter(|table| **table == text(1)) {
+                    *table = text(2);
+                }
+            }
             _ => {}
         }
     }
@@ -771,20 +816,25 @@ pub(crate) fn make(arm: &str, held: Option<(&Case, &Case)>, rng: &mut Rng) -> Ca
         case.steps.push(step);
     }
     if maker.rng.percent(25) {
-        by_hand(&mut case.steps, maker.rng);
+        let sheet = maker.rng.pick(&case.sheets).name.clone();
+        by_hand(&mut case.steps, &sheet, maker.rng);
     }
     case
 }
 
 /// Puts a run of the steps under manual calculation, with a calculation now and then: what is out of date
 /// then lives through many edits, which it does not under automatic calculation.
-fn by_hand(steps: &mut Vec<Vec<Value>>, rng: &mut Rng) {
+fn by_hand(steps: &mut Vec<Vec<Value>>, sheet: &str, rng: &mut Rng) {
     let from = rng.below(steps.len() / 2 + 1);
     let mut after = steps.split_off(from);
     steps.push(vec![json!("calc-mode"), json!("manual")]);
     for step in after.drain(..) {
         steps.push(step);
         if rng.percent(20) {
+            // A sheet calculated alone leaves work for the calculation after it.
+            if rng.percent(30) {
+                steps.push(vec![json!("calculate-sheet"), json!(sheet)]);
+            }
             steps.push(vec![json!("calculate")]);
         }
     }
@@ -797,7 +847,10 @@ fn changed(change: &str, case: &Case, other: &Case, rng: &mut Rng) -> Case {
     let mut next = case.clone();
     let steps = next.steps.len();
     match change {
-        "by-hand" => by_hand(&mut next.steps, rng),
+        "by-hand" => {
+            let sheet = rng.pick(&case.sheets).name.clone();
+            by_hand(&mut next.steps, &sheet, rng);
+        }
         "drop-steps" if steps > 1 => {
             let first = rng.below(steps);
             let count = 1 + rng.below((steps - first).min(4));
