@@ -23118,11 +23118,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         name: "Draw Border, Draw Border Grid and Erase Border work on the cells the pointer covers, until Escape",
         actions: &[
             Action::Click("[data-cell=F9]"),
-            Action::Ribbon("h", &["h-b", "h-b-y", "h-b-y.medium"]),
+            Action::Ribbon("h", &["h-b", "h-b-y", "h-b-y.thin"]),
             Action::Wait(Check::TextContains("border-pen", "Draw Border.")),
             Action::Ribbon("h", &["h-b", "h-b-i", "h-b-i.red"]),
             Action::Drag("[data-cell=B2]", "[data-cell=C3]"),
-            Action::Wait(Check::Js("a medium red line lies around B2:C3, not inside it", "(() => { const line = (cell, side) => getComputedStyle(document.querySelector(`[data-cell=${cell}]`))[`border${side}Color`] === 'rgb(255, 0, 0)'; \
+            Action::Wait(Check::Js("a thin red line lies around B2:C3, not inside it", "(() => { const line = (cell, side) => getComputedStyle(document.querySelector(`[data-cell=${cell}]`))[`border${side}Color`] === 'rgb(255, 0, 0)'; \
     return line('B1', 'BlockEnd') && line('C1', 'BlockEnd') && line('A2', 'InlineEnd') && line('A3', 'InlineEnd') && line('C2', 'InlineEnd') \
         && line('C3', 'InlineEnd') && line('B3', 'BlockEnd') && line('C3', 'BlockEnd') && !line('B2', 'InlineEnd') && !line('B2', 'BlockEnd') && !line('C2', 'BlockEnd'); })()")),
             Action::Ribbon("h", &["h-b", "h-b-g"]),
@@ -23145,10 +23145,47 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    Case {
+        name: "The Formulas tab enters functions from its menus and Insert Function, and Calculation Options holds",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "3\u{e007}4\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "4")),
+            Action::Ribbon("m", &["TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery"]),
+            Action::Wait(Check::Js("the menu lists its functions, scrolls and stays in the window",
+                "(() => { const entry = document.querySelector(\"[data-node='TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.TRUNC']\"); const menu = entry?.closest('[role=menu]'); return !!menu && menu.scrollHeight > menu.clientHeight && menu.getBoundingClientRect().bottom <= innerHeight + 1; })()")),
+            Action::Click("[data-node='TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.PRODUCT']"),
+            Action::Wait(Check::Value("formula-bar", "=PRODUCT(")),
+            Action::Keys("formula-bar", "A1:A2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "12")),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Ribbon("m", &["TabFormulas.GroupFunctionLibrary.FunctionWizard"]),
+            Action::Wait(Check::Rendered("[data-dialog='insert-function'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::TextContains("[data-field='insert-function.function']", "PRODUCT")),
+            Action::Keys("[data-field='insert-function.search']", "absolute value"),
+            Action::Wait(Check::TextContains("[data-field='insert-function.function']", "ABS")),
+            Action::Choose("[data-field='insert-function.function']", "ABS"),
+            Action::Keys("[data-field='insert-function.function']", "\u{e007}"),
+            Action::Wait(Check::Value("formula-bar", "=ABS(")),
+            Action::Keys("formula-bar", "A1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "3")),
+            Action::Ribbon("m", &["TabFormulas.GroupCalculation.CalculationOptionsMenu", "TabFormulas.GroupCalculation.CalculationOptionsMenu.CalculationOptionsManuallly"]),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "5")),
+            Action::Wait(Check::Text("[data-cell=A3]", "12")),
+            Action::Ribbon("m", &["TabFormulas.GroupCalculation.CalculationOptionsMenu"]),
+            Action::Wait(Check::Attr("[data-node='TabFormulas.GroupCalculation.CalculationOptionsMenu.CalculationOptionsManuallly']", "aria-checked", "true")),
+            Action::Click("[data-node='TabFormulas.GroupCalculation.CalculationOptionsMenu.CalculationOptionsAutomatically']"),
+            Action::Wait(Check::Text("[data-cell=A3]", "20")),
+            Action::Wait(Check::Text("[data-cell=A4]", "5")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 603;
+const DIALOG_CASES: usize = 604;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27683,4 +27720,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-print-sparklines", 600),
     dialog_single_case("classic-table-shifts", 601),
     dialog_single_case("classic-border-pen", 602),
+    dialog_single_case("classic-functions", 603),
 ];

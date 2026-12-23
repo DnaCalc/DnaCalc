@@ -618,6 +618,9 @@ pub struct WorkbookSummary {
     /// How the workbook's structure is protected; `None` when it is not. New in 1.20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<crate::StructureProtection>,
+    /// When the workbook calculates by itself. New in 1.30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calculation: Option<CalculationMode>,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -627,6 +630,15 @@ pub struct WorkbookSummary {
     #[serde(default)]
     pub pending_proposals: u64,
     pub capabilities: Capabilities,
+}
+
+/// When the workbook calculates by itself. New in 1.30.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalculationMode {
+    Automatic,
+    /// Excel's Partial: every change but those of data tables.
+    ExceptTables,
+    Manual,
 }
 
 /// Authored changes compared with the open workbook.
@@ -2065,6 +2077,8 @@ pub enum Operation {
     /// Recalculate the workbook with execution observation on for this command.
     CalculateObserved,
     CancelCalculation,
+    /// Formulas > Calculation Options. New in 1.30.
+    SetCalculation(CalculationMode),
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },
     /// Show or hide the sheet view's row and column headings. New in 1.24.
     ToggleHeadings { workbook: WorkbookId, sheet: Sheet },

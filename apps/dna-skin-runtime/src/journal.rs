@@ -178,6 +178,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::CalculateFull
         | Operation::CalculateRebuild
         | Operation::CalculateObserved
+        | Operation::SetCalculation(_)
         | Operation::ToggleGridlines { .. }
         | Operation::ToggleHeadings { .. }
         | Operation::ToggleFormulas { .. }
@@ -416,6 +417,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         | Operation::CalculateFull
         | Operation::CalculateRebuild
         | Operation::CalculateObserved => "Calculate",
+        Operation::SetCalculation(_) => "Calculation options",
         Operation::CancelCalculation => "Cancel calculation",
         Operation::ToggleGridlines { .. } => "Gridlines",
         Operation::ToggleHeadings { .. } => "Headings",

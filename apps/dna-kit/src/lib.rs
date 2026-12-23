@@ -17,6 +17,7 @@ pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod formula_bar;
 pub mod live_tree;
+mod functions;
 pub mod name_manager;
 pub mod page;
 pub mod paste_special;

@@ -1497,6 +1497,8 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-ribbon .dna-bar-menu[data-palette] { grid-template-columns: repeat(10, max-content); }
 .dna-bar-menu[data-palette] > .dna-bar-separator { grid-column: 1 / -1; font-size: 0.8rem; }
 .dna-bar-menu[data-palette] > .dna-bar-entry:not(:has(> .dna-bar-item > .dna-bar-swatch)) { grid-column: 1 / -1; }
+/* A menu of many entries, as the functions of a category, scrolls. */
+.dna-bar-menu[data-long] { max-block-size: min(34rem, 70vh); overflow-y: auto; }
 /* A gallery of styles: small pictures of tables seven to a row, or the names of the cell styles six to a row. */
 .dna-bar-menu[data-gallery] { gap: 0.15rem; min-inline-size: 0; max-block-size: min(34rem, 70vh); overflow-y: auto; }
 .dna-bar-menu[data-gallery=tables] { grid-template-columns: repeat(7, max-content); }

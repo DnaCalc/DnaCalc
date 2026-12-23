@@ -2134,6 +2134,10 @@ impl Session {
             sheet_protected: protected(crate::dialogs::protection::sheet_protected),
             structure_protected: protected(crate::dialogs::protection::structure_protected),
             formula_bar: protected(|session| session.local::<crate::formula_bar::FormulaBar>().shown()),
+            calculation: {
+                let mode = || self.summary().and_then(|book| book.calculation);
+                if aim { mode() } else { untrack(mode) }
+            },
             border_tool: {
                 let tool = || self.local::<crate::border_pen::BorderPen>().tool.get();
                 if aim { tool() } else { untrack(tool) }

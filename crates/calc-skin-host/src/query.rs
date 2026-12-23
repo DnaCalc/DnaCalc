@@ -1393,6 +1393,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 }).collect(),
                 chart_sheet: held.active_chart().map(Sheet::of),
                 structure: crate::protection::structure(host),
+                calculation: Some(match host.calc_mode() {
+                    calc_host::CalcMode::Automatic => calc_skin::CalculationMode::Automatic,
+                    calc_host::CalcMode::AutomaticExceptTables => calc_skin::CalculationMode::ExceptTables,
+                    calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
+                }),
                 edited: stamp.model != state.saved_at.model,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),

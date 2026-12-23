@@ -2302,6 +2302,166 @@
    "command": "grid.border-line-style",
    "args": "double",
    "image": "line-double"
+  },
+  "FunctionWizard": {
+   "kind": "button",
+   "command": "classic.insert-function",
+   "image": "insert-function"
+  },
+  "AutoSumMoreFunctions": {
+   "kind": "button",
+   "command": "classic.insert-function"
+  },
+  "FormulaMoreFunctionsMenu": {
+   "kind": "menu",
+   "image": "functions-more"
+  },
+  "FunctionsRecentlyUsedtInsertGallery": {
+   "kind": "menu",
+   "image": "functions-recent"
+  },
+  "dna:functions.recent": {
+   "kind": "button",
+   "label": "Recently Used Functions",
+   "command": "classic.enter-function",
+   "args": "category:Recently Used"
+  },
+  "FunctionsFinancialInsertGallery": {
+   "kind": "menu",
+   "image": "functions-financial"
+  },
+  "dna:functions.financial": {
+   "kind": "button",
+   "label": "Financial Functions",
+   "command": "classic.enter-function",
+   "args": "category:Financial"
+  },
+  "FunctionsLogicalInsertGallery": {
+   "kind": "menu",
+   "image": "functions-logical"
+  },
+  "dna:functions.logical": {
+   "kind": "button",
+   "label": "Logical Functions",
+   "command": "classic.enter-function",
+   "args": "category:Logical"
+  },
+  "FunctionsTextInsertGallery": {
+   "kind": "menu",
+   "image": "functions-text"
+  },
+  "dna:functions.text": {
+   "kind": "button",
+   "label": "Text Functions",
+   "command": "classic.enter-function",
+   "args": "category:Text"
+  },
+  "FunctionsDateTimeInsertGallery": {
+   "kind": "menu",
+   "image": "functions-date"
+  },
+  "dna:functions.date-time": {
+   "kind": "button",
+   "label": "Date & Time Functions",
+   "command": "classic.enter-function",
+   "args": "category:Date & Time"
+  },
+  "FunctionsLookupReferenceInsertGallery": {
+   "kind": "menu",
+   "image": "functions-lookup"
+  },
+  "dna:functions.lookup-reference": {
+   "kind": "button",
+   "label": "Lookup & Reference Functions",
+   "command": "classic.enter-function",
+   "args": "category:Lookup & Reference"
+  },
+  "FunctionsMathTrigInsertGallery": {
+   "kind": "menu",
+   "image": "functions-math"
+  },
+  "dna:functions.math-trig": {
+   "kind": "button",
+   "label": "Math & Trig Functions",
+   "command": "classic.enter-function",
+   "args": "category:Math & Trig"
+  },
+  "FunctionsStatisticalInsertGallery": {
+   "kind": "menu"
+  },
+  "dna:functions.statistical": {
+   "kind": "button",
+   "label": "Statistical Functions",
+   "command": "classic.enter-function",
+   "args": "category:Statistical"
+  },
+  "FunctionsEngineeringInsertGallery": {
+   "kind": "menu"
+  },
+  "dna:functions.engineering": {
+   "kind": "button",
+   "label": "Engineering Functions",
+   "command": "classic.enter-function",
+   "args": "category:Engineering"
+  },
+  "FunctionsCubeInsertGallery": {
+   "kind": "menu"
+  },
+  "dna:functions.cube": {
+   "kind": "button",
+   "label": "Cube Functions",
+   "command": "classic.enter-function",
+   "args": "category:Cube"
+  },
+  "FunctionsInformationInsertGallery": {
+   "kind": "menu"
+  },
+  "dna:functions.information": {
+   "kind": "button",
+   "label": "Information Functions",
+   "command": "classic.enter-function",
+   "args": "category:Information"
+  },
+  "FunctionsCompatibility": {
+   "kind": "menu"
+  },
+  "dna:functions.compatibility": {
+   "kind": "button",
+   "label": "Compatibility Functions",
+   "command": "classic.enter-function",
+   "args": "category:Compatibility"
+  },
+  "FunctionsWebInsertGallery": {
+   "kind": "menu"
+  },
+  "dna:functions.web": {
+   "kind": "button",
+   "label": "Web Functions",
+   "command": "classic.enter-function",
+   "args": "category:Web"
+  },
+  "CalculationOptionsAutomatically": {
+   "kind": "toggle",
+   "command": "calc.automatic",
+   "state": "calculation:automatic"
+  },
+  "CalculationOptionsAutomaticallyExceptDataTables": {
+   "kind": "toggle",
+   "command": "calc.partial",
+   "state": "calculation:partial"
+  },
+  "CalculationOptionsManuallly": {
+   "kind": "toggle",
+   "command": "calc.manual",
+   "state": "calculation:manual"
+  },
+  "CalculationOptionsMenu": {
+   "kind": "menu",
+   "image": "calculation-options"
+  },
+  "BorderMoreColorsDialog": {
+   "kind": "button",
+   "command": "classic.border-colors"
   }
  },
  "backstage": [
@@ -2561,6 +2721,10 @@
           {
            "key": "h-b-i.purple",
            "ref": "dna:border-color.purple"
+          },
+          {
+           "key": "h-b-i-m",
+           "ref": "BorderMoreColorsDialog"
           }
          ]
         },
@@ -3463,6 +3627,200 @@
    "key": "m",
    "ref": "TabFormulas",
    "children": [
+    {
+     "key": "TabFormulas.GroupFunctionLibrary",
+     "ref": "GroupFunctionLibrary",
+     "children": [
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsRecentlyUsedtInsertGallery",
+       "ref": "FunctionsRecentlyUsedtInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsRecentlyUsedtInsertGallery.recent",
+         "ref": "dna:functions.recent"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsRecentlyUsedtInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsFinancialInsertGallery",
+       "ref": "FunctionsFinancialInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsFinancialInsertGallery.financial",
+         "ref": "dna:functions.financial"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsFinancialInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsLogicalInsertGallery",
+       "ref": "FunctionsLogicalInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsLogicalInsertGallery.logical",
+         "ref": "dna:functions.logical"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsLogicalInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsTextInsertGallery",
+       "ref": "FunctionsTextInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsTextInsertGallery.text",
+         "ref": "dna:functions.text"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsTextInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsDateTimeInsertGallery",
+       "ref": "FunctionsDateTimeInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsDateTimeInsertGallery.date-time",
+         "ref": "dna:functions.date-time"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsDateTimeInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsLookupReferenceInsertGallery",
+       "ref": "FunctionsLookupReferenceInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsLookupReferenceInsertGallery.lookup-reference",
+         "ref": "dna:functions.lookup-reference"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsLookupReferenceInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery",
+       "ref": "FunctionsMathTrigInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.math-trig",
+         "ref": "dna:functions.math-trig"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu",
+       "ref": "FormulaMoreFunctionsMenu",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsStatisticalInsertGallery",
+         "ref": "FunctionsStatisticalInsertGallery",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsStatisticalInsertGallery.statistical",
+           "ref": "dna:functions.statistical"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsStatisticalInsertGallery.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsEngineeringInsertGallery",
+         "ref": "FunctionsEngineeringInsertGallery",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsEngineeringInsertGallery.engineering",
+           "ref": "dna:functions.engineering"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsEngineeringInsertGallery.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCubeInsertGallery",
+         "ref": "FunctionsCubeInsertGallery",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCubeInsertGallery.cube",
+           "ref": "dna:functions.cube"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCubeInsertGallery.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsInformationInsertGallery",
+         "ref": "FunctionsInformationInsertGallery",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsInformationInsertGallery.information",
+           "ref": "dna:functions.information"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsInformationInsertGallery.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCompatibility",
+         "ref": "FunctionsCompatibility",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCompatibility.compatibility",
+           "ref": "dna:functions.compatibility"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCompatibility.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsWebInsertGallery",
+         "ref": "FunctionsWebInsertGallery",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsWebInsertGallery.web",
+           "ref": "dna:functions.web"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsWebInsertGallery.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
     {
      "key": "TabFormulas.GroupNamedCells",
      "ref": "GroupNamedCells",

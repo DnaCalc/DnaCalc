@@ -22,6 +22,12 @@ impl Default for BorderPen {
 }
 
 impl BorderPen {
+    /// Changes the line. A line is chosen to draw with it, so choosing one takes up the pen.
+    pub fn choose(self, change: impl FnOnce(&mut EdgeStroke)) {
+        self.stroke.update(change);
+        self.tool.update(|tool| if !matches!(tool, Some(BorderTool::Grid)) { *tool = Some(BorderTool::Line) });
+    }
+
     /// What the status bar says while a tool is on.
     pub fn notice(self) -> Option<&'static str> {
         Some(match self.tool.get()? {

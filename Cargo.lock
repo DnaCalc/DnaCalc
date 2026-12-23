@@ -1960,6 +1960,7 @@ dependencies = [
 name = "dna-kit"
 version = "0.1.0"
 dependencies = [
+ "calc-catalogue",
  "calc-skin",
  "dna-ext-sdk",
  "dna-skin-runtime",

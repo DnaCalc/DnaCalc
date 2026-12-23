@@ -48,26 +48,20 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         .when("mode:ready && writable")
         .state(StateBinding::BorderTool(tool))
     };
-    // A line is chosen to draw with it, so choosing one takes up the pen.
-    let choose = move |change: &dyn Fn(&mut EdgeStroke)| {
-        let pen = session.local::<BorderPen>();
-        pen.stroke.update(|stroke| change(stroke));
-        pen.tool.update(|tool| if !matches!(tool, Some(BorderTool::Grid)) { *tool = Some(BorderTool::Line) });
-    };
     vec![
         tool("grid.draw-border", "Draw Border", BorderTool::Line),
         tool("grid.draw-border-grid", "Draw Border Grid", BorderTool::Grid),
         tool("grid.erase-border", "Erase Border", BorderTool::Eraser),
         ViewCommand::new(view, "grid.border-line-color", "Line Color", &[], move |invocation| {
             let color = super::formatting::color(&invocation.args)?;
-            choose(&|stroke| stroke.color = color);
+            session.local::<BorderPen>().choose(|stroke| stroke.color = color);
             Ok(())
         })
         .when("mode:ready && writable")
         .args(Args::Schema(json!({ "type": "string" }))),
         ViewCommand::new(view, "grid.border-line-style", "Line Style", &[], move |invocation| {
             let line = invocation.args.as_str().and_then(BorderLine::named).ok_or("Choose one of the list.")?;
-            choose(&|stroke| stroke.line = line);
+            session.local::<BorderPen>().choose(|stroke| stroke.line = line);
             Ok(())
         })
         .when("mode:ready && writable")

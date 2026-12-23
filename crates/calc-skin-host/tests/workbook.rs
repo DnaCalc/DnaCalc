@@ -5362,6 +5362,37 @@ fn dc_sei2d__hidden_headings_are_told_and_saved() {
     assert!(hidden(&opened, sheet));
 }
 
+/// Manual calculation leaves the total as it was until Automatic comes back, and the file keeps the choice.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__calculation_options_are_told_followed_and_saved() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let mode = |host: &SkinHost| ask(&port(host), query::Summary).calculation;
+    let total = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(2), at(2))) }).cells.remove(0).display;
+    assert_eq!(mode(&host), Some(calc_skin::CalculationMode::Automatic));
+    operator.commit(batch(1, vec![enter(at(1), "3"), enter(at(2), "=A1*2")])).unwrap();
+    for (id, chosen, entry, shown) in [
+        (2, calc_skin::CalculationMode::Manual, "4", "6"),
+        (3, calc_skin::CalculationMode::ExceptTables, "5", "10"),
+        (4, calc_skin::CalculationMode::Manual, "6", "10"),
+    ] {
+        operator.run(Operation::SetCalculation(chosen)).unwrap();
+        assert_eq!(mode(&host), Some(chosen));
+        operator.commit(batch(id, vec![enter(at(1), entry)])).unwrap();
+        assert_eq!(total(), shown, "{chosen:?}");
+    }
+    let saved = host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    assert_eq!(mode(&object_fixture(&saved).0), Some(calc_skin::CalculationMode::Manual));
+    operator.run(Operation::SetCalculation(calc_skin::CalculationMode::Automatic)).unwrap();
+    assert_eq!(total(), "12");
+}
+
 /// An opened rule's format is edited in one part, and the rest stays as the file has it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

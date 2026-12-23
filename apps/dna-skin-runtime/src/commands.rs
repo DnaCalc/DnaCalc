@@ -10,7 +10,7 @@
 //! except a safety key, and every binding that changes what the view's profile does is counted.
 
 use calc_skin::grid::Area;
-use calc_skin::{TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
+use calc_skin::{CalculationMode, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
     CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Stamp, TextOrientation, UnderlineStyle,
     VerticalAlignment, ViewId, WorksheetGeometry,
 };
@@ -975,6 +975,8 @@ pub enum StateBinding {
     Table(Option<TableShift>),
     /// Checked while this tool draws on the cells.
     BorderTool(BorderTool),
+    /// Checked while the workbook calculates this way.
+    Calculation(CalculationMode),
 }
 
 /// What the pointer does to the borders of the cells while Draw Border, Draw Border Grid or Erase Border is on.
@@ -1089,6 +1091,9 @@ impl StateBinding {
             Self::SheetProtected => "sheet-protected".into(),
             Self::StructureProtected => "structure-protected".into(),
             Self::Page(state) => state.key().into(),
+            Self::Calculation(CalculationMode::Automatic) => "calculation:automatic".into(),
+            Self::Calculation(CalculationMode::ExceptTables) => "calculation:partial".into(),
+            Self::Calculation(CalculationMode::Manual) => "calculation:manual".into(),
             Self::BorderTool(BorderTool::Line) => "draw-border".into(),
             Self::BorderTool(BorderTool::Grid) => "draw-border-grid".into(),
             Self::BorderTool(BorderTool::Eraser) => "erase-border".into(),
@@ -1196,6 +1201,7 @@ pub struct StateFacts<'a> {
     pub formula_bar: bool,
     /// The tool that draws on the cells.
     pub border_tool: Option<BorderTool>,
+    pub calculation: Option<CalculationMode>,
 }
 
 pub const PROTECTED: &str = "The cells are protected.";
@@ -1308,6 +1314,9 @@ impl CommandSpec {
                     state.enabled = false;
                     state.reason = Some("The printout is fitted to a number of pages.".into());
                 }
+            }
+            StateBinding::Calculation(mode) => {
+                state.checked = facts.calculation.map_or(Reading::Pending, |now| Reading::Known(now == *mode));
             }
             StateBinding::BorderTool(tool) => state.checked = Reading::Known(facts.border_tool == Some(*tool)),
             StateBinding::Table(shift) => {
@@ -1977,7 +1986,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, sheet_protected: false, structure_protected: false, formula_bar: true }
+        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

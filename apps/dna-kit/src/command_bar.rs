@@ -10,6 +10,7 @@ use crate::commands::{CommandId, Invocation};
 use crate::view::PartContext;
 use crate::Live;
 use crate::dialogs::colors;
+use crate::functions;
 use crate::style_gallery::{self, Gallery};
 use calc_skin::{BorderLine, StyleChoices, ThemeSwatch, ViewToolbar, query};
 use calc_skin::grid::Key;
@@ -308,8 +309,11 @@ pub fn command_bar_with(
         });
         on_cleanup(stop);
     }
+    let functions = kind == BarKind::Group && all.with_value(|tree| functions::holds(tree));
+    let recent = session.local::<functions::Recent>().0;
     let shown = Memo::new(move |_| {
         all.with_value(|tree| match kind {
+            BarKind::Group if functions => recent.with(|recent| functions::with_functions(tree, recent)),
             BarKind::Toolbar => nodes::overflow(&mount, tree, fit.get()),
             BarKind::Group => styles.with(|styles| styles.iter().fold(
                 theme.with(|theme| with_theme(tree, theme)),
@@ -1076,9 +1080,12 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                     })}
                     {move || open_for_menu().then(|| {
                         let menu = NodeRef::<leptos::html::Div>::new();
+                        let room = with_room(menu);
+                        // A menu that opens no other one can scroll.
+                        let long = gallery.is_none() && children.with_value(|children| children.len() > 30 && children.iter().all(|child| child.children.is_empty()));
                         view! {
                             <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") data-gallery=gallery aria-label=menu_label.clone()
-                                data-side=side_with_room(menu) node_ref=menu>
+                                data-long=long.then_some("true") data-side=move || room.get().0 style:translate=move || room.get().1 node_ref=menu>
                                 {level(bar, children.get_value(), true)}
                             </div>
                         }
@@ -1090,20 +1097,25 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
     }
 }
 
-/// The side an open menu turns to when it would leave the window: `end` once it has been drawn past the edge.
-fn side_with_room(menu: NodeRef<leptos::html::Div>) -> Signal<Option<&'static str>> {
-    let side = RwSignal::new(None);
+/// Where an open menu goes when it would leave the window: `end` once it has been drawn past the edge, and as far
+/// up as its last entries need.
+fn with_room(menu: NodeRef<leptos::html::Div>) -> RwSignal<(Option<&'static str>, Option<String>)> {
+    let place = RwSignal::new((None, None));
     menu.on_load(move |menu| {
         request_animation_frame(move || {
-            let width = window().inner_width().ok().and_then(|width| width.as_f64()).unwrap_or(f64::INFINITY);
+            let size = |size: Result<leptos::wasm_bindgen::JsValue, _>| size.ok().and_then(|size| size.as_f64()).unwrap_or(f64::INFINITY);
+            let (width, height) = (size(window().inner_width()), size(window().inner_height()));
             let rect = menu.get_bounding_client_rect();
             // A menu that is wider than the room on the other side stays where it is.
-            if rect.right() > width && rect.left() >= rect.width() {
-                side.try_set(Some("end"));
+            let side = (rect.right() > width && rect.left() >= rect.width()).then_some("end");
+            let up = (rect.bottom() - height).min(rect.top());
+            let shift = (up > 0.0).then(|| format!("0 {}px", -up.ceil()));
+            if side.is_some() || shift.is_some() {
+                place.try_set((side, shift));
             }
         });
     });
-    side.into()
+    place
 }
 
 /// The descriptors of the menu bar and the toolbar blocks. Each takes its nodes as a property, which the
