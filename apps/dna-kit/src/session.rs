@@ -927,6 +927,23 @@ impl Session {
         });
     }
 
+    /// Asks for the files of the page a pane shows; see [`Client::pane_content`].
+    pub(crate) fn pane_content(
+        self, id: calc_skin::SurfaceId,
+        complete: impl FnOnce(Result<(calc_skin::PaneContent, Vec<u8>), Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.pane_content(id, complete);
+            Changes::default()
+        });
+    }
+
+    /// What the host posted to the page in a pane since the last call. It tracks the surfaces.
+    pub(crate) fn take_pane_posts(self, id: calc_skin::SurfaceId) -> Vec<String> {
+        self.surfaces.track();
+        self.inner().client.borrow_mut().take_pane_posts(id)
+    }
+
     pub fn take_look_offer(self) -> Option<LookOffer> {
         let mut offer = None;
         self.update(|client| {

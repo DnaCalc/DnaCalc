@@ -1,4 +1,4 @@
-//! An Office add-in's connection to one workbook of the page's runtime.
+//! An Office add-in's connection to one workbook of a runtime.
 
 use calc_host::HostSession;
 use calc_host::automation::{
@@ -13,8 +13,7 @@ use calc_office_js::{Executor, OfficeEventBuffer};
 use std::cell::Cell;
 use std::rc::Rc;
 
-pub(crate) struct OfficeConnection {
-    pub(crate) parent: u32,
+pub struct OfficeConnection {
     workbook: calc_skin::WorkbookId,
     executor: Executor<ScopedModel>,
     events: Rc<OfficeEventBuffer>,
@@ -22,8 +21,7 @@ pub(crate) struct OfficeConnection {
 }
 
 impl OfficeConnection {
-    pub(crate) fn new(
-        parent: u32,
+    pub fn new(
         runtime: &Rc<HostRuntime>,
         session: &mut HostSession,
         level: MacroSecurity,
@@ -39,7 +37,6 @@ impl OfficeConnection {
         );
         let observer = session.add_workbook_event_observer(model.observer(events.clone()));
         Self {
-            parent,
             workbook: session.host().skin_stamp().workbook,
             executor: Executor::new(ScopedModel(model)).with_events(events.clone()),
             events,
@@ -47,13 +44,13 @@ impl OfficeConnection {
         }
     }
 
-    pub(crate) fn detach(&self, session: &mut HostSession) {
+    pub fn detach(&self, session: &mut HostSession) {
         if session.host().skin_stamp().workbook == self.workbook {
             session.remove_workbook_event_observer(self.observer);
         }
     }
 
-    pub(crate) fn drain_events(&self, current: Option<calc_skin::WorkbookId>) -> Vec<String> {
+    pub fn drain_events(&self, current: Option<calc_skin::WorkbookId>) -> Vec<String> {
         let packets = self.events.drain();
         if current == Some(self.workbook) {
             packets
@@ -65,7 +62,7 @@ impl OfficeConnection {
         }
     }
 
-    pub(crate) fn answer(&self, text: &str, session: Option<&mut HostSession>) -> String {
+    pub fn answer(&self, text: &str, session: Option<&mut HostSession>) -> String {
         let reply = match serde_json::from_str::<ToServer>(text) {
             Err(error) => FromServer::Failed {
                 id: None,

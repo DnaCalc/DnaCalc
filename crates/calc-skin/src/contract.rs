@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 55;
+pub const CONTRACT_MINOR: u32 = 56;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,6 +261,10 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "Checkboxes", minor: 55, feature: None },
     Added { family: "CheckboxChange", variant: "*", minor: 55, feature: None },
     Added { family: "ModelChange", variant: "ConvertNotes", minor: 55, feature: None },
+    pane("WorkbookRequest", "PaneContent"),
+    pane("WorkbookReply", "PaneContent"),
+    pane("SurfaceInput", "Posted"),
+    pane("SurfaceMessage", "Posted"),
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),
@@ -290,6 +294,10 @@ pub const ADDED: &[Added] = &[
 
 const fn surface(family: &'static str, variant: &'static str) -> Added {
     Added { family, variant, minor: 1, feature: Some(crate::SURFACES) }
+}
+
+const fn pane(family: &'static str, variant: &'static str) -> Added {
+    Added { family, variant, minor: 56, feature: Some(crate::SURFACES) }
 }
 
 /// The entry for `family::variant` in `added`: its own, else the one for its whole enum.

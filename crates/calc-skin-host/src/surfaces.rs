@@ -81,6 +81,23 @@ impl Surfaces {
         }
     }
 
+    /// Post to the page that the pane `id` shows.
+    pub(crate) fn post(&mut self, id: SurfaceId, text: String) {
+        let Some(open) = self.open.get(&id) else { return };
+        let (connection, incarnation) = (open.connection, open.request.incarnation);
+        self.send(connection, SurfaceMessage::Posted { id, incarnation, text });
+    }
+
+    /// Whether `connection` shows the surface `id`.
+    pub(crate) fn shows(&self, connection: u64, id: SurfaceId, incarnation: u64) -> Result<(), Refusal> {
+        let open = self.open.get(&id).ok_or(refused(id, SurfaceFault::Unknown))?;
+        match () {
+            () if open.connection != connection => Err(refused(id, SurfaceFault::Foreign)),
+            () if open.request.incarnation != incarnation => Err(refused(id, SurfaceFault::Stale)),
+            () => Ok(()),
+        }
+    }
+
     /// End surface `id`: tell its view when `notify`, and hand back its continuation with the reason.
     fn end(&mut self, id: SurfaceId, reason: SurfaceEnd, notify: bool, settled: &mut Settled) {
         let Some(mut open) = self.open.remove(&id) else { return };
@@ -238,6 +255,11 @@ impl Surfaces {
         (id, incarnation, revision): (SurfaceId, u64, u64),
         input: &SurfaceInput,
     ) -> Result<(Option<Input>, Settled), Refusal> {
+        // What a pane's page posts does not depend on how the pane is shown.
+        let revision = match (input, self.open.get(&id)) {
+            (SurfaceInput::Posted(_), Some(open)) => open.request.revision,
+            _ => revision,
+        };
         let open = self.admit(connection, id, incarnation, revision)?;
         if !input.fits(&open.request.body) {
             return Err(refused(id, SurfaceFault::WrongType));
