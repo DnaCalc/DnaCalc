@@ -431,6 +431,22 @@ fn used_guids(host: &HostState) -> BTreeSet<String> {
     used
 }
 
+/// Show All Notes: every note of the workbook stands open, or all are closed, also those left open one by one. A
+/// sheet's protection does not count, as it changes nothing but what shows (Excel 16.0.20625, dc-971p.57).
+pub fn prepare_show_notes(host: &HostState, shown: bool) -> Vec<CellEdit> {
+    let sheets: Vec<SheetId> = host.model().definitions().all_review_notes().map(|(sheet, _)| sheet).collect();
+    sheets.into_iter().filter_map(|sheet| {
+        readable(host, sheet).ok()?;
+        let mut notes = host.model().definitions().review_notes(sheet).to_vec();
+        let mut changed = false;
+        for note in notes.iter_mut().filter(|note| !note.compatibility && !note.source.as_ref().is_some_and(ReviewSource::threaded)) {
+            changed |= note.shown != shown;
+            note.shown = shown;
+        }
+        changed.then_some(CellEdit::ReviewNotes { sheet, notes })
+    }).collect()
+}
+
 /// The edits that make every note of the worksheet a comment, in its place. A comment has no formatted text and no box
 /// of its own, and the note does not say when it was written.
 pub fn prepare_convert_notes(host: &HostState, sheet: SheetId) -> Result<Vec<CellEdit>, String> {
