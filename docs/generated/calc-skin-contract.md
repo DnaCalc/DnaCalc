@@ -768,7 +768,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 
 ### CustomizationFormat
 
-Which of Excel's two settings files the bytes are. The grammar is the same; the name of the file written back differs.
+Which of Excel's two settings files the bytes are. The grammar is the same. An export begins with one command element before the document element, which the settings file does not have, and the name of the file written back differs. A file is read in either form whatever format is named; the format decides the form that is written.
 
 Defined in `crates/calc-skin/src/customization.rs`.
 

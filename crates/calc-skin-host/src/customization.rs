@@ -5,7 +5,7 @@
 //! ones that were read. Nothing in such a file is run, and an edit cannot set a callback.
 
 use calc_doc::{OfficeUi, RibbonKind, UiElement, UiId, UiPlace};
-use calc_skin::{Refusal, UiAnchor, UiCustomization, UiEdit, UiItem, UiName, UiToolbar, is_callback_attribute};
+use calc_skin::{CustomizationFormat, Refusal, UiAnchor, UiCustomization, UiEdit, UiItem, UiName, UiToolbar, is_callback_attribute};
 
 /// The file a connection read last, or wrote last.
 pub(crate) struct Kept {
@@ -156,8 +156,10 @@ fn at(path: &[u32]) -> Vec<usize> {
 }
 
 /// The kept file with the edits applied in order, each path being of the file as the edits before it left
-/// it: the new kept file and its bytes. One refused edit refuses them all.
-pub(crate) fn write(kept: &Kept, base: &str, edits: &[UiEdit]) -> Result<(Kept, Vec<u8>), Refusal> {
+/// it: the new kept file and its bytes. One refused edit refuses them all. An export is written with the
+/// command element Excel puts before the document element, and the settings file without it, whichever of
+/// the two was read.
+pub(crate) fn write(kept: &Kept, base: &str, edits: &[UiEdit], format: CustomizationFormat) -> Result<(Kept, Vec<u8>), Refusal> {
     if kept.revision != base {
         return Err(refused(format!("The settings file kept is revision {}, not {base}", kept.revision)));
     }
@@ -176,7 +178,7 @@ pub(crate) fn write(kept: &Kept, base: &str, edits: &[UiEdit]) -> Result<(Kept, 
         };
         done.map_err(|why| refused(format!("Edit {} of the settings file is refused: {why}", index + 1)))?;
     }
-    let bytes = file.to_bytes();
+    let bytes = file.to_bytes_as(format == CustomizationFormat::ExportedUi);
     // What is given out must read again; the file read back is the one kept.
     let file = OfficeUi::parse(&bytes).map_err(|why| refused(format!("The edited settings file would not read again: {why}")))?;
     Ok((Kept { revision: revision(&bytes), file }, bytes))
