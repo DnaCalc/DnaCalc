@@ -9,7 +9,7 @@ has no way in for a program.
 ## Connect it
 
 1. Start the Windows app, or start `dnacalc serve` and open the address it prints.
-2. Make an Agentic view: Arrange views in the view menu, then a new view from Agentic. Any view with the Chat part works too.
+2. Make an Agentic view: Manage views in the view menu, then a new view from Agentic. Any view with the Chat part works too.
 3. Press **Connect your agent** above the chat. An address appears, such as `http://127.0.0.1:8123/agent/…`.
 4. Give that address to your agent program as an MCP server over HTTP. For Claude Code:
 

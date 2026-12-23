@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "161247518c1a4d98",
+      "revision": "b3595c52d65cfacc",
       "tabs": [
         {
           "command": "file.page",
@@ -6654,9 +6654,10 @@
                   }
                 }
               ],
+              "command": "macro.review",
               "id": "TabView.GroupMacros.MenuMacros",
               "keytip": "M",
-              "kind": "menu",
+              "kind": "split",
               "label": "Macros",
               "line": "tall"
             },

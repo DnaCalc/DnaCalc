@@ -790,6 +790,10 @@
    "kind": "button",
    "command": "classic.merge-across"
   },
+  "MenuMacros": {
+   "kind": "split",
+   "command": "macro.review"
+  },
   "MergeCenter": {
    "kind": "button",
    "command": "classic.merge-center"

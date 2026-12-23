@@ -25,6 +25,28 @@ use leptos::{prelude::*, wasm_bindgen::{JsCast, closure::Closure}, web_sys};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+/// Escape for what the mouse opened: a press on a menu leaves the keys in the sheet, so Escape goes there and
+/// not to the menu. It is heard on its way down, before the sheet takes it. `close` says whether it closed
+/// something, and gets the element that has the keys, which closes its own menu itself.
+fn on_escape_elsewhere(close: impl Fn(Option<&web_sys::Element>) -> bool + 'static) {
+    if !cfg!(target_arch = "wasm32") {
+        return;
+    }
+    let listener = Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
+        if event.key() == "Escape" && close(element(event.target()).as_ref()) {
+            event.stop_propagation();
+            event.prevent_default();
+        }
+    });
+    let _ = window().add_event_listener_with_callback_and_bool("keydown", listener.as_ref().unchecked_ref(), true);
+    let listener = StoredValue::new_local(listener);
+    on_cleanup(move || {
+        if let Some(listener) = listener.try_read_value() {
+            let _ = window().remove_event_listener_with_callback_and_bool("keydown", listener.as_ref().unchecked_ref(), true);
+        }
+    });
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarKind {
     Menu,
@@ -681,6 +703,14 @@ fn bar_view(
         }
     });
     on_cleanup(move || away.remove());
+    on_escape_elsewhere(move |focused| {
+        let Some(bar) = root.get_untracked() else { return false };
+        if focused.is_some_and(|focused| bar.contains(Some(focused))) || nav.with_untracked(|nav| nav.open.is_empty()) {
+            return false;
+        }
+        nav.update(|nav| drop(nav.open.pop()));
+        true
+    });
     if kind.folds() {
         // It runs a frame late, when the bar may already be gone: opening a workbook draws the bars anew.
         let refit = move || {
@@ -1421,6 +1451,9 @@ pub fn profile_tabs(profile: &str) -> Option<Vec<ViewToolbar>> {
     Some(RibbonProfile::named(profile)?.snapshot().tabs)
 }
 
+/// The command that folds a ribbon to its tabs and unfolds it. The shell registers it.
+pub const FOLD_RIBBON: &str = "shell.toggle-ribbon";
+
 /// A window lower than this many pixels draws a ribbon's groups in one line (the page's rule: 38rem).
 const LOW_WINDOW: f64 = 608.0;
 /// A first guess at the width of a group drawn as one button, before one has been measured: its edges and
@@ -1599,6 +1632,18 @@ pub fn ribbon_with(
                     }
                 }).collect_view()}
                 </div>
+                // Excel's arrow at the end of the ribbon.
+                <button type="button" class="dna-ribbon-fold" data-command=FOLD_RIBBON aria-keyshortcuts="Control+F1"
+                    aria-label=move || if folded.get() { "Expand the Ribbon" } else { "Collapse the Ribbon" }
+                    title=move || if folded.get() { "Expand the Ribbon (Ctrl+F1)" } else { "Collapse the Ribbon (Ctrl+F1)" }
+                    aria-expanded=move || (!folded.get()).to_string()
+                    disabled=move || session.mode().editing()
+                    on:mousedown=move |event| event.prevent_default()
+                    on:click=move |_| { let _ = session.command(FOLD_RIBBON); }>
+                    <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d=move || if folded.get() { "M4 6l4 4 4-4" } else { "M4 10l4-4 4 4" }></path>
+                    </svg>
+                </button>
             </div>
             {move || (!folded.get()).then(|| {
                 let id = shown.get();
@@ -1689,6 +1734,15 @@ pub fn ribbon_with(
                 on_cleanup(move || {
                     resized.remove();
                     away.remove();
+                });
+                on_escape_elsewhere(move |focused| {
+                    let Some(open) = flyout.get_untracked() else { return false };
+                    let inside = panel.get_untracked().and_then(|panel| panel.children().item(open as u32))
+                        .zip(focused).is_some_and(|(group, focused)| group.contains(Some(focused)));
+                    if !inside {
+                        flyout.set(None);
+                    }
+                    !inside
                 });
                 let groups = groups.into_iter().enumerate().map(|(index, (label, nodes))| {
                     let bar = format!("{}/{}/{index}", mount.get_value(), tab.id);

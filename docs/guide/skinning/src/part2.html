@@ -392,7 +392,8 @@
   <ol class="calls">
     <li><b>Mast</b> (<code>dna-shell</code>). Workbook name and the host's state word, here <em>Edited</em>, from the <code>Summary</code> watch the session keeps.</li>
     <li><b>View switcher and Go to</b>. One button per registered view, each a <code>view.&lt;id&gt;</code> command; <kbd>Alt+Q</kbd> runs <code>shell.search</code> over commands and cells.</li>
-    <li><b>Deck</b>. Each button names a command; its <code>data-command</code> attribute is the command identity (<code>edit.undo</code>, <code>edit.redo</code>, <code>calc.calculate</code>, <code>shell.details</code>).</li>
+    <li><b>Quick Access Toolbar</b>, in the title bar of every built-in view: Save, Undo and Redo, and what the person adds. Each button names a command; its <code>data-command</code> attribute is the command identity (<code>file.save</code>, <code>edit.undo</code>, <code>edit.redo</code>).</li>
+    <li><b>Deck</b>, the view's own commands. In Classic it is the ribbon. In the other built-in views it is one toolbar: File, Calculate and the view's commands.</li>
     <li><b>Bridge · Name Box</b>. Shows the active cell from <code>Selection</code>; typing an address resolves it through the <code>Resolve</code> query.</li>
     <li><b>Bridge · formula bar</b>. Bound to the session's one <code>EditSession</code>; the entry text comes from the <code>Formula { at }</code> watch on the active cell.</li>
     <li><b>The seam, inline</b>. <em>Model change · B4</em>: the destination and the kind of the change in progress, before it is committed.</li>

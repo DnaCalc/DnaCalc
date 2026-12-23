@@ -1396,6 +1396,8 @@ pub enum Action {
     SetChecked(&'static str, bool),
     /// Clicks the element.
     Click(&'static str),
+    /// Opens Classic's print preview as a person does, from the File page. `true` then chooses Print Selection.
+    Print(bool),
     /// Clicks its way through the ribbon as a person does: the tab, when it is not the one shown, then each
     /// place in turn, opening the menus on the way.
     Ribbon(&'static str, &'static [&'static str]),
@@ -2719,6 +2721,17 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         }
         Action::Wait(check) => wait_for(app, session, check, settle()).map_or(Ok(()), Err),
         Action::WaitWorkbook(check) => wait_for(app, session, check, Duration::from_secs(120)).map_or(Ok(()), Err),
+        Action::Print(selection) => {
+            act_click(app, session, ".dna-ribbon-tabs [data-command='file.page']")?;
+            act_click(app, session, "[data-dnacalc=file-page] [data-command='file.print']")?;
+            if *selection {
+                const SCOPE: &str = "[data-dnacalc='print-scope'] option[value='selection']";
+                wait_skin(session, &format!("return !!document.querySelector(\"{SCOPE}\");"), "The print preview did not open")?;
+                let option = session.element(SCOPE)?;
+                session.post(&format!("/element/{option}/click"), json!({}))?;
+            }
+            Ok(())
+        }
         Action::Choose(name, value) => {
             let option =
                 session.element(&format!("{} option[value=\"{value}\"]", select(app, name)))?;
@@ -3106,7 +3119,7 @@ fn reveal(session: &Session, css: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// A view is chosen in the title bar's menu, unless the page itself has a button for it.
+/// A view, a panel or the look is chosen in the title bar's menu, unless the page itself has a button for it.
 fn open_view_menu(session: &Session, selector: &str) -> Result<(), String> {
     let quoted = serde_json::to_string(selector).unwrap();
     session.script(&format!(
@@ -3118,7 +3131,7 @@ fn open_view_menu(session: &Session, selector: &str) -> Result<(), String> {
 
 fn act_click(app: &App, session: &Session, name: &str) -> Result<(), String> {
     let selector = select(app, name);
-    if name.starts_with("[data-command='view.") {
+    if name.starts_with("[data-command='view.") || matches!(name, "[data-command='inspector.dock']" | "[data-command='studio.open']") {
         open_view_menu(session, &selector)?;
     }
     if app.role_attribute == "data-onecalc" {
