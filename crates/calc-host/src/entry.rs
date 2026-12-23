@@ -72,6 +72,24 @@ pub(crate) fn person_entry_at(
     }
 }
 
+/// A typed formula with the closing parentheses it lacks at its end: `=SUM(A1:A2` is `=SUM(A1:A2)`. `None` when
+/// nothing is missing, or something else is wrong too.
+pub(crate) fn closed(formula: &str) -> Option<String> {
+    let mut text = formula.to_owned();
+    let mut problems = calc_fml::syntax::parse_formula(&text).diagnostics().len();
+    let whole = problems > 0;
+    // Each `)` that is missing at the end takes one problem away.
+    while problems > 0 {
+        text.push(')');
+        let left = calc_fml::syntax::parse_formula(&text).diagnostics().len();
+        if left >= problems {
+            return None;
+        }
+        problems = left;
+    }
+    whole.then_some(text)
+}
+
 /// The number of `-5-` (-5) and `+5-` (5): a minus sign behind a signed number is dropped when it is typed. Pasted it
 /// is text, and so is `5-` either way (Excel 16.0.20625, docs/research/formula-bar-2026-12-23).
 pub(crate) fn trailing_minus(text: &str, environment: &CalcEnvironment) -> Option<CellInput> {

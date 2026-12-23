@@ -198,6 +198,9 @@ query!(
     /// The cell styles that a cell can have.
     CellStylesAt { at: Key } => crate::StyleChoices, |q: &CellStylesAt| WorkbookQuery::CellStyles { at: q.at });
 query!(
+    /// The cells that have a comment or a note.
+    AllReviewedCells {} => crate::ReviewedCells, |_: &AllReviewedCells| WorkbookQuery::ReviewedCells);
+query!(
     /// What the workbook's file states of it as a document.
     PropertiesOf {} => crate::WorkbookProperties, |_: &PropertiesOf| WorkbookQuery::Properties);
 query!(

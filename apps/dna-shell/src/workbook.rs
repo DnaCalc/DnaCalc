@@ -170,6 +170,7 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
                 ModelProperty::PivotCache => "PivotTable cache",
                 ModelProperty::Charts => "Charts",
                 ModelProperty::Shapes => "Shapes",
+                ModelProperty::Sparklines => "Sparklines",
                 ModelProperty::Worksheets => "Worksheets",
             };
             format!("{label} changed")

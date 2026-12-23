@@ -881,7 +881,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 214);
+        assert_eq!(profile.office_ids().len(), 222);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1036,12 +1036,12 @@ mod tests {
         // What the profile adds to the tabs: the choices of galleries, which the list does not open, and ours. Each
         // color menu holds its default and the ten standard colors.
         // Icon Sets lists the 17 standard sets, Size ten papers, Data Bars twelve bars under two headings and Color
-        // Scales twelve scales. Line Color adds eleven colors and Line Style the fourteen choices of a line.
+        // Scales twelve scales. Insert > Charts lists sixteen charts. Line Color adds eleven colors and Line Style the fourteen choices of a line.
         // Each menu of functions has one entry, in whose place its functions stand.
-        let colors = |path: &&str| ["dna:fill-color.", "dna:font-color.", "dna:border-color.", "dna:border-line.", "dna:functions.", "dna:tab-color.", "dna:icon-set.", "dna:paper.", "dna:data-bar.", "dna:color-scale."].iter().any(|list| path.starts_with(list));
+        let colors = |path: &&str| ["dna:fill-color.", "dna:font-color.", "dna:border-color.", "dna:border-line.", "dna:functions.", "dna:tab-color.", "dna:icon-set.", "dna:paper.", "dna:data-bar.", "dna:color-scale.", "dna:chart."].iter().any(|list| path.starts_with(list));
         let (palette, added): (Vec<_>, Vec<_>) =
             tabs.iter().filter(|path| ours(path)).map(|path| path.rsplit('/').next().unwrap()).partition(colors);
-        assert_eq!(palette.len(), 33 + 17 + 10 + 14 + 12 + 11 + 14 + 13);
+        assert_eq!(palette.len(), 33 + 17 + 10 + 14 + 12 + 11 + 14 + 13 + 16);
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
             "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:table-style.default", "dna:cell-style.normal", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
