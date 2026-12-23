@@ -6167,13 +6167,13 @@ fn create_table_names_the_next_free_table_and_one_undo_removes_it() {
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
     // One cell stands for its current region.
-    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(2, 1)), headers: true };
+    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(2, 1)), headers: true, style: None };
     operator.commit(revised(2, stamp(), created)).unwrap();
     let bounds = geometry().table_bounds;
     assert_eq!(bounds.len(), 1, "{bounds:?}");
     assert_eq!(bounds[0].0, Area(at(1, 1), at(3, 2)));
     // A range that overlaps the table is Excel's refusal.
-    let again = operator.commit(revised(3, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)), headers: true }));
+    let again = operator.commit(revised(3, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)), headers: true, style: None }));
     assert!(matches!(again, Err(Refusal::Excel { .. })), "{again:?}");
     operator.run(Operation::Undo).unwrap();
     assert!(geometry().table_bounds.is_empty());
@@ -6198,7 +6198,7 @@ fn create_table_without_headers_inserts_a_header_row_and_one_undo_removes_it() {
     data.workbook = Some(stamp().workbook);
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
-    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(3, 2)), headers: false };
+    let created = ModelChange::CreateTable { selected: Area(at(2, 1), at(3, 2)), headers: false, style: None };
     operator.commit(revised(2, stamp(), created)).unwrap();
     let bounds = geometry().table_bounds;
     assert_eq!(bounds.len(), 1, "{bounds:?}");
@@ -6295,7 +6295,7 @@ fn classic_cell_filter_uses_the_table_and_distinguishes_fill_from_font() {
     data.workbook = Some(stamp().workbook);
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
-    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1), at(4)), headers: true })).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1), at(4)), headers: true, style: None })).unwrap();
     let red = Some(FormatColor::Rgb([255, 0, 0]));
     operator.commit(format_cells(3, stamp(), vec![Area(at(2), at(3))], CellFormatting {
         fill_color: red, ..Default::default()
@@ -6333,6 +6333,66 @@ fn classic_cell_filter_uses_the_table_and_distinguishes_fill_from_font() {
 /// A table is drawn in its style, under what its cells' own formats say, and a PivotTable in its measured layers.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_s9mzo__format_as_table_and_cell_styles() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, vec![
+        enter(at(1, 1), "Region"), enter(at(1, 2), "Amount"), enter(at(2, 1), "West"), enter(at(2, 2), "2"),
+        enter(at(6, 1), "0.5"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let cell = |row, column| ask(&operator, query::Cells { interest: Interest::Area(Area(at(1, 1), at(6, 3))) })
+        .cells.into_iter().find(|cell| cell.at == at(row, column)).unwrap();
+
+    // A new table in the asked style; an unknown style makes none.
+    let create = |style: &str| ModelChange::CreateTable { selected: Area(at(1, 1), at(2, 2)), headers: true, style: Some(style.into()) };
+    assert!(operator.commit(revised(2, stamp(), create("No Such Style"))).is_err());
+    let tables = |place| ask(&operator, query::TableStylesAt { at: place });
+    assert_eq!(tables(at(1, 1)).chosen, None);
+    operator.commit(revised(3, stamp(), create("TableStyleDark1"))).unwrap();
+    let offered = tables(at(2, 2));
+    assert_eq!(offered.chosen.as_deref(), Some("TableStyleDark1"));
+    assert_eq!(offered.styles.len(), 60);
+    let medium = offered.styles.iter().find(|style| style.name == "TableStyleMedium2").unwrap();
+    assert_eq!((medium.label.as_str(), medium.heading.as_str(), medium.samples.len()), ("Table Style Medium 2", "Medium", 5));
+
+    // The sample is what the table then shows.
+    let restyle = |number, place| operator.commit(revised(number, stamp(), ModelChange::StyleTable { at: place, style: "TableStyleMedium2".into() }));
+    restyle(4, at(2, 1)).unwrap();
+    assert_eq!(cell(1, 1).display_fill(), medium.samples[0].fill);
+    assert_eq!(cell(2, 1).display_fill(), medium.samples[1].fill);
+    assert!(medium.samples[0].fill.is_some() && medium.samples[0].bold);
+    assert!(restyle(5, at(6, 1)).is_err());
+
+    // A cell style gives what it decides and leaves the rest of the cell alone.
+    let cells = || ask(&operator, query::CellStylesAt { at: at(6, 1) });
+    assert_eq!(cells().chosen.as_deref(), Some("Normal"));
+    assert_eq!(cells().styles.len(), 47);
+    let good = cells().styles.into_iter().find(|style| style.name == "Good").unwrap().samples.remove(0);
+    let apply = |number, style: &str| operator.commit(revised(number, stamp(), ModelChange::ApplyCellStyle {
+        areas: vec![Area(at(6, 1), at(6, 1))], style: style.into(),
+    }));
+    let shown = || { let cell = cell(6, 1); (cell.display_fill(), cell.font_color, cell.text) };
+    let plain = shown();
+    apply(6, "Good").unwrap();
+    assert!(good.fill.is_some() && good.ink.is_some());
+    assert_eq!(shown(), (good.fill, good.ink, "0.5".into()));
+    assert_eq!(cells().chosen.as_deref(), Some("Good"));
+    apply(7, "Percent").unwrap();
+    assert_eq!(shown(), (good.fill, good.ink, "50%".into()));
+    apply(8, "Normal").unwrap();
+    assert_eq!(shown(), plain);
+    assert!(apply(9, "No Such Style").is_err());
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(shown().2, "50%");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_s9mzo__tables_and_pivot_tables_are_drawn_in_their_style() {
     let (host, sheet) = workbook();
     let operator = port(&host);
@@ -6348,7 +6408,7 @@ fn dc_s9mzo__tables_and_pivot_tables_are_drawn_in_their_style() {
     data.workbook = Some(stamp().workbook);
     data.base = Some(stamp().model);
     operator.commit(data).unwrap();
-    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 2)), headers: true })).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 2)), headers: true, style: None })).unwrap();
     while host.advance() {}
     let cells = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(1, 1), at(6, 3))) }).cells;
     let cell = |row, column| cells().into_iter().find(|cell| cell.at == at(row, column));

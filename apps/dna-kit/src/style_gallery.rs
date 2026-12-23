@@ -1,0 +1,163 @@
+//! The galleries of a ribbon whose entries the workbook gives: Format as Table and Cell Styles. A gallery is a
+//! menu with an entry of the gallery's command; while it is open, the workbook's styles stand in that entry's place.
+
+use calc_skin::{StyleChoices, StyleSample};
+use dna_skin_runtime::nodes::{CommandNode, NodeKind};
+use leptos::prelude::*;
+use serde_json::Value;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Gallery {
+    Tables,
+    Cells,
+}
+
+/// Before the picture of a style in a node's icon, which is its samples.
+const SAMPLES: &str = "styles:";
+/// The same for the style that is there now.
+const CHOSEN: &str = "chosen-styles:";
+
+impl Gallery {
+    /// The gallery that a menu is.
+    pub fn of(node: &CommandNode) -> Option<Self> {
+        node.children.iter().find_map(Self::entry)
+    }
+
+    fn entry(node: &CommandNode) -> Option<Self> {
+        match node.command.as_deref()? {
+            "grid.table-style" => Some(Self::Tables),
+            "grid.cell-style" => Some(Self::Cells),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Tables => "tables",
+            Self::Cells => "cells",
+        }
+    }
+}
+
+pub(crate) fn holds(tree: &[CommandNode]) -> bool {
+    tree.iter().any(|node| Gallery::of(node).is_some() || holds(&node.children))
+}
+
+/// The tree with `styles` in the menus that are `gallery`, each under its heading.
+pub(crate) fn with_styles(tree: &[CommandNode], gallery: Gallery, styles: &StyleChoices) -> Vec<CommandNode> {
+    tree.iter().map(|node| {
+        let mut node = node.clone();
+        node.children = with_styles(&node.children, gallery, styles);
+        let place = node.children.iter().position(|child| Gallery::entry(child) == Some(gallery));
+        if let Some(place) = place.filter(|_| !styles.styles.is_empty()) {
+            let command = node.children[place].command.clone();
+            let mut heading = None;
+            let mut entries = Vec::new();
+            for style in &styles.styles {
+                if heading != Some(&style.heading) {
+                    entries.push(CommandNode::of(&format!("{}.heading.{}", node.id, style.heading), NodeKind::Separator, &style.heading));
+                    heading = Some(&style.heading);
+                }
+                let mark = if styles.chosen.as_ref() == Some(&style.name) { CHOSEN } else { SAMPLES };
+                entries.push(CommandNode {
+                    icon: serde_json::to_string(&style.samples).ok().map(|samples| format!("{mark}{samples}")),
+                    command: command.clone(),
+                    args: Value::String(style.name.clone()),
+                    ..CommandNode::of(&format!("{}.style.{}", node.id, style.name), NodeKind::Button, &style.label)
+                });
+            }
+            node.children.splice(place..=place, entries);
+        }
+        node
+    }).collect()
+}
+
+pub(crate) fn is_sample(icon: &str) -> bool {
+    icon.starts_with(SAMPLES) || icon.starts_with(CHOSEN)
+}
+
+fn rgb([red, green, blue]: [u8; 3]) -> String {
+    format!("#{red:02x}{green:02x}{blue:02x}")
+}
+
+/// A style's picture: a small table, or the name of a cell style in its own look.
+pub(crate) fn picture(node: &CommandNode) -> Option<AnyView> {
+    let icon = node.icon.as_deref()?;
+    let chosen = icon.starts_with(CHOSEN);
+    let samples: Vec<StyleSample> = serde_json::from_str(icon.strip_prefix(CHOSEN).or_else(|| icon.strip_prefix(SAMPLES))?).ok()?;
+    if let [cell] = samples[..] {
+        let edge = |color: Option<[u8; 3]>| color.map(|color| format!("1px solid {}", rgb(color)));
+        return Some(view! {
+            <span class="dna-style-cell" data-chosen=chosen.then_some("true")
+                style:background=cell.fill.map(rgb) style:color=cell.ink.map(rgb)
+                style:font-weight=cell.bold.then_some("bold") style:font-style=cell.italic.then_some("italic")
+                style:text-decoration=cell.underline.then_some("underline")
+                style:border-top=edge(cell.above) style:border-bottom=edge(cell.below)
+                style:border-right=edge(cell.beside)>{node.label.clone()}</span>
+        }.into_any());
+    }
+    Some(view! {
+        <svg class="dna-style-table" data-chosen=chosen.then_some("true") viewBox="0 0 50 35" aria-hidden="true" inner_html=table(&samples)></svg>
+    }.into_any())
+}
+
+/// Five columns of each row, with a dash for what stands in a cell.
+fn table(samples: &[StyleSample]) -> String {
+    let mut fills = String::new();
+    let mut lines = String::new();
+    let mut line = |x: f64, y: f64, width: f64, height: f64, color| {
+        lines.push_str(&format!(r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" fill="{}"/>"#, rgb(color)));
+    };
+    for (row, sample) in samples.iter().enumerate() {
+        let top = row as f64 * 7.0;
+        if let Some(fill) = sample.fill {
+            fills.push_str(&format!(r#"<rect x="0" y="{top}" width="50" height="7" fill="{}"/>"#, rgb(fill)));
+        }
+        for column in 0..5 {
+            let left = f64::from(column) * 10.0;
+            line(left + 2.5, top + 3.0, 5.0, 1.0, sample.ink.unwrap_or_default());
+            if let Some(color) = sample.beside.filter(|_| column < 4) {
+                line(left + 9.5, top, 1.0, 7.0, color);
+            }
+        }
+        if let Some(color) = sample.above {
+            line(0.0, if row == 0 { 0.0 } else { top - 0.5 }, 50.0, 1.0, color);
+        }
+        if let Some(color) = sample.below {
+            line(0.0, if row + 1 == samples.len() { top + 6.0 } else { top + 6.5 }, 50.0, 1.0, color);
+        }
+    }
+    fills + &lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_skin::StyleChoice;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_s9mzo__the_workbooks_styles_stand_under_their_headings_before_the_other_entries() {
+        let entry = |id: &str, command: &str| CommandNode {
+            command: Some(command.to_owned()), ..CommandNode::of(id, NodeKind::Button, id)
+        };
+        let menu = CommandNode {
+            children: vec![entry("first", "grid.table-style"), CommandNode::of("new", NodeKind::Button, "New Table Style...")],
+            ..CommandNode::of("tables", NodeKind::Menu, "Format as Table")
+        };
+        let tree = vec![menu];
+        assert!(holds(&tree));
+        let style = |name: &str, heading: &str| StyleChoice {
+            name: name.into(), label: name.into(), heading: heading.into(), samples: vec![StyleSample::default(); 5],
+        };
+        let styles = StyleChoices { chosen: Some("B".into()), styles: vec![style("A", "Light"), style("B", "Light"), style("C", "Dark")] };
+        let shown = with_styles(&tree, Gallery::Tables, &styles);
+        let labels: Vec<_> = shown[0].children.iter().map(|node| node.label.as_str()).collect();
+        assert_eq!(labels, ["Light", "A", "B", "Dark", "C", "New Table Style..."]);
+        assert_eq!(shown[0].children[2].args, Value::String("B".into()));
+        assert!(shown[0].children[2].icon.as_deref().is_some_and(|icon| icon.starts_with(CHOSEN)));
+        // Another gallery's answer, and none yet, change nothing.
+        assert_eq!(with_styles(&tree, Gallery::Cells, &styles), tree);
+        assert_eq!(with_styles(&tree, Gallery::Tables, &StyleChoices::default()), tree);
+    }
+}

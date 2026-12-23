@@ -37,6 +37,7 @@ mod rows;
 mod selection_stats;
 mod snapshot;
 mod structure;
+mod style_gallery;
 mod surfaces;
 mod references;
 mod sparklines;

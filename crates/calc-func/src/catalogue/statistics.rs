@@ -767,7 +767,8 @@ fn regression(
         }
         let code = match argument.core_ref() {
             CoreRef::Missing if index == 0 => Some(WorksheetErrorCode::Value),
-            CoreRef::Error(code) => Some(code),
+            // A LAMBDA, which is #CALC! in a cell, is no error here.
+            CoreRef::Error(code) if argument.callable_value().is_none() => Some(code),
             // const and stats: text given directly that spells no logical.
             CoreRef::Text(text) if flag(index) => {
                 crate::coerce::spelled_logical(text).is_none().then_some(WorksheetErrorCode::Value)

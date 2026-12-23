@@ -587,9 +587,13 @@ fn leftovers(old: &str, unit: &Unit) -> String {
                 "other"
             };
             let text = |value: &Value| plain(value.as_str().unwrap_or(&value.to_string()));
+            let shown = |value: &Value| match text(value) {
+                answer if names_a_folder(&answer) => "names a folder, not shown".to_owned(),
+                answer => answer,
+            };
             rows.insert(
                 [&row.function, kind, &row.bead, &text(&wrong["id"]), &text(&wrong["formula"]),
-                    &text(&wrong["excel"]), &text(&wrong["dna_calc"])]
+                    &shown(&wrong["excel"]), &shown(&wrong["dna_calc"])]
                 .join("\t"),
             );
         }

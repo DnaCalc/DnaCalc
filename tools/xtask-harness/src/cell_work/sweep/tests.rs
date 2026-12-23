@@ -274,6 +274,16 @@ fn leftovers_name_the_kind_of_difference_and_replace_only_ticked_functions() {
     assert_eq!(starts, ["PRICE last-bit dc-test a", "PRICE other dc-test b", "YIELD other dc-test kept"]);
 }
 
+#[test]
+fn leftovers_show_no_folder_of_the_excel_machine() {
+    let mut unit = Unit::new("U", vec![row("INFO", State::Ticked)]);
+    unit.differences = vec![json!({"id": "a", "function": "INFO", "formula": "=INFO(\"directory\")",
+        "excel": {"value": "text:D:\\Work\\Somebody\\", "spill": null}, "dna_calc": {"value": "error:NA", "spill": null}})];
+    let new = leftovers(LEFT_HEAD, &unit);
+    assert!(new.contains("names a folder, not shown") && !new.contains("Somebody"), "{new}");
+    assert!(new.contains("error:NA"));
+}
+
 #[cfg(unix)]
 #[test]
 fn an_agent_that_does_not_end_is_ended_with_what_it_started() {

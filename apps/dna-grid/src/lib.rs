@@ -31,6 +31,7 @@ mod autosum;
 mod axis_resize;
 mod cell_menu;
 mod clear;
+mod styles;
 mod column_completion;
 mod column_entries;
 mod edit_cell;
@@ -1899,6 +1900,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(trace::commands(view, session));
     commands.extend(formatting::commands(view, session));
     commands.extend(clear::commands(view, session));
+    commands.extend(styles::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
     commands.extend(range_drop::commands(view, session));

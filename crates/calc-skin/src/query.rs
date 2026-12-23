@@ -192,6 +192,12 @@ query!(
     /// The theme colors a color palette offers.
     PaletteOf {} => crate::ColorPalette, |_: &PaletteOf| WorkbookQuery::ColorPalette);
 query!(
+    /// The table styles that the table at a cell, or a new one, can have.
+    TableStylesAt { at: Key } => crate::StyleChoices, |q: &TableStylesAt| WorkbookQuery::TableStyles { at: q.at });
+query!(
+    /// The cell styles that a cell can have.
+    CellStylesAt { at: Key } => crate::StyleChoices, |q: &CellStylesAt| WorkbookQuery::CellStyles { at: q.at });
+query!(
     /// What the workbook's file states of it as a document.
     PropertiesOf {} => crate::WorkbookProperties, |_: &PropertiesOf| WorkbookQuery::Properties);
 query!(
