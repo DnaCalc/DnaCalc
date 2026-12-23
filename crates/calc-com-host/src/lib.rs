@@ -8,7 +8,7 @@ compile_error!("calc-com-host supports Windows x64 only");
 mod addins;
 #[cfg(any(windows, test, all(unix, target_arch = "x86_64")))]
 mod arguments;
-pub use addins::{DiscoveryError, Registration, registered_addins};
+pub use addins::{ComAddin, DiscoveryError, Registration, registered_addins};
 
 #[cfg(test)]
 mod layout_tests {
