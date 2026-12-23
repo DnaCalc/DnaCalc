@@ -31,6 +31,7 @@ mod page_setup;
 mod palette;
 mod properties;
 mod picture;
+mod pivot_rule;
 mod objects;
 mod placement;
 mod proposal;

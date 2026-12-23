@@ -18,25 +18,28 @@ use leptos::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Branch {
+pub(super) enum Branch {
     SortColor,
     FilterColor,
     Conditions,
     Periods,
+    /// Label Filters and Value Filters of a PivotTable (pivot_rules.rs).
+    Labels,
+    Values,
 }
 
 /// A submenu with the place of the entry that opened it.
 #[derive(Clone, Copy, PartialEq)]
-struct Open {
-    branch: Branch,
-    x: i32,
-    y: i32,
+pub(super) struct Open {
+    pub(super) branch: Branch,
+    pub(super) x: i32,
+    pub(super) y: i32,
 }
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Menu {
     pub(super) draft: RwSignal<Draft>,
-    open: RwSignal<Vec<Open>>,
+    pub(super) open: RwSignal<Vec<Open>>,
 }
 
 /// Starts the list over for a menu that opens.
@@ -222,7 +225,7 @@ fn take(session: Session, request: Request, step: Step) {
 }
 
 /// Opens a submenu beside its entry, over the submenus of the same depth.
-fn expand(session: Session, branch: Branch, depth: usize, entry: Option<Element>, keyboard: bool) {
+pub(super) fn expand(session: Session, branch: Branch, depth: usize, entry: Option<Element>, keyboard: bool) {
     let Some((entry, panel)) = entry.and_then(|entry| Some((entry.clone(), entry.closest("[data-dnacalc]").ok()??))) else { return };
     let open = session.mounted::<Menu>().open;
     if keyboard || open.with_untracked(|open| open.get(depth).is_none_or(|open| open.branch != branch)) {
@@ -333,7 +336,7 @@ pub(super) fn on_key(session: Session, event: &KeyboardEvent) {
     event.stop_propagation();
 }
 
-fn element(event: &MouseEvent) -> Option<Element> {
+pub(super) fn element(event: &MouseEvent) -> Option<Element> {
     event.current_target()?.dyn_into().ok()
 }
 
@@ -406,6 +409,8 @@ fn submenu(session: Session, request: Request, open: Open, depth: usize) -> impl
         Branch::SortColor => ("Sort by Color", colors(session, request, &choices, true)),
         Branch::FilterColor => ("Filter by Color", colors(session, request, &choices, false)),
         Branch::Conditions => ("Conditions", steps(session, request, conditions(choices.content), &choices, depth)),
+        // A sheet's filter has no such entries.
+        Branch::Labels | Branch::Values => ("", ().into_any()),
         Branch::Periods => ("All Dates in the Period", steps(session, request, periods(), &choices, depth)),
     };
     view! {

@@ -40,6 +40,7 @@ mod column_completion;
 mod column_entries;
 mod filter_list;
 mod filter_menu;
+mod pivot_rules;
 mod edit_cell;
 mod excerpt;
 mod fill_handle;

@@ -138,7 +138,7 @@ fn pivot_now(book: &HostSession) -> String {
         source
     )
 }
-fn refresh(book: &mut HostSession) -> Result<(), String> {
+pub(super) fn refresh(book: &mut HostSession) -> Result<(), String> {
     let (sheet, part) = {
         let state = book.host().model().definitions().pivots();
         let table = state.tables().next().unwrap();
@@ -3032,7 +3032,7 @@ fn choose(book: &mut HostSession, cell: &str, shown: &[&str]) {
     commit(book, edits);
 }
 
-fn commit(book: &mut HostSession, edits: Vec<calc_host::CellEdit>) {
+pub(super) fn commit(book: &mut HostSession, edits: Vec<calc_host::CellEdit>) {
     use calc_session_types as types;
     let entry = types::HistoryEntry {
         id: types::EntryId(1),
@@ -3069,7 +3069,7 @@ fn arrows(book: &HostSession) -> Vec<(String, Vec<usize>)> {
         .collect()
 }
 
-fn saved(book: &mut HostSession) -> Vec<u8> {
+pub(super) fn saved(book: &mut HostSession) -> Vec<u8> {
     let mut bytes = Vec::new();
     book.save(&SavePolicy::default(), &mut bytes).unwrap();
     bytes

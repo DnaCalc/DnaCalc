@@ -20,7 +20,6 @@ struct Group {
     pub(super) total: Total,
     pub(super) old: usize,
     pub(super) hidden: bool,
-    pub(super) excluded: bool,
     /// The saved item's own caption, shown instead of the key.
     pub(super) caption: Option<String>,
 }
@@ -37,6 +36,7 @@ pub struct PivotLayout {
 
 mod aggregate;
 mod axis;
+mod filter;
 mod formula;
 mod model;
 mod records;
@@ -58,7 +58,7 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
     ) {
         model::layout(table, cache)
     } else {
-        render::layout(table, cache)
+        filter::layout(table, cache)
     }
 }
 
