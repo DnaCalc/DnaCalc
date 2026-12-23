@@ -1215,6 +1215,10 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
     let mut in_point_separator = false;
     loop {
         match events.next()? {
+            Some(XmlEvent::Start(element)) if depth == 0 && element.name.is(CHART_NAMESPACE, "txPr") => {
+                shown.text = read_text_style(events)?;
+                valid = false;
+            }
             Some(XmlEvent::Start(element)) => {
                 depth += 1;
                 let number_format = || element.attribute("formatCode").map(|code| {
@@ -1292,6 +1296,7 @@ fn read_simple_value_labels(events: &mut Events<'_>) -> Result<(bool, bool, calc
             separator: p.separator.or_else(|| shown.separator.clone()),
             deleted: p.deleted.unwrap_or(shown.deleted),
             number_format: p.number_format,
+            text: shown.text.clone(),
             points: Vec::new(),
         };
         shown.points.push((p.idx, resolved));
@@ -1620,6 +1625,23 @@ mod tests {
         assert_eq!((p0.value, p0.series, p0.category, p0.position.as_deref(), p0.separator.as_deref()), (true, true, false, Some("inBase"), Some("; ")));
         let p1 = &labels.points.iter().find(|(i, _)| *i == 1).unwrap().1;
         assert_eq!((p1.value, p1.series, p1.category, p1.position.as_deref(), p1.separator.as_deref()), (false, true, true, Some("outEnd"), Some("; ")));
+    }
+    /// The labels of a pie as Excel 16.0.20625 writes them (dc-zjsg.6).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dc_zjsg_6__data_labels_keep_the_look_of_their_text() {
+        let text = format!(
+            r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea><c:pieChart><c:ser><c:idx val="0"/><c:dLbls><c:spPr><a:noFill/></c:spPr><c:txPr><a:bodyPr rot="0"/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900" b="0"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="75000"/><a:lumOff val="25000"/></a:schemeClr></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr><c:showVal val="1"/><c:showLeaderLines val="1"/></c:dLbls></c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>"#
+        );
+        let xml = XmlPart::new("chart.xml".into(), text.into_bytes(), crate::xml::XmlLimits::default());
+        let chart = read_chart_xml(&xml, "chart.xml", "Chart".into(), ChartAnchor::Absolute {
+            x: 0, y: 0, width: 100, height: 100,
+        }).unwrap();
+        let labels = chart.plots[0].series[0].labels.as_ref().unwrap();
+        assert!(labels.value);
+        assert_eq!((labels.text.size, labels.text.bold), (Some(900), Some(false)));
+        assert_eq!(labels.text.color.as_deref(), Some("tx1+lumMod=75000+lumOff=25000"));
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

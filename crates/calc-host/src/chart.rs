@@ -138,7 +138,7 @@ pub enum ChartKind {
     Other(String),
 }
 
-pub use calc_doc_model::ChartAxis;
+pub use calc_doc_model::{ChartAxis, ChartPaint};
 
 /// A fill and an outline as they are drawn, colors resolved to `RRGGBB`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -503,6 +503,15 @@ impl HostState {
             let rgb = u32::from_str_radix(&base, 16).ok()?;
             Some(format!("{:06X}", crate::shape_colour::modify(rgb, &modifiers).rgb))
         };
+        // A text's color and font without the names of the theme.
+        let written = |style: &mut calc_doc_model::ChartTextStyle| {
+            style.color = style.color.take().and_then(|color| {
+                if color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()) { Some(color) } else { scheme(&color) }
+            });
+            if style.family.as_deref().is_some_and(|name| name.starts_with('+')) {
+                style.family = Some(self.theme_typeface(style.family.as_deref()));
+            }
+        };
         let resolved = |colour: &Option<String>| -> Option<String> {
             let colour = colour.as_deref()?;
             if colour.len() == 6 && colour.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -747,6 +756,10 @@ impl HostState {
                                                 || l.series
                                                 || l.percent
                                                 || !l.points.is_empty())
+                                    })
+                                    .map(|mut labels| {
+                                        written(&mut labels.text);
+                                        labels
                                     });
                                 let label_values = if labels.as_ref().is_some_and(|l| {
                                     l.value || l.points.iter().any(|(_, p)| p.value)
@@ -876,32 +889,14 @@ impl HostState {
                     .iter()
                     .map(|(key, font)| {
                         let mut font = font.clone();
-                        font.color = font.color.as_ref().and_then(|c| {
-                            if c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()) {
-                                Some(c.clone())
-                            } else {
-                                scheme(c)
-                            }
-                        });
-                        if font.family.as_deref().is_some_and(|name| name.starts_with('+')) {
-                            font.family = Some(self.theme_typeface(font.family.as_deref()));
-                        }
+                        written(&mut font);
                         (key.clone(), font)
                     })
                     .collect(),
                 body_font: self.theme_typeface(None),
                 text_style: {
                     let mut style = chart.text_style.clone();
-                    if style.family.as_deref().is_some_and(|name| name.starts_with('+')) {
-                        style.family = Some(self.theme_typeface(style.family.as_deref()));
-                    }
-                    style.color = style.color.as_ref().and_then(|c| {
-                        if c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()) {
-                            Some(c.clone())
-                        } else {
-                            scheme(c)
-                        }
-                    });
+                    written(&mut style);
                     style
                 },
                 // A 3-D chart drawn flat has no series (depth) axis.
@@ -3623,7 +3618,14 @@ pub(crate) fn plain_labels(kind: &str) -> calc_doc_model::ChartLabels {
         "cx:sunburst" => (Some("ctr"), false),
         _ => (None, true),
     };
-    calc_doc_model::ChartLabels { value, category: !value, position: position.map(str::to_owned), ..Default::default() }
+    // Those of a pie are darker than the chart's other texts, which would hide on its slices (Excel 16.0.20625,
+    // dc-zjsg.6: 9 points, tx1 at 75 % with 25 % added).
+    let text = if kind == "pieChart" {
+        calc_doc_model::ChartTextStyle { size: Some(900), color: Some("404040".into()), ..Default::default() }
+    } else {
+        Default::default()
+    };
+    calc_doc_model::ChartLabels { value, category: !value, position: position.map(str::to_owned), text, ..Default::default() }
 }
 
 /// The secondary axes of a combination as Excel makes them (UI28 combos-created.xlsx): the value axis at the right,
@@ -3723,7 +3725,9 @@ pub(crate) fn assemble(
             "Use the first column or row as X values for a scatter chart",
         ));
     }
-    let mut axes = if pie || modern {
+    let mut axes = if modern {
+        ChartAxis::of_2016(plot_kind, kind == "pareto")
+    } else if pie {
         Vec::new()
     } else {
         vec![
@@ -3748,7 +3752,7 @@ pub(crate) fn assemble(
         axes[0].cross_between = Some(if bubble { "midCat" } else { "between" }.into());
     }
     // Excel gives the primary value axes major gridlines, and no others.
-    for axis in axes.iter_mut().filter(|axis| axis.kind == "valAx") {
+    for axis in axes.iter_mut().filter(|axis| axis.kind == "valAx" && !modern) {
         axis.major_gridlines = Some(Default::default());
     }
     if radar {
@@ -3777,7 +3781,7 @@ pub(crate) fn assemble(
         show_values: None,
         value_labels_source_linked: false,
         series,
-        axis_ids: if pie || modern { Vec::new() } else { vec![1, 2] },
+        axis_ids: if pie { Vec::new() } else if modern { axes.iter().map(|axis| axis.id).collect() } else { vec![1, 2] },
         bar_gap: if plot_kind == "barChart" { 150 } else { 0 },
         bar_overlap: if (percent || stacked) && plot_kind == "barChart" { 100 } else { 0 },
         style: radar.then(|| if kind == "radar-filled" { "filled" } else { "marker" }.into()),
@@ -3885,7 +3889,8 @@ pub(crate) fn assemble(
     // Excel's object model leaves the looks out, and the chart has Excel's defaults for them. A chart the interface
     // makes states its own.
     let macro_made = !new.styled;
-    for axis in &mut axes {
+    // The style part of a chart of 2016 holds the looks of its axes.
+    for axis in axes.iter_mut().filter(|_| !modern) {
         if macro_made {
             (axis.major_tick, axis.minor_tick) = (Some("out".into()), Some("none".into()));
         } else {

@@ -3,6 +3,7 @@
 //! that do not know the chart. The structure follows [MS-ODRAWXML] 2.24.3. Excel's own files name the cells through
 //! hidden names (`_xlchart.v1.0`); the references themselves are written here.
 use super::*;
+use calc_doc_model::{ChartAxis, ChartPaint};
 
 const CX: &str = "http://schemas.microsoft.com/office/drawing/2014/chartex";
 const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -71,6 +72,98 @@ fn legend_xml(at: &str) -> String {
 fn name_xml(name: &ChartData) -> String {
     let text = name.cache.first().cloned().flatten().unwrap_or_default();
     format!("<cx:tx><cx:txData>{}<cx:v>{}</cx:v></cx:txData></cx:tx>", reference(name, false), plain(&text))
+}
+
+/// The gridlines of an axis, if it has any.
+fn gridlines_xml(name: &str, lines: Option<&ChartPaint>) -> String {
+    let Some(lines) = lines else { return String::new() };
+    let mut line = String::new();
+    if lines.no_line {
+        line += "<a:noFill/>";
+    } else if let Some(color) = &lines.line {
+        line += &format!("<a:solidFill><a:srgbClr val=\"{}\"/></a:solidFill>", plain(color));
+    }
+    if let Some(dash) = &lines.dash {
+        line += &format!("<a:prstDash val=\"{}\"/>", plain(dash));
+    }
+    let width = lines.width.map_or_else(String::new, |width| format!(" w=\"{width}\""));
+    if line.is_empty() && width.is_empty() {
+        return format!("<cx:{name}/>");
+    }
+    format!("<cx:{name}><cx:spPr><a:ln{width}>{line}</a:ln></cx:spPr></cx:{name}>")
+}
+
+fn axis_title_xml(title: Option<&str>) -> String {
+    title.map_or_else(String::new, |title| format!("<cx:title><cx:tx><cx:txData><cx:v>{}</cx:v></cx:txData></cx:tx></cx:title>", plain(title)))
+}
+
+/// A new chart's axis.
+fn axis_xml(axis: &ChartAxis, plot: &ChartPlot) -> String {
+    let hidden = if axis.deleted { " hidden=\"1\"" } else { "" };
+    let mut out = format!("<cx:axis id=\"{}\"{hidden}>", axis.id);
+    if axis.kind == "catAx" {
+        let gap = plot.gap_width.as_deref().map_or_else(String::new, |gap| format!(" gapWidth=\"{}\"", plain(gap)));
+        out += &format!("<cx:catScaling{gap}/>");
+    } else {
+        let one = |name: &str, value: &Option<String>| value.as_deref().map_or_else(String::new, |value| format!(" {name}=\"{}\"", plain(value)));
+        out += &format!("<cx:valScaling{}{}/>", one("max", &axis.maximum), one("min", &axis.minimum));
+    }
+    out += &axis_title_xml(axis.title.as_deref());
+    if axis.position.as_deref() == Some("r") {
+        out += "<cx:units unit=\"percentage\"/>";
+    }
+    out += &gridlines_xml("majorGridlines", axis.major_gridlines.as_ref());
+    out += &gridlines_xml("minorGridlines", axis.minor_gridlines.as_ref());
+    out + "<cx:tickLabels/></cx:axis>"
+}
+
+/// `axis` with what [`edit`] and [`axis_xml`] can say of `after`.
+fn axis_changed(axis: &ChartAxis, after: &ChartAxis) -> ChartAxis {
+    ChartAxis {
+        title: after.title.clone(),
+        deleted: after.deleted,
+        major_gridlines: after.major_gridlines.clone(),
+        minor_gridlines: after.minor_gridlines.clone(),
+        ..axis.clone()
+    }
+}
+
+/// The parts of an axis in the order of the schema.
+const AXIS_PARTS: [&str; 12] = [
+    "catScaling", "valScaling", "title", "units", "majorGridlines", "minorGridlines", "majorTickMarks", "minorTickMarks",
+    "tickLabels", "numFmt", "spPr", "txPr",
+];
+
+/// What an edit writes of an axis: for each changed part its place in [`AXIS_PARTS`] and its new text.
+fn axis_parts(before: &ChartAxis, after: &ChartAxis) -> Vec<(usize, String)> {
+    let mut parts = Vec::new();
+    if before.title != after.title {
+        parts.push((2, axis_title_xml(after.title.as_deref())));
+    }
+    for (at, name, old, new) in [
+        (4, "majorGridlines", &before.major_gridlines, &after.major_gridlines),
+        (5, "minorGridlines", &before.minor_gridlines, &after.minor_gridlines),
+    ] {
+        if old != new {
+            parts.push((at, gridlines_xml(name, new.as_ref())));
+        }
+    }
+    parts
+}
+
+/// The start tag of an axis, shown or hidden.
+fn axis_tag(tag: &str, hidden: bool) -> String {
+    let mut tag = tag.to_owned();
+    if let Some(at) = tag.find("hidden=") {
+        let quote = tag[at + 7..].chars().next().unwrap_or('"');
+        let end = tag[at + 8..].find(quote).map_or(tag.len(), |end| at + 8 + end + 1);
+        tag.replace_range(at..end, "");
+    }
+    if hidden && let Some(end) = tag.rfind('>') {
+        let space = if tag[..end].ends_with(' ') { "" } else { " " };
+        tag.insert_str(end, &format!("{space}hidden=\"1\""));
+    }
+    tag
 }
 
 /// The cells of every series, numbered in their order.
@@ -147,8 +240,13 @@ pub(super) fn check_edit(before: &Chart, after: &Chart) -> Result<(), SaveRefusa
         same.element_text.clone_from(&before.element_text);
     }
     same.plots[0].series.clone_from(&old.series);
+    if same.axes.len() == before.axes.len() {
+        for (axis, held) in same.axes.iter_mut().zip(&before.axes) {
+            *axis = axis_changed(axis, held);
+        }
+    }
     if same != *before {
-        return Err(fail("Of a chart of this kind in a file only the title, the legend, the labels and the data can be changed"));
+        return Err(fail("Of a chart of this kind in a file only the titles, the axes, the gridlines, the legend, the labels and the data can be changed"));
     }
     if after.legend.as_deref().is_some_and(|at| !matches!(at, "r" | "l" | "t" | "b")) {
         return Err(fail("Choose a supported legend position"));
@@ -191,6 +289,8 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
     let mut inside = false;
     let (mut named, mut labelled) = (false, false);
     let mut last = None;
+    // What is still to be written of the axis that is read.
+    let mut waiting: Vec<(usize, String)> = Vec::new();
     while let Some((event, span)) = reader.next()? {
         match event {
             XmlEvent::Start(e) if e.name.namespace.as_deref() == Some(CX) => {
@@ -223,6 +323,29 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
                         if before.legend != after.legend {
                             let fresh = after.legend.as_deref().map_or_else(String::new, legend_xml);
                             patches.push(((span.0, end), fresh.into_bytes()));
+                        }
+                        continue;
+                    }
+                    ("plotArea", "axis") => {
+                        let id = e.attribute("id").and_then(|id| id.trim().parse::<u32>().ok());
+                        let of = |chart: &Chart| chart.axes.iter().find(|axis| Some(axis.id) == id).cloned();
+                        if let (Some(held), Some(axis)) = (of(before), of(after)) {
+                            waiting = axis_parts(&held, &axis);
+                            if held.deleted != axis.deleted {
+                                let tag = String::from_utf8_lossy(&xml.bytes()[span.0..span.1]);
+                                patches.push((span, axis_tag(&tag, axis.deleted).into_bytes()));
+                            }
+                        }
+                    }
+                    ("axis", child) => {
+                        let place = AXIS_PARTS.iter().position(|part| *part == child).unwrap_or(AXIS_PARTS.len());
+                        let end = reader.element_end()?;
+                        for (at, fresh) in std::mem::take(&mut waiting) {
+                            match at.cmp(&place) {
+                                std::cmp::Ordering::Less => patches.push(((span.0, span.0), fresh.into_bytes())),
+                                std::cmp::Ordering::Equal => patches.push(((span.0, end), fresh.into_bytes())),
+                                std::cmp::Ordering::Greater => waiting.push((at, fresh)),
+                            }
                         }
                         continue;
                     }
@@ -284,6 +407,11 @@ pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u
             }
             XmlEvent::End(_) => {
                 match path.pop().as_deref() {
+                    Some("axis") => {
+                        for (_, fresh) in std::mem::take(&mut waiting) {
+                            patches.push(((span.0, span.0), fresh.into_bytes()));
+                        }
+                    }
                     Some("series") => (inside, last) = (false, Some(span.1)),
                     Some("chart") if !legend_seen => {
                         if let Some(at) = after.legend.as_deref() {
@@ -387,13 +515,17 @@ pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     if plot.series.is_empty() || plot.series.len() > 255 || plot.series.iter().any(|s| s.values.is_none()) {
         return Err(fail("Each series needs a values range"));
     }
-    if !chart.axes.is_empty() || chart.title_formula.is_some() || plot.series.iter().any(|s| s.filtered) {
-        return Err(fail("This chart type takes no classic axes, title formula or filtered series"));
+    if chart.title_formula.is_some() || plot.series.iter().any(|s| s.filtered) {
+        return Err(fail("This chart type takes no title formula or filtered series"));
+    }
+    // Its axes are those of its kind, with what an edit can say of them.
+    let plain = ChartAxis::of_2016(&plot.kind, plot.pareto);
+    if chart.axes.len() != plain.len() || plain.iter().zip(&chart.axes).any(|(plain, axis)| axis_changed(plain, axis) != *axis) {
+        return Err(fail("This chart type has its own axes"));
     }
     if chart.legend.as_deref().is_some_and(|p| !matches!(p, "r" | "l" | "t" | "b")) {
         return Err(fail("Choose a supported legend position"));
     }
-    let hierarchy = matches!(layout_id, "treemap" | "sunburst");
     let mut out = format!("<cx:chartSpace xmlns:a=\"{A}\" xmlns:r=\"{REL}\" xmlns:cx=\"{CX}\">{}<cx:chart>", data_xml(plot));
     if let Some(title) = &chart.title {
         out += &title_xml(chart, title);
@@ -403,17 +535,8 @@ pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         out += &series_xml(chart, plot, id);
     }
     out += "</cx:plotAreaRegion>";
-    if !hierarchy {
-        let gap = plot.gap_width.as_deref().map_or_else(String::new, |gap| format!(" gapWidth=\"{}\"", plain(gap)));
-        // A funnel has the axis of its names alone.
-        let names = u8::from(layout_id == "funnel");
-        out += &format!("<cx:axis id=\"{names}\"><cx:catScaling{gap}/><cx:tickLabels/></cx:axis>");
-        if layout_id != "funnel" {
-            out += "<cx:axis id=\"1\"><cx:valScaling/><cx:majorGridlines/><cx:tickLabels/></cx:axis>";
-        }
-        if plot.pareto {
-            out += "<cx:axis id=\"2\"><cx:valScaling max=\"1\" min=\"0\"/><cx:units unit=\"percentage\"/><cx:tickLabels/></cx:axis>";
-        }
+    for axis in &chart.axes {
+        out += &axis_xml(axis, plot);
     }
     out += "</cx:plotArea>";
     if let Some(at) = &chart.legend {
@@ -472,6 +595,7 @@ pub(super) fn companions(chart: &Chart) -> Result<[Companion; 2], SaveRefusal> {
             "dataPoint" => POINT.into(),
             "dataPointLine" => format!("<a:ln w=\"28575\" cap=\"rnd\">{POINT}</a:ln>"),
             "gridlineMajor" | "categoryAxis" | "seriesLine" => PALE.into(),
+            "gridlineMinor" => PALE.replace("15000", "5000").replace("85000", "95000"),
             _ => String::new(),
         };
         let shape = if shape.is_empty() { shape } else { format!("<cs:spPr>{shape}</cs:spPr>") };
