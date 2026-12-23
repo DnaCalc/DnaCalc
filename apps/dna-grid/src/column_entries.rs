@@ -10,7 +10,7 @@ use leptos::{
     ev::PointerEvent,
     prelude::*,
     wasm_bindgen::JsCast,
-    web_sys::{Element, HtmlElement, MouseEvent},
+    web_sys::{Element, HtmlElement},
 };
 
 pub(super) const COMPONENT: &str = "column-entry-list";
@@ -36,9 +36,16 @@ impl Request {
 }
 
 #[derive(Clone)]
+enum Choices {
+    Cell(query::ColumnEntryChoices),
+    /// The items of a PivotTable's field, from its filter arrow. The ticks are in [`Picker::pivot`].
+    Pivot(query::PivotFilterChoices),
+}
+
+#[derive(Clone)]
 struct List {
     request: Request,
-    choices: query::ColumnEntryChoices,
+    choices: Choices,
     x: i32,
     y: i32,
 }
@@ -49,12 +56,17 @@ struct Picker {
     pending: RwSignal<Option<Request>>,
     list: RwSignal<Option<List>>,
     selected: RwSignal<usize>,
+    pivot: RwSignal<Option<query::PivotFilterChoices>>,
+    /// The cell whose arrow was clicked, until it is the active cell.
+    arrow: RwSignal<Option<Key>>,
 }
 
 impl Picker {
     fn discard(self) {
         self.pending.set(None);
         self.list.set(None);
+        self.pivot.set(None);
+        self.arrow.set(None);
     }
 }
 
@@ -62,6 +74,7 @@ pub(super) fn cancel(session: Session) -> bool {
     let picker = session.mounted::<Picker>();
     let pending = picker.pending.try_update(Option::take).flatten().is_some();
     let open = picker.list.try_update(Option::take).flatten().is_some();
+    picker.pivot.set(None);
     if open {
         super::worksheet_menu::focus_grid(session);
     }
@@ -85,6 +98,34 @@ pub(super) fn outside(session: Session, event: &PointerEvent) {
     }
 }
 
+/// Whether the pointer is on the filter arrow drawn over the end of `cell` (workbook.css).
+pub(super) fn on_arrow(cell: &Element, event: &leptos::ev::MouseEvent) -> bool {
+    if event.shift_key() || event.ctrl_key() || event.meta_key()
+        || !matches!(cell.get_attribute("data-filter-header").as_deref(), Some("true" | "pivot"))
+    {
+        return false;
+    }
+    let Some(style) = window().get_computed_style_with_pseudo_elt(cell, "::after").ok().flatten() else { return false };
+    let size = |name| {
+        style.get_property_value(name).ok()
+            .and_then(|size| size.trim_end_matches("px").parse::<f64>().ok())
+            .unwrap_or(16.0)
+    };
+    let bounds = cell.get_bounding_client_rect();
+    let backwards = style.get_property_value("direction").is_ok_and(|direction| direction == "rtl");
+    let from_end = if backwards {
+        f64::from(event.client_x()) - bounds.left()
+    } else {
+        bounds.right() - f64::from(event.client_x())
+    };
+    from_end <= size("inline-size") + 2.0 && bounds.bottom() - f64::from(event.client_y()) <= size("block-size") + 2.0
+}
+
+/// Open the list of the arrow in `at` once it is the active cell.
+pub(super) fn open_at(session: Session, at: Key) {
+    session.mounted::<Picker>().arrow.set(Some(at));
+}
+
 fn open(session: Session) -> Result<(), String> {
     let at = session.active().ok_or("Select a worksheet cell first.")?;
     let stamp = session.stamp().ok_or("The worksheet is unavailable.")?;
@@ -100,6 +141,7 @@ fn open(session: Session) -> Result<(), String> {
         .ok_or("The selected cell is outside the viewport.")?;
     let bounds = cell.get_bounding_client_rect();
     let (x, y) = (bounds.left().round() as i32, bounds.bottom().round() as i32);
+    let pivot = cell.get_attribute("data-filter-header").as_deref() == Some("pivot");
     let picker = session.mounted::<Picker>();
     picker.discard();
     let sequence = picker
@@ -115,6 +157,10 @@ fn open(session: Session) -> Result<(), String> {
         at,
     };
     picker.pending.set(Some(request));
+    if pivot {
+        ask_pivot(session, request, None, x, y);
+        return Ok(());
+    }
     session.ask_once(
         query::ColumnEntries {
             at,
@@ -139,7 +185,7 @@ fn open(session: Session) -> Result<(), String> {
                     }
                     picker.list.set(Some(List {
                         request,
-                        choices: answer.body,
+                        choices: Choices::Cell(answer.body),
                         x,
                         y,
                     }));
@@ -152,6 +198,50 @@ fn open(session: Session) -> Result<(), String> {
             }
         },
     );
+    Ok(())
+}
+
+/// Show the items of `field`, or of the arrow's first field.
+fn ask_pivot(session: Session, request: Request, field: Option<u32>, x: i32, y: i32) {
+    let picker = session.mounted::<Picker>();
+    session.ask_once(query::PivotItemsAt { at: request.at, field }, move |result| {
+        if picker.pending.try_get_untracked().flatten() != Some(request) {
+            return;
+        }
+        picker.pending.set(None);
+        if !request.current(session) {
+            return;
+        }
+        match result {
+            Ok(answer) => {
+                picker.pivot.set(Some(answer.body.clone()));
+                picker.list.set(Some(List { request, choices: Choices::Pivot(answer.body), x, y }));
+            }
+            // The arrow of a protected sheet without "Use PivotTable" does nothing in Excel either, without a message
+            // (docs/research/protection-2026-12-22/commands3.tsv).
+            Err(Refusal::Protected(_)) => {}
+            Err(reason) => session.refuse(reason),
+        }
+    });
+}
+
+fn apply_pivot(session: Session, choices: query::PivotFilterChoices) -> Result<(), String> {
+    let picker = session.mounted::<Picker>();
+    let shown: Vec<u32> = choices.items.iter().filter(|item| item.2).map(|item| item.0).collect();
+    // OK is grey while nothing is ticked.
+    if shown.is_empty() {
+        return Ok(());
+    }
+    let Some(list) = picker.list.try_update(Option::take).flatten() else {
+        return Ok(());
+    };
+    picker.pivot.set(None);
+    super::worksheet_menu::focus_grid(session);
+    if !list.request.current(session) {
+        return Err("The worksheet changed. Open the filter list again.".into());
+    }
+    let change = ModelChange::FilterPivot { at: list.request.at, field: choices.field, shown };
+    submit(session, list.request, "Filter PivotTable", change);
     Ok(())
 }
 
@@ -169,12 +259,15 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
         .as_u64()
         .and_then(|index| usize::try_from(index).ok())
         .unwrap_or_else(|| picker.selected.get_untracked());
-    let Some(value) = list.choices.entries.into_iter().nth(selected) else {
+    let Choices::Cell(choices) = list.choices else {
+        return Ok(());
+    };
+    let Some(value) = choices.entries.into_iter().nth(selected) else {
         return Ok(());
     };
     let at = list.request.at;
     let change = match value {
-        RawValue::Text(text) if list.choices.typed => {
+        RawValue::Text(text) if choices.typed => {
             ModelChange::Enter { at, text: String::from_utf16_lossy(&text), over: false }
         }
         value => ModelChange::EnterLiteral { at, areas: vec![Area(at, at)], value },
@@ -184,10 +277,11 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
 }
 
 fn apply_filter(session: Session) -> Result<(), String> {
-    let open = session.mounted::<Picker>().list.with_untracked(|list| {
-        list.as_ref().filter(|list| list.choices.filter.is_some()).map(|list| list.request)
-    });
-    if let Some(request) = open {
+    let picker = session.mounted::<Picker>();
+    if let Some(choices) = picker.pivot.get_untracked() {
+        return apply_pivot(session, choices);
+    }
+    if let Some(request) = picker.list.with_untracked(|list| list.as_ref().map(|list| list.request)) {
         super::filter_menu::apply(session, request);
     }
     Ok(())
@@ -197,22 +291,6 @@ fn apply_filter(session: Session) -> Result<(), String> {
 pub(super) fn close(session: Session) {
     session.mounted::<Picker>().discard();
     super::worksheet_menu::focus_grid(session);
-}
-
-/// A click on the arrow the active header cell shows opens its menu.
-pub(super) fn on_arrow(session: Session, event: &MouseEvent) {
-    let arrow = || {
-        let cell = event.target()?.dyn_into::<Element>().ok()?.closest("td[data-filter-header=true]").ok()??;
-        let style = window().get_computed_style_with_pseudo_elt(&cell, "::after").ok()??;
-        let size = |name: &str| style.get_property_value(name).ok()?.trim_end_matches("px").parse::<f64>().ok();
-        let bounds = cell.get_bounding_client_rect();
-        let (x, y) = (f64::from(event.client_x()), f64::from(event.client_y()));
-        Some(x >= bounds.right() - size("width")? - 1.0 && y >= bounds.bottom() - size("height")? - 1.0)
-    };
-    if event.button() == 0 && arrow() == Some(true) {
-        // The click has just selected the cell; the page draws it before the menu looks for it.
-        request_animation_frame(move || { let _ = session.command(OPEN); });
-    }
 }
 
 pub(super) fn submit(session: Session, request: Request, label: &str, change: ModelChange) {
@@ -236,7 +314,10 @@ fn select(session: Session, offset: isize) {
     let picker = session.mounted::<Picker>();
     let len = picker
         .list
-        .with_untracked(|list| list.as_ref().map_or(0, |list| list.choices.entries.len()));
+        .with_untracked(|list| list.as_ref().map_or(0, |list| match &list.choices {
+            Choices::Cell(choices) => choices.entries.len(),
+            Choices::Pivot(_) => 0,
+        }));
     if len == 0 {
         return;
     }
@@ -333,6 +414,17 @@ pub(super) fn view(session: Session) -> impl IntoView {
         }
     });
     Effect::new(move |_| {
+        let Some(at) = picker.arrow.get() else { return };
+        if session.active() == Some(at) && session.mode() == InputMode::Ready && matches!(session.seam(), Seam::Idle) {
+            // The cell carries the active cell's mark, which `open` looks for, once it is drawn again.
+            request_animation_frame(move || {
+                if picker.arrow.try_update(Option::take).flatten() == Some(at) {
+                    let _ = session.command(OPEN);
+                }
+            });
+        }
+    });
+    Effect::new(move |_| {
         if picker.list.with(Option::is_some) {
             request_animation_frame(move || {
                 if let Some(list) = document()
@@ -347,6 +439,10 @@ pub(super) fn view(session: Session) -> impl IntoView {
     move || {
         picker.list.get().map(|list| {
             let List { request, choices, x, y } = list;
+            let choices = match choices {
+                Choices::Cell(choices) => choices,
+                Choices::Pivot(choices) => return pivot_list(session, picker, request, x, y, choices).into_any(),
+            };
             if choices.filter.is_some() {
                 return super::filter_menu::view(session, request, x, y).into_any();
             }
@@ -386,5 +482,79 @@ pub(super) fn view(session: Session) -> impl IntoView {
             }
             .into_any()
         })
+    }
+}
+
+/// A PivotTable field's items to tick, under a choice of field where the arrow filters several.
+fn pivot_list(
+    session: Session,
+    picker: Picker,
+    request: Request,
+    x: i32,
+    y: i32,
+    initial: query::PivotFilterChoices,
+) -> impl IntoView {
+    let field = initial.field;
+    let name = initial.fields.iter().find(|(position, _)| *position == field).map(|(_, name)| name.clone()).unwrap_or_default();
+    let ticked = move |all: bool| {
+        picker.pivot.with(|pivot| pivot.as_ref().is_some_and(|pivot| {
+            if all { pivot.items.iter().all(|item| item.2) } else { pivot.items.iter().any(|item| item.2) }
+        }))
+    };
+    let fields = (initial.fields.len() > 1).then(|| {
+        let options = initial.fields.into_iter()
+            .map(|(position, name)| view! { <option value=position.to_string() selected=position == field>{name}</option> })
+            .collect_view();
+        view! {
+            <label>"Select field:"
+                <select on:change=move |event| {
+                    if let Ok(field) = event_target_value(&event).parse() {
+                        picker.pending.set(Some(request));
+                        ask_pivot(session, request, Some(field), x, y);
+                    }
+                }>{options}</select>
+            </label>
+        }
+    });
+    let options = initial.items.into_iter().enumerate().map(|(index, (_, text, _))| view! {
+        <label>
+            <input type="checkbox" value=text.clone()
+                prop:checked=move || picker.pivot.with(|pivot| {
+                    pivot.as_ref().and_then(|pivot| pivot.items.get(index)).is_some_and(|item| item.2)
+                })
+                on:change=move |event| picker.pivot.update(|pivot| {
+                    if let Some(item) = pivot.as_mut().and_then(|pivot| pivot.items.get_mut(index)) {
+                        item.2 = event_target_checked(&event);
+                    }
+                })/>
+            <span>{text}</span>
+        </label>
+    }).collect_view();
+    view! {
+        <div id=PICKER_ID class="dna-worksheet-menu dna-column-entry-list"
+            role="dialog" aria-label=format!("Filter {name}") tabindex="0"
+            data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
+            style:left=format!("clamp(0px, {x}px, max(0px, calc(100vw - 12rem)))")
+            style:top=format!("clamp(0px, {y}px, max(0px, calc(100vh - 16rem)))")>
+            <div class="dna-filter-value-list" role="group" aria-label="Filter values">
+                {fields}
+                <label>
+                    <input type="checkbox" value="(Select All)"
+                        prop:checked=move || ticked(true)
+                        on:change=move |event| picker.pivot.update(|pivot| {
+                            for item in pivot.iter_mut().flat_map(|pivot| &mut pivot.items) {
+                                item.2 = event_target_checked(&event);
+                            }
+                        })/>
+                    <span>"(Select All)"</span>
+                </label>
+                {options}
+            </div>
+            <div class="dna-filter-list-buttons">
+                <button type="button" data-command=APPLY_FILTER disabled=move || !ticked(false)
+                    on:click=move |_| { let _ = session.command(APPLY_FILTER); }>"OK"</button>
+                <button type="button" on:click=move |_| { let _ = session.command("edit.cancel"); }>"Cancel"</button>
+            </div>
+        </div>
     }
 }

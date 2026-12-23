@@ -99,6 +99,10 @@ query!(
     /// Adjacent column text, or the current cell's validation choices when requested.
     ColumnEntries { at: Key, use_validation: bool } => ColumnEntryChoices,
     |q: &ColumnEntries| WorkbookQuery::ColumnEntries { at: q.at, use_validation: q.use_validation });
+query!(
+    /// The list of a PivotTable's filter arrow, for one of the arrow's fields.
+    PivotItemsAt { at: Key, field: Option<u32> } => PivotFilterChoices,
+    |q: &PivotItemsAt| WorkbookQuery::PivotItems { at: q.at, field: q.field });
 
 query!(
     /// Certain signals of worksheet inputs, including workbook validation and protection.
@@ -574,6 +578,17 @@ pub struct ColumnFilterChoices {
     /// The column's filter, where it is one of these.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<crate::ColumnFilter>,
+}
+
+/// What a PivotTable's filter arrow lists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotFilterChoices {
+    /// The fields the arrow filters, each with its name: several for the rows or columns of a compact table.
+    pub fields: Vec<(u32, String)>,
+    /// The field the items are of.
+    pub field: u32,
+    /// Each item's position in the field, its text and whether the table shows it.
+    pub items: Vec<(u32, String, bool)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

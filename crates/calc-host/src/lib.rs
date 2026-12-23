@@ -347,7 +347,9 @@ mod copy_metadata;
 pub use calc_doc_model::note_segments;
 
 mod pivot;
+mod pivot_filter;
 mod pivot_style;
+pub use pivot_filter::{PivotArrow, PivotFieldChoices, pivot_arrows, pivot_field_choices, pivot_cache_at, prepare_pivot_filter};
 pub use pivot_style::PivotStyleLook;
 mod table_look;
 pub use table_look::{StyleLook, TableLooks};

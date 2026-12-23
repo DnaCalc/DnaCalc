@@ -173,6 +173,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "SparklineEdit", variant: "Dates", minor: 37, feature: None },
     Added { family: "SparklineEdit", variant: "Several", minor: 37, feature: None },
     Added { family: "WorkbookQuery", variant: "SparklineSources", minor: 37, feature: None },
+    Added { family: "WorkbookQuery", variant: "PivotItems", minor: 38, feature: None },
+    Added { family: "ModelChange", variant: "FilterPivot", minor: 38, feature: None },
     Added { family: "ModelChange", variant: "FilterColumn", minor: 39, feature: None },
     Added { family: "ColumnFilter", variant: "*", minor: 39, feature: None },
     Added { family: "FilterTest", variant: "*", minor: 39, feature: None },
