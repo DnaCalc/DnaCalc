@@ -23,9 +23,14 @@ reason; Guarded picks QuickJS or V8. `engine-browser` (wasm32 only; `BrowserWork
 calling thread in `Atomics.wait` on a shared buffer, so it must itself run in a dedicated worker on a
 cross-origin-isolated page. `terminate()` enforces `ExecLimits::time`; the add-in then restarts from its
 source on a standby Worker. A browser starts a Worker only while its parent thread is free: await
-`BrowserWorker::warm(n)` first (each engine takes two). Not enforced: the heap ceiling (a Worker has none;
+`BrowserWorker::warm(n)` first (each engine takes two). Without `BrowserWorker::serve_from(url)` the Worker starts from a blob
+of its script; with it, from the page's own copy of `browser_worker.js`, whose response can carry a content policy for
+add-ins alone: `script-src 'unsafe-eval' blob:` to run them and `default-src 'none'` to close the network, `import()`
+included. `BrowserGuest` runs an add-in that is not Office.js in the same kind of Worker: a script the host sends makes
+the guest, and bytes then go both ways, also in the middle of a request (`crates/calc-xll-page`). It has one Worker
+and no standby: ended at its deadline, it stays ended. Not enforced: the heap ceiling (a Worker has none;
 `heap_bytes` bounds script size and the decoded result, and results are capped by the 16 MiB reply buffer)
-and a guest's dynamic `import()` of a URL (`fetch` and other I/O globals are removed). Tests:
+and, from a blob, a guest's dynamic `import()` of a URL (`fetch` and other I/O globals are removed). Tests:
 `tests/conformance_browser.rs` runs the shared suite in Chrome and Firefox under wasm-bindgen-test-runner
 (`CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner`, `--features engine-browser`). On wasm the adapter and metadata compile without a native runtime.
 Each backend implements `JsEngine` and runs the same conformance cases.

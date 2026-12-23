@@ -1,0 +1,107 @@
+//! What the page's worker does with the add-ins a person asks for.
+
+use crate::{OfficeAddins, XllAddins};
+use calc_host::CallableTable;
+use calc_skin::{AddinFeatures, AddinKind, AddinSummary, MacroPolicy, MacroSecurity};
+use calc_skin_host::{AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins};
+
+/// Loads what a page sends: Office Add-ins and rebuilt C API add-ins here, everything else as [`PageAddins`].
+pub(crate) struct WorkerAddins<'a> {
+    pub office: &'a mut OfficeAddins,
+    pub xll: &'a mut XllAddins,
+    pub page: PageAddins<'a>,
+}
+
+/// The functions of the add-ins that run in Workers.
+pub(crate) fn functions(office: &OfficeAddins, xll: &XllAddins) -> CallableTable {
+    let mut table = CallableTable::default();
+    office.add_to(&mut table);
+    xll.add_to(&mut table);
+    table
+}
+
+pub(crate) fn join(functions: &mut CallableTable, own: &CallableTable) -> Result<(), String> {
+    functions.add_from(own).map_err(|why| format!("Another add-in already has a function of the same name ({why})"))
+}
+
+impl WorkerAddins<'_> {
+    fn publish(&mut self) -> Result<(), String> {
+        self.page.base = functions(self.office, self.xll);
+        self.page.vba.functions(&self.page.base).and_then(&mut *self.page.publish)
+    }
+
+    fn held(kind: AddinKind, policy: MacroPolicy, approved: bool) -> Option<AddinLoaded> {
+        if policy.level() == MacroSecurity::Off {
+            return Some(AddinLoaded::Failed(
+                "Macro security is Off. Open Macros, choose Guarded, then load the add-in.".into(),
+            ));
+        }
+        let sees = match kind {
+            AddinKind::Xll => {
+                "This add-in runs code that DNA Calc has not checked. Its functions can read the cells of your \
+                 workbook, but not change them, and they reach neither your files nor the network."
+            }
+            _ => {
+                "This add-in runs JavaScript that DNA Calc has not checked. It sees the values its functions are \
+                 given, but not the rest of your workbook, your files or the network."
+            }
+        };
+        (!approved).then(|| AddinLoaded::Held(format!("{sees} Load it only if you trust where it came from.")))
+    }
+
+    /// Take the add-in's functions out of every workbook, and then end it.
+    fn take(&mut self, addin: &AddinSummary) -> Option<Vec<String>> {
+        let (script, xll) = (self.office.take(&addin.id), self.xll.take(&addin.id));
+        if script.is_none() && xll.is_none() {
+            return None;
+        }
+        let mut notes: Vec<String> = self.publish().err().into_iter().collect();
+        notes.extend(xll.into_iter().flat_map(|xll| xll.close()));
+        Some(notes)
+    }
+}
+
+impl AddinProvider for WorkerAddins<'_> {
+    fn browse(&mut self) -> Result<Option<AddinSummary>, String> {
+        self.page.browse()
+    }
+
+    fn load(&mut self, load: AddinLoad<'_>) -> AddinLoaded {
+        let kind = load.addin.kind;
+        if !matches!(kind, AddinKind::Office | AddinKind::Xll) {
+            return self.page.load(load);
+        }
+        if let Some(why) = Self::held(kind, load.policy, load.approved) {
+            return why;
+        }
+        let Some(bytes) = load.content else {
+            return AddinLoaded::Failed("The add-in's file is gone. Choose it again.".into());
+        };
+        let (id, beside) = (&load.addin.id, functions(self.office, self.xll));
+        let loaded = match kind {
+            AddinKind::Xll => self.xll.load(id, &load.addin.place, bytes, beside),
+            _ => self.office.load(id, bytes, beside),
+        };
+        let (names, notes) = match loaded {
+            Ok(loaded) => loaded,
+            Err(why) => return AddinLoaded::Failed(why),
+        };
+        match self.publish() {
+            Ok(()) => AddinLoaded::Loaded { features: AddinFeatures::of(names, false), notes },
+            Err(why) => {
+                self.take(load.addin);
+                AddinLoaded::Failed(why)
+            }
+        }
+    }
+
+    fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded {
+        if !matches!(addin.kind, AddinKind::Office | AddinKind::Xll) {
+            return self.page.unload(addin);
+        }
+        match self.take(addin) {
+            Some(notes) => AddinUnloaded::Unloaded { notes },
+            None => AddinUnloaded::Refused("The add-in is not loaded.".into()),
+        }
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "calc-xll-page"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Excel C API add-ins compiled to WebAssembly, for a host that runs them in a browser Worker."
+
+[package.metadata.dnacalc]
+portability = "portable"
+
+[dependencies]
+calc-fml = { path = "../calc-fml" }
+calc-func = { path = "../calc-func" }
+calc-value = { path = "../calc-value" }
+calc-xll-values = { path = "../calc-xll-values" }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.67"

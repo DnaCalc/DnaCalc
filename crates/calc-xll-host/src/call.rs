@@ -163,7 +163,7 @@ fn to_number(value: &CalcValue) -> Outcome<f64> {
     if value.as_error().is_some() {
         return value_error();
     }
-    match callbacks::coerce(value, XL_NUM) {
+    match coerce(value, XL_NUM) {
         Ok(number) => number.as_number().map_or_else(value_error, Ok),
         Err((_, why)) if why.contains("dc-snz.") => refuse(why),
         Err(_) => value_error(),
@@ -174,7 +174,7 @@ fn to_logical(value: &CalcValue) -> Outcome<bool> {
     if value.as_error().is_some() {
         return value_error();
     }
-    match callbacks::coerce(value, XL_BOOL) {
+    match coerce(value, XL_BOOL) {
         Ok(logical) => logical.as_logical().map_or_else(value_error, Ok),
         Err((_, why)) if why.contains("dc-snz.") => refuse(why),
         Err(_) => value_error(),
@@ -188,7 +188,7 @@ fn to_units(value: &CalcValue) -> Outcome<Vec<u16>> {
     if value.is_missing() || value.is_empty() {
         return Ok(Vec::new());
     }
-    match callbacks::coerce(value, XL_STR) {
+    match coerce(value, XL_STR) {
         Ok(text) => match text.core_ref() {
             CoreRef::Text(text) => Ok(text.utf16_code_units().to_vec()),
             _ => value_error(),
@@ -478,7 +478,7 @@ unsafe fn invoke(
             }
         }
     };
-    Ok(crate::invoke::normalize_return(value))
+    Ok(calc_xll_values::normalize_return(value))
 }
 
 /// Read the value a pointer-typed argument or result designates.

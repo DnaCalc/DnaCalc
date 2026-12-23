@@ -33,7 +33,7 @@ const WORKER_SOURCE: &str = match core::str::from_utf8(include_bytes!("browser_w
 };
 /// Bytes in the shared reply buffer, header included: the largest result a call can return.
 const BUFFER_BYTES: u32 = 16 << 20;
-const HEADER: u32 = 16;
+pub(crate) const HEADER: u32 = 16;
 
 pub struct BrowserWorker {
     limits: ExecLimits,
@@ -46,19 +46,24 @@ pub struct BrowserWorker {
 thread_local! {
     /// Workers that have started and answered `init`.
     static POOL: std::cell::RefCell<Vec<Live>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Where the page serves `browser_worker.js`. Without it, Workers start from a blob of the embedded script.
+    static SERVED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-struct Live {
-    worker: Worker,
-    url: String,
-    flags: Int32Array,
-    bytes: Uint8Array,
+pub(crate) struct Live {
+    pub(crate) worker: Worker,
+    /// The blob the Worker started from, if it did.
+    blob: Option<String>,
+    pub(crate) flags: Int32Array,
+    pub(crate) bytes: Uint8Array,
 }
 
 impl Drop for Live {
     fn drop(&mut self) {
         self.worker.terminate();
-        let _ = Url::revoke_object_url(&self.url);
+        if let Some(blob) = &self.blob {
+            let _ = Url::revoke_object_url(blob);
+        }
     }
 }
 
@@ -69,6 +74,13 @@ impl std::fmt::Debug for BrowserWorker {
 }
 
 impl BrowserWorker {
+    /// Start Workers from the page's own copy of `browser_worker.js`. A page whose content policy admits no
+    /// blob Workers needs it, and the file's response can then carry a policy for add-ins alone: running a
+    /// script takes `'unsafe-eval'`, and `default-src 'none'` closes the network, `import()` included.
+    pub fn serve_from(url: String) {
+        SERVED.set(Some(url));
+    }
+
     /// Start Workers until at least `count` are waiting for [`BrowserWorker::new`]. Await this while
     /// the thread is free to run its event loop; each engine takes two.
     pub async fn warm(count: usize) -> Result<(), JsHostError> {
@@ -87,45 +99,53 @@ impl BrowserWorker {
 
     /// An unloaded backend that takes its Workers from the warmed pool. Without one, loading fails.
     pub fn new(limits: ExecLimits) -> Self {
-        let take = || POOL.with(|pool| pool.borrow_mut().pop());
-        Self { limits, loaded: None, live: take(), standby: take() }
+        Self { limits, loaded: None, live: Live::take(), standby: Live::take() }
     }
 }
 
-fn registration(message: impl Into<String>) -> JsHostError {
+pub(crate) fn registration(message: impl Into<String>) -> JsHostError {
     JsHostError::Registration(message.into())
 }
 
-fn js_text(value: JsValue) -> String {
+pub(crate) fn js_text(value: JsValue) -> String {
     value.as_string().or_else(|| js_sys::JSON::stringify(&value).ok().and_then(|s| s.as_string())).unwrap_or_else(|| "JavaScript threw".into())
 }
 
-fn set(object: &Object, name: &str, value: impl Into<JsValue>) {
+pub(crate) fn set(object: &Object, name: &str, value: impl Into<JsValue>) {
     let _ = Reflect::set(object, &JsValue::from_str(name), &value.into());
 }
 
-enum Reply {
-    Value(Vec<u8>),
-}
 
 impl Live {
+    /// A started Worker from the warmed pool.
+    pub(crate) fn take() -> Option<Live> {
+        POOL.with(|pool| pool.borrow_mut().pop())
+    }
+
     /// Create the Worker and post `init`; it answers once it has started.
     fn spawn() -> Result<Live, JsHostError> {
-        let bridge = serde_json::to_string(OFFICE_API).map_err(|e| registration(e.to_string()))?;
-        let script = format!("const __OFFICE_API__ = {bridge};\n{WORKER_SOURCE}");
-        let parts = Array::of1(&JsValue::from_str(&script));
-        let options = BlobPropertyBag::new();
-        options.set_type("text/javascript");
-        let blob = Blob::new_with_str_sequence_and_options(&parts, &options).map_err(|e| registration(js_text(e)))?;
-        let url = Url::create_object_url_with_blob(&blob).map_err(|e| registration(js_text(e)))?;
-        let worker = Worker::new(&url).map_err(|e| registration(js_text(e)))?;
+        let served = SERVED.with_borrow(Clone::clone);
+        let blob = match served {
+            Some(_) => None,
+            None => Some(Self::blob_url().map_err(|e| registration(js_text(e)))?),
+        };
+        let url = served.as_ref().or(blob.as_ref()).expect("one of them is set");
+        let worker = Worker::new(url).map_err(|e| registration(js_text(e)))?;
         let sab = SharedArrayBuffer::new(BUFFER_BYTES);
-        let live = Live { worker, url, flags: Int32Array::new(&sab), bytes: Uint8Array::new(&sab) };
+        let live = Live { worker, blob, flags: Int32Array::new(&sab), bytes: Uint8Array::new(&sab) };
         let init = Object::new();
         set(&init, "op", "init");
+        set(&init, "api", OFFICE_API);
         set(&init, "sab", sab);
         live.worker.post_message(&init).map_err(|e| registration(js_text(e)))?;
         Ok(live)
+    }
+
+    fn blob_url() -> Result<String, JsValue> {
+        let parts = Array::of1(&JsValue::from_str(WORKER_SOURCE));
+        let options = BlobPropertyBag::new();
+        options.set_type("text/javascript");
+        Url::create_object_url_with_blob(&Blob::new_with_str_sequence_and_options(&parts, &options)?)
     }
 
     /// Whether the Worker has answered `init`, without blocking.
@@ -150,9 +170,17 @@ impl Live {
 
     /// Post a request and block until the Worker replies or `timeout_ms` passes.
     fn exchange(&self, message: &Object, timeout_ms: f64) -> Result<Vec<u8>, JsHostError> {
-        let before = Atomics::load(&self.flags, 0).map_err(|e| registration(js_text(e)))?;
+        let before = self.replies()?;
         self.worker.post_message(message).map_err(|e| registration(js_text(e)))?;
-        let end = Date::now() + timeout_ms;
+        self.reply_after(before, Date::now() + timeout_ms)
+    }
+
+    pub(crate) fn replies(&self) -> Result<i32, JsHostError> {
+        Atomics::load(&self.flags, 0).map_err(|e| registration(js_text(e)))
+    }
+
+    /// Block until there is a reply after the first `before` ones, or the clock passes `end`.
+    pub(crate) fn reply_after(&self, before: i32, end: f64) -> Result<Vec<u8>, JsHostError> {
         loop {
             let remaining = end - Date::now();
             if remaining <= 0.0 {
@@ -164,7 +192,7 @@ impl Live {
             if outcome.as_string().as_deref() == Some("timed-out") {
                 return Err(JsHostError::Timeout);
             }
-            if Atomics::load(&self.flags, 0).map_err(|e| registration(js_text(e)))? != before {
+            if self.replies()? != before {
                 break;
             }
         }
@@ -290,11 +318,11 @@ impl Reader<'_> {
     }
 }
 
-/// Split a reply into its kind and payload; kinds 1, 2 and 3 become the host error they stand for.
-fn open(bytes: &[u8], budget: usize) -> Result<Reply, JsHostError> {
+/// The payload of a reply; kinds 1, 2 and 3 become the host error they stand for.
+pub(crate) fn open(bytes: &[u8], budget: usize) -> Result<&[u8], JsHostError> {
     let mut reader = Reader { bytes, at: 0, budget: budget.max(1 << 16) };
     match reader.u8()? {
-        0 => Ok(Reply::Value(bytes[1..].to_vec())),
+        0 => Ok(&bytes[1..]),
         1 => Err(JsHostError::Execution(reader.text()?)),
         2 => Err(JsHostError::Deferred { reason: "JavaScript custom functions that return a Promise", owner: "dc-26wtr.6" }),
         3 => Err(registration(reader.text()?)),
@@ -421,8 +449,8 @@ impl JsEngine for BrowserWorker {
             }
             other => other?,
         };
-        let Reply::Value(payload) = open(&bytes, self.limits.heap_bytes)?;
-        let mut reader = Reader { bytes: &payload, at: 0, budget: self.limits.heap_bytes };
+        let payload = open(&bytes, self.limits.heap_bytes)?;
+        let mut reader = Reader { bytes: payload, at: 0, budget: self.limits.heap_bytes };
         reader.value(false)
     }
 }

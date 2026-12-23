@@ -11,7 +11,7 @@ portability = "native-only"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 calc-xll-abi = { path = "../calc-xll-abi" }
-calc-catalogue = { path = "../calc-catalogue" }
+calc-xll-values = { path = "../calc-xll-values" }
 calc-value = { path = "../calc-value" }
 calc-func = { path = "../calc-func" }
 calc-fml = { path = "../calc-fml" }
@@ -20,6 +20,9 @@ sha2 = "=0.10.9"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+calc-catalogue = { path = "../calc-catalogue" }
 
 # The Linux loader test drives a workbook session through the one registration path.
 [target.'cfg(unix)'.dev-dependencies]

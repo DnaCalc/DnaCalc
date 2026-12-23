@@ -11,3 +11,4 @@ portability = "native-only"
 
 [dependencies]
 calc-value = { path = "../calc-value" }
+calc-xll-values = { path = "../calc-xll-values" }
