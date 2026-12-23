@@ -1,0 +1,18 @@
+Bead: dc-15h9e
+Functions: TEXT
+Fault: A fraction format with a decimal point in it, such as "./00", is #VALUE!.
+
+diff --git a/crates/calc-func/src/format/mod.rs b/crates/calc-func/src/format/mod.rs
+--- a/crates/calc-func/src/format/mod.rs
++++ b/crates/calc-func/src/format/mod.rs
+@@ -1553,6 +1553,10 @@ fn fraction_layout(
+     // written as decimal places, from the left ("./00" shows 1/2 as "1./20", "0/00" as "1/02").
+     let slash_at = tokens.iter().position(|token| *token == FractionToken::Slash);
+     let decimal_denominator = slash_at.is_some_and(|slash| tokens[..slash].contains(&FractionToken::Point));
++    if slash_at.is_some() && tokens.contains(&FractionToken::Point) {
++        PLANTED_FAULT_REACHED!();
++        return Err(Failure::Value);
++    }
+     if let Some(slash) = slash_at {
+         // The first denominator field: its digits and the group tokens among and after them.
+         let field_start = tokens[slash + 1..].iter().position(digit).map(|at| slash + 1 + at);

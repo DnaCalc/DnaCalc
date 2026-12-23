@@ -1,0 +1,20 @@
+Bead: dc-gev3i
+Functions: CEILING.MATH FLOOR.MATH
+Fault: A significance written empty, as in =CEILING.MATH(-10.3,,1), is 0 and not 1.
+
+diff --git a/crates/calc-func/src/catalogue/rounding_more.rs b/crates/calc-func/src/catalogue/rounding_more.rs
+--- a/crates/calc-func/src/catalogue/rounding_more.rs
++++ b/crates/calc-func/src/catalogue/rounding_more.rs
+@@ -35,7 +35,11 @@ fn three(
+     a: &[CalcValue],
+     kernel: fn(f64, f64, f64) -> Result<f64, WorksheetErrorCode>,
+ ) -> Step<CalcValue> {
+-    let ([x], [significance, mode]) = (read(site, a)?.stored(), read_given(site, a, 1, [1.0, 0.0])?.stored());
++    let ([x], [mut significance, mode]) = (read(site, a)?.stored(), read_given(site, a, 1, [1.0, 0.0])?.stored());
++    if a.len() > 1 && !super::kit::given(a, 1) {
++        PLANTED_FAULT_REACHED!();
++        significance = 0.0;
++    }
+     out(site, kernel(x, significance, mode))
+ }
+ 

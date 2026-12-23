@@ -1,0 +1,17 @@
+Bead: dc-v3ikr.18
+Fault: Choosing automatic calculation does not start the calculation that was cancelled.
+
+diff --git a/crates/calc-host/src/session.rs b/crates/calc-host/src/session.rs
+--- a/crates/calc-host/src/session.rs
++++ b/crates/calc-host/src/session.rs
+@@ -2125,7 +2125,9 @@ impl HostSession {
+                 self.host.options.calc_mode = Some(mode);
+                 if mode != CalcMode::Manual {
+                     // What was cancelled, by an interrupt or a new file name, is calculated now (dc-v3ikr.18).
+-                    self.host.calculation_cancelled = false;
++                    if self.host.calculation_cancelled {
++                        PLANTED_FAULT_REACHED!();
++                    }
+                     // With iteration on Excel never holds a cycle as calculated, so leaving
+                     // manual calculation calculates the cycles again whatever was edited
+                     // (Excel 16.0.20625.20108, engine case manual-iteration, state 22; dc-t6eye).

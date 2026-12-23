@@ -1,0 +1,69 @@
+# Planted faults
+
+Each patch here puts back a fault that was found and repaired, to measure whether a fuzzer would find it
+today: the workbook fuzzer (docs/design/workbook-fuzzer.md) with the patches in this folder, the function fuzzer
+(docs/design/function-fuzzer.md) with those in `functions`. **A patch is never applied to the sources.**
+`cargo xtask planted-faults run` applies one at a time to a copy of the committed sources under
+`target/planted-faults/tree`, builds the fuzzer there and runs it.
+
+```
+cargo xtask planted-faults list
+cargo xtask planted-faults run [--cover] [--seconds 120] [--jobs 4] [--seed 1 --seed 2] [<fault>...]
+cargo xtask planted-faults run --functions [--visits 10] [<fault>...]
+```
+
+Without names it takes all of its kind. Each workbook fault gives one of three outcomes for each seed, printed and added to
+`target/planted-faults/results.jsonl` with the seconds and the number of worker processes:
+
+| Outcome | Means | What to improve |
+|---|---|---|
+| found | A finding of the run fails with the patch and holds without it | |
+| reached, not noticed | A case came to the faulty code, and no property failed | The properties, or how often it is reached |
+| never reached | No case came to it | How cases are made |
+
+A miss in a short run says little about a fault that took hours to find the first time. Compare changes to the
+fuzzer over several seeds, with the same seconds and workers.
+
+The engine scenarios named `fuzz-*` were made from faults since repaired, so the copy leaves them out. Any other start
+case that shows the fault by itself is set aside for its runs. `known.tsv` is empty in the copy.
+
+For a function fault the build without the patch answers for Excel (`fuzz smart run --against`), so any difference
+it finds is the fault. The functions of the patch are visited up to ten times, and the result names the visit that
+found it. This needs Linux, and about five minutes of building for each fault.
+
+## Adding one
+
+A patch is a unified diff against today's code with two lines before it, `Bead:` and `Fault:` (what goes wrong, in one
+sentence). One for the function fuzzer also has `Functions:`, the names to visit. Change as little as brings the fault back, and see a test of the repair
+fail with it: a patch that does nothing would count as a miss of the fuzzer. Where the faulty code makes a difference,
+add the line `PLANTED_FAULT_REACHED!();`. In the copy it becomes code that notes that a case came there.
+
+When the code around it changes a patch may no longer fit. `run` says so, and it has to be written again.
+
+## Results
+
+**Workbook fuzzer, 23 December 2026**, commit 0a5685d32, without `--cover`, 4 workers, seeds 1 and 2, up to 120 seconds
+each: 8 of 23 found, 5 of them with both seeds.
+
+| Fault | Seed 1 | Seed 2 |
+|---|---|---|
+| automatic-again-keeps-the-cancellation | found, 39 s | found, 37 s |
+| opened-spill-loses-its-last-row | found, 52 s | found, 50 s |
+| opened-spill-lost-on-insert | found, 55 s | found, 51 s |
+| table-grows-only-when-calculated | found, 70 s | found, 56 s |
+| spill-stays-after-its-formula | found, 74 s | found, 82 s |
+| invalid-readers-forgotten | found, 92 s | reached |
+| entry-into-an-opened-spill | reached | found, 94 s |
+| blank-beside-a-volatile-array | reached | found, 104 s |
+| changed-table-not-followed, sheet-back-without-its-spill, span-of-one-sheet-kept, threads-skip-released-formulas, undone-macro-without-values | reached | reached |
+| part-of-an-array-not-filled, lost-name-makes-an-ordinary-formula | reached | never reached |
+| deleted-sheet-and-cell-unread, displayed-precision-keeps-old-rounding, merge-lets-a-spill-through, own-table-not-in-the-key, released-reader-not-waited-for, resized-table-waits, shared-edge-dropped, unmet-work-hidden | never reached | never reached |
+
+A test or a stored case of the repair fails with every missed patch except threads-skip-released-formulas, so those
+faults are there. That one depends on the timing of threads and is not proven. What the misses say:
+
+- Eight faults are never reached in 2 x 2 minutes. They need several rare things at once: a table resized under manual
+  calculation, a second table with the same column, precision as displayed with a changed format, a merge over a spill.
+- `span-of-one-sheet-kept`, `deleted-sheet-and-cell-unread`, `part-of-an-array-not-filled` and `resized-table-waits` were
+  found by asking Excel. They are expected misses: every route through DNA Calc agrees on the wrong answer.
+- `released-reader-not-waited-for` and `threads-skip-released-formulas` took a run of hours the first time.

@@ -249,6 +249,12 @@ impl JsCallable {
         }
     }
 
+    /// Whether a call of this function may wait for a Promise.
+    fn waits(&self) -> bool {
+        !self.spec.options.stream
+            && self.engine.upgrade().is_some_and(|engine| engine.try_borrow().is_ok_and(|it| it.waits_for_promises()))
+    }
+
     fn invocation(&self) -> JsInvocation {
         JsInvocation {
             function_name: self.name.clone(),
@@ -258,6 +264,11 @@ impl JsCallable {
 }
 
 impl UserFunction for JsCallable {
+    /// Custom functions run at the same time in Excel: one that waits for its Promise holds up no other.
+    fn allows_concurrent_async(&self) -> bool {
+        self.waits()
+    }
+
     fn call(&self, args: &[CalcValue]) -> Result<CalcValue, String> {
         if self.spec.options.requires_address || self.spec.options.requires_parameter_addresses {
             return Err("custom function needs a worksheet address context".into());
@@ -283,8 +294,7 @@ impl UserFunction for JsCallable {
         _frame: UserInvocationFrame,
         context: &mut dyn UserFunctionContext,
     ) -> Result<Option<Box<dyn UserFunctionInvocation>>, String> {
-        let waits = self.engine.upgrade().is_some_and(|engine| engine.try_borrow().is_ok_and(|it| it.waits_for_promises()));
-        if !waits || self.spec.options.stream {
+        if !self.waits() {
             return Ok(None);
         }
         let (args, invocation) = self.gather(args, context)?;

@@ -1,0 +1,18 @@
+Bead: dc-gev3i
+Functions: FREQUENCY
+Fault: FREQUENCY with its data or bins left out counts nothing, where Excel gives #VALUE!.
+
+diff --git a/crates/calc-func/src/catalogue/statistics.rs b/crates/calc-func/src/catalogue/statistics.rs
+--- a/crates/calc-func/src/catalogue/statistics.rs
++++ b/crates/calc-func/src/catalogue/statistics.rs
+@@ -637,7 +637,9 @@ ported_shared_family! {
+         // `=FREQUENCY(1/0,)` and `=FREQUENCY(A3,1/0)`, A3 holding #N/A, #DIV/0!).
+         for (index, argument) in a.iter().enumerate() {
+             match argument.core_ref() {
+-                CoreRef::Missing => return fail(WorksheetErrorCode::Value),
++                CoreRef::Missing => {
++                    PLANTED_FAULT_REACHED!();
++                }
+                 CoreRef::Error(code) if argument.callable_value().is_none() => return fail(code),
+                 CoreRef::Array(array)
+                     if index == 1 && array.iter_row_major().any(|cell| cell.as_reference().is_some()) =>

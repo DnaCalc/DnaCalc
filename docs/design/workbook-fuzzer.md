@@ -94,10 +94,13 @@ the readings). Sixteen of them are now `fuzz-*` cases of the engine corpus.
 
 Long runs belong on a host with time to spare, never in the ordinary check. What they find arrives as beads.
 
+`cargo xtask planted-faults run` measures the fuzzer itself: it puts repaired faults back, one at a time and in a copy
+of the sources, and says which the fuzzer finds, meets without noticing or never meets (tools/planted-faults/README.md).
+
 ## Models and proofs
 
-The TLA+ models (dc-c9xia, `docs/research/state-models/`) and the Lean proofs (dc-jb6wd) settle small state machines for every
-interleaving; the fuzzer runs the real engine on some. They meet in two places. A trace TLA+ finds against a
+The TLA+ models (dc-c9xia, `docs/research/state-models/`) settle small state machines for every
+interleaving; the fuzzer runs the real engine on some. Lean proofs are planned (dc-jb6wd), none exists yet. They meet in two places. A trace TLA+ finds against a
 model is written as a case here, to see whether the engine does it too. And the engine's recorded scheduler steps are checked
 against the model `Waves` in every case (property `modelled`); `traces` writes them for the TLA+ checker itself. How that was
 tested, and what it corrected in the model: `docs/research/state-models/E1-recalculation/README.md`, Recorded runs.

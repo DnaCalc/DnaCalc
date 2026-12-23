@@ -408,6 +408,12 @@ pub trait UserFunction: fmt::Debug {
     fn max_parallel_calls(&self) -> usize {
         1
     }
+    /// Whether other cells may calculate while a call of this function waits for its result
+    /// ([`UserFunctionStep::Awaiting`]). Such a call is also entered again when a cell it read
+    /// changes later in the same calculation, so it must have no effect but its value.
+    fn allows_concurrent_async(&self) -> bool {
+        false
+    }
     /// Return the registration's explicit permission to reevaluate a completed attempt.
     fn reevaluation_policy(&self) -> Option<UserReevaluationReason> {
         None

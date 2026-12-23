@@ -756,6 +756,11 @@ impl UserFunction for XllFunction {
     fn max_parallel_calls(&self) -> usize {
         self.parallel
     }
+    /// Excel leaves the other cells calculating while a `>..X` function waits (docs/research/async-mechanisms-excel.md).
+    fn allows_concurrent_async(&self) -> bool {
+        let signature = &self.registration.info.signature;
+        signature.asynchronous && !signature.thread_safe
+    }
     fn state_lane(&self) -> Option<u64> {
         (!self.registration.info.signature.thread_safe)
             .then_some(self.registration.origin.handle as u64)

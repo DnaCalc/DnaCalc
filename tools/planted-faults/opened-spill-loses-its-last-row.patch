@@ -1,0 +1,20 @@
+Bead: dc-v3ikr.32
+Fault: Under manual calculation a row deleted in a spill of an opened workbook empties the last cell of the spill.
+
+diff --git a/crates/calc-host/src/project.rs b/crates/calc-host/src/project.rs
+--- a/crates/calc-host/src/project.rs
++++ b/crates/calc-host/src/project.rs
+@@ -531,7 +531,12 @@ fn filled_value(
+         Some(array) => Some(array.anchor()),
+         // Under Manual calculation all the values stay when a row in the array is deleted, which
+         // leaves its declared range a row shorter (Excel 16.0.20625; dc-v3ikr.32).
+-        None => host.engine.cached_array_covering(at).map(|array| array.anchor()),
++        None => {
++            if host.engine.cached_array_covering(at).is_some() {
++                PLANTED_FAULT_REACHED!();
++            }
++            None
++        }
+     };
+     let Some(anchor) = anchor.filter(|anchor| *anchor != at) else {
+         return ProjectedValue::Empty;
