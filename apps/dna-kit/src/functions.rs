@@ -58,7 +58,7 @@ pub(crate) fn with_functions(tree: &[CommandNode], recent: &[&'static str]) -> V
 }
 
 /// Enters a call of `function` at the caret of the draft, or starts one in the active cell. It is left open for
-/// its arguments; Enter closes the parenthesis.
+/// its arguments.
 pub(crate) fn enter(session: Session, draft: Option<DraftInsertion>, function: &str) -> Result<(), String> {
     let function = named(function).ok_or("Choose a worksheet function.")?;
     let name = function.spelling();
