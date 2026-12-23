@@ -188,12 +188,13 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
                 return Err("The worksheet is still being read.".into());
             };
             let area = *selected_areas(session).first().ok_or("Select the cells to fit in the window.")?;
-            let fit = super::paging::show_from(session, area).ok_or("The worksheet is still being read.")?;
+            let fit = super::paging::room_for(session, area).ok_or("The worksheet is still being read.")?;
             let percent = (f64::from(geometry.body.zoom) * fit).floor().clamp(10.0, 400.0) as u16;
             session.operate(
                 Operation::SetWorksheetZoom { workbook: stamp.workbook, sheet: Sheet(at.0, at.1), percent },
                 None,
             );
+            super::paging::show_at_zoom(session, area, percent);
             Ok(())
         })),
     ]

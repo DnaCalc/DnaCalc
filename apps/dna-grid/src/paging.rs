@@ -51,6 +51,8 @@ struct Paging {
     /// How far the scroll bars reach, in the same pixels: past the scroll position by a few
     /// windows, so a scroll can always go on (Excel's bars grow as the window moves down).
     extent: RwSignal<(f64, f64)>,
+    /// The cells Zoom to Selection shows once the sheet is drawn at the zoom it chose.
+    fitting: RwSignal<Option<(Area, u32)>>,
     /// When the window that follows a scroll was asked for (ms).
     followed: RwSignal<f64>,
     /// When the body last jumped to rows or columns that were not drawn (ms).
@@ -619,6 +621,8 @@ struct Span {
     /// Where the body's top (or left) edge is, and how much of the sheet the body shows.
     offset: f64,
     available: f64,
+    /// What the heading and the frozen bands take before it, which grows with the zoom.
+    before: f64,
 }
 
 /// The scroll position of the drawn window: each axis's [`Span`], with the measures it was taken in.
@@ -633,6 +637,16 @@ struct Position {
 }
 
 impl Position {
+    /// Where `area` starts and ends in the scrolling body (column, row).
+    fn edges(&self, area: Area) -> ((f64, f64), (f64, f64)) {
+        let Area(first, last) = area;
+        let start = (
+            self.column_start(first.3.max(self.columns.first_scrolling)),
+            self.row_start(first.2.max(self.rows.first_scrolling)),
+        );
+        (start, (self.column_start(last.3 + 1), self.row_start(last.2 + 1)))
+    }
+
     fn read(session: Session) -> Option<Self> {
         let at = session.active()?;
         let workbook = session.stamp()?.workbook;
@@ -654,12 +668,14 @@ impl Position {
         let frozen_columns = geometry.frozen_columns.min(super::PAGE_COLUMNS);
         let span = |first: u32, last: u32, frozen: u32, scroll: f64, client: i32, heading: f64, start: &dyn Fn(u32) -> f64| {
             let first_scrolling = frozen + 1;
+            let before = heading + start(first_scrolling) - start(1);
             Span {
                 first: first.max(first_scrolling),
                 last,
                 first_scrolling,
                 offset: start(first.max(first_scrolling)) - start(first_scrolling) + scroll.max(0.0),
-                available: (f64::from(client) - heading - (start(first_scrolling) - start(1))).max(1.0),
+                available: (f64::from(client) - before).max(1.0),
+                before,
             }
         };
         let (left, top) = window_scroll(session, &grid);
@@ -944,18 +960,37 @@ pub(super) fn in_view(session: Session) -> Option<Area> {
     Some(Position::read(session)?.in_view())
 }
 
-/// Scrolls to the first cell of `area`, and answers how many times larger the area could be drawn in the window.
-pub(super) fn show_from(session: Session, area: Area) -> Option<f64> {
+/// How many times larger `area` could be drawn in the window.
+pub(super) fn room_for(session: Session, area: Area) -> Option<f64> {
     let position = Position::read(session)?;
-    let Area(first, last) = area;
-    let column = first.3.max(position.columns.first_scrolling);
-    let row = first.2.max(position.rows.first_scrolling);
-    let (left, top) = (position.column_start(column), position.row_start(row));
-    let width = position.column_start(last.3 + 1) - left;
-    let height = position.row_start(last.2 + 1) - top;
-    scroll_to(session, true, top);
-    scroll_to(session, false, left);
-    Some((position.columns.available / width).min(position.rows.available / height)).filter(|fit| fit.is_finite() && *fit > 0.0)
+    let ((left, top), (right, bottom)) = position.edges(area);
+    let room = |span: Span, size: f64| (span.available + span.before) / (size + span.before);
+    Some(room(position.columns, right - left).min(room(position.rows, bottom - top)))
+        .filter(|fit| fit.is_finite() && *fit > 0.0)
+}
+
+/// Scrolls to the first cell of `area` once the sheet is drawn at `percent`.
+pub(super) fn show_at_zoom(session: Session, area: Area, percent: u16) {
+    session.mounted::<Paging>().fitting.set(Some((area, u32::from(percent))));
+    show_fitted(session);
+}
+
+/// The sheet was drawn: scrolls to the cells that waited for this zoom.
+pub(super) fn show_fitted(session: Session) {
+    let fitting = session.mounted::<Paging>().fitting;
+    let Some((area, percent)) = fitting.get_untracked() else { return };
+    let drawn = matches!(untrack(|| session.worksheet_geometry()), Live::Ready(answer) if u32::from(answer.body.zoom) == percent);
+    if drawn {
+        fitting.set(None);
+        request_animation_frame(move || {
+            let Some(position) = Position::read(session) else { return };
+            let target = position.edges(area).0;
+            let model = session.mounted::<Paging>();
+            model.offset.set(target);
+            model.extent.set(position.extent());
+            position.jump(session, target);
+        });
+    }
 }
 
 /// Tells the runtime where the settled scroll left the top left cell of the active sheet.

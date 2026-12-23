@@ -3296,6 +3296,7 @@ fn worksheet(
                                 paging::restore_from_runtime(session);
                                 paging::shown(session, area);
                                 paging::restore(session, area);
+                                paging::show_fitted(session);
                             }
                             if let (Some(excerpt), Some(geometry)) = (excerpt, &frame.geometry) {
                                 excerpt.shown(area, geometry, focus);
