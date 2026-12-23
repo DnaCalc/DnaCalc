@@ -158,7 +158,7 @@ There are no receipts, no record of which commit is live on any host, and no rol
   The smoke has therefore never run under a CSP.
 - **Facts that set the headers:**
   - Neither app uses a Worker, SharedArrayBuffer, wasm threads or `fetch`. The parallel
-    recalculation of dc-2m0 is native-only. **No cross-origin isolation (COOP/COEP) is needed.**
+    recalculation of dc-2m0 is native-only. **Cross-origin isolation (COOP/COEP) is needed only for add-ins (2.2).**
     The DNA Calc worker that old C1 planned was never built; HostState runs on the main thread.
   - Both `index.html` files carry an inline `<script>` (the fault recorder), an inline module
     `<script>` (the bootstrap) and an inline `<style>`.
@@ -271,10 +271,12 @@ encode zstd gzip
   CSP.
 - `.wasm` must arrive as `application/wasm` (Go's MIME table gives this). The smoke and `site
   verify` check it.
-- **No COOP/COEP.** Nothing needs cross-origin isolation (1.3). If wasm threads or
-  SharedArrayBuffer ever arrive, add `Cross-Origin-Opener-Policy: same-origin` and
-  `Cross-Origin-Embedder-Policy: require-corp`. Every asset is same-origin, so that would be a
-  header change only.
+- **COOP and COEP** (since December 2026): `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp` isolate the pages, so that a calculation can wait for
+  an add-in in a Worker of its own through a SharedArrayBuffer. Every asset is same-origin.
+- **`browser_worker.js`**, that Worker's script, has a policy of its own: it may evaluate the add-in's
+  code, which no page may, and it reaches no network and no other file. **`office-frame.html`**, the frame of an
+  add-in's task pane, has the same limits and a sandbox, and only the site's own pages can show it.
 - `connect-src 'self'` also states a privacy fact: DNA Calc opens workbooks from a local file
   input, and the page cannot send them anywhere.
 - No HSTS until 30 days after a clean apex cutover (dc-oy6l). It is sticky.
