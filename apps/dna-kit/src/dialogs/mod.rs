@@ -126,6 +126,8 @@ pub const FAMILIES: &[&Family] = &[
     &colors::SPARKLINES[4],
     &colors::SPARKLINES[5],
     &colors::SPARKLINES[6],
+    &colors::OBJECT_COLORS[0],
+    &colors::OBJECT_COLORS[1],
     &insert_function::FAMILY,
     &goal_seek::FAMILY,
     &data_table::FAMILY,

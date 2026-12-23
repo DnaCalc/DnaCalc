@@ -180,6 +180,8 @@
   "classic.select-paste-special-values": "With Paste Special open, picks its Values choice. Refused when the dialog is not open.",
   "classic.set-print-area": "Makes the selection the print area of the active sheet.",
   "classic.set-tab-color": "Gives the sheet's tab the colour in the argument: #RRGGBB, or automatic for none.",
+  "classic.shape-fill-colors": "Gives the selected shapes a fill in any color, or none.",
+  "classic.shape-outline-colors": "Gives the outline of the selected objects any color, or none.",
   "classic.sheet-options": "Opens Page Setup on its Sheet tab.",
   "classic.show-detail-cells": "Asks Rows or Columns, then shows the detail of the outline group that the selected range spans.",
   "classic.show-scenario": "In the Scenario Manager, puts the chosen scenario's values into the sheet.",

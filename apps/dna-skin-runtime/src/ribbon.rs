@@ -1081,12 +1081,12 @@ mod tests {
         let (elements, own): (Vec<_>, Vec<_>) =
             own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartLayouts/AddChartElementMenu/"));
         assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 4 + 5);
-        // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights and four
-        // turns. Picture Format has the outline and the turns.
+        // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights, eight
+        // dashes, four kinds of arrows and four turns. Picture Format has the outline without arrows, and the turns.
         let (shapes, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabDrawingToolsFormat/"));
-        assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 4);
+        assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 8 + 4 + 4);
         let (pictures, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPictureToolsFormat/"));
-        assert_eq!(pictures.len(), 11 + 9 + 4);
+        assert_eq!(pictures.len(), 11 + 9 + 8 + 4);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
         assert_eq!(own.len(), 7 * 10 + 9 + 3);
         // Check boxes on a contextual tab stand three high.

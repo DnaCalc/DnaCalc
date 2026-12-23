@@ -4338,6 +4338,14 @@
   },
   "ArrowStyleGallery": {
    "kind": "menu"
+  },
+  "ObjectFillMoreColorsDialog": {
+   "kind": "button",
+   "command": "classic.shape-fill-colors"
+  },
+  "ObjectBorderOutlineColorMoreColorsDialog": {
+   "kind": "button",
+   "command": "classic.shape-outline-colors"
   }
  },
  "images": {
