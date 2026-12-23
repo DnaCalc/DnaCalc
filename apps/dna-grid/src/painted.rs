@@ -14,7 +14,7 @@ pub(crate) mod list;
 mod webgl;
 
 use super::rows::Row;
-use calc_skin::grid::{Area, Sheet as SheetId};
+use calc_skin::grid::{Area, Key, Sheet as SheetId};
 use calc_skin::metrics::GridMetrics;
 use calc_skin::{CellFace, SheetViewMode, WorkbookCell, WorksheetGeometry};
 use cells::Theme;
@@ -222,6 +222,8 @@ struct Shows {
     ratio: f64,
     /// The answers that had come when characters were missing.
     lacking: Option<u64>,
+    /// The cell in edit, if it is in these rows.
+    editing: Option<Key>,
 }
 
 /// A colour as the page computes it from the element's own style.
@@ -242,13 +244,14 @@ fn theme(host: &HtmlElement, grid: bool) -> Option<Theme> {
 }
 
 /// The picture over the table's cells, one part for each pane. `rows` are the rows drawn; `beside` is the text that comes in from the
-/// left of the drawn columns; `whole` says whether the view shows nothing that only the table does.
+/// left of the drawn columns; `editing` is the cell in edit; `whole` says whether the view shows nothing that only the table does.
 pub(super) fn layer(
     desk: Desk,
     frame: Frame,
     rows: Memo<(Area, Vec<Row>)>,
     beside: impl Fn(u32) -> Option<WorkbookCell> + 'static,
     whole: impl Fn() -> bool + 'static,
+    editing: impl Fn() -> Option<Key> + 'static,
 ) -> impl IntoView {
     let host = NodeRef::<leptos::html::Div>::new();
     let blocks = StoredValue::new_local(BTreeMap::<(Pane, u32), Block>::new());
@@ -260,6 +263,7 @@ pub(super) fn layer(
             return None;
         }
         let answers = desk.arrived.get();
+        let editing = editing();
         let held = desk.held.try_with_value(Rc::clone)?;
         let mut painter = held.painter.borrow_mut();
         let painter = painter.as_mut()?;
@@ -281,7 +285,7 @@ pub(super) fn layer(
                 let Some(&first) = columns.first() else { continue };
                 let sheet = cells::Sheet { id: frame.sheet, layout, ratio, segments: &frame.segments, columns: &columns, band: frame.band, merges: &frame.merges,
                     edges: (pane.frozen_rows.then_some(frame.frozen.0), pane.frozen_columns.then_some(frame.frozen.1)),
-                    normal: frame.normal.as_ref(), digit: frame.digit, theme, widths: &**characters, arrow: &|row, column| frame.arrow(row, column) };
+                    normal: frame.normal.as_ref(), digit: frame.digit, theme, widths: &**characters, editing, arrow: &|row, column| frame.arrow(row, column) };
                 let left = layout.header_w + frame.segments.iter().filter(|&&(column, _)| column < first).map(|&(column, _)| layout.width(column)).sum::<f64>();
                 let mut top = layout.header_h + if pane.frozen_rows { 0. } else { rows[..split].iter().map(|row| layout.height(row.row)).sum::<f64>() };
                 let host: HtmlElement = host.query_selector(&format!("[data-pane={name}]")).ok()??.dyn_into().ok()?;
@@ -295,7 +299,8 @@ pub(super) fn layer(
                     let versions = |rows: &mut dyn Iterator<Item = &Row>| rows.map(|row| (row.row, row.version)).collect::<Vec<_>>();
                     let sources: Vec<Option<WorkbookCell>> = rows.iter().map(|row| if pane.frozen_columns { None } else { beside(row.row) }).collect();
                     let mut shows = Shows { rows: versions(&mut rows.iter()), above: versions(&mut above.iter().copied()),
-                        beside: sources, theme, ratio, lacking: None };
+                        beside: sources, theme, ratio, lacking: None,
+                        editing: editing.filter(|at| rows.iter().any(|row| row.row == at.2)) };
                     let block = match blocks.entry(key) {
                         std::collections::btree_map::Entry::Occupied(held) => held.into_mut(),
                         std::collections::btree_map::Entry::Vacant(place) => {

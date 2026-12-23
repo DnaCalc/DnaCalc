@@ -49,6 +49,8 @@ pub(crate) struct Sheet<'a> {
     pub digit: f64,
     pub theme: Theme,
     pub widths: &'a dyn Widths,
+    /// The cell in edit, whose text gives way to the editor.
+    pub editing: Option<Key>,
     /// Cells with a filter's arrow, which the page draws.
     pub arrow: &'a dyn Fn(u32, u32) -> bool,
 }
@@ -226,7 +228,7 @@ impl Sheet<'_> {
             let landing = alignment::landing(key(column), self.segments, &cells, &content.slots, width_of);
             if let Some(landing) = landing {
                 let source = if column == self.band && column > 1 { beside } else { landing.source.as_ref() };
-                if let Some(source) = source {
+                if let Some(source) = source.filter(|source| self.editing != Some(source.at)) {
                     self.incoming(list, source, &landing, at);
                 }
             }
@@ -236,6 +238,9 @@ impl Sheet<'_> {
                 }
                 continue;
             };
+            if self.editing == Some(cell.at) {
+                continue;
+            }
             let room = self.room(cell, piece.is_some(), &cells, content, width_of);
             if (self.arrow)(row, column) || self.text(list, cell, at, piece.is_some(), room.as_ref()).is_none() {
                 let (before, after) = room.map_or((0, 0), |room| (room.left as i32, room.right as i32));
@@ -438,7 +443,7 @@ mod tests {
         let slots = merged::slots(merges, &numbers, &segments);
         let normal = CellFace { name: "Calibri".into(), size: 11. };
         let sheet = Sheet { id: SheetId(1, 1), layout: &layout, ratio: 1., segments: &segments, columns: &[1, 2, 3], band: 1, edges: (None, None), merges, normal: Some(&normal), digit: 7.,
-            theme: Theme { paper: [255; 3], ink: [0; 3], error: [200, 0, 0], frozen: [90; 3], grid: Some(GRID) }, widths: &Sevens, arrow: &|_, _| false };
+            theme: Theme { paper: [255; 3], ink: [0; 3], error: [200, 0, 0], frozen: [90; 3], grid: Some(GRID) }, widths: &Sevens, editing: None, arrow: &|_, _| false };
         let all: Vec<_> = rows.iter().flatten().cloned().collect();
         let contents: Vec<_> = numbers.iter().map(|&(row, _)| RowContent { cells: all.clone(), slots: slots.clone(),
             decorated: true, above: row.checked_sub(1).filter(|&row| row > 0), below: Some(row + 1) }).collect();
@@ -471,8 +476,21 @@ mod tests {
             shown: calc_skin::Shown { value: RawValue::Number { bits: 1_f64.to_bits() }, provenance: Provenance::Literal }, ..blank(at(1, 1)) };
         let shown = |cell| draw(&[vec![cell]], &[]).texts[0].text.clone();
         assert_eq!(shown(number("1.25", true)), "1.25");
-        assert_eq!(shown(number("0.123456789", true)), "0.12346");
+        assert_eq!(shown(number("0.123456789", true)), "0.123457");
         assert_eq!(shown(number("1234567890.00", false)), "########");
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_centred_text_stands_on_excels_pixel() {
+        // Excel 16.0.20625's pictures at 75 and 100% (dc-a5pyx): the grid line is not part of the cell, a half pixel goes to
+        // the right, and the marks of a number without room are centred.
+        let centre = |text: WorkbookCell| WorkbookCell { alignment: calc_skin::CellAlignment { horizontal: H::Center, ..Default::default() }, ..text };
+        let at_x = |cell| draw(&[vec![blank(at(1, 1)), cell]], &[]).texts[0].x - 64;
+        assert_eq!((at_x(centre(text(1, 2, "ab"))), at_x(centre(text(1, 2, "eleven char")))), (25, -7));
+        let masked = WorkbookCell { shown: calc_skin::Shown { value: RawValue::Number { bits: 1_f64.to_bits() }, provenance: Provenance::Literal },
+            ..text(1, 2, "1234567890.00") };
+        assert_eq!(at_x(masked), 4);
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -492,14 +510,15 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_bh2hz_what_the_painter_does_not_draw_stays_the_tables() {
-        for cell in [
-            WorkbookCell { wrap_text: true, ..text(1, 1, "wrapped") },
-            WorkbookCell { alignment: calc_skin::CellAlignment { rotation: 45, ..Default::default() }, ..text(1, 1, "turned") },
-            text(1, 1, "ابجد"),
+        // Text that may run over the empty cells beside it leaves those too.
+        for (cell, beside) in [
+            (WorkbookCell { wrap_text: true, ..text(1, 1, "wrapped") }, Some([255; 3])),
+            (WorkbookCell { alignment: calc_skin::CellAlignment { rotation: 45, ..Default::default() }, ..text(1, 1, "turned") }, Some([255; 3])),
+            (text(1, 1, "ابجد"), None),
         ] {
             let list = draw(&[vec![cell]], &[]);
             assert!(list.texts.is_empty());
-            assert_eq!([seen(&list, 5, 5), seen(&list, 63, 19), seen(&list, 64, 5)], [None, None, Some([255; 3])]);
+            assert_eq!([seen(&list, 5, 5), seen(&list, 63, 19), seen(&list, 64, 5)], [None, None, beside]);
         }
     }
 }

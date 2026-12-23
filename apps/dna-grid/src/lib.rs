@@ -3861,6 +3861,7 @@ fn worksheet(
                     drawn_rows,
                     move |row| beside.with(|beside| beside.as_ref().filter(|beside| beside.sheet == sheet)?.rows.get(&row).cloned()),
                     move || !provenance_tints() && !format_stale(),
+                    move || inline_edit.get(),
                 ));
                 let chart_layout = layout.clone();
                 let all_merges: std::sync::Arc<[Area]> = geometry.as_ref().map_or_else(Default::default, |g| g.merges.as_slice().into());
