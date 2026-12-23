@@ -33,6 +33,7 @@ pub mod table_design;
 pub mod chart_design;
 pub mod outline_group;
 pub mod pivot_detail;
+pub mod pivot_sort;
 pub mod number_format;
 pub mod page_setup;
 pub(crate) mod paste_name;
@@ -66,6 +67,7 @@ pub const FAMILIES: &[&Family] = &[
     &outline_group::SHOW_DETAIL_FAMILY,
     &outline_group::HIDE_DETAIL_FAMILY,
     &pivot_detail::FAMILY,
+    &pivot_sort::FAMILY,
     &go_to::FAMILY,
     &hyperlink::FAMILY,
     &review::NOTE,

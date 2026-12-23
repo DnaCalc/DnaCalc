@@ -172,7 +172,7 @@ fn cycle(
         .then(|| {
             view! {
                 <div class="dna-map-cycle" data-map-cycle="unknown">
-                    <strong>"Circular reference · Unknown timing"</strong>
+                    <strong>"Circular reference"</strong>
                 </div>
             }
         })

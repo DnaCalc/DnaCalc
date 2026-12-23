@@ -201,6 +201,12 @@ fn pivot_items(
         fields: choices.fields.into_iter().map(|(field, name)| (field as u32, name)).collect(),
         field: choices.field as u32,
         items: choices.items.into_iter().map(|(position, text, shown)| (position as u32, text, shown)).collect(),
+        content: crate::column_filter::content(choices.content),
+        sort: choices.sort.map(|sort| match sort {
+            calc_host::PivotSort::Manual => PivotSort::Manual,
+            calc_host::PivotSort::Sorted { descending, by } => PivotSort::Sorted { descending, by },
+        }),
+        measures: choices.measures,
     };
     meter.charge_bytes(&choices)?;
     Ok(choices)
