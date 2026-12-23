@@ -337,6 +337,8 @@ pub struct Chart {
     /// The chart area's and the plot area's `c:spPr`, for drawing.
     pub area_paint: ChartPaint,
     pub plot_paint: ChartPaint,
+    /// `c:dTable`: the table of the series' values under the plot.
+    pub data_table: Option<ChartDataTable>,
     /// The plot area's fill (`c:plotArea/c:spPr`), six-digit RGB; `None` is the chart's own.
     pub plot_fill: Option<String>,
     /// The chart area's outline (`c:chartSpace/c:spPr/a:ln`); all `None` is the chart's own (dc-oxh8w.61).
@@ -494,6 +496,33 @@ impl ChartAxis {
             });
         }
         axes
+    }
+}
+
+/// The table under a plot: a column for each category, and a row for each series.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartDataTable {
+    /// `c:showHorzBorder`, `c:showVertBorder` and `c:showOutline`: which of its lines are drawn.
+    pub horizontal: bool,
+    pub vertical: bool,
+    pub outline: bool,
+    /// `c:showKeys`: each row begins with the legend key of its series.
+    pub keys: bool,
+    /// The look of its lines, and of its text.
+    pub paint: ChartPaint,
+    pub text: ChartTextStyle,
+}
+
+impl ChartDataTable {
+    /// Whether these plots can have one: columns, bars, lines, areas and stock prices do; pies, scatters, bubbles,
+    /// radars and the charts of 2016 do not.
+    pub fn offered(plots: &[ChartPlot]) -> bool {
+        plots.iter().all(|plot| {
+            matches!(
+                plot.kind.as_str(),
+                "barChart" | "lineChart" | "areaChart" | "stockChart" | "bar3DChart" | "line3DChart" | "area3DChart"
+            )
+        })
     }
 }
 

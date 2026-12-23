@@ -807,6 +807,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 top: 0.,
                 right: width,
                 bottom: height,
+                names: 0.,
             },
             "Unassociated chart axes are preserved but not drawn here (dc-zjsg)",
         );
@@ -1108,12 +1109,28 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 axis.id, axis.id, escape(title));
         }
     }
+    let table = chart.data_table.as_ref()
+        .filter(|_| chart.plots.iter().all(|plot| matches!(plot.kind, ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area | ChartKind::Stock)))
+        .map(|table| {
+            let rows = chart.plots.iter().flat_map(|plot| &plot.series).take(baseline.unwrap_or(usize::MAX)).map(|series| {
+                let at = listed.iter().position(|(_, one)| std::ptr::eq(*one, series)).unwrap_or(0);
+                (series, key(at, &series.color, 0.))
+            }).collect();
+            Table::new(chart, table, rows, key_width, (right - left) * 0.4)
+        });
+    let own = table.is_some().then(|| over_table(chart));
+    let chart = own.as_ref().unwrap_or(chart);
+    let plot = &chart.plots[0];
+    // Names that are not shown leave six pixels under the plot.
+    let bars = plot.kind == ChartKind::Bar;
     let area = Area {
         left,
         top,
         right,
-        bottom,
+        bottom: table.as_ref().map_or(bottom, |table| (bottom - table.height() + if bars { 0. } else { 6. }).max(top + 1.)),
+        names: table.as_ref().map_or(0., |table| table.names),
     };
+    let mut frame = None;
     if rings {
         // Each has the full size, in the order of the file.
         let mut offset = 0;
@@ -1135,12 +1152,13 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                         PlotLayout::Scatter(l) => ((l.x0, l.y0), (l.x1, l.y1)),
                     };
                     plot_background(&mut svg, chart, from, to);
+                    frame = Some([from.0, to.0, to.1]);
                 }
                 for i in order {
                     let p = &chart.plots[i];
                     let _ = write!(svg, "<g data-plot=\"{i}\">");
                     match layouts[i] {
-                        PlotLayout::Category(layout) => category_marks(&mut svg, chart, p, area, Some(layout), None),
+                        PlotLayout::Category(layout) => category_marks(&mut svg, chart, p, area, Some(layout), None, &mut None),
                         PlotLayout::Scatter(layout) => scatter_marks(&mut svg, chart, p, area, Some(layout)),
                     }
                     svg.push_str("</g>");
@@ -1163,7 +1181,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             ChartKind::Treemap => treemap_marks(&mut svg, chart, plot, area),
             ChartKind::Sunburst => sunburst_marks(&mut svg, chart, plot, area),
             ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area | ChartKind::Stock => {
-                category_marks(&mut svg, chart, plot, area, None, baseline);
+                category_marks(&mut svg, chart, plot, area, None, baseline, &mut frame);
             }
             ChartKind::Other(kind) if kind.starts_with("cx:") => {
                 let _ = write!(
@@ -1185,6 +1203,10 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             }
         }
     }
+    if let (Some(table), Some([x0, x1, low])) = (&table, frame) {
+        // The numbers of bars stand between the plot and the table.
+        table.draw(&mut svg, chart, [x0, x1, if bars { area.bottom } else { low }]);
+    }
     svg.push_str(&over);
     svg.push_str("</svg>");
     text_colour(svg, chart)
@@ -1196,6 +1218,105 @@ struct Area {
     top: f64,
     right: f64,
     bottom: f64,
+    /// The room left of the plot for the names in the table under it.
+    names: f64,
+}
+
+/// The table under a plot: a row with the names of the categories and one for each series, which begins with the
+/// series' name left of the plot. Excel's own measures are not known yet (dc-zjsg.6).
+struct Table<'a> {
+    table: &'a calc_host::chart::ChartDataTable,
+    /// Each series with its legend key, where the table shows them.
+    rows: Vec<(&'a calc_host::chart::SeriesView, String)>,
+    key_width: f64,
+    pixels: f64,
+    row: f64,
+    /// The room its first column takes.
+    names: f64,
+}
+impl<'a> Table<'a> {
+    fn new(
+        chart: &'a ChartView,
+        table: &'a calc_host::chart::ChartDataTable,
+        rows: Vec<(&'a calc_host::chart::SeriesView, String)>,
+        key_width: f64,
+        most: f64,
+    ) -> Self {
+        let pixels = table.text.size.filter(|n| (100..=40900).contains(n)).map_or_else(|| font_pixels(chart), |n| f64::from(n) / 100. * 96. / 72.);
+        let key_width = if table.keys { key_width + 4. } else { 0. };
+        let widest = rows.iter().map(|(series, _)| text_width(&series.name, pixels)).fold(0., f64::max);
+        Self { table, rows, key_width, pixels, row: (pixels * 1.6).round(), names: (widest + key_width + 10.).min(most) }
+    }
+    fn height(&self) -> f64 {
+        self.row * (self.rows.len() + 1) as f64
+    }
+    /// Draws it under the plot from `x0` to `x1`, whose lower edge is `top`.
+    fn draw(&self, svg: &mut String, chart: &ChartView, [x0, x1, top]: [f64; 3]) {
+        let count = self.rows.iter().map(|(series, _)| series.values.len()).max().unwrap_or(0).max(1);
+        let band = (x1 - x0) / count as f64;
+        let (left, bottom) = (x0 - self.names, top + self.height());
+        let look = text_look(&self.table.text);
+        let fitted = |text: String, room: f64| shortened(text, ((room - 4.) / (self.pixels * 0.5)).max(1.) as usize);
+        let middle = |row: usize| top + self.row * (row as f64 + 0.5) + self.pixels * 0.35;
+        let _ = write!(svg, "<g data-dnacalc=\"chart-data-table\">");
+        let paint = &self.table.paint;
+        if !paint.no_line {
+            let mut d = String::new();
+            if self.table.horizontal {
+                for row in 1..=self.rows.len() {
+                    let _ = write!(d, "M{left:.1} {:.1}H{x1:.1}", top + self.row * row as f64);
+                }
+            }
+            if self.table.vertical {
+                for column in 0..count {
+                    let _ = write!(d, "M{:.1} {top:.1}V{bottom:.1}", x0 + band * column as f64);
+                }
+            }
+            if self.table.outline {
+                let _ = write!(d, "M{x0:.1} {top:.1}H{x1:.1}V{bottom:.1}H{left:.1}V{:.1}H{x0:.1}Z", top + self.row);
+            }
+            let color = paint.line.as_ref().unwrap_or(&chart.defaults.axis);
+            let width = paint.width.map_or(chart.defaults.grid_width, |emu| f64::from(emu) / 9525.);
+            if !d.is_empty() {
+                let _ = write!(svg, "<path d=\"{d}\" fill=\"none\" stroke=\"#{}\"{}{}/>", escape(color), thickness(width), dashes(paint.dash.as_deref(), width));
+            }
+        }
+        let categories = self.rows.iter().map(|(series, _)| &series.categories).find(|categories| !categories.is_empty());
+        for column in 0..count {
+            let name = categories.and_then(|names| names.get(column)).cloned().flatten().map_or_else(|| (column + 1).to_string(), |name| text_of(&name));
+            let x = x0 + band * (column as f64 + 0.5);
+            let _ = write!(svg, "<text data-dnacalc=\"chart-table-name\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{look}>{}</text>", middle(0), escape(&fitted(name, band)));
+        }
+        for (at, (series, key)) in self.rows.iter().enumerate() {
+            let y = middle(at + 1);
+            if self.table.keys {
+                let _ = write!(svg, "<g transform=\"translate({:.1} {:.1})\">{key}</g>", left + 4., y - self.pixels * 0.35);
+            }
+            let room = self.names - self.key_width - 4.;
+            let _ = write!(svg, "<text data-dnacalc=\"chart-table-series\" x=\"{:.1}\" y=\"{y:.1}\"{look}>{}</text>", left + 4. + self.key_width, escape(&fitted(series.name.clone(), room)));
+            for (column, value) in series.values.iter().enumerate() {
+                let Some(value) = value else { continue };
+                // As its cell shows it, where its number format is known.
+                let text = series.label_values.get(column).cloned().flatten().unwrap_or_else(|| label(*value, 0.));
+                let _ = write!(svg, "<text data-dnacalc=\"chart-table-value\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\"{look}>{}</text>", x0 + band * (column as f64 + 0.5), escape(&fitted(text, band)));
+            }
+        }
+        svg.push_str("</g>");
+    }
+}
+/// The chart over its data table: the table names the categories of upright plots, which stand in the middle of its
+/// columns.
+fn over_table(chart: &ChartView) -> ChartView {
+    let mut chart = chart.clone();
+    let upright: Vec<u32> = chart.plots.iter().filter(|plot| plot.kind != ChartKind::Bar).flat_map(|plot| plot.axis_ids.clone()).collect();
+    for axis in &mut chart.axes {
+        if axis.kind == "valAx" {
+            axis.cross_between = Some("between".into());
+        } else if upright.contains(&axis.id) {
+            (axis.tick_labels_hidden, axis.major_tick, axis.minor_tick) = (true, None, None);
+        }
+    }
+    chart
 }
 
 /// The points (in data units) of a series' trendline over its points `xy`, from `low` to `high` along x: a least-squares
@@ -1546,7 +1667,7 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
             if far { top = top.max(room) } else { bottom = bottom.max(room) }
         }
     }
-    let (x0, y0) = (area.left + left, area.top + top);
+    let (x0, y0) = (area.left + left.max(area.names), area.top + top);
     let (x1, y1) = ((area.right - right).max(x0 + 1.), (area.bottom - bottom).max(y0 + 1.));
     let edges = count > 1 && categories.is_some_and(|(_, axes)| axes[1].cross_between.as_deref() == Some("midCat"));
     let mut seen = std::collections::BTreeSet::new();
@@ -1640,6 +1761,7 @@ fn category_marks(
     area: Area,
     layout: Option<CategoryLayout>,
     baseline: Option<usize>,
+    frame: &mut Option<[f64; 3]>,
 ) {
     let horizontal = plot.kind == ChartKind::Bar;
     let count = layout.map_or_else(
@@ -1706,10 +1828,11 @@ fn category_marks(
         let (mut left, mut right, mut top, mut bottom) = if horizontal { (edge(names_far), 0., 0., 0.) } else { (0., 0., 0., 0.) };
         *(match (horizontal, value_far) { (true, true) => &mut top, (true, false) => &mut bottom, (false, true) => &mut right, (false, false) => &mut left }) = values;
         *(match (horizontal, names_far) { (true, true) => &mut right, (true, false) => &mut left, (false, true) => &mut top, (false, false) => &mut bottom }) = names;
-        (area.left + left, area.right - right, area.top + top, area.bottom - bottom)
+        (area.left + left.max(area.names), area.right - right, area.top + top, area.bottom - bottom)
     }, |l| {
         (l.x0, l.x1, l.y0, l.y1)
     });
+    *frame = Some([x0, x1, y1]);
     // Where a value is along the value axis, and where a category's band starts.
     let value_at = |v: f64| {
         let t = scale.position(v).unwrap_or(0.);
@@ -2952,7 +3075,10 @@ fn label_pixels(chart: &ChartView, series: &calc_host::chart::SeriesView) -> f64
 
 /// The attributes that write a series' data labels as the file says. The chart's own look fills in what it leaves out.
 fn label_look(series: &calc_host::chart::SeriesView) -> String {
-    let Some(text) = series.labels.as_ref().map(|labels| &labels.text) else { return format!(" fill=\"{TEXT}\"") };
+    series.labels.as_ref().map_or_else(|| format!(" fill=\"{TEXT}\""), |labels| text_look(&labels.text))
+}
+/// The color, size, weight, slant and font of a text.
+fn text_look(text: &calc_host::chart::ChartTextStyle) -> String {
     let color = text.color.as_ref().map_or_else(|| TEXT.to_owned(), |color| format!("#{}", escape(color)));
     let mut look = format!(" fill=\"{color}\"");
     if let Some(size) = text.size.filter(|n| (100..=40900).contains(n)) {
@@ -5017,7 +5143,7 @@ mod ui29_chart_tests {
     fn names_that_do_not_fit_turn_and_then_thin_out() {
         let chart = small_chart();
         let axis = chart.axes.iter().find(|a| a.kind == "catAx").unwrap().id;
-        let area = Area { left: 0., top: 0., right: 400., bottom: 200. };
+        let area = Area { left: 0., top: 0., right: 400., bottom: 200., names: 0. };
         let labels = |count, width| category_labels(&chart, &chart.plots[0], axis, count, &area, width);
         let wide = labels(3, 4000.);
         assert!(!wide.turned && wide.every == 1);
@@ -5218,6 +5344,53 @@ mod ui29_chart_tests {
             assert_eq!(changed_chart(&mut book, &calc_host::ChartDesign::Labels(Some(None))), "changed", "{from_file}");
             let picture = one_picture(&book);
             assert!(picture.matches("text-anchor=\"middle\" fill=\"#404040\" font-size=\"12.00\"").count() > 2, "{picture}");
+        }
+    }
+
+    /// The table under the plot shows every value, names the categories in place of the axis, and is saved.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__a_data_table_stands_under_the_plot() {
+        use calc_host::ChartDesign::{DataTable, Kind};
+        for kind in ["column", "column-percent", "bar", "line", "area", "combo", "pie", "scatter", "radar", "treemap"] {
+            for from_file in [false, true] {
+                let what = format!("{kind} {from_file}");
+                let mut book = newer_chart(kind, 3, from_file);
+                if matches!(kind, "pie" | "scatter" | "radar" | "treemap") {
+                    assert_eq!(changed_chart(&mut book, &DataTable(Some(true))), "refused", "{what}");
+                    continue;
+                }
+                let (plain, count) = (one_picture(&book), |picture: &str, mark: &str| picture.matches(mark).count());
+                assert_eq!(changed_chart(&mut book, &DataTable(Some(true))), "changed", "{what}");
+                let picture = one_picture(&book);
+                let (names, series) = (count(&picture, "chart-table-name"), count(&picture, "chart-table-series"));
+                assert_eq!((names, series, count(&picture, "chart-table-value")), (6, 2, 12), "{what}");
+                // The names stand in the middle of the columns, once.
+                let shown = picture.split("<text ").filter(|text| text.contains(">A</text>") && !text.contains("visibility=\"hidden\"")).count();
+                assert_eq!(shown, if kind == "bar" { 2 } else { 1 }, "{what}: {picture}");
+                assert_eq!(count(&picture, "translate("), 2, "{what}");
+                assert_eq!(changed_chart(&mut book, &DataTable(Some(false))), "changed", "{what}");
+                assert_eq!(count(&one_picture(&book), "translate("), 0, "{what}");
+                // From a file it goes and comes there too.
+                let mut again = opened(written(&mut book).unwrap());
+                assert_eq!(changed_chart(&mut again, &DataTable(Some(true))), "changed", "{what}");
+                assert_eq!(one_picture(&again), picture, "{what}");
+                assert_eq!(changed_chart(&mut again, &DataTable(None)), "changed", "{what}");
+                assert_eq!(one_picture(&again), plain, "{what}");
+                // It stays with a kind that can have one.
+                assert_eq!(changed_chart(&mut book, &Kind("column-stacked".into())), "changed", "{what}");
+                assert_eq!(count(&one_picture(&book), "chart-table-value"), 12, "{what}");
+                assert_eq!(changed_chart(&mut book, &Kind("pie".into())), "changed", "{what}");
+                assert_eq!(count(&one_picture(&book), "chart-data-table"), 0, "{what}");
+            }
+        }
+        if let Ok(folder) = std::env::var("ZZ_TABLES") {
+            for kind in ["column", "bar", "line", "area", "combo", "stock"] {
+                let mut book = newer_chart(kind, if kind == "stock" { 4 } else { 3 }, false);
+                assert_eq!(changed_chart(&mut book, &DataTable(Some(true))), "changed");
+                std::fs::write(format!("{folder}/{kind}.xlsx"), written(&mut book).unwrap()).unwrap();
+                std::fs::write(format!("{folder}/{kind}.svg"), one_picture(&book)).unwrap();
+            }
         }
     }
 
