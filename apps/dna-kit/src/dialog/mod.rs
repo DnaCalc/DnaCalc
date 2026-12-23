@@ -10,7 +10,7 @@ pub use frame::{
     ACCEPT, CANCEL, Commit, Family, STANDARD_COLORS, Target, accept, change, close, close_left, commands, is_ready, key,
     mount, mount_docked, open, poll, press, probe, read, say, show, state, target,
 };
-pub use prompt::mount_prompts;
+pub use prompt::{mount_deletion, mount_prompts};
 pub use model::{Choice, Field, FieldId, Focus, KeyAction, Kind, Spec, State, Tab, Value, caption};
 
 use leptos::prelude::*;
