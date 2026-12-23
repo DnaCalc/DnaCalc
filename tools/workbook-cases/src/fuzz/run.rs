@@ -9,8 +9,8 @@ use crate::scenario::{
 use calc_doc::blank_package_for_sheets;
 use calc_host::value::CellKey;
 use calc_host::{
-    CalcMode, CellEdit, FormatProfile, HostOptions, HostSession, HostState, MemorySource, OpenPolicy, PackageRead,
-    SavePolicy, SkinIntent, TableChange, WorkBudget, WorkbookCommand,
+    CalcMode, CellEdit, FormatProfile, HostOptions, HostSession, HostState, MemorySource,
+    OpenPolicy, PackageRead, SavePolicy, SkinIntent, TableChange, WorkBudget, WorkbookCommand,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -44,6 +44,8 @@ pub(crate) struct State {
     /// The workbook holds a circular reference, or an array whose cells feed itself, which is refused when it does
     /// not settle, or its calculation failed: what is then shown depends on the way there.
     pub circular: bool,
+    /// A spill that lies over a cell it cannot fill, one that is merged or holds something: which.
+    pub overrun: Option<(&'static str, String)>,
     /// Precision is as displayed. Like the calculation mode it is no part of the history.
     pub displayed_precision: bool,
     /// Undo entries.
@@ -55,7 +57,13 @@ impl State {
     /// there, and a cell can be left without a value.
     pub fn unvalued(&self) -> bool {
         let refused = |cell: &DnaCell| matches!(cell.standing, Standing::Refused(_));
-        self.circular || self.book.sheets.iter().flat_map(|sheet| sheet.cells.values()).any(refused)
+        self.circular
+            || self
+                .book
+                .sheets
+                .iter()
+                .flat_map(|sheet| sheet.cells.values())
+                .any(refused)
     }
 }
 
@@ -65,6 +73,56 @@ pub(crate) struct Run {
     pub states: Vec<State>,
     /// Entries of the workbook that were refused, with the reason.
     pub refused_entries: Vec<(String, String)>,
+}
+
+/// The first calculated spill that covers, beside its first cell, a merged cell or one with content of its own.
+fn overrun(host: &HostState, book: &DnaBook) -> Option<(&'static str, String)> {
+    for (held, sheet) in host.sheets().iter().zip(&book.sheets) {
+        let merges: Vec<_> = (host.merged_areas(held.id()).iter())
+            .map(|area| {
+                (
+                    area.first().row()..=area.last().row(),
+                    area.first().column()..=area.last().column(),
+                )
+            })
+            .collect();
+        for (at, cell) in &sheet.cells {
+            let spill = cell
+                .spill
+                .as_deref()
+                .filter(|_| cell.standing == Standing::Calculated);
+            let Some((first, last)) = spill.and_then(parse_range) else {
+                continue;
+            };
+            let beside = (first.0..=last.0)
+                .flat_map(|row| (first.1..=last.1).map(move |column| (row, column)))
+                .filter(|place| place != at);
+            for place in beside.take(400) {
+                let what =
+                    if merges.iter().any(|(rows, columns)| {
+                        rows.contains(&place.0) && columns.contains(&place.1)
+                    }) {
+                        "a merged cell"
+                    } else if sheet.cells.get(&place).is_some_and(|cell| {
+                        cell.holds_formula || cell.standing == Standing::Constant
+                    }) {
+                        "a cell with content"
+                    } else {
+                        continue;
+                    };
+                return Some((
+                    what,
+                    format!(
+                        "{}!{} spills over {}",
+                        sheet.name,
+                        cell_name(*at),
+                        cell_name(place)
+                    ),
+                ));
+            }
+        }
+    }
+    None
 }
 
 /// The refusals of an array that feeds itself (dc-b1l, dc-hsa5).
@@ -109,6 +167,7 @@ pub(crate) fn state_of(
             .any(unsettled)
         || drive.trouble.is_some();
     Ok(State {
+        overrun: overrun(host, &book),
         book,
         definitions,
         refused,
@@ -202,7 +261,8 @@ fn build(
         }
         for (name, cell, entry) in entries {
             // A formula typed beside a table makes the table longer, which the workbook as described is not.
-            let table = (case.sheets.iter()).any(|sheet| sheet.name == cell.sheet && !sheet.tables.is_empty());
+            let table = (case.sheets.iter())
+                .any(|sheet| sheet.name == cell.sheet && !sheet.tables.is_empty());
             let entered = match prepared(session, &cell, &entry) {
                 Ok(edits) if table => send(session, SkinIntent::Edit { edits }, drive),
                 _ => apply(session, &Step::Set { cell, entry }, drive),

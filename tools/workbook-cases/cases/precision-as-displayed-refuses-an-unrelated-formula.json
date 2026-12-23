@@ -1,0 +1,40 @@
+{
+  "case": "precision-as-displayed-refuses-an-unrelated-formula",
+  "description": "after step 2 [\"set\",\"My Sheet!H3\",1]: value of My Sheet!G1: refused, not n:0000000000000000",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "precision-as-displayed-refuses-an-unrelated-formula",
+    "detail": "after step 2 [\"set\",\"My Sheet!H3\",1]: value of My Sheet!G1: refused, not n:0000000000000000",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "fresh",
+    "seed": 43,
+    "signature": "fresh | value refused for n | displayed-precision set | =R =SEQUENCE(N)"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "displayed-precision"
+    ],
+    [
+      "set",
+      "My Sheet!H3",
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B3": "=SEQUENCE(3)",
+          "G1": "=H9"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}
