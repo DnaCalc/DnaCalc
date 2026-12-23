@@ -1,0 +1,347 @@
+//! `cargo xtask fuzz smart`: the one fuzzer of CalcFunc's functions (docs/design/function-fuzzer.md).
+//!
+//! | Part | What it does |
+//! |---|---|
+//! | [`cover`] | Which places in our code a call reached |
+//! | [`ordinary`], [`make`] | The ways to make a case |
+//! | [`explore`] | Runs thousands of cases on our side and picks those worth asking |
+//! | [`excel`] | Asks Excel and us the same sheet and compares |
+//! | [`shrink`] | A failing case made simple |
+//! | [`visit`] | One function from first look to recorded findings |
+//! | [`queue`] | Which function is next |
+//! | [`store`] | What stays between runs |
+
+mod case;
+mod cover;
+mod excel;
+mod explore;
+mod make;
+mod ordinary;
+mod queue;
+mod shrink;
+mod store;
+mod visit;
+
+use super::domain::DomainSpec;
+use make::{Maker, Taught};
+use smart_fuzz::Arms;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+use store::{Record, Store};
+use visit::{Limits, Setting, Stop};
+
+const USAGE: &str = "\
+cargo xtask fuzz smart run [--minutes N] [--excel-seconds N] [--folder F] [--endpoint E] [--culture en-ZA] [--reserved FILE] [--seed N] [FUNCTION...]
+cargo xtask fuzz smart explore [--looks N] [--seed N] [FUNCTION...]    our side alone: what would be asked
+cargo xtask fuzz smart recheck [--folder F]    judges the findings again with today's code
+cargo xtask fuzz smart keep [--folder F] [FUNCTION...]    makes the findings permanent tests
+cargo xtask fuzz smart status [--folder F]
+F is ~/function-fuzzer unless given; nothing is asked while a file PAUSE is in it, or while the --reserved file is there
+(~/codex-runs/EXCEL-RESERVED unless given)";
+
+/// After this many questions that kept Excel busy or ended it, the run ends: six within an hour close the
+/// service to everyone.
+const COSTLY: usize = 2;
+
+struct Options {
+    minutes: f64,
+    excel_seconds: f64,
+    folder: PathBuf,
+    endpoint: Option<PathBuf>,
+    seed: Option<u64>,
+    /// A file that is there while Excel is kept for others.
+    reserved: Option<PathBuf>,
+    /// The culture Excel has to answer with.
+    culture: String,
+    looks: usize,
+    functions: Vec<String>,
+}
+
+fn options(args: &[String]) -> Result<Options, String> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map_or_else(PathBuf::new, PathBuf::from);
+    let mut out = Options {
+        minutes: 60.0,
+        excel_seconds: 1200.0,
+        folder: home.join("function-fuzzer"),
+        endpoint: None,
+        seed: None,
+        reserved: Some(home.join("codex-runs/EXCEL-RESERVED")),
+        culture: "en-ZA".to_owned(),
+        looks: 20_000,
+        functions: Vec::new(),
+    };
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        if !arg.starts_with("--") {
+            out.functions.push(arg.to_uppercase());
+            continue;
+        }
+        let value = args.next().ok_or_else(|| format!("{arg} needs a value"))?;
+        let number = || value.parse::<f64>().map_err(|_| format!("{arg} {value}: a number is needed"));
+        match arg.as_str() {
+            "--minutes" => out.minutes = number()?,
+            "--excel-seconds" => out.excel_seconds = number()?,
+            "--looks" => out.looks = number()? as usize,
+            "--seed" => out.seed = Some(number()? as u64),
+            "--folder" => out.folder = value.into(),
+            "--culture" => out.culture.clone_from(value),
+            "--reserved" => out.reserved = Some(value.into()),
+            "--endpoint" => out.endpoint = Some(value.into()),
+            _ => return Err(format!("unknown option {arg}\n{USAGE}")),
+        }
+    }
+    Ok(out)
+}
+
+/// The functions that can be asked on a plain sheet and answer the same each time.
+fn functions(hints: &super::hints::HintBank) -> Vec<String> {
+    let all = super::spec_gen::all_catalogue_call_functions();
+    all.into_iter()
+        .filter(|function| {
+            super::deep::deep_skip_reason(function).is_none()
+                && !crate::cell_ask::OUTSIDE.contains(&function.as_str())
+                && DomainSpec::for_function_with_hints(function, hints)
+                    .is_ok_and(|spec| spec.merged.sweep_static_skip_reason().is_none())
+        })
+        .collect()
+}
+
+/// The arguments of the findings so far, by what each means.
+fn taught(records: &[Record], hints: &super::hints::HintBank) -> Taught {
+    let mut out: Taught = BTreeMap::new();
+    for record in records {
+        let Ok(spec) = DomainSpec::for_function_with_hints(&record.function, hints) else { continue };
+        for (value, arg) in record.call.args.iter().zip(&spec.merged.args) {
+            let known = out.entry(arg.semantic_tag.to_owned()).or_default();
+            if !known.contains(value) {
+                known.push(value.clone());
+            }
+        }
+    }
+    out
+}
+
+fn engine(root: &Path) -> String {
+    let out = std::process::Command::new("git").args(["rev-parse", "--short=12", "HEAD"]).current_dir(root).output();
+    out.map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned()).unwrap_or_default()
+}
+
+fn source(root: &Path, file: &str) -> String {
+    if file.len() > 1 { std::fs::read_to_string(root.join(file)).unwrap_or_default() } else { String::new() }
+}
+
+fn a_seed() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |time| time.as_secs())
+}
+
+fn explore(root: &Path, options: &Options) -> Result<(), String> {
+    let hints = super::hints::load_default_hints()?;
+    let known = queue::read_order(root)?;
+    let designed = make::designed(root)?;
+    let context = excel::invocation(&excel::usual_settings());
+    let taught = Taught::new();
+    println!("{} places are counted", cover::places());
+    let all = options.functions.is_empty();
+    let functions = if all { functions(&hints) } else { options.functions.clone() };
+    for function in &functions {
+        let spec = DomainSpec::for_function_with_hints(function, &hints)?;
+        let source = source(root, known.get(function).map_or("", |k| &k.source));
+        let maker = Maker { spec: &spec, designed: &designed, constants: make::constants(&source), taught: &taught };
+        let constants = maker.constants.len();
+        let mut explorer = explore::Explorer::new(maker, &context, options.seed.unwrap_or(1));
+        let (mut arms, started) = (Arms::default(), Instant::now());
+        let mut steps = Vec::new();
+        for _ in 0..5 {
+            explorer.explore(options.looks / 5, &mut arms);
+            steps.push(explorer.behaviours().1);
+        }
+        let seconds = started.elapsed().as_secs_f64();
+        println!(
+            "{function}: {:.0} calls a second, behaviours seen after each fifth {steps:?}, {constants} constants, {} faults",
+            options.looks as f64 / seconds,
+            explorer.faults.len()
+        );
+        let chosen = explorer.choose(excel::MOST);
+        let started = Instant::now();
+        let cases: Vec<case::Case> = chosen.iter().map(|c| c.case.clone()).collect();
+        let answers = excel::ours(&cases, &excel::usual_settings());
+        println!("  a sheet of {} takes us {:.2} s", cases.len(), started.elapsed().as_secs_f64());
+        for (candidate, answer) in chosen.iter().zip(answers).step_by((cases.len() / 12).max(1)) {
+            if all {
+                break;
+            }
+            let text: String = candidate.case.shown().chars().take(150).collect();
+            println!("  {:>4} {:<28} {text} -> {}", candidate.new, candidate.arm, crate::cell_ask::shown(&answer));
+        }
+        if let Some(slow) = explorer.slowest.as_ref().filter(|slow| slow.seconds > 0.1) {
+            println!("  slowest {:.2} s: {}", slow.seconds, slow.case.shown().chars().take(150).collect::<String>());
+        }
+        for (candidate, answer) in explorer.faults.iter().take(5) {
+            let text: String = candidate.case.shown().chars().take(150).collect();
+            println!("  fault {answer}: {text}");
+        }
+    }
+    Ok(())
+}
+
+fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
+    if cover::places() == 0 {
+        eprintln!("this build does not count what our code reaches, so cases are chosen by their answers alone");
+    }
+    let store = Store::open(options.folder.clone())?;
+    let hints = super::hints::load_default_hints()?;
+    let known = queue::read_order(root)?;
+    let designed = make::designed(root)?;
+    let all = if options.functions.is_empty() { functions(&hints) } else { options.functions.clone() };
+    let client = super::oracle::connect_client(options.endpoint.as_deref())?;
+    let holds: Vec<PathBuf> = std::iter::once(store.folder.join("PAUSE")).chain(options.reserved.clone()).collect();
+    if let Some(file) = holds.iter().find(|file| file.exists()) {
+        println!("{} is there: nothing is asked", file.display());
+        return Ok(());
+    }
+    let mut excel = excel::Live::new(client, &options.culture, holds)?;
+    let (engine, started) = (engine(root), Instant::now());
+    let (mut costly, mut turn) = (0, 0);
+    let mut done = std::collections::BTreeSet::new();
+    loop {
+        let spent = excel::Excel::spent(&excel);
+        if started.elapsed().as_secs_f64() > options.minutes * 60.0 || spent > options.excel_seconds {
+            break;
+        }
+        let order = queue::order(&all, &known, &store.visits(), &crate::accept::utc_now(), |file| source(root, file));
+        // Named functions are visited once; a run over all of them goes on with what is worth most.
+        let Some(function) = order.into_iter().find(|f| options.functions.is_empty() || !done.contains(f)) else { break };
+        done.insert(function.clone());
+        let spec = DomainSpec::for_function_with_hints(&function, &hints)?;
+        let setting = Setting {
+            spec: &spec,
+            source: &source(root, known.get(&function).map_or("", |k| &k.source)),
+            designed: &designed,
+            taught: &taught(&store.findings(), &hints),
+            store: &store,
+            engine: &engine,
+            seed: options.seed.unwrap_or_else(a_seed) + turn,
+            limits: Limits { excel_seconds: (options.excel_seconds - spent).min(60.0), ..Limits::default() },
+        };
+        turn += 1;
+        let before = store.findings().len();
+        let mut arms = store.arms();
+        let (visit, stop) = visit::visit(&setting, &mut excel, &mut arms);
+        println!(
+            "{function}: {} asked, {} agreed, {} differ, {} in the last bits, {} not read, {} new findings, {} of {} behaviours settled, Excel {:.0} s of {:.0} s {}",
+            visit.asked, visit.agreed, visit.differed, visit.last_bits, visit.unread, visit.findings, visit.settled,
+            visit.seen, visit.excel_seconds, visit.seconds, visit.note
+        );
+        for record in store.findings().iter().skip(before) {
+            println!("  {} {}\n      {}", if record.ordinary { "EVERYDAY" } else { "odd" }, record.finding.case, record.finding.detail);
+        }
+        match stop {
+            None => {}
+            Some(Stop::Costly) => {
+                costly += 1;
+                if costly == COSTLY {
+                    println!("{COSTLY} questions kept Excel busy or ended it: the run ends");
+                    break;
+                }
+            }
+            Some(Stop::Service(why)) => {
+                println!("{why}: the run ends");
+                break;
+            }
+            Some(Stop::Store(why)) => return Err(why),
+        }
+    }
+    Ok(())
+}
+
+fn recheck(options: &Options) -> Result<(), String> {
+    let store = Store::open(options.folder.clone())?;
+    let (mut open, mut repaired) = (0, 0);
+    for record in store.findings() {
+        let ours = excel::ours_alone(&record.cells, &record.formula, &record.settings);
+        if excel::judge(&record.excel, &ours) == excel::Verdict::Same {
+            repaired += 1;
+            continue;
+        }
+        open += 1;
+        println!(
+            "{}\t{}\t{}\tExcel {}\tours {}",
+            record.function, if record.ordinary { "everyday" } else { "odd" }, record.finding.case,
+            crate::cell_ask::shown(&record.excel), crate::cell_ask::shown(&ours)
+        );
+    }
+    println!("{open} open, {repaired} repaired since they were found");
+    Ok(())
+}
+
+/// Keeps the findings that are not yet kept as cell-context sets, the form in which the function sweep reads
+/// differences and repairs are tested: the questions here, Excel's answers in the evidence repository.
+fn keep(root: &Path, options: &Options) -> Result<(), String> {
+    let store = Store::open(options.folder.clone())?;
+    let done = store.published();
+    let mut groups: BTreeMap<String, Vec<Record>> = BTreeMap::new();
+    for record in store.findings() {
+        let asked = record.finding.property == "same answer as Excel" && !done.contains(&record.finding.signature);
+        if asked && (options.functions.is_empty() || options.functions.contains(&record.function)) {
+            groups.entry(record.settings.to_string()).or_default().push(record);
+        }
+    }
+    let evidence = crate::legacy::legacy_root(root).path.join(crate::evidence::CHECKOUT).join(crate::cell_context::ANSWERS);
+    let stamp: String = crate::accept::utc_now().chars().filter(char::is_ascii_alphanumeric).take(13).collect();
+    for (i, records) in groups.values().enumerate() {
+        let name = format!("fuzz-{stamp}-{}", i + 1);
+        let (questions, answers) = store::as_set(&name, &records.iter().collect::<Vec<_>>());
+        let file = format!("functions-{name}.json");
+        crate::cell_ask::write_set(&root.join(crate::cell_context::CASES).join(&file), &questions)?;
+        crate::cell_ask::write_set(&evidence.join(&file), &answers)?;
+        store.publish(&records.iter().map(|r| r.finding.signature.clone()).collect::<Vec<_>>())?;
+        println!("{} findings in {file}, here and in the evidence repository", records.len());
+    }
+    Ok(())
+}
+
+fn status(options: &Options) -> Result<(), String> {
+    let store = Store::open(options.folder.clone())?;
+    let visits = store.visits();
+    let last: BTreeMap<&str, &store::Visit> = visits.iter().map(|v| (v.function.as_str(), v)).collect();
+    println!("function\tvisits\tlast\tsettled\tseen\tfindings\tExcel seconds");
+    for (function, visit) in &last {
+        let mine = || visits.iter().filter(|v| v.function == *function);
+        println!(
+            "{function}\t{}\t{}\t{}\t{}\t{}\t{:.0}",
+            mine().count(), visit.at, visit.settled, visit.seen, mine().map(|v| v.findings).sum::<usize>(),
+            mine().map(|v| v.excel_seconds).sum::<f64>()
+        );
+    }
+    println!("{} functions, {} questions, {} findings", last.len(), visits.iter().map(|v| v.asked).sum::<usize>(), store.findings().len());
+    Ok(())
+}
+
+pub fn run(args: &[String]) -> ExitCode {
+    let root = crate::corpus::repository_root();
+    let done = (|| {
+        let (verb, rest) = args.split_first().ok_or(USAGE)?;
+        let options = options(rest)?;
+        if ["run", "explore"].contains(&verb.as_str()) {
+            explore::watch(std::time::Duration::from_secs(60));
+        }
+        // A LAMBDA may recurse as deep as Excel lets it.
+        crate::cell_context::on_a_deep_stack(|| match verb.as_str() {
+            "run" => run_visits(&root, &options),
+            "explore" => explore(&root, &options),
+            "recheck" => recheck(&options),
+            "keep" => keep(&root, &options),
+            "status" => status(&options),
+            _ => Err(USAGE.to_owned()),
+        })
+    })();
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}

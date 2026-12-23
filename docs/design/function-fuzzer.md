@@ -1,0 +1,101 @@
+# The function fuzzer (`cargo xtask fuzz smart`)
+
+One program looks for worksheet functions that answer otherwise than Excel (dc-ztvv.26.134). It takes the
+place of the steered, sweep, deep, fractal and patient-zero fuzzers. The workbook fuzzer is a program of its
+own ([workbook-fuzzer.md](workbook-fuzzer.md)) and shares its core, `tools/smart-fuzz`.
+
+## Why another one
+
+From 10 to 22 December 2026 the deep fuzzer compared 1.83 billion values in 121 hours of Excel's time and
+confirmed 1,009 differences, 922 of them by 15 December. The 1.34 billion values of 19 to 21 December gave 39. Three
+things held it back:
+
+- It could not tell which cases show something new. Only RATE, IRR and YIELD had routes marked by hand.
+- It asked again what Excel had already agreed on, in code that had not changed.
+- Odd numbers crowded out everyday ones, so FORECAST.ETS passed 1,900 random histories and missed the
+  season in 185 of 496 ordinary seasonal ones.
+
+Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second on one core.
+
+## How it works
+
+1. **It sees which code a call reaches.** The program is built with one counter for each of the 110,507 places in
+   CalcFunc and CalcFml where the code can go one way or another (LLVM's inline counters, set by the launcher in
+   `tools/xtask/src/covered.rs`, stable Rust, Linux). The places a call reaches, how often in eight steps, and the
+   kind of its answer are the call's behaviours. This holds for every function and needs no marks in the code.
+2. **A behaviour is settled only when Excel has agreed on a case that shows it.** The few cases that settle something
+   are kept with Excel's answer. Each visit first judges them with today's code: changed code shows as
+   differences or as behaviours that are not settled, and is asked again without anyone's doing.
+3. **Cases come from many generators**, each an arm with a path `way/detail/FUNCTION`:
+
+   | Way | Cases |
+   |---|---|
+   | `ordinary` | What people have in workbooks, by the meaning of each argument: money, rates, dates, series with a season, words, criteria |
+   | `region`, `shape` | The regions, hint files and designed shapes of the older fuzzers |
+   | `designed` | The rows of the designed batches, `tools/xtask-harness/fuzz/batches`, where earlier faults were |
+   | `change` | A kept case with one thing changed |
+   | `border` | Two neighbouring numbers between which our code goes another way, found by halving |
+   | `constant` | Numbers written in the function's own source, and their neighbours |
+   | `related` | Values that showed a difference in any function, in arguments of the same meaning |
+
+   Half of every round is everyday cases whatever they reach, because a wrong number can come from code that has
+   been reached a thousand times.
+4. **Functions learn from each other.** An arm is rated by new differences and new behaviours for each second. A function
+   without a record of its own is rated as others are. A difference in one function brings its relatives (same
+   source file or family) forward in the queue and gives them its values. The queue also counts use, changed code, time since
+   the last visit and behaviour not yet settled.
+5. **Excel is asked sheets of up to 128 cases**, behind all other work, and never a case with a record of
+   stopping it (`cell_never.rs`). When a sheet keeps Excel busy its cases are asked alone until the one is found; it is
+   recorded as a finding, and the run ends after two such.
+6. **A new kind of difference is made simple** by cutting it down against Excel, 64 cuts at a time, and asked once more
+   in a workbook of its own. Only then is it a finding.
+
+## What it leaves
+
+A folder, `~/function-fuzzer` unless given:
+
+| File | Holds |
+|---|---|
+| `findings.jsonl` | Each finding: the simple case, both answers, the Excel build, culture and separators, the commit, the seed, and whether the numbers are everyday ones |
+| `kept/FUNCTION.jsonl` | The cases that settle behaviour, with Excel's answers |
+| `visits.jsonl` | One line a visit: asked, agreed, differed, settled, Excel seconds |
+| `arms.tsv` | What each arm has been worth |
+| `PAUSE` | Put there by anyone: nothing is asked while it is there, and a run ends |
+
+Matching answers are not stored beyond the kept cases: asking again is cheaper.
+
+`cargo xtask fuzz smart recheck` judges all findings with the present code, without Excel, and lists those still open.
+`cargo xtask fuzz smart keep` makes the findings permanent tests: a cell-context set `functions-fuzz-*.json` with the
+questions here and Excel's answers in the evidence repository. The function sweep reads differences from those sets and
+lists them in `crates/calc-func/function-leftovers.tsv` under the family's bead. A wrong answer to everyday input is a P1.
+
+## Rules
+
+- At most one of the Excels at a time, 6 hours of Excel's time a day, and none while a slot is reserved
+  (`--reserved FILE`, `~/codex-runs/EXCEL-RESERVED` unless given, looked at before each request). An hourly run of
+  900 seconds keeps to that. A run starts only when the service answers a simple question within a minute.
+- Culture and separators are recorded with each answer, and kept answers of other settings are left aside.
+- Excel takes the Windows region when it starts. A run names the culture it expects (`--culture`), and answers of
+  a worker whose culture or separators differ from the first answer's are set aside, not counted as differences.
+- Excel is asked through its documented interfaces only.
+- When our own code does not end a call within 60 seconds, the program shows the call and ends.
+
+## What it replaced
+
+Taken out on 23 December 2026 (dc-ztvv.26.134). The last commit that holds them is a908c95e7. Their results (visit
+logs, found differences, the designed cases asked, the scripts that ran them) are saved in the project's own files, not
+here, because they name machines. The differences they found stay in the witness sets and beads.
+
+| Retired | What it did | What does it now |
+|---|---|---|
+| `fuzz --func F` (steered) | Rounds over regions, weighted towards marked routes in three functions | Counters for all code; the regions are the arm `region` |
+| `fuzz sweep`, `sweep-worker` | 64 to 512 cases a function in a fixed order, a bead for each cluster | The queue; one finding for each kind of difference |
+| `--fractal-depth`, `boundary` windows | Closed in on borders by powers of ten, of two, then neighbours, and mapped Excel's own border | The arm `border` asks both neighbours at our border; shrinking closes in on Excel's |
+| `--patient-zero`, `--resweep` | Took a failing case to related functions, asked again after the fix | The arm `related`; behaviour that a fix changes is unsettled and is asked again |
+| `--validate-textures`, `texture` | Kept interesting matching cases | `kept/FUNCTION.jsonl`, cases that settle behaviour |
+| `--verify-storage`, `--audit-bank` | Checked that no matching answers were stored | Nothing to check: they are not stored |
+| `--all-catalogue --dry-run` | Made 1,000 valid cases of each function without Excel | A test in `spec_gen.rs`, and `fuzz smart explore` |
+| `fuzz coverage` | Added all runs ever made into `crates/calc-func/fuzz-status.tsv` | The table stands as it was; one made from the present state is to take its place (dc-1xayr) |
+
+`fuzz deep` is out of use and goes after the first runs of this one. Still in use: `fuzz batch` (a designed batch
+asked whole), `fuzz canary` (the canary sets) and `fuzz readers` (hostile files for the file readers).
