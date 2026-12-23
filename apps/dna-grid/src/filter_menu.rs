@@ -338,7 +338,7 @@ fn element(event: &MouseEvent) -> Option<Element> {
 }
 
 /// Keeps a menu that would leave the window inside it.
-fn inside(x: i32, y: i32) -> String {
+pub(super) fn inside(x: i32, y: i32) -> String {
     format!("min(0px, 100vw - 1px - {x}px - 100%) min(0px, 100vh - 1px - {y}px - 100%)")
 }
 

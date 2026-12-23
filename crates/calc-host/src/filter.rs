@@ -109,19 +109,10 @@ pub fn prepare_filter_by_cell(
             let page = crate::project(host, &ProjectionRequest { cells: vec![at] })
                 .map_err(|e| e.to_string())?;
             let value = page.cells()[0].value();
-            let number = value.shown().and_then(|value| value.as_number());
-            let date = number.filter(|_| dated(host, at)).and_then(|number| menu::date_parts(host, number));
-            let criteria = if let Some(date) = date {
-                // The day alone, unless the column has times on it.
-                let listed = collect_filter_values(host, &AutoFilter::new(area), table, at.column());
-                let day = listed.is_ok_and(|listed| listed.values.iter().any(|value| value.date == date[..3]));
-                let groups = vec![date[..if day { 3 } else { 6 }].to_vec()];
-                FilterCriteria::Dates { groups, values: Vec::new(), blank: false }
-            } else {
-                let text = filter_value_text(host, at, value)?;
-                let blank = text.is_empty();
-                FilterCriteria::Values { values: if blank { Vec::new() } else { vec![text] }, blank }
-            };
+            // A date is kept by its text too, so only the cells that show it stay (Excel, dc-2y7n7).
+            let text = filter_value_text(host, at, value)?;
+            let blank = text.is_empty();
+            let criteria = FilterCriteria::Values { values: if blank { Vec::new() } else { vec![text] }, blank };
             FilterChange::EnableColumn { area, column: at.column(), criteria: Some(criteria) }
         }
         SelectedCellFilter::Fill | SelectedCellFilter::Font => FilterChange::SelectedColor {
@@ -278,16 +269,17 @@ fn filter_value_text(host: &HostState, at: CellKey, value: &ProjectedValue) -> R
 }
 
 /// The text a list of values names a cell by: the shown text, whatever the column's width. Excel saves that text and
-/// matches on it: 1234.5 as 1,234.50 is not found as 1234.5 (Excel 16.0.20625, dc-2y7n7).
+/// matches on it letter by letter: 1234.5 shown as 1,234.50 is not found as 1234.5, nor where the thousands are parted by
+/// a space, and a third is 0.333333333 (Excel 16.0.20625, dc-2y7n7).
 fn criterion_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue) -> Result<String, String> {
     Ok(match value.core_ref() {
         CoreRef::Text(t) => t.to_string_lossy(),
         CoreRef::Number(n) => {
-            let general = host.number_format(at).is_none_or(|code| code.eq_ignore_ascii_case("general"));
-            Some(value).filter(|_| !general)
-                .and_then(|value| crate::automation::WorkbookAutomation::value_in_width(host, value, at, None).ok())
+            crate::automation::WorkbookAutomation::value_in_width(host, value, at, None).ok()
+                // Without the padding of an accounting format.
+                .map(|shown| shown.trim().to_owned())
                 // A number that its format does not show at all is named by its plain number.
-                .filter(|shown| !shown.trim().is_empty())
+                .filter(|shown| !shown.is_empty())
                 .unwrap_or_else(|| n.to_string())
         }
         CoreRef::Logical(b) => if b { "TRUE" } else { "FALSE" }.into(),
@@ -1161,6 +1153,7 @@ fn collect_filter_values(
     let (mut texts, mut numbers, mut dates) = (0, 0, 0);
     for cell in page.cells() {
         let mut text = filter_value_text(host, cell.at(), cell.value())?;
+        let label = text.clone();
         let chosen = !excluded.contains(&cell.at().row());
         if !text.is_empty() {
             let shown = cell.value().shown();
@@ -1198,8 +1191,6 @@ fn collect_filter_values(
             match values.entry((kind, text.to_lowercase())) {
                 Entry::Occupied(mut held) => held.get_mut().1.chosen |= chosen,
                 Entry::Vacant(place) => {
-                    let label = if kind == 0 { crate::shown_text(host, cell) } else { String::new() };
-                    let label = if label.trim().is_empty() { text.clone() } else { label };
                     place.insert((number, FilterValue { text, label, chosen, date }));
                 }
             }

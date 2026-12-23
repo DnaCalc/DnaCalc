@@ -10223,7 +10223,51 @@ fn dc_2y7n7__a_filter_matches_the_shown_text_and_plain_numbers_are_no_dates() {
     assert_eq!(hidden(&host, sheet), [2, 4, 5, 6]);
     operator.commit(revised(12, stamp(), ModelChange::FilterByCell { at: at(2, 2), by: CellFilter::Value })).unwrap();
     assert_eq!(hidden(&host, sheet), [3, 4, 5, 6]);
-    assert!(xml(&save()).contains("dateTimeGrouping=\"day\" year=\"2026\" month=\"1\" day=\"5\""));
+    // By the date's text, as Excel saves it.
+    assert!(xml(&save()).contains("<filter val=\"2026-01-05\"/>"), "{}", xml(&save()));
+    assert_eq!(menu(2).values.iter().filter(|value| value.1).map(|value| value.0.as_str()).collect::<Vec<_>>(), ["2026-01-05 00:00:00"]);
+}
+
+/// Excel on a computer that parts thousands with a space: the text of a filter is what the cell shows there.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_filter_keeps_the_text_of_the_region_without_padding() {
+    use calc_host::value::CellKey;
+    let (host, sheet) = workbook();
+    let list = |host: &SkinHost, sheet: Sheet, column| host.with_session(SelectionCause::Open, |session| {
+        let at = CellKey::new(sheet.id(), 1, column).unwrap();
+        calc_host::filter_menu(session.host(), at).unwrap().values.into_iter().map(|value| (value.text, value.label)).collect::<Vec<_>>()
+    });
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let columns = [["Amount", "1234.5", "-7"], ["Third", "=1/3", "1.5"]];
+    let entries = (1..).zip(&columns).flat_map(|(column, texts)| (1..).zip(texts).map(move |(row, text)| enter(at(row, column), *text))).collect();
+    let mut data = batch(1, entries);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let accounting = r##"_(* #,##0.00_);_(* \(#,##0.00\);_(* "-"??_);_(@_)"##;
+    operator.commit(format_cells(2, stamp(), vec![Area(at(2, 1), at(3, 1))], CellFormatting { number_format: Some(accounting.into()), ..Default::default() })).unwrap();
+    operator.commit(revised(3, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(3, 2)) })).unwrap();
+    let same = |texts: &[&str]| texts.iter().map(|text| (text.to_string(), text.to_string())).collect::<Vec<_>>();
+    assert_eq!(list(&host, sheet, 1), same(&["(7.00)", "1,234.50"]));
+    assert_eq!(list(&host, sheet, 2), same(&["0.333333333", "1.5"]));
+
+    for ((decimal, thousands), shown) in [((".", "\u{a0}"), ["1 234.50", "1.5"]), ((",", "."), ["1.234,50", "1,5"])] {
+        let profile = calc_host::FormatProfile::for_culture("en-ZA").unwrap().with_separators(decimal, thousands).unwrap();
+        let (host, sheet) = workbook_with_options(HostOptions { locale: Some(profile), ..Default::default() });
+        let operator = port(&host);
+        let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let entries = vec![enter(at(1, 1), "Amount"), enter(at(2, 1), "=2469/2"), enter(at(1, 2), "Half"), enter(at(2, 2), "=3/2")];
+        operator.commit(batch(1, entries)).unwrap();
+        operator.commit(format_cells(2, stamp(), vec![Area(at(2, 1), at(2, 1))], CellFormatting {
+            number_format: Some("#,##0.00".into()), ..Default::default()
+        })).unwrap();
+        operator.commit(revised(3, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(2, 2)) })).unwrap();
+        assert_eq!([1, 2].map(|column| list(&host, sheet, column).remove(0).0), shown);
+    }
 }
 
 /// The colors a filter arrow offers are those of the cells: a white fill counts, a table's style does not.
