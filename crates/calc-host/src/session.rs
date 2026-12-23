@@ -2032,7 +2032,15 @@ impl HostSession {
                     let anchors = self.spills_entered_into(&edits);
                     let shown = history.as_ref().and_then(|history| {
                         if let SkinHistory::Showing { sheet, selection, .. } = history {
-                            return Some(selection.clone().map_or_else(|| self.shown_on(*sheet), Shown::from));
+                            // A chart sheet that these edits insert is not in the workbook yet.
+                            let new_chart = edits.iter().any(|edit| {
+                                matches!(edit, CellEdit::Sheet(calc_doc_model::SheetEdit::InsertChartSheet { .. }))
+                            });
+                            return Some(match selection {
+                                Some(selection) => selection.clone().into(),
+                                None if new_chart => Shown { chart: Some(*sheet), ..Shown::default() },
+                                None => self.shown_on(*sheet),
+                            });
                         }
                         self.selection_after_merge(&edits).map(Shown::from).or_else(|| {
                             // The tab menu's Delete and Hide leave the sheet for the next visible

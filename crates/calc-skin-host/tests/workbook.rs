@@ -10761,13 +10761,14 @@ fn dc_sei2d__charts_shapes_and_pictures_are_copied_pasted_duplicated_and_moved_t
     assert_eq!(facts(&host, sheet), held.1);
 
     // Move Chart on that chart sheet: a new name, and to the worksheet, which takes the chart sheet away; back with Undo.
-    let own = ask(&port(&host), query::Summary).sheets[1].sheet;
+    let own = ask(&port(&host), query::Summary).chart_sheet.expect("the chart sheet is active");
     let SourceRef::Object { name, .. } = read_objects(&port(&host), own).charts[0].source.clone() else { panic!("a chart is an object") };
     run(ModelChange::MoveChart { sheet: own, name: name.clone(), to: ChartDestination::NewSheet("Sales".into()) }).unwrap();
     assert_eq!(sheets(&host)[1], ("Sales".to_owned(), true));
     let on_sheet = held.1.0.len();
     run(ModelChange::MoveChart { sheet: own, name, to: ChartDestination::Object(sheet) }).unwrap();
     assert_eq!((sheets(&host).len(), facts(&host, sheet).0.len()), (held.0, on_sheet + 1));
+    assert_eq!(ask(&port(&host), query::Summary).chart_sheet, None, "the worksheet with the chart is active");
     operator.run(Operation::Undo).unwrap();
     while host.advance() {}
     assert_eq!((sheets(&host).len(), sheets(&host)[1].0.clone(), facts(&host, sheet)), (held.0 + 1, "Sales".to_owned(), held.1));
