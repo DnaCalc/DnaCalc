@@ -847,9 +847,7 @@ impl HostState {
             }
             // Without a title of its own, a chart of one series shows the series' name, unless the
             // title was deleted.
-            let title = chart.title.clone()
-                .or_else(|| chart.title_series().map(|series| self.series_display_name(sheet, series, series.index as usize)))
-                .or_else(|| chart.automatic_title().then(|| "Chart Title".into()));
+            let title = self.shown_chart_title(sheet, chart);
             views.push(ChartView {
                 name: chart.name.clone(),
                 part: chart.part.clone(),
@@ -1011,6 +1009,13 @@ impl HostState {
             }
         }
         Some(areas)
+    }
+
+    /// The chart's title as it shows: its own, or the automatic one.
+    pub fn shown_chart_title(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> Option<String> {
+        chart.title.clone()
+            .or_else(|| chart.title_series().map(|series| self.series_display_name(sheet, series, series.index as usize)))
+            .or_else(|| chart.automatic_title().then(|| "Chart Title".into()))
     }
 
     /// The name a series shows: the text of the cell it names, else `Series<n>` (dc-piw0 Q6).
@@ -3339,6 +3344,15 @@ pub(crate) fn prepare_create_empty(
     assemble(host, sheet, kind, Vec::new(), 0, false, new, &fail)
 }
 
+/// The first line of numbers of a scatter chart is its X values, and so is that of a bubble chart where the others make
+/// pairs of Y values and sizes.
+pub(crate) fn with_x_values(shape: SourceShape, area: calc_value::GridArea, layout: &mut crate::chart_source::SourceLayout) {
+    let lines = if layout.rows { area.row_count() } else { area.column_count() };
+    if layout.categories == 0 && lines > 1 && (shape == SourceShape::Points || shape == SourceShape::Bubbles && lines % 2 == 1) {
+        layout.categories = 1;
+    }
+}
+
 /// Insert > Charts: a chart of `kind` over `selected`, made in one step as `Shapes.AddChart2` makes it (a title, a
 /// legend once there is data, the default 360 by 216 points) in the middle of the cells `shown`. Without data at the
 /// selection the chart is empty.
@@ -3360,19 +3374,10 @@ pub(crate) fn prepare_insert(
         let shape = SourceShape::of(kind);
         // Rows or columns as for any other chart, also for a bubble chart and a stock (Excel, dc-zjsg.6).
         let mut layout = crate::chart_source::source_layout(host, area, None, None);
-        let scatter = shape == SourceShape::Points;
-        let lines = if layout.rows { area.row_count() } else { area.column_count() };
-        // Three lines of numbers are the X values, the Y values and the sizes.
-        if shape == SourceShape::Bubbles && layout.categories == 0 && lines % 2 == 1 && lines > 1 {
-            layout.categories = 1;
-        }
-        // The first line of a scatter chart's numbers is its X values.
-        if scatter && layout.categories == 0 && lines > 1 {
-            layout.categories = 1;
-        }
+        with_x_values(shape, area, &mut layout);
         categories = layout.categories > 0;
         series = make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
-        if scatter && !categories {
+        if shape == SourceShape::Points && !categories {
             return Err("Select X values beside the Y values for a scatter chart.".into());
         }
     }
