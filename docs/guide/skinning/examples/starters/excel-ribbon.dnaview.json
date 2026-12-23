@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "107fd199c0bca292",
+      "revision": "3c35a4dbc16a3c29",
       "tabs": [
         {
           "command": "file.page",
@@ -1926,14 +1926,11 @@
                   "label": "Normal"
                 },
                 {
+                  "command": "classic.new-cell-style",
                   "id": "TabHome.GroupStyles.CellStylesGallery.CellStyleNew",
                   "keytip": "N",
                   "kind": "button",
-                  "label": "New Cell Style...",
-                  "unavailable": {
-                    "owner": "dc-coi23",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "New Cell Style..."
                 },
                 {
                   "id": "TabHome.GroupStyles.CellStylesGallery.CellStylesMerge",
@@ -4875,14 +4872,11 @@
                   "label": "Manual"
                 },
                 {
+                  "command": "calc.format-stale-values",
                   "id": "TabFormulas.GroupCalculation.CalculationOptionsMenu.StaleValueNotification",
                   "keytip": "S",
                   "kind": "toggle",
-                  "label": "Format Stale Values",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Format Stale Values"
                 }
               ],
               "icon": "calculation-options",
@@ -5758,15 +5752,12 @@
               "line": "tall"
             },
             {
+              "command": "classic.consolidate",
               "id": "TabData.GroupDataTools.Consolidate",
               "keytip": "N",
               "kind": "button",
               "label": "Consolidate...",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "id": "TabData.GroupForecast",
@@ -6404,14 +6395,11 @@
               }
             },
             {
+              "command": "grid.focus-cell",
               "id": "TabView.GroupViewShowHide.FocusActiveCell",
               "kind": "toggle",
               "label": "Focus Cell",
-              "line": "third-of-three",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "third-of-three"
             },
             {
               "id": "TabView.GroupViewShowHide.ViewRulerExcel",

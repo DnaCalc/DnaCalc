@@ -19863,6 +19863,46 @@ fn dc_sei2d__remove_duplicates_and_subtotals_of_a_range() {
     invoke_kind(&model, &sub("A1:B8"), "RemoveSubtotal", InvokeKind::Method, vec![]).unwrap();
 }
 
+/// dc-1g3je: Range.TextToColumns cuts at delimiters or after characters; FieldInfo says how each field is read, and a
+/// cell below the range that holds text stays.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1g3je__text_to_columns_of_a_range() {
+    let (_host, model) = setup();
+    let sheets = worksheets(&model);
+    let first = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
+    let sub = |a: &str| obj(invoke(&model, &first, "Range", vec![AutoValue::text(a)]).unwrap());
+    let shown = |a: &str| match invoke_kind(&model, &sub(a), "Text", InvokeKind::Get, vec![]).unwrap() {
+        AutoValue::Text(text) => text.to_string_lossy(),
+        other => panic!("{other:?}"),
+    };
+    let array = |values: Vec<AutoValue>| AutoValue::Array(Box::new(calc_object_model::AutoArray::vector(0, values)));
+    let info = |pairs: &[(i32, i32)]| array(pairs.iter().map(|(a, b)| array(vec![AutoValue::I4(*a), AutoValue::I4(*b)])).collect());
+    for (cell, text) in [("A1", "007,Ann,x,3"), ("A2", "\"x,5\",Bo,y,4"), ("A3", "9,below")] {
+        put_value(&model, &sub(cell), AutoValue::text(text)).unwrap();
+    }
+    let missing = || AutoValue::Missing;
+    let yes = || AutoValue::Bool(true);
+    let delimited = |to: AutoValue, fields| {
+        vec![to, AutoValue::I4(1), missing(), missing(), missing(), missing(), yes(), missing(), missing(), missing(), fields]
+    };
+    let run = |args| invoke_kind(&model, &sub("A1:A2"), "TextToColumns", InvokeKind::Method, args);
+    run(delimited(AutoValue::Object(sub("C1")), info(&[(1, 2), (3, 9)]))).unwrap();
+    assert_eq!([shown("C1"), shown("D1"), shown("E1"), shown("F1")], ["007", "Ann", "3", ""]);
+    assert_eq!([shown("C2"), shown("E2"), shown("A1"), shown("C3")], ["x,5", "4", "007,Ann,x,3", ""]);
+    // Without a destination the fields begin in the cells themselves.
+    run(delimited(missing(), missing())).unwrap();
+    assert_eq!([shown("A1"), shown("B1"), shown("D1"), shown("A3")], ["7", "Ann", "3", "9,below"]);
+    put_value(&model, &sub("H1"), AutoValue::text("ab12cd")).unwrap();
+    let fixed = vec![missing(), AutoValue::I4(2), missing(), missing(), missing(), missing(), missing(), missing(), missing(), missing(),
+        info(&[(0, 1), (2, 1), (4, 9)])];
+    invoke_kind(&model, &sub("H1"), "TextToColumns", InvokeKind::Method, fixed).unwrap();
+    assert_eq!([shown("H1"), shown("I1"), shown("J1")], ["ab", "12", ""]);
+    // Several columns at once are refused, as is a field type that does not exist.
+    assert!(invoke_kind(&model, &sub("A1:B2"), "TextToColumns", InvokeKind::Method, delimited(missing(), missing())).is_err());
+    assert!(run(delimited(missing(), info(&[(1, 77)]))).is_err());
+}
+
 /// dc-oxh8w.71: Range.AdvancedFilter xlFilterCopy copies the header and the records that meet the criteria range
 /// (the database-function criteria: a row of conditions per alternative, text matches a prefix, operators), to the
 /// CopyToRange; Unique drops repeated records; bad Action or a missing CopyToRange is 1004; in-place is a typed refusal.
@@ -20275,12 +20315,10 @@ fn list_column_delete_moves_cells_left_and_drops_the_deleted_columns_filter() {
 
     fill(&host, (8, 8), &[&["=SUM(Table1[Units])"]]);
     let remaining = obj(invoke(&model, &columns, "Item", vec![AutoValue::I4(2)]).unwrap());
-    let revision = host.session.borrow().host().revision();
-    let refused = invoke_kind(&model, &remaining, "Delete", InvokeKind::Method, vec![]);
-    assert!(matches!(refused, Err(AutoError::NotModelled { what, .. })
-        if what.contains("structured reference uses the deleted table column")));
-    assert_eq!(host.session.borrow().host().revision(), revision);
-    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 2);
+    invoke_kind(&model, &remaining, "Delete", InvokeKind::Method, vec![]).unwrap();
+    // As Excel does (2026-12-23), a reference that names the deleted column is lost.
+    assert_eq!(text(&model, &range(&model, "H8"), "Formula"), "=SUM(#REF!)");
+    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 1);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -26257,4 +26295,25 @@ fn dc_g4sfl_cell_formats_follow_allow_formatting_cells() {
     bold("D2").unwrap();
     protect(true, false);
     bold("A3").unwrap();
+}
+
+/// With "Select locked cells" off, Range.Select still selects a locked cell and Application.Goto fails (Excel
+/// 16.0.20625, docs/research/protection-2026-12-22).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_5m6h8__goto_a_locked_cell_fails_where_only_unlocked_cells_are_selected() {
+    let (host, model) = setup();
+    let app = model.application();
+    {
+        let mut session = host.session.borrow_mut();
+        let sheet = session.host().sheets()[0].id();
+        let protect = calc_host::ProtectSheet { contents: true, no_select: [true, false], ..Default::default() };
+        session.protect_sheet(sheet, &protect).unwrap();
+    }
+    let cell = || obj(invoke(&model, &app, "Range", vec![AutoValue::text("H20")]).unwrap());
+    let refused = invoke_kind(&model, &app, "Goto", InvokeKind::Method, vec![AutoValue::Object(cell())]);
+    assert!(refused.is_err(), "{refused:?}");
+    invoke_kind(&model, &cell(), "Select", InvokeKind::Method, vec![]).unwrap();
+    let selection = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
+    assert_eq!(text(&model, &selection, "Address"), "$H$20");
 }

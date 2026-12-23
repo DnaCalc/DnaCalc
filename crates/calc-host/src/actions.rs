@@ -278,6 +278,8 @@ pub enum StyleChange {
         name: String,
         /// Optional `cell_formats` index from `BasedOn:=Range`.
         based_on: Option<u32>,
+        /// The parts of the format that the style sets; those the copied format sets when `None`.
+        parts: Option<calc_session_types::StyleParts>,
     },
     /// Delete a style added after the workbook was opened; cells using it revert to Normal (ww21).
     Remove {
@@ -2008,7 +2010,7 @@ fn imported_style_unwritable(host: &HostState, xf_id: u32) -> Result<(), String>
 fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEdit>, String> {
     let mut styles = (**host.styles()).clone();
     match change {
-        StyleChange::Add { name, based_on } => {
+        StyleChange::Add { name, based_on, parts } => {
             if name.encode_utf16().count() > 255 {
                 return Err("Use a style name of at most 255 characters".into());
             }
@@ -2025,7 +2027,7 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
                 .find(|s| s.name == "Normal")
                 .map(|s| s.xf_id)
                 .ok_or("The workbook has no Normal style to copy")?;
-            let base = match based_on {
+            let mut base = match based_on {
                 Some(cell_xf_index) => {
                     let cell_xf = styles
                         .cell_formats
@@ -2062,6 +2064,14 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
                     .ok_or("The Normal style's format is missing")?
                     .clone(),
             };
+            if let Some(parts) = parts {
+                base.apply_number_format = parts.number;
+                base.apply_alignment = parts.alignment;
+                base.apply_font = parts.font;
+                base.apply_border = parts.border;
+                base.apply_fill = parts.fill;
+                base.apply_protection = parts.protection;
+            }
             let xf_id = styles.cell_style_formats.len() as u32;
             styles.cell_style_formats.push(base);
             styles.cell_styles.push(calc_doc_model::CellStyle {
@@ -3009,7 +3019,7 @@ fn sort_rows(
     let page =
         crate::project(host, &crate::ProjectionRequest { cells }).map_err(|e| e.to_string())?;
     if page.cells().iter().any(|cell| {
-        !matches!(cell.value(), crate::ProjectedValue::Empty) && cell.value().current().is_none()
+        !matches!(cell.value(), crate::ProjectedValue::Empty) && cell.value().shown().is_none()
     }) {
         return Err(unavailable(
             "keys without current calculated values; calculate the range first",
@@ -3213,7 +3223,7 @@ fn value_order(
     if !fixed_rows.is_empty() && sort_arguments + 2 <= 255 {
         let hidden_labels: BTreeSet<_> = page.cells().iter().filter_map(|cell| {
             let row = cell.at().row();
-            let text = fixed_rows.contains(&row) && cell.value().current().is_some_and(|value| value.as_text().is_some());
+            let text = fixed_rows.contains(&row) && cell.value().shown().is_some_and(|value| value.as_text().is_some());
             text.then_some(row - first + 1)
         }).collect();
         let encode = |positions: &BTreeSet<u32>| {
@@ -3537,7 +3547,7 @@ fn sort_option_keys(
     let mut widths = vec![0; keys.len()];
     if options.case_sensitive {
         for cell in compared() {
-            let value = cell.value().current();
+            let value = cell.value().shown();
             if let Some(text) = value.as_deref().and_then(|v| v.as_text()) {
                 let units = text.utf16_code_units();
                 if units.len() > 52

@@ -6445,6 +6445,68 @@ fn dc_s9mzo__format_as_table_and_cell_styles() {
     assert!(apply(9, "No Such Style").is_err());
     operator.run(Operation::Undo).unwrap();
     assert_eq!(shown().2, "50%");
+
+    // A new style takes the parts that are asked for from the cell, here its fill alone.
+    let add = |number, name: &str| operator.commit(revised(number, stamp(), ModelChange::AddCellStyle {
+        at: at(6, 1), name: name.into(), parts: calc_skin::StyleParts { fill: true, ..Default::default() },
+    }));
+    add(10, "Mine").unwrap();
+    assert!(add(11, "mine").is_err(), "the name is taken");
+    assert_eq!(cells().chosen.as_deref(), Some("Percent"), "the cell keeps its style");
+    let mine = cells().styles.into_iter().find(|style| style.name == "Mine").unwrap();
+    assert_eq!((mine.heading.as_str(), mine.samples[0].fill, mine.samples[0].ink), ("Custom", good.fill, None));
+    apply(12, "Normal").unwrap();
+    assert_eq!(shown(), plain);
+    apply(13, "Mine").unwrap();
+    assert_eq!(shown(), (good.fill, plain.1, plain.2));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__consolidate_brings_ranges_together_by_position_or_by_label() {
+    use calc_skin::SubtotalFunction;
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    // A1:C3 and E1:G3 share the label East and the column Q2, in other places.
+    let rows = [
+        ["Area", "Q1", "Q2", "", "Area", "Q2", "Q3"],
+        ["East", "1", "2", "", "West", "5", "6"],
+        ["North", "3", "", "", "east", "7", "8"],
+    ];
+    let mut cells = Vec::new();
+    for (row, texts) in (1..).zip(rows) {
+        for (column, text) in (1..).zip(texts).filter(|(_, text)| !text.is_empty()) {
+            cells.push(enter(at(row, column), text));
+        }
+    }
+    let mut data = batch(1, cells);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let consolidate = |number, to, sources: &[&str], function, labels| {
+        let done = operator.commit(revised(number, stamp(), ModelChange::Consolidate {
+            to, sources: sources.iter().map(|text| text.to_string()).collect(), function, top_labels: labels, left_labels: labels,
+        }));
+        while host.advance() {}
+        done
+    };
+    let shown = |first, last| {
+        let page = ask(&operator, query::Cells { interest: Interest::Area(Area(first, last)) }).cells;
+        (first.2..=last.2).map(|row| (first.3..=last.3).map(|column| {
+            page.iter().find(|cell| cell.at == at(row, column)).map(|cell| cell.text.clone()).unwrap_or_default()
+        }).collect::<Vec<_>>().join("|")).collect::<Vec<_>>()
+    };
+    consolidate(2, at(10, 1), &["A1:C3", "$E$1:$G$3"], SubtotalFunction::Sum, true).unwrap();
+    assert_eq!(shown(at(10, 1), at(13, 4)), ["|Q1|Q2|Q3", "East|1|9|8", "North|3||", "West||5|6"]);
+    // By position the texts bring nothing, and a cell without numbers stays empty.
+    consolidate(3, at(20, 1), &["B2:C3", "F2:G3"], SubtotalFunction::Average, false).unwrap();
+    assert_eq!(shown(at(20, 1), at(21, 2)), ["3|4", "5|8"]);
+    assert!(consolidate(4, at(30, 1), &["Nowhere!A1"], SubtotalFunction::Sum, false).is_err());
+    assert!(consolidate(5, at(30, 1), &["A30:B31"], SubtotalFunction::Sum, false).is_err(), "nothing to bring together");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(shown(at(20, 1), at(21, 2)), ["|", "|"]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -6879,6 +6941,38 @@ fn dc_zjsg_7__the_selected_sparklines_change_group_and_clear() {
     let refused = edit(&[one(2, 6)], SparklineEdit::Color { point: None, color: FormatColor::Automatic });
     assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
 
+    // Edit Data: the references as the dialogs show them, one sparkline's data, the whole group elsewhere.
+    let sources = |row, column| ask(&operator, query::SparklineSourcesAt { at: at(row, column) });
+    assert_eq!(sources(4, 4), None);
+    let facts = sources(2, 6).unwrap();
+    assert_eq!((facts.data.as_deref(), facts.group_data.as_deref(), facts.cells.as_deref(), facts.dates, facts.square),
+        (Some("A2:D2"), Some("A1:D3"), Some("$F$1:$F$3"), None, false));
+    edit(&[one(2, 6)], SparklineEdit::Data("=A1:A3".into())).unwrap();
+    assert_eq!(shown(2, 6).unwrap().values, [Some(3.0), Some(13.0), Some(23.0)]);
+    assert_eq!(sources(2, 6).unwrap().group_data, None);
+    operator.run(Operation::Undo).unwrap();
+    edit(&[one(2, 6)], SparklineEdit::Place { data: "A1:C3".into(), cells: "G1:G3".into() }).unwrap();
+    assert!(shown(2, 6).is_none());
+    assert_eq!((shown(2, 7).unwrap().values.len(), shown(2, 7).unwrap().weight), (3, 2.25));
+    assert!(sources(2, 7).unwrap().square);
+    edit(&[one(2, 7)], SparklineEdit::SwitchRowColumn).unwrap();
+    assert_eq!(shown(2, 7).unwrap().values, [Some(-4.0), Some(6.0), Some(16.0)]);
+    edit(&[one(2, 7)], SparklineEdit::SwitchRowColumn).unwrap();
+    assert_eq!(shown(2, 7).unwrap().values, [Some(13.0), Some(6.0), Some(-1.0)]);
+    edit(&[one(2, 7)], SparklineEdit::Dates("A1:A3".into())).unwrap();
+    assert_eq!((sources(1, 7).unwrap().dates.as_deref(), shown(1, 7).unwrap().positions.len()), (Some("A1:A3"), 3));
+    let several = SparklineEdit::Several(vec![SparklineEdit::Dates(String::new()), SparklineEdit::Empty(EmptyPoints::Span), SparklineEdit::HiddenData(true)]);
+    edit(&[one(2, 7)], several).unwrap();
+    let line = shown(3, 7).unwrap();
+    assert!((line.positions.is_empty(), line.empty, line.hidden_data) == (true, EmptyPoints::Span, true));
+    for wrong in [
+        SparklineEdit::Data("A1:B2".into()), SparklineEdit::Data("nothing".into()),
+        SparklineEdit::Place { data: "A1:C3".into(), cells: "G1:G4".into() },
+    ] {
+        assert!(edit(&[one(2, 7)], wrong).is_err());
+    }
+    edit(&[one(2, 7)], SparklineEdit::Place { data: "A1:D3".into(), cells: "F1:F3".into() }).unwrap();
+
     // Both groups at once.
     edit(&[rows, columns], SparklineEdit::Axis(true)).unwrap();
     edit(&[rows, columns], SparklineEdit::Lowest(SparklineEnd::Value(-50.0))).unwrap();
@@ -6903,8 +6997,14 @@ fn dc_zjsg_7__the_selected_sparklines_change_group_and_clear() {
     edit(&[one(1, 6), one(5, 2)], SparklineEdit::Clear).unwrap();
     assert!(shown(1, 6).is_none() && shown(5, 2).is_none() && shown(2, 6).is_some());
     assert_eq!(groups(), [5]);
+    // Ungroup and Group take the selected sparklines alone (Excel 16.0.20625, 23 December 2026).
     edit(&[one(2, 6)], SparklineEdit::Ungroup).unwrap();
-    assert_eq!(groups(), [1; 5]);
+    assert_eq!(groups(), [1, 4]);
+    edit(&[one(2, 6), one(5, 1)], SparklineEdit::Group).unwrap();
+    assert_eq!(groups(), [2, 3]);
+    assert!(edit(&[one(2, 6)], SparklineEdit::Group).is_err());
+    edit(&[one(2, 6), one(3, 6), one(5, 3)], SparklineEdit::Ungroup).unwrap();
+    assert_eq!(groups(), [1, 1, 1, 1, 1]);
     edit(&[one(2, 6), columns], SparklineEdit::ClearGroups).unwrap();
     assert_eq!(groups(), [1]);
     let refused = edit(&[one(9, 9)], SparklineEdit::Clear);
@@ -8306,7 +8406,7 @@ fn accepted_spill_group(edit_first: bool) -> (SkinHost, calc_skin_host::Connecti
     (host, operator, sheet)
 }
 
-fn selected(operator: &calc_skin_host::Connection) -> Vec<Area> {
+fn selected(operator: &impl WorkbookPort) -> Vec<Area> {
     let cells = ask(operator, query::Cells { interest: Interest::Selection }).cells;
     cells.iter().map(|cell| Area(cell.at, cell.at)).collect()
 }
@@ -9318,4 +9418,47 @@ fn dc_7xbin__an_entry_is_edited_as_its_format_shows_it() {
         after.iter().map(|cell| (&cell.shown.value, &cell.text)).collect::<Vec<_>>(),
         before.iter().map(|cell| (&cell.shown.value, &cell.text)).collect::<Vec<_>>(),
     );
+}
+
+/// Go To and the Name Box select the cells that a name stands for (dc-sei2d).
+#[test]
+fn dc_sei2d__a_defined_name_leads_to_its_cells() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+    });
+    let stamp = operator.commit(batch(1, vec![
+        enter(at(1, 1), "=SEQUENCE(4,4)"),
+        enter(at(10, 1), "=SEQUENCE(3,2)"),
+    ])).unwrap();
+    let mut names = batch(2, vec![
+        define("Rates", "=Sheet1!$B$2:$B$3"),
+        define("Two", "=Sheet1!$A$1:$A$2,Sheet1!$C$1"),
+        define("Spilled", "=Sheet1!$A$10#"),
+        define("Five", "=5"),
+    ]);
+    names.base = Some(stamp.model);
+    operator.commit(names).unwrap();
+    while host.advance() {}
+    let go = |name: &str| {
+        let target = ask(&operator, query::Resolve { address: name.into() });
+        operator.navigate(Target::Source(target))
+    };
+    for (name, cells) in [
+        ("rates", vec![at(2, 2), at(3, 2)]),
+        ("Two", vec![at(1, 1), at(2, 1), at(1, 3)]),
+        ("Spilled", (10..=12).flat_map(|row| [at(row, 1), at(row, 2)]).collect()),
+    ] {
+        go(name).unwrap();
+        let mut selected: Vec<_> = selected(&operator).into_iter().map(|cell| cell.0).collect();
+        let mut cells: Vec<_> = cells;
+        selected.sort();
+        cells.sort();
+        assert_eq!(selected, cells, "{name}");
+    }
+    let refused = go("Five").unwrap_err();
+    assert!(matches!(&refused, Refusal::Invalid { reason } if reason == "Five does not refer to a range of cells"), "{refused:?}");
 }

@@ -144,6 +144,10 @@ pub use filter::{
 };
 mod clear;
 mod duplicates;
+mod consolidate;
+pub use consolidate::Consolidation;
+mod split_text;
+pub use split_text::SplitField;
 mod subtotals;
 pub use subtotals::Subtotals;
 pub use duplicates::{Duplicates, find_duplicates, shown_text};
@@ -338,7 +342,7 @@ pub use calc_doc_model::{
     ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
 pub use shapes::{Points, ShapeChange, ShapeOrder};
-pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineView};
+pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineSources, SparklineView};
 mod review;
 pub use calc_doc_model::NoteStylePatch;
 pub use review::ReviewAction;

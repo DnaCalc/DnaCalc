@@ -130,11 +130,6 @@ fn areas(state: &State, source: &SourceRef) -> Option<Vec<GridArea>> {
     let host = held.host();
     match source {
         SourceRef::Object { sheet, name } => host.chart_reads(sheet.id(), name),
-        SourceRef::Name { scope, name } => {
-            let (area, spill) = host.stable_name_source(dependencies::lookup_name(host, scope, name).ok()?)?;
-            let spilled = spill.then(|| host.spill_area(area.first())).flatten();
-            Some(vec![spilled.unwrap_or(area)])
-        }
         source => query::source_areas(state, source).ok(),
     }
 }

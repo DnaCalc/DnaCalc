@@ -2147,6 +2147,8 @@ impl Session {
             structure_protected: protected(crate::dialogs::protection::structure_protected),
             formula_bar: protected(|session| session.local::<crate::formula_bar::FormulaBar>().shown()),
             all_notes: protected(|session| session.local::<crate::note_display::NoteDisplay>().all.get()),
+            focus_cell: protected(|session| session.local::<crate::focus_cell::FocusCell>().0.get()),
+            format_stale_values: protected(|_| crate::stale_values::format_stale_values()),
             calculation: {
                 let mode = || self.summary().and_then(|book| book.calculation);
                 if aim { mode() } else { untrack(mode) }

@@ -69,7 +69,7 @@ pub(crate) fn edit_permissions(state: &State, areas: &[Area], active: Key) -> Re
 
 /// Refuse a filter command that the sheet's protection does not allow a person.
 pub(crate) fn may_filter(host: &calc_host::HostState, at: CellKey, toggle: bool) -> Result<(), Refusal> {
-    if calc_host::filter_protected(host, at, toggle) {
+    if calc_host::filter_protected(host, at.sheet(), toggle) {
         return Err(Refusal::Protected(source_area(GridArea::cell(at))));
     }
     Ok(())
@@ -1407,7 +1407,7 @@ fn prepare_one(
                                 PastePart::All | PastePart::AllUsingSourceTheme => Some(PasteMode::All),
                                 PastePart::Formulas => Some(PasteMode::Formulas),
                                 PastePart::Values => Some(PasteMode::Values),
-                                PastePart::Formats => Some(PasteMode::Formats),
+                                PastePart::Formats | PastePart::Painted => Some(PasteMode::Formats),
                                 PastePart::Comments => Some(PasteMode::Comments),
                                 PastePart::Validation => Some(PasteMode::Validation),
                                 PastePart::AllExceptBorders => Some(PasteMode::AllExceptBorders),
@@ -1468,8 +1468,10 @@ fn prepare_one(
                         ranges_with_metadata.push(target);
                     }
                     let pasted = plan.into_edits(host).map_err(excel)?;
-                    let protected = host.sheet_contents_protected(to.sheet());
-                    edits.extend(if protected { calc_host::keep_locks(host, pasted) } else { pasted });
+                    // Format Painter brings the source's lock too (docs/research/protection-2026-12-22).
+                    let painted = matches!(contents, PasteContents::Special { part: PastePart::Painted, .. });
+                    let keep = !painted && host.sheet_contents_protected(to.sheet());
+                    edits.extend(if keep { calc_host::keep_locks(host, pasted) } else { pasted });
                 }
                 ModelChange::FillRange { selected, direction } => {
                     require_current_model(request, base.model)?;
@@ -1785,42 +1787,21 @@ fn prepare_one(
                         return Err(invalid("Split text as one workbook change"));
                     }
                     let (column, to) = (grid_area(*column)?, cell(*to)?);
-                    if column.column_count() != 1 {
-                        return Err(Refusal::Excel { reason: "Select cells of one column. They are split one column at a time.".into() });
-                    }
                     let session = state.session();
-                    let first_row = column.first().row();
-                    let texts = shown_texts(session.host(), column)?;
-                    for (at, text) in texts {
-                        let mut column = to.column();
-                        for (index, field) in split.fields(&text).into_iter().enumerate() {
-                            let read = reads.get(index).copied().unwrap_or_default();
-                            if read == calc_skin::SplitColumn::Skip {
-                                continue;
-                            }
-                            let place = CellKey::new(to.sheet(), to.row() + (at.row() - first_row), column)
-                                .map_err(|_| Refusal::Excel { reason: "The fields do not fit on the worksheet.".into() })?;
-                            column += 1;
-                            if !replace && place != at && before.cell(place).is_some() {
-                                return Err(Refusal::Excel { reason: calc_skin::SPLIT_REPLACES.into() });
-                            }
-                            rules(&session, place)?;
-                            let date = match read {
-                                calc_skin::SplitColumn::Date(order) => order.read(&field),
-                                _ => None,
-                            };
-                            let entry = if read == calc_skin::SplitColumn::Text && !field.is_empty() {
-                                let style = calc_skin::clipboard::CellStyle { number_format: Some("@".into()), ..Default::default() };
-                                styled.insert(place, style);
-                                TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&session, place, &format!("'{field}"))? }
-                            } else {
-                                session.prepare_pasted(place, date.as_deref().unwrap_or(&field))
-                                    .map_err(|error| entry_refusal(place, error))?
-                            };
-                            typed.push(entry.clone());
-                            edits.extend(entry.edits);
-                            areas.push(GridArea::cell(place));
-                        }
+                    let fields = session.split_fields(column, to, split, reads, *replace)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    for calc_host::SplitField { at, text, as_text } in fields {
+                        rules(&session, at)?;
+                        let entry = if as_text {
+                            let style = calc_skin::clipboard::CellStyle { number_format: Some("@".into()), ..Default::default() };
+                            styled.insert(at, style);
+                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&session, at, &format!("'{text}"))? }
+                        } else {
+                            session.prepare_pasted(at, &text).map_err(|error| entry_refusal(at, error))?
+                        };
+                        typed.push(entry.clone());
+                        edits.extend(entry.edits);
+                        areas.push(GridArea::cell(at));
                     }
                 }
                 ModelChange::RemoveDuplicates { selected, columns, header } => {
@@ -1910,7 +1891,7 @@ fn prepare_one(
                     if selected.iter().any(|area| area.sheet() != active.sheet()) {
                         return Err(invalid("Select sparklines of one worksheet"));
                     }
-                    let change = Box::new(crate::sparklines::edit(active, change)?);
+                    let change = Box::new(crate::sparklines::edit(state.session().host(), active, change)?);
                     let command = calc_host::WorkbookCommand::Sparkline {
                         sheet: active.sheet(),
                         revision: base.model.0,
@@ -1918,6 +1899,46 @@ fn prepare_one(
                     };
                     edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                     areas.extend(selected);
+                }
+                ModelChange::Consolidate { to, sources, function, top_labels, left_labels } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Consolidate as one workbook change"));
+                    }
+                    let to = cell(*to)?;
+                    let mut ranges = Vec::new();
+                    for text in sources {
+                        let wrong = || Refusal::Excel { reason: format!("Consolidation reference is not valid: {text}") };
+                        let source = SourceRef::parse(text, calc_skin::Notation::A1, &crate::query::address_book(state))
+                            .map_err(|_| wrong())?;
+                        ranges.extend(crate::query::source_areas(state, &source).map_err(|_| wrong())?);
+                    }
+                    let asked = calc_host::Consolidation {
+                        function: *function, sources: ranges, top_labels: *top_labels, left_labels: *left_labels,
+                    };
+                    let session = state.session();
+                    let prepared = session.prepare_consolidate(to, &asked).map_err(|reason| Refusal::Excel { reason })?;
+                    for edit in &prepared {
+                        if let CellEdit::Set { at, .. } = edit {
+                            rules(&session, *at)?;
+                            areas.push(GridArea::cell(*at));
+                        }
+                    }
+                    edits.extend(prepared);
+                }
+                ModelChange::AddCellStyle { at, name, parts } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Add a cell style as one workbook change"));
+                    }
+                    let session = state.session();
+                    let based_on = Some(session.host().cell_style(cell(*at)?));
+                    let command = calc_host::WorkbookCommand::StyleTable {
+                        change: calc_host::StyleChange::Add { name: name.clone(), based_on, parts: Some(*parts) },
+                    };
+                    edits.extend(session.prepare_workbook_command(command).map_err(refusal)?);
+                    // No cell changes. The example stands for the style table in the preview.
+                    ranges_with_metadata.push(GridArea::cell(cell(*at)?));
                 }
                 ModelChange::ApplyCellStyle { areas: selected, style } => {
                     require_current_model(request, base.model)?;
@@ -2735,19 +2756,6 @@ fn prepare_one(
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
     Ok(prepare_typed(session, at, text)?.edits)
-}
-
-/// The cells of a column that show something, down to the last used row, and what they show.
-fn shown_texts(host: &calc_host::HostState, column: GridArea) -> Result<Vec<(CellKey, String)>, Refusal> {
-    let Some(used) = host.used_area(column.sheet()).and_then(|used| used.intersection(column)) else {
-        return Err(Refusal::Excel { reason: "The selected cells are empty.".into() });
-    };
-    let cells = (used.first().row()..=used.last().row())
-        .map(|row| CellKey::new(used.sheet(), row, used.first().column()).expect("inside the column"))
-        .collect();
-    let page = calc_host::project(host, &calc_host::ProjectionRequest { cells })
-        .map_err(|error| Refusal::Excel { reason: error.to_string() })?;
-    Ok(page.cells().iter().map(|cell| (cell.at(), calc_host::shown_text(host, cell))).filter(|(_, text)| !text.is_empty()).collect())
 }
 
 fn prepare_typed(session: &HostSession, at: CellKey, text: &str) -> Result<TypedEntry, Refusal> {
