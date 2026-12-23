@@ -22,3 +22,4 @@ settled | no value under manual calculation | calc-mode data-table*	dc-v3ikr.48
 undo | redo leaves a cell without its value | calc-mode data-table*	dc-v3ikr.48
 undo | undo leaves a cell without its value | calc-mode data-table*	dc-v3ikr.48
 save | formula | calc-mode data-table*	dc-v3ikr.48
+settled | no value under manual calculation | calc-mode displayed-precision*	dc-v3ikr.45
