@@ -830,6 +830,7 @@ fn cast_chart(
         } else {
             vec![axis(1, 2, "catAx", "b"), axis(2, 1, "valAx", "l")]
         },
+        data_table: None,
         text_style: Default::default(),
         area_fill: None,
         area_paint: Default::default(),

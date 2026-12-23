@@ -59,7 +59,7 @@ pub struct ChartObject {
     /// Its place among the sheet's charts and drawings, from the bottom to the top.
     #[serde(default)]
     pub layer: u32,
-    /// Its alternative text. New in 1.56.
+    /// Its alternative text. New in 1.57.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// What the Chart Design tab shows of it. New in 1.41.
@@ -86,20 +86,20 @@ pub struct ChartFacts {
     /// Its series in their order. New in 1.52.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub series: Vec<ChartSeriesFacts>,
-    /// The lines it can have beside none, and those it has, where it has one of these. New in 1.57.
+    /// The lines it can have beside none, and those it has, where it has one of these. New in 1.58.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub line_choices: Vec<crate::ChartLines>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lines: Option<crate::ChartLines>,
-    /// Whether it has up/down bars, or none where it cannot have them. New in 1.57.
+    /// Whether it has up/down bars, or none where it cannot have them. New in 1.58.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub up_down_bars: Option<bool>,
-    /// What it shows of error bars, or none where it cannot have them. New in 1.57.
+    /// What it shows of error bars, or none where it cannot have them. New in 1.58.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_bars: Option<ErrorBarFacts>,
 }
 
-/// The error bars of a chart. New in 1.57.
+/// The error bars of a chart. New in 1.58.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ErrorBarFacts {
@@ -116,7 +116,7 @@ pub struct ChartSeriesFacts {
     pub name: String,
     /// How it is drawn, where a combination chart can have that.
     pub look: Option<crate::SeriesLook>,
-    /// How many trendlines it has, or none where it cannot have any. New in 1.57.
+    /// How many trendlines it has, or none where it cannot have any. New in 1.58.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trendlines: Option<u32>,
 }
@@ -187,7 +187,7 @@ pub enum DrawingKind {
 pub struct DrawingObject {
     pub id: u32,
     pub name: String,
-    /// Its alternative text. New in 1.56.
+    /// Its alternative text. New in 1.57.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub kind: DrawingKind,

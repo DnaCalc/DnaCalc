@@ -27,13 +27,15 @@ const TOPS: [(PivotTop, calc_host::PivotTop); 3] = [
 
 fn condition(test: Test, operand: &str, upper: &Option<String>) -> calc_host::PivotCondition {
     let test = TESTS.iter().find(|(ours, _)| *ours == test).expect("every test is listed").1;
-    calc_host::PivotCondition { test, operand: operand.into(), upper: upper.clone() }
+    calc_host::PivotCondition { test, operand: operand.into(), upper: upper.clone(), whole_days: false }
 }
 
 pub(crate) fn to_host(rule: &PivotRule) -> calc_host::PivotRule {
     match rule {
         PivotRule::Label { test, text, upper } => calc_host::PivotRule::Label(condition(*test, text, upper)),
-        PivotRule::Date { test, date, upper } => calc_host::PivotRule::Date(condition(*test, date, upper)),
+        PivotRule::Date { test, date, upper, whole_days } => {
+            calc_host::PivotRule::Date(calc_host::PivotCondition { whole_days: *whole_days, ..condition(*test, date, upper) })
+        }
         // A period nobody knows gets a name no PivotTable takes.
         PivotRule::Period(period) => calc_host::PivotRule::Period(
             periods().find(|(known, _)| known == period).map(|(_, name)| name).unwrap_or_default(),
@@ -58,7 +60,9 @@ pub(crate) fn from_host(rule: calc_host::PivotRule, shown: impl Fn(&str) -> Stri
             PivotRule::Label { test: test(condition.test), text: condition.operand, upper: condition.upper }
         }
         calc_host::PivotRule::Date(condition) => {
-            PivotRule::Date { test: test(condition.test), date: condition.operand, upper: condition.upper }
+            PivotRule::Date {
+                test: test(condition.test), date: condition.operand, upper: condition.upper, whole_days: condition.whole_days,
+            }
         }
         calc_host::PivotRule::Period(name) => {
             PivotRule::Period(periods().find(|(_, known)| *known == name).expect("every period is listed").0)

@@ -131,14 +131,14 @@ fn tests(session: Session, choices: &PivotFilterChoices, now: Option<PivotRule>,
 fn dates(session: Session, request: Request, choices: &PivotFilterChoices, now: Option<PivotRule>) -> AnyView {
     let entry = |label, name, test: PivotTest| {
         let upper = matches!(test, PivotTest::Between).then(String::new);
-        asking(session, choices, now.as_ref(), (label, name, pivot_filter::DATES), PivotRule::Date { test, date: String::new(), upper })
+        asking(session, choices, now.as_ref(), (label, name, pivot_filter::DATES), PivotRule::Date { test, date: String::new(), upper, whole_days: false })
     };
     let yearly = matches!(now, Some(PivotRule::Period(FilterPeriod::InQuarter(_) | FilterPeriod::InMonth(_))));
     // Every other comparison is one of the custom ones.
     let other = matches!(now, Some(PivotRule::Date { test, .. })
         if !matches!(test, PivotTest::Equal | PivotTest::LessThan | PivotTest::GreaterThan | PivotTest::Between));
     let custom = now.clone().filter(|now| matches!(now, PivotRule::Date { .. }))
-        .unwrap_or(PivotRule::Date { test: PivotTest::Equal, date: String::new(), upper: None });
+        .unwrap_or(PivotRule::Date { test: PivotTest::Equal, date: String::new(), upper: None, whole_days: false });
     let held = choices.clone();
     view! {
         <hr/>

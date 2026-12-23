@@ -1885,9 +1885,12 @@ impl HostSession {
                 };
                 let mut held = Vec::new();
                 // The formulas a longer table takes in its columns are calculated at once, under Manual calculation
-                // too (Excel 16.0.20625, dc-v3ikr.25).
+                // too (Excel 16.0.20625, dc-v3ikr.25), and so are those a column is given (dc-v3ikr.49).
                 let resized = matches!(&command,
-                    crate::WorkbookCommand::Table { change: crate::TableChange::Resize { .. }, .. });
+                    crate::WorkbookCommand::Table {
+                        change: crate::TableChange::Resize { .. } | crate::TableChange::CalculatedColumn { .. },
+                        ..
+                    });
                 let prepared = match &command {
                     crate::WorkbookCommand::SortRowsWithOptions {
                         area,

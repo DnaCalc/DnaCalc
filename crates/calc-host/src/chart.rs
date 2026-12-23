@@ -138,7 +138,7 @@ pub enum ChartKind {
     Other(String),
 }
 
-pub use calc_doc_model::{ChartAxis, ChartPaint};
+pub use calc_doc_model::{ChartAxis, ChartDataTable, ChartPaint};
 
 /// A fill and an outline as they are drawn, colors resolved to `RRGGBB`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -344,6 +344,8 @@ pub struct ChartView {
     /// The fill and outline of the whole chart and of its plot area.
     pub area_paint: PaintView,
     pub plot_paint: PaintView,
+    /// The table under the plot, its colors resolved.
+    pub data_table: Option<calc_doc_model::ChartDataTable>,
     /// What is drawn where the chart states nothing.
     pub defaults: ChartDefaults,
     /// The corners of the chart area are round.
@@ -763,7 +765,7 @@ impl HostState {
                                         written(&mut labels.text);
                                         labels
                                     });
-                                let label_values = if labels.as_ref().is_some_and(|l| {
+                                let label_values = if chart.data_table.is_some() || labels.as_ref().is_some_and(|l| {
                                     l.value || l.points.iter().any(|(_, p)| p.value)
                                 }) {
                                     self.simple_value_labels(
@@ -879,6 +881,11 @@ impl HostState {
                 legend: chart.legend.clone(),
                 area_paint: framed(&chart.area_paint, &chart.area_fill, &chart.area_border),
                 plot_paint: framed(&chart.plot_paint, &chart.plot_fill, &chart.plot_border),
+                data_table: chart.data_table.clone().map(|mut table| {
+                    table.paint.line = resolved(&table.paint.line);
+                    written(&mut table.text);
+                    table
+                }),
                 defaults,
                 rounded: chart.looks.rounded,
                 title_over: chart.looks.title_over,
@@ -3083,6 +3090,18 @@ pub(crate) fn gridline_look(minor: bool) -> calc_doc_model::ChartPaint {
     }
 }
 
+/// The table under the plot of a chart made on the page, with or without legend keys.
+pub(crate) fn data_table_look(keys: bool) -> calc_doc_model::ChartDataTable {
+    calc_doc_model::ChartDataTable {
+        horizontal: true,
+        vertical: true,
+        outline: true,
+        keys,
+        paint: gridline_look(false),
+        text: calc_doc_model::ChartTextStyle { size: Some(900), bold: Some(false), color: Some(INTERFACE_AXIS.into()), ..Default::default() },
+    }
+}
+
 /// How a kind of chart reads the lines of its source after the categories.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SourceShape {
@@ -3970,6 +3989,7 @@ pub(crate) fn assemble(
         area_fill: None,
         area_paint: Default::default(),
         plot_paint: Default::default(),
+        data_table: None,
         plot_fill: None,
         area_border,
         plot_border: Default::default(),

@@ -17,6 +17,7 @@ const MEASURE: FieldId = "pivot-filter.measure";
 const TEST: FieldId = "pivot-filter.test";
 const FIRST: FieldId = "pivot-filter.first";
 const UPPER: FieldId = "pivot-filter.upper";
+const WHOLE: FieldId = "pivot-filter.whole-days";
 const HINT: FieldId = "pivot-filter.hint";
 const END: FieldId = "pivot-filter.end";
 const AMOUNT: FieldId = "pivot-filter.amount";
@@ -119,6 +120,7 @@ pub static FAMILIES: [Family; 4] = [
                 Field::new(TEST, "&Condition", Kind::DropDown(vec![Choice::new("", "")])),
                 Field::new(FIRST, "&Date", Kind::Edit { max_length: 255 }),
                 Field::new(UPPER, "&And", Kind::Edit { max_length: 255 }),
+                Field::new(WHOLE, "&Whole Days", Kind::Check),
             ])
         })
     },
@@ -180,7 +182,7 @@ fn start(session: Session, _: &Target, state: &mut State) -> Live<()> {
             // The menu sets a period without a dialog.
             PivotRule::Period(_) => return Live::Loading,
             PivotRule::Label { test, text: operand, upper }
-            | PivotRule::Date { test, date: operand, upper }
+            | PivotRule::Date { test, date: operand, upper, .. }
             | PivotRule::Value { test, number: operand, upper, .. } => {
                 state.set_choices(TEST, tests());
                 state.set_choice(TEST, named(name(*test)));
@@ -196,6 +198,9 @@ fn start(session: Session, _: &Target, state: &mut State) -> Live<()> {
                     PivotTop::Sum => "sum",
                 });
             }
+        }
+        if let PivotRule::Date { whole_days, .. } = start {
+            state.set_flag(WHOLE, *whole_days);
         }
         if let PivotRule::Value { measure, .. } | PivotRule::Top { measure, .. } = start {
             state.set_choices(MEASURE, measures());
@@ -234,7 +239,7 @@ fn filter_by(state: &State, target: &Target, dates: bool) -> Result<Commit, Stri
             }
             match measure {
                 Some(measure) => PivotRule::Value { measure, test, number: first, upper },
-                None if dates => PivotRule::Date { test, date: first, upper },
+                None if dates => PivotRule::Date { test, date: first, upper, whole_days: state.flag(WHOLE) == Some(true) },
                 None => PivotRule::Label { test, text: first, upper },
             }
         }
