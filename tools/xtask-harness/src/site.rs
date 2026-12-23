@@ -149,9 +149,27 @@ fn site(key: &str) -> Option<Site> {
 #[derive(Debug, Default, PartialEq)]
 pub struct SiteHeaders {
     all: Vec<(String, String)>,
-    rules: Vec<(Vec<String>, String, String)>,
+    rules: Vec<(Matcher, String, String)>,
     #[cfg_attr(not(test), allow(dead_code))]
     encode: Vec<String>,
+}
+
+/// `@name path ...` or `@name not path ...`.
+#[derive(Clone, Debug, PartialEq)]
+struct Matcher {
+    outside: bool,
+    paths: Vec<String>,
+}
+
+impl Matcher {
+    fn matches(&self, path: &str) -> bool {
+        let named = self.paths.iter().any(|pattern| match (pattern.strip_prefix('*'), pattern.strip_suffix('*')) {
+            (Some(end), _) => path.ends_with(end),
+            (None, Some(start)) => path.starts_with(start),
+            (None, None) => path == pattern,
+        });
+        named != self.outside
+    }
 }
 
 /// A header line's name and its quoted value.
@@ -173,7 +191,7 @@ impl SiteHeaders {
     /// host would.
     pub fn parse(text: &str) -> Result<SiteHeaders, String> {
         let mut headers = SiteHeaders::default();
-        let mut matchers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut matchers: BTreeMap<String, Matcher> = BTreeMap::new();
         let mut in_block = false;
         // Inside `encode ... {`: 1, and 2 inside its `match {`.
         let mut encode_depth = 0;
@@ -225,22 +243,27 @@ impl SiteHeaders {
             } else if let Some(rest) = line.strip_prefix('@') {
                 let mut words = rest.split_whitespace();
                 let name = words.next().unwrap_or_default().to_owned();
-                if words.next() != Some("path") {
+                let outside = words.clone().next() == Some("not");
+                if words.nth(usize::from(outside)) != Some("path") {
                     return Err(format!("a matcher other than path: {line:?}"));
                 }
-                matchers.insert(name, words.map(str::to_owned).collect());
+                let paths: Vec<String> = words.map(str::to_owned).collect();
+                if paths.iter().any(|path| path.matches('*').count() > 1) {
+                    return Err(format!("a path with more than one asterisk: {line:?}"));
+                }
+                matchers.insert(name, Matcher { outside, paths });
             } else if let Some(rest) = line.strip_prefix("header @") {
                 let (name, header) = rest
                     .split_once(char::is_whitespace)
                     .ok_or_else(|| format!("a matched header line without a header: {line:?}"))?;
-                let paths = matchers
+                let matcher = matchers
                     .get(name)
                     .ok_or_else(|| {
                         format!("a header line naming no matcher defined above: {line:?}")
                     })?
                     .clone();
                 let (header, value) = header_line(header.trim())?;
-                headers.rules.push((paths, header, value));
+                headers.rules.push((matcher, header, value));
             } else if line.starts_with("header") {
                 return Err(format!(
                     "a header line of a form the local serve does not read: {line:?}"
@@ -281,12 +304,8 @@ impl SiteHeaders {
     /// The headers a response for `path` carries.
     pub fn for_path(&self, path: &str) -> Vec<(String, String)> {
         let mut out = self.all.clone();
-        for (paths, header, value) in &self.rules {
-            let matched = paths.iter().any(|pattern| match pattern.strip_suffix('*') {
-                Some(prefix) => path.starts_with(prefix),
-                None => path == pattern,
-            });
-            if matched {
+        for (matcher, header, value) in &self.rules {
+            if matcher.matches(path) {
                 out.push((header.clone(), value.clone()));
             }
         }
@@ -1725,6 +1744,23 @@ mod tests {
         let asset = names("/assets/0123456789abcdef/boot.js");
         assert!(asset.contains(&"Cache-Control: public, max-age=31536000, immutable".to_owned()));
         assert!(asset.contains(&"X-Content-Type-Options: nosniff".to_owned()));
+        // The page is isolated, and an add-in's Worker has a policy of its own instead of the pages'.
+        for path in [&page, &asset] {
+            assert!(path.contains(&"Cross-Origin-Opener-Policy: same-origin".to_owned()));
+            assert!(path.contains(&"Cross-Origin-Embedder-Policy: require-corp".to_owned()));
+            assert_eq!(path.iter().filter(|h| h.starts_with("Content-Security-Policy:")).count(), 1);
+        }
+        let addin = names("/assets/0123456789abcdef/browser_worker.js");
+        let policies: Vec<_> = addin.iter().filter(|h| h.starts_with("Content-Security-Policy:")).collect();
+        assert_eq!(policies, ["Content-Security-Policy: default-src 'none'; script-src 'unsafe-eval' blob:"]);
+        assert!(addin.contains(&"Cross-Origin-Embedder-Policy: require-corp".to_owned()));
+        // A task pane's frame is cut off from the page that shows it, and only that page can show it.
+        let pane = names("/assets/0123456789abcdef/office-frame.html");
+        let policies: Vec<_> = pane.iter().filter(|h| h.starts_with("Content-Security-Policy:")).collect();
+        assert_eq!(policies.len(), 1);
+        for part in ["sandbox allow-scripts;", "default-src 'none';", "frame-ancestors 'self'"] {
+            assert!(policies[0].contains(part), "{part}");
+        }
         assert!(
             !names("/other")
                 .iter()
@@ -1740,6 +1776,8 @@ mod tests {
         assert!(SiteHeaders::parse("header {\n  X-A \"1\"\n").is_err());
         assert!(SiteHeaders::parse("header X-A \"1\"").is_err());
         assert!(SiteHeaders::parse("header {\n X-A 1\n}").is_err());
+        assert!(SiteHeaders::parse("@a path /x*y*\nheader {\n X-A \"1\"\n}").is_err());
+        assert!(SiteHeaders::parse("@a host x\nheader {\n X-A \"1\"\n}").is_err());
     }
 
     /// Native-only: writes a home and a checkout under the temporary folder.
