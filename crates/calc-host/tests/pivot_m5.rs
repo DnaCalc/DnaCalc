@@ -3029,6 +3029,10 @@ fn choose(book: &mut HostSession, cell: &str, shown: &[&str]) {
         .collect();
     assert_eq!(positions.len(), shown.len(), "{choices:?}");
     let edits = calc_host::prepare_pivot_filter(book.host(), at, choices.field, &positions).unwrap().unwrap();
+    commit(book, edits);
+}
+
+fn commit(book: &mut HostSession, edits: Vec<calc_host::CellEdit>) {
     use calc_session_types as types;
     let entry = types::HistoryEntry {
         id: types::EntryId(1),
@@ -3102,6 +3106,58 @@ fn dc_5m6h8_the_row_labels_arrow_hides_an_item_as_excel_does() {
     let label = at(sheet(&reopened, "Out"), "C5");
     assert!(calc_host::prepare_pivot_filter(reopened.host(), label, 0, &[]).is_err());
     assert_eq!(calc_host::prepare_pivot_filter(reopened.host(), label, 0, &[0, 1, 2]).unwrap(), None);
+}
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__an_arrow_sorts_its_field_by_label_or_by_a_value_field() {
+    use calc_host::PivotSort::{self, Manual, Sorted};
+    let mut book = open(BASE_RANGE);
+    let out = sheet(&book, "Out");
+    let label = at(out, "C5");
+    let sort = |book: &mut HostSession, sort: PivotSort| {
+        let edits = calc_host::prepare_pivot_sort(book.host(), label, 0, sort).unwrap().unwrap();
+        commit(book, edits);
+    };
+    let names = |book: &HostSession| listed(book, "C5").into_iter().map(|(text, _)| text).collect::<Vec<_>>();
+    let rows = |book: &HostSession| (6..=8).map(|row| {
+        let area = GridArea::new(at(out, &format!("C{row}")), at(out, &format!("C{row}"))).unwrap();
+        dna_cells(book, area).into_values().next().unwrap_or_default()
+    }).collect::<Vec<_>>();
+    let choices = calc_host::pivot_field_choices(book.host(), label, None).unwrap();
+    assert_eq!((choices.sort, choices.measures.len(), choices.content), (Some(Manual), 1, calc_host::ColumnContent::Text));
+    let before = rows(&book);
+    assert!(before[0].contains("East") && before[2].contains("South"), "{before:?}");
+
+    sort(&mut book, Sorted { descending: true, by: None });
+    assert_eq!(names(&book), ["South", "North", "East"]);
+    let down = rows(&book);
+    assert!(down[0].contains("South") && down[2].contains("East"), "{down:?}");
+    // The order is saved with the field, and a refresh keeps it.
+    let file = saved(&mut book);
+    assert!(pivot_part(&file).contains("sortType=\"descending\""));
+    refresh(&mut book).unwrap();
+    assert_eq!(rows(&book), down);
+    let reopened = open(&file);
+    assert_eq!(calc_host::pivot_field_choices(reopened.host(), label, None).unwrap().sort,
+        Some(Sorted { descending: true, by: None }));
+
+    // Manual keeps the items as they stand.
+    sort(&mut book, Manual);
+    assert_eq!(rows(&book), down);
+    assert_eq!(calc_host::prepare_pivot_sort(book.host(), label, 0, Manual).unwrap(), None);
+
+    // By the total of the value field, which the grand total column shows.
+    sort(&mut book, Sorted { descending: false, by: Some(0) });
+    let file = saved(&mut book);
+    assert!(pivot_part(&file).contains("autoSortScope"));
+    let mut reopened = open(&file);
+    refresh(&mut reopened).unwrap();
+    assert_eq!(rows(&reopened), rows(&book));
+    let up = rows(&book);
+    sort(&mut book, Sorted { descending: true, by: Some(0) });
+    assert_eq!(rows(&book), up.into_iter().rev().collect::<Vec<_>>());
+    assert!(calc_host::prepare_pivot_sort(book.host(), label, 0, Sorted { descending: true, by: Some(1) }).is_err());
 }
 
 #[test]

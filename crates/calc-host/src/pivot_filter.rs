@@ -1,6 +1,7 @@
 //! The filter arrows of a PivotTable: which cells have one, what each list shows, and a choice from it.
 use crate::{CellEdit, HostState, pivot::relayout_one};
-use calc_doc_model::pivot::{PivotCache, PivotTable};
+use crate::ColumnContent;
+use calc_doc_model::pivot::{PivotCache, PivotItem, PivotTable};
 use calc_value::{CellKey, SheetId};
 
 /// A cell of a PivotTable with a filter arrow.
@@ -21,6 +22,33 @@ pub struct PivotFieldChoices {
     pub field: usize,
     /// Each item's position in the field, its text and whether the table shows it.
     pub items: Vec<(usize, String, bool)>,
+    /// What the items are, which names the ways to sort them.
+    pub content: ColumnContent,
+    /// How the table orders the items; `None` for a report filter, which has no order.
+    pub sort: Option<PivotSort>,
+    /// The value fields the items can be sorted by, by name.
+    pub measures: Vec<String>,
+}
+
+/// How a PivotTable orders the items of a field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PivotSort {
+    /// As they stand.
+    #[default]
+    Manual,
+    /// By their own labels, or by the total of the value field at `by`.
+    Sorted { descending: bool, by: Option<u32> },
+}
+
+impl PivotSort {
+    fn of(field: &calc_doc_model::pivot::PivotField) -> Self {
+        match field.attributes.get("sortType").map(String::as_str) {
+            Some(order @ ("ascending" | "descending")) => {
+                Self::Sorted { descending: order == "descending", by: field.sort_measure }
+            }
+            _ => Self::Manual,
+        }
+    }
 }
 
 fn on(attributes: &std::collections::BTreeMap<String, String>, name: &str, default: bool) -> bool {
@@ -125,7 +153,78 @@ pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) 
         let chosen = page.and_then(|page| page.selected_item).is_none_or(|only| only as usize == position);
         items.push((position, text, chosen && !item.hidden));
     }
-    Ok(PivotFieldChoices { fields: arrow.fields.iter().map(|&field| (field, named(field))).collect(), field, items })
+    let measures = table.data_fields.iter()
+        .map(|data| data.name.clone().unwrap_or_else(|| named(data.field as usize)))
+        .collect();
+    Ok(PivotFieldChoices {
+        fields: arrow.fields.iter().map(|&field| (field, named(field))).collect(),
+        field,
+        items,
+        content: content(table, cache, field),
+        sort: page.is_none().then(|| PivotSort::of(saved)),
+        measures,
+    })
+}
+
+/// Numbers or dates where every item is one, apart from a blank.
+fn content(table: &PivotTable, cache: &PivotCache, field: usize) -> ColumnContent {
+    let source = &cache.fields[field];
+    if source.group.is_some() {
+        return ColumnContent::Text;
+    }
+    let mut items = table.fields[field].items.iter()
+        .filter_map(|item| source.items.get(item.index? as usize))
+        .filter(|item| !matches!(item, PivotItem::Missing))
+        .peekable();
+    if items.peek().is_none() {
+        return ColumnContent::Text;
+    }
+    let items: Vec<_> = items.collect();
+    if items.iter().all(|item| matches!(item, PivotItem::Number(_))) {
+        ColumnContent::Number
+    } else if items.iter().all(|item| matches!(item, PivotItem::Date(_))) {
+        ColumnContent::Date
+    } else {
+        ColumnContent::Text
+    }
+}
+
+/// Order the items of `field`, from the arrow at `at`. `None` when nothing changes.
+pub fn prepare_pivot_sort(
+    host: &HostState,
+    at: CellKey,
+    field: usize,
+    sort: PivotSort,
+) -> Result<Option<Vec<CellEdit>>, String> {
+    if host.protection_refuses(at.sheet(), crate::ProtectedEdit::PivotFilter)? {
+        return Err("The worksheet is protected without Use PivotTable reports".into());
+    }
+    let choices = pivot_field_choices(host, at, Some(field))?;
+    let now = choices.sort.ok_or("A report filter's items have no order in the PivotTable")?;
+    if let PivotSort::Sorted { by: Some(measure), .. } = sort
+        && measure as usize >= choices.measures.len()
+    {
+        return Err("The PivotTable has no such value field".into());
+    }
+    if now == sort {
+        return Ok(None);
+    }
+    let (table, _) = arrow_at(host, at).ok_or("Select a PivotTable's filter arrow first")?;
+    relayout_one(host, host.model().definitions().pivots(), table, Some(at.sheet()), None, |changed, _| {
+        let saved = &mut changed.fields[field];
+        match sort {
+            PivotSort::Manual => {
+                saved.attributes.remove("sortType");
+                saved.sort_measure = None;
+            }
+            PivotSort::Sorted { descending, by } => {
+                let order = if descending { "descending" } else { "ascending" };
+                saved.attributes.insert("sortType".into(), order.into());
+                saved.sort_measure = by;
+            }
+        }
+        Ok(())
+    }).map(Some)
 }
 
 /// Show the items of `field` at the positions `shown` and hide its others, from the arrow at `at`. The table is laid
