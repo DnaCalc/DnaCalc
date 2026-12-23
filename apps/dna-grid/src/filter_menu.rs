@@ -386,11 +386,9 @@ fn element(event: &MouseEvent) -> Option<Element> {
     event.current_target()?.dyn_into().ok()
 }
 
-fn place(x: i32, y: i32) -> String {
-    let (x, y) = (x.max(0), y.max(0));
-    format!(
-        "left: {x}px; top: {y}px; translate: min(0px, 100vw - 1px - {x}px - 100%) min(0px, 100vh - 1px - {y}px - 100%)"
-    )
+/// Keeps a menu that would leave the window inside it.
+fn inside(x: i32, y: i32) -> String {
+    format!("min(0px, 100vw - 1px - {x}px - 100%) min(0px, 100vh - 1px - {y}px - 100%)")
 }
 
 pub(super) fn view(session: Session, request: Request, x: i32, y: i32) -> impl IntoView {
@@ -426,7 +424,8 @@ pub(super) fn view(session: Session, request: Request, x: i32, y: i32) -> impl I
         <div id=PICKER_ID class="dna-worksheet-menu dna-filter-menu"
             role="dialog" aria-label="AutoFilter" tabindex="0" data-depth="0"
             data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
-            on:keydown=move |event| on_key(session, &event) style=place(x, y)>
+            on:keydown=move |event| on_key(session, &event)
+            style:left=format!("{}px", x.max(0)) style:top=format!("{}px", y.max(0)) style:translate=inside(x.max(0), y.max(0))>
             <button type="button" role="menuitem" data-key="S" data-filter-entry="sort-up" on:pointerenter=close_branches
                 on:click=move |_| sort(session, request, false)>{up}</button>
             <button type="button" role="menuitem" data-key="O" data-filter-entry="sort-down" on:pointerenter=close_branches
@@ -525,7 +524,8 @@ fn submenu(session: Session, request: Request, open: Open, depth: usize) -> impl
     view! {
         <div class="dna-worksheet-menu dna-filter-menu" role="menu" aria-label=title tabindex="-1" data-depth=depth.to_string()
             data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
-            on:keydown=move |event| on_key(session, &event) style=place(open.x, open.y)>
+            on:keydown=move |event| on_key(session, &event)
+            style:left=format!("{}px", open.x.max(0)) style:top=format!("{}px", open.y.max(0)) style:translate=inside(open.x.max(0), open.y.max(0))>
             {entries}
         </div>
     }
