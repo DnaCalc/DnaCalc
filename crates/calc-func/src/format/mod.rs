@@ -27,6 +27,7 @@ mod calendars;
 mod code;
 pub(crate) mod datetime;
 mod names;
+pub(crate) use names::region_months;
 mod numerals;
 mod tagged_calendar_names;
 mod tagged_hijri_names;

@@ -1,0 +1,37 @@
+{
+  "case": "opened-spill-entry",
+  "description": "after step 1 [\"formula\",\"Data!C9\",\"=SEQUENCE(1)\"]: None, not Some(\"the edit was refused: the document refused the edit: the model refused the batch: operation 0 authors an array formula that meets the array anchored at row 8 column 3\")",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "opened-spill-entry",
+    "detail": "after step 1 [\"formula\",\"Data!C9\",\"=SEQUENCE(1)\"]: None, not Some(\"the edit was refused: the document refused the edit: the model refused the batch: operation 0 authors an array formula that meets the array anchored at row 8 column 3\")",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 65
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "formula",
+      "Data!C9",
+      "=SEQUENCE(1)"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C8": "='My Sheet'!B1:B4"
+        },
+        "name": "Data"
+      },
+      {
+        "cells": {},
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

@@ -274,6 +274,8 @@ pub struct FormatPatch {
     pub locked: Option<bool>,
     /// Format Cells' Protection tab: whether a protected sheet hides the cells' formulas (`Range.FormulaHidden`).
     pub hidden: Option<bool>,
+    /// Whether the cell's text was entered with an apostrophe (`Range.PrefixCharacter`). An entry sets it, no dialog.
+    pub quote_prefix: Option<bool>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 /// Changes to a cell fill. A colour set on a cell without a pattern makes the fill solid, as in Excel.
@@ -658,7 +660,8 @@ pub fn patched_style(
             alignment: if base.apply_alignment { base.alignment.clone() } else { original.alignment.clone().or(own.alignment) },
             protection: if base.apply_protection { base.protection.clone() } else { original.protection.clone().or(own.protection) },
             xf_id: Some(style),
-            quote_prefix: false,
+            // The apostrophe belongs to the entry, not to the look.
+            quote_prefix: original.quote_prefix,
             pivot_button: false,
             ..base
         };
@@ -682,6 +685,9 @@ pub fn patched_style(
         };
         xf.number_format_id = Some(id);
         xf.apply_number_format = true;
+    }
+    if let Some(quoted) = patch.quote_prefix {
+        xf.quote_prefix = quoted;
     }
     let mut a = xf
         .alignment
@@ -1422,6 +1428,10 @@ fn prepare_groups_on<'a>(
                 || host.loaded().sheet(sheet).is_some_and(|s| s.is_macro_sheet())
             {
                 return Err("Editing protected or macro worksheets is unavailable".into());
+            }
+            // The mark of an apostrophe comes with an entry that the sheet has let through.
+            if *patch == (FormatPatch { quote_prefix: patch.quote_prefix, ..FormatPatch::default() }) {
+                continue;
             }
             // A program's format has met the object model's Locked rule for the cells it names; a border plan
             // also writes a neighbour's shared edge, which that rule admits (dc-l74t0).

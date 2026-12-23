@@ -57,21 +57,11 @@ pub(crate) fn clear() {
     each(|_, counter| *counter = 0);
 }
 
-/// The places reached since [`clear`], each with how often in steps: once, twice, three times, up to 7, 15, 31, 127
-/// and more.
+/// The places reached since [`clear`]. How often a place was reached is left out: in an engine this large nearly
+/// every case would be new by some count, and the corpus would keep them all.
 pub(crate) fn reached() -> Vec<u64> {
     let mut out = Vec::new();
-    each(|place, counter| {
-        let step = match *counter {
-            0..=3 => u64::from(*counter),
-            4..=7 => 4,
-            8..=15 => 5,
-            16..=31 => 6,
-            32..=127 => 7,
-            _ => 8,
-        };
-        // Far from the hashed behaviours, which fill the whole range evenly.
-        out.push((place as u64) << 4 | step);
-    });
+    // Far from the hashed behaviours, which have the highest bit.
+    each(|place, _| out.push(place as u64));
     out
 }

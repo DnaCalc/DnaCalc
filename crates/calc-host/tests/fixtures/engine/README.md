@@ -186,6 +186,7 @@ For each case the job builds `book.xlsx` from the spec when the case has none (s
 raw directory, never anywhere else), opens a copy of it, replays the steps and writes
 `excel.json`. `-Install` copies new `book.xlsx` and `excel.json` files into the case directories.
 `make-scenarios.py` writes the generated cases' `scenario.json` files (all cases but
-`probe-basic`); a case whose `scenario.json` changed needs a new `excel.json`, and a new
+`probe-basic` and `random-*`, whose generator is retired: new random cases come from
+`cargo xtask workbook-fuzz questions`); a case whose `scenario.json` changed needs a new `excel.json`, and a new
 `book.xlsx` when its `workbook` member changed. `-SaveStates` keeps a copy of the workbook after
 every step for triage; never take readings with it (a save calculates circular cells).

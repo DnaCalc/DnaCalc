@@ -1,7 +1,7 @@
 //! Worksheet entry choices for the active cell.
 
 use calc_skin::{
-    Batch, Change, Coverage, ModelChange, RawValue, Stamp,
+    Batch, Change, Coverage, ModelChange, RawValue, Refusal, Stamp,
     grid::{Area, Key},
     query,
 };
@@ -146,6 +146,9 @@ fn open(session: Session) -> Result<(), String> {
                     }));
                 }
                 Ok(_) => {}
+                // The arrow of a protected sheet without "Use AutoFilter" does nothing in Excel, without a message
+                // (docs/research/protection-2026-12-22/filter-arrow.tsv).
+                Err(Refusal::Protected(_)) => {}
                 Err(reason) => session.refuse(reason),
             }
         },

@@ -1,0 +1,36 @@
+{
+  "case": "opened-sort",
+  "description": "after step 1 [\"sort\",\"T-2!B12:B15\",1,\"asc\",false]: None, not Some(\"Sorting source cell decorations or worksheet objects is not modelled (dc-971p); nothing was changed\")",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "opened-sort",
+    "detail": "after step 1 [\"sort\",\"T-2!B12:B15\",1,\"asc\",false]: None, not Some(\"Sorting source cell decorations or worksheet objects is not modelled (dc-971p); nothing was changed\")",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 64
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "sort",
+      "T-2!B12:B15",
+      1,
+      "asc",
+      false
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A2": "=H3:I8",
+          "B2": 1
+        },
+        "name": "T-2"
+      }
+    ]
+  }
+}
