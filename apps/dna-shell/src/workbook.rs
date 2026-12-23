@@ -1086,7 +1086,15 @@ pub fn workbook(
                         formula_bar.update_caret();
                     }
                 } else if let Some(stage) = stage_node.get_untracked() {
-                    let _ = stage.focus();
+                    // A person may be typing elsewhere by now, in the Name Box or a dialog. Those keys are not the
+                    // worksheet's.
+                    let elsewhere = document().active_element().is_some_and(|active| {
+                        matches!(active.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA") && !stage.contains(Some(&active))
+                            && !formula_input.get_untracked().is_some_and(|input| input.is_same_node(Some(&active)))
+                    });
+                    if !elsewhere {
+                        let _ = stage.focus();
+                    }
                 }
             });
         }
