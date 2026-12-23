@@ -35311,3 +35311,34 @@ fn dc_pybuk__rows_hidden_to_the_end_are_read_changed_and_saved() {
         }
     }
 }
+
+/// A formula with an unknown function reads the cells it names, for a skin's trace, and follows them
+/// when they move; one that names its own cell doesn't stop the calculation (dc-6c98a).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_6c98a__a_formula_with_an_unknown_function_reads_the_cells_it_names() {
+    let mut session = session(&calc_host::blank_package());
+    let s = session.host().sheets()[0].id();
+    let mut enter = |address: &str, text: &str| {
+        let receipt = session.dispatch(SkinIntent::EnterCell { at: at(s, address), text: text.to_owned() });
+        assert!(receipt.accepted(), "{address}: {:?}", receipt.error);
+    };
+    enter("A1", "1");
+    enter("B1", "=A1*2");
+    enter("C1", "=DNA.DISCOUNT(B1,0.1)+DNA.OTHER($A$1:A3,D:D,B1)");
+    enter("E1", "=IFERROR(DNA.DISCOUNT(E1),3)");
+    enter("F1", "=C1+A1");
+    enter("A1", "5");
+    let area = |a: &str, b: &str| GridArea::new(at(s, a), at(s, b)).unwrap();
+    let host = session.host();
+    assert_eq!(
+        host.precedents(at(s, "C1")),
+        Some(vec![area("B1", "B1"), area("A1", "A3"), area("D1", "D1048576")])
+    );
+    assert_eq!(host.dependents(at(s, "B1")), vec![at(s, "C1")]);
+    assert_eq!(host.dependents(at(s, "A1")), vec![at(s, "B1"), at(s, "C1"), at(s, "F1")]);
+    let shown = |address: &str| session_value(&session, at(s, address)).shown().map(|value| value.into_owned());
+    assert_eq!(shown("B1"), Some(CalcValue::number(10.0)));
+    // The arguments are not evaluated, so this is no circular reference.
+    assert_eq!(shown("E1"), Some(CalcValue::number(3.0)));
+}
