@@ -97,7 +97,7 @@ pub fn vba_addin_grant(
         }
         MacroSecurity::Off if carrier == MacroCarrier::Page => {
             return Err(AddinLoaded::Failed(
-                "Macro security is Off. Set it to Guarded, then load the add-in.".into(),
+                "Macro security is Off. Open Macros, choose Guarded, then load the add-in.".into(),
             ));
         }
         MacroSecurity::Off => MacroSecurity::Guarded,

@@ -1,5 +1,6 @@
 //! Classic's dialog families, each a fill of the one dialog frame.
 
+pub mod add_ins;
 pub mod advanced_filter;
 pub mod axis_size;
 pub mod colors;
@@ -125,6 +126,7 @@ pub const FAMILIES: &[&Family] = &[
     &symbol::FAMILY,
     &text_to_columns::FAMILY,
     &workbook_statistics::FAMILY,
+    &add_ins::FAMILY,
     &sparklines::FAMILIES[0],
     &sparklines::FAMILIES[1],
     &sparklines::FAMILIES[2],

@@ -365,20 +365,23 @@ impl Provider<'_> {
     }
 
     fn load_native(&mut self, load: &AddinLoad<'_>, origin: FileOrigin) -> AddinLoaded {
+        // Guarded never loads native code (CODE_EXECUTION_POLICY section 1).
         if load.policy.level() != MacroSecurity::Unguarded {
-            if load.policy.pinned().is_some() {
-                return AddinLoaded::Failed(format!(
-                    "This program was started with macro security {}, which keeps XLLs out.",
-                    load.policy.level().label()
-                ));
-            }
-            if !load.approved {
-                let from = origin.block().map(|block| format!("{}. ", block.origin_description())).unwrap_or_default();
-                return AddinLoaded::Held(format!(
-                    "{from}An XLL is a program: it runs with all your rights, and macro security cannot limit it. \
-                     Load it only if you trust where it came from."
-                ));
-            }
+            let what_next = if load.policy.pinned().is_some() {
+                "This program was started with another macro security, so it cannot load one."
+            } else {
+                "Open Macros, choose Unguarded, then load it, if you trust where it came from."
+            };
+            return AddinLoaded::Failed(format!(
+                "An XLL is a program: it runs with all your rights, so it is loaded only when macro security is \
+                 Unguarded. {what_next}"
+            ));
+        }
+        if let Some(block) = origin.block().filter(|_| !load.approved) {
+            return AddinLoaded::Held(format!(
+                "{}. An XLL runs with all your rights. Load it only if you trust where it came from.",
+                block.origin_description()
+            ));
         }
         let path = Path::new(&load.addin.place);
         let loaded = match self.program.native().try_borrow_mut() {

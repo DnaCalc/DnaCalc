@@ -326,10 +326,15 @@ fn a_native_add_in_ends_its_live_data_and_its_calls_when_it_is_unloaded() {
     let program = Program::start(&folder, MacroSecurity::Guarded);
 
     program.browse(&library, MacroSecurity::Guarded);
+    let refused = program.only();
+    assert_eq!(refused.state, AddinState::Failed);
+    assert!(refused.error.unwrap().contains("Unguarded") && lines().is_empty(), "nothing of it ran");
+    std::fs::write(folder.join("live_addin.so:Zone.Identifier"), "[ZoneTransfer]\nZoneId=3").unwrap();
+    program.ask(AddinCommand::Load { id: refused.id, approved: false }, MacroSecurity::Unguarded).unwrap();
     let held = program.only();
     assert_eq!(held.state, AddinState::Held);
     assert!(held.approval.unwrap().contains("all your rights") && lines().is_empty(), "nothing of it ran");
-    program.ask(AddinCommand::Load { id: held.id.clone(), approved: true }, MacroSecurity::Guarded).unwrap();
+    program.ask(AddinCommand::Load { id: held.id.clone(), approved: true }, MacroSecurity::Unguarded).unwrap();
     let loaded = program.only();
     assert_eq!(loaded.state, AddinState::Loaded, "{loaded:?}");
     assert_eq!(loaded.features.functions, ["DnaLiveSlow", "DnaLiveTicks"]);
@@ -337,7 +342,7 @@ fn a_native_add_in_ends_its_live_data_and_its_calls_when_it_is_unloaded() {
     program.enter(1, "=DnaLiveTicks()");
     program.enter(2, "=DnaLiveSlow(20)");
     program.until("the add-in calculates", |program| program.shown(1) == "7" && program.shown(2) == "20");
-    program.browse(&library, MacroSecurity::Guarded);
+    program.browse(&library, MacroSecurity::Unguarded);
     assert_eq!(program.list().notice.as_deref(), Some("live_addin is already loaded."));
 
     // A cell that reads the server by itself, cleared again, holds nothing. The next ones do: a call that is not
@@ -347,7 +352,7 @@ fn a_native_add_in_ends_its_live_data_and_its_calls_when_it_is_unloaded() {
     program.enter(4, "");
     program.enter(3, "=DnaLiveSlow(400)");
     program.until("the call starts", |_| lines().iter().filter(|line| *line == "called").count() == 2);
-    program.ask(AddinCommand::Unload { id: held.id.clone() }, MacroSecurity::Guarded).unwrap();
+    program.ask(AddinCommand::Unload { id: held.id.clone() }, MacroSecurity::Unguarded).unwrap();
     assert_eq!(program.only().state, AddinState::NotLoaded, "{:?}", program.only());
     let ended: Vec<_> = lines().into_iter().filter(|line| line != "called" && line != "returned").collect();
     assert_eq!(ended, [
@@ -360,7 +365,7 @@ fn a_native_add_in_ends_its_live_data_and_its_calls_when_it_is_unloaded() {
     assert_eq!(program.native.borrow().native().outstanding_native_calls(), 0);
 
     // Loaded again, the same formulas calculate again.
-    program.ask(AddinCommand::Load { id: held.id, approved: true }, MacroSecurity::Guarded).unwrap();
+    program.ask(AddinCommand::Load { id: held.id, approved: true }, MacroSecurity::Unguarded).unwrap();
     program.until("it calculates again", |program| program.shown(1) == "7" && program.shown(3) == "400");
     std::fs::remove_dir_all(folder).unwrap();
 }
