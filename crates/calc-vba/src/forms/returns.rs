@@ -2,11 +2,13 @@
 //! for `Exit(ByVal Cancel As MSForms.ReturnBoolean)`, `MSForms.ReturnInteger` for `KeyPress`):
 //! the handler sets `Cancel = True` (the default member), and the form reads it afterwards.
 
-use super::controls::{bool_of, fault, long_of, refused};
+use super::controls::{bool_of, fault, long_of, refused, selected};
 use calc_object_model::descriptor::Descriptor;
-use calcvba_host_api::object::{DynamicMemberCall, DynamicMemberKind, EarlyMemberCall, HostObjectServices};
+use calcvba_host_api::object::{
+    DynamicArgument, DynamicMemberCall, DynamicMemberKind, EarlyMemberCall, HostObjectServices,
+};
 use calcvba_host_api::{HostObject, InterfaceId, TypedContext, TypedFault};
-use calcvba_runtime::{ObjectRef, Variant};
+use calcvba_runtime::Variant;
 use std::{
     cell::Cell,
     rc::{Rc, Weak},
@@ -85,28 +87,18 @@ impl ReturnValue {
             (false, _, _) => Err(refused(&format!("ReturnBoolean.{} is unavailable", name.unwrap_or_default()))),
         }
     }
-
-    pub(crate) fn invoke_hal(
-        &self,
-        name: Option<&str>,
-        kind: DynamicMemberKind,
-        args: &[calcvba_com::DynamicCallArg],
-    ) -> Result<Variant, TypedFault> {
-        let (values, names) = crate::projection::unpack_dynamic_args(args);
-        if names.iter().any(Option::is_some) {
-            return Err(fault(446));
-        }
-        self.invoke(name, kind, &values)
-    }
 }
 
-/// The answer object behind `reference`, for the interpreter's calls.
-pub(crate) fn lookup_return(reference: &ObjectRef) -> Option<Rc<ReturnValue>> {
-    let object = HostObject::from_object_ref(reference)?;
-    object.payload()?.downcast_ref::<ReturnValue>()?.own.upgrade()
+fn unnamed(arguments: &[DynamicArgument]) -> Result<(), TypedFault> {
+    if arguments.iter().any(|argument| argument.name.is_some()) { Err(fault(446)) } else { Ok(()) }
 }
 
 impl HostObjectServices for ReturnValue {
+    /// Its members only read their arguments.
+    fn changes_arguments(&self) -> bool {
+        false
+    }
+
     fn resolve_interface(&self, interface: InterfaceId) -> Result<HostObject, i32> {
         if interface != self.interface {
             return Err(13);
@@ -120,8 +112,8 @@ impl HostObjectServices for ReturnValue {
         args: &mut [Variant],
         _context: &mut TypedContext,
     ) -> Result<Variant, TypedFault> {
-        let name = (call.member_id != 0 || !call.name.is_empty()).then_some(call.name);
-        self.invoke(name, call.kind, args)
+        unnamed(call.arguments)?;
+        self.invoke(selected(call)?, call.kind, args)
     }
 
     fn invoke_dynamic(
@@ -130,6 +122,7 @@ impl HostObjectServices for ReturnValue {
         args: &mut [Variant],
         _context: &mut TypedContext,
     ) -> Result<Variant, TypedFault> {
+        unnamed(&call.arguments)?;
         self.invoke(call.name.as_deref(), call.kind, args)
     }
 }

@@ -528,7 +528,11 @@ impl Maker<'_> {
             return name;
         }
         let weights: Vec<f64> = STEPS.iter().map(|(_, weight)| f64::from(*weight)).collect();
-        STEPS[self.rng.weighted(&weights).expect("some weight")].0
+        let kind = STEPS[self.rng.weighted(&weights).expect("some weight")].0;
+        if kind == "table-resize" && self.tables.is_empty() {
+            return "set";
+        }
+        kind
     }
 
     fn step(&mut self) -> Vec<Value> {
@@ -624,8 +628,9 @@ impl Maker<'_> {
                 step.push(json!(*self.rng.pick(&NAMES)));
             }
             "table-resize" => {
-                // Tables start at E1 of a sheet: longer, shorter or wider.
-                let (sheet, last) = (self.sheet(), 3 + self.rng.below(7));
+                // The table starts at E1 of the first sheet: longer or shorter. Excel does nothing, and says
+                // nothing, when the new range is on another sheet.
+                let (sheet, last) = (self.sheets[0].clone(), 3 + self.rng.below(7));
                 let table = self
                     .tables
                     .first()
@@ -678,7 +683,9 @@ impl Maker<'_> {
                         sheet.cells.insert((row, 5 + column as u32), value);
                     }
                 }
-                sheet.tables.push((TABLE_NAME.to_owned(), "E1:G4".to_owned()));
+                sheet
+                    .tables
+                    .push((TABLE_NAME.to_owned(), "E1:G4".to_owned()));
             }
             for _ in 0..2 + self.rng.below(9) {
                 let at = self.at();

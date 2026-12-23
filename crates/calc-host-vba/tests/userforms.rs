@@ -653,6 +653,18 @@ End Function
 Private Function Boxes(any As UserForm) As Long
     Boxes = any.Controls.Count
 End Function
+Private Sub Forget(book As Workbook)
+    Set book = Nothing
+End Sub
+Public Function BookName() As String
+    On Error Resume Next
+    BookName = ThisWorkbook.Name
+    If Err.Number <> 0 Then BookName = CStr(Err.Number)
+End Function
+Public Function Lose() As String
+    Forget ThisWorkbook
+    Lose = BookName()
+End Function
 Public Function Go() As String
     Dim first As String
     first = ThisWorkbook.Worksheets(1).Name
@@ -662,6 +674,7 @@ End Function
     let modules = [
         ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: form.into() },
         ModuleSource { name: "Module1".into(), target: ModuleTarget::Standard, source: module.into() },
+        ModuleSource { name: "ThisWorkbook".into(), target: ModuleTarget::Workbook, source: String::new() },
     ];
     for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
         let mut session = opened();
@@ -678,6 +691,91 @@ End Function
             calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text("True|6|6".into())),
             "{backend:?}"
         );
+        // The parameter is the project's own ThisWorkbook variable: emptied, it stays empty, also
+        // in the next macro (Excel, dc-1m71t).
+        for macro_name in ["Module1.Lose", "Module1.BookName"] {
+            assert_eq!(
+                project.run_procedure(&mut session, macro_name, &[]).outcome,
+                calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text("91".into())),
+                "{backend:?} {macro_name}"
+            );
+        }
+    }
+}
+
+/// A form's own `Event` reaches a WithEvents variable of the form's type, and a control's events one
+/// of the control's type. `For Each` goes over a form's controls and a MultiPage's pages.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_class_hears_a_forms_own_event_and_a_controls() {
+    let form = r#"Attribute VB_PredeclaredId = True
+Public Event Saved(ByVal Number As Long)
+Public Sub Save(ByVal Number As Long)
+    RaiseEvent Saved(Number)
+End Sub
+"#;
+    let watcher = r#"Public WithEvents Source As OrderForm
+Public WithEvents Box As MSForms.TextBox
+Public Heard As String
+Private Sub Source_Saved(ByVal Number As Long)
+    Heard = Heard & "saved " & Number & ";"
+End Sub
+Private Sub Box_Change()
+    Heard = Heard & "typed " & Box.Text & ";"
+End Sub
+"#;
+    let module = r#"Public Function Go() As String
+    Dim held As Watcher
+    Set held = New Watcher
+    Set held.Source = OrderForm
+    Set held.Box = OrderForm.NameBox
+    OrderForm.Save 3
+    OrderForm.NameBox.Text = "Ada"
+    Set held.Source = Nothing
+    OrderForm.Save 4
+    Go = held.Heard
+End Function
+Public Function Names() As String
+    Dim item As Object
+    For Each item In OrderForm.Controls
+        Names = Names & item.Name & ","
+    Next
+    For Each item In OrderForm.Sheets.Pages
+        Names = Names & item.Caption & ","
+    Next
+End Function
+"#;
+    let mut design = order_form();
+    let mut sheets = control("Sheets", ControlKind::MultiPage, 90.0, "");
+    sheets.pages = ["One", "Two"]
+        .map(|name| calc_vba::forms::PageDesign { name: name.into(), caption: name.into(), ..Default::default() })
+        .into();
+    design.controls.push(sheets);
+    let modules = [
+        ModuleSource { name: "OrderForm".into(), target: ModuleTarget::Form, source: form.into() },
+        ModuleSource { name: "Watcher".into(), target: ModuleTarget::Class, source: watcher.into() },
+        ModuleSource { name: "Module1".into(), target: ModuleTarget::Standard, source: module.into() },
+    ];
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let mut session = opened();
+        let runtime = calc_host::automation::HostRuntime::new();
+        let placement = calc_host_vba::Placement::new_book_in(&runtime);
+        let designs = BTreeMap::from([("OrderForm".to_owned(), design.clone())]);
+        let project = calc_host_vba::prepare_with_forms(
+            &placement, session.host(), "Heard.xlsm", &modules, &designs, 1_000_000, Some(backend),
+        )
+        .unwrap();
+        project.clone().install(&mut session);
+        for (name, expected) in [
+            ("Module1.Go", "saved 3;typed Ada;"),
+            ("Module1.Names", "NameLabel,NameBox,RushCheck,ColourList,OkButton,CancelButton,Sheets,One,Two,"),
+        ] {
+            assert_eq!(
+                project.run_procedure(&mut session, name, &[]).outcome,
+                calc_host_vba::Outcome::Success(calc_host_vba::ProcedureResult::Text(expected.into())),
+                "{backend:?} {name}"
+            );
+        }
     }
 }
 
