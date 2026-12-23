@@ -2,7 +2,7 @@
 
 Excel 16.0.20625, region en-ZA, 23 December 2026. The answers and two of the workbooks are test fixtures in
 `crates/calc-host/tests/fixtures/pivot/show-details`: `double-click.json`, `macro.json`, `double-click.xlsx` and
-`saved-without-data.xlsx`. Here are the pictures of the dialogs and a PivotTable with a numeric report filter.
+`saved-without-data.xlsx`. Here are pictures of the dialogs and a PivotTable with a numeric report filter.
 
 ## Double-click and macro differ
 
@@ -25,7 +25,7 @@ Quarter 71, Units 65, Amount 72, Day 73.
 
 ## Where a double-click makes no sheet
 
-- On an item's label Excel asks for a field (the dialog Show Detail). What OK does was not tried.
+- On an item's label: see the next section.
 - On the corner, `Row Labels`, `Column Labels` and the total's label nothing happens.
 - With "Enable show details" off: "We can't change this part of the PivotTable."
 - In a file saved without the source data: "The PivotTable report was saved without the underlying data. Use the Refresh
@@ -33,6 +33,22 @@ Quarter 71, Units 65, Amount 72, Day 73.
 - With the workbook's structure protected: "Workbook is protected and cannot be changed."
 - On a protected sheet without "Use PivotTable" nothing happens; a macro gets error 1004, "Unable to set the ShowDetail
   property of the Range class".
+
+## A double-click on an item's label
+
+`label.json` and `label-quarter.json` among the fixtures. Every step is one Undo entry, `Show/Hide Detail`.
+
+- On an item of the innermost field the dialog Show Detail lists the fields that are not on that axis, the value's field
+  too. Nothing is chosen at first and OK is grey.
+- OK makes the chosen field the innermost one of the axis. A field from the other axis leaves it. Only the item that was
+  clicked shows the new field's items; the other items of its field are closed.
+- On an item of an outer field there is no dialog: the double-click closes the item, and the next one opens it.
+- `Range.ShowDetail` reads True on an item of the innermost field, and setting it there fails with error 1004, "Unable to
+  set the ShowDetail property of the Range class". On an outer item it opens and closes. A macro leaves nothing to undo.
+- On a column label the same happens to the column fields. DNA Calc has this for the rows of compact tables only.
+- A double-click within some 12 pixels of a row label's left edge selects that row of the table instead.
+
+A file holds a closed item as `sd="0"` on the field's `item`.
 
 ## Not explained
 
