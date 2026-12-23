@@ -74,6 +74,7 @@ mod select;
 mod shortcut;
 mod sheet_copy;
 mod structure;
+pub(crate) use chart_sheets::OBJECT_PLACE;
 pub(crate) use structure::new_chart_sheet_name;
 mod value;
 

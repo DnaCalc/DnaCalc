@@ -71,12 +71,12 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         ViewCommand::new(view, "grid.chart-switch-rows", "Switch Row/Column", &[], move |_| {
             design(session, "Switch Row/Column", |_| ChartEdit::SwitchRowColumn)
         })
-        .when("mode:object && writable")
+        .when("!editing && writable")
         .state(StateBinding::Chart(ChartState::Any)),
     ];
     commands.extend(SETS.into_iter().chain(SHOWS).map(|(id, label, state)| {
         ViewCommand::new(view, id, label, &[], move |_| design(session, label, |chart| edit(state, chart)))
-            .when("mode:object && writable")
+            .when("!editing && writable")
             .state(StateBinding::Chart(state))
     }));
     commands
@@ -159,6 +159,15 @@ pub(super) fn drawn(session: Session, sheet: Sheet, objects: &WorksheetObjects) 
             object_draw::write_in(session, own, drawing);
         }
     }
+}
+
+/// The chart of a chart sheet, which its commands act on while the sheet is shown.
+pub(super) fn of_chart_sheet(objects: &WorksheetObjects, sheet: Sheet) -> Option<SelectedChart> {
+    let name = objects.charts.iter().find_map(|chart| match &chart.source {
+        SourceRef::Object { name, .. } => Some(name.clone()),
+        _ => None,
+    })?;
+    selected(objects, sheet, &[name])
 }
 
 /// The chart that is selected alone, with what the Chart Design tab shows of it.

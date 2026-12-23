@@ -1933,7 +1933,9 @@ fn prepare_one(
                         }
                     };
                     let (on, planned) = state.session().prepare_move_chart(id, name, &to).map_err(|reason| Refusal::Excel { reason })?;
-                    if let calc_host::ChartDestination::NewSheet(name) = to {
+                    if let calc_host::ChartDestination::NewSheet(name) = to
+                        && on != id
+                    {
                         inserted = Some((Sheet::of(on), name));
                     }
                     show = (on != id).then_some(on);
@@ -3270,7 +3272,7 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
             | ModelChange::InsertWorksheetAfter { .. }
             | ModelChange::CopySheet { .. }
             | ModelChange::ShowPivotDetail { .. }
-            | ModelChange::MoveChart { to: calc_skin::ChartDestination::NewSheet(_), .. }
+            | ModelChange::MoveChart { .. }
             | ModelChange::InsertChartSheet { .. }
             | ModelChange::RenameSheet { .. }
             | ModelChange::MoveSheet { .. }

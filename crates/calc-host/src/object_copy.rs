@@ -199,7 +199,20 @@ impl HostSession {
         let host = self.host();
         let held = crate::chart_design::named(host, sheet, name).ok_or("Select one chart.")?;
         if chart::is_chart_sheet(host, sheet) {
-            return Err("A chart cannot leave its chart sheet yet (dc-sei2d).".into());
+            let change = |change| {
+                self.prepare_workbook_command(crate::WorkbookCommand::Sheet { sheet: Some(sheet), change }).map_err(|error| error.to_string())
+            };
+            return match to {
+                // The chart sheet takes the new name.
+                ChartDestination::NewSheet(name) => Ok((sheet, change(crate::SheetChange::Rename { name: name.clone() })?)),
+                ChartDestination::Object(to) => {
+                    self.worksheet(*to)?;
+                    let mut edits = chart::prepare_move(host, sheet, host.revision().get(), &held.part, *to, crate::automation::OBJECT_PLACE)?;
+                    // The chart sheet goes once its chart is an object.
+                    edits.extend(change(crate::SheetChange::Remove)?);
+                    Ok((*to, edits))
+                }
+            };
         }
         chart::editable(host, sheet, &|reason| reason.to_owned())?;
         let (left, top, width, height) = host.frame_rectangle(sheet, held);
@@ -209,9 +222,7 @@ impl HostSession {
         match to {
             ChartDestination::Object(to) if *to == sheet => Ok((sheet, Vec::new())),
             ChartDestination::Object(to) => {
-                if host.model().sheet_by_id(*to).is_none_or(|entry| entry.kind() != calc_doc_model::SheetKind::Worksheet) {
-                    return Err("Choose a worksheet of this workbook.".into());
-                }
+                self.worksheet(*to)?;
                 Ok((*to, moved(host, *to)?))
             }
             ChartDestination::NewSheet(name) => {
@@ -239,6 +250,12 @@ impl HostSession {
         // The chart never lies on the worksheet.
         edits.retain(|edit| !matches!(edit, CellEdit::Charts { sheet: on, .. } if *on == sheet));
         Ok((id, title, edits))
+    }
+
+    fn worksheet(&self, sheet: SheetId) -> Result<(), String> {
+        let entry = self.host().model().sheet_by_id(sheet);
+        entry.is_some_and(|entry| entry.kind() == calc_doc_model::SheetKind::Worksheet).then_some(())
+            .ok_or_else(|| "Choose a worksheet of this workbook.".into())
     }
 
     /// The insertion of a chart sheet before `sheet`, and the workbook with it.

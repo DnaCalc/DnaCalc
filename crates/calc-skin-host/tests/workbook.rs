@@ -10746,6 +10746,18 @@ fn dc_sei2d__charts_shapes_and_pictures_are_copied_pasted_duplicated_and_moved_t
     assert_eq!((tabs.len(), tabs[1].clone()), (held.0 + 1, ("Chart2".to_owned(), true)));
     assert_eq!(facts(&host, sheet), held.1);
 
+    // Move Chart on that chart sheet: a new name, and to the worksheet, which takes the chart sheet away; back with Undo.
+    let own = ask(&port(&host), query::Summary).sheets[1].sheet;
+    let SourceRef::Object { name, .. } = read_objects(&port(&host), own).charts[0].source.clone() else { panic!("a chart is an object") };
+    run(ModelChange::MoveChart { sheet: own, name: name.clone(), to: ChartDestination::NewSheet("Sales".into()) }).unwrap();
+    assert_eq!(sheets(&host)[1], ("Sales".to_owned(), true));
+    let on_sheet = held.1.0.len();
+    run(ModelChange::MoveChart { sheet: own, name, to: ChartDestination::Object(sheet) }).unwrap();
+    assert_eq!((sheets(&host).len(), facts(&host, sheet).0.len()), (held.0, on_sheet + 1));
+    operator.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!((sheets(&host).len(), sheets(&host)[1].0.clone(), facts(&host, sheet)), (held.0 + 1, "Sales".to_owned(), held.1));
+
     let expected = (sheets(&host), facts(&host, sheet), facts(&host, other));
     let mut saved = Vec::new();
     host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
@@ -10758,6 +10770,20 @@ fn dc_sei2d__charts_shapes_and_pictures_are_copied_pasted_duplicated_and_moved_t
         (charts.into_iter().map(|(name, corner, cells)| (name, corner, cells.map(|(_, first, last)| (first, last)))).collect::<Vec<_>>(), drawings)
     };
     assert_eq!((sheets(&again), numbered(facts(&again, ids[2])), numbered(facts(&again, ids[3]))), (expected.0, numbered(expected.1), numbered(expected.2)));
+
+    // The chart of a chart sheet in the file goes to the worksheet too, and the next save keeps it there.
+    let SourceRef::Object { name, .. } = read_objects(&port(&again), ids[0]).charts[0].source.clone() else { panic!("a chart is an object") };
+    let on_sheet = facts(&again, ids[2]).0.len();
+    run_at(&again, &port(&again), ids[2], 990, ModelChange::MoveChart { sheet: ids[0], name, to: ChartDestination::Object(ids[2]) }).unwrap();
+    let after = (sheets(&again), numbered(facts(&again, ids[2])));
+    assert_eq!((after.0.len(), after.1.0.len()), (3, on_sheet + 1));
+    let mut saved = Vec::new();
+    again.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+    let last = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let ids: Vec<_> = last.host().sheets().iter().map(|entry| Sheet::of(entry.id())).collect();
+    let last = SkinHost::new(last);
+    while last.advance() {}
+    assert_eq!((sheets(&last), numbered(facts(&last, ids[1]))), after);
 }
 
 fn run_at(host: &SkinHost, operator: &impl WorkbookPort, sheet: Sheet, number: u64, change: ModelChange) -> Result<(), Refusal> {

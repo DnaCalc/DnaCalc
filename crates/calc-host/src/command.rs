@@ -1412,10 +1412,11 @@ fn stage_slice<T>(
                 calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::InsertChartSheet { .. }
             ))
         );
+    let vacates_sheet = calc_doc::vacates_chart_sheet(&host.model, &batch);
     let mut next_identity = None;
     let mut inserted = None;
     let document = if let Some(edit) = sheet_edit {
-        if batch.operations.len() != 1 && !initializes_sheet {
+        if batch.operations.len() != 1 && !initializes_sheet && !vacates_sheet {
             return Err(CommandError::Document(EditError::SheetOperation("Submit one worksheet operation per command".to_owned())));
         }
         if host.structure_protected() {
@@ -1490,10 +1491,9 @@ fn stage_slice<T>(
     // The engine stages only the structural part of a batch that also fills the worksheet.
     let fills_rows = !axis_edits.is_empty() && axis_edits.len() < batch.operations.len();
     let moved_first = if initializes_sheet { 1 } else { axis_edits.len() };
-    let insertion = (initializes_sheet || fills_rows).then(|| OpBatch {
-        base,
-        operations: batch.operations[..moved_first].to_vec(),
-    });
+    let insertion = (initializes_sheet || fills_rows).then(|| &batch.operations[..moved_first])
+        .or_else(|| vacates_sheet.then(|| &batch.operations[batch.operations.len() - 1..]))
+        .map(|operations| OpBatch { base, operations: operations.to_vec() });
     let engine = calc_engine::prepare_edit(
         &mut host.engine,
         &host.model,

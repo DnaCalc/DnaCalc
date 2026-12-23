@@ -51,7 +51,7 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, sp
         command,
         label,
         chords: &[],
-        when: "mode:object && writable",
+        when: "!editing && writable",
         target: |session| {
             facts(session)?;
             Target::sheet(session)
@@ -161,11 +161,15 @@ fn poll_place(session: Session, target: &Target, state: &mut State) -> Live<()> 
     let Some(book) = session.summary() else { return Live::Loading };
     state.set_text(NAME, chart.name.clone());
     let taken = |name: &String| book.sheets.iter().any(|entry| entry.name.eq_ignore_ascii_case(name));
-    state.set_text(NEW_SHEET, (1..).map(|number| format!("Chart{number}")).find(|name| !taken(name)).unwrap_or_default());
+    let own = book.sheets.iter().find(|entry| entry.sheet == target.sheet && entry.chart);
+    let next = || (1..).map(|number| format!("Chart{number}")).find(|name| !taken(name)).unwrap_or_default();
+    state.set_text(NEW_SHEET, own.map_or_else(next, |own| own.name.clone()));
     let worksheets = book.sheets.iter().filter(|entry| entry.worksheet && entry.visible);
     state.set_choices(WORKSHEET, worksheets.map(|entry| Choice::new(super::sheet_tabs::sheet_value(entry.sheet), entry.name.clone())).collect());
-    state.set_choice(WORKSHEET, super::sheet_tabs::sheet_value(target.sheet));
-    state.set_choice(PLACE, "object");
+    if own.is_none() {
+        state.set_choice(WORKSHEET, super::sheet_tabs::sheet_value(target.sheet));
+    }
+    state.set_choice(PLACE, if own.is_some() { "new" } else { "object" });
     state.settle();
     Live::Ready(())
 }
