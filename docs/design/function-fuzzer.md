@@ -46,8 +46,9 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
    source file or family) forward in the queue and gives them its values. The queue also counts use, changed code, time since
    the last visit and behaviour not yet settled.
 5. **Excel is asked sheets of up to 128 cases**, behind all other work, and never a case with a record of
-   stopping it (`cell_never.rs`, `fuzz/known.rs`). When a sheet keeps Excel busy its cases are asked alone until the one is found; it is
-   recorded as a finding, and the run ends after two such. A question the service bars, because it missed a deadline
+   stopping it (`cell_never.rs`, `fuzz/known.rs`). When a sheet misses its deadline an easy question shows whether the machine
+   is under load; then no case is blamed and the run waits. Otherwise the cases are asked alone until one misses the
+   deadline twice. It is recorded as a finding. The run ends after three missed deadlines. A question the service bars, because it missed a deadline
    within the hour, is left out. When the service itself has trouble the run waits three minutes, at most three times.
 6. **A new kind of difference is made simple** by cutting it down against Excel, 64 cuts at a time, and asked once more
    in a workbook of its own. Only then is it a finding.

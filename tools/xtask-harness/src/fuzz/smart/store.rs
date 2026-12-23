@@ -50,6 +50,9 @@ pub struct Visit {
     pub engine: String,
     pub looked: usize,
     pub asked: usize,
+    /// The questions asked beside those to make differences simple.
+    #[serde(default)]
+    pub cuts: usize,
     pub agreed: usize,
     pub last_bits: usize,
     pub differed: usize,
