@@ -418,6 +418,13 @@ pub struct FormatProfile {
     pub format_code_token_policy: FormatCodeTokenPolicy,
 }
 
+impl FormatProfile {
+    /// Whether digits before the last three are grouped in pairs: 12,34,567 under en-IN.
+    pub fn groups_in_pairs(&self) -> bool {
+        self.id == LocaleId::EnIn
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Reason worksheet input text cannot be parsed.
 pub enum ParseFailure {
