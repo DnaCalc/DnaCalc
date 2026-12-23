@@ -7,7 +7,8 @@
 use crate::{CellEdit, HostSession};
 use calc_session_types::SubtotalFunction;
 use calc_session_types::address::{column_letters, quoted_sheet};
-use calc_value::{CellKey, GridArea};
+use calc_value::{CalcValue, CellKey, GridArea};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// The most cells one command reads.
@@ -67,6 +68,15 @@ fn function_name(function: SubtotalFunction) -> &'static str {
     }
 }
 
+/// What the cell shows; nothing for an empty one.
+fn value_of(cell: &crate::ProjectedCell) -> Result<Option<Cow<'_, CalcValue>>, String> {
+    if matches!(cell.value(), crate::ProjectedValue::Empty) {
+        return Ok(None);
+    }
+    let value = cell.value().shown().ok_or("The source ranges are still being calculated.")?;
+    Ok(Some(value).filter(|value| !value.is_empty()))
+}
+
 impl HostSession {
     /// The edits that write the consolidated ranges from `to` on. A cell for which no range holds data stays as it is.
     pub fn prepare_consolidate(&self, to: CellKey, asked: &Consolidation) -> Result<Vec<CellEdit>, String> {
@@ -102,10 +112,7 @@ impl HostSession {
                 let place = rows.place(key, cell(row, first.column()).at());
                 for (column, own) in (body.1..).zip(&own_columns) {
                     let read = cell(row, column);
-                    let value = read.value().current().ok_or("The source ranges are still being calculated.")?;
-                    if value.is_empty() {
-                        continue;
-                    }
+                    let Some(value) = value_of(read)? else { continue };
                     let group = groups.entry((place, *own)).or_default();
                     group.counts |= value.as_number().is_some() || value.as_error().is_some();
                     group.cells.push(read.at());
@@ -119,8 +126,7 @@ impl HostSession {
         let mut edits = Vec::new();
         let mut label = |place: CellKey, from: CellKey| -> Result<(), String> {
             let page = crate::project(host, &crate::ProjectionRequest { cells: vec![from] }).map_err(|error| error.to_string())?;
-            let value = page.cells()[0].value().current().ok_or("The source ranges are still being calculated.")?;
-            if let Some(input) = crate::copy::value_input(&value) {
+            if let Some(input) = value_of(&page.cells()[0])?.and_then(|value| crate::copy::value_input(&value)) {
                 edits.push(CellEdit::Set { at: place, input });
             }
             Ok(())
