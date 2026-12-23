@@ -233,6 +233,8 @@ pub enum TipAction {
     /// Runs the command and keeps the next keys of this path available.
     CommandGroup(String),
     QuickAccess,
+    /// Puts the caret in the box at this place.
+    Box(String),
     Missing { owner: String },
 }
 
@@ -593,6 +595,7 @@ impl Resolved {
                 let action = match (&control.command, &control.missing, control.kind) {
                     (_, _, ControlKind::QuickAccess) => TipAction::QuickAccess,
                     (_, Some(missing), _) => TipAction::Missing { owner: missing.owner.clone() },
+                    (Some(_), _, ControlKind::Combo) => TipAction::Box(control.key.clone()),
                     // The keys of a split open what it holds; only a press runs its own command.
                     (_, _, ControlKind::Split) if control.has_children => TipAction::Group,
                     (Some(command), _, _) if control.has_children => TipAction::CommandGroup(command.clone()),
@@ -782,8 +785,8 @@ pub fn key_tip_faults(ribbon: &ViewRibbon, root: &str) -> Vec<Fault> {
         let tip = tab.and_then(|tab| tab.keytip.as_deref()).or_else(|| node.and_then(|node| node.keytip.as_deref())).unwrap_or("");
         let reason = if tip.split(' ').any(str::is_empty) || tip != tip.to_uppercase() {
             format!("A key tip is an upper-case key, or several with one space between, not {tip:?}")
-        } else if node.is_some_and(|node| matches!(node.kind, NodeKind::Separator | NodeKind::List | NodeKind::Combo)) {
-            "Only a tab, a menu and a button have a key tip".into()
+        } else if node.is_some_and(|node| matches!(node.kind, NodeKind::Separator | NodeKind::List)) {
+            "Only a tab, a menu, a button and a box have a key tip".into()
         } else if !paths.insert(path.clone()) {
             format!("The keys {path} already reach another place")
         } else {
@@ -801,6 +804,7 @@ pub fn view_key_tips(ribbon: &ViewRibbon) -> Arc<KeyTree> {
         let label = tab.map(|tab| &tab.label).or_else(|| node.map(|node| &node.label)).cloned().unwrap_or_default();
         let action = match node {
             Some(CommandNode { unavailable: Some(missing), .. }) => TipAction::Missing { owner: missing.owner.clone() },
+            Some(node) if node.kind == NodeKind::Combo => TipAction::Box(node.id.clone()),
             Some(node) if !node.opens() => node.command.clone().map_or(TipAction::Group, TipAction::Command),
             Some(_) => TipAction::Group,
             None => tab.and_then(|tab| tab.command.clone()).map_or(TipAction::Group, TipAction::CommandGroup),
@@ -828,6 +832,7 @@ fn key_tree(tips: Vec<Tip>) -> KeyTree {
             TipAction::Command(id) => KeyTipAction::Command(id),
             TipAction::CommandGroup(id) => KeyTipAction::CommandGroup(id),
             TipAction::QuickAccess => KeyTipAction::QuickAccess,
+            TipAction::Box(place) => KeyTipAction::Box(place),
             TipAction::Missing { owner } => KeyTipAction::NotModelled { owner },
         },
         args: tip.args,
@@ -869,7 +874,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!(tips.len(), 631);
+        assert_eq!(tips.len(), 638);
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();
@@ -881,7 +886,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 262);
+        assert_eq!(profile.office_ids().len(), 265);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1228,4 +1233,15 @@ mod tests {
         // Against the real table, every command the Excel profile names must exist (checked in the shell's tests).
         assert_eq!(profile.check(None).len(), 6);
     }
-}
+}    #[test]
+    fn dc_y8y37__the_keys_of_a_box_put_the_caret_in_it() {
+        let tree = key_tips("excel-365-win-en-us").unwrap();
+        let of = |path: &str| tree.tips().iter().find(|tip| tip.path == path).map(|tip| tip.action.clone());
+        for (path, place) in [
+            ("H F F", "TabHome.GroupFont.Font"), ("H F S", "TabHome.GroupFont.FontSize"), ("H N", "TabHome.GroupNumber.NumberFormatGallery"),
+        ] {
+            assert_eq!(of(path), Some(KeyTipAction::Box(place.into())), "{path}");
+        }
+    }
+
+

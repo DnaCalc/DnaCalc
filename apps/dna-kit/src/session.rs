@@ -2325,6 +2325,10 @@ impl Session {
                     let _ = self.run(&run);
                 }
             }
+            KeyTipAction::Box(place) => {
+                self.dismiss_key_tips();
+                crate::command_bar::enter_box(place);
+            }
             KeyTipAction::NotModelled { owner } => {
                 self.dismiss_key_tips();
                 self.refuse(Refusal::NotModelled { owner, what: tip.label });

@@ -806,6 +806,29 @@ fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
     }
 }
 
+/// Puts the caret in the box at a place of the ribbon, as its key tip asks. In a narrow window the box can stand in the
+/// menu of its group, which is opened first.
+pub(crate) fn enter_box(place: String) {
+    let element = |attribute: &str, id: &str| {
+        document().query_selector(&format!("[{attribute}='{id}']")).ok().flatten()?.dyn_into::<web_sys::HtmlElement>().ok()
+    };
+    request_animation_frame(move || {
+        if let Some(field) = element("data-node", &place) {
+            let _ = field.focus();
+            return;
+        }
+        let group = place.rsplit_once('.').and_then(|(group, _)| element("data-node-open", group).or_else(|| element("data-node", group)));
+        if let Some(group) = group {
+            group.click();
+            request_animation_frame(move || {
+                if let Some(field) = element("data-node", &place) {
+                    let _ = field.focus();
+                }
+            });
+        }
+    });
+}
+
 /// The picture of a node's icon. An icon can be a color, `#RRGGBB`, which is a swatch, or a blend of colors.
 fn picture(node: &CommandNode) -> Option<AnyView> {
     let name = node.icon.as_deref()?;

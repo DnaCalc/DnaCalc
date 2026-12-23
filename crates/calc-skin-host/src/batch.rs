@@ -1845,6 +1845,27 @@ fn prepare_one(
                         filter_sheets.insert(changed.sheet());
                     }
                 }
+                ModelChange::Subtotal { selected, .. } | ModelChange::RemoveSubtotals { selected } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Add or remove subtotals as one workbook change"));
+                    }
+                    let selected = grid_area(*selected)?;
+                    let prepared = match change {
+                        ModelChange::Subtotal { by, function, columns, replace, page_breaks, below, .. } => {
+                            state.session().prepare_subtotals(selected, &calc_host::Subtotals {
+                                by: *by, function: *function, columns: columns.clone(), replace: *replace,
+                                page_breaks: *page_breaks, below: *below,
+                            })
+                        }
+                        _ => state.session().prepare_subtotals_removed(selected),
+                    };
+                    let prepared = prepared.map_err(|reason| Refusal::Excel { reason })?;
+                    if !prepared.is_empty() {
+                        edits.extend(prepared);
+                        structure = Some(Sheet::of(selected.sheet()));
+                    }
+                }
                 ModelChange::AdvancedFilter { list, criteria, to, unique } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

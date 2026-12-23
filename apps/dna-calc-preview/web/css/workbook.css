@@ -83,6 +83,8 @@
     outline-offset: -2px;
 }
 .dna-book-name { inline-size: 7rem; }
+/* Only the arrow: the box beside it shows the name. */
+.dna-book-names { inline-size: 1.4rem; min-width: 0; padding: 0; margin-inline-start: -.25rem; }
 .dna-book-bridge { position: relative; }
 .dna-book-formula { flex: 1 1 8rem; min-width: 4rem; font-family: monospace !important; resize: none; }
 .dna-book-formula[data-expanded=true] { box-sizing: border-box; max-block-size: 35dvh; }
