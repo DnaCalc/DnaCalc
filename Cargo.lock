@@ -1999,6 +1999,7 @@ name = "dna-calc-preview"
 version = "0.1.0"
 dependencies = [
  "calc-skin",
+ "dna-forms",
  "dna-formula-ui",
  "dna-grid",
  "dna-kit",
