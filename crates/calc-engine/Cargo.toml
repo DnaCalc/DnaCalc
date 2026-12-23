@@ -12,6 +12,8 @@ portability = "portable"
 
 [features]
 growth-counts = []
+# The scheduler's steps, for the workbook fuzzer (dc-v3ikr.19). No product build has it.
+schedule-trace = []
 
 # calc-value issues the node IDs and supplies the grid coordinates; calc-doc-model supplies the
 # authored operations, revisions and the immutable model root the engine reads (plan 2.1: ENG to

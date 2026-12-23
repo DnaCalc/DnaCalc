@@ -545,7 +545,14 @@ impl CopySnapshot {
                 .copied()
                 .filter(|&at| date_format(host.number_format(at).unwrap_or("")))
                 .collect(),
-            spills: host.engine.spills().map(|spill| spill.area()).collect(),
+            // What a file holds of a dynamic array is a spill as well, before a calculation makes it one.
+            spills: (host.engine.spills().map(|spill| spill.area()))
+                .chain(
+                    (host.model.definitions().arrays())
+                        .filter(|array| matches!(array.kind(), ArrayKind::Dynamic { .. }))
+                        .map(|array| array.area()),
+                )
+                .collect(),
         })
     }
 
@@ -1036,6 +1043,7 @@ pub(crate) fn shown_values_of_sources(
     from: GridArea,
     to: GridArea,
 ) -> Vec<(CellKey, calc_engine::FormulaResult)> {
+    use calc_engine::FormulaResult::{Calculated, FileCached};
     let (rows, columns) = (from.row_count(), from.column_count());
     // A single target cell takes the source's shape.
     let (to_rows, to_columns) = if to.row_count() == 1 && to.column_count() == 1 {
@@ -1064,7 +1072,7 @@ pub(crate) fn shown_values_of_sources(
             if host.engine.spill_covering(source).is_some() {
                 continue;
             }
-            if let Some(result @ calc_engine::FormulaResult::Calculated { .. }) =
+            if let Some(result @ (Calculated { .. } | FileCached(_))) =
                 host.engine.result(source)
             {
                 held.push((at, result.clone()));
@@ -1081,6 +1089,7 @@ pub(crate) fn shown_values_of_moved_rows(
     area: GridArea,
     rows: &BTreeMap<u32, u32>,
 ) -> Vec<(CellKey, calc_engine::FormulaResult)> {
+    use calc_engine::FormulaResult::{Calculated, FileCached};
     let mut held = Vec::new();
     for (&source_row, &target_row) in rows {
         if source_row == target_row {
@@ -1093,7 +1102,7 @@ pub(crate) fn shown_values_of_moved_rows(
             ) else {
                 continue;
             };
-            if let Some(result @ calc_engine::FormulaResult::Calculated { .. }) =
+            if let Some(result @ (Calculated { .. } | FileCached(_))) =
                 host.engine.result(source)
             {
                 held.push((at, result.clone()));
@@ -1182,9 +1191,10 @@ fn copy_edits_from(
             cells: to.cell_count(),
         });
     }
-    // The legacy arrays of the source, each of which must lie in it whole.
+    // The legacy arrays that lie in the source whole, and those with only a part in it.
     let definitions = source_model.definitions();
     let mut legacy: Vec<ArrayFormula> = Vec::new();
+    let mut parts: Vec<(ArrayFormula, GridArea)> = Vec::new();
     for array in definitions.arrays_meeting(from) {
         if !matches!(mode, PasteMode::All | PasteMode::Formulas) {
             continue;
@@ -1197,9 +1207,13 @@ fn copy_edits_from(
             continue;
         };
         if selected.cell_count() != area.cell_count() {
-            return Err(CopyRefusal::PartOfArray {
-                anchor: array.anchor(),
-            });
+            if cut || partial {
+                return Err(CopyRefusal::PartOfArray {
+                    anchor: array.anchor(),
+                });
+            }
+            parts.push((*array, selected));
+            continue;
         }
         legacy.push(*array);
     }
@@ -1524,6 +1538,34 @@ fn copy_edits_from(
                 edits.push(CellEdit::SetArray {
                     array: ArrayFormula::new(placed, ArrayKind::Legacy),
                     formula,
+                });
+                continue;
+            }
+            // The part of an array copied without the rest of it is an array formula of the part's shape. Its
+            // formula is moved as far as the part's first cell is from the array's: H1:H2 of
+            // {=TRANSPOSE(A1:B2)} in H1:I2 copied to N1 is one array in N1:N2, and E4 of {=A1:A4*B1:B4} in E1:E4
+            // filled down is {=A5:A8*B5:B8} (Excel 16.0.20625, engine case fuzz-9415acd874e2a886, steps 19
+            // and 20; dc-v3ikr.23).
+            if let Some((array, part)) = parts.iter().find(|(array, _)| array.area().contains(source)) {
+                let place = shape.project(GridArea::cell(source));
+                if place.map(|place| place.first()) != Some(part.first()) {
+                    continue;
+                }
+                let Some(CellInput::Formula(formula)) = source_model.cell(array.anchor()) else {
+                    continue;
+                };
+                let last = offset(
+                    to.sheet(),
+                    target,
+                    i64::from(part.row_count()) - 1,
+                    i64::from(part.column_count()) - 1,
+                )
+                .ok_or(CopyRefusal::PastTheGrid)?;
+                let placed = GridArea::new(target, last).expect("both corners are on the target's sheet");
+                edits.push(CellEdit::SetArray {
+                    array: ArrayFormula::new(placed, ArrayKind::Legacy),
+                    formula: formula_text(array.anchor(), target, formula)
+                        .ok_or(CopyRefusal::Unrelocatable { at: source })?,
                 });
                 continue;
             }
