@@ -105,7 +105,7 @@ pub enum TableChange {
         name: String,
     },
     /// `ListObject.Unlist` and a `Value` put over a whole table range (dc-piw0.10 Q13): the table goes, the
-    /// cells stay. Refused while a formula, name, rule or chart source mentions the table's name.
+    /// cells stay. Formulas, names and rules that use the table get its cells instead.
     Unlist {
         /// Package part name identifying the existing table.
         part: String,
@@ -333,70 +333,6 @@ fn renamed(
             .any(|s| calc_value::workbook_names_equal(&s.name().text().to_string_lossy(), name))
     })
     .map_err(refusal)
-}
-/// Whether any formula text of the workbook mentions `needle` (case-insensitive): a conservative
-/// scan, so an Unlist that Excel would follow with rewrites is refused here instead.
-fn mentions(host: &HostState, tables: &[Table], needle: &str) -> bool {
-    let needle = needle.to_lowercase();
-    let has = |source: &str| source.to_lowercase().contains(&needle);
-    for sheet in host.sheets() {
-        let id = sheet.id();
-        for (_, input) in host.model().sheet_cells(id).into_iter().flatten() {
-            if let CellInput::Formula(formula) = input {
-                let source = formula.text().to_string_lossy();
-                if has(&source) {
-                    return true;
-                }
-            }
-        }
-        if host
-            .model()
-            .definitions()
-            .conditional_rules(id)
-            .iter()
-            .flat_map(|r| r.formulas.iter().chain(&r.threshold_formulas))
-            .any(|f| has(f))
-            || host
-                .model()
-                .definitions()
-                .validations(id)
-                .iter()
-                .flat_map(|r| [r.formula1.as_deref(), r.formula2.as_deref()])
-                .flatten()
-                .any(has)
-        {
-            return true;
-        }
-        let charts = host.model().definitions().charts(id);
-        if charts.iter().any(|c| {
-            c.title_formula.as_deref().is_some_and(has)
-                || c.plots
-                    .iter()
-                    .flat_map(|p| &p.series)
-                    .flat_map(|s| [s.name.as_ref(), s.categories.as_ref(), s.values.as_ref()])
-                    .flatten()
-                    .filter_map(|d| d.formula.as_deref())
-                    .any(has)
-        }) {
-            return true;
-        }
-        if host
-            .loaded()
-            .sheet(id)
-            .is_some_and(|s| s.charts().unread > 0)
-        {
-            return true;
-        }
-    }
-    host.model()
-        .definitions()
-        .names()
-        .iter()
-        .any(|n| has(&n.formula))
-        || tables
-            .iter()
-            .flat_map(|t| t.column_formulas.iter().flatten())
-            .any(|f| has(f))
 }
 /// Puts `renamed` in place of the source of every formula, name, rule and calculated column of the workbook.
 fn rename_references(
@@ -675,6 +611,11 @@ fn table_has_name(table: &Table, name: &str) -> bool {
     fold_workbook_name(&table.name) == fold_workbook_name(name)
         || fold_workbook_name(&table.display_name) == fold_workbook_name(name)
 }
+/// Whether a PivotTable of the workbook names `table` as its data.
+fn feeds_a_pivot(host: &HostState, table: &Table) -> bool {
+    let caches = &host.model().definitions().pivots().caches.caches;
+    caches.values().filter_map(|cache| cache.source_name.as_deref()).any(|source| table_has_name(table, source))
+}
 /// The displayName of a table called `name`: Excel's derivation, made unique among the other tables'
 /// names and the workbook's defined names (dc-piw0.10 Q11: a table named like a defined name gets `_1`).
 fn derived_display_name(
@@ -772,18 +713,36 @@ pub(crate) fn prepare(
                 .iter()
                 .position(|t| t.part == part)
                 .ok_or_else(|| refusal("The table no longer exists"))?;
-            let old = &tables[index];
-            if old.axis_opaque || old.opaque {
+            let old = tables[index].clone();
+            if old.axis_opaque {
                 return Err(refusal(
                     "This imported table's metadata is preserved; removing it is unavailable",
                 ));
             }
-            if mentions(host, &tables, &old.display_name) {
-                return Err(refusal(
-                    "A formula, name, rule or chart source uses this table's name; rewriting it is unavailable",
-                ));
+            if feeds_a_pivot(host, &old) {
+                return Err(refusal("A PivotTable takes its data from this table; converting it is unavailable"));
             }
+            let info = calc_fml::reference::TableInfo {
+                name: old.display_name.clone(),
+                sheet: old.sheet,
+                area: old.area,
+                header_rows: old.header_rows,
+                totals_rows: old.totals_rows,
+                columns: old.columns.clone(),
+            };
+            let sheet = host.model().sheet_by_id(old.sheet).map(|sheet| sheet.name().text().to_string_lossy());
+            let sheet = sheet.ok_or_else(|| refusal("The worksheet is unavailable"))?;
+            let sheet = format!("{}!", calc_fml::reference::format_sheet_qualifier(&sheet));
             tables.remove(index);
+            rename_references(
+                host,
+                &mut tables,
+                &|at, source| match calc_fml::reference::table_as_range(source, &info, at, &sheet) {
+                    Ok(next) => Ok(next.unwrap_or_else(|| source.to_owned())),
+                    Err(reason) => Err(refusal(reason)),
+                },
+                &mut edits,
+            )?;
         }
         change => {
             let part = match &change {
@@ -1139,8 +1098,7 @@ pub(crate) fn prepare(
                     }
                     let display_name = derived_display_name(host, &tables, Some(&old.part), &name);
                     if display_name != old.display_name {
-                        let sources = &host.model().definitions().pivots().caches.caches;
-                        if sources.values().filter_map(|cache| cache.source_name.as_deref()).any(|source| table_has_name(&old, source)) {
+                        if feeds_a_pivot(host, &old) {
                             return Err(refusal("A PivotTable takes its data from this table; renaming it is unavailable"));
                         }
                         rename_references(
