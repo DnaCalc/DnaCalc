@@ -71,8 +71,10 @@ pub(super) struct Job<'a> {
     /// The caller's values for the sheet's formula cells, which are written as their cached
     /// values; `None` for a save without values, which leaves every cached value out.
     pub(super) values: Option<&'a BTreeMap<(u32, u32), CachedValue>>,
-    pub(super) dirty_caches: &'a BTreeSet<(u32, u32)>,
-    pub(super) cache_state: bool,
+    /// The formula cells the next calculation takes.
+    pub(super) calculated_again: &'a BTreeSet<(u32, u32)>,
+    /// Whether `calculated_again` says so for every formula, or the marks of the file stay.
+    pub(super) marks_calculation: bool,
     /// The area each array formula's result fills, by anchor, as (top, left, bottom, right): its
     /// `ref`, and the cells beside the anchor whose values are written.
     pub(super) spills: &'a BTreeMap<(u32, u32), (u32, u32, u32, u32)>,
@@ -693,6 +695,16 @@ fn cache_xml(
 }
 
 impl<'j> Rewrite<'_, 'j> {
+    /// The tag of the array formula anchored at the cell, without its `<` and prefix. An array that every calculation
+    /// takes again carries both marks, as Excel writes it.
+    fn array_formula(&self, row: u32, column: u32, reference: &str) -> String {
+        if self.job.calculated_again.contains(&(row, column)) {
+            format!("f t=\"array\" aca=\"1\" ref=\"{reference}\" ca=\"1\">")
+        } else {
+            format!("f t=\"array\" ref=\"{reference}\">")
+        }
+    }
+
     /// The cached value a formula cell at `row` and `column` is written with, counted: the
     /// caller's value, or `None` (a save without values, a cell the caller gave none, or a value
     /// Excel stores only with value metadata).
@@ -1081,7 +1093,7 @@ impl<'j> Rewrite<'_, 'j> {
                     None,
                     member,
                     &form.text,
-                    Some(self.job.dirty_caches.contains(&(row, column))),
+                    Some(self.job.calculated_again.contains(&(row, column))),
                     out,
                 );
             } else {
@@ -1091,7 +1103,7 @@ impl<'j> Rewrite<'_, 'j> {
                         area_text((first.row(), first.column(), last.row(), last.column()));
                     out.push(b'<');
                     out.extend_from_slice(prefix);
-                    out.extend_from_slice(format!("f t=\"array\" ref=\"{reference}\">").as_bytes());
+                    out.extend_from_slice(self.array_formula(row, column, &reference).as_bytes());
                 } else if dynamic {
                     let reference = self
                         .job
@@ -1100,8 +1112,8 @@ impl<'j> Rewrite<'_, 'j> {
                         .map_or_else(|| at.clone(), |area| area_text(*area));
                     out.push(b'<');
                     out.extend_from_slice(prefix);
-                    out.extend_from_slice(format!("f t=\"array\" ref=\"{reference}\">").as_bytes());
-                } else if self.job.dirty_caches.contains(&(row, column)) {
+                    out.extend_from_slice(self.array_formula(row, column, &reference).as_bytes());
+                } else if self.job.calculated_again.contains(&(row, column)) {
                     out.push(b'<');
                     out.extend_from_slice(prefix);
                     out.extend_from_slice(b"f ca=\"1\">");
@@ -1517,20 +1529,24 @@ impl<'j> Rewrite<'_, 'j> {
                     .and_then(|si| collapsed(si).parse::<u32>().ok())
                     .filter(|_| formula_read.attribute("t") == Some("shared"));
                 let mut edits: Vec<((usize, usize), Vec<u8>)> = Vec::new();
+                let dirty = self.job.calculated_again.contains(&(row, column));
                 // An array formula's `ref` is the area its result fills now.
-                if formula_read.attribute("t") == Some("array")
-                    && let Some(area) = self.job.spills.get(&(row, column))
-                {
-                    let reference = area_text(*area);
-                    edits.push((
-                        formula_tag,
-                        formula_raw.rebuilt(&[("ref", Some(&reference))], formula_raw.is_empty()),
-                    ));
+                if formula_read.attribute("t") == Some("array") {
+                    let reference = self.job.spills.get(&(row, column)).map(|area| area_text(*area));
+                    let mut attributes = Vec::new();
+                    if let Some(reference) = &reference {
+                        attributes.push(("ref", Some(reference.as_str())));
+                    }
+                    if self.job.marks_calculation && cache.is_some() {
+                        attributes.extend(["aca", "ca"].map(|name| (name, dirty.then_some("1"))));
+                    }
+                    if !attributes.is_empty() {
+                        edits.push((formula_tag, formula_raw.rebuilt(&attributes, formula_raw.is_empty())));
+                    }
                 }
-                let dirty = self.job.dirty_caches.contains(&(row, column));
                 let unshared = group.is_some_and(|group| self.unshared.contains(&group));
                 let shared = self.shared.get(&(row, column)).copied();
-                let tracked = self.job.cache_state
+                let tracked = self.job.marks_calculation
                     && cache.is_some()
                     && formula_read.attribute("t") != Some("array");
                 if tracked && !unshared && shared.is_none() {
