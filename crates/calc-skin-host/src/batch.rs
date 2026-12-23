@@ -2401,6 +2401,27 @@ fn prepare_one(
                     edits.extend(state.session().prepare_pivot_refresh(at.sheet(), &table.part).map_err(refusal)?);
                     pivot_cache = Some(table.cache_id);
                 }
+                ModelChange::SortPivot { at, field, sort } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Sort the PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
+                    let sort = match *sort {
+                        calc_skin::PivotSort::Manual => calc_host::PivotSort::Manual,
+                        calc_skin::PivotSort::Sorted { descending, by } => calc_host::PivotSort::Sorted { descending, by },
+                    };
+                    if let Some(sorted) = calc_host::prepare_pivot_sort(host, at, *field as usize, sort)
+                        .map_err(|reason| Refusal::Excel { reason })?
+                    {
+                        edits.extend(sorted);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = calc_host::pivot_cache_at(host, at);
+                    }
+                }
                 ModelChange::FilterPivot { at, field, shown } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

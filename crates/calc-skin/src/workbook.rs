@@ -362,7 +362,7 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
-    /// The comments of one worksheet with their replies, row by row. New in 1.43.
+    /// The comments of one worksheet with their replies, row by row. New in 1.44.
     Comments { sheet: Sheet },
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
@@ -1545,7 +1545,7 @@ pub enum ModelChange {
         direction: FillDirection,
     },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
-    /// New in 1.43.
+    /// New in 1.44.
     FillAcross {
         areas: Vec<Area>,
         sheets: Vec<Sheet>,
@@ -1756,6 +1756,8 @@ pub enum ModelChange {
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
+    /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
+    SortPivot { at: Key, field: u32, sort: crate::PivotSort },
     /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
     /// worksheet or table header.
     FilterColumn {
