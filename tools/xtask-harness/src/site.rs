@@ -73,6 +73,9 @@ use std::sync::Arc;
 
 pub const USAGE: &str = "usage: cargo xtask site blog calc --out <dir> [--include-drafts]\n       cargo xtask site pack onecalc|calc|content [--allow-dirty] [--include-drafts]\n       cargo xtask site serve onecalc|calc|content [--release <dir>] [--port <n>]\n       cargo xtask site smoke onecalc|calc|content [--release <dir>] [--browser chromium|firefox | --quick]\n       cargo xtask site verify onecalc|calc|content --url <base> [--release <dir>] [--direct]\n       cargo xtask site publish onecalc|calc|content --release <dir> (--dry-run [--live <url|build.json>] | --local [--before-smoke | --checked <nights.tsv>])\n       cargo xtask site status onecalc|calc|content\n       cargo xtask site rollback onecalc|calc|content --local --release <release>\n       (publish without --dry-run, status and rollback run on the site host, dna-koderbot)";
 
+/// Cranelift's licence, as its crates' manifests write it.
+const APACHE_LLVM: &str = "Apache-2.0 WITH LLVM-exception";
+
 /// The site snippet every host imports and the local serve reads.
 pub const HEADERS_FILE: &str = "deploy/caddy/headers.caddy";
 /// The notices of code ported from third parties (docs/plan/THIRD_PARTY_REVIEW.md).
@@ -966,6 +969,10 @@ fn notices(ws: &Workspace, apps: &[&App]) -> Result<String, String> {
     // Each licence text, by hash, with the crates that carry it.
     let mut texts: BTreeMap<String, (String, BTreeSet<String>)> = BTreeMap::new();
     let mut crates = Vec::new();
+    // The Apache text with LLVM's exception names no copyright holder, so it is the same for every
+    // crate under it. Cranelift ships it in some of its crates only.
+    let mut apache_llvm: Option<String> = None;
+    let mut without_apache_llvm: Vec<(String, PathBuf)> = Vec::new();
     for id in &seen {
         let Some(package) = packages.get(id) else {
             continue;
@@ -1005,6 +1012,9 @@ fn notices(ws: &Workspace, apps: &[&App]) -> Result<String, String> {
             {
                 let text = String::from_utf8_lossy(&read(&path)?).trim().to_owned();
                 let hash = sha256_hex(text.as_bytes());
+                if package["license"] == APACHE_LLVM && file.starts_with("LICEN") {
+                    apache_llvm.get_or_insert_with(|| hash.clone());
+                }
                 texts
                     .entry(hash)
                     .or_insert_with(|| (text, BTreeSet::new()))
@@ -1013,7 +1023,9 @@ fn notices(ws: &Workspace, apps: &[&App]) -> Result<String, String> {
                 found += 1;
             }
         }
-        if found == 0 {
+        if found == 0 && package["license"] == APACHE_LLVM {
+            without_apache_llvm.push((name.clone(), folder));
+        } else if found == 0 {
             // A crate that ships no licence file: under MIT (alone or as a choice), the MIT text
             // with the authors its manifest names as the copyright holders.
             let expression = package["license"].as_str().unwrap_or_default();
@@ -1058,6 +1070,19 @@ fn notices(ws: &Workspace, apps: &[&App]) -> Result<String, String> {
                 .insert(name.clone());
         }
         crates.push(name);
+    }
+    for (name, folder) in without_apache_llvm {
+        apache_llvm
+            .as_ref()
+            .and_then(|hash| texts.get_mut(hash))
+            .ok_or_else(|| {
+                format!(
+                    "{name} carries no licence file in {} and no other crate in the site carries that licence; its notice must be added by hand",
+                    folder.display()
+                )
+            })?
+            .1
+            .insert(name);
     }
     let ported = String::from_utf8(read(&ws.root.join(PORTED_NOTICES))?)
         .map_err(|_| format!("{PORTED_NOTICES} is not UTF-8"))?;
@@ -1787,6 +1812,10 @@ mod tests {
         let text = notices(&ws, &site_apps(&site("content").unwrap())).unwrap();
         assert!(text.contains("Part 2. Crates compiled into the modules"));
         assert!(!text.contains("no licence expression"));
+        // It ships no licence file; its notice is the text that its sister crates carry.
+        let with_text = text.split("Part 2.").nth(1).unwrap();
+        assert!(with_text.matches("cranelift-assembler-x64 ").count() >= 2);
+        assert!(with_text.contains("LLVM Exceptions to the Apache 2.0 License"));
     }
 
     /// Native-only: reads the repository's own snippet from the file system.
