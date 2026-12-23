@@ -41,9 +41,14 @@ pub fn hierarchy(series: &SeriesView) -> Vec<Tile> {
     let mut roots: Vec<Tile> = Vec::new();
     for (j, value) in series.values.iter().enumerate() {
         let Some(value) = value.filter(|v| v.is_finite() && *v > 0.0) else { continue };
-        let leaf = series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string());
+        let leaf = series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).filter(|name| !name.is_empty());
         let mut path: Vec<String> = filled.iter().rev().map(|level| level[j].clone()).collect();
-        path.push(leaf);
+        // Without a name at the last level, the level above it is the point's own.
+        match leaf {
+            Some(leaf) => path.push(leaf),
+            None if path.is_empty() => path.push((j + 1).to_string()),
+            None => {}
+        }
         let mut siblings = &mut roots;
         for (depth, name) in path.iter().enumerate() {
             let last = depth + 1 == path.len();

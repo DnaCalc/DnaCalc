@@ -662,11 +662,18 @@ impl HostState {
                                     } else {
                                         Vec::new()
                                     };
-                                let (categories, category_cached) = series
-                                    .categories
-                                    .as_ref()
-                                    .map(|data| self.chart_data_values(data, origin, layouts))
-                                    .unwrap_or_default();
+                                let levels = if plot.kind.starts_with("cx:") { self.category_levels(series, origin, layouts) } else { None };
+                                let (categories, category_cached, outer_levels) = match levels {
+                                    Some((leaves, outer)) => (leaves, false, outer),
+                                    None => {
+                                        let (values, cached) = series
+                                            .categories
+                                            .as_ref()
+                                            .map(|data| self.chart_data_values(data, origin, layouts))
+                                            .unwrap_or_default();
+                                        (values, cached, series.outer_levels.clone())
+                                    }
+                                };
                                 let (names, name_cached) = series
                                     .name
                                     .as_ref()
@@ -749,6 +756,7 @@ impl HostState {
                                 let marked = match plot.kind.as_str() {
                                     "lineChart" => plot.markers || series.marker.is_some(),
                                     "scatterChart" => true,
+                                    "radarChart" => plot.style.as_deref() == Some("marker"),
                                     _ => false,
                                 };
                                 let own = series.marker.clone().unwrap_or_default();
@@ -818,7 +826,7 @@ impl HostState {
                                     name,
                                     categories,
                                     values,
-                                    outer_levels: series.outer_levels.clone(),
+                                    outer_levels,
                                     value_labels,
                                     color,
                                     explicit_color: series.fill.is_some() || series.paint.fill.is_some(),
@@ -1290,6 +1298,52 @@ impl HostState {
             .collect();
         // Literal points are the chart source itself; only a failed reference uses a cache.
         (cached, data.formula.is_some())
+    }
+
+    /// The names of a hierarchy chart's categories as its cells hold them now, where their reference has several lines:
+    /// the last level and the levels above it, nearest first. Its lines run as the values do.
+    fn category_levels(
+        &self,
+        series: &ChartSeries,
+        origin: CellKey,
+        layouts: Option<&AxisLayouts>,
+    ) -> Option<(Vec<Option<CalcValue>>, Vec<Vec<Option<String>>>)> {
+        let area = |data: &Option<ChartData>| {
+            let formula = self.current_reference(data.as_ref()?.formula.as_deref()?, origin.sheet());
+            match self.resolve_reference_text(origin, formula.trim_start_matches('=')) {
+                crate::ReferenceTarget::Area(area) => Some(area),
+                _ => None,
+            }
+        };
+        let (names, values) = (area(&series.categories)?, area(&series.values)?);
+        let (rows, columns) = (names.row_count(), names.column_count());
+        if rows == 1 || columns == 1 {
+            return None;
+        }
+        let down = values.column_count() == 1 && values.row_count() == rows;
+        if !down && !(values.row_count() == 1 && values.column_count() == columns) {
+            return None;
+        }
+        let count = if down { columns } else { rows };
+        let mut levels = (0..count)
+            .map(|level| {
+                let (first, last) = (names.first(), names.last());
+                let (first, last) = if down {
+                    (CellKey::new(names.sheet(), first.row(), first.column() + level), CellKey::new(names.sheet(), last.row(), first.column() + level))
+                } else {
+                    (CellKey::new(names.sheet(), first.row() + level, first.column()), CellKey::new(names.sheet(), first.row() + level, last.column()))
+                };
+                let text = reference_text(self, calc_value::GridArea::new(first.ok()?, last.ok()?).ok()?)?;
+                self.formula_values(&text, origin, origin, layouts)
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let leaves = levels.pop()?;
+        let outer = levels
+            .into_iter()
+            .rev()
+            .map(|level| level.into_iter().map(|name| name.map(|name| text_of(&name)).filter(|name| !name.is_empty())).collect())
+            .collect();
+        Some((leaves, outer))
     }
 
     pub(crate) fn series_source_visible(
@@ -2910,6 +2964,25 @@ pub(crate) fn excel_reference(canonical: &str) -> String {
     }
 }
 
+/// `area` as an absolute reference with its sheet, the name quoted only when it has to be, as Excel writes it (Q0).
+fn reference_text(host: &HostState, area: calc_value::GridArea) -> Option<String> {
+    let sheet_name = host.model().sheet_by_id(area.sheet())?.name().text().to_string_lossy().replace('\'', "''");
+    let a1 = |at: CellKey| {
+        let mut n = at.column();
+        let mut letters = String::new();
+        while n > 0 {
+            n -= 1;
+            letters.insert(0, (b'A' + (n % 26) as u8) as char);
+            n /= 26;
+        }
+        format!("${letters}${}", at.row())
+    };
+    let first = a1(area.first());
+    let last = a1(area.last());
+    let cells = if first == last { first } else { format!("{first}:{last}") };
+    Some(excel_reference(&format!("'{sheet_name}'!{cells}")))
+}
+
 fn range_data(
     host: &HostState,
     origin: CellKey,
@@ -2931,36 +3004,8 @@ fn range_data(
         return Err("Chart ranges must be one row or column with at most 32,767 cells; a name reference must be one cell (dc-zjsg)".into());
     }
     // Canonical absolute references keep edits independent of the selected cell.
-    let sheet_name = host
-        .model()
-        .sheet_by_id(area.sheet())
-        .ok_or("The source worksheet is unavailable")?
-        .name()
-        .text()
-        .to_string_lossy()
-        .replace('\'', "''");
-    let a1 = |at: CellKey| {
-        let mut n = at.column();
-        let mut letters = String::new();
-        while n > 0 {
-            n -= 1;
-            letters.insert(0, (b'A' + (n % 26) as u8) as char);
-            n /= 26;
-        }
-        format!("${letters}${}", at.row())
-    };
-    let first = a1(area.first());
-    let last = a1(area.last());
     Ok(ChartData {
-        // Excel writes a sheet name quoted only when it has to be (Q0).
-        formula: Some(excel_reference(&format!(
-            "'{sheet_name}'!{first}{}",
-            if first == last {
-                String::new()
-            } else {
-                format!(":{last}")
-            }
-        ))),
+        formula: Some(reference_text(host, area).ok_or("The source worksheet is unavailable")?),
         cache: Vec::new(),
         numeric,
     })
@@ -2979,6 +3024,8 @@ pub(crate) struct NewChart {
     /// `c:autoTitleDeleted`: false lets Excel title a one-series chart with its series name.
     pub auto_title_deleted: bool,
     pub legend: bool,
+    /// Made on the page, so its looks are stated, as the style of Excel's own Insert states them.
+    pub styled: bool,
 }
 
 /// The frame of the chart on a chart sheet: an absolute anchor over the sheet (dc-oxh8w.23; the size Excel
@@ -3047,18 +3094,49 @@ fn interface_axis(axis: &mut ChartAxis) {
     }
 }
 
+/// How a kind of chart reads the lines of its source after the categories.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SourceShape {
+    /// Each line is a series.
+    Series,
+    /// Likewise, and the categories are X values.
+    Points,
+    /// The categories are X values, and each two lines the Y values and the sizes of a series.
+    Bubbles,
+    /// The first line is the only series.
+    First,
+    /// Likewise, and the values have no names.
+    Counted,
+    /// The first line is the only series, and the categories may be several levels.
+    Levels,
+}
+
+impl SourceShape {
+    pub(crate) fn of(kind: &str) -> Self {
+        match kind {
+            "scatter" | "scatterChart" => Self::Points,
+            "bubble" | "bubbleChart" => Self::Bubbles,
+            "waterfall" | "funnel" | "pareto" => Self::First,
+            "histogram" => Self::Counted,
+            "treemap" | "sunburst" => Self::Levels,
+            _ => Self::Series,
+        }
+    }
+}
+
 /// The series a source range holds: along rows or columns, with the first row or column as the
 /// series names and/or the categories. Returns them with the number of series.
-fn make_series(
+pub(crate) fn make_series(
     host: &HostState,
     area: calc_value::GridArea,
-    scatter: bool,
+    shape: SourceShape,
     rows: bool,
     headers: u32,
     categories: u32,
     fail: &dyn Fn(&str) -> String,
 ) -> Result<Vec<calc_doc_model::ChartSeries>, String> {
     use calc_doc_model::ChartSeries;
+    let scatter = matches!(shape, SourceShape::Points | SourceShape::Bubbles);
     let sheet = area.sheet();
     let (length, width) = if rows {
         (area.column_count(), area.row_count())
@@ -3101,11 +3179,21 @@ fn make_series(
         .model()
         .cell(cell(headers, 0))
         .is_some_and(|c| matches!(c, crate::CellInput::Text(_)));
-    // Several category lines over several points are multi-level categories (not modelled).
-    if categories > 1 && points > 1 {
+    let count = match shape {
+        SourceShape::Series | SourceShape::Points => count,
+        SourceShape::Bubbles => count.div_ceil(2),
+        SourceShape::First | SourceShape::Counted | SourceShape::Levels => 1,
+    };
+    // Several category lines over several points are multi-level categories, which only the hierarchy charts take.
+    if categories > 1 && points > 1 && !matches!(shape, SourceShape::Levels | SourceShape::Counted) {
         return Err(fail("Multi-level categories are not modelled"));
     }
-    let cats = if categories > 0 {
+    let cats = if shape == SourceShape::Counted {
+        None
+    } else if categories > 1 && points > 1 {
+        let area = calc_value::GridArea::new(cell(headers, 0), cell(length - 1, categories - 1)).map_err(|_| fail("Select the names beside the values"))?;
+        Some(ChartData { formula: reference_text(host, area), ..Default::default() })
+    } else if categories > 0 {
         Some(data(
             cell(headers, 0),
             cell(length - 1, categories - 1),
@@ -3116,7 +3204,7 @@ fn make_series(
     };
     let mut series = Vec::new();
     for i in 0..count {
-        let minor = i + categories;
+        let minor = categories + if shape == SourceShape::Bubbles { 2 * i } else { i };
         let name = if headers > 0 {
             Some(data(cell(0, minor), cell(headers - 1, minor), false)?)
         } else {
@@ -3135,12 +3223,19 @@ fn make_series(
             line: Default::default(),
             unique_id: None,
             filtered: false,
-            bubble_sizes: None,
+            bubble_sizes: if shape == SourceShape::Bubbles && minor + 1 == width {
+                // Y values without sizes beside them: all bubbles are one size (Excel, dc-zjsg.6).
+                Some(ChartData { cache: vec![Some("1".into()); points as usize], numeric: true, ..Default::default() })
+            } else if shape == SourceShape::Bubbles {
+                Some(data(cell(headers, minor + 1), cell(length - 1, minor + 1), true)?)
+            } else {
+                None
+            },
             trendlines: Vec::new(),
             error_bars: Vec::new(),
             labels: None,
             // Excel's own scatter chart has no line between its points.
-            paint: calc_doc_model::ChartPaint { no_line: scatter, ..Default::default() },
+            paint: calc_doc_model::ChartPaint { no_line: shape == SourceShape::Points, ..Default::default() },
             marker: None,
             smooth: false,
             invert: false,
@@ -3166,11 +3261,10 @@ pub(crate) fn prepare_create(
     }
     let sheet = area.sheet();
     editable(host, sheet, &fail)?;
-    let scatter = kind == "scatter";
     let series = make_series(
         host,
         area,
-        scatter,
+        SourceShape::of(kind),
         rows,
         u32::from(headers),
         u32::from(categories),
@@ -3199,6 +3293,7 @@ pub(crate) fn prepare_create(
             title: None,
             auto_title_deleted: true,
             legend: true,
+            styled: true,
         },
         &fail,
     )
@@ -3239,10 +3334,17 @@ pub(crate) fn prepare_insert(
     let mut series = Vec::new();
     let mut categories = false;
     if let Some(area) = selected.and_then(|area| crate::chart_source::data_region(host, area)) {
-        let layout = crate::chart_source::source_layout(host, area, None, None);
+        let shape = SourceShape::of(kind);
+        // Rows or columns as for any other chart, also for a bubble chart and a stock (Excel, dc-zjsg.6).
+        let mut layout = crate::chart_source::source_layout(host, area, None, None);
+        let scatter = shape == SourceShape::Points;
+        let lines = if layout.rows { area.row_count() } else { area.column_count() };
+        // Three lines of numbers are the X values, the Y values and the sizes.
+        if shape == SourceShape::Bubbles && layout.categories == 0 && lines % 2 == 1 && lines > 1 {
+            layout.categories = 1;
+        }
         categories = layout.categories > 0;
-        let scatter = kind == "scatter";
-        series = make_series(host, area, scatter, layout.rows, layout.headers, layout.categories, &fail)?;
+        series = make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
         if scatter && !categories {
             return Err("Select X values beside the Y values for a scatter chart.".into());
         }
@@ -3253,6 +3355,12 @@ pub(crate) fn prepare_insert(
     let combo = kind.starts_with("combo");
     if combo && series.len() < 2 {
         return Err("Select at least two series for a combination chart.".into());
+    }
+    if series.is_empty() && matches!(kind, "treemap" | "sunburst" | "histogram" | "pareto" | "box-whisker" | "waterfall" | "funnel" | "stock") {
+        return Err("Select the data for this chart first.".into());
+    }
+    if kind == "stock" && !matches!(series.len(), 3 | 4) {
+        return Err("Select the high, low and closing prices for a stock chart, in that order, with or without the opening prices before them.".into());
     }
     let next = series.len() as u32;
     // The first series alone shows in a pie or doughnut, which keeps the others (Excel Q17).
@@ -3265,7 +3373,9 @@ pub(crate) fn prepare_insert(
     let (chart_width, chart_height) = (360.0, 216.0);
     let left = left + ((width - chart_width) / 2.0).max(0.0);
     let top = top + ((height - chart_height) / 2.0).max(0.0);
-    let legend = next > 0;
+    // A bubble chart of one series needs no legend, and its name is the title (Excel, dc-zjsg.6).
+    let single = kind == "bubble" && next == 1;
+    let legend = next > 0 && !single;
     assemble(
         host,
         sheet,
@@ -3280,9 +3390,10 @@ pub(crate) fn prepare_insert(
             },
             drawing_id: Some(host.next_drawing_id(sheet)),
             unique_start: next,
-            title: Some("Chart Title".into()),
+            title: (!single).then(|| "Chart Title".into()),
             auto_title_deleted: false,
             legend,
+            styled: true,
         },
         &fail,
     )
@@ -3392,7 +3503,8 @@ pub(crate) fn prepare_set_source(
     if charts[index].plots.len() != 1 {
         return Err(fail("Only a chart with one plot takes new source data"));
     }
-    let scatter = charts[index].plots[0].kind == "scatterChart";
+    let shape = SourceShape::of(&charts[index].plots[0].kind);
+    let scatter = shape == SourceShape::Points;
     // A single empty cell leaves the chart without series (Excel Q6, Q21 e5); an empty range of
     // more cells reads its first row and column as labels and plots the rest (Q21 c12, e1-e4).
     let model = host.model();
@@ -3400,7 +3512,7 @@ pub(crate) fn prepare_set_source(
     let series = if single_blank {
         Vec::new()
     } else {
-        make_series(host, area, scatter, rows, headers, categories, &fail)?
+        make_series(host, area, shape, rows, headers, categories, &fail)?
     };
     // Excel keeps every series of a source in a pie or doughnut part (Q17); the ring or circle shows the first.
     if scatter && categories == 0 && !series.is_empty() {
@@ -3432,7 +3544,45 @@ pub(crate) fn prepare_set_source(
     Ok(vec![crate::CellEdit::Charts { sheet, charts }])
 }
 
-fn assemble(
+/// What Excel's Insert gives a new chart of 2016's kinds: the gaps, the labels and the parts of a box.
+fn modern_looks(plot: &mut calc_doc_model::ChartPlot, kind: &str) {
+    plot.pareto = kind == "pareto";
+    plot.gap_width = match kind {
+        "waterfall" => Some("0.5".into()),
+        "funnel" => Some("0.06".into()),
+        "histogram" | "pareto" => Some("0".into()),
+        "box-whisker" => Some("1".into()),
+        _ => None,
+    };
+    if kind == "box-whisker" {
+        plot.box_visibility = Some([true, false, true, false]);
+    }
+    // Numbers are counted into bins, in a histogram also when names stand beside them (Excel, dc-zjsg.6); a Pareto of
+    // names adds up the values of each.
+    let named = plot.series.first().is_some_and(|series| series.categories.is_some());
+    if kind == "histogram" || kind == "pareto" && !named {
+        plot.binning = Some(calc_doc_model::Binning::default());
+    }
+    let labels = match kind {
+        "waterfall" => Some((Some("outEnd"), true)),
+        "funnel" => Some((None, true)),
+        "treemap" => Some((Some("inEnd"), false)),
+        "sunburst" => Some((Some("ctr"), false)),
+        _ => None,
+    };
+    if let Some((position, value)) = labels {
+        for series in &mut plot.series {
+            series.labels = Some(calc_doc_model::ChartLabels {
+                value,
+                category: !value,
+                position: position.map(str::to_owned),
+                ..Default::default()
+            });
+        }
+    }
+}
+
+pub(crate) fn assemble(
     host: &HostState,
     sheet: SheetId,
     kind: &str,
@@ -3461,6 +3611,15 @@ fn assemble(
         "pie" => ("pieChart", None),
         "doughnut" => ("doughnutChart", None),
         "scatter" => ("scatterChart", None),
+        "bubble" => ("bubbleChart", None),
+        "radar" | "radar-markers" | "radar-filled" => ("radarChart", None),
+        "stock" => ("stockChart", None),
+        "waterfall" => ("cx:waterfall", None),
+        "funnel" => ("cx:funnel", None),
+        "treemap" => ("cx:treemap", None),
+        "sunburst" => ("cx:sunburst", None),
+        "histogram" | "pareto" => ("cx:clusteredColumn", None),
+        "box-whisker" => ("cx:boxWhisker", None),
         _ => return Err(fail("Choose a supported two-dimensional chart type")),
     };
     let combo = matches!(
@@ -3484,6 +3643,11 @@ fn assemble(
         ));
     }
     let pie = matches!(kind, "pie" | "doughnut");
+    // One of Excel 2016's charts, whose axes are its own.
+    let modern = plot_kind.starts_with("cx:");
+    let bubble = kind == "bubble";
+    let radar = plot_kind == "radarChart";
+    let stock = kind == "stock";
     if pie && count != 1 && count > 0 {
         return Err(fail("Select one values series for a pie or doughnut"));
     }
@@ -3492,14 +3656,14 @@ fn assemble(
             "Use the first column or row as X values for a scatter chart",
         ));
     }
-    let mut axes = if pie {
+    let mut axes = if pie || modern {
         Vec::new()
     } else {
         vec![
             ChartAxis {
                 id: 1,
                 cross_axis: Some(2),
-                kind: if kind == "scatter" { "valAx" } else { "catAx" }.into(),
+                kind: if kind == "scatter" || bubble { "valAx" } else { "catAx" }.into(),
                 position: Some(if kind == "bar" { "l" } else { "b" }.into()),
                 ..Default::default()
             },
@@ -3508,17 +3672,21 @@ fn assemble(
                 cross_axis: Some(1),
                 kind: "valAx".into(),
                 position: Some(if kind == "bar" { "b" } else { "l" }.into()),
-                cross_between: Some(if kind == "area" { "midCat" } else { "between" }.into()),
+                cross_between: Some(if kind == "area" || bubble { "midCat" } else { "between" }.into()),
                 ..Default::default()
             },
         ]
     };
-    if kind == "scatter" {
-        axes[0].cross_between = Some("between".into());
+    if kind == "scatter" || bubble {
+        axes[0].cross_between = Some(if bubble { "midCat" } else { "between" }.into());
     }
     // Excel gives the primary value axes major gridlines, and no others.
     for axis in axes.iter_mut().filter(|axis| axis.kind == "valAx") {
         axis.major_gridlines = Some(Default::default());
+    }
+    if radar {
+        // Its spokes.
+        axes[0].major_gridlines = Some(Default::default());
     }
     if combo {
         // Excel (UI28 combos-created.xlsx): the secondary value axis, then the deleted secondary
@@ -3543,7 +3711,7 @@ fn assemble(
     let mut plots = vec![ChartPlot {
         kind: plot_kind.into(),
         bar_direction: dir.map(str::to_owned),
-        grouping: (!pie && kind != "scatter").then(|| {
+        grouping: (!pie && !modern && !bubble && !radar && !stock && kind != "scatter").then(|| {
             if percent {
                 "percentStacked"
             } else if stacked {
@@ -3559,11 +3727,37 @@ fn assemble(
         show_values: None,
         value_labels_source_linked: false,
         series,
-        axis_ids: if pie { Vec::new() } else { vec![1, 2] },
+        axis_ids: if pie || modern { Vec::new() } else { vec![1, 2] },
         bar_gap: if plot_kind == "barChart" { 150 } else { 0 },
         bar_overlap: if (percent || stacked) && plot_kind == "barChart" { 100 } else { 0 },
+        style: radar.then(|| if kind == "radar-filled" { "filled" } else { "marker" }.into()),
+        bubble_scale: bubble.then_some(100),
+        high_low_lines: stock,
         ..ChartPlot::default()
     }];
+    {
+        let plot = &mut plots[0];
+        plot.up_down_bars = stock && plot.series.len() == 4;
+        let unmarked = || Some(calc_doc_model::ChartMarker { symbol: Some("none".into()), ..Default::default() });
+        let last = plot.series.len().saturating_sub(1);
+        for (at, series) in plot.series.iter_mut().enumerate() {
+            if kind == "radar" {
+                series.marker = unmarked();
+            } else if stock {
+                // The closing price is a dot on the line from the lowest to the highest.
+                series.marker = if at == last && last == 2 {
+                    Some(calc_doc_model::ChartMarker { symbol: Some("dot".into()), size: Some(3), ..Default::default() })
+                } else {
+                    unmarked()
+                };
+                series.paint.no_line = true;
+                series.paint.width = Some(INTERFACE_LINE);
+            }
+        }
+    }
+    if modern {
+        modern_looks(&mut plots[0], kind);
+    }
     if kind == "combo-three" {
         let area = plots[0].series.pop().unwrap();
         let line = plots[0].series.pop().unwrap();
@@ -3640,7 +3834,7 @@ fn assemble(
     }
     // Excel's object model leaves the looks out, and the chart has Excel's defaults for them. A chart the interface
     // makes states its own.
-    let macro_made = matches!(new.anchor, calc_doc_model::ChartAnchor::TwoCell { .. }) || plots.iter().all(|plot| plot.series.is_empty());
+    let macro_made = !new.styled;
     for axis in &mut axes {
         if macro_made {
             (axis.major_tick, axis.minor_tick) = (Some("out".into()), Some("none".into()));
@@ -3686,7 +3880,14 @@ fn assemble(
         title_formula: None,
         auto_title_deleted: new.auto_title_deleted,
         plot_visible_only: true,
-        legend: new.legend.then(|| "r".into()),
+        legend: match kind {
+            // Excel 2016's charts have theirs on top, and only where their colors say something.
+            "waterfall" | "treemap" => new.legend.then(|| "t".into()),
+            _ if modern => None,
+            _ if new.styled && kind.starts_with("radar") => new.legend.then(|| "t".into()),
+            "bubble" | "stock" if new.styled => new.legend.then(|| "b".into()),
+            _ => new.legend.then(|| "r".into()),
+        },
         plots,
         axes,
         text_style: Default::default(),
@@ -4256,8 +4457,7 @@ pub struct Bin {
 /// The bins Excel's histogram counts `values` into (dc-zjsg.6): bins of `cx:binSize`, or `cx:binCount` of them over
 /// the range, else Scott's normal reference rule (width 3.49 s / n^(1/3), s the sample standard deviation) from the
 /// smallest value; with an underflow value a first bin for the values at or below it (below it, left-closed) and
-/// with an overflow value a last bin for those above it (at or above). The rule's rounding and the bin edges Excel
-/// shows have not been measured (ASSUMED until an Excel side-by-side).
+/// with an overflow value a last bin for those above it (at or above).
 pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>) -> Vec<Bin> {
     let v: Vec<f64> = values.iter().copied().filter(|x| x.is_finite()).collect();
     if v.is_empty() {
@@ -4298,7 +4498,9 @@ pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>)
             0.0
         };
         let w = 3.49 * s / n.cbrt();
-        if w > 0.0 { w } else { 1.0 }
+        // Its first two digits, rounded up: 6.55 is 6.6 and 16.49 is 17 (Excel 16.0.20625, dc-zjsg.6).
+        let unit = 10f64.powf(w.log10().floor() - 1.0);
+        if w > 0.0 { (w / unit - 1e-9).ceil() * unit } else { 1.0 }
     });
     let bins =
         match number(&binning.count).filter(|c| *c >= 1.0 && number(&binning.size).is_none()) {
@@ -4398,14 +4600,26 @@ mod histogram_tests {
         assert!(bins[0].underflow && bins[3].overflow);
     }
 
-    /// Scott's rule on 1..=10: width 3.49 * 3.0277 / 10^(1/3) = 4.905, so two bins of five.
+    /// Scott's rule on 1..=10: width 3.49 * 3.0277 / 10^(1/3) = 4.905, rounded up to 5 at two digits: the bins [1, 6] and (6, 11].
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn automatic_bins_follow_scotts_rule() {
         let values: Vec<f64> = (1..=10).map(f64::from).collect();
         let bins = histogram_bins(&values, None);
-        assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), [5, 5]);
-        assert!((bins[0].high - bins[0].low - 4.905).abs() < 0.01);
+        assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), [6, 4]);
+        assert!((bins[0].high - bins[0].low - 5.0).abs() < 1e-9);
+        // Excel 16.0.20625 (dc-zjsg.6): the edges come from the rounded width.
+        for (values, edges, held) in [
+            (vec![1., 2., 2., 3., 9.], [1., 7.6, 14.2], [4, 1]),
+            (vec![1., 2., 2., 3., 20.], [1., 18., 35.], [4, 1]),
+            (vec![5., 7., 1., 3.], [1., 6.7, 12.4], [3, 1]),
+        ] {
+            let bins = histogram_bins(&values, None);
+            assert_eq!(bins.iter().map(|b| b.count).collect::<Vec<_>>(), held);
+            for (bin, edge) in bins.iter().zip(edges.windows(2)) {
+                assert!((bin.low - edge[0]).abs() < 1e-9 && (bin.high - edge[1]).abs() < 1e-9, "{bin:?} {edge:?}");
+            }
+        }
     }
 
     /// Excel 16.0.20625 through VBA, seven series and an accent of FF0000 (dc-qmzzl).

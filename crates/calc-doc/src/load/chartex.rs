@@ -7,7 +7,7 @@
 use super::drawing::{Node, alternate_content_branch, part_tree, point};
 use super::chart::PointBudget;
 use crate::opc::Package;
-use calc_doc_model::{Chart, ChartAnchor, ChartData, ChartLabels, ChartPlot, ChartSeries};
+use calc_doc_model::{Chart, ChartAnchor, ChartBorder, ChartData, ChartLabels, ChartPlot, ChartSeries, ChartTextStyle};
 
 pub(super) const CHARTEX: &str = "http://schemas.microsoft.com/office/2014/relationships/chartEx";
 const CHARTEX_URI: &str = "http://schemas.microsoft.com/office/drawing/2014/chartex";
@@ -183,16 +183,11 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         // The levels in one pass (each found again by position made many levels quadratic).
         let levels: Vec<&Node> = category_node.map_or_else(Vec::new, |d| d.children.iter().filter(|c| c.local == "lvl").collect());
         let outer = levels.iter().skip(1).map(|level| points(level, budget)).collect::<Option<Vec<_>>>()?;
-        let mut categories = match category_node {
+        // The formula of several levels spans all their cells; the host reads each level from it.
+        let categories = match category_node {
             Some(d) => Some(dimension(d, d.local == "numDim", budget)?),
             None => None,
         };
-        if levels.len() > 1 {
-            // The formula spans every level's cells: the leaves' points as the file cached them stand for them.
-            if let Some(c) = categories.as_mut() {
-                c.formula = None;
-            }
-        }
         let values = set
             .children
             .iter()
@@ -204,7 +199,28 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         Some((categories, values, outer))
     };
     let chart_node = root.child("chart")?;
-    let title = chart_node.child("title").map(text_of).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+    // The text stands in cx:tx, and again in cx:txPr where that states a look. A title without either is Excel's own.
+    let title = chart_node.child("title").map(|title| {
+        let text = |child: &str| title.child(child).map(text_of).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+        text("tx").or_else(|| text("txPr")).unwrap_or_else(|| "Chart Title".into())
+    });
+    let properties = chart_node
+        .child("title")
+        .and_then(|t| t.child("txPr")?.child("p")?.child("pPr")?.child("defRPr"));
+    let title_style = ChartTextStyle {
+        size: properties.and_then(|p| p.number("sz")).and_then(|size| u32::try_from(size).ok()),
+        bold: properties.and_then(|p| p.attribute("b")).map(|b| matches!(b, "1" | "true")),
+        ..ChartTextStyle::default()
+    };
+    let element_text = (title_style != ChartTextStyle::default()).then(|| ("title".to_owned(), title_style)).into_iter().collect();
+    // The chart area's outline, where it states an RGB color.
+    let line = root.child("spPr").and_then(|p| p.child("ln"));
+    let area_border = ChartBorder {
+        none: line.is_some_and(|l| l.child("noFill").is_some()),
+        color: line.and_then(|l| l.child("solidFill")?.child("srgbClr")?.attribute("val")).map(str::to_owned),
+        dash: None,
+        width: line.and_then(|l| l.number("w")).and_then(|w| u32::try_from(w).ok()),
+    };
     let legend = chart_node.child("legend").map(|l| l.attribute("pos").unwrap_or("r").to_owned());
     let region = chart_node.child("plotArea")?.child("plotAreaRegion")?;
     let mut plot = ChartPlot::default();
@@ -232,7 +248,14 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
             plot.box_visibility = Some([on("meanMarker", true), on("meanLine", false), on("outliers", true), on("nonoutliers", false)]);
         }
         if let Some(b) = series.child("layoutPr").and_then(|l| l.child("binning")) {
-            let val = |name: &str| b.child(name).and_then(|n| n.attribute("val")).map(str::to_owned);
+            // The schema gives the size and the number as text, and the outer bins as attributes ([MS-ODRAWXML]
+            // 2.24.3.7).
+            let val = |name: &str| {
+                let child = b.child(name);
+                child.and_then(|n| n.attribute("val")).or_else(|| b.attribute(name))
+                    .or_else(|| child.map(|n| n.text.trim()).filter(|text| !text.is_empty()))
+                    .map(str::to_owned)
+            };
             plot.binning = Some(calc_doc_model::Binning {
                 size: val("binSize"),
                 count: val("binCount"),
@@ -273,12 +296,12 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         plots: vec![plot],
         axes: Vec::new(),
         text_style: Default::default(),
-        element_text: Default::default(),
+        element_text,
         area_fill: None,
         area_paint: Default::default(),
         plot_paint: Default::default(),
         plot_fill: None,
-        area_border: Default::default(),
+        area_border,
         plot_border: Default::default(),
         element_text_complex: Default::default(),
     })

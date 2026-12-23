@@ -1,12 +1,13 @@
 //! What the menu of a filter arrow shows: the column's values, what they are, their colors and the filter it has.
 use super::*;
+use std::collections::HashMap;
 
 /// What most of a column's cells hold, which decides between Excel's Text, Number and Date Filters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColumnContent {
     /// Texts, or as many texts as numbers.
     Text,
-    /// Numbers that are no dates.
+    /// Numbers that are no dates, or as many as dates; TRUE and FALSE count with them.
     Number,
     /// Numbers with a date or time format.
     Date,
@@ -21,10 +22,16 @@ pub struct FilterValue {
     pub label: String,
     /// Whether the column's filter lets it through.
     pub chosen: bool,
+    /// Year, month and day of a date, with hour, minute and second where a cell of that day has a time.
+    pub date: Vec<u16>,
 }
 
 /// A color of the column with the first cell that shows it. No color is No Fill, or the automatic font color.
 pub type ColumnColor = (Option<String>, CellKey);
+
+/// An icon of the column, by its set's name in the file and its place in the set, with the first cell that shows it.
+/// No icon stands for the cells without one.
+pub type ColumnIcon = (Option<(String, usize)>, CellKey);
 
 /// The menu of one filter arrow.
 #[derive(Clone, Debug)]
@@ -37,11 +44,13 @@ pub struct FilterMenu {
     pub blank: Option<bool>,
     /// What most of its cells hold.
     pub content: ColumnContent,
-    /// The fills the column shows, in the order of its cells.
+    /// The fills the column shows, in the order of its cells, No Fill last.
     pub fills: Vec<ColumnColor>,
     /// The font colors, likewise.
     pub fonts: Vec<ColumnColor>,
-    /// Why the colors are unknown, when they are.
+    /// The icons of conditional formats, likewise.
+    pub icons: Vec<ColumnIcon>,
+    /// Why the colors and icons are unknown, when they are.
     pub colors_unread: Option<String>,
     /// The column's filter.
     pub criteria: Option<FilterCriteria>,
@@ -67,11 +76,25 @@ pub fn filter_menu(host: &HostState, at: CellKey) -> Result<FilterMenu, String> 
                 colors.push((color, cell));
             }
         }
+        // No Fill, or the automatic color, stands last (Excel, dc-2y7n7).
+        colors.sort_by_key(|(color, _)| color.is_none());
         Ok(colors)
     };
-    let (fills, fonts, colors_unread) = match (colors(MarkKind::Fill), colors(MarkKind::Font)) {
-        (Ok(fills), Ok(fonts)) => (fills, fonts, None),
-        (Err(reason), _) | (_, Err(reason)) => (Vec::new(), Vec::new(), Some(reason)),
+    let icons = || -> Result<Vec<ColumnIcon>, String> {
+        let mut icons: Vec<ColumnIcon> = Vec::new();
+        for (mark, &cell) in cell_marks(host, at.sheet(), &cells, MarkKind::Icon)?.into_iter().zip(&cells) {
+            let CellMark::Icon(icon) = mark else { continue };
+            if icons.iter().all(|(known, _)| *known != icon) {
+                icons.push((icon, cell));
+            }
+        }
+        icons.sort_by_key(|(icon, _)| icon.is_none());
+        Ok(icons)
+    };
+    let looks = colors(MarkKind::Fill).and_then(|fills| Ok((fills, colors(MarkKind::Font)?, icons()?)));
+    let (fills, fonts, icons, colors_unread) = match looks {
+        Ok((fills, fonts, icons)) => (fills, fonts, icons, None),
+        Err(reason) => (Vec::new(), Vec::new(), Vec::new(), Some(reason)),
     };
     let header = crate::project(host, &ProjectionRequest { cells: vec![at] }).map_err(|e| e.to_string())?;
     let name = crate::shown_text(host, &header.cells()[0]);
@@ -98,6 +121,7 @@ pub fn filter_menu(host: &HostState, at: CellKey) -> Result<FilterMenu, String> 
         content: listed.content,
         fills,
         fonts,
+        icons,
         colors_unread,
         criteria,
         color,
@@ -112,6 +136,49 @@ pub fn prepare_filter_criteria(
 ) -> Result<Vec<CellEdit>, String> {
     let (_, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
     prepare_for(host, at.sheet(), host.revision().get(), table, FilterChange::Column { column: at.column(), criteria })
+}
+
+/// Year, month, day, hour, minute and second of a serial date from the first day of the calendar on.
+pub(super) fn date_parts(host: &HostState, serial: f64) -> Option<[u16; 6]> {
+    let system = if host.declared_date1904() {
+        calc_func::locale::DateSystem::System1904
+    } else {
+        calc_func::locale::DateSystem::System1900
+    };
+    if !(0.0..2_958_466.0).contains(&serial) {
+        return None;
+    }
+    let (year, month, day) = calc_func::locale::ymd_from_excel_serial(system, serial)?;
+    let seconds = (serial.fract() * 86_400.0).round() as i64 % 86_400;
+    let parts = [year, month, day, seconds / 3600, seconds / 60 % 60, seconds % 60];
+    // A time without a date is day 0, which is no date.
+    (day > 0).then(|| parts.map(|part| part as u16))
+}
+
+/// The criterion that lets the `chosen` values through. A year, month or day whose every listed date is chosen is one
+/// group, as Excel saves it.
+pub(super) fn chosen_criteria(listed: &[FilterValue], chosen: Vec<String>, blank: bool) -> FilterCriteria {
+    let wanted: BTreeSet<&str> = chosen.iter().map(String::as_str).collect();
+    let dates = || listed.iter().filter(|value| !value.date.is_empty());
+    let mut whole: HashMap<&[u16], bool> = HashMap::new();
+    for value in dates() {
+        for length in 1..=value.date.len() {
+            *whole.entry(&value.date[..length]).or_insert(true) &= wanted.contains(value.text.as_str());
+        }
+    }
+    let mut groups = BTreeSet::new();
+    let mut grouped = BTreeSet::new();
+    for value in dates().filter(|value| wanted.contains(value.text.as_str())) {
+        // Two moments of one second share their parts, so a group may let a value through that was not chosen.
+        let length = (1..=value.date.len()).find(|&length| whole[&value.date[..length]]).unwrap_or(value.date.len());
+        groups.insert(value.date[..length].to_vec());
+        grouped.insert(value.text.clone());
+    }
+    if groups.is_empty() {
+        return FilterCriteria::Values { values: chosen, blank };
+    }
+    let values = chosen.into_iter().filter(|value| !grouped.contains(value)).collect();
+    FilterCriteria::Dates { groups: groups.into_iter().collect(), values, blank }
 }
 
 /// A typed value of a custom filter as the file keeps it: a number, date or time as its plain number.

@@ -18,7 +18,7 @@ use calc_skin::{
 use dna_formula_ui::formula_field::{
     FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding,
 };
-use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}, dialogs::protection, sparklines::ActiveSparkline};
+use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}, dialogs::protection, charts::ActiveChart, sparklines::ActiveSparkline};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
@@ -38,6 +38,7 @@ mod charts;
 mod reviews;
 mod column_completion;
 mod column_entries;
+mod filter_list;
 mod filter_menu;
 mod edit_cell;
 mod excerpt;
@@ -45,11 +46,16 @@ mod fill_handle;
 mod formatting;
 mod grid_text;
 mod headings;
+mod focus_cell;
 mod invalid_circles;
+mod object_arrange;
+mod object_drag;
+mod object_draw;
 mod object_menu;
 mod objects;
 mod outline;
 mod paging;
+mod pivot_detail;
 mod point_edge;
 mod point_marks;
 mod preferences;
@@ -1911,10 +1917,14 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(tables::commands(view, session));
     commands.extend(sparkline_commands::commands(view, session));
     commands.extend(charts::commands(view, session));
+    commands.extend(object_drag::commands(view, session));
+    commands.extend(object_draw::commands(view, session));
+    commands.extend(object_arrange::commands(view, session));
     commands.extend(reviews::commands(view, session));
     commands.push(reviews::show_all(view, session));
     commands.push(reviews::show_one(view, session));
     commands.extend(invalid_circles::commands(view, session));
+    commands.push(focus_cell::command(view, session));
     commands.extend(border_pen::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
@@ -1930,7 +1940,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
     if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
-        || range_drop::cancel(session) || range_drag::cancel_active(session)
+        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session) || object_draw::cancel(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
         || cell_menu::escape(session) || border_pen::cancel(session)
     {
@@ -2821,6 +2831,8 @@ fn worksheet(
     // The kinds of the selected objects, for a ribbon's contextual tabs. Cells give none.
     // One sparkline in the active cell does.
     if let (Some(watch), true, true) = (worksheet_objects, editable, excerpt.is_none()) {
+        let chart = session.local::<ActiveChart>().0;
+        let drawing = session.mounted::<object_draw::ActiveDrawing>().0;
         let sparkline = session.local::<ActiveSparkline>().0;
         // It stays known while its cell is scrolled out of the window.
         let held = Memo::new(move |previous: Option<&Option<(Key, Option<std::sync::Arc<calc_skin::Sparkline>>)>>| {
@@ -2846,16 +2858,46 @@ fn worksheet(
             let kinds = session.selection().and_then(|selection| {
                 let (sheet, names) = selection.target.object_names()?;
                 match watch.at(Some(query::Objects { sheet })) {
-                    Live::Ready(answer) => Some(objects::target_kinds(&answer.body, names)),
+                    Live::Ready(answer) => {
+                        let selected = charts::selected(&answer.body, sheet, names).map(std::sync::Arc::new);
+                        if chart.with_untracked(|held| *held != selected) {
+                            chart.set(selected);
+                        }
+                        let alone = |name: &String| answer.body.drawings.iter().find(|drawing| drawing.name == *name);
+                        let selected = names.iter().filter(|_| names.len() == 1).find_map(alone);
+                        if drawing.with_untracked(|held| held.as_deref() != selected) {
+                            drawing.set(selected.cloned().map(std::sync::Arc::new));
+                        }
+                        Some(objects::target_kinds(&answer.body, names))
+                    }
                     _ => None,
                 }
             });
-            let cell = || at_active.with(Option::is_some).then(|| vec!["sparkline".to_owned()]);
-            session.set_selection_targets(kinds.or_else(cell).unwrap_or_default());
+            if let Some(sheet) = charts::awaited(session)
+                && let Live::Ready(answer) = watch.at(Some(query::Objects { sheet }))
+            {
+                charts::drawn(session, sheet, &answer.body);
+            }
+            if kinds.is_none() && chart.with_untracked(Option::is_some) {
+                chart.set(None);
+            }
+            if kinds.is_none() && drawing.with_untracked(Option::is_some) {
+                drawing.set(None);
+            }
+            let cell = || at_active.with(Option::is_some).then(|| "sparkline".to_owned());
+            // Excel shows the tabs of a sparkline in a table beside the table's.
+            let table = || {
+                let at = session.active()?;
+                let Live::Ready(geometry) = session.worksheet_geometry() else { return None };
+                geometry.body.table_at(at).map(|_| "table".to_owned())
+            };
+            let cells = || table().into_iter().chain(cell()).collect();
+            session.set_selection_targets(kinds.unwrap_or_else(cells));
         });
         on_cleanup(move || {
             session.set_selection_targets(Vec::new());
             sparkline.set(None);
+            chart.set(None);
         });
     }
     let chart_scroll = RwSignal::new((0, 0));
@@ -3761,6 +3803,10 @@ fn worksheet(
                     all_merges.clone(),
                     objects::Viewport { page: layer_page.get(), layout: &selection_layout, column_scale, frozen_rows, frozen_columns,
                         scroll: chart_scroll, range });
+                let drawing_layout = layout.clone();
+                let drawing = move || object_draw::surface(session, objects::Viewport {
+                    page: layer_page.get(), layout: &drawing_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
+                });
                 // As far as the browser scrolls by itself: the sheet's end, or the end of its scroll range.
                 let reach = range.map(|range| {
                     let frozen = (layout.col_start(frozen_columns + 1) * column_scale, layout.row_start(frozen_rows + 1));
@@ -4010,6 +4056,10 @@ fn worksheet(
                                         command: CommandId::new(data_edge_command(direction, event.shift_key())),
                                         args: serde_json::Value::Null,
                                     });
+                                } else if matches!(session.worksheet_geometry(), Live::Ready(geometry)
+                                    if pivot_detail::covers(&geometry.body.pivot_tables, key))
+                                {
+                                    pivot_detail::show(session, key);
                                 } else if !preferences::direct_editing(session).enabled() {
                                     let _ = session.run(&Invocation {
                                         command: CommandId::new("grid.select-direct-precedents"),
@@ -4031,7 +4081,11 @@ fn worksheet(
                     {move || {
                         let watch = worksheet_objects?;
                         let query = show_drawing_objects.then_some(query::Objects { sheet });
-                        match watch.at(query) {
+                        let objects = watch.at(query);
+                        if let (true, Live::Ready(answer)) = (on_sheet, &objects) {
+                            charts::note(session, sheet, &answer.body);
+                        }
+                        match objects {
                             Live::Ready(answer) if !answer.body.charts.is_empty() || !answer.body.drawings.is_empty() || !answer.body.controls.is_empty() => {
                                 let viewport = objects::Viewport {
                                     page: layer_page.get(),
@@ -4052,10 +4106,12 @@ fn worksheet(
                             _ => None,
                         }
                     }}
+                    {on_sheet.then_some(drawing)}
                 }.into_any()
             })}
             {editable.then(|| trace::layer(session, content, page))}
             {editable.then(|| reviews::layer(session, content, page, worksheet_window))}
+            {focus_cell::layer(session, content, page, worksheet_window)}
             {editable.then(|| invalid_circles::layer(session, content, page, worksheet_window))}
             // The draft's one in-cell editor. Its cell's slot adopts it ([`EditorSlot`]); it waits
             // here only while that cell is not drawn.
@@ -4077,6 +4133,7 @@ fn worksheet(
             {editable.then(|| range_drop::view(session))}
             {editable.then(|| column_entries::view(session))}
             {editable.then(|| object_menu::view(session))}
+            {editable.then(|| object_draw::chooser(session))}
             {editable.then(|| cell_menu::view(session, worksheet_window))}
             {move || move_preview.get().map(|preview| view! {
                 <output class="dna-move-address" aria-label={match (preview.insert, preview.copy) {

@@ -6,6 +6,8 @@ mod file_grants;
 mod batch;
 mod calculation;
 mod cell_format;
+mod chart_design;
+mod drawing_edit;
 mod column_filter;
 mod conditional;
 mod find;
@@ -44,6 +46,7 @@ mod references;
 mod sparklines;
 mod statistics;
 mod survey;
+mod tables;
 mod validation;
 mod validation_rule;
 mod waiting_macro;
@@ -1099,7 +1102,7 @@ impl Connection {
         // A navigation destination (including Go To and the Name Box) can be
         // inside a merge. Resolve it before publishing the new active cell.
         // Client echoes already carry the selection made by the gesture.
-        if matches!(target, SourceRef::Cells { .. }) && !matches!(cause, SelectionCause::ClientEcho { .. }) {
+        if matches!(target, SourceRef::Cells { .. } | SourceRef::Name { .. }) && !matches!(cause, SelectionCause::ClientEcho { .. }) {
             let merges = state.session().host().merged_areas(active.sheet());
             if let Some(merged) = merges.iter().find(|area| area.contains(active)) {
                 active = merged.first();
@@ -1476,8 +1479,7 @@ impl WorkbookPort for Connection {
                     batch::PreparedChange::Moves(moves) => state.session_mut().dispatch_skin_moves(moves, entry),
                     batch::PreparedChange::Edits(edits) => match prepared.show {
                         Some(sheet) => {
-                            let selection = prepared.copied.as_ref().map(|copy| copy.selection().clone());
-                            state.session_mut().dispatch_skin_edit_showing(edits, sheet, selection, entry)
+                            state.session_mut().dispatch_skin_edit_showing(edits, sheet, prepared.selection, entry)
                         }
                         None => state.session_mut().dispatch_skin_edit(edits, entry),
                     },

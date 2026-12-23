@@ -1051,6 +1051,7 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                                     hidden: matches!(e.attribute("h"), Some("1" | "true")),
                                     missing: matches!(e.attribute("m"), Some("1" | "true")),
                                     calculated: matches!(e.attribute("f"), Some("1" | "true")),
+                                    collapsed: matches!(e.attribute("sd"), Some("0" | "false")),
                                     caption: e.attribute("n").map(String::from),
                                 });
                             }

@@ -206,6 +206,39 @@ fn pivot_items(
     Ok(choices)
 }
 
+fn pivot_detail(host: &HostState, at: CellKey, meter: &mut QueryWork) -> Result<Option<PivotDetailColumns>, Refusal> {
+    // Without "Use PivotTable" a double-click on a protected sheet does nothing, and says nothing.
+    if batch::allowed(host, calc_host::value::GridArea::cell(at), calc_host::ProtectedEdit::PivotDetail).is_err() {
+        return Ok(None);
+    }
+    let detail = match calc_host::pivot_detail(host, at) {
+        Ok(detail) => detail,
+        Err(calc_host::DetailRefusal::NoValue) => return Ok(None),
+        Err(refused) => return Err(batch::detail_refusal(refused)),
+    };
+    meter.work((detail.rows.len() * detail.columns.len()) as u64, 0, 0)?;
+    let contents = |texts: Vec<(u32, String)>| AutoFitContents {
+        default_row_height: 15.0,
+        normal_face: crate::cell_format::normal_face(host),
+        samples: texts.into_iter().map(|(band, text)| AutoFitSample {
+            band,
+            text,
+            font: Default::default(),
+            face: None,
+            borders: Default::default(),
+            wrap_width: None,
+            icon: false,
+        }).collect(),
+    };
+    let headers = detail.columns.iter().zip(1..).map(|(name, band)| (band, name.clone())).collect();
+    let rows = (0..detail.columns.len()).zip(1..)
+        .flat_map(|(column, band)| detail.longest_texts(host, column, 8).into_iter().map(move |text| (band, text)))
+        .collect();
+    let columns = PivotDetailColumns { headers: contents(headers), rows: contents(rows), empty: detail.rows.is_empty() };
+    meter.charge_bytes(&columns)?;
+    Ok(Some(columns))
+}
+
 pub(crate) fn raw(value: &CalcValue) -> RawValue {
     match value.core() {
         CoreValue::Number(value) => RawValue::Number {
@@ -368,6 +401,22 @@ pub(crate) fn bound_cell(state: &State, bound: &Bound) -> Result<CellKey, Refusa
     Err(invalid("A page input must bind to one cell"))
 }
 
+/// The cells a defined name refers to, in the order its definition lists them.
+fn name_areas(state: &State, scope: &NameScope, name: &str) -> Result<Vec<GridArea>, Refusal> {
+    let held = state.session(); let host = held.host();
+    let id = crate::dependencies::lookup_name(host, scope, name)?;
+    if let Some((area, spill)) = host.stable_name_source(id) {
+        let spilled = spill.then(|| host.spill_area(area.first())).flatten();
+        return Ok(vec![spilled.unwrap_or(area)]);
+    }
+    // A name may also list several areas of one worksheet.
+    let written = host.name_node(id).map(|node| node.definition().formula.clone()).unwrap_or_default();
+    host.sheets()
+        .iter()
+        .find_map(|sheet| calc_host::print_references(host, sheet.id(), &written).ok())
+        .ok_or_else(|| invalid(format!("{name} does not refer to a range of cells")))
+}
+
 pub(crate) fn source_areas(state: &State, source: &SourceRef) -> Result<Vec<GridArea>, Refusal> {
     let held = state.session(); let host = held.host();
     match source {
@@ -394,6 +443,7 @@ pub(crate) fn source_areas(state: &State, source: &SourceRef) -> Result<Vec<Grid
         SourceRef::Table { .. } => Ok(crate::rows::table_area(state, source)?
             .into_iter()
             .collect()),
+        SourceRef::Name { scope, name } => name_areas(state, scope, name),
         SourceRef::Workbook => Ok(host
             .sheets()
             .iter()
@@ -530,7 +580,8 @@ pub(crate) fn invalidated(
                 })
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
-        WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. } => authored || recalculated,
+        WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. }
+        | WorkbookQuery::PivotDetail { .. } | WorkbookQuery::PivotLabel { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -1386,6 +1437,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::TrialFor { .. } => Some("Choose a formula that reads fewer cells"),
         WorkbookQuery::FormulaNames { .. } => Some("Choose fewer formula cells"),
         WorkbookQuery::AutomaticRowContents { .. } | WorkbookQuery::AutoFitContents { .. } => Some("Choose fewer cells to fit"),
+        WorkbookQuery::PivotDetail { .. } => Some("Show the details of a value with fewer rows"),
         WorkbookQuery::CloseSummary => Some("Review remaining edits before closing"),
         _ => None,
     };
@@ -1516,6 +1568,24 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
             query::PivotItemsAt::encode(&pivot_items(host, at, *field, &mut meter)?)?
+        }
+        WorkbookQuery::PivotDetail { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            query::PivotDetailAt::encode(&pivot_detail(host, at, &mut meter)?)?
+        }
+        WorkbookQuery::PivotLabel { at } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            let area = calc_host::value::GridArea::cell(at);
+            let label = batch::allowed(host, area, calc_host::ProtectedEdit::PivotDetail).ok()
+                .and_then(|()| calc_host::pivot_label(host, at))
+                .map(|label| PivotLabel {
+                    expanded: label.expanded,
+                    fields: label.fields.into_iter().map(|(field, name)| (field as u32, name)).collect(),
+                });
+            meter.charge_bytes(&label)?;
+            query::PivotLabelAt::encode(&label)?
         }
         WorkbookQuery::InputCandidates { scope } => {
             query::InputCandidates::encode(&structure::inputs(state, scope, &mut meter)?)?
@@ -2238,6 +2308,25 @@ pub(crate) fn table_bounds(table: &calc_doc_model::Table) -> (Area, Option<Area>
     (whole, (first.2 <= last.2).then_some(Area(first, last)))
 }
 
+pub(crate) fn table_facts(table: &calc_doc_model::Table) -> calc_skin::TableFacts {
+    use calc_skin::TableOption as Of;
+    let look = &table.style;
+    let options = [
+        (Of::HeaderRow, table.header_rows > 0),
+        (Of::TotalRow, table.totals_rows > 0),
+        (Of::BandedRows, look.row_stripes),
+        (Of::FirstColumn, look.first_column),
+        (Of::LastColumn, look.last_column),
+        (Of::BandedColumns, look.column_stripes),
+        (Of::FilterButton, table.filter.is_some()),
+    ];
+    calc_skin::TableFacts {
+        name: table.display_name.clone(),
+        area: Area::of(table.area),
+        options: options.into_iter().filter(|(_, on)| *on).map(|(option, _)| option).collect(),
+    }
+}
+
 fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometry {
     let paged = matches!(host.sheet_view(id).and_then(|v| v.mode),
         Some(calc_host::SheetViewMode::PageBreakPreview | calc_host::SheetViewMode::PageLayout));
@@ -2262,6 +2351,7 @@ fn geometry_with_plan(
     let panes = definitions.frozen_panes(id);
     let tables = definitions.tables().iter().filter(|table| table.sheet == id);
     let table_bounds = tables.clone().map(table_bounds).collect();
+    let table_facts = tables.clone().map(table_facts).collect();
     let filters = definitions.auto_filter(id).into_iter().chain(tables.filter_map(|table| table.filter.as_ref()));
     let mode = view.as_ref().and_then(|v| v.mode);
     let page_breaks = plan.filter(|_| mode == Some(calc_host::SheetViewMode::PageBreakPreview)).map(|plan| {
@@ -2320,8 +2410,11 @@ fn geometry_with_plan(
             let Key(slot, generation, row, _) = Key::of(filter.area.first());
             filter.columns.keys().map(move |&col| Key(slot, generation, row, col))
         }).collect(),
+        pivot_tables: host.model().definitions().pivots().sheet(id).into_iter().flat_map(|sheet| &sheet.tables)
+            .map(|table| Area::of(table.area)).collect(),
         pivot_arrows: calc_host::pivot_arrows(host, id).into_iter().map(|arrow| Key::of(arrow.at)).collect(),
         table_bounds,
+        tables: table_facts,
         row_groups: outline_bands(definitions, id, calc_doc_model::Axis::Rows),
         column_groups: outline_bands(definitions, id, calc_doc_model::Axis::Columns),
     }

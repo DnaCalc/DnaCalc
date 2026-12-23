@@ -17,6 +17,11 @@ const IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relat
 const CHART: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart";
 const CHARTEX: &str = "http://schemas.microsoft.com/office/2014/relationships/chartEx";
 
+/// The kind of the relationship from a drawing to the part of `chart`.
+fn relationship(chart: &Chart) -> &'static str {
+    if modern::is_modern(chart) { CHARTEX } else { CHART }
+}
+
 fn invalid(part: &str, detail: &str) -> SaveRefusal {
     SaveRefusal::ChartNotModelled {
         part: part.into(),
@@ -25,15 +30,18 @@ fn invalid(part: &str, detail: &str) -> SaveRefusal {
     }
 }
 
-/// New parts have no opaque source records. Validate everything the fresh serializer owns.
-/// `<c:extLst>` with the series' `c16:uniqueId` (`{counter-GUID}`, the GUID fixed by the part).
-fn series_unique_id(part: &str, drawing_id: Option<u32>, counter: u32) -> Vec<u8> {
+/// The GUID of the series `counter` of `chart`: the counter, and a rest fixed by the part.
+pub(super) fn guid(chart: &Chart, counter: u32) -> String {
+    series_guid(&chart.part, chart.drawing_id, counter)
+}
+
+fn series_guid(part: &str, drawing_id: Option<u32>, counter: u32) -> String {
     let mut h: u128 = 0x6c62272e07bb014262b821756295c58d;
     for b in part.bytes().chain(drawing_id.unwrap_or(0).to_le_bytes()).chain(*b"uniqueId") {
         h = (h ^ u128::from(b)).wrapping_mul(0x0000000001000000000000000000013b);
     }
     format!(
-        "<c:extLst><c:ext uri=\"{{C3380CC4-5D6E-409C-BE32-E72D297353CC}}\" xmlns:c16=\"http://schemas.microsoft.com/office/drawing/2014/chart\"><c16:uniqueId val=\"{{{:08X}-{:04X}-{:04X}-{:04X}-{:012X}}}\"/></c:ext></c:extLst>",
+        "{{{:08X}-{:04X}-{:04X}-{:04X}-{:012X}}}",
         counter,
         (h >> 80) as u16,
         // Version 4, variant 10 bits, as Excel's GUIDs carry.
@@ -41,7 +49,13 @@ fn series_unique_id(part: &str, drawing_id: Option<u32>, counter: u32) -> Vec<u8
         ((h >> 48) as u16 & 0x3fff) | 0x8000,
         (h & 0xffff_ffff_ffff) as u64
     )
-    .into_bytes()
+}
+
+/// `<c:extLst>` with the series' `c16:uniqueId` (`{counter-GUID}`, the GUID fixed by the part).
+fn series_unique_id(part: &str, drawing_id: Option<u32>, counter: u32) -> Vec<u8> {
+    let id = series_guid(part, drawing_id, counter);
+    format!("<c:extLst><c:ext uri=\"{{C3380CC4-5D6E-409C-BE32-E72D297353CC}}\" xmlns:c16=\"http://schemas.microsoft.com/office/drawing/2014/chart\"><c16:uniqueId val=\"{id}\"/></c:ext></c:extLst>")
+        .into_bytes()
 }
 
 /// The `c:spPr` of an axis or its gridlines: `color`, else the color of `paint`, in its width; empty where neither says
@@ -56,6 +70,7 @@ fn outline(color: Option<&str>, paint: &calc_doc_model::ChartPaint) -> Vec<u8> {
     colour::fresh_fill(None, &border)
 }
 
+/// New parts have no opaque source records. Validate everything the fresh serializer owns.
 pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     let fail = |s| invalid(&chart.part, s);
     font::validate(&chart.text_style).map_err(fail)?;
@@ -82,6 +97,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     {
         return Err(fail("Choose a supported legend position"));
     }
+    if modern::is_modern(chart) {
+        return modern::render(chart);
+    }
     let combo = category_combination(&chart.plots);
     if chart.plots.len() != 1 && !combo {
         return Err(fail(
@@ -94,8 +112,12 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     let mut indices = BTreeSet::new();
     for p in chart.plots.iter() {
         let pie = pie_kind(&p.kind);
-        let scatter = p.kind == "scatterChart";
-        if !category_kind(&p.kind) && !pie && !scatter {
+        let bubble = p.kind == "bubbleChart";
+        // Both axes of these count numbers.
+        let scatter = p.kind == "scatterChart" || bubble;
+        let radar = p.kind == "radarChart";
+        let stock = p.kind == "stockChart";
+        if !category_kind(&p.kind) && !pie && !scatter && !radar && !stock {
             return Err(fail("Choose a supported two-dimensional chart type"));
         }
         if (p.kind == "barChart" && !matches!(p.bar_direction.as_deref(), Some("col" | "bar")))
@@ -115,8 +137,17 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         {
             return Err(fail("Choose Normal, Stacked or 100% stacked grouping"));
         }
-        if (pie || scatter) && p.grouping.is_some() {
+        if (pie || scatter || radar || stock) && p.grouping.is_some() {
             return Err(fail("This plot has no grouping"));
+        }
+        if radar != p.style.is_some() || p.style.as_deref().is_some_and(|style| !matches!(style, "standard" | "marker" | "filled")) {
+            return Err(fail("Choose a plain, marked or filled radar"));
+        }
+        if stock && !matches!(p.series.len(), 0 | 3 | 4) {
+            return Err(fail("A stock chart has the series high, low and close, with or without open"));
+        }
+        if bubble && p.series.iter().any(|s| s.bubble_sizes.is_none()) {
+            return Err(fail("Each bubble series needs its sizes"));
         }
         // A chart a macro adds has no series until `SetSourceData` (dc-piw0.2).
         // Excel keeps every series of a source in a pie or doughnut part (Q17, dc-piw0.11).
@@ -134,7 +165,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if s.values.is_none() {
                 return Err(fail("Each series needs a values range"));
             }
-            for d in [&s.name, &s.categories, &s.values].into_iter().flatten() {
+            for d in [&s.name, &s.categories, &s.values, &s.bubble_sizes].into_iter().flatten() {
                 if d.formula
                     .as_deref()
                     .is_some_and(|f| f.is_empty() || !valid_text(f))
@@ -261,7 +292,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     ));
     bytes.extend(b"<c:plotArea><c:layout/>");
     for p in &chart.plots {
-        let scatter = p.kind == "scatterChart";
+        let bubble = p.kind == "bubbleChart";
+        let scatter = p.kind == "scatterChart" || bubble;
+        let stock = p.kind == "stockChart";
         bytes.extend(format!("<c:{}>", p.kind).as_bytes());
         if let Some(dir) = &p.bar_direction {
             bytes.extend(fresh_number("barDir", dir));
@@ -269,17 +302,22 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         if let Some(grouping) = &p.grouping {
             bytes.extend(fresh_number("grouping", grouping));
         }
-        if scatter {
+        if let Some(style) = &p.style {
+            bytes.extend(fresh_number("radarStyle", style));
+        }
+        if scatter && !bubble {
             // Excel's own scatter chart is `lineMarker` with the line switched off per series (Q17).
             bytes.extend(fresh_number(
                 "scatterStyle",
                 if excel { "lineMarker" } else { "marker" },
             ));
         }
-        bytes.extend(fresh_number(
-            "varyColors",
-            if p.vary_colors { "1" } else { "0" },
-        ));
+        if !stock {
+            bytes.extend(fresh_number(
+                "varyColors",
+                if p.vary_colors { "1" } else { "0" },
+            ));
+        }
         let has_filters = has_filtered_series(p);
         let mut filter_extensions = Vec::new();
         for (position, s) in p.series.iter().enumerate() {
@@ -314,10 +352,14 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             // it; a scatter series an `spPr` with the line off before the data and `smooth` (0)
             // after it; area (but its second series, below), pie and doughnut series nothing more.
             // A chart the interface makes writes them too: left out, each of them is on.
-            if p.kind == "barChart" {
+            if p.kind == "barChart" || bubble {
                 series.extend(fresh_number("invertIfNegative", "0"));
             }
-            if scatter && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
+            // The prices of a stock chart are marks on its high-low lines, without a line of their own.
+            if stock && s.fill.is_none() && s.line == ChartBorder::default() {
+                series.extend(b"<c:spPr><a:ln w=\"28575\"><a:noFill/></a:ln></c:spPr>");
+            }
+            if scatter && !bubble && s.fill.is_none() && s.line == calc_doc_model::ChartBorder::default() {
                 series.extend(b"<c:spPr><a:ln w=\"38100\"><a:noFill/></a:ln></c:spPr>");
             }
             // An area chart's second series carries the line off at 25400 (Q17 chart6, two series; a third
@@ -328,6 +370,14 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if p.kind == "lineChart" {
                 series.extend(b"<c:marker><c:symbol val=\"none\"/></c:marker>");
             }
+            if (stock || p.kind == "radarChart") && let Some(marker) = &s.marker {
+                series.extend(b"<c:marker>");
+                series.extend(fresh_number("symbol", marker.symbol.as_deref().unwrap_or("auto")));
+                if let Some(size) = marker.size {
+                    series.extend(fresh_number("size", &size.to_string()));
+                }
+                series.extend(b"</c:marker>");
+            }
             if let Some(labels) = s.labels.as_ref() {
                 series.extend(super::labels_xml(labels));
             }
@@ -337,7 +387,10 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             ] {
                 series.extend(data_xml_with(slot, data, excel));
             }
-            if scatter || p.kind == "lineChart" {
+            if bubble {
+                series.extend(data_xml_with("bubbleSize", s.bubble_sizes.as_ref(), excel));
+                series.extend(fresh_number("bubble3D", "0"));
+            } else if scatter || stock || p.kind == "lineChart" {
                 series.extend(fresh_number("smooth", "0"));
             }
             // Excel gives every series a `c16:uniqueId`: a counter and the chart's GUID. The GUID
@@ -366,6 +419,16 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if round {
                 bytes.extend(fresh_number("firstSliceAng", "0"));
             }
+        }
+        if bubble {
+            bytes.extend(fresh_number("bubbleScale", &p.bubble_scale.unwrap_or(100).to_string()));
+            bytes.extend(fresh_number("showNegBubbles", "0"));
+        }
+        if p.high_low_lines && stock {
+            bytes.extend(b"<c:hiLowLines/>");
+        }
+        if p.up_down_bars && stock {
+            bytes.extend(b"<c:upDownBars><c:gapWidth val=\"150\"/><c:upBars/><c:downBars/></c:upDownBars>");
         }
         if p.kind == "barChart" {
             bytes.extend(fresh_number("gapWidth", "150"));
@@ -419,7 +482,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         // An axis that does not say is gone in Excel (docs/research/charts-2026-12-23).
         bytes.extend(fresh_number("delete", if a.deleted { "1" } else { "0" }));
         bytes.extend(fresh_number("axPos", a.position.as_deref().unwrap()));
-        if a.kind == "valAx" && !secondary {
+        // The spokes of a radar are its category axis' gridlines.
+        let spokes = a.kind == "catAx" && a.major_gridlines.is_some();
+        if a.kind == "valAx" && !secondary || spokes {
             let look = outline(a.major_gridline_color.as_deref(), a.major_gridlines.as_ref().unwrap_or(&Default::default()));
             if look.is_empty() {
                 bytes.extend(b"<c:majorGridlines/>");
@@ -568,7 +633,8 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
         }
     };
     let (width, height) = ext;
-    let mut bytes=format!("<xdr:{tag} xmlns:xdr=\"{XDR}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\">{anchor}<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=").into_bytes();
+    let open = format!("<xdr:{tag} xmlns:xdr=\"{XDR}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\">{anchor}");
+    let mut bytes = format!("<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=").into_bytes();
     super::super::text::attribute_value(&chart.name, &mut bytes);
     if chart.hidden {
         bytes.extend(b" hidden=\"1\"");
@@ -601,8 +667,13 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
     } else {
         format!("<a:off x=\"0\" y=\"0\"/><a:ext cx=\"{width}\" cy=\"{height}\"/>")
     };
-    bytes.extend(format!("{close}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm>{xfrm}</xdr:xfrm><a:graphic><a:graphicData uri=\"{C}\"><c:chart xmlns:c=\"{C}\" r:id=\"{rel}\"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:{tag}>").as_bytes());
-    Ok(bytes)
+    let modern = modern::is_modern(chart);
+    let (prefix, uri) = if modern { ("cx", modern::FRAME_URI) } else { ("c", C) };
+    bytes.extend(format!("{close}<xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm>{xfrm}</xdr:xfrm><a:graphic><a:graphicData uri=\"{uri}\"><{prefix}:chart xmlns:{prefix}=\"{uri}\" r:id=\"{rel}\"/></a:graphicData></a:graphic></xdr:graphicFrame>").as_bytes());
+    if modern {
+        bytes = modern::alternatives(chart, &String::from_utf8_lossy(&bytes), (width, height)).into_bytes();
+    }
+    Ok([open.as_bytes(), &bytes, format!("<xdr:clientData/></xdr:{tag}>").as_bytes()].concat())
 }
 
 /// Whether a chart sheet would be saved without a chart. Excel does not open such a workbook, nor repair it
@@ -677,6 +748,9 @@ pub(super) fn finish(
         .all_charts()
         .map(|(sheet, _)| sheet)
         .chain(after.definitions().all_shapes().map(|(sheet, _)| sheet))
+        .chain(before.definitions().all_charts().filter(|(sheet, held)| {
+            held.iter().any(|c| super::deleted_chart(after, *sheet, &c.part))
+        }).map(|(sheet, _)| sheet))
         .chain(moves.values().map(|(from, _)| *from).filter(|from| after.sheet_by_id(*from).is_some()))
         .chain(sheets.iter().filter(|sheet| without_chart(package, sheet, after)).map(|sheet| sheet.id()))
         .collect();
@@ -684,11 +758,11 @@ pub(super) fn finish(
         let charts = after.definitions().charts(sheet);
         let original = before.definitions().charts(sheet);
         // Source frames keep their identities and order; one the session moved to another sheet leaves (its frame
-        // goes) or arrives (its frame is written anew over the same part). Newly authored frames can disappear on
+        // goes) or arrives (its frame is written anew over the same part), and a deleted one goes with its part. Newly authored frames can disappear on
         // Undo.
-        let stays: Vec<&Chart> = original.iter().filter(|c| moves.get(&c.part).is_none_or(|(from, _)| *from != sheet)).collect();
-        let removed: Vec<String> =
-            original.iter().filter(|c| moves.get(&c.part).is_some_and(|(from, _)| *from == sheet)).map(|c| c.part.clone()).collect();
+        let leaves = |c: &Chart| moves.get(&c.part).is_some_and(|(from, _)| *from == sheet) || super::deleted_chart(after, sheet, &c.part);
+        let (gone, stays): (Vec<&Chart>, Vec<&Chart>) = original.iter().partition(|c| leaves(c));
+        let removed: Vec<String> = gone.iter().map(|c| c.part.clone()).collect();
         let arrived = |c: &Chart| moves.get(&c.part).is_some_and(|(_, to)| *to == sheet);
         let kept: Vec<&Chart> = charts.iter().filter(|c| original.iter().any(|o| o.part == c.part)).collect();
         if kept.len() != stays.len() || !kept.iter().zip(&stays).all(|(a, b)| a.part == b.part) {
@@ -751,6 +825,9 @@ pub(super) fn finish(
             caches,
             Moves { moved_in: &moved_in, removed: &removed },
         )?;
+        for chart in gone.iter().filter(|c| !moves.contains_key(&c.part)) {
+            super::remove_chart_part(package, before, &chart.part, out)?;
+        }
     }
     Ok(())
 }
@@ -1000,9 +1077,20 @@ pub(crate) fn add_with(
             package,
             out,
             &chart.part,
-            "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+            if modern::is_modern(chart) {
+                modern::CONTENT_TYPE
+            } else {
+                "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
+            },
         )?;
-        let rel = parts::ensure_relationship(package, out, &drawing, CHART, &chart.part)?;
+        if modern::is_modern(chart) {
+            for companion in modern::companions(chart)? {
+                parts::put_part(package, out, &companion.part, companion.bytes);
+                parts::ensure_content_type(package, out, &companion.part, companion.content_type)?;
+                parts::ensure_relationship(package, out, &chart.part, companion.relationship, &companion.part)?;
+            }
+        }
+        let rel = parts::ensure_relationship(package, out, &drawing, relationship(chart), &chart.part)?;
         let id = match chart_ids.get(chart.part.as_str()) {
             Some(id) => *id,
             None => {
@@ -1022,7 +1110,7 @@ pub(crate) fn add_with(
         if package.part(&chart.part).is_none() {
             return Err(invalid(&chart.part, "A moved chart's part is not in the package"));
         }
-        let rel = parts::ensure_relationship(package, out, &drawing, CHART, &chart.part)?;
+        let rel = parts::ensure_relationship(package, out, &drawing, relationship(chart), &chart.part)?;
         let id = match chart_ids.get(chart.part.as_str()) {
             Some(id) => *id,
             None => {

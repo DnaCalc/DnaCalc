@@ -97,8 +97,7 @@ pub enum TableChange {
         /// Column formula with an optional leading equals sign. Use `None` to clear the definition.
         formula: Option<String>,
     },
-    /// `ListObject.Name`: the table's new name. Refused while any formula, name, rule or chart
-    /// source mentions the old name, since Excel rewrites those and this does not yet (dc-piw0.1).
+    /// `ListObject.Name`: the table's new name, also in the formulas, names and rules that use the old one.
     Rename {
         /// Package part name identifying the existing table.
         part: String,
@@ -106,7 +105,7 @@ pub enum TableChange {
         name: String,
     },
     /// `ListObject.Unlist` and a `Value` put over a whole table range (dc-piw0.10 Q13): the table goes, the
-    /// cells stay. Refused while a formula, name, rule or chart source mentions the table's name.
+    /// cells stay. Formulas, names and rules that use the table get its cells instead.
     Unlist {
         /// Package part name identifying the existing table.
         part: String,
@@ -154,7 +153,7 @@ fn cell_text(host: &HostState, at: CellKey) -> Result<String, String> {
         _ => return Err(refusal("Table headers need scalar values")),
     })
 }
-fn text(text: &str) -> CellInput {
+pub(crate) fn text(text: &str) -> CellInput {
     CellInput::Text(
         CellText::new(ExcelText::from_utf16_code_units(
             text.encode_utf16().collect(),
@@ -335,76 +334,11 @@ fn renamed(
     })
     .map_err(refusal)
 }
-/// Whether any formula text of the workbook mentions `needle` (case-insensitive): a conservative
-/// scan, so a rename that Excel would follow with rewrites is refused here instead.
-fn mentions(host: &HostState, tables: &[Table], needle: &str) -> bool {
-    let needle = needle.to_lowercase();
-    let has = |source: &str| source.to_lowercase().contains(&needle);
-    for sheet in host.sheets() {
-        let id = sheet.id();
-        for (_, input) in host.model().sheet_cells(id).into_iter().flatten() {
-            if let CellInput::Formula(formula) = input {
-                let source = formula.text().to_string_lossy();
-                if has(&source) {
-                    return true;
-                }
-            }
-        }
-        if host
-            .model()
-            .definitions()
-            .conditional_rules(id)
-            .iter()
-            .flat_map(|r| r.formulas.iter().chain(&r.threshold_formulas))
-            .any(|f| has(f))
-            || host
-                .model()
-                .definitions()
-                .validations(id)
-                .iter()
-                .flat_map(|r| [r.formula1.as_deref(), r.formula2.as_deref()])
-                .flatten()
-                .any(has)
-        {
-            return true;
-        }
-        let charts = host.model().definitions().charts(id);
-        if charts.iter().any(|c| {
-            c.title_formula.as_deref().is_some_and(has)
-                || c.plots
-                    .iter()
-                    .flat_map(|p| &p.series)
-                    .flat_map(|s| [s.name.as_ref(), s.categories.as_ref(), s.values.as_ref()])
-                    .flatten()
-                    .filter_map(|d| d.formula.as_deref())
-                    .any(has)
-        }) {
-            return true;
-        }
-        if host
-            .loaded()
-            .sheet(id)
-            .is_some_and(|s| s.charts().unread > 0)
-        {
-            return true;
-        }
-    }
-    host.model()
-        .definitions()
-        .names()
-        .iter()
-        .any(|n| has(&n.formula))
-        || tables
-            .iter()
-            .flat_map(|t| t.column_formulas.iter().flatten())
-            .any(|f| has(f))
-}
+/// Puts `renamed` in place of the source of every formula, name, rule and calculated column of the workbook.
 fn rename_references(
     host: &HostState,
     tables: &mut [Table],
-    table: &str,
-    old: &str,
-    new: &str,
+    renamed: &dyn Fn(Option<CellKey>, &str) -> Result<String, String>,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
     for sheet in host.sheets() {
@@ -414,14 +348,14 @@ fn rename_references(
             .is_some_and(|s| s.conditional_formats().iter().any(|b| b.unread_container))
         {
             return Err(refusal(
-                "A conditional-format extension cannot be checked for this column rename",
+                "A conditional-format extension cannot be checked for this rename",
             ));
         }
         let charts = host.loaded().sheet(sheet.id()).map(|s| s.charts());
         if let Some(charts) = charts {
             if charts.unread > 0 {
                 return Err(refusal(
-                    "An unread chart cannot be checked for this column rename",
+                    "An unread chart cannot be checked for this rename",
                 ));
             }
             for chart in &charts.charts {
@@ -434,9 +368,9 @@ fn rename_references(
                         .flatten()
                         .filter_map(|d| d.formula.as_deref()),
                 ) {
-                    if renamed(host, None, source, table, old, new)? != source {
+                    if renamed(None, source)? != source {
                         return Err(refusal(
-                            "A chart source uses this column; chart formula authoring is unavailable",
+                            "A chart source uses this name; chart formula authoring is unavailable",
                         ));
                     }
                 }
@@ -448,7 +382,7 @@ fn rename_references(
                     String::from_utf16(formula.text().utf16_code_units()).map_err(|_| {
                         refusal("A formula's Unicode text cannot be checked for this rename")
                     })?;
-                let next = renamed(host, Some(at), &source, table, old, new)?;
+                let next = renamed(Some(at), &source)?;
                 if next != source {
                     let next = ExcelText::from_utf16_code_units(next.encode_utf16().collect());
                     let formula = if formula.is_form_explicit() {
@@ -485,7 +419,7 @@ fn rename_references(
         for rule in &mut rules {
             let at = rule.origin();
             for source in rule.formulas.iter_mut().chain(&mut rule.threshold_formulas) {
-                let next = renamed(host, at, source, table, old, new)?;
+                let next = renamed(at, source)?;
                 if next != *source {
                     *source = next;
                     changed = true;
@@ -509,7 +443,7 @@ fn rename_references(
                 .into_iter()
                 .flatten()
             {
-                let next = renamed(host, at, source, table, old, new)?;
+                let next = renamed(at, source)?;
                 if next != *source {
                     *source = next;
                     changed = true;
@@ -524,7 +458,7 @@ fn rename_references(
         }
     }
     for name in host.model().definitions().names() {
-        let next = renamed(host, None, &name.formula, table, old, new)?;
+        let next = renamed(None, &name.formula)?;
         if next != name.formula {
             edits.push(CellEdit::SetName {
                 name: name.name.clone(),
@@ -542,7 +476,7 @@ fn rename_references(
                     t.area.first().column() + index as u32,
                 )
                 .unwrap();
-                let next = renamed(host, Some(at), source, table, old, new)?;
+                let next = renamed(Some(at), source)?;
                 if next != *source {
                     if t.axis_opaque {
                         return Err(refusal(
@@ -677,6 +611,42 @@ fn table_has_name(table: &Table, name: &str) -> bool {
     fold_workbook_name(&table.name) == fold_workbook_name(name)
         || fold_workbook_name(&table.display_name) == fold_workbook_name(name)
 }
+/// Whether a PivotTable of the workbook names `table` as its data.
+fn feeds_a_pivot(host: &HostState, table: &Table) -> bool {
+    let caches = &host.model().definitions().pivots().caches.caches;
+    caches.values().filter_map(|cache| cache.source_name.as_deref()).any(|source| table_has_name(table, source))
+}
+/// A new table over `area` in the style Excel gives one, with a header row and filter buttons.
+pub(crate) fn created(host: &HostState, tables: &[Table], area: GridArea, name: String, columns: Vec<String>) -> Table {
+    let display_name = derived_display_name(host, tables, None, &name);
+    let reserved = tables.iter().map(|t| t.part.clone()).collect::<Vec<_>>();
+    Table {
+        id: host.next_table_id(tables),
+        name,
+        display_name,
+        part: host.loaded().available_part_name("tables/dnaTable", "xml", &reserved),
+        sheet: area.sheet(),
+        area,
+        header_rows: 1,
+        totals_rows: 0,
+        totals_functions: vec![None; columns.len()],
+        totals_labels: vec![None; columns.len()],
+        column_formulas: vec![None; columns.len()],
+        columns,
+        style: TableStyle {
+            name: Some("TableStyleMedium2".into()),
+            row_stripes: true,
+            ..Default::default()
+        },
+        filter: Some(AutoFilter::new(area)),
+        opaque: false,
+        axis_opaque: false,
+    }
+}
+/// The lowest free name of the series Table1, Table2 and so on.
+pub(crate) fn free_name(tables: &[Table]) -> String {
+    (1..).map(|n| format!("Table{n}")).find(|name| !tables.iter().any(|table| table_has_name(table, name))).expect("a free name")
+}
 /// The displayName of a table called `name`: Excel's derivation, made unique among the other tables'
 /// names and the workbook's defined names (dc-piw0.10 Q11: a table named like a defined name gets `_1`).
 fn derived_display_name(
@@ -724,38 +694,12 @@ pub(crate) fn prepare(
             {
                 return Err(refusal("Choose a unique Excel table name"));
             }
-            let display_name = derived_display_name(host, &tables, None, &name);
-            let reserved = tables.iter().map(|t| t.part.clone()).collect::<Vec<_>>();
             let columns = if inserted {
                 (1..=area.column_count()).map(|n| format!("Column{n}")).collect()
             } else {
                 header_names(host, area, &[])?
             };
-            let id = host.next_table_id(&tables);
-            let table = Table {
-                id,
-                name,
-                display_name,
-                part: host
-                    .loaded()
-                    .available_part_name("tables/dnaTable", "xml", &reserved),
-                sheet: area.sheet(),
-                area,
-                header_rows: 1,
-                totals_rows: 0,
-                totals_functions: vec![None; columns.len()],
-                totals_labels: vec![None; columns.len()],
-                column_formulas: vec![None; columns.len()],
-                columns,
-                style: TableStyle {
-                    name: Some("TableStyleMedium2".into()),
-                    row_stripes: true,
-                    ..Default::default()
-                },
-                filter: Some(AutoFilter::new(area)),
-                opaque: false,
-                axis_opaque: false,
-            };
+            let table = created(host, &tables, area, name, columns);
             for (i, name) in table.columns.iter().enumerate() {
                 edits.push(CellEdit::Set {
                     at: CellKey::new(
@@ -774,18 +718,36 @@ pub(crate) fn prepare(
                 .iter()
                 .position(|t| t.part == part)
                 .ok_or_else(|| refusal("The table no longer exists"))?;
-            let old = &tables[index];
-            if old.axis_opaque || old.opaque {
+            let old = tables[index].clone();
+            if old.axis_opaque {
                 return Err(refusal(
                     "This imported table's metadata is preserved; removing it is unavailable",
                 ));
             }
-            if mentions(host, &tables, &old.display_name) {
-                return Err(refusal(
-                    "A formula, name, rule or chart source uses this table's name; rewriting it is unavailable",
-                ));
+            if feeds_a_pivot(host, &old) {
+                return Err(refusal("A PivotTable takes its data from this table; converting it is unavailable"));
             }
+            let info = calc_fml::reference::TableInfo {
+                name: old.display_name.clone(),
+                sheet: old.sheet,
+                area: old.area,
+                header_rows: old.header_rows,
+                totals_rows: old.totals_rows,
+                columns: old.columns.clone(),
+            };
+            let sheet = host.model().sheet_by_id(old.sheet).map(|sheet| sheet.name().text().to_string_lossy());
+            let sheet = sheet.ok_or_else(|| refusal("The worksheet is unavailable"))?;
+            let sheet = format!("{}!", calc_fml::reference::format_sheet_qualifier(&sheet));
             tables.remove(index);
+            rename_references(
+                host,
+                &mut tables,
+                &|at, source| match calc_fml::reference::table_as_range(source, &info, at, &sheet) {
+                    Ok(next) => Ok(next.unwrap_or_else(|| source.to_owned())),
+                    Err(reason) => Err(refusal(reason)),
+                },
+                &mut edits,
+            )?;
         }
         change => {
             let part = match &change {
@@ -1126,7 +1088,7 @@ pub(crate) fn prepare(
                     if name == old.name {
                         return Ok(Vec::new());
                     }
-                    if old.axis_opaque || old.opaque {
+                    if old.axis_opaque {
                         return Err(refusal(
                             "This imported table's metadata is preserved; renaming it is unavailable",
                         ));
@@ -1140,17 +1102,23 @@ pub(crate) fn prepare(
                         return Err(refusal("Choose a unique Excel table name"));
                     }
                     let display_name = derived_display_name(host, &tables, Some(&old.part), &name);
-                    if display_name != old.display_name
-                        && mentions(host, &tables, &old.display_name)
-                    {
-                        return Err(refusal(
-                            "A formula, name, rule or chart source uses this table's name; rewriting it on rename is unavailable",
-                        ));
+                    if display_name != old.display_name {
+                        if feeds_a_pivot(host, &old) {
+                            return Err(refusal("A PivotTable takes its data from this table; renaming it is unavailable"));
+                        }
+                        rename_references(
+                            host,
+                            &mut tables,
+                            &|_, source| match calc_fml::reference::rename_table(source, &old.display_name, &display_name) {
+                                Ok(next) => Ok(next.unwrap_or_else(|| source.to_owned())),
+                                Err(reason) => Err(refusal(reason)),
+                            },
+                            &mut edits,
+                        )?;
+                        table = tables[index].clone();
                     }
                     table.name = name;
                     table.display_name = display_name;
-                    rewrite_totals =
-                        old.totals_rows > 0 && old.totals_functions.iter().any(Option::is_some);
                 }
                 TableChange::RenameColumn { column, name, .. } => {
                     if old.axis_opaque {
@@ -1178,9 +1146,7 @@ pub(crate) fn prepare(
                     rename_references(
                         host,
                         &mut tables,
-                        &old.display_name,
-                        &old.columns[i],
-                        &name,
+                        &|at, source| renamed(host, at, source, &old.display_name, &old.columns[i], &name),
                         &mut edits,
                     )?;
                     table = tables[index].clone();
@@ -1516,18 +1482,8 @@ pub(crate) fn validate(host: &HostState, tables: &[Table]) -> Result<(), String>
                     "Unsupported total functions retain their original metadata",
                 ));
             }
-            // An imported table keeps the name the file gives it; a table made in this session
-            // may be renamed (`TableChange::Rename` checks that no formula uses the old name).
-            let imported = host
-                .loaded()
-                .model()
-                .definitions()
-                .tables()
-                .iter()
-                .find(|t| t.part == table.part);
             if old.id != table.id
-                || imported
-                    .is_some_and(|i| i.name != table.name || i.display_name != table.display_name)
+                || (old.axis_opaque && (old.name != table.name || old.display_name != table.display_name))
                 || old.sheet != table.sheet
                 || old.axis_opaque != table.axis_opaque
                 || (old.axis_opaque && old.column_formulas != table.column_formulas)

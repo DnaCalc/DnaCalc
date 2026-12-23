@@ -53,6 +53,7 @@ pub use crate::runtime::{Actor, CallerContext, FileOrigin, Grant, ViewCommand};
 mod window;
 pub(crate) use protection::{style_formula_hidden, style_locked};
 pub(crate) mod advanced_filter;
+mod list_rows;
 mod autofilter;
 mod chart_axes;
 mod chart_export;
@@ -527,6 +528,7 @@ impl WorkbookAutomation {
         Self::register_formula(&mut handlers);
         Self::register_find(&mut handlers);
         Self::register_advanced_filter(&mut handlers);
+        Self::register_list_rows(&mut handlers);
         Self::register_autofilter(&mut handlers);
         Self::register_range_end(&mut handlers);
         Self::register_clipboard(&mut handlers);

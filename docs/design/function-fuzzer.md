@@ -48,7 +48,10 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
 5. **Excel is asked sheets of up to 128 cases**, behind all other work, and never a case with a record of
    stopping it (`cell_never.rs`, `fuzz/known.rs`). When a sheet misses its deadline an easy question shows whether the machine
    is under load; then no case is blamed and the run waits. Otherwise the cases are asked alone until one misses the
-   deadline twice. It is recorded as a finding. A run goes on after one such hang, and ends at the fourth deadline missed within an hour, earlier runs included (`misses.txt`): six close the service to everyone. A question the service bars, because it missed a deadline
+   deadline twice. It is recorded as a finding. After one such hang a run goes on. At the fourth deadline
+   missed within an hour, earlier runs included (`misses.txt`), it asks nothing until one of them is older than that, as
+   six close the service to everyone. A sheet it had no room to look into is kept in `suspects/`, and the next visit
+   begins with it. A question the service bars, because it missed a deadline
    within the hour, is left out. When the service itself has trouble the run waits three minutes, at most three times.
 6. **A new kind of difference is made simple** by cutting it down against Excel, 64 cuts at a time, and asked once more
    in a workbook of its own. Only then is it a finding.

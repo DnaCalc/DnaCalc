@@ -11938,6 +11938,87 @@ fn dc_oxh8w_3_embedded_chart_selection_and_visibility() {
     is_bool(invoke(&mv2, &cov2, "Visible", vec![]).unwrap(), true);
 }
 
+/// Excel's macro answers in fixtures/pivot/show-details/macro.json, cases 1, 5, 11, 13 and 14.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b4k8c__a_macros_show_detail_puts_the_rows_on_a_sheet_without_a_heading() {
+    let fixture = include_bytes!("fixtures/pivot/show-details/double-click.xlsx");
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(fixture.to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let (_host, model) = setup_session(session);
+    let sheets = worksheets(&model);
+    let output = obj(invoke(&model, &sheets, "Item", vec![AutoValue::text("Out")]).unwrap());
+    let show = |at: &str, value: bool| {
+        let cell = obj(invoke(&model, &output, "Range", vec![AutoValue::text(at)]).unwrap());
+        invoke_kind(&model, &cell, "ShowDetail", InvokeKind::Put, vec![AutoValue::Bool(value)])
+    };
+    for refused in [show("B4", true), show("A1", true), show("D6", false)] {
+        assert!(matches!(refused, Err(AutoError::NotModelled { .. })), "{refused:?}");
+    }
+    let message = "Unable to set the ShowDetail property of the Range class";
+    // A label with no field under it.
+    for value in [true, false] {
+        assert_eq!(excel_error(show("B6", value)), (1004, message.to_owned()));
+    }
+    let count = i4(&model, &sheets, "Count");
+    show("D6", true).unwrap();
+    assert_eq!(i4(&model, &sheets, "Count"), count + 1);
+    let active = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    assert_eq!(text(&model, &active, "Name"), "Sheet1");
+    assert_eq!(i4(&model, &active, "Index") + 1, i4(&model, &output, "Index"));
+    let selected = obj(invoke(&model, &model.application(), "Selection", vec![]).unwrap());
+    assert_eq!(text(&model, &selected, "Address"), "$A$1:$E$3");
+    for (at, want) in [("A1", "Region"), ("E1", "Day"), ("A2", "East"), ("B3", "Q1")] {
+        assert!(matches!(cell_text(&model, at), AutoValue::Text(found) if found.to_string_lossy() == want), "{at}");
+    }
+
+    invoke_kind(&model, &output, "Protect", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!(excel_error(show("D6", true)), (1004, message.to_owned()));
+    invoke_kind(&model, &output, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    show("D6", true).unwrap();
+    assert_eq!(i4(&model, &sheets, "Count"), count + 2);
+}
+
+/// Excel's macro answers in fixtures/pivot/show-details/label.json, "Quarter, then ShowDetail from a macro".
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b4k8c__a_macros_show_detail_opens_and_closes_a_label_with_a_field_under_it() {
+    let fixture = include_bytes!("fixtures/pivot/show-details/double-click.xlsx");
+    let mut session = HostSession::open(
+        Arc::new(MemorySource::new(fixture.to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let sheet = session.host().sheets().iter().find(|s| s.name().text().to_string_lossy() == "Out").unwrap().id();
+    let east = CellKey::new(sheet, 6, 2).unwrap();
+    let edits = calc_host::prepare_pivot_inner_field(session.host(), east, 1).unwrap();
+    assert!(session.dispatch(calc_host::SkinIntent::Edit { edits }).accepted());
+    let (_host, model) = setup_session(session);
+    let output = obj(invoke(&model, &worksheets(&model), "Item", vec![AutoValue::text("Out")]).unwrap());
+    invoke_kind(&model, &output, "Select", InvokeKind::Method, vec![]).unwrap();
+    let cell = |at: &str| obj(invoke(&model, &output, "Range", vec![AutoValue::text(at)]).unwrap());
+    let shown = |at: &str| matches!(invoke(&model, &cell(at), "ShowDetail", vec![]).unwrap(), AutoValue::Bool(true));
+    let show = |at: &str, value: bool| {
+        invoke_kind(&model, &cell(at), "ShowDetail", InvokeKind::Put, vec![AutoValue::Bool(value)])
+    };
+    let label = |at: &str, want: &str| {
+        assert!(matches!(cell_text(&model, at), AutoValue::Text(found) if found.to_string_lossy() == want), "{at} {want}");
+    };
+    assert_eq!([shown("B5"), shown("B6"), shown("B8")], [true, true, false]);
+    let message = "Unable to set the ShowDetail property of the Range class";
+    assert_eq!(excel_error(show("B6", false)), (1004, message.to_owned()));
+    show("B5", false).unwrap();
+    label("B6", "West");
+    show("B5", false).unwrap();
+    assert!(!shown("B5"));
+    show("B5", true).unwrap();
+    label("B6", "Q1");
+    label("B8", "West");
+}
+
 /// Excel permits hidden tabs that supply or contain PivotTables. Changing tab visibility
 /// preserves the table and cache, including in the saved workbook.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -19817,6 +19898,91 @@ fn dc_oxh8w_64_precision_as_displayed_rounds_stored_and_calculated_values() {
     assert_eq!(words(), [0x3ff6666666666666, 0x3fe0000000000000, 0x3ff8000000000000]);
     put(&book, "PrecisionAsDisplayed", AutoValue::Bool(false));
     assert_eq!(words(), [0x3ff6666666666666, 0x3fdddddddddddddd, 0x3ff6666666666666]);
+}
+
+/// dc-sei2d: Range.RemoveDuplicates, Subtotal and RemoveSubtotal do what the Data tab's commands do; their columns
+/// count from 1.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__remove_duplicates_and_subtotals_of_a_range() {
+    let (_host, model) = setup();
+    let sheets = worksheets(&model);
+    let first = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
+    let sub = |a: &str| obj(invoke(&model, &first, "Range", vec![AutoValue::text(a)]).unwrap());
+    for (row, (name, qty)) in (1..).zip([("Area", None), ("East", Some(1.0)), ("East", Some(1.0)), ("West", Some(4.0)), ("East", Some(2.0))]) {
+        put_value(&model, &sub(&format!("A{row}")), AutoValue::text(name)).unwrap();
+        put_value(&model, &sub(&format!("B{row}")), qty.map_or(AutoValue::text("Qty"), AutoValue::R8)).unwrap();
+    }
+    let column = |letter: &str| {
+        invoke_kind(&model, &first, "Calculate", InvokeKind::Method, vec![]).unwrap();
+        (1..=8).map(|row| match invoke_kind(&model, &sub(&format!("{letter}{row}")), "Value", InvokeKind::Get, vec![]).unwrap() {
+            AutoValue::Text(text) => text.to_string_lossy(),
+            AutoValue::R8(number) => number.to_string(),
+            _ => "-".into(),
+        }).collect::<Vec<_>>().join(" ")
+    };
+    let run = |member: &str, args: Vec<AutoValue>| invoke_kind(&model, &sub("A1:B5"), member, InvokeKind::Method, args);
+    let list = |columns: &[i32]| {
+        AutoValue::Array(Box::new(calc_object_model::AutoArray::vector(0, columns.iter().map(|column| AutoValue::I4(*column)).collect())))
+    };
+    run("RemoveDuplicates", vec![list(&[1, 2]), AutoValue::I4(1)]).unwrap();
+    assert_eq!((column("A"), column("B")), ("Area East West East - - - -".into(), "Qty 1 4 2 - - - -".into()));
+    // Nothing is left to remove, and a column outside the range is refused.
+    run("RemoveDuplicates", vec![list(&[1, 2]), AutoValue::I4(1)]).unwrap();
+    assert!(run("RemoveDuplicates", vec![AutoValue::I4(3), AutoValue::I4(1)]).is_err());
+    assert!(run("RemoveDuplicates", vec![AutoValue::I4(0), AutoValue::I4(1)]).is_err());
+    let subtotal = |by: i32, function: i32, columns| run("Subtotal", vec![AutoValue::I4(by), AutoValue::I4(function), columns]);
+    subtotal(1, -4157, list(&[2])).unwrap();
+    assert_eq!(column("A"), "Area East East Total West West Total East East Total Grand Total");
+    assert_eq!(column("B"), "Qty 1 1 4 4 2 2 7");
+    // They are replaced unless the caller says otherwise.
+    let whole = vec![AutoValue::I4(1), AutoValue::I4(-4136), list(&[2])];
+    invoke_kind(&model, &sub("A1:B8"), "Subtotal", InvokeKind::Method, whole).unwrap();
+    assert_eq!(column("B"), "Qty 1 1 4 4 2 2 4");
+    assert!(subtotal(1, 5, list(&[2])).is_err());
+    invoke_kind(&model, &sub("A1:B8"), "RemoveSubtotal", InvokeKind::Method, vec![]).unwrap();
+    assert_eq!((column("A"), column("B")), ("Area East West East - - - -".into(), "Qty 1 4 2 - - - -".into()));
+    invoke_kind(&model, &sub("A1:B8"), "RemoveSubtotal", InvokeKind::Method, vec![]).unwrap();
+}
+
+/// dc-1g3je: Range.TextToColumns cuts at delimiters or after characters; FieldInfo says how each field is read, and a
+/// cell below the range that holds text stays.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1g3je__text_to_columns_of_a_range() {
+    let (_host, model) = setup();
+    let sheets = worksheets(&model);
+    let first = obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap());
+    let sub = |a: &str| obj(invoke(&model, &first, "Range", vec![AutoValue::text(a)]).unwrap());
+    let shown = |a: &str| match invoke_kind(&model, &sub(a), "Text", InvokeKind::Get, vec![]).unwrap() {
+        AutoValue::Text(text) => text.to_string_lossy(),
+        other => panic!("{other:?}"),
+    };
+    let array = |values: Vec<AutoValue>| AutoValue::Array(Box::new(calc_object_model::AutoArray::vector(0, values)));
+    let info = |pairs: &[(i32, i32)]| array(pairs.iter().map(|(a, b)| array(vec![AutoValue::I4(*a), AutoValue::I4(*b)])).collect());
+    for (cell, text) in [("A1", "007,Ann,x,3"), ("A2", "\"x,5\",Bo,y,4"), ("A3", "9,below")] {
+        put_value(&model, &sub(cell), AutoValue::text(text)).unwrap();
+    }
+    let missing = || AutoValue::Missing;
+    let yes = || AutoValue::Bool(true);
+    let delimited = |to: AutoValue, fields| {
+        vec![to, AutoValue::I4(1), missing(), missing(), missing(), missing(), yes(), missing(), missing(), missing(), fields]
+    };
+    let run = |args| invoke_kind(&model, &sub("A1:A2"), "TextToColumns", InvokeKind::Method, args);
+    run(delimited(AutoValue::Object(sub("C1")), info(&[(1, 2), (3, 9)]))).unwrap();
+    assert_eq!([shown("C1"), shown("D1"), shown("E1"), shown("F1")], ["007", "Ann", "3", ""]);
+    assert_eq!([shown("C2"), shown("E2"), shown("A1"), shown("C3")], ["x,5", "4", "007,Ann,x,3", ""]);
+    // Without a destination the fields begin in the cells themselves.
+    run(delimited(missing(), missing())).unwrap();
+    assert_eq!([shown("A1"), shown("B1"), shown("D1"), shown("A3")], ["7", "Ann", "3", "9,below"]);
+    put_value(&model, &sub("H1"), AutoValue::text("ab12cd")).unwrap();
+    let fixed = vec![missing(), AutoValue::I4(2), missing(), missing(), missing(), missing(), missing(), missing(), missing(), missing(),
+        info(&[(0, 1), (2, 1), (4, 9)])];
+    invoke_kind(&model, &sub("H1"), "TextToColumns", InvokeKind::Method, fixed).unwrap();
+    assert_eq!([shown("H1"), shown("I1"), shown("J1")], ["ab", "12", ""]);
+    // Several columns at once are refused, as is a field type that does not exist.
+    assert!(invoke_kind(&model, &sub("A1:B2"), "TextToColumns", InvokeKind::Method, delimited(missing(), missing())).is_err());
+    assert!(run(delimited(missing(), info(&[(1, 77)]))).is_err());
 }
 
 /// dc-oxh8w.71: Range.AdvancedFilter xlFilterCopy copies the header and the records that meet the criteria range

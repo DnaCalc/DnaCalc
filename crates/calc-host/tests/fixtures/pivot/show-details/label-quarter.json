@@ -1,0 +1,395 @@
+{
+ "build": "16.0.20625",
+ "region": "ZA",
+ "cases": [
+  {
+   "case": "Quarter then Units",
+   "before": {
+    "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+    "selection": "A1",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled False count  first ",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region",
+    "columnFields": "Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B5:B8",
+    "rowsHidden": ""
+   },
+   "log1": "mouse on EXCEL7 ; q1: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9 q1b: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9",
+   "after1 Quarter": {
+    "table": "Row Labels | Sum of Units // East | 14 // Q1 | 7 // Q2 | 7 // West | 10 // Grand Total | 24 at B4:C9",
+    "selection": "B6",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled True count 1 first Show/Hide Detail",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 1 position 2",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region,Quarter",
+    "columnFields": "",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail False DrilledDown "
+    ],
+    "rowRange": "B4:B9",
+    "rowsHidden": ""
+   },
+   "log2": "mouse on EXCEL7 ; steps stopped at 'PIC q2': no dialog",
+   "after2 second double-click": {
+    "table": "Row Labels | Sum of Units // East | 14 // West | 10 // Grand Total | 24 at B4:C7",
+    "selection": "B5",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled True count 2 first Show/Hide Detail",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 1 position 2",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region,Quarter",
+    "columnFields": "",
+    "items": [
+     "Region East ShowDetail False DrilledDown ",
+     "Region West ShowDetail False DrilledDown "
+    ],
+    "rowRange": "B4:B7",
+    "rowsHidden": ""
+   },
+   "log3": "mouse on EXCEL7 ; steps stopped at 'PIC q3': no dialog",
+   "after3 third double-click": {
+    "table": "Row Labels | Sum of Units // East | 14 // Q1 | 7 // Q2 | 7 // West | 10 // Grand Total | 24 at B4:C9",
+    "selection": "B5",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled True count 3 first Show/Hide Detail",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 1 position 2",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region,Quarter",
+    "columnFields": "",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail False DrilledDown "
+    ],
+    "rowRange": "B4:B9",
+    "rowsHidden": ""
+   },
+   "log4": "mouse on EXCEL7 ; steps stopped at 'PIC q4': no dialog",
+   "after4 West": {
+    "table": "Row Labels | Sum of Units // East | 14 // Q1 | 7 // Q2 | 7 // West | 10 // =x | 7 // Q1 | 3 // Q2 |  // Grand Total | 24 at B4:C12",
+    "selection": "B8",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled True count 4 first Show/Hide Detail",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 1 position 2",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region,Quarter",
+    "columnFields": "",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B4:B12",
+    "rowsHidden": ""
+   },
+   "after undo": {
+    "table": "Row Labels | Sum of Units // East | 14 // Q1 | 7 // Q2 | 7 // West | 10 // Grand Total | 24 at B4:C9",
+    "selection": "B8",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled True count 3 first Show/Hide Detail",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 1 position 2",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region,Quarter",
+    "columnFields": "",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail False DrilledDown "
+    ],
+    "rowRange": "B4:B9",
+    "rowsHidden": ""
+   }
+  },
+  {
+   "case": "Units",
+   "log1": "mouse on EXCEL7 ; u1: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9 u1b: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9 left open, closed: [Show Detail]",
+   "after1 Units": {
+    "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+    "selection": "B6",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled False count  first ",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region",
+    "columnFields": "Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B5:B8",
+    "rowsHidden": ""
+   },
+   "log2": "mouse on EXCEL7 ; u2: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9",
+   "after2": {
+    "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+    "selection": "B6",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled False count  first ",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region",
+    "columnFields": "Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B5:B8",
+    "rowsHidden": ""
+   },
+   "log3": "mouse on EXCEL7 ; open: You cannot call a method on a null-valued expression. steps stopped at 'PIC u3': no dialog",
+   "after3 double-click on the inner 2": {
+    "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+    "selection": "J30",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled False count  first ",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region",
+    "columnFields": "Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B5:B8",
+    "rowsHidden": ""
+   },
+   "undoError": "Unable to get the Undo property of the Application class",
+   "after undo": {
+    "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+    "selection": "J30",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled False count  first ",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region",
+    "columnFields": "Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B5:B8",
+    "rowsHidden": ""
+   }
+  },
+  {
+   "case": "Units, then undo at once",
+   "log1": "mouse on EXCEL7 ; v1: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9 left open, closed: [Show Detail]",
+   "undoError": "Unable to get the Undo property of the Application class",
+   "undone": {
+    "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+    "selection": "B6",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled False count  first ",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region",
+    "columnFields": "Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B5:B8",
+    "rowsHidden": ""
+   }
+  },
+  {
+   "case": "ShowDetail False on B6, one field",
+   "was": "True",
+   "did": "Unable to set the ShowDetail property of the Range class",
+   "after": {
+    "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+    "selection": "A1",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled False count  first ",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region",
+    "columnFields": "Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B5:B8",
+    "rowsHidden": ""
+   },
+   "now": "True",
+   "true": "Unable to set the ShowDetail property of the Range class",
+   "after true": {
+    "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+    "selection": "A1",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled False count  first ",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region",
+    "columnFields": "Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B5:B8",
+    "rowsHidden": ""
+   }
+  },
+  {
+   "case": "ShowDetail False on B6, after Units",
+   "log1": "mouse on EXCEL7 ; w1: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9 left open, closed: [Show Detail]",
+   "was": "East True",
+   "did": "Unable to set the ShowDetail property of the Range class",
+   "after": {
+    "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+    "selection": "B6",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled False count  first ",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region",
+    "columnFields": "Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B5:B8",
+    "rowsHidden": ""
+   },
+   "f": "Unable to set the ShowDetail property of the Range class",
+   "after false": {
+    "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+    "selection": "B6",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled False count  first ",
+    "fields": [
+     "Region orientation 1 position 1",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "Region",
+    "columnFields": "Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "B5:B8",
+    "rowsHidden": ""
+   }
+  },
+  {
+   "case": "column label Q1, Region",
+   "log1": "mouse on EXCEL7 ; c1: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9 c1b: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9",
+   "after": {
+    "table": " | Column Labels |  |  |  |  |  //  | =x | Q1 |  | Q1 Total | Q2 | Grand Total //  |  | East | West |  |  |  // Sum of Units | 7 | 7 | 3 | 10 | 7 | 24 at B4:H7",
+    "selection": "D5",
+    "active": "Out",
+    "tabs": "Src, Out",
+    "undo": "enabled True count 1 first Show/Hide Detail",
+    "fields": [
+     "Region orientation 2 position 2",
+     "Quarter orientation 2 position 1",
+     "Units orientation 0 position -2146826246",
+     "Amount orientation 0 position -2146826246",
+     "Day orientation 0 position -2146826246"
+    ],
+    "rowFields": "",
+    "columnFields": "Region,Quarter",
+    "items": [
+     "Region East ShowDetail True DrilledDown ",
+     "Region West ShowDetail True DrilledDown "
+    ],
+    "rowRange": "unread",
+    "rowsHidden": ""
+   }
+  }
+ ]
+}

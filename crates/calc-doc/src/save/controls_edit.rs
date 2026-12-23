@@ -79,7 +79,7 @@ pub(super) fn relationship_target(package: &Package, from: &str, kind_suffix: &s
         .and_then(|r| Some((r.id.clone(), r.resolved.clone()?)))
 }
 
-fn remove_part(package: &Package, out: &mut Changes, name: &str) -> Result<(), SaveRefusal> {
+pub(super) fn remove_part(package: &Package, out: &mut Changes, name: &str) -> Result<(), SaveRefusal> {
     if !out.removed.iter().any(|n| n == name) {
         out.removed.push(name.to_owned());
     }
