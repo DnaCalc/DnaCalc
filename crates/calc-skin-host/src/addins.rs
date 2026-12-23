@@ -127,6 +127,9 @@ pub fn vba_addin_features(addin: &LoadedVbaAddin) -> AddinFeatures {
     AddinFeatures::of(addin.functions(), addin.addin().has_ribbon())
 }
 
+const WINDOWS_XLL: &str =
+    "An XLL is a Windows program file, and a page cannot run one. Load it in DNA Calc for Windows.";
+
 /// The routes of a program that takes its add-ins from a page.
 pub fn page_addin_routes() -> Vec<AddinRoute> {
     let refused = |reason: &str| AddinWay::Refused { reason: reason.into() };
@@ -134,7 +137,7 @@ pub fn page_addin_routes() -> Vec<AddinRoute> {
         AddinRoute { kind: AddinKind::Vba, way: AddinWay::Send },
         AddinRoute {
             kind: AddinKind::Xll,
-            way: refused("An XLL is a Windows program file, and a page cannot run one. Load it in DNA Calc for Windows."),
+            way: refused(WINDOWS_XLL),
         },
         AddinRoute {
             kind: AddinKind::Com,
@@ -347,6 +350,8 @@ impl AddinDesk {
             .ok_or_else(|| format!("{name} is not an add-in file. Choose a file that ends in .xlam or .xla, an Office Add-in's .zip, or an add-in rebuilt as a .wasm file."))?;
         let mut books = self.books.borrow_mut();
         match books.routes.iter().find(|route| route.kind == kind).map(|route| &route.way) {
+            // A page runs an XLL that was rebuilt for a browser, and its Windows form can only be refused.
+            Some(AddinWay::Send) if kind == AddinKind::Xll && content.starts_with(b"MZ") => return Err(WINDOWS_XLL.into()),
             Some(AddinWay::Send) => {}
             Some(AddinWay::Refused { reason }) => return Err(reason.clone()),
             _ => return Err("This program takes this add-in from its own computer, not from a page.".into()),

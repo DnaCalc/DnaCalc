@@ -296,6 +296,14 @@ mod office {
     }
 
     #[test]
+    fn a_windows_xll_is_refused_before_anyone_approves_it() {
+        let page = page();
+        assert_eq!(page.list().way(AddinKind::Xll), Some(&AddinWay::Send));
+        assert!(page.offer("Fast.xll", b"MZ".to_vec()).unwrap_err().contains("Windows program file"));
+        assert!(page.list().addins.is_empty());
+    }
+
+    #[test]
     fn a_script_with_its_metadata_needs_no_manifest() {
         let page = page();
         let script = "CustomFunctions.associate('ADD', (a, b) => a + b)";
