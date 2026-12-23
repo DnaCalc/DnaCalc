@@ -246,7 +246,7 @@ pub enum WorkbookQuery {
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
     /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
     PivotDetail { at: Key },
-    /// The item whose row label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
+    /// The item whose row or column label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
     PivotLabel { at: Key },
     InputCandidates {
         scope: SourceRef,
@@ -362,7 +362,7 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
-    /// The comments of one worksheet with their replies, row by row. New in 1.42.
+    /// The comments of one worksheet with their replies, row by row. New in 1.43.
     Comments { sheet: Sheet },
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
@@ -779,7 +779,7 @@ pub struct AutoFitContents {
     pub samples: Vec<AutoFitSample>,
 }
 
-/// The item whose row label is in a cell of a PivotTable.
+/// The item whose row or column label is in a cell of a PivotTable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotLabel {
     /// Whether the items under it show; nothing for an item of the innermost field.
@@ -1528,7 +1528,7 @@ pub enum ModelChange {
         direction: FillDirection,
     },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
-    /// New in 1.42.
+    /// New in 1.43.
     FillAcross {
         areas: Vec<Area>,
         sheets: Vec<Sheet>,
@@ -1749,10 +1749,10 @@ pub enum ModelChange {
     /// widths of its columns in digits, from `PivotDetailColumns`; a column without one has the ordinary width. New in
     /// 1.40.
     ShowPivotDetail { at: Key, widths: Vec<f64> },
-    /// Show or hide the items under the PivotTable row label at `at`. New in 1.40.
+    /// Show or hide the items under the PivotTable label at `at`. New in 1.40.
     ExpandPivotItem { at: Key, expand: bool },
-    /// Put a source field (`PivotLabel::fields`) under the PivotTable row label at `at`, as the innermost field of the
-    /// rows, and show its items under that label only. New in 1.40.
+    /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
+    /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },
     SetValidation {
         selected: Area,

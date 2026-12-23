@@ -1,4 +1,4 @@
-//! Signed, read-only expression structure over one workbook cell.
+//! Formula parts: each part of one cell's formula with its value, drawn by the signed Live Tree extension.
 
 use crate::Session;
 use calc_skin::{Budget, grid::Key};
@@ -58,7 +58,7 @@ const UNAVAILABLE: &str = "The parts of this formula can’t be shown.";
 /// The parts of the formula at `at`, each with its value.
 pub fn live_tree(session: Session, at: Key) -> impl IntoView {
     view! {
-        <section class="dna-live-tree" aria-label="Expression structure">
+        <section class="dna-live-tree" aria-label="Formula parts">
             {match bundled() {
                 Some(extension) => render(session, at, extension),
                 None => view! { <p role="status">{UNAVAILABLE}</p> }.into_any(),

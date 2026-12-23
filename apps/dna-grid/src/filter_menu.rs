@@ -512,7 +512,7 @@ fn colors(session: Session, request: Request, choices: &ColumnFilterChoices, sor
     };
     // Cells without an icon cannot be put on top.
     let icons = choices.icons.iter().filter(|(icon, _)| !sorting || icon.is_some())
-        .map(|(icon, at)| (icon.clone().map_or(Look::Without("No Cell Icon"), Look::Icon), *at)).collect();
+        .map(|(icon, at)| (icon.clone().map_or(Look::Without("No Icon"), Look::Icon), *at)).collect();
     let title = |sort, filter| if sorting { sort } else { filter };
     let custom = sorting.then(|| view! {
         <button type="button" role="menuitem" data-filter-entry="custom-sort" on:click=move |_| {
@@ -530,7 +530,7 @@ fn colors(session: Session, request: Request, choices: &ColumnFilterChoices, sor
             chosen(&choices.fills, CellFilter::Fill))}
         {part(colors(&choices.fonts, "Automatic"), CellFilter::Font, title("Sort by Font Color", "Filter by Font Color"),
             chosen(&choices.fonts, CellFilter::Font))}
-        {part(icons, CellFilter::Icon, title("Sort by Cell Icon", "Filter by Cell Icon"), choices.icon.map(|icon| icon as usize))}
+        {part(icons, CellFilter::Icon, title("Sort by Conditional Formatting Icon", "Filter by Cell Icon"), choices.icon.map(|icon| icon as usize))}
         {custom}
     }.into_any()
 }

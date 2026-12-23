@@ -92,6 +92,9 @@ pub enum Target {
     /// Where this key leads on a protected sheet whose locked or unlocked cells cannot be selected. Sent from
     /// contract 1.20 on.
     LimitedKey(LimitedKey),
+    /// A place a person typed in the Name Box: selected also where the sheet's protection limits selecting, as in
+    /// Excel. Sent from contract 1.42 on.
+    Typed(SourceRef),
 }
 
 /// Both identities must resolve to the same source before a binding can write.

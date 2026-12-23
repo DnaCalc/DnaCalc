@@ -114,12 +114,13 @@ fn replaced(host: &HostState, sheet: SheetId, chart: Chart) -> Result<Vec<CellEd
 /// The chart drawn from `area`, its series along rows when `rows` says so. The kind, title and looks stay. A series
 /// that stays in its place keeps its look.
 fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows: Option<bool>) -> Result<Chart, String> {
-    let layout = source_layout(host, area, rows, None);
+    let mut layout = source_layout(host, area, rows, None);
     let kind = chart.plots.first().map_or("", |plot| plot.kind.as_str());
     let shape = SourceShape::of(kind);
     if own_shape(kind) {
         return Err("The data of this kind of chart cannot be replaced yet (dc-sei2d).".into());
     }
+    chart::with_x_values(shape, area, &mut layout);
     if shape == SourceShape::Points && layout.categories == 0 {
         return Err("Select X values beside the Y values for a scatter chart.".into());
     }
@@ -199,7 +200,8 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
     if scatter(held) != (kind == "scatter") && !series.is_empty() {
         // A scatter chart reads its first cells as X values and not as names.
         let (rows, area) = host.chart_source_of(sheet, held).ok_or("Select the chart's data before you choose this kind.")?;
-        let layout = source_layout(host, area, Some(rows), None);
+        let mut layout = source_layout(host, area, Some(rows), None);
+        chart::with_x_values(SourceShape::of(kind), area, &mut layout);
         if layout.categories == 0 && kind == "scatter" {
             return Err("Select X values beside the Y values for a scatter chart.".into());
         }
@@ -267,12 +269,14 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             let area = crate::chart_source::data_region(host, *area).ok_or("Select the cells the chart is drawn from.")?;
             replaced(host, sheet, plotted(host, sheet, held, area, None)?)
         }
+        // The title it shows already stays an automatic one.
+        ChartDesign::Title(title) if title.is_some() && *title == host.shown_chart_title(sheet, held) => Ok(Vec::new()),
         ChartDesign::Title(title) => chart::prepare_properties(host, sheet, revision, part, title.clone(), true, None),
         ChartDesign::AxisTitle { vertical, title } => {
             chart::prepare_axis_labels(host, sheet, revision, part, axis(*vertical)?.id, Some(title.clone()), None)
         }
         ChartDesign::Titles { title, horizontal, vertical } => {
-            let edits = if *title == held.title {
+            let edits = if *title == host.shown_chart_title(sheet, held) {
                 Vec::new()
             } else {
                 chart::prepare_properties(host, sheet, revision, part, title.clone(), true, None)?

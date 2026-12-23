@@ -16,7 +16,7 @@ pub enum ColumnContent {
 /// One entry of the list of values.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilterValue {
-    /// The value as a criterion states it.
+    /// The value as a criterion states it: the shown text, or a date as `2026-01-05 00:00:00`.
     pub text: String,
     /// The value as its first cell shows it.
     pub label: String,
@@ -88,7 +88,8 @@ pub fn filter_menu(host: &HostState, at: CellKey) -> Result<FilterMenu, String> 
                 icons.push((icon, cell));
             }
         }
-        icons.sort_by_key(|(icon, _)| icon.is_none());
+        // The icons of a set from the lowest up, the cells without one last (Excel, dc-2y7n7).
+        icons.sort_by(|(a, _), (b, _)| a.is_none().cmp(&b.is_none()).then_with(|| a.cmp(b)));
         Ok(icons)
     };
     let looks = colors(MarkKind::Fill).and_then(|fills| Ok((fills, colors(MarkKind::Font)?, icons()?)));

@@ -239,7 +239,7 @@ fn scenarios(session: Session, label: String, actions: Option<PageScenario>) -> 
                                     || record.name.clone(),
                                     |sheet| format!("{} · {}", record.name, sheet.name),
                                 );
-                                let args = serde_json::to_value(&record).expect("scenario identity");
+                                let args = serde_json::to_value(record.scenario()).expect("scenario identity");
                                 view! {
                                     <li>
                                         {actions.map(|actions| actions.review).map_or_else(

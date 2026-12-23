@@ -15,7 +15,7 @@ use calc_skin::{
 };
 use dna_kit::{
     DockSide, DockSpec, Invocation, dock, Live, Located, MountedView, Registry, Session, View,
-    ViewCommand, ViewSpec, commands::CommandId,
+    ViewCommand, ViewSpec, commands::CommandId, view::{Contribution, ViewLayout},
 };
 use leptos::prelude::*;
 
@@ -93,6 +93,16 @@ struct State {
     recording: RwSignal<live::Recording>,
 }
 
+/// Inspector's own commands: on the toolbar of the window while it is a view, and on the panel itself while it
+/// stands beside another view.
+const TOOLS: &[Contribution] = &[
+    Contribution { command: "inspector.details", label: "Details" },
+    Contribution { command: "inspector.notes", label: "Notes" },
+    Contribution { command: "inspector.pin-signal", label: "Pin cell" },
+    Contribution { command: "inspector.copy-evidence", label: "Copy evidence" },
+    Contribution { command: "inspector.audit-print", label: "Print audit" },
+];
+
 const TRACE_PANEL: &str = "inspector.trace";
 
 /// Inspector is on the stage or docked.
@@ -120,6 +130,10 @@ impl View for Inspector {
             title: "Inspector".into(),
             profile: "excel-365-win-en-us".into(),
         }
+    }
+
+    fn layout(&self) -> ViewLayout {
+        ViewLayout { contributions: TOOLS, ..ViewLayout::default() }
     }
 
     fn commands(&self, session: Session) -> Vec<ViewCommand> {
@@ -331,18 +345,14 @@ fn bench(session: Session, docked: bool) -> impl IntoView {
                 <div><h1>"Inspector"</h1>
                     <span class="dna-inspector-address">{move || session.active().map(|at| cell_label(session, at))}</span>
                 </div>
-                <div class="dna-inspector-actions">
-                    {button(session, "inspector.details", "Details")}
-                    {button(session, "inspector.notes", "Notes")}
-                    {button(session, "inspector.pin-signal", "Pin cell")}
-                    {button(session, "inspector.copy-evidence", "Copy evidence")}
-                    {button(session, "inspector.audit-print", "Print audit")}
-                    {docked.then(|| view! {
+                {docked.then(|| view! {
+                    <div class="dna-inspector-actions">
+                        {TOOLS.iter().map(|tool| button(session, tool.command, tool.label)).collect_view()}
                         {button(session, "inspector.enlarge", "Enlarge")}
                         {button(session, "inspector.dock-side", "Move panel")}
                         {button(session, "inspector.dock", "Close panel")}
-                    })}
-                </div>
+                    </div>
+                })}
             </header>
             <nav class="dna-inspector-tabs" aria-label="Inspector instruments">{selectors}</nav>
             {follow::mount(session)}

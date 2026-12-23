@@ -669,6 +669,7 @@ impl WorkbookAutomation {
     fn shows_title(c: &calc_doc_model::Chart) -> bool {
         c.title.is_some()
             || c.title_formula.is_some()
+            || c.automatic_title()
             || !c.auto_title_deleted && c.plots.iter().map(|p| p.series.len()).sum::<usize>() == 1
     }
     pub(super) fn chart_plot_visible_only(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
@@ -758,12 +759,11 @@ impl WorkbookAutomation {
         no_args(call)?;
         let (_, sheet, _) = Self::report_key(target)?;
         let chart = self.real_chart(target, |c| c.clone())?;
-        // The automatic title of a one-series chart is the series' name.
+        // An automatic title is a series' name, or "Chart Title".
         let text = match chart.title.clone() {
             Some(title) => Some(title),
             None if Self::shows_title(&chart) => {
-                let series = chart.plots.iter().flat_map(|p| p.series.first()).next();
-                Some(match series {
+                Some(match chart.title_series() {
                     Some(series) => self.read_host(target, |s, _, _| {
                         Ok(s.host().series_display_name(sheet, series, 0))
                     })?,

@@ -1096,6 +1096,14 @@ impl Session {
         });
     }
 
+    /// Goes to what a person typed in the Name Box, also where the sheet's protection limits selecting.
+    pub fn go_to_typed(self, address: String) {
+        self.update(|client| {
+            client.go_to_typed(address);
+            Changes::default()
+        });
+    }
+
     /// Follow a worksheet address through the host, including a merged cell
     /// on another sheet whose geometry the current view does not have.
     pub fn navigate_cell(self, at: Key) {

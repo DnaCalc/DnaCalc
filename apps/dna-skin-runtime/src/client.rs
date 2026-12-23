@@ -190,7 +190,8 @@ enum Pending {
     Preview,
     Commit { edit: bool },
     Run { notice: Option<String>, operation: Operation, complete: Option<OperationCompletion> },
-    Resolve,
+    /// An address; the answer is gone to as this target.
+    Resolve(fn(SourceRef) -> Target),
     Navigate,
     Complete(Box<dyn FnOnce(Result<WorkbookReply, Refusal>)>),
     /// An answer or input for a surface. `ends` says the surface is over once the host takes it.
@@ -1187,13 +1188,22 @@ impl Client {
 
     /// Goes to what an address names: the Name Box and the command search.
     pub fn go_to(&mut self, address: String) {
+        self.resolve(address, Target::Source);
+    }
+
+    /// Goes to what a person typed in the Name Box ([`Target::Typed`]).
+    pub fn go_to_typed(&mut self, address: String) {
+        self.resolve(address, Target::Typed);
+    }
+
+    fn resolve(&mut self, address: String, target: fn(SourceRef) -> Target) {
         self.send(
             WorkbookRequest::Ask {
                 query: query::Resolve { address }.request(),
                 budget: PAGE_BUDGET,
             },
             None,
-            Pending::Resolve,
+            Pending::Resolve(target),
         );
     }
 
@@ -2026,10 +2036,10 @@ impl Client {
                     Err(reason) => self.refuse(reason),
                 }
             }
-            (Pending::Resolve, Ok(WorkbookReply::Answer(answer))) => {
+            (Pending::Resolve(target), Ok(WorkbookReply::Answer(answer))) => {
                 match query::Resolve::decode(answer) {
                     Ok(answer) => {
-                        self.navigate(Target::Source(answer.body));
+                        self.navigate(target(answer.body));
                         Changes::default()
                     }
                     Err(reason) => self.refuse(reason),

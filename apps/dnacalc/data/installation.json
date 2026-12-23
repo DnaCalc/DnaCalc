@@ -768,7 +768,7 @@
     {"id":"notebook.run-next","args":{},"label":"Run and advance","enabled_when":"view:notebook && editing && writable","chords":[{"chord":"Shift+Enter","when":"view:notebook && editing && writable","layer":"view"}]},
     {"id":"notebook.save-prose","args":{},"label":"Save Markdown","enabled_when":"view:notebook && writable"},
     {"id":"notebook.set-control","args":{},"label":"Change linked input","enabled_when":"view:notebook && mode:notebook-command && writable"},
-    {"id":"notebook.tree","args":{},"label":"Toggle expression structure","enabled_when":"view:notebook"},
+    {"id":"notebook.tree","args":{},"label":"Show or hide formula parts","enabled_when":"view:notebook"},
     {"id":"page.apply-inputs","args":{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"},"label":"Apply page inputs","enabled_when":"writable"},
     {"id":"page.commit-input","args":{"additionalProperties":false,"properties":{"place":{"type":"string"},"source":{"type":"object"}},"required":["place","source"],"type":"object"},"label":"Apply this page input","enabled_when":"writable"},
     {"id":"page.discard-inputs","args":{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"},"label":"Discard page input drafts"},
