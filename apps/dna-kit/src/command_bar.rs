@@ -1214,8 +1214,8 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 Some(_) if node.remember => Some((move || stored.with_value(|node| picture(&bar.faced(node)).or_else(|| picture(node)))).into_any()),
                 pictured => pictured,
             };
-            // A toolbar shows only the picture, except on a ribbon's tall button, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || style_gallery::is_sample(icon)));
+            // A toolbar shows only the picture, except on a ribbon's tall button and where the node asks for its label, and says the rest when the pointer rests on it.
+            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || style_gallery::is_sample(icon)));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {

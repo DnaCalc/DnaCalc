@@ -39,6 +39,10 @@ pub struct RibbonProfile {
     /// The definitions, by identifier. An identifier without a namespace is a built-in Office `idMso` and is
     /// case-sensitive; `dna:<name>` is this profile's own; `<namespace>:<name>` belongs to a provider.
     pub nodes: BTreeMap<String, ControlDef>,
+    /// The pictures of built-in controls that show their caption beside it, by `idMso`. They go into `nodes` when the
+    /// published list is added.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub images: BTreeMap<String, String>,
     #[serde(default)]
     pub backstage: Vec<Placement>,
     pub tabs: Vec<Placement>,
@@ -93,6 +97,9 @@ pub struct ControlDef {
     pub number: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Its caption stands beside the picture.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub captioned: bool,
     /// The state binding the control shows, as the command table names it (`bold`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
@@ -219,6 +226,7 @@ pub struct Control {
     pub state: Option<String>,
     pub visible_when: Option<String>,
     pub image: Option<String>,
+    pub captioned: bool,
     pub choices: Vec<Choice>,
     pub remember: bool,
     pub missing: Option<Unavailable>,
@@ -485,6 +493,7 @@ impl RibbonProfile {
                 state: def.state.clone(),
                 visible_when: def.visible_when.clone(),
                 image: def.image.clone(),
+                captioned: def.captioned,
                 choices: def.choices.clone(),
                 remember: def.remember,
                 missing: def.missing.clone(),
@@ -704,6 +713,11 @@ impl Resolved {
         };
         let mut node = CommandNode::of(&control.key, kind, &control.label);
         node.icon = control.image.clone();
+        node.captioned = control.captioned;
+        if control.kind == ControlKind::CheckBox && control.line.is_some() && node.icon.is_none() {
+            node.icon = Some("check-box".into());
+            node.captioned = true;
+        }
         node.keytip = control.keytip.clone();
         if kind != NodeKind::Menu {
             node.command = control.command.clone();

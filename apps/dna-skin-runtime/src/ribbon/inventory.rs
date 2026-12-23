@@ -86,6 +86,7 @@ fn define(nodes: &mut BTreeMap<String, ControlDef>, row: &Row<'_>, owner: &str) 
         uncaptioned: false,
         number: None,
         image: None,
+        captioned: false,
         state: None,
         visible_when: None,
         command: None,
@@ -188,6 +189,12 @@ pub(super) fn complete(profile: &mut RibbonProfile) {
         // What works comes first, in the profile's order; the list has some of it again.
         pages.retain(|page| !own.iter().any(|place| place.def == page.def));
         file.children = own.into_iter().chain(pages).collect();
+    }
+
+    for (id, image) in std::mem::take(&mut profile.images) {
+        let node = nodes.get_mut(&id).unwrap_or_else(|| panic!("{id} has a picture and is not in Excel's list"));
+        node.image = Some(image);
+        node.captioned = true;
     }
 
     for menu in section(CONTROLS, "context").into_iter().filter(|menu| menu.id != "-") {
