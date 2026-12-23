@@ -23720,10 +23720,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B2]", "Ann\u{2192}")],
     },
+    Case {
+        name: "Alt H F S puts the caret in the font size box, and Enter gives the size",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}hfs"),
+            Action::Wait(Check::Js("the caret is in the box", "document.activeElement?.dataset.node === 'TabHome.GroupFont.FontSize'")),
+            Action::Keys("[data-node='TabHome.GroupFont.FontSize']", "20\u{e007}"),
+            Action::Wait(Check::Js("the row grew", "document.querySelector('[data-cell=B2]').getBoundingClientRect().height > 22")),
+            Action::Keys("grid", "\u{e03a}hff"),
+            Action::Wait(Check::Js("the caret is in the font box", "document.activeElement?.dataset.node === 'TabHome.GroupFont.Font'")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 624;
+const DIALOG_CASES: usize = 625;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28279,4 +28292,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-use-in-formula", 621),
     dialog_single_case("classic-advanced-filter", 622),
     dialog_single_case("classic-symbol", 623),
+    dialog_single_case("classic-box-key-tips", 624),
 ];

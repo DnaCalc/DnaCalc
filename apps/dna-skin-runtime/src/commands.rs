@@ -456,6 +456,8 @@ pub enum KeyTipAction {
     CommandGroup(String),
     /// Resolve this numbered tip through the same binding as Alt plus its digit.
     QuickAccess,
+    /// Puts the caret in the box at this place of the ribbon.
+    Box(String),
     NotModelled { owner: String },
 }
 

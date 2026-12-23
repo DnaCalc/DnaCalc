@@ -132,10 +132,7 @@ fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &s
         if let (None, Some(caption)) = (&place.label, row.caption.filter(|caption| *caption != nodes[row.id].label)) {
             place.label = Some(caption.to_owned());
         }
-        // The keys of a box put the caret in it, which nothing does yet.
-        if nodes[row.id].kind != ControlKind::Combo {
-            place.keytip = place.keytip.or_else(|| row.keytip.map(str::to_owned));
-        }
+        place.keytip = place.keytip.or_else(|| row.keytip.map(str::to_owned));
         place.line = match row.look {
             Some("L") => Some(NodeLine::Tall),
             Some("1") => Some(NodeLine::FirstOfThree),
