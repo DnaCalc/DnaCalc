@@ -240,6 +240,7 @@ const lanes = [
   [
     { id: 'inspector', name: 'Inspector', group: 'Other views', view: 'inspector', go: async (page) => { await cell(page, 'B4'); await view(page, 'inspector'); } },
     { id: 'notebook', name: 'Notebook', group: 'Other views', view: 'notebook', go: async (page) => { await view(page, 'notebook'); await click(page, "[data-command='notebook.draft']"); await quiet(page); } },
+    { id: 'notebook-parts', name: 'Notebook, formula parts', group: 'Other views', view: 'notebook', go: async (page) => { await view(page, 'notebook'); await click(page, "[data-command='notebook.draft']"); await quiet(page); await click(page, "[data-command='notebook.keep']"); await quiet(page); await click(page, "[data-command='notebook.tree']"); await page.waitForSelector('.dna-live-tree table'); await quiet(page); } },
     { id: 'map', name: 'Model map', group: 'Other views', view: 'map', go: (page) => view(page, 'map') },
     { id: 'forms', name: 'Forms maker', group: 'Other views', view: 'forms', go: async (page) => { await view(page, 'app'); await click(page, '[data-dnacalc=create-app]'); await quiet(page); } },
   ],

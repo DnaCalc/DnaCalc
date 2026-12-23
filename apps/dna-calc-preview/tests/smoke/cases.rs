@@ -2453,7 +2453,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Text(
-                "[data-command='notebook.link']",
+                "[class~='dna-notebook-start'] [data-command='notebook.link']",
                 "Start with selected cells",
             ),
             Check::Text("mode", "Command"),
@@ -21440,7 +21440,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e009}z\u{e000}"),
             Action::Click("[data-cell=A3]"),
             Action::Click("[data-command='view.notebook']"),
-            Action::Wait(Check::Text("[data-command='notebook.link']", "Start with selected cells")),
+            Action::Wait(Check::Text("[class~='dna-notebook-start'] [data-command='notebook.link']", "Start with selected cells")),
             Action::Click("[data-command='notebook.link']"),
             Action::Wait(Check::Count("[data-notebook-cell]", 3)),
             Action::Wait(Check::Attr("[data-notebook-cell]:nth-child(3)", "aria-current", "true")),
