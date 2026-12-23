@@ -69,6 +69,23 @@ pub struct ScenarioRef {
     pub name: String,
 }
 
+/// A worksheet scenario as [`InventoryItem::Scenario`] lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScenarioInfo {
+    pub sheet: Sheet,
+    pub name: String,
+    /// The sheet's protection keeps it from being renamed or deleted; it can still be shown.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed: bool,
+}
+
+impl ScenarioInfo {
+    /// The scenario, as an edit names it.
+    pub fn scenario(&self) -> ScenarioRef {
+        ScenarioRef { sheet: self.sheet, name: self.name.clone() }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ExternalLink {
     pub index: u32,
@@ -103,7 +120,7 @@ pub enum InventoryItem {
     Shape {
         object: SourceRef,
     },
-    Scenario(ScenarioRef),
+    Scenario(ScenarioInfo),
     PivotTable {
         name: String,
         area: Area,

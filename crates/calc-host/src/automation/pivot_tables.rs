@@ -40,7 +40,7 @@ impl WorkbookAutomation {
         handlers.on("PivotCache", "Refresh", Method, Self::pivot_refresh);
     }
 
-    /// `Range.ShowDetail` of a row label of a PivotTable. An item of the innermost field is open.
+    /// `Range.ShowDetail` of a row or column label of a PivotTable. An item of the innermost field is open.
     fn show_detail(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         no_args(call)?;
         self.with_range(target, |access, _, range, _| {
@@ -52,12 +52,12 @@ impl WorkbookAutomation {
                 _ => None,
             }
             .map(|label| AutoValue::Bool(label.expanded.unwrap_or(true)))
-            .ok_or_else(|| AutoError::not_modelled("Range.ShowDetail outside the row labels of a PivotTable", "dc-b4k8c"))
+            .ok_or_else(|| AutoError::not_modelled("Range.ShowDetail outside the row and column labels of a PivotTable", "dc-b4k8c"))
         })
     }
 
     /// `Range.ShowDetail = True` on a value of a PivotTable: the rows behind it on a new `Sheet1` (dc-b4k8c). On a
-    /// row label it opens or closes the item. The use on the summary rows of an outline is not here.
+    /// row or column label it opens or closes the item. The use on the summary rows of an outline is not here.
     fn put_show_detail(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         let [value] = call.args.as_slice() else {
             return Err(geometry::bad_count());

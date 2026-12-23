@@ -144,6 +144,7 @@ fn refers_to(sheet: &str, areas: &[Area]) -> String {
 
 /// What Enter in the Name Box does: it goes to the address or name, and text that is neither names the selected cells.
 /// The workbook gets the name, as from New Name. After an entry it waits until that entry has moved the active cell.
+/// On a protected sheet it goes to any cell, whatever may be selected there, and a new name does nothing (dc-5m6h8).
 pub fn enter_name_box(session: Session, text: String) {
     session.after_input(move || go_or_name(session, text));
 }
@@ -155,11 +156,14 @@ fn go_or_name(session: Session, text: String) {
         && characters.all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '\\' | '?'));
     let target = match Target::selection(session) {
         Ok(target) if names => target,
-        _ => return session.go_to(text),
+        _ => return session.go_to_typed(text),
     };
     session.ask_once(query::Resolve { address: text.clone() }, move |answer| {
         if let Ok(answer) = answer {
-            return session.navigate(calc_skin::Target::Source(answer.body));
+            return session.navigate(calc_skin::Target::Typed(answer.body));
+        }
+        if super::protection::sheet_protected(session) {
+            return;
         }
         session.ask_once(query::Inventory { kinds: vec![InventoryKind::Names] }, move |answer| {
             let taken = answer.is_ok_and(|answer| answer.body.iter().any(|item| {

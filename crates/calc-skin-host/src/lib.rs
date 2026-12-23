@@ -1208,8 +1208,8 @@ impl WorkbookPort for Connection {
 
     fn navigate(&self, target: Target) -> Result<(), Refusal> {
         let mut state = self.host.borrow_mut();
-        // A sheet comes back with its own selection, and a key goes where protection lets it.
-        let checked = !matches!(target, Target::Sheet(_) | Target::LimitedKey(_));
+        // A sheet comes back with its own selection, a key goes where protection lets it, and the Name Box anywhere.
+        let checked = !matches!(target, Target::Sheet(_) | Target::LimitedKey(_) | Target::Typed(_));
         let (source, active) = match target {
             Target::LimitedKey(key) => {
                 let Some(at) = protection::key_destination(&state, key)? else { return Ok(()) };
@@ -1223,7 +1223,7 @@ impl WorkbookPort for Connection {
                 }
                 return Ok(());
             }
-            Target::Source(source) => (source, None),
+            Target::Source(source) | Target::Typed(source) => (source, None),
             Target::Sheet(sheet) => {
                 let id = query::checked_sheet(state.session().host(), sheet)?;
                 let selection = state.session().selection_on(id);

@@ -1,4 +1,4 @@
-//! Show Detail on a row label of a PivotTable: Excel's list of the fields that can go under it
+//! Show Detail on a row or column label of a PivotTable: Excel's list of the fields that can go under it
 //! (docs/research/show-details-2026-12-23).
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, Tab, Target};
 use crate::{Live, Session, Watch};
@@ -39,7 +39,7 @@ pub(super) static FAMILY: Family = Family {
             Live::Ready(answer) if answer.stamp.model == target.revision => {
                 let fields = answer.body.map(|label| label.fields).unwrap_or_default();
                 if fields.is_empty() {
-                    return Live::Refused(Refusal::Invalid { reason: "Select a row label of a PivotTable.".into() });
+                    return Live::Refused(Refusal::Invalid { reason: "Select a row or column label of a PivotTable.".into() });
                 }
                 state.set_choices(FIELD, fields.into_iter()
                     .map(|(field, name)| Choice::new(field.to_string(), name)).collect());

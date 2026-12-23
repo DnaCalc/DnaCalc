@@ -322,8 +322,11 @@ struct ColumnLevel {
     field: Option<usize>,
     groups: Vec<Group>,
     positions: Vec<Option<u32>>,
+    /// The groups whose inner fields are not shown.
+    collapsed: Vec<bool>,
 }
 struct ColumnEntry {
+    /// The groups from the outermost level; a collapsed item's path ends at it.
     path: Vec<usize>,
     measure: usize,
     kind: &'static str,
@@ -335,6 +338,14 @@ struct ColumnWalk<'a> {
     levels: &'a [ColumnLevel],
     measures: usize,
     output: &'a mut Vec<ColumnEntry>,
+}
+impl ColumnWalk<'_> {
+    /// Whether `path` ends at an item whose inner fields are not shown: one column holds its total, under its
+    /// plain label (Excel 16.0.20625, dc-b4k8c).
+    fn is_collapsed(&self, path: &[usize]) -> bool {
+        let depth = path.len() - 1;
+        self.levels[depth].collapsed.get(path[depth]).copied().unwrap_or(false)
+    }
 }
 impl AxisVisitor for ColumnWalk<'_> {
     fn children(&self, prefix: &[usize]) -> Vec<usize> {
@@ -348,7 +359,7 @@ impl AxisVisitor for ColumnWalk<'_> {
             .collect()
     }
     fn enter(&mut self, path: &[usize]) -> Result<bool, PivotIssue> {
-        if path.len() != self.levels.len() {
+        if path.len() != self.levels.len() && !self.is_collapsed(path) {
             return Ok(true);
         }
         let measure = self
@@ -366,6 +377,7 @@ impl AxisVisitor for ColumnWalk<'_> {
     fn leave(&mut self, path: &[usize]) -> Result<(), PivotIssue> {
         let depth = path.len() - 1;
         if self.levels[depth].field.is_some()
+            && !self.is_collapsed(path)
             && self.levels[depth + 1..].iter().any(|l| l.field.is_some())
         {
             let measure = self
@@ -418,17 +430,18 @@ pub(super) fn render_axes(
         })
         .collect::<Result<Vec<_>, _>>()?;
     if root_only {
-        // Two measured shapes: Values alone on the columns (a sum and a product of one field), and one source
-        // field on the columns with one value (the row field of a pivot was dropped, dc-8wp.16).
+        // Two measured shapes: Values alone on the columns (a sum and a product of one field), and source
+        // fields on the columns with one value (the row field of a pivot was dropped, dc-8wp.16, or Show Detail
+        // moved it to the columns, dc-b4k8c).
         let values_alone = table.column_fields == [-2]
             && table.data_fields.len() == 2
             && table.data_fields[0].subtotal == "sum"
             && table.data_fields[1].subtotal == "product"
             && table.data_fields[0].field == table.data_fields[1].field;
-        let one_column_field = table.column_fields.len() == 1
-            && table.column_fields[0] >= 0
+        let source_columns = !table.column_fields.is_empty()
+            && table.column_fields.iter().all(|&field| field >= 0)
             && table.data_fields.len() == 1;
-        if !(values_alone || one_column_field)
+        if !(values_alone || source_columns)
             || !table.page_fields.is_empty()
             || !table.filters.is_empty()
             || cache
@@ -1108,12 +1121,15 @@ pub(super) fn render_axes(
     {
         return Err(bad("Collapsed items are only modelled in compact rows with their subtotals on top"));
     }
-    if table.column_fields.iter().rev().skip(1).any(|&field| {
+    let collapsed_columns = table.column_fields.iter().rev().skip(1).any(|&field| {
         usize::try_from(field).is_ok_and(|field| {
-            table.fields.get(field).is_some_and(|field| field.items.iter().any(|item| item.collapsed))
+            table.fields.get(field).is_some_and(|field| {
+                field.items.iter().any(|item| item.collapsed && item.kind == "data")
+            })
         })
-    }) {
-        return Err(bad("Collapsed column items are not modelled"));
+    });
+    if collapsed_columns && (value_level > 0 || row_values.is_some() || show != "normal" || custom) {
+        return Err(bad("Collapsed column items are only modelled with one plain value"));
     }
     let mut levels = Vec::new();
     let mut fields = row_fields.clone();
@@ -1123,6 +1139,7 @@ pub(super) fn render_axes(
                 field: None,
                 groups: Vec::new(),
                 positions: Vec::new(),
+                collapsed: Vec::new(),
             });
         } else {
             let field = usize::try_from(field).map_err(|_| bad("Invalid column field"))?;
@@ -1139,10 +1156,14 @@ pub(super) fn render_axes(
             }
             let groups = field_groups(table, cache, snapshot, field, measure)?;
             let positions = positions(&groups, table.fields[field].sort_measure.is_some());
+            // The innermost field has nothing under it to hide.
+            let inner = levels.len() + 1 < table.column_fields.len();
+            let collapsed = groups.iter().map(|group| inner && is_collapsed(field, group.shared)).collect();
             levels.push(ColumnLevel {
                 field: Some(field),
                 groups,
                 positions,
+                collapsed,
             });
         }
     }
@@ -1676,8 +1697,8 @@ pub(super) fn render_axes(
     } else {
         levels.len() as u32 + 1
     };
-    // One source field on the columns and no row field: a label column holds the value's caption on the one row.
-    let column_root = root_only && table.column_fields.len() == 1 && table.column_fields[0] >= 0;
+    // Source fields on the columns and no row field: a label column holds the value's caption on the one row.
+    let column_root = root_only && !values_only;
     let label_width = if column_root {
         1
     } else if root_only {
@@ -2827,7 +2848,8 @@ pub(super) fn render_axes(
                 hidden: false,
                 missing: false,
                 calculated: false,
-                collapsed: false,
+                // Excel closes this item with the others when it closes a whole field, and leaves it so.
+                collapsed: table.fields[field].items.iter().any(|item| item.kind == "default" && item.collapsed),
                 caption: None,
             });
         }
