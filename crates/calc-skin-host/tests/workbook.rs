@@ -6694,7 +6694,7 @@ fn dc_sei2d__text_to_columns_reads_each_field_and_stops_before_data() {
     let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
     let at = |row, column| Key(sheet.0, sheet.1, row, column);
     let mut data = batch(1, vec![
-        enter(at(2, 1), "'00123,\"Smith, J\",3.4.2026,x,12"), enter(at(3, 1), "'007,Bo,31.12.1999,y,1/2"), enter(at(3, 3), "held"),
+        enter(at(2, 1), "'00123,\"Smith, J\",3.4.2026,x,12"), enter(at(3, 1), "'007,Bo,31.12.1999,y,13"), enter(at(3, 3), "held"),
     ]);
     data.workbook = Some(stamp().workbook);
     data.base = Some(stamp().model);
