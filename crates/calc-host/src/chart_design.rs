@@ -55,6 +55,26 @@ pub enum ChartDesign {
     Legend(Option<String>),
     /// The values beside the points: none, or shown at a place of [`label_places`] or at the chart's own.
     Labels(Option<Option<String>>),
+    /// Change Chart Type > Combo: the plot of each series, in the order of the series.
+    Series(Vec<SeriesPlot>),
+}
+
+/// The plot of one series in a combination chart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SeriesPlot {
+    /// `barChart` (upright), `lineChart` or `areaChart`.
+    pub plot: &'static str,
+    /// `clustered` or `standard`, `stacked`, `percentStacked`.
+    pub grouping: &'static str,
+    /// Its values are read on the axis at the right.
+    pub secondary: bool,
+}
+
+/// Whether a plot's values are read on the secondary axis: on one that stands at the right while others are at the left.
+pub fn on_secondary(chart: &Chart, plot: &calc_doc_model::ChartPlot) -> bool {
+    let first = chart.plots.iter().map(|plot| &plot.axis_ids)
+        .find(|ids| ids.iter().any(|id| chart.axes.iter().any(|axis| axis.id == *id && axis.kind == "valAx" && axis.position.as_deref() == Some("l"))));
+    first.is_some_and(|ids| *ids != plot.axis_ids)
 }
 
 /// Where Excel offers the data labels of a plot. A plot of another kind shows them at one place only.
@@ -392,6 +412,71 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
     replaced(host, sheet, &held.part, changed)
 }
 
+/// The chart with each series in the plot given for it. The series keep their data; those that stay in a plot of the
+/// same kind on the same axes keep its settings.
+fn combined(host: &HostState, sheet: SheetId, held: &Chart, looks: &[SeriesPlot]) -> Result<Vec<CellEdit>, String> {
+    let count = held.plots.iter().map(|plot| plot.series.len()).sum::<usize>();
+    if looks.len() != count {
+        return Err("The chart's series changed meanwhile. Open the dialog again.".into());
+    }
+    if looks.iter().all(|look| look.secondary) {
+        return Err("At least one series must be on the primary axis.".into());
+    }
+    let upright = |plot: &calc_doc_model::ChartPlot| {
+        matches!(plot.kind.as_str(), "lineChart" | "areaChart") || plot.kind == "barChart" && plot.bar_direction.as_deref() == Some("col")
+    };
+    let in_file = held.copy_of.is_some() || chart::file_held(host, &held.part) && !held.made;
+    // A chart of another shape, or one of the file, is made anew as a combination first.
+    let plain = !in_file && held.plots.iter().all(upright) && held.axes.iter().all(|axis| axis.id <= 4);
+    let base = if plain { None } else {
+        as_kind(host, sheet, held, "combo")?.into_iter().find_map(|edit| match edit {
+            CellEdit::Charts { charts, .. } => charts.into_iter().find(|chart| chart.name == held.name),
+            _ => None,
+        })
+    };
+    let mut changed = base.unwrap_or_else(|| held.clone());
+    let mut series: Vec<_> = changed.plots.iter().flat_map(|plot| plot.series.iter().cloned()).collect();
+    series.sort_by_key(|series| series.index);
+    let mut plots: Vec<calc_doc_model::ChartPlot> = Vec::new();
+    for (series, look) in series.into_iter().zip(looks) {
+        let axis_ids = if look.secondary { vec![3, 4] } else { vec![1, 2] };
+        let same = |plot: &&mut calc_doc_model::ChartPlot| {
+            plot.kind == look.plot && plot.grouping.as_deref() == Some(look.grouping) && plot.axis_ids == axis_ids
+        };
+        if let Some(plot) = plots.iter_mut().find(same) {
+            plot.series.push(series);
+            continue;
+        }
+        let kept = changed.plots.iter()
+            .find(|plot| plot.kind == look.plot && plot.grouping.as_deref() == Some(look.grouping) && plot.axis_ids == axis_ids);
+        let bars = look.plot == "barChart";
+        let made = || calc_doc_model::ChartPlot {
+            kind: look.plot.into(),
+            bar_direction: bars.then(|| "col".into()),
+            grouping: Some(look.grouping.into()),
+            axis_ids: axis_ids.clone(),
+            bar_gap: if bars { 150 } else { 0 },
+            bar_overlap: if bars && look.grouping != "clustered" { 100 } else { 0 },
+            ..Default::default()
+        };
+        plots.push(calc_doc_model::ChartPlot { series: vec![series], ..kept.cloned().unwrap_or_else(made) });
+    }
+    // Areas lie behind columns and columns behind lines, as Excel writes a combination of two plots.
+    plots.sort_by_key(|plot| (["areaChart", "barChart", "lineChart"].iter().position(|kind| *kind == plot.kind), plot.axis_ids[0]));
+    changed.plots = plots;
+    if looks.iter().any(|look| look.secondary) {
+        for axis in chart::secondary_axes() {
+            if !changed.axes.iter().any(|held| held.id == axis.id) {
+                changed.axes.push(axis);
+            }
+        }
+    } else {
+        changed.axes.retain(|axis| axis.id <= 2);
+    }
+    fit_labels(&mut changed);
+    replaced(host, sheet, &held.part, changed)
+}
+
 fn round(chart: &Chart) -> bool {
     chart.plots.iter().all(|plot| matches!(plot.kind.as_str(), "pieChart" | "doughnutChart"))
 }
@@ -412,6 +497,7 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
     };
     match change {
         ChartDesign::Kind(kind) => as_kind(host, sheet, held, kind),
+        ChartDesign::Series(looks) => combined(host, sheet, held, looks),
         ChartDesign::SwitchRowColumn => {
             let (rows, area) = host.chart_source_of(sheet, held)
                 .ok_or("The data of this chart is too complex to switch its rows and columns.")?;

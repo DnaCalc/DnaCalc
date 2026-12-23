@@ -3626,6 +3626,29 @@ pub(crate) fn plain_labels(kind: &str) -> calc_doc_model::ChartLabels {
     calc_doc_model::ChartLabels { value, category: !value, position: position.map(str::to_owned), ..Default::default() }
 }
 
+/// The secondary axes of a combination as Excel makes them (UI28 combos-created.xlsx): the value axis at the right,
+/// then the deleted category axis at the bottom.
+pub(crate) fn secondary_axes() -> [calc_doc_model::ChartAxis; 2] {
+    [
+        calc_doc_model::ChartAxis {
+            id: 4,
+            cross_axis: Some(3),
+            kind: "valAx".into(),
+            position: Some("r".into()),
+            cross_between: Some("between".into()),
+            ..Default::default()
+        },
+        calc_doc_model::ChartAxis {
+            id: 3,
+            cross_axis: Some(4),
+            kind: "catAx".into(),
+            position: Some("b".into()),
+            deleted: true,
+            ..Default::default()
+        },
+    ]
+}
+
 pub(crate) fn assemble(
     host: &HostState,
     sheet: SheetId,
@@ -3733,24 +3756,7 @@ pub(crate) fn assemble(
         axes[0].major_gridlines = Some(Default::default());
     }
     if combo {
-        // Excel (UI28 combos-created.xlsx): the secondary value axis, then the deleted secondary
-        // category axis at the bottom.
-        axes.push(ChartAxis {
-            id: 4,
-            cross_axis: Some(3),
-            kind: "valAx".into(),
-            position: Some("r".into()),
-            cross_between: Some("between".into()),
-            ..Default::default()
-        });
-        axes.push(ChartAxis {
-            id: 3,
-            cross_axis: Some(4),
-            kind: "catAx".into(),
-            position: Some("b".into()),
-            deleted: true,
-            ..Default::default()
-        });
+        axes.extend(secondary_axes());
     }
     let mut plots = vec![ChartPlot {
         kind: plot_kind.into(),

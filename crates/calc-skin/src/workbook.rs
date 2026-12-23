@@ -2218,6 +2218,32 @@ pub enum ChartEdit {
     Gridlines { axis: ChartSide, minor: bool, shown: bool },
     Legend(Option<LegendPlace>),
     Labels(Option<LabelPlace>),
+    /// Change Chart Type > Combo: how each series is drawn and by which axes, in the order of
+    /// [`crate::ChartFacts::series`]. New in 1.52.
+    Series(Vec<SeriesLook>),
+}
+
+/// How one series of a combination chart is drawn. New in 1.52.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeriesLook {
+    pub kind: SeriesKind,
+    /// Its values are read on the axis at the right.
+    pub secondary: bool,
+}
+
+/// The kinds a series of a combination chart can have. New in 1.52.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SeriesKind {
+    Column,
+    ColumnStacked,
+    ColumnPercent,
+    Line,
+    LineStacked,
+    LinePercent,
+    Area,
+    AreaStacked,
+    AreaPercent,
 }
 
 /// A primary axis, by the way it lies in the chart.
