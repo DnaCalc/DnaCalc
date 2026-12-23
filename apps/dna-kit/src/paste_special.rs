@@ -399,18 +399,26 @@ impl Clipboard {
         let names = names.to_vec();
         let id = self.next_id()?;
         let workbook = stamp.workbook;
-        self.0.update(|state| state.sequence = id);
+        // The workbook takes the copy before anything asked for after it, so a Paste right behind it finds it.
+        let before = self.0.try_update(|state| {
+            state.sequence = id;
+            (state.objects.replace(ObjectSource { workbook, id }), state.system.replace(SystemText { id, text: None }))
+        });
         let copy = Operation::CopyObjects { workbook, copy: id, sheet, names: names.clone() };
         let notice = (!cut).then(|| "Copied worksheet objects.".into());
         session.operate_then(copy, notice, move |result| {
-            if !result.is_ok_and(|stamp| stamp.workbook == workbook) || self.0.with_untracked(|state| state.sequence != id) {
+            if self.0.with_untracked(|state| state.sequence != id) {
+                return;
+            }
+            if !result.is_ok_and(|stamp| stamp.workbook == workbook) {
+                if let Some((objects, system)) = before {
+                    self.0.update(|state| (state.objects, state.system) = (objects, system));
+                }
                 return;
             }
             let ended = self.0.try_update(|state| {
                 let marked = state.cut.is_some() || state.outline.is_some() || state.foreign.is_some();
-                state.objects = Some(ObjectSource { workbook, id });
                 (state.pending, state.copied, state.outline, state.cut, state.foreign, state.painter) = (None, None, None, None, None, None);
-                state.system = Some(SystemText { id, text: None });
                 marked
             });
             if ended == Some(true) {
