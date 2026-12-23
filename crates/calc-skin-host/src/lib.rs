@@ -1764,7 +1764,8 @@ impl WorkbookPort for Connection {
                     .filter(|table| caches.insert(table.cache_id)).map(|table| (table.area, table.part.clone())).collect();
                 let mut refused = Ok(());
                 for (area, part) in tables {
-                    let done = batch::allowed(state.session().host(), area, calc_host::ProtectedEdit::Sheet).and_then(|()| {
+                    let allowed = batch::allowed(state.session().host(), area, calc_host::ProtectedEdit::Sheet);
+                    let done = allowed.and_then(|()| {
                         let revision = state.session().host().revision().get();
                         dispatch(&mut state, SkinIntent::Command(calc_host::WorkbookCommand::PivotRefresh { sheet: area.sheet(), revision, part }))
                     });
