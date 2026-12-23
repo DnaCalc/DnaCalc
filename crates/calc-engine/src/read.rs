@@ -971,7 +971,7 @@ impl BoundarySnapshot {
             if selected
                 && (inputs.definitions().array(at).is_some()
                     || state.spills.get(at).is_some()
-                    || state.cached_arrays.contains_key(&node.id()))
+                    || state.cached_arrays.get(at).is_some())
             {
                 continue;
             }
@@ -1000,7 +1000,7 @@ impl BoundarySnapshot {
             ),
             FormulaResult::FileCached(cache)
                 if inputs.definitions().array(at).is_none()
-                    || state.cached_arrays.contains_key(&node) =>
+                    || state.cached_arrays.get(at).is_some() =>
             {
                 (cache.value().to_value(), true, false)
             }
@@ -1011,7 +1011,7 @@ impl BoundarySnapshot {
         let held = state
             .spills
             .get(at)
-            .or_else(|| state.cached_arrays.get(&node));
+            .or_else(|| state.cached_arrays.get(at));
         let extent = held.map(Spill::area);
         if let Some(spill) = held {
             self.spills.insert(spill.clone());
@@ -1565,13 +1565,10 @@ impl<'a> WorkbookReader<'a> {
                     .state
                     .cached_arrays
                     .iter()
-                    .find_map(|(&node, spill)| {
-                        pending(node)
-                            .then(|| {
-                                area.intersection(spill.area())
-                                    .map(|part| (part.first(), node))
-                            })
-                            .flatten()
+                    .find_map(|spill| {
+                        let part = area.intersection(spill.area())?;
+                        let node = self.view.state.node_at(spill.anchor())?;
+                        pending(node).then_some((part.first(), node))
                     });
             }
             if found.is_none() {
@@ -3104,7 +3101,7 @@ impl CachedReadLease {
                     .is_some_and(|spill| spill.area().cell_count() > 1)
                 || state
                     .cached_arrays
-                    .get(&node)
+                    .get(at)
                     .is_some_and(|spill| spill.area().cell_count() > 1);
             if nonscalar {
                 cache.entries.remove(&at);

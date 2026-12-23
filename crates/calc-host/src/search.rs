@@ -373,6 +373,15 @@ pub fn edited_text(host: &HostState, at: CellKey, input: Option<&CellInput>) -> 
     text.filter(reads_back).or_else(|| Some(digits(number)).filter(reads_back)).unwrap_or(plain)
 }
 
+/// The text of the cell `at` in the formula bar: [`edited_text`], and in the output of a PivotTable, where nothing was
+/// entered, its value as if it had been.
+pub fn formula_bar_text(host: &HostState, at: CellKey) -> String {
+    let input = host.model().cell(at);
+    let pivot = host.engine.pivot_results().cells.get(&at).filter(|_| input.is_none())
+        .and_then(|(value, _)| crate::copy::value_input(value));
+    edited_text(host, at, input.or(pivot.as_ref()))
+}
+
 /// Search live workbook projections using the caller's cell-to-text conversion.
 ///
 /// Use [`entry_text`] to search authored entries. To search display values, use

@@ -4,6 +4,7 @@ pub mod advanced_filter;
 pub mod axis_size;
 pub mod colors;
 mod cell_read;
+pub mod column_filter;
 pub mod conditional_formatting;
 mod create_names;
 pub mod custom_lists;
@@ -116,6 +117,8 @@ pub const FAMILIES: &[&Family] = &[
     &sparklines::EDITS[4],
     &sparklines::EDITS[5],
     &sparklines::EDITS[6],
+    &column_filter::FAMILIES[0],
+    &column_filter::FAMILIES[1],
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

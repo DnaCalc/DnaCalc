@@ -38,6 +38,7 @@ mod charts;
 mod reviews;
 mod column_completion;
 mod column_entries;
+mod filter_menu;
 mod edit_cell;
 mod excerpt;
 mod fill_handle;
@@ -3657,11 +3658,13 @@ fn worksheet(
                             ("border-inline-end-color", borders.end),
                         ]).and(borders.layers)
                             .and(cell.and_then(|cell| cell.face.as_deref()).map(|face| face.css(layout.scale, None)));
-                        let filter_header = geometry.as_ref().is_some_and(|geometry| {
-                            geometry.auto_filter_areas.iter().any(|Area(first, last)| {
+                        let filter_header = match geometry.as_ref() {
+                            Some(geometry) if geometry.auto_filter_areas.iter().any(|Area(first, last)| {
                                 row == first.2 && (first.3..=last.3).contains(&column)
-                            })
-                        });
+                            }) => "true",
+                            Some(geometry) if geometry.pivot_arrows.iter().any(|at| (at.2, at.3) == (row, column)) => "pivot",
+                            _ => "false",
+                        };
                         let provenance = cell.map(|cell| match &cell.shown.provenance {
                             Provenance::Empty => "empty",
                             Provenance::Literal => "literal",
@@ -3672,7 +3675,11 @@ fn worksheet(
                             Provenance::External { .. } => "external",
                         }).unwrap_or("empty");
                         let location = format!("{}{row}", address::column_letters(column));
-                        let title = tooltip.or_else(|| filter_header.then(|| "AutoFilter is enabled for this column".to_owned()))
+                        let title = tooltip.or_else(|| match filter_header {
+                            "true" => Some("AutoFilter is enabled for this column".to_owned()),
+                            "pivot" => Some("This PivotTable field can be filtered".to_owned()),
+                            _ => None,
+                        })
                             .or_else(|| hyperlink.as_ref().and_then(|link| link.tooltip.clone()));
                         let selected = first_marks.selects(column).to_string();
                         // Most cells of most sheets are only written, many at a time, which is much the fastest way to draw
@@ -3693,7 +3700,7 @@ fn worksheet(
                                 class=cell_classes
                                 style=cell_style
                                 data-cell=location data-provenance=provenance data-review=marker
-                                data-filter-header=filter_header.to_string()
+                                data-filter-header=filter_header
                                 title=title
                             >
                                 {entry()}
@@ -3909,7 +3916,7 @@ fn worksheet(
                             }
                         }
                         on:click=move |event: leptos::ev::MouseEvent| {
-                            let Some(CellHit { key, drawn, merge, link: hyperlink, .. }) = hit(&event) else { return };
+                            let Some(CellHit { key, drawn, merge, link: hyperlink, element }) = hit(&event) else { return };
                             // A click in any pane selects the complete merge, like arrow navigation.
                             let select_drawn = move || match merge {
                                 Some(merge) => select_areas(session, merge.0, vec![merge]),
@@ -3922,7 +3929,16 @@ fn worksheet(
                                 if let Some(grid) = focus.get() { let _ = grid.focus(); }
                                 return;
                             }
-                            if editable && session.defer_grid_click(select_drawn) {
+                            let on_arrow = editable && column_entries::on_arrow(&element, &event);
+                            // A click made while the last change is still on its way takes effect after it, a filter
+                            // arrow's too.
+                            let click_drawn = move || {
+                                select_drawn();
+                                if on_arrow {
+                                    column_entries::open_at(session, key);
+                                }
+                            };
+                            if editable && session.defer_grid_click(click_drawn) {
                                 if let Some(grid) = focus.get() { let _ = grid.focus(); }
                                 return;
                             }
@@ -3962,6 +3978,10 @@ fn worksheet(
                                 if let Some(stamp) = worksheet_window.with_untracked(|shown| shown.as_ref().map(|shown| shown.stamp(session))) {
                                     hyperlinks::follow(session, stamp, link);
                                 }
+                                return;
+                            }
+                            if on_arrow && session.mode() == InputMode::Ready {
+                                click_drawn();
                                 return;
                             }
                             if editable && preferences::cell_dragging(session).enabled()
