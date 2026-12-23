@@ -28,7 +28,7 @@ fn expression(session: Session, bound: Bound) -> AnyView {
     (move || match source.get() {
         Live::Ready(source) => match single_cell(&source) {
             Some(at) => view! {
-                <h3>"Expression structure"</h3>
+                <h3>"Formula parts"</h3>
                 {live_tree::live_tree(session, at)}
             }.into_any(),
             None => missing(),

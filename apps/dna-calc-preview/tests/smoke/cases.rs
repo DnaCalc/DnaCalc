@@ -3314,10 +3314,10 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             )),
         ],
         checks: &[
-            Check::TextContains("[data-notebook-output-name='scopeTotal']", "Expression structure"),
-            Check::TextContains("[aria-label='Expression structure'] tbody", "SUM(amounts)"),
-            Check::TextContains("[aria-label='Expression structure'] tbody", "4667700"),
-            Check::TextContains("[aria-label='Expression structure']", "Together they give the result shown"),
+            Check::TextContains("[data-notebook-output-name='scopeTotal']", "Formula parts"),
+            Check::TextContains("[aria-label='Formula parts'] tbody", "SUM(amounts)"),
+            Check::TextContains("[aria-label='Formula parts'] tbody", "4667700"),
+            Check::TextContains("[aria-label='Formula parts']", "Together they give the result shown"),
             Check::TextContains("[data-notebook-output-name='latestPrice'] [data-notebook-formula]", "DnaCalc.Price"),
             Check::TextContains("[data-notebook-output-name='positionValue'] [data-notebook-formula]", "Report!E2"),
             Check::Js(
