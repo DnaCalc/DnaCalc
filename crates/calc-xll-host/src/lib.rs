@@ -90,6 +90,11 @@ pub trait RtdService {
     ) -> Result<(), String> {
         Ok(())
     }
+    /// The functions behind `providers` are withdrawn: what their calls declared keeps no topic connected.
+    fn end_calls(&self, _providers: &std::collections::BTreeSet<RtdProvider>) -> Result<(), String> {
+        Ok(())
+    }
+    /// Whether an RTD server runs, or one that failed to stop may still run.
     fn has_live_servers(&self) -> bool;
 }
 

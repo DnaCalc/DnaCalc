@@ -6,7 +6,8 @@ use calc_host::{
     FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, WorkBudget, blank_package,
 };
 use calc_skin::MacroPolicy;
-use calc_skin_host::{FileOrigin, MacroCarrier, SkinHost};
+use calc_host_vba::{ADDIN_STEPS, Placement, VbaAddins};
+use calc_skin_host::{AddinDesk, FileOrigin, MacroCarrier, PageAddins, SkinHost, page_addin_routes};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 /// The runtime of one worker and the skin host attached to its workbook.
@@ -14,6 +15,8 @@ pub struct Hosted {
     pub runtime: Rc<HostRuntime>,
     pub host: Rc<SkinHost>,
     pub workbook: u64,
+    addins: Rc<AddinDesk>,
+    vba: RefCell<VbaAddins>,
 }
 
 impl Hosted {
@@ -21,6 +24,21 @@ impl Hosted {
     pub fn set_local_clock(&self, clock: fn() -> f64) {
         calc_host_vba::files::set_local_clock(clock);
         self.runtime.set_scheduled_macro_clock(move || Some(clock()));
+    }
+
+    /// Load or unload the add-in the page asked for last. Returns whether the page has news of it.
+    pub fn serve_addins(&self) -> bool {
+        // A macro that waits holds the workbook, and what is asked waits with it.
+        if !self.addins.waits() || self.runtime.macro_waits() {
+            return false;
+        }
+        self.addins.serve(&mut PageAddins {
+            vba: &mut self.vba.borrow_mut(),
+            placement: Placement::new_book_in(&self.runtime),
+            base: Default::default(),
+            steps: ADDIN_STEPS,
+            publish: &mut |functions| self.host.set_external_functions(functions),
+        })
     }
 
     /// Run one `Application.OnTime` macro that is due, once the workbook has finished calculating. Returns
@@ -58,8 +76,13 @@ pub fn build(language: Option<&str>) -> Result<Hosted, String> {
     // The browser hands over a file's name and bytes and nothing on where it came from.
     host.start_file_macros(MacroCarrier::Page, MacroPolicy::default(), FileOrigin::Unknown)
         .map_err(|why| format!("macro policy: {why:?}"))?;
-    Ok(Hosted { runtime, host: Rc::new(host), workbook })
+    let addins = AddinDesk::new(page_addin_routes());
+    host.offer_addins(addins.clone());
+    Ok(Hosted { runtime, host: Rc::new(host), workbook, addins, vba: RefCell::default() })
 }
+
+#[cfg(test)]
+mod addin_tests;
 
 #[cfg(test)]
 mod tests {

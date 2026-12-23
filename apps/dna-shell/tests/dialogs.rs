@@ -5528,3 +5528,36 @@ fn dc_7z17s__protect_workbook_greys_what_changes_the_sheets() {
 fn state_of(page: &Page, command: &str) -> dna_kit::commands::CommandState {
     page.session.command_state(&dna_kit::commands::CommandId::from(command)).unwrap()
 }
+
+/// Native-only: uses the native workbook service. The window follows the program's list while it is open, and says
+/// what the program refuses.
+#[test]
+fn add_ins_shows_the_programs_list_while_it_is_open() {
+    let page = Page::open();
+    let desk = calc_skin_host::AddinDesk::new(calc_skin_host::page_addin_routes());
+    page.host.offer_addins(desk.clone());
+    let session = page.session;
+    let watches = session.open_watches();
+    session.command("classic.add-ins").unwrap();
+    page.settle();
+    dialog::poll(session);
+    assert_eq!(dialog::open(session), Some("add-ins"));
+    assert_eq!(session.open_watches(), watches + 1);
+
+    let ask = |command| {
+        let said = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let heard = said.clone();
+        session.operate_then(calc_skin::Operation::Addin(command), None, move |done| {
+            *heard.borrow_mut() = Some(done.map(drop).map_err(dna_kit::refusal_text));
+        });
+        page.settle();
+        said.take().expect("an answer")
+    };
+    assert!(ask(calc_skin::AddinCommand::Browse).unwrap_err().contains("no file dialog"));
+    assert!(ask(calc_skin::AddinCommand::Unload { id: "none".into() }).is_err());
+
+    session.command(dialog::CANCEL).unwrap();
+    page.settle();
+    assert_eq!(dialog::open(session), None);
+    assert_eq!(session.open_watches(), watches);
+}

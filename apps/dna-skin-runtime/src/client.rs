@@ -397,6 +397,15 @@ impl Client {
         })));
     }
 
+    /// Gives the program an add-in's file to list and load. How the loading goes is on the watched list.
+    pub fn offer_addin(
+        &mut self, name: String, bytes: Vec<u8>, complete: impl FnOnce(Result<(), Refusal>) + 'static,
+    ) {
+        self.send(WorkbookRequest::OfferAddin { name }, Some(bytes), Pending::Complete(Box::new(move |result| {
+            complete(result.map(drop));
+        })));
+    }
+
     fn complete(&mut self, request: WorkbookRequest, callback: impl FnOnce(Result<WorkbookReply, Refusal>) + 'static) {
         self.send(request, None, Pending::Complete(Box::new(callback)));
     }

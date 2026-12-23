@@ -47,6 +47,7 @@
   "calc.manual": "Calculates the workbook only when asked.",
   "calc.partial": "Calculates the workbook after every change, except its data tables.",
   "classic.add-print-area": "Adds the selection to the print area of the active sheet.",
+  "classic.add-ins": "Opens the Add-ins dialog, which lists the program's add-ins, loads and unloads them, and adds one from a file.",
   "classic.advanced-filter": "Opens Advanced Filter, which shows only the rows of a list that meet a range of criteria, or copies them to another place.",
   "classic.border-colors": "Opens the full palette for the color of the borders drawn with the pointer.",
   "classic.cell-comment": "Opens a dialog to add a comment to the active cell, or a reply to its comment.",

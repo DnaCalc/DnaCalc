@@ -1,6 +1,7 @@
 //! Opening a workbook into the one session, the macro level, addresses and the JSON of values.
 
-use crate::{Cli, Failure, fail, application_addins::{ApplicationAddins, VbaAddins, vba_path}};
+use crate::{Cli, Failure, fail, application_addins::{ApplicationAddins, load_vba, vba_path}};
+use calc_host_vba::VbaAddins;
 use calc_host::automation::HostRuntime;
 use calc_host::value::{CalcValue, CellKey, CoreValue};
 use calc_host::{
@@ -289,7 +290,7 @@ fn finish_open(
         }
         if has_vba_addins {
             for path in cli.addins.iter().filter(|path| vba_path(path)) {
-                vba_addins.load(path, &placement, cli.level, &functions, false, cli.steps).map_err(fail)?;
+                load_vba(&mut vba_addins, path, &placement, cli.level, &functions, cli.steps).map_err(fail)?;
             }
             functions = vba_addins.functions(&functions).map_err(fail)?;
         }

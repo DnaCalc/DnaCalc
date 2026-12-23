@@ -19,6 +19,16 @@ impl Registration {
     }
 }
 
+/// A registered COM add-in as the application holds it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ComAddin {
+    pub progid: String,
+    pub name: String,
+    pub connected: bool,
+    /// Why it cannot connect again until the application ends.
+    pub error: Option<String>,
+}
+
 /// Platform or registry failure while listing registered COM add-ins.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DiscoveryError {

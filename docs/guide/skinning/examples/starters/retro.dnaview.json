@@ -1109,14 +1109,11 @@
             "mnemonic": "M"
           },
           {
+            "command": "classic.add-ins",
             "id": "tools.add-ins",
             "kind": "button",
             "label": "Add-Ins…",
-            "mnemonic": "I",
-            "unavailable": {
-              "owner": "dc-flud4",
-              "reason": "DNA Calc does not have this yet."
-            }
+            "mnemonic": "I"
           },
           {
             "id": "tools.autocorrect-options",
