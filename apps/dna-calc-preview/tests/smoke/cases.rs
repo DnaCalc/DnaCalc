@@ -24022,10 +24022,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("name-box", "A3")),
         ],
         checks: &[
-            Check::TextContains("[data-cell=A1]", "Details for Sum of Units - Region: East, Quarter: "),
+            Check::TextContains("[data-cell=A1]", "Details for Sum of Amount - Region: East, Quarter: Q1"),
             Check::Text("[data-cell=A4]", "East"),
-            Check::Js("the sheet is in front of the PivotTable's", "[...document.querySelectorAll('[role=tab]')].map(tab => tab.textContent.trim()).join().includes('Detail1,Out')"),
-            Check::Js("the columns fit their headers", "Math.round(document.querySelector('[data-cell=A3]').getBoundingClientRect().width) === 67"),
+            Check::Js("the sheet is in front of the PivotTable's", "[...document.querySelectorAll('[data-sheet-tab]')].map(tab => tab.textContent.trim()).join().includes('Detail1,Out')"),
+            // Excel has 67, 71 and 65 pixels; the width of a short label is estimated here.
+            Check::Js("the columns fit their headers", "['A3', 'B3', 'C3'].every((at, i) => Math.abs(document.querySelector(`[data-cell=${at}]`).getBoundingClientRect().width - [67, 71, 65][i]) <= 1)"),
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },

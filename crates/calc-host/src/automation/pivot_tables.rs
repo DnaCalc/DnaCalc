@@ -59,13 +59,17 @@ impl WorkbookAutomation {
             if !session.host().model().definitions().pivots().contains(at) {
                 return Err(missing("outside a PivotTable"));
             }
-            if range.areas() != [GridArea::cell(at)] || !show {
-                return Err(missing("for several cells or with False"));
+            if range.areas() != [GridArea::cell(at)] {
+                return Err(missing("for several cells"));
             }
             self.guard_edit_as(session, at.sheet(), crate::ProtectedEdit::PivotDetail, failed)?;
+            if !show && crate::pivot_detail(session.host(), at) != Err(crate::DetailRefusal::Label) {
+                return Err(missing("with False"));
+            }
             // Without a page no text can be measured, so the columns keep the ordinary width.
             let detail = session.prepare_pivot_detail(at, crate::DetailSheet::Macro, &[]).map_err(|refused| match refused {
-                crate::DetailRefusal::Label => missing("on a label of a PivotTable"),
+                // A label without a field under it, which True and False both fail on in Excel.
+                crate::DetailRefusal::Label => failed(),
                 crate::DetailRefusal::NoValue => missing("on a heading of a PivotTable"),
                 crate::DetailRefusal::Refused(_) => failed(),
             })?;

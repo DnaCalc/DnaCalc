@@ -11955,8 +11955,13 @@ fn dc_b4k8c__a_macros_show_detail_puts_the_rows_on_a_sheet_without_a_heading() {
         let cell = obj(invoke(&model, &output, "Range", vec![AutoValue::text(at)]).unwrap());
         invoke_kind(&model, &cell, "ShowDetail", InvokeKind::Put, vec![AutoValue::Bool(value)])
     };
-    for refused in [show("B6", true), show("B4", true), show("A1", true), show("D6", false)] {
+    for refused in [show("B4", true), show("A1", true), show("D6", false)] {
         assert!(matches!(refused, Err(AutoError::NotModelled { .. })), "{refused:?}");
+    }
+    let message = "Unable to set the ShowDetail property of the Range class";
+    // A label with no field under it.
+    for value in [true, false] {
+        assert_eq!(excel_error(show("B6", value)), (1004, message.to_owned()));
     }
     let count = i4(&model, &sheets, "Count");
     show("D6", true).unwrap();
@@ -11971,7 +11976,6 @@ fn dc_b4k8c__a_macros_show_detail_puts_the_rows_on_a_sheet_without_a_heading() {
     }
 
     invoke_kind(&model, &output, "Protect", InvokeKind::Method, vec![]).unwrap();
-    let message = "Unable to set the ShowDetail property of the Range class";
     assert_eq!(excel_error(show("D6", true)), (1004, message.to_owned()));
     invoke_kind(&model, &output, "Unprotect", InvokeKind::Method, vec![]).unwrap();
     show("D6", true).unwrap();
