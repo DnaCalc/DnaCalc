@@ -1778,10 +1778,13 @@ pub(crate) fn apply(
             let edits = vec![CellEdit::SetIteration(settings)];
             send(session, SkinIntent::Edit { edits }, drive)
         }
-        // Range.Table: calc-host loads and calculates a what-if data table; no command authors one.
-        Step::DataTable { .. } => Err(
-            "calc-host has no command that authors a what-if data table (Range.Table)".to_owned(),
-        ),
+        // Range.Table.
+        Step::DataTable { range, row_input, column_input } => {
+            let host = session.host();
+            let input = |cell: &Option<CellRef>| cell.as_ref().map(|cell| key_of(host, cell)).transpose();
+            let edits = calc_host::prepare_data_table(host, area_of(host, range)?, input(row_input)?, input(column_input)?)?;
+            send(session, SkinIntent::Edit { edits }, drive)
+        }
         // ListObject.Resize.
         Step::TableResize { table, range } => {
             let host = session.host();
@@ -1866,7 +1869,7 @@ fn moves_clock(step: &Step, manual: bool, pending: bool, idle: bool) -> bool {
         Step::CalculateSheet { .. } | Step::CalculateRange { .. } => manual,
         Step::CalcMode { manual: to_manual } => manual && !to_manual && pending,
         // A wait commits nothing and Excel calculates no volatile formula for it.
-        Step::DataTable { .. } | Step::WaitAsync | Step::Wait { .. } => false,
+        Step::WaitAsync | Step::Wait { .. } => false,
         _ => !manual && !idle,
     }
 }
@@ -4444,11 +4447,11 @@ mod tests {
         );
         assert_eq!(iteration(&session), (false, 7, 0.5));
         // What DNA Calc or the harness cannot carry out is a refusal with its reason.
-        let table = [json!("X!A1:B2"), Value::Null, json!("X!D1")];
+        let table = [json!("X!A1:B2"), Value::Null, Value::Null];
         assert!(
             run(&mut session, "data-table", &table)
                 .unwrap_err()
-                .contains("what-if data table")
+                .contains("Input cell reference is not valid")
         );
         let nowhere = run(&mut session, "set", &[json!("Nowhere!A1"), json!(1)]);
         assert!(nowhere.unwrap_err().contains("no sheet"));
@@ -4588,7 +4591,7 @@ mod tests {
     fn a_step_dna_calc_refuses_refuses_every_formula_cell_from_there() {
         let steps = r#"[
             ["formula", "Sheet1!A1", "=1+1"],
-            ["data-table", "Sheet1!C1:D3", null, "Sheet1!A1"],
+            ["data-table", "Sheet1!C1:D3", null, null],
             ["formula", "Sheet1!A2", "=A1+1"]
         ]"#;
         let scenario = scenario_text(steps);
@@ -4635,7 +4638,7 @@ mod tests {
         assert_eq!(case.states[1].step_refused, None);
         let reason = case.states[2].step_refused.as_deref().unwrap();
         assert!(
-            reason.starts_with("step 2 (data-table): calc-host has no command"),
+            reason.starts_with("step 2 (data-table): Input cell reference is not valid."),
             "{reason}"
         );
         assert_eq!(case.states[3].step_refused.as_deref(), Some(reason));

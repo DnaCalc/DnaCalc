@@ -462,6 +462,25 @@ pub(super) fn plan(
             None => sheet_changes(base, model, sheet.id(), literal_calls),
         })
         .collect();
+    // A data table the edits removed (dc-1u7pt): its cells are written with what they hold now.
+    // Where another table came in its place, the sheet writes that one.
+    for table in base.definitions().data_tables() {
+        let Some(index) = sheets.iter().position(|sheet| sheet.id() == table.area().sheet()) else {
+            continue;
+        };
+        for at in table.cells() {
+            let position = (at.row(), at.column());
+            let Some((row, column)) = moves[index].as_ref().map_or(Some(position), |moves| moves.forward(position)) else {
+                continue;
+            };
+            let now = CellKey::new(at.sheet(), row, column).ok();
+            if now.is_some_and(|now| model.definitions().data_table_containing(now).is_none()) {
+                changes[index]
+                    .entry((row, column))
+                    .or_insert_with(|| now.and_then(|now| model.cell(now)).cloned());
+            }
+        }
+    }
     if model.revision() != base.revision() {
         for repair in repairs {
             let crate::LoadRepair::RejectedFormulaValue { at, .. } = repair else {
@@ -577,6 +596,7 @@ pub(super) fn plan(
         .collect();
     let cells_changed = cache_state.is_some()
         || !changes.iter().all(SheetChanges::is_empty)
+        || base.definitions().data_tables() != model.definitions().data_tables()
         || moved.is_some()
         || formats.iter().any(|formats| !formats.is_empty())
         || model.definitions().styles().runs.iter().next().is_some()
@@ -610,6 +630,9 @@ pub(super) fn plan(
         .all_validations()
         .ne(model.definitions().all_validations());
     let scenarios_changed = base.definitions().all_scenarios().ne(model.definitions().all_scenarios());
+    let watches_changed = sheets
+        .iter()
+        .any(|sheet| base.definitions().watches(sheet.id()) != model.definitions().watches(sheet.id()));
     let merges_changed = base
         .definitions()
         .all_merges()
@@ -684,6 +707,7 @@ pub(super) fn plan(
         && !validation_changed
         && !scenarios_changed
         && !merges_changed
+        && !watches_changed
         && views.is_none()
         && edit.custom_xml.is_empty()
         && view_item.is_none()
@@ -1024,7 +1048,8 @@ pub(super) fn plan(
             })
         });
         // The chain also marks array formulas' anchors, so it goes when the arrays changed too.
-        let arrays_changed = base.definitions().arrays().ne(model.definitions().arrays());
+        let arrays_changed = base.definitions().arrays().ne(model.definitions().arrays())
+            || base.definitions().data_tables() != model.definitions().data_tables();
         if formulas_changed || arrays_changed || moved.is_some() {
             chain = load::workbook_part_of(package, workbook_part, CALC_CHAIN)
                 .map_err(|error| load_refusal(workbook_part, error))?;
@@ -1653,6 +1678,22 @@ pub(super) fn plan(
                 .map(|b| original.with_bytes(b));
             let bytes =
                 super::merges::rewrite(current.as_ref().unwrap_or(&original), areas)?;
+            out.rewritten.insert(sheet.part().name().to_owned(), bytes);
+        }
+    }
+    if watches_changed {
+        for sheet in sheets.iter().filter(|s| {
+            base.definitions().watches(s.id()) != model.definitions().watches(s.id())
+        }) {
+            let original = super::sheets::read_sheet(package, sheet.part().name())?;
+            let current = out
+                .rewritten
+                .remove(sheet.part().name())
+                .map(|b| original.with_bytes(b));
+            let bytes = super::merges::rewrite_watches(
+                current.as_ref().unwrap_or(&original),
+                model.definitions().watches(sheet.id()),
+            )?;
             out.rewritten.insert(sheet.part().name().to_owned(), bytes);
         }
     }

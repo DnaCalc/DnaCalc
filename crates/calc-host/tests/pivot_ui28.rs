@@ -1663,7 +1663,7 @@ fn dc_8wp__m1_calculation_stages_against_excel() {
 
 #[test]
 /// Native-only: edits the captured source and refreshes through the host command.
-fn dc_8wp__value_sort_ties_refuse_refresh() {
+fn dc_8wp__value_sort_ties_stand_in_the_order_of_excel_and_other_ties_refuse_refresh() {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(
         include_bytes!("fixtures/pivot/m1-calculation/built.xlsx").to_vec(),
     ));
@@ -1704,13 +1704,15 @@ fn dc_8wp__value_sort_ties_refuse_refresh() {
         calc_host::WorkbookCommand::PivotRefresh {
             sheet,
             revision: book.host().revision().get(),
-            part,
+            part: part.clone(),
         },
     ));
-    assert!(
-        !receipt.accepted(),
-        "unmeasured tied values must refuse: {receipt:?}"
-    );
+    assert!(receipt.accepted(), "{receipt:?}");
+    // The order that the rule of dc-2y7n7 gives equal totals going down, from the hand order.
+    let pivots = book.host().model().definitions().pivots().sheet(sheet).unwrap();
+    let table = pivots.tables.iter().find(|table| table.part == part).unwrap();
+    let order: Vec<u32> = table.row_items.iter().filter(|item| item.kind != "grand").map(|item| item.indexes[0]).collect();
+    assert_eq!(order, [3, 0, 4, 1, 2]);
     for name in [
         "pvt_sort_by_value_inner",
         "pvt_show_two_data_fields",

@@ -389,7 +389,7 @@ pub fn encode_batch(batch: &OpBatch, root: &ModelRoot) -> Result<Vec<u8>, Encode
         if matches!(operation, WorkbookOp::EditView(_)) {
             return Err(EncodeError::ViewPart { operation: index });
         }
-        if matches!(operation, WorkbookOp::SetArray { .. }) {
+        if matches!(operation, WorkbookOp::SetArray { .. } | WorkbookOp::SetDataTable(_)) {
             return Err(EncodeError::ArrayFormula { operation: index });
         }
         if matches!(
@@ -449,6 +449,7 @@ pub fn encode_batch(batch: &OpBatch, root: &ModelRoot) -> Result<Vec<u8>, Encode
             WorkbookOp::SetReviewLinks { .. }
                 | WorkbookOp::SetReviewNotes { .. }
                 | WorkbookOp::SetMerges { .. }
+                | WorkbookOp::SetWatches { .. }
                 | WorkbookOp::SetValidations { .. }
                 | WorkbookOp::SetScenarios { .. }
         ) {

@@ -108,11 +108,10 @@ const THREADED_COMMENT_KIND: &str =
 /// The worksheet elements whose positions this save does not move: refused on an edited sheet.
 /// (`controls` and `oleObjects` are moved: their anchors and an ActiveX control's links here, a form control's
 /// ctrlProp part and the VML shapes in their own passes, dc-zjsg.8.)
-const NOT_MOVED: [&str; 6] = [
+const NOT_MOVED: [&str; 5] = [
     "scenarios",
     "dataConsolidate",
     "customSheetViews",
-    "cellWatches",
     "smartTags",
     "webPublishItems",
 ];

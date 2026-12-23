@@ -3305,7 +3305,9 @@ impl Run<'_, '_> {
 
     /// An argument of a lazy call lifted over an array, as each element's call receives it: a
     /// reference to one cell as its value, a larger range lifted as the array of its values when
-    /// the call lifts ranges, and refused otherwise.
+    /// the call lifts ranges, and refused otherwise. In an ordinary formula an aggregate's place lifts
+    /// them, though a range by itself is intersected there: `=SUM(IF({1;1;1},A1:A3))` is 6 and
+    /// `=SUM(CHOOSE({1,2},A1:A3,A1:A3))` 12, both stored as ordinary formulas (Excel 16.0.20625, dc-i2k9s).
     fn lift_operand(&self, value: CalcValue, admission: Admission) -> Result<CalcValue, EvalFault> {
         match value.core_ref() {
             CoreRef::Reference(reference) => {
@@ -3315,7 +3317,9 @@ impl Run<'_, '_> {
                     return self.reader.value_of(reference);
                 }
                 match admission {
-                    Admission::Lift | Admission::LiftUnlessHeld => self.reader.values_of_lazily(reference),
+                    Admission::Lift | Admission::LiftUnlessHeld | Admission::IntersectReferences => {
+                        self.reader.values_of_lazily(reference)
+                    }
                     _ => Err(EvalFault::AreaAsValue {
                         area: reference.areas()[0],
                     }),
@@ -3330,8 +3334,9 @@ impl Run<'_, '_> {
     fn lifted_selection(&self, target: Target, value: CalcValue) -> CalcValue {
         let zeroes = target.0.argument_demand() == ArgumentDemand::FallbackOnError
             || target.0.traits().zero_lifted_blank
-            || (target.0.traits().zero_dynamic_lifted_blank
-                && self.instance.plan.form == FormulaForm::Dynamic);
+            // In an ordinary formula too: Excel stores `=SUM(CHOOSE({1,2},A1:A3,A1:A3))` as one, and
+            // `=COUNT(CHOOSE({1,2},Y1,Z1))` over a blank Z1 counts 2 (Excel 16.0.20625, dc-i2k9s).
+            || target.0.traits().zero_dynamic_lifted_blank;
         if zeroes && value.is_empty() {
             CalcValue::number(0.0)
         } else {
@@ -5491,9 +5496,6 @@ mod tests {
                                         match run.lift_operand(value, lifted_admission) {
                                             Ok(value) if lifted_array(&value).is_some() => {
                                                 Lifting::ElementwiseWhenLifted
-                                            }
-                                            Err(EvalFault::AreaAsValue { .. }) => {
-                                                Lifting::RefusedWhenLifted
                                             }
                                             other => {
                                                 panic!("unexpected branch admission: {other:?}")

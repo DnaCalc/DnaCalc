@@ -5,11 +5,10 @@
 # Entries: 549
 # Positions: 19180
 # elementwise: 22565
-# elementwise-when-lifted: 2048
+# elementwise-when-lifted: 2304
 # first-reference: 88039
 # intersect: 12135
 # per-reference: 3173
-# refused-when-lifted: 256
 # rejected: 1668
 # special-form: 9198
 # unavailable: 4644
@@ -1737,8 +1736,8 @@ id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/arra
 262157	MAXA	Call	Unspecified	1	1	value1	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 262157	MAXA	Call	Unspecified	2	255	value2	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 327681	IF	Call	Unspecified	1	1	logical_test	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	elementwise	elementwise	intersect	elementwise	intersect	intersect	first-reference	unmeasured	unmeasured	unmeasured
-327681	IF	Call	Unspecified	2	2	value_if_true	None	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	elementwise-when-lifted	refused-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	whole	whole	whole
-327681	IF	Call	Unspecified	3	3	value_if_false	None	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	elementwise-when-lifted	refused-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	whole	whole	whole
+327681	IF	Call	Unspecified	2	2	value_if_true	None	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	whole	whole	whole
+327681	IF	Call	Unspecified	3	3	value_if_false	None	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	whole	whole	whole
 327682	AND	Call	Unspecified	1	1	logical1	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 327682	AND	Call	Unspecified	2	255	logical2	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 327683	OR	Call	Unspecified	1	1	logical1	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
@@ -3608,8 +3607,8 @@ id	spelling	notation	availability	first	last	parameter	whole-result	dynamic/arra
 589831	LOOKUP	Call	Unspecified	2	2	lookup_vector	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 589831	LOOKUP	Call	Unspecified	3	3	result_vector	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference
 589832	CHOOSE	Call	Unspecified	1	1	index_num	None	elementwise	elementwise	elementwise	intersect	intersect	first-reference	elementwise	intersect	elementwise	elementwise	intersect	elementwise	intersect	intersect	first-reference	unmeasured	unmeasured	unmeasured
-589832	CHOOSE	Call	Unspecified	2	2	value1	None	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	elementwise-when-lifted	refused-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	whole	whole	whole
-589832	CHOOSE	Call	Unspecified	3	255	value2	None	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	elementwise-when-lifted	refused-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	whole	whole	whole
+589832	CHOOSE	Call	Unspecified	2	2	value1	None	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	whole	whole	whole
+589832	CHOOSE	Call	Unspecified	3	255	value2	None	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	elementwise-when-lifted	whole	whole	whole	whole	whole	whole
 589833	ROW	Call	Unspecified	1	1	reference	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 589834	COLUMN	Call	Unspecified	1	1	reference	None	elementwise	whole	per-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference	elementwise	whole	first-reference
 589835	ROWS	Call	Unspecified	1	1	array	None	whole	whole	whole	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference	whole	whole	first-reference

@@ -420,6 +420,21 @@
     font-weight: 700;
     background: var(--dna-accent-soft);
 }
+.dna-watch-pane { width: min(26rem, 45vw); }
+.dna-watch-pane .dna-watch-tools { display: flex; gap: 0.4rem; padding: 0.4rem 0.55rem; }
+.dna-watch-pane p { padding: 0 0.55rem; }
+.dna-watch-pane table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+.dna-watch-pane :is(th, td) {
+    max-width: 10rem;
+    padding: 0.2rem 0.4rem;
+    overflow: hidden;
+    border-block-end: 1px solid var(--dna-line);
+    text-align: start;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.dna-watch-pane tbody tr { cursor: default; }
+.dna-watch-pane tr[aria-selected="true"] { background: var(--dna-accent-soft); }
 
 .dna-focus-bands { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .dna-focus-band { position: absolute; box-sizing: border-box; background: rgb(33 115 70 / 14%); }

@@ -79,13 +79,13 @@ pub fn print_areas(
     // Objects hidden in the whole workbook, one by one or from printing add no pages (Excel, dc-971p.57).
     let shown = host.display_objects() != crate::DisplayObjects::Hidden;
     let charts = host.model().definitions().charts(sheet).iter()
-        .filter(|c| c.prints && !c.hidden).map(|c| (&c.anchor, c.edit_as.as_deref()));
+        .filter(|c| c.prints && !c.hidden).map(|c| (&c.anchor, c.edit_as.as_deref(), c.made));
     let shapes = host.shapes(sheet).iter()
         .filter(|s| s.prints && !s.hidden)
-        .map(|s| (&s.anchor, s.edit_as.as_deref()));
+        .map(|s| (&s.anchor, s.edit_as.as_deref(), s.made));
     let controls = host.model().definitions().controls(sheet).iter()
         .filter(|c| c.prints && !c.hidden)
-        .map(|c| (&c.anchor, None));
+        .map(|c| (&c.anchor, None, false));
     let mut frames = charts.chain(shapes).chain(controls).filter(|_| shown).peekable();
     if frames.peek().is_some() {
         let metrics = calc_session_types::metrics::sheet_metrics(Some(geometry.bands()));
@@ -93,8 +93,8 @@ pub fn print_areas(
             metrics.col_start(point.cell.column()) + point.dx,
             metrics.row_start(point.cell.row()) + point.dy,
         );
-        for (anchor, edit_as) in frames {
-            let Some(place) = host.frame_place(sheet, anchor, edit_as) else {
+        for (anchor, edit_as, made) in frames {
+            let Some(place) = host.frame_place(sheet, anchor, edit_as, made) else {
                 continue;
             };
             let (x, y) = match place {
