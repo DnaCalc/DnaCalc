@@ -481,42 +481,6 @@ unsafe fn sheet_callback(
         }
     }
 }
-/// The sheet an `xlSheetId` name designates. `[Book]Sheet` matches a whole stored name; a bare
-/// `Sheet` matches the sheet part of the names in the selected sheet's workbook, or in the only
-/// workbook there is. Comparison uses the engine's workbook-name case fold.
-fn sheet_by_name(
-    names: &std::collections::BTreeMap<calc_value::SheetId, String>,
-    selected: Option<calc_value::SheetId>,
-    wanted: &str,
-) -> Option<calc_value::SheetId> {
-    let wanted = calc_value::fold_workbook_name(wanted);
-    if let Some((sheet, _)) = names.iter().find(|(_, n)| calc_value::fold_workbook_name(n) == wanted) {
-        return Some(*sheet);
-    }
-    let split = |name: &str| -> (Option<String>, String) {
-        match name.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
-            Some((book, sheet)) => (Some(calc_value::fold_workbook_name(book)), calc_value::fold_workbook_name(sheet)),
-            None => (None, calc_value::fold_workbook_name(name)),
-        }
-    };
-    if wanted.starts_with('[') {
-        return None;
-    }
-    let books: std::collections::BTreeSet<_> = names.values().map(|n| split(n).0).collect();
-    let book = selected.and_then(|s| names.get(&s)).map(|n| split(n).0);
-    let book = match book {
-        Some(book) => book,
-        None if books.len() == 1 => books.into_iter().next()?,
-        None => return None,
-    };
-    names
-        .iter()
-        .find(|(_, n)| {
-            let (b, sheet) = split(n);
-            b == book && sheet == wanted
-        })
-        .map(|(s, _)| *s)
-}
 fn text(value: &CalcValue) -> Result<String, (i32, String)> {
     match value.core_ref() {
         CoreRef::Text(t) => String::from_utf16(t.utf16_code_units())
@@ -1078,7 +1042,7 @@ fn run(
                 None => adapter.invoke(&values[1..], None),
             }
             .map_err(|why| {
-                if why == crate::invoke::UNCALCED_RETURN {
+                if why == calc_xll_values::UNCALCED_RETURN {
                     (UNCALCED, why)
                 } else {
                     err(why)
@@ -1117,7 +1081,7 @@ fn run(
         // Ftab numbers come from the existing file-formula table. Dispatch is through the
         // evaluator's ordinary worksheet route, with its current numeric and read policy.
         other => {
-            let name = crate::invoke::worksheet_name(other).ok_or_else(|| {
+            let name = calc_xll_values::worksheet_name(other).ok_or_else(|| {
                 (
                     INVALID_FUNCTION,
                     format!("dc-snz.2: unsupported C API callback {other}"),
@@ -1231,11 +1195,6 @@ unsafe fn coerce_callback(
         Err(Coerced::NotModelled(why)) => CallbackReply::refused(FAILED, why),
     }
 }
-enum Coerced {
-    /// Excel's status 32 with this error in the result operand.
-    Failed(i32),
-    NotModelled(String),
-}
 fn reply_value(
     frame: &mut Frame<'_>,
     args: &[*mut XlOper12],
@@ -1254,170 +1213,6 @@ fn reply_value(
         Err(why) => CallbackReply::refused(FAILED, why),
     }
 }
-/// One value against a type mask; the bool says the answer is an xltypeInt.
-fn coerce_mask(value: CalcValue, mask: u32) -> Result<(CalcValue, bool), Coerced> {
-    if value.as_array().is_some() && mask & XL_MULTI != 0 {
-        return Ok((value, false));
-    }
-    let value = match value.as_array() {
-        Some(array) => array.get(0, 0).cloned().unwrap_or_else(CalcValue::empty),
-        None => value,
-    };
-    let kind = match value.core_ref() {
-        CoreRef::Number(_) => XL_NUM,
-        CoreRef::Text(_) => XL_STR,
-        CoreRef::Logical(_) => XL_BOOL,
-        CoreRef::Error(_) => XL_ERR,
-        _ => 0,
-    };
-    if kind != 0 && mask & kind != 0 {
-        return Ok((value, false));
-    }
-    if let CoreRef::Error(code) = value.core_ref() {
-        // An error converts only into an array holding it (x14: #N/A and #VALUE! to Multi).
-        if mask & XL_MULTI != 0 {
-            return Ok((
-                CalcValue::array(calc_value::CalcArray::from_scalar(value)),
-                false,
-            ));
-        }
-        return Err(Coerced::Failed(error_operand_code(code)));
-    }
-    for target in [XL_NUM, XL_STR, XL_BOOL, XL_INT, XL_MULTI, XL_ERR] {
-        if mask & target == 0 {
-            continue;
-        }
-        if target == XL_ERR {
-            // Any non-error value coerces to #VALUE! with status 0.
-            return Ok((CalcValue::error(WorksheetErrorCode::Value), false));
-        }
-        match coerce(value.clone(), target) {
-            Ok(converted) => return Ok((converted, target == XL_INT)),
-            Err((_, why))
-                if why.starts_with("dc-snz.2: xlCoerce text parsing")
-                    || why.starts_with("dc-snz.2: worksheet callback") =>
-            {
-                return Err(Coerced::NotModelled(why));
-            }
-            Err(_) => continue,
-        }
-    }
-    // Every allowed conversion failed (or the mask holds Ref alone for a value).
-    Err(Coerced::Failed(15))
-}
-/// The XLOPER12 error code of a worksheet error (#VALUE! for one without an Excel 12 code).
-fn error_operand_code(code: WorksheetErrorCode) -> i32 {
-    calc_xll_abi::error_number(code).unwrap_or(15)
-}
-pub(crate) fn coerce(value: CalcValue, kind: u32) -> Result<CalcValue, (i32, String)> {
-    let matches = match kind {
-        XL_NUM => value.as_number().is_some(),
-        XL_INT => false,
-        XL_STR => matches!(value.core_ref(), CoreRef::Text(_)),
-        XL_BOOL => value.as_logical().is_some(),
-        XL_MULTI => value.as_array().is_some(),
-        XL_REF => value.as_reference().is_some(),
-        _ => false,
-    };
-    if matches {
-        return Ok(value);
-    }
-    match (value.core_ref(), kind) {
-        (CoreRef::Text(t), XL_NUM | XL_INT) => {
-            let environment = calc_func::locale::CalcEnvironment {
-                compatibility_version: 1,
-                date_system: calc_func::locale::DateSystem::System1900,
-                profile: calc_func::locale::FormatProfile::for_culture("en-US"),
-                now: None,
-            };
-            let number = calc_func::read_number_text(t.utf16_code_units(), &environment)
-                .map_err(|_| err("dc-snz.2: xlCoerce text parsing is not modelled"))?
-                .ok_or_else(|| err("xlCoerce text is not a number"))?;
-            coerce(CalcValue::number(number), kind)
-        }
-        (CoreRef::Number(n), XL_INT) if n >= i32::MIN as f64 && n <= i32::MAX as f64 => {
-            Ok(CalcValue::number(n.trunc()))
-        }
-        (CoreRef::Logical(b), XL_NUM | XL_INT) => Ok(CalcValue::number(f64::from(u8::from(b)))),
-        (CoreRef::Empty | CoreRef::Missing, XL_NUM | XL_INT) => Ok(CalcValue::number(0.)),
-        (CoreRef::Number(n), XL_BOOL) => Ok(CalcValue::logical(n != 0.)),
-        (CoreRef::Empty | CoreRef::Missing, XL_BOOL) => Ok(CalcValue::logical(false)),
-        (CoreRef::Text(t), XL_BOOL) => {
-            let text = t.to_string_lossy();
-            if text.eq_ignore_ascii_case("TRUE") {
-                Ok(CalcValue::logical(true))
-            } else if text.eq_ignore_ascii_case("FALSE") {
-                Ok(CalcValue::logical(false))
-            } else {
-                Err((FAILED, "xlCoerce text is not a logical".into()))
-            }
-        }
-        (CoreRef::Number(_) | CoreRef::Logical(_) | CoreRef::Empty | CoreRef::Missing, XL_STR) => {
-            // Use the worksheet's existing number-to-text rules, including its
-            // refusal for an unmodelled rounding case, rather than Rust display.
-            worksheet_value("CONCATENATE", &[value]).map_err(err)
-        }
-        (_, XL_MULTI) if value.as_reference().is_none() => {
-            Ok(CalcValue::array(calc_value::CalcArray::from_scalar(value)))
-        }
-        _ => Err((FAILED, "dc-snz.2: xlCoerce conversion not modelled".into())),
-    }
-}
-
-fn worksheet_value(name: &str, values: &[CalcValue]) -> Result<CalcValue, String> {
-    struct Given<'a>(&'a [CalcValue]);
-    impl calc_func::PreparedArguments for Given<'_> {
-        fn count(&self) -> usize {
-            self.0.len()
-        }
-        fn argument(&mut self, index: usize) -> CalcValue {
-            self.0[index].clone()
-        }
-    }
-    let target = calc_func::catalogue()
-        .resolve_surface(calc_func::Notation::Call, name)
-        .map_err(|e| format!("dc-snz.2: worksheet callback {name}: {e:?}"))?;
-    calc_func::invoke(
-        target,
-        &mut Given(values),
-        &mut calc_func::EvalServices::new(&calc_value::NumericMode::Fast),
-        &mut calc_func::FunctionCallScratch::new(),
-    )
-    .map_err(|e| format!("dc-snz.2: worksheet callback {name}: {e:?}"))
-}
-
-/// The text of an optional `xlfRegister` argument: empty when the add-in left it out, passed
-/// something that is not text, or gave a number (a category may be one; it is kept as written).
-fn optional_text(value: Option<&CalcValue>) -> String {
-    match value.map(CalcValue::core_ref) {
-        Some(CoreRef::Text(t)) => String::from_utf16_lossy(t.utf16_code_units()),
-        Some(CoreRef::Number(n)) => n.to_string(),
-        _ => String::new(),
-    }
-}
-
-/// The documentation arguments of `xlfRegister`: argument names (5th), category (7th), shortcut
-/// (8th), help topic (9th), function help (10th) and one help text per argument (11th on).
-fn registration_docs(values: &[CalcValue]) -> crate::native::RegistrationDocs {
-    let names = optional_text(values.get(4));
-    crate::native::RegistrationDocs {
-        argument_names: if names.trim().is_empty() {
-            Vec::new()
-        } else {
-            names.split(',').map(|n| n.trim().to_owned()).collect()
-        },
-        category: optional_text(values.get(6)),
-        shortcut: optional_text(values.get(7)),
-        help_topic: optional_text(values.get(8)),
-        function_help: optional_text(values.get(9)),
-        argument_help: values
-            .iter()
-            .skip(10)
-            .map(|value| optional_text(Some(value)))
-            .collect(),
-    }
-}
-
 fn register(frame: &mut Frame<'_>, values: &[CalcValue]) -> Result<CalcValue, (i32, String)> {
     if values.len() < 4 {
         return Err((INVALID_COUNT, "xlfRegister requires four arguments".into()));

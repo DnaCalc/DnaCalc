@@ -652,9 +652,20 @@ An XLL is a Windows x64 DLL. Its *source* is written against `xlcall.h`. Three o
 | B | **Source-compatible XLL.** The same exports (`xlAutoOpen`, registered functions) and the same `Excel12` callback, built as an ELF or Mach-O library | Possible: `calc-xll-abi` already compiles and passes its layout tests on Linux, and API_FACES 4.4 plans the in-process C API dispatcher there. It needs a clean header, because `xlcall.h` leans on `windows.h` types whose sizes differ (`long` is 32 bits on Win64 and 64 on Linux; `XCHAR` must stay 16 bits where `wchar_t` is 32). It is a packaging Excel does not have (Excel for Mac never loaded XLLs), so by "the engine does no more than Excel" it needs the owner's decision. Unguarded only |
 | C | **XLL compiled to wasm.** The same source built for wasm32, loaded as a module whose only imports are the C API callbacks | The interesting one. A wasm module has no ambient authority: it can reach only what it imports. That is containment by construction, the thing GUARDED_EXECUTION 4.5 says native add-ins lack. It would run on every host including the browser, **and under Guarded**. Same owner decision as B, with a much better safety story |
 
-Recommendation: A stays the default answer for existing binaries. B and C are recorded as a
-decision for the owner (bead dc-ljnou), with C preferred if either is taken. Managed (Excel-DNA)
-add-ins are a separate question and are not designed here.
+A stays the answer for existing binaries. B is built (dc-ljnou). C is built for DNA Calc's page
+(owner, 2026-12-23): `crates/calc-xll-page`.
+
+**C in the page.** The author compiles the add-in's source with `xlcall.c` and a C library to one
+self-contained `.wasm` file (`calc-xll-abi/include/xlcall.h` gives the command). The page runs it in
+a Worker of its own, under Guarded and after the person's approval. `guest.js` in that Worker owns
+the add-in's memory and turns operands into bytes; `calc-xll-page` answers its `Excel12` calls. The
+two take turns over one shared buffer (`calc_js_host::BrowserGuest`), so an add-in reads a cell in
+the middle of a calculation as it does in Excel, and that needs a cross-origin-isolated page. The
+meaning of the values and callbacks is `calc-xll-values`, the same code the native host uses. The
+module's imports are the C API callback, a clock and random numbers. An add-in that runs for more
+than 20 seconds, or that fails inside its own code, is stopped and has to be loaded again. Refused
+by name today: asynchronous functions, commands, events, `xlfCall`, `xlSet`, RTD and `xlStack`.
+Managed (Excel-DNA) add-ins are to use the same channel.
 
 ### 7.2 C API members with host reach
 
@@ -1064,8 +1075,8 @@ The owner took all six, and found the plan aligned with the intent:
    reference, never as plainly portable (dc-9brxh, dc-4hzu2).
 3. **XLLs: source compatibility by plain C recompile.** It need not be perfect; we supply
    `#define` headers for the `windows.h` types `xlcall.h` relies on. No magic mechanism: no PE
-   loading or emulation; PE binaries off Windows stay `NotAvailableHere`. Wasm XLLs (option C) are
-   not planned now. Built after the Linux C API dispatcher (dc-ljnou).
+   loading or emulation; PE binaries off Windows stay `NotAvailableHere`. Wasm XLLs (option C) were
+   not planned then; since 2026-12-23 they are (7.1). Built after the Linux C API dispatcher (dc-ljnou).
 4. **The four capability names: yes**, added now (dc-enu66).
 5. **Default mounts as recommended**, and the mount table is configurable host setup: these are
    defaults a user or deployer changes, not fixed rules (dc-0uw7j).

@@ -1,0 +1,61 @@
+//! Add-ins written against the Excel C API and rebuilt as one `.wasm` file.
+
+use calc_host::CallableTable;
+use calc_xll_page::{AddinLink, PageXll};
+use std::rc::Rc;
+
+/// Starts an add-in from its file, in a Worker of its own.
+pub type StartXll = fn(&[u8]) -> Result<Rc<dyn AddinLink>, String>;
+
+struct Loaded {
+    id: String,
+    addin: PageXll,
+    functions: CallableTable,
+}
+
+/// The loaded C API add-ins of one page.
+#[derive(Default)]
+pub struct XllAddins {
+    pub(crate) start: Option<StartXll>,
+    loaded: Vec<Loaded>,
+}
+
+impl XllAddins {
+    pub(crate) fn add_to(&self, table: &mut CallableTable) {
+        for addin in &self.loaded {
+            table.add_from(&addin.functions).expect("a load that clashes is refused");
+        }
+    }
+
+    /// Start the add-in beside the functions of the add-ins already loaded. Returns its functions' names, and
+    /// what of it a page does not have.
+    pub(crate) fn load(
+        &mut self,
+        id: &str,
+        name: &str,
+        bytes: &[u8],
+        mut functions: CallableTable,
+    ) -> Result<(Vec<String>, Vec<String>), String> {
+        if !bytes.starts_with(b"\0asm") {
+            return Err("An XLL is a Windows program file, and a page cannot run one. Load it in DNA Calc for Windows, \
+                        or rebuild it from its source as a .wasm file."
+                .into());
+        }
+        let start = self.start.ok_or("This page cannot run add-ins.")?;
+        let addin = PageXll::open(name, start(bytes)?)?;
+        let own = addin.functions()?;
+        if let Err(why) = crate::provider::join(&mut functions, &own) {
+            addin.close();
+            return Err(why);
+        }
+        let told = (addin.names(), addin.notes());
+        self.loaded.push(Loaded { id: id.into(), addin, functions: own });
+        Ok(told)
+    }
+
+    /// Take the add-in out. The page publishes [`Self::add_to`] again and then closes what this returns.
+    pub(crate) fn take(&mut self, id: &str) -> Option<PageXll> {
+        let index = self.loaded.iter().position(|addin| addin.id == id)?;
+        Some(self.loaded.remove(index).addin)
+    }
+}

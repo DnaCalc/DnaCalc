@@ -5,10 +5,16 @@ use calc_host::portability::{HostKind, HostProfile};
 use calc_host::{
     FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, WorkBudget, blank_package,
 };
-use calc_skin::MacroPolicy;
+use calc_skin::{AddinKind, AddinRoute, AddinWay, MacroPolicy};
 use calc_host_vba::{ADDIN_STEPS, Placement, VbaAddins};
 use calc_skin_host::{AddinDesk, FileOrigin, MacroCarrier, PageAddins, SkinHost, page_addin_routes};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
+
+mod office;
+mod provider;
+mod xll;
+pub use office::{Engine, OfficeAddins};
+pub use xll::{StartXll, XllAddins};
 
 /// The runtime of one worker and the skin host attached to its workbook.
 pub struct Hosted {
@@ -17,6 +23,8 @@ pub struct Hosted {
     pub workbook: u64,
     addins: Rc<AddinDesk>,
     vba: RefCell<VbaAddins>,
+    office: RefCell<OfficeAddins>,
+    xll: RefCell<XllAddins>,
 }
 
 impl Hosted {
@@ -26,18 +34,59 @@ impl Hosted {
         self.runtime.set_scheduled_macro_clock(move || Some(clock()));
     }
 
+    /// Take the add-ins that run in Workers of their own: Office Add-ins, each script on an engine that
+    /// `engine` makes, and C API add-ins rebuilt as `.wasm` files.
+    pub fn run_worker_addins(&self, engine: Engine, xll: StartXll) {
+        self.office.borrow_mut().engine = Some(engine);
+        self.xll.borrow_mut().start = Some(xll);
+        self.worker_routes([(AddinKind::Office, AddinWay::Send), (AddinKind::Xll, AddinWay::Send)]);
+    }
+
+    /// Say why this page takes none of them: `reason` completes "because ...".
+    pub fn refuse_worker_addins(&self, reason: &str) {
+        let refused = |what: &str| AddinWay::Refused { reason: format!("{what} because {reason}.") };
+        self.worker_routes([
+            (AddinKind::Office, refused("Office Add-ins do not run here")),
+            (
+                AddinKind::Xll,
+                refused(
+                    "An XLL is a Windows program file, which a page cannot run. One rebuilt as a .wasm file does not \
+                     run here",
+                ),
+            ),
+        ]);
+    }
+
+    fn worker_routes(&self, ways: [(AddinKind, AddinWay); 2]) {
+        let mut routes = page_addin_routes();
+        routes.retain(|route| ways.iter().all(|(kind, _)| route.kind != *kind));
+        routes.extend(ways.map(|(kind, way)| AddinRoute { kind, way }));
+        self.addins.set_routes(routes);
+    }
+
+    /// Whether [`Self::serve_addins`] next loads an add-in that needs a started Worker.
+    pub fn addin_worker_waits(&self) -> bool {
+        matches!(self.addins.next_load(), Some(AddinKind::Office | AddinKind::Xll))
+    }
+
     /// Load or unload the add-in the page asked for last. Returns whether the page has news of it.
     pub fn serve_addins(&self) -> bool {
         // A macro that waits holds the workbook, and what is asked waits with it.
         if !self.addins.waits() || self.runtime.macro_waits() {
             return false;
         }
-        self.addins.serve(&mut PageAddins {
-            vba: &mut self.vba.borrow_mut(),
-            placement: Placement::new_book_in(&self.runtime),
-            base: Default::default(),
-            steps: ADDIN_STEPS,
-            publish: &mut |functions| self.host.set_external_functions(functions),
+        let (mut office, mut xll) = (self.office.borrow_mut(), self.xll.borrow_mut());
+        let base = provider::functions(&office, &xll);
+        self.addins.serve(&mut provider::WorkerAddins {
+            office: &mut office,
+            xll: &mut xll,
+            page: PageAddins {
+                vba: &mut self.vba.borrow_mut(),
+                placement: Placement::new_book_in(&self.runtime),
+                base,
+                steps: ADDIN_STEPS,
+                publish: &mut |functions| self.host.set_external_functions(functions),
+            },
         })
     }
 
@@ -78,7 +127,15 @@ pub fn build(language: Option<&str>) -> Result<Hosted, String> {
         .map_err(|why| format!("macro policy: {why:?}"))?;
     let addins = AddinDesk::new(page_addin_routes());
     host.offer_addins(addins.clone());
-    Ok(Hosted { runtime, host: Rc::new(host), workbook, addins, vba: RefCell::default() })
+    Ok(Hosted {
+        runtime,
+        host: Rc::new(host),
+        workbook,
+        addins,
+        vba: RefCell::default(),
+        office: RefCell::default(),
+        xll: RefCell::default(),
+    })
 }
 
 #[cfg(test)]

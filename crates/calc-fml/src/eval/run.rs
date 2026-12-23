@@ -7953,9 +7953,10 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         if host.is_external_sheet(sheet) {
             return Err(self.refuse("external workbook reference names"));
         }
-        let names = host.sheet_name(sheet).zip(host.workbook_name());
-        match names {
-            Some((sheet, book)) => Ok(crate::reference::format_workbook_sheet_qualifier(
+        // A workbook that was never saved is Book1, as in Excel and in the rest of the program.
+        let book = host.workbook_name().unwrap_or_else(|| "Book1".into());
+        match host.sheet_name(sheet) {
+            Some(sheet) => Ok(crate::reference::format_workbook_sheet_qualifier(
                 &book, &sheet,
             )),
             None => Err(self.refuse("reference names without an admitted metadata view")),

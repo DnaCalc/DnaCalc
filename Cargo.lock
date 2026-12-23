@@ -847,6 +847,7 @@ name = "calc-xll-abi"
 version = "0.1.0"
 dependencies = [
  "calc-value",
+ "calc-xll-values",
 ]
 
 [[package]]
@@ -874,9 +875,21 @@ dependencies = [
  "calc-value",
  "calc-xll-abi",
  "calc-xll-demo",
+ "calc-xll-values",
  "libc",
  "libffi",
  "sha2",
+]
+
+[[package]]
+name = "calc-xll-page"
+version = "0.1.0"
+dependencies = [
+ "calc-fml",
+ "calc-func",
+ "calc-value",
+ "calc-xll-values",
+ "wasm-bindgen-test",
 ]
 
 [[package]]
@@ -885,6 +898,17 @@ version = "0.1.0"
 dependencies = [
  "calc-xll-abi",
  "cc",
+]
+
+[[package]]
+name = "calc-xll-values"
+version = "0.1.0"
+dependencies = [
+ "calc-catalogue",
+ "calc-fml",
+ "calc-func",
+ "calc-value",
+ "wasm-bindgen-test",
 ]
 
 [[package]]
@@ -1903,11 +1927,15 @@ dependencies = [
  "calc-doc",
  "calc-host",
  "calc-host-vba",
+ "calc-js-host",
+ "calc-office-js",
  "calc-skin",
  "calc-skin-host",
+ "calc-xll-page",
  "js-sys",
  "serde_json",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wasm-bindgen-test",
  "web-sys",
 ]

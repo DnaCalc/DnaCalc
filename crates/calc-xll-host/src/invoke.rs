@@ -79,11 +79,6 @@ pub(crate) fn call_interface(signature: &XllSignature) -> Option<Cif> {
     Some(Cif::new(arguments, result))
 }
 
-/// What an attempt that met a pending producer returns instead of a value: its return (or, before
-/// entry, its argument preparation) is discarded, and the engine evaluates the formula again after
-/// the producer. A nested xlUDF answers its caller with status 64 on seeing it. It is never a
-/// refusal: no owner prefix (`dc-snz.`) is on it.
-pub(crate) const UNCALCED_RETURN: &str = "dc-6332.11: status 64; this attempt is discarded";
 impl XllFunction {
     pub(crate) fn invoke(
         &self,
@@ -305,22 +300,7 @@ impl XllFunction {
             if value.is_missing() {
                 step(stage, argument - 1, "omitted");
             }
-            let scalar_kind = match kind {
-                XllType::Double
-                | XllType::DoublePointer
-                | XllType::UShort
-                | XllType::Short
-                | XllType::ShortPointer
-                | XllType::Int
-                | XllType::IntPointer => Some(XL_NUM),
-                XllType::Boolean | XllType::BooleanPointer => Some(XL_BOOL),
-                XllType::WideString
-                | XllType::WideCountedString
-                | XllType::WideStringInPlace
-                | XllType::WideCountedStringInPlace => Some(XL_STR),
-                _ => None,
-            };
-            if let Some(kind) = scalar_kind {
+            if let Some(kind) = kind.scalar() {
                 let not_entered = |stage: &mut Option<Record>| {
                     let value = CalcValue::error(WorksheetErrorCode::Value);
                     if let Some(record) = stage {
@@ -336,7 +316,7 @@ impl XllFunction {
                     return not_entered(stage);
                 }
                 let before = stage.is_some().then(|| value.clone());
-                value = match callbacks::coerce(value, kind) {
+                value = match coerce(value, kind) {
                     Ok(value) => value,
                     Err((_, why)) if why.contains("dc-snz.") => return Err(why),
                     Err(_) => return not_entered(stage),
@@ -745,14 +725,6 @@ impl XllFunction {
     }
 }
 
-fn numeric(value: &CalcValue) -> Result<f64, String> {
-    match value.core_ref() {
-        CoreRef::Number(n) => Ok(n),
-        CoreRef::Logical(b) => Ok(f64::from(u8::from(b))),
-        CoreRef::Empty | CoreRef::Missing => Ok(0.),
-        _ => Err("XLL requires a numeric argument".into()),
-    }
-}
 fn marshal(
     kind: XllType,
     value: &CalcValue,
@@ -843,26 +815,6 @@ fn marshal(
         Fp12 => arena.fp12(value)? as u64,
         _ => return Err(format!("dc-snz.2: argument ABI {kind:?} not modelled")),
     })
-}
-
-pub(crate) fn worksheet_name(number: i32) -> Option<&'static str> {
-    // New C API numbers are not serialized Ftab IDs. The original xlOil 0.22.1
-    // dynamic-array probe uses 614 (observed in the paired Excel trace).
-    if number == 614 {
-        return calc_catalogue::declaration(calc_catalogue::ported::arrays::FILTER)
-            .map(calc_catalogue::DeclarationRef::spelling);
-    }
-    calc_catalogue::binary_function(u16::try_from(number).ok()?).map(|(spelling, _)| spelling)
-}
-
-pub(crate) fn normalize_return(value: CalcValue) -> CalcValue {
-    if value.as_number().is_some_and(|n| !n.is_finite()) {
-        CalcValue::error(WorksheetErrorCode::Num)
-    } else if value.is_missing() || value.is_empty() {
-        CalcValue::number(0.)
-    } else {
-        value
-    }
 }
 
 #[cfg(test)]

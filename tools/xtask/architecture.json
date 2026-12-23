@@ -530,6 +530,19 @@
       "reason": "API_FACES.md section 5.5: the embedded JavaScript host attaches through CalcFml without the workbook host, document codec or desktop shell."
     },
     {
+      "package": "calc-xll-page",
+      "scope": "closure",
+      "forbidden": [
+        "calc-host",
+        "calc-engine",
+        "calc-doc",
+        "calc-js-host",
+        "calc-xll-abi",
+        "calc-xll-host"
+      ],
+      "reason": "PORTABLE_EXECUTION.md section 7.1: a C API add-in in a page is bytes and calc-xll-values' meaning; it knows neither native memory layouts nor the Worker that carries it"
+    },
+    {
       "package": "calc-addin-host",
       "scope": "closure",
       "forbidden": [

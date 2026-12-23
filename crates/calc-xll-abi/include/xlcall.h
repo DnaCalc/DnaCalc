@@ -2,9 +2,11 @@
  * xlcall.h: the Excel C API types and entry points an XLL source uses, written for DNA Calc from
  * the documented XLOPER12 layout, function and return-code numbers. It is not Microsoft's file.
  *
- * One source, two builds (dc-ljnou, PORTABLE_EXECUTION.md 11.5):
+ * One source, three builds (dc-ljnou, PORTABLE_EXECUTION.md 11.5):
  *   Windows : cl /LD addin.c        (windows.h supplies the types below; Excel12v comes from the host)
  *   Linux   : cc -shared -fPIC -fshort-wchar -Icrates/calc-xll-abi/include addin.c xlcall.c
+ *   Browser : emcc -O2 -fshort-wchar --no-entry -sSTANDALONE_WASM -sALLOW_MEMORY_GROWTH
+ *             -Icrates/calc-xll-abi/include addin.c xlcall.c -o addin.wasm
  * Where windows.h is absent this header defines the few windows.h names the XLL source leans on.
  * `-fshort-wchar` keeps wchar_t 16 bits, so XCHAR and L"..." literals mean what they do on Windows; the C
  * library does not follow, so use xlcall_wcslen below and not wcslen.
@@ -53,7 +55,11 @@ typedef const wchar_t *LPCWSTR;
 #define __declspec(x) __declspec_##x
 #define __declspec_dllexport __attribute__((visibility("default")))
 #define __declspec_dllimport
+#ifdef __wasm__
+#define EXPORT __attribute__((used, visibility("default")))
+#else
 #define EXPORT __attribute__((visibility("default")))
+#endif
 #ifdef __cplusplus
 static_assert(sizeof(wchar_t) == 2, "compile with -fshort-wchar: XCHAR is a 16-bit unit");
 #else
@@ -1078,12 +1084,13 @@ typedef struct xloper12 {
 /*
  * The one entry into the host. On Windows both come from the host's xlcall32 import. Elsewhere
  * xlcall.c (compiled into the add-in, as the SDK's XLCALL.CPP is) implements them over the host
- * callback the loader hands in through DnaCalcBindMdCallBack12 before xlAutoOpen runs.
+ * callback the loader hands in through DnaCalcBindMdCallBack12 before xlAutoOpen runs. In WebAssembly the
+ * callback is an import the host supplies.
  */
 int __cdecl Excel12v(int xlfn, LPXLOPER12 operRes, int count, LPXLOPER12 opers[]);
 int __cdecl Excel12(int xlfn, LPXLOPER12 operRes, int count, ...);
 
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(__wasm__)
 typedef int (*DnaCalcMdCallBack12)(int xlfn, int count, LPXLOPER12 *opers, LPXLOPER12 result);
 /* Exported by every add-in that includes xlcall.c: the loader calls it once, after dlopen. */
 EXPORT void DnaCalcBindMdCallBack12(DnaCalcMdCallBack12 callback);
