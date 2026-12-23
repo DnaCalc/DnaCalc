@@ -4885,11 +4885,8 @@ fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
         draft_quality: Some(false),
         ..change.clone()
     });
-    // Printing must not silently omit the requested comments.
-    assert!(matches!(
-        operator.ask(query::PrintPreviewOf { sheet }.request(), BUDGET),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"
-    ));
+    // The sheet has no notes, so asking for them at its end adds no page.
+    assert!(ask(&operator, query::PrintPreviewOf { sheet }).plan.note_pages.is_empty());
     // The same settings again change nothing and are no error.
     assert_eq!(shown(), layout(&ask(&operator, request.clone())));
     assert_ne!(shown(), layout(&defaults));
@@ -8187,8 +8184,8 @@ fn classic_print_draft_omits_graphics_but_keeps_cells_budgets_and_page_setup() {
     let emf = query::PrintSelectionOf { sheet, areas: vec![Area(at(26, 18), at(31, 21))] };
     assert!(ask(&operator, emf.clone()).pictures.is_empty());
     setup(3, PageSettings { comments: Some(PrintComments::AtEndOfSheet), ..Default::default() });
-    assert!(matches!(operator.ask(request.request(), BUDGET),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    // There are no notes here, so there is no notes page.
+    assert!(ask(&operator, request.clone()).plan.note_pages.is_empty());
     operator.run(Operation::Undo).unwrap();
     assert!(ask(&operator, request.clone()).pictures.is_empty());
     operator.run(Operation::Undo).unwrap();
