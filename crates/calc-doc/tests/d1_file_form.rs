@@ -570,3 +570,205 @@ fn xlookup_returns_a_row_or_column_from_a_rectangle() {
         assert_eq!(form(entered, &names).1, dynamic, "{entered}");
     }
 }
+
+/// How Excel 16.0.20625 stored 249 formulas entered through `Range.Formula2` (2026-12-23): the text
+/// and whether it is an array formula. The file's header says what the sheet and the names hold. The
+/// formulas of `open` are still stored otherwise here, under the bead that has them.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn array_form_review__stored_as_excel_stores_them() {
+    let open: [(&str, &[&str]); 6] = [
+        (
+            "dc-ca2mp",
+            &[
+                "ZIP5*2",
+                "SUM(ZIP5*2)",
+                "ZIP5",
+                "XYZ7+1",
+            ],
+        ),
+        (
+            "dc-lugja",
+            &[
+                "One",
+                "One*2",
+                "SUM(One*2)",
+                "ABS(One)",
+                "IF(One>1,1,2)",
+                "XLOOKUP(2,S!A:A,S!B:B)",
+                "XLOOKUP(2,S!$A:$A,S!$B:$B)",
+                "XLOOKUP(2,S!A1:A6,S!B:B)",
+                "XLOOKUP(2,S!1:1,S!2:2)",
+                "XLOOKUP(2,Tab[Key],Tab[Val])",
+                "XLOOKUP(2,Tab[Key],Tab[Val],\"none\")",
+                "XLOOKUP(2,ColA,ColB)",
+                "XLOOKUP(2,S!A:A,S!B:B)*2",
+                "SUM(XLOOKUP(2,S!A:A,S!B:B),1)",
+                "VLOOKUP(One,S!A:B,2,0)",
+                "INDEX(S!A1,0,0)",
+                "Tab[[#Totals],[Val]]",
+                "Tab[[#Headers],[Val]]",
+                "Tab[[#Headers],[Val]]&\"x\"",
+                "CHOOSE(One,1,2)",
+                "OFFSET(S!A1,1,1,1,1)",
+                "LET(x,One,x*2)",
+                "@One",
+                "IFERROR(XLOOKUP(2,Tab[Key],Tab[Val]),\"\")",
+                "IFERROR(VLOOKUP(One,S!A:B,2,0),\"\")",
+                "One+S!A1",
+                "One&\"x\"",
+                "S!A1*(1+One)",
+                "SUMIF(S!A1:A3,One,S!B1:B3)",
+                "ROUND(S!A1*One,2)",
+                "PMT(One,2,3)",
+            ],
+        ),
+        (
+            "dc-otkr6",
+            &[
+                "KCat&\"a\"",
+                "InfN*2",
+                "InfN",
+                "PHONETIC(S!A1:A3)",
+                "FORECAST.ETS(S!A1,S!B1:B3,S!A1:A3)",
+                "GETPIVOTDATA(\"x\",S!A1)",
+            ],
+        ),
+        (
+            "dc-phihx",
+            &[
+                "INDEX(S!B:B,MATCH(2,S!A:A,0))",
+                "INDEX(Tab[Val],MATCH(2,Tab[Key],0))",
+                "INDEX(S!A1:B6,(2),2)",
+                "INDEX(S!A1:B6,+2,2)",
+                "INDEX(S!A1:B6,0.0,2)",
+                "INDEX(S!A1:B6,-0,2)",
+                "INDEX(S!A1:B6,00,1)",
+                "INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),2)",
+                "INDEX(S!A1:B6,MATCH(2,S!A1:A6,0),MATCH(2,S!A1:B1,0))",
+                "SUM(INDEX(S!B1:B6,MATCH(2,S!A1:A6,0)))",
+                "IFERROR(INDEX(S!B:B,MATCH(2,S!A:A,0)),\"\")",
+            ],
+        ),
+        (
+            "dc-i2k9s",
+            &[
+                "SUM(SORT(S!A1:A3))",
+                "SUM(BYROW(S!A1:B3,SUM))",
+                "SUM(UNIQUE(S!A1:A3))",
+                "SUM(FILTER(S!A1:A3,Tab[Key]))",
+                "SUM(TAKE(S!A1:A3,2))",
+                "SUM(DROP(S!A1:A3,1))",
+                "SUM(VSTACK(S!A1:A3,S!B1:B3))",
+                "SUM(TOCOL(S!A1:B3))",
+                "SUM(CHOOSECOLS(S!A1:B3,1))",
+                "SUM(SORTBY(S!A1:A3,S!B1:B3))",
+                "MAX(SORT(S!A1:A3))",
+                "ROWS(UNIQUE(S!A1:A3))",
+                "COUNTA(UNIQUE(S!A1:A3))",
+                "INDEX(SORT(S!A1:A3),1,1)",
+                "TEXTJOIN(\",\",TRUE,SORT(S!A1:A3))",
+                "SUM(BYCOL(S!A1:B3,SUM))",
+                "SUM(BYROW(S!A1:B3,LAMBDA(r,SUM(r))))",
+                "SUM(MAP(S!A1:A3,ABS))",
+                "SUM(SCAN(0,S!A1:A3,SUM))",
+                "SUM(MMULT(S!A1:B2,S!A1:B2))",
+                "SUM(LINEST(S!B1:B3,S!A1:A3))",
+                "SUM(INDEX(S!A1:B6,0,1))",
+                "SUM(XLOOKUP(2,S!A1:A6,S!B1:C6))",
+                "SUM(FREQUENCY(S!A1:A3,S!B1:B3))",
+            ],
+        ),
+        (
+            "dc-vpp2p",
+            &[
+                "@(Rng*1)",
+                "@(Tab[Val]*1)",
+                "@(S!A1#*1)",
+                "@(S!A1:.A6*1)",
+                "@(S!A1:.A6)",
+                "@(OFFSET(S!A1,0,0,3)*1)",
+                "@(INDIRECT(\"S!A1:A3\")*1)",
+                "@ABS(Rng)",
+                "@ABS(Tab[Val])",
+                "@ABS(S!A1#)",
+                "@INDEX(S!A1:B6,0,1)",
+                "@SUM(S!A1:A3)",
+                "@SORT(S!A1:A3)",
+                "@SUM(Rng*2)",
+                "1+@S!A1:A3",
+                "@XLOOKUP(2,S!A1:A6,S!B1:C6)",
+                "@INDEX(S!A1:B6,2,2)",
+                "@S!A1",
+                "@TODAY()",
+                "@ABS(S!A1)",
+                "@LEN(Rng)",
+                "@(Rng)",
+                "@VLOOKUP(Rng,S!A:B,2,0)",
+                "@(ZIP5*1)",
+            ],
+        ),
+    ];
+    let links = [(1, "Book2.xlsx".to_owned())];
+    let names = review_names();
+    let bytes = fixture("excel-array-form-review.tsv");
+    let table = std::str::from_utf8(&bytes).expect("a table");
+    let (mut checked, mut wrong) = (0, Vec::new());
+    for row in table.lines().filter(|line| !line.starts_with('#')) {
+        let cells: Vec<&str> = row.split('\t').collect();
+        let [entered, stored, array, ..] = cells[..] else {
+            panic!("{row}")
+        };
+        let form = calc_doc::file_form_with_links(&text(entered), &names, &links)
+            .unwrap_or_else(|error| panic!("{entered}: {error:?}"));
+        let ours = (String::from_utf16(&form.text).unwrap(), form.dynamic);
+        let agrees = ours == (stored.to_owned(), array == "true");
+        checked += 1;
+        if agrees == open.iter().any(|(_, formulas)| formulas.contains(&entered)) {
+            wrong.push(format!("{entered}\n  Excel {stored} {array}\n  ours  {} {}", ours.0, ours.1));
+        }
+    }
+    assert_eq!(checked, 249);
+    assert!(wrong.is_empty(), "{} are not as expected:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The names of the workbook `excel-array-form-review.tsv` was asked in.
+fn review_names() -> Vec<DefinedName> {
+    [
+        ("One", "S!$A$1"),
+        ("Rng", "S!$A$1:$A$3"),
+        ("ZIP5", "S!$A$1:$A$3"),
+        ("XYZ7", "S!$A$1:$A$3"),
+        ("Inf", "S!$A$1:$A$3"),
+        ("RngB", "S!$B$1:$B$3"),
+        ("ColA", "S!$A:$A"),
+        ("ColB", "S!$B:$B"),
+        ("KNum", "5"),
+        ("KExpr", "1+1"),
+        ("KStr", "\"q\""),
+        ("KCat", "\"q\"&\"r\""),
+        ("InfN", "Inf"),
+    ]
+    .map(|(of, formula)| name(of, formula))
+    .to_vec()
+}
+
+/// A LET name or LAMBDA parameter spelt like a cell is the name where it is in scope, whichever way it is
+/// declared, and a cell or a name of a sheet is never it. Entry reads such a formula in R1C1 and writes the
+/// names with their prefix, so that a bare A1 there is the cell (dc-mdllf).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_parameter_spelt_like_a_cell_keeps_its_prefix() {
+    for (entered, stored, array) in [
+        ("LET(_xlpm.A1,2,_xlpm.A1+A1)", "_xlfn.LET(_xlpm.A1,2,_xlpm.A1+A1)", false),
+        ("LET(_xlpm.A1,S!B1:B3,SUM(_xlpm.A1*2))", "_xlfn.LET(_xlpm.A1,S!B1:B3,SUM(_xlpm.A1*2))", true),
+        ("LET(q1,2,LET(q2,3,q1*q2))", "_xlfn.LET(_xlpm.q1,2,_xlfn.LET(_xlpm.q2,3,_xlpm.q1*_xlpm.q2))", false),
+        ("LET(q1,2,q1)+q1", "_xlfn.LET(_xlpm.q1,2,_xlpm.q1)+q1", false),
+        ("LET(q1,2,S!q1+q1)", "_xlfn.LET(_xlpm.q1,2,S!q1+_xlpm.q1)", false),
+        ("LAMBDA(x1,[y1],x1+y1)", "_xlfn.LAMBDA(_xlpm.x1,_xlop.y1,_xlpm.x1+_xlpm.y1)", false),
+        ("MAP(S!A1:A3,LAMBDA(x1,x1*2))", "_xlfn.MAP(S!A1:A3,_xlfn.LAMBDA(_xlpm.x1,_xlpm.x1*2))", true),
+        ("LET(f1,LAMBDA(x,x+1),f1(2))", "_xlfn.LET(_xlpm.f1,_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1),_xlpm.f1(2))", true),
+    ] {
+        assert_eq!(form(entered, &[]), (stored.to_owned(), array), "{entered}");
+    }
+}

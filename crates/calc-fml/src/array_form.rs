@@ -236,8 +236,18 @@ struct Walk<'n, 'd> {
     /// A range meets an operator or a parameter that takes one value: a legacy formula would
     /// intersect it with the formula's row or column there.
     intersects: bool,
-    /// The LET and LAMBDA parameters in scope, innermost last, with the shape of each value.
-    scopes: Vec<BTreeMap<String, Shape>>,
+    /// The LET and LAMBDA parameters in scope, innermost last.
+    scopes: Vec<BTreeMap<String, Parameter>>,
+}
+
+/// A LET name or LAMBDA parameter in scope.
+#[derive(Clone, Copy)]
+struct Parameter {
+    /// The shape of its value.
+    shape: Shape,
+    /// It is declared with its file prefix (`_xlpm.x`), so its uses carry one too, and a bare name
+    /// spelt like a cell is the cell ([`crate::reference::read_entry_in_r1c1`]).
+    prefixed: bool,
 }
 
 /// Whether `text` is a single-cell A1 reference (`B3`, `$B$3`).
@@ -308,17 +318,26 @@ impl Walk<'_, '_> {
         Shape { multi: self.reads(), named: self.reads(), array_result: self.reads(), ..Shape::default() }
     }
 
+    /// The LET name or LAMBDA parameter in scope that `name` is, written with its file prefix or not.
+    /// The scope comes before the grid: `=LET(tax2026,2,tax2026+1)` is 3 (Excel 16.0.20625), where
+    /// TAX2026 is a cell.
     fn parameter(&self, name: &str) -> Option<Shape> {
-        // A compiled formula's text writes a parameter with its file prefix.
-        let name = match name.split_once('.') {
-            Some((_, plain)) if self.reads() && has_prefix(name) => plain,
-            _ => name,
-        };
-        let upper = name.to_uppercase();
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(&upper).copied())
+        let plain = calc_catalogue::strip_ascii_prefix(name, calc_catalogue::PARAMETER_PREFIX);
+        let key = plain.unwrap_or(name).to_uppercase();
+        let parameter = self.scopes.iter().rev().find_map(|scope| scope.get(&key))?;
+        (plain.is_some() || !parameter.prefixed || !is_cell(name)).then_some(parameter.shape)
+    }
+
+    fn declare(&mut self, name: &str, shape: Shape, prefixed: bool) {
+        let parameter = Parameter { shape, prefixed };
+        self.scopes.last_mut().expect("a scope").insert(name.to_uppercase(), parameter);
+    }
+
+    /// Writes the file prefix before the use of a parameter, unless the text has it.
+    fn prefix_parameter(&mut self, token: &Token) {
+        if !has_prefix(token.text()) {
+            self.insert(token.span().start, calc_catalogue::PARAMETER_PREFIX);
+        }
     }
 
     /// Walks `node` at a place that takes an array, or not.
@@ -487,15 +506,10 @@ impl Walk<'_, '_> {
                 let Some(token) = tokens.first() else {
                     return multi(false);
                 };
-                // A cell's spelling is the cell: Excel reads a formula that declares a cell as a
-                // LET name in R1C1 notation, and its file form writes each use of the name with
-                // `_xlpm.` ([`crate::reference::read_entry_in_r1c1`]; sweep280 money r18 RG:
-                // `=LET(A1,2,A1+R[-6]C[-4])` in E7 is 5).
                 if token.kind() == TokenKind::Identifier
-                    && !is_cell(token.text())
                     && let Some(parameter) = self.parameter(token.text())
                 {
-                    self.insert(token.span().start, calc_catalogue::PARAMETER_PREFIX);
+                    self.prefix_parameter(token);
                     return Ok(Shape { named: self.reads(), ..parameter });
                 }
                 if self.names_function(node) {
@@ -517,10 +531,11 @@ impl Walk<'_, '_> {
                 if node.kind() == SyntaxKind::QualifiedReferenceExpr {
                     self.number_external_book(node);
                     if let Some((sheet, name)) = crate::reference::qualified_name(node)
-                        && !is_cell(name.text())
                     {
-                        // A sheet-qualified identifier is a name, never a bare function value.
-                        return Ok(self.name_shape(Some(&sheet), name.text()));
+                        // A sheet-qualified identifier is a cell or a defined name, never a bare
+                        // function value or a parameter.
+                        let sheet = (!is_cell(name.text())).then_some(sheet.as_str());
+                        return Ok(self.name_shape(sheet, name.text()));
                     }
                 }
                 let mut shape = Shape::default();
@@ -712,7 +727,7 @@ impl Walk<'_, '_> {
         // resolves it (Excel 16.0.20625, sweep280 whole r15 nm2: `=LET(t,7,T(t))` is "",
         // `=LET(abs,LAMBDA(x,x*10),abs(-5))` 5, `=LET(f,LAMBDA(x,x*10),F(5))` 50).
         if self.parameter(text).is_some() && !is_function(text) {
-            self.insert(name.span().start, calc_catalogue::PARAMETER_PREFIX);
+            self.prefix_parameter(name);
             for argument in &arguments {
                 self.walk_at(argument, depth + 1, false)?;
             }
@@ -1097,7 +1112,7 @@ impl Walk<'_, '_> {
                         self.edits
                             .push((span.start, span.end(), format!("{}{inner}", calc_catalogue::OPTIONAL_PARAMETER_PREFIX)));
                         let shape = self.lambda_parameter();
-                        self.scopes.last_mut().expect("a scope").insert(inner.to_uppercase(), shape);
+                        self.declare(inner, shape, false);
                     }
                     Some(token)
                         if token.kind() == TokenKind::Identifier && !has_prefix(token.text()) =>
@@ -1115,10 +1130,7 @@ impl Walk<'_, '_> {
                         } else {
                             self.lambda_parameter()
                         };
-                        self.scopes
-                            .last_mut()
-                            .expect("a scope")
-                            .insert(token.text().to_uppercase(), value);
+                        self.declare(token.text(), value, false);
                     }
                     Some(token) if token.kind() == TokenKind::Identifier => {
                         let name = token
@@ -1137,10 +1149,7 @@ impl Walk<'_, '_> {
                         } else {
                             self.lambda_parameter()
                         };
-                        self.scopes
-                            .last_mut()
-                            .expect("a scope")
-                            .insert(name.to_uppercase(), value);
+                        self.declare(name, value, true);
                     }
                     _ => {
                         self.walk(argument, depth + 1)?;
