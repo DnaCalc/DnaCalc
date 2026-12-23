@@ -88,6 +88,10 @@ pub trait FormView {
     fn post(&self, _state: &str) -> Result<(), String> {
         Ok(())
     }
+    /// Put text that the person copied in the form on the clipboard.
+    fn copy(&self, _text: &str) -> Result<(), String> {
+        Ok(())
+    }
     /// Wait for the person's next input on the form (JSON, see `view`); `None` when the window
     /// closed. A window without controls only waits until it closes.
     fn next_input(&self) -> Result<Option<String>, String> {
