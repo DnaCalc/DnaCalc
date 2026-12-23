@@ -3,7 +3,7 @@
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::metrics::GridMetrics;
 use calc_skin::{
-    Batch, Budget, Change, DrawingKind, ModelChange, DrawingObject, ObjectFrame, RawValue, Selection, SourceRef,
+    Batch, Change, DrawingKind, ModelChange, DrawingObject, ObjectFrame, RawValue, Selection, SourceRef,
     WorksheetObjects, query,
 };
 use dna_formula_ui::style::styled;

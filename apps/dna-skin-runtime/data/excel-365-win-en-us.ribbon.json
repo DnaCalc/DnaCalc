@@ -2778,6 +2778,716 @@
    "kind": "button",
    "command": "classic.symbol",
    "image": "symbol"
+  },
+  "SparklineConvertToLine": {
+   "kind": "toggle",
+   "command": "grid.sparkline-line",
+   "state": "sparkline-kind:line",
+   "image": "sparkline-line"
+  },
+  "SparklineConvertToColumn": {
+   "kind": "toggle",
+   "command": "grid.sparkline-column",
+   "state": "sparkline-kind:column",
+   "image": "sparkline-column"
+  },
+  "SparklineConvertToWinLoss": {
+   "kind": "toggle",
+   "command": "grid.sparkline-win-loss",
+   "state": "sparkline-kind:winloss",
+   "image": "sparkline-win-loss"
+  },
+  "dna:sparkline-weight.0-25": {
+   "kind": "button",
+   "label": "¼ pt",
+   "command": "grid.sparkline-weight",
+   "args": 0.25
+  },
+  "dna:sparkline-weight.0-5": {
+   "kind": "button",
+   "label": "½ pt",
+   "command": "grid.sparkline-weight",
+   "args": 0.5
+  },
+  "dna:sparkline-weight.0-75": {
+   "kind": "button",
+   "label": "¾ pt",
+   "command": "grid.sparkline-weight",
+   "args": 0.75
+  },
+  "dna:sparkline-weight.1": {
+   "kind": "button",
+   "label": "1 pt",
+   "command": "grid.sparkline-weight",
+   "args": 1
+  },
+  "dna:sparkline-weight.1-5": {
+   "kind": "button",
+   "label": "1½ pt",
+   "command": "grid.sparkline-weight",
+   "args": 1.5
+  },
+  "dna:sparkline-weight.2-25": {
+   "kind": "button",
+   "label": "2¼ pt",
+   "command": "grid.sparkline-weight",
+   "args": 2.25
+  },
+  "dna:sparkline-weight.3": {
+   "kind": "button",
+   "label": "3 pt",
+   "command": "grid.sparkline-weight",
+   "args": 3
+  },
+  "dna:sparkline-weight.4-5": {
+   "kind": "button",
+   "label": "4½ pt",
+   "command": "grid.sparkline-weight",
+   "args": 4.5
+  },
+  "dna:sparkline-weight.6": {
+   "kind": "button",
+   "label": "6 pt",
+   "command": "grid.sparkline-weight",
+   "args": 6
+  },
+  "SparklineLineWeightGallery": {
+   "kind": "menu"
+  },
+  "SparklineToggleNegativePoints": {
+   "kind": "toggle",
+   "command": "grid.sparkline-negative-points",
+   "state": "sparkline-shows:negative"
+  },
+  "SparklineToggleMarkers": {
+   "kind": "toggle",
+   "command": "grid.sparkline-markers",
+   "state": "sparkline-shows:markers"
+  },
+  "SparklineToggleHighPoint": {
+   "kind": "toggle",
+   "command": "grid.sparkline-high-point",
+   "state": "sparkline-shows:high"
+  },
+  "SparklineToggleLowPoint": {
+   "kind": "toggle",
+   "command": "grid.sparkline-low-point",
+   "state": "sparkline-shows:low"
+  },
+  "SparklineToggleFirstPoint": {
+   "kind": "toggle",
+   "command": "grid.sparkline-first-point",
+   "state": "sparkline-shows:first"
+  },
+  "SparklineToggleLastPoint": {
+   "kind": "toggle",
+   "command": "grid.sparkline-last-point",
+   "state": "sparkline-shows:last"
+  },
+  "SparklineHorizontalAxisToggle": {
+   "kind": "toggle",
+   "command": "grid.sparkline-axis",
+   "state": "sparkline-axis"
+  },
+  "SparklinePlotDataRightToLeft": {
+   "kind": "toggle",
+   "command": "grid.sparkline-right-to-left",
+   "state": "sparkline-right-to-left"
+  },
+  "SparklineVerticalAxisAutomaticMinimumValue": {
+   "kind": "toggle",
+   "command": "grid.sparkline-minimum-each",
+   "state": "sparkline-minimum:each"
+  },
+  "SparklineVerticalAxisSameMinimumValue": {
+   "kind": "toggle",
+   "command": "grid.sparkline-minimum-same",
+   "state": "sparkline-minimum:same"
+  },
+  "dna:sparkline-axis.minimum": {
+   "kind": "label",
+   "label": "Vertical Axis Minimum Value Options"
+  },
+  "SparklineVerticalAxisAutomaticMaximumValue": {
+   "kind": "toggle",
+   "command": "grid.sparkline-maximum-each",
+   "state": "sparkline-maximum:each"
+  },
+  "SparklineVerticalAxisSameMaximumValue": {
+   "kind": "toggle",
+   "command": "grid.sparkline-maximum-same",
+   "state": "sparkline-maximum:same"
+  },
+  "dna:sparkline-axis.maximum": {
+   "kind": "label",
+   "label": "Vertical Axis Maximum Value Options"
+  },
+  "dna:sparkline-axis.horizontal": {
+   "kind": "label",
+   "label": "Horizontal Axis Options"
+  },
+  "SparklinesGroupSelected": {
+   "kind": "button",
+   "command": "grid.sparkline-group"
+  },
+  "SparklinesUngroupSelected": {
+   "kind": "button",
+   "command": "grid.sparkline-ungroup"
+  },
+  "SparklineClearMenu": {
+   "kind": "split",
+   "command": "grid.sparkline-clear",
+   "image": "clear"
+  },
+  "SparklineClearSelected": {
+   "kind": "button",
+   "command": "grid.sparkline-clear"
+  },
+  "SparklineClearSelectedGroups": {
+   "kind": "button",
+   "command": "grid.sparkline-clear-groups"
+  },
+  "SparklineColorPicker": {
+   "kind": "menu"
+  },
+  "dna:sparkline-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "grid.sparkline-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:sparkline-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "grid.sparkline-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:sparkline-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "grid.sparkline-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:sparkline-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "grid.sparkline-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
+  },
+  "dna:sparkline-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "grid.sparkline-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:sparkline-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "grid.sparkline-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:sparkline-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "grid.sparkline-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:sparkline-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "grid.sparkline-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:sparkline-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "grid.sparkline-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:sparkline-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "grid.sparkline-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "SparklineMoreColors": {
+   "kind": "button",
+   "command": "classic.sparkline-colors"
+  },
+  "SparklineAccentColorMenu": {
+   "kind": "menu"
+  },
+  "SparkLineNegativePointColorPicker": {
+   "kind": "menu"
+  },
+  "dna:sparkline-negative-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "grid.sparkline-negative-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:sparkline-negative-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "grid.sparkline-negative-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:sparkline-negative-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "grid.sparkline-negative-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:sparkline-negative-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "grid.sparkline-negative-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
+  },
+  "dna:sparkline-negative-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "grid.sparkline-negative-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:sparkline-negative-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "grid.sparkline-negative-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:sparkline-negative-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "grid.sparkline-negative-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:sparkline-negative-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "grid.sparkline-negative-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:sparkline-negative-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "grid.sparkline-negative-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:sparkline-negative-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "grid.sparkline-negative-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "SparklineNegativePointMoreColors": {
+   "kind": "button",
+   "command": "classic.sparkline-negative-colors"
+  },
+  "SparklineMarkerColorPicker": {
+   "kind": "menu"
+  },
+  "dna:sparkline-marker-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "grid.sparkline-marker-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:sparkline-marker-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "grid.sparkline-marker-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:sparkline-marker-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "grid.sparkline-marker-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:sparkline-marker-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "grid.sparkline-marker-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
+  },
+  "dna:sparkline-marker-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "grid.sparkline-marker-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:sparkline-marker-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "grid.sparkline-marker-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:sparkline-marker-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "grid.sparkline-marker-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:sparkline-marker-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "grid.sparkline-marker-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:sparkline-marker-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "grid.sparkline-marker-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:sparkline-marker-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "grid.sparkline-marker-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "SparklineMarkerMoreColors": {
+   "kind": "button",
+   "command": "classic.sparkline-marker-colors"
+  },
+  "SparklineHighPointColorPicker": {
+   "kind": "menu"
+  },
+  "dna:sparkline-high-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "grid.sparkline-high-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:sparkline-high-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "grid.sparkline-high-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:sparkline-high-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "grid.sparkline-high-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:sparkline-high-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "grid.sparkline-high-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
+  },
+  "dna:sparkline-high-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "grid.sparkline-high-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:sparkline-high-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "grid.sparkline-high-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:sparkline-high-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "grid.sparkline-high-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:sparkline-high-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "grid.sparkline-high-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:sparkline-high-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "grid.sparkline-high-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:sparkline-high-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "grid.sparkline-high-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "SparklineHighPointMoreColors": {
+   "kind": "button",
+   "command": "classic.sparkline-high-colors"
+  },
+  "SparklineLowPointColorPicker": {
+   "kind": "menu"
+  },
+  "dna:sparkline-low-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "grid.sparkline-low-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:sparkline-low-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "grid.sparkline-low-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:sparkline-low-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "grid.sparkline-low-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:sparkline-low-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "grid.sparkline-low-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
+  },
+  "dna:sparkline-low-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "grid.sparkline-low-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:sparkline-low-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "grid.sparkline-low-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:sparkline-low-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "grid.sparkline-low-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:sparkline-low-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "grid.sparkline-low-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:sparkline-low-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "grid.sparkline-low-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:sparkline-low-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "grid.sparkline-low-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "SparklineLowPointMoreColors": {
+   "kind": "button",
+   "command": "classic.sparkline-low-colors"
+  },
+  "SparklineFirstPointColorPicker": {
+   "kind": "menu"
+  },
+  "dna:sparkline-first-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "grid.sparkline-first-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:sparkline-first-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "grid.sparkline-first-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:sparkline-first-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "grid.sparkline-first-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:sparkline-first-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "grid.sparkline-first-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
+  },
+  "dna:sparkline-first-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "grid.sparkline-first-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:sparkline-first-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "grid.sparkline-first-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:sparkline-first-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "grid.sparkline-first-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:sparkline-first-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "grid.sparkline-first-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:sparkline-first-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "grid.sparkline-first-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:sparkline-first-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "grid.sparkline-first-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "SparklineFirstPointMoreColors": {
+   "kind": "button",
+   "command": "classic.sparkline-first-colors"
+  },
+  "SparklineLastPointColorPicker": {
+   "kind": "menu"
+  },
+  "dna:sparkline-last-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "grid.sparkline-last-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:sparkline-last-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "grid.sparkline-last-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:sparkline-last-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "grid.sparkline-last-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:sparkline-last-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "grid.sparkline-last-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
+  },
+  "dna:sparkline-last-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "grid.sparkline-last-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:sparkline-last-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "grid.sparkline-last-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:sparkline-last-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "grid.sparkline-last-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:sparkline-last-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "grid.sparkline-last-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:sparkline-last-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "grid.sparkline-last-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:sparkline-last-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "grid.sparkline-last-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "SparklineLastPointMoreColors": {
+   "kind": "button",
+   "command": "classic.sparkline-last-colors"
   }
  },
  "backstage": [
@@ -4541,7 +5251,493 @@
    "ref": "HelpTab"
   }
  ],
- "contextual_sets": [],
+ "contextual_sets": [
+  {
+   "key": "TabSetSparkline",
+   "label": "Sparkline",
+   "when": "target:sparkline",
+   "tabs": [
+    {
+     "key": "sparkline",
+     "ref": "TabSparklineDesign",
+     "children": [
+      {
+       "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle",
+       "ref": "GroupSparklineStyle",
+       "children": [
+        {
+         "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker",
+         "ref": "SparklineColorPicker",
+         "children": [
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.dark-red",
+           "ref": "dna:sparkline-color.dark-red"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.red",
+           "ref": "dna:sparkline-color.red"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.orange",
+           "ref": "dna:sparkline-color.orange"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.yellow",
+           "ref": "dna:sparkline-color.yellow"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.light-green",
+           "ref": "dna:sparkline-color.light-green"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.green",
+           "ref": "dna:sparkline-color.green"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.light-blue",
+           "ref": "dna:sparkline-color.light-blue"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.blue",
+           "ref": "dna:sparkline-color.blue"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.dark-blue",
+           "ref": "dna:sparkline-color.dark-blue"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.purple",
+           "ref": "dna:sparkline-color.purple"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineMoreColors",
+           "ref": "SparklineMoreColors"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery",
+           "ref": "SparklineLineWeightGallery",
+           "children": [
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery.0-25",
+             "ref": "dna:sparkline-weight.0-25"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery.0-5",
+             "ref": "dna:sparkline-weight.0-5"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery.0-75",
+             "ref": "dna:sparkline-weight.0-75"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery.1",
+             "ref": "dna:sparkline-weight.1"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery.1-5",
+             "ref": "dna:sparkline-weight.1-5"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery.2-25",
+             "ref": "dna:sparkline-weight.2-25"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery.3",
+             "ref": "dna:sparkline-weight.3"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery.4-5",
+             "ref": "dna:sparkline-weight.4-5"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery.6",
+             "ref": "dna:sparkline-weight.6"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineColorPicker.SparklineLineWeightGallery.SparklineCustomWeight",
+             "ref": "SparklineCustomWeight"
+            }
+           ]
+          }
+         ]
+        },
+        {
+         "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu",
+         "ref": "SparklineAccentColorMenu",
+         "children": [
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker",
+           "ref": "SparkLineNegativePointColorPicker",
+           "children": [
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.dark-red",
+             "ref": "dna:sparkline-negative-color.dark-red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.red",
+             "ref": "dna:sparkline-negative-color.red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.orange",
+             "ref": "dna:sparkline-negative-color.orange"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.yellow",
+             "ref": "dna:sparkline-negative-color.yellow"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.light-green",
+             "ref": "dna:sparkline-negative-color.light-green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.green",
+             "ref": "dna:sparkline-negative-color.green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.light-blue",
+             "ref": "dna:sparkline-negative-color.light-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.blue",
+             "ref": "dna:sparkline-negative-color.blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.dark-blue",
+             "ref": "dna:sparkline-negative-color.dark-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.purple",
+             "ref": "dna:sparkline-negative-color.purple"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparkLineNegativePointColorPicker.SparklineNegativePointMoreColors",
+             "ref": "SparklineNegativePointMoreColors"
+            }
+           ]
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker",
+           "ref": "SparklineMarkerColorPicker",
+           "children": [
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.dark-red",
+             "ref": "dna:sparkline-marker-color.dark-red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.red",
+             "ref": "dna:sparkline-marker-color.red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.orange",
+             "ref": "dna:sparkline-marker-color.orange"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.yellow",
+             "ref": "dna:sparkline-marker-color.yellow"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.light-green",
+             "ref": "dna:sparkline-marker-color.light-green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.green",
+             "ref": "dna:sparkline-marker-color.green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.light-blue",
+             "ref": "dna:sparkline-marker-color.light-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.blue",
+             "ref": "dna:sparkline-marker-color.blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.dark-blue",
+             "ref": "dna:sparkline-marker-color.dark-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.purple",
+             "ref": "dna:sparkline-marker-color.purple"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineMarkerColorPicker.SparklineMarkerMoreColors",
+             "ref": "SparklineMarkerMoreColors"
+            }
+           ]
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker",
+           "ref": "SparklineHighPointColorPicker",
+           "children": [
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.dark-red",
+             "ref": "dna:sparkline-high-color.dark-red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.red",
+             "ref": "dna:sparkline-high-color.red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.orange",
+             "ref": "dna:sparkline-high-color.orange"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.yellow",
+             "ref": "dna:sparkline-high-color.yellow"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.light-green",
+             "ref": "dna:sparkline-high-color.light-green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.green",
+             "ref": "dna:sparkline-high-color.green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.light-blue",
+             "ref": "dna:sparkline-high-color.light-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.blue",
+             "ref": "dna:sparkline-high-color.blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.dark-blue",
+             "ref": "dna:sparkline-high-color.dark-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.purple",
+             "ref": "dna:sparkline-high-color.purple"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineHighPointColorPicker.SparklineHighPointMoreColors",
+             "ref": "SparklineHighPointMoreColors"
+            }
+           ]
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker",
+           "ref": "SparklineLowPointColorPicker",
+           "children": [
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.dark-red",
+             "ref": "dna:sparkline-low-color.dark-red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.red",
+             "ref": "dna:sparkline-low-color.red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.orange",
+             "ref": "dna:sparkline-low-color.orange"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.yellow",
+             "ref": "dna:sparkline-low-color.yellow"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.light-green",
+             "ref": "dna:sparkline-low-color.light-green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.green",
+             "ref": "dna:sparkline-low-color.green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.light-blue",
+             "ref": "dna:sparkline-low-color.light-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.blue",
+             "ref": "dna:sparkline-low-color.blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.dark-blue",
+             "ref": "dna:sparkline-low-color.dark-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.purple",
+             "ref": "dna:sparkline-low-color.purple"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLowPointColorPicker.SparklineLowPointMoreColors",
+             "ref": "SparklineLowPointMoreColors"
+            }
+           ]
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker",
+           "ref": "SparklineFirstPointColorPicker",
+           "children": [
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.dark-red",
+             "ref": "dna:sparkline-first-color.dark-red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.red",
+             "ref": "dna:sparkline-first-color.red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.orange",
+             "ref": "dna:sparkline-first-color.orange"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.yellow",
+             "ref": "dna:sparkline-first-color.yellow"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.light-green",
+             "ref": "dna:sparkline-first-color.light-green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.green",
+             "ref": "dna:sparkline-first-color.green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.light-blue",
+             "ref": "dna:sparkline-first-color.light-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.blue",
+             "ref": "dna:sparkline-first-color.blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.dark-blue",
+             "ref": "dna:sparkline-first-color.dark-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.purple",
+             "ref": "dna:sparkline-first-color.purple"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineFirstPointColorPicker.SparklineFirstPointMoreColors",
+             "ref": "SparklineFirstPointMoreColors"
+            }
+           ]
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker",
+           "ref": "SparklineLastPointColorPicker",
+           "children": [
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.dark-red",
+             "ref": "dna:sparkline-last-color.dark-red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.red",
+             "ref": "dna:sparkline-last-color.red"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.orange",
+             "ref": "dna:sparkline-last-color.orange"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.yellow",
+             "ref": "dna:sparkline-last-color.yellow"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.light-green",
+             "ref": "dna:sparkline-last-color.light-green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.green",
+             "ref": "dna:sparkline-last-color.green"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.light-blue",
+             "ref": "dna:sparkline-last-color.light-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.blue",
+             "ref": "dna:sparkline-last-color.blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.dark-blue",
+             "ref": "dna:sparkline-last-color.dark-blue"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.purple",
+             "ref": "dna:sparkline-last-color.purple"
+            },
+            {
+             "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineStyle.SparklineAccentColorMenu.SparklineLastPointColorPicker.SparklineLastPointMoreColors",
+             "ref": "SparklineLastPointMoreColors"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup",
+       "ref": "GroupSparklineGroup",
+       "children": [
+        {
+         "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu",
+         "ref": "SparklineAxisMenu",
+         "children": [
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.horizontal",
+           "ref": "dna:sparkline-axis.horizontal"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineAxisGeneralType",
+           "ref": "SparklineAxisGeneralType"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineAxisDateType",
+           "ref": "SparklineAxisDateType"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineHorizontalAxisToggle",
+           "ref": "SparklineHorizontalAxisToggle"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklinePlotDataRightToLeft",
+           "ref": "SparklinePlotDataRightToLeft"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.minimum",
+           "ref": "dna:sparkline-axis.minimum"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineVerticalAxisAutomaticMinimumValue",
+           "ref": "SparklineVerticalAxisAutomaticMinimumValue"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineVerticalAxisSameMinimumValue",
+           "ref": "SparklineVerticalAxisSameMinimumValue"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineVerticalAxisCustomMinimumValue",
+           "ref": "SparklineVerticalAxisCustomMinimumValue"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.maximum",
+           "ref": "dna:sparkline-axis.maximum"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineVerticalAxisAutomaticMaximumValue",
+           "ref": "SparklineVerticalAxisAutomaticMaximumValue"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineVerticalAxisSameMaximumValue",
+           "ref": "SparklineVerticalAxisSameMaximumValue"
+          },
+          {
+           "key": "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineVerticalAxisCustomMaximumValue",
+           "ref": "SparklineVerticalAxisCustomMaximumValue"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ],
  "qat": [
   {
    "key": "1",

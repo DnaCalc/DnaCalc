@@ -1017,7 +1017,7 @@ fn control(session: Session, host: Host, family: &'static Family, field: Field) 
             view! {
                 <fieldset class=class data-field=id hidden=hidden>
                     <legend>{label(field.label)}</legend>
-                    <label><input type="radio" name=id value="none" disabled=move || !enabled()
+                    <label hidden=none.is_empty()><input type="radio" name=id value="none" disabled=move || !enabled()
                         prop:checked=move || chosen().as_deref() == Some("none") on:change=pick/>{none}</label>
                     <p>"Theme Colors"</p>
                     <div class="dna-dialog-swatches">

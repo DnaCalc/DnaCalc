@@ -2130,7 +2130,14 @@ impl Session {
         let sheet = active.map(|at| Sheet(at.0, at.1));
         let on_sheet = inner.geometry.get().map(|(sheet, _)| sheet) == sheet;
         let protected = |read: fn(Self) -> bool| if aim { read(self) } else { untrack(|| read(self)) };
+        let sparkline = self.local::<crate::sparklines::ActiveSparkline>().0;
+        let sparkline = match spec.state {
+            Some(crate::commands::StateBinding::Sparkline(_)) if aim => sparkline.get(),
+            Some(crate::commands::StateBinding::Sparkline(_)) => sparkline.get_untracked(),
+            _ => None,
+        };
         let mut state = spec.state(&context, &StateFacts {
+            sparkline: sparkline.as_deref(),
             stamp,
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
             format: fact(&format, |facts| Some(facts.active) == active),
