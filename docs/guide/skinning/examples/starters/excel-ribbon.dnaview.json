@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "eb560b0d03571260",
+      "revision": "161247518c1a4d98",
       "tabs": [
         {
           "command": "file.page",
@@ -3494,15 +3494,13 @@
               "line": "tall"
             },
             {
+              "command": "classic.symbol",
+              "icon": "symbol",
               "id": "TabInsert.GroupInsertSymbols.SymbolInsert",
               "keytip": "U",
               "kind": "button",
               "label": "Symbol...",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             }
           ],
           "keytip": "N",
@@ -4705,16 +4703,20 @@
             {
               "children": [
                 {
+                  "args": "",
+                  "command": "classic.use-name",
+                  "id": "TabFormulas.GroupNamedCells.NameUseInFormula.Name",
+                  "kind": "button",
+                  "label": "No Defined Names"
+                },
+                {
+                  "command": "classic.paste-name",
                   "id": "TabFormulas.GroupNamedCells.NameUseInFormula.NamePasteName",
                   "kind": "button",
-                  "label": "Paste Names...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Paste Names..."
                 }
               ],
-              "id": "TabFormulas.GroupNamedCells.NameUseInFormula",
+              "id": "m-s",
               "keytip": "S",
               "kind": "menu",
               "label": "Use in Formula",
@@ -5687,15 +5689,12 @@
               "line": "second-of-three"
             },
             {
+              "command": "classic.advanced-filter",
               "id": "TabData.GroupSortFilter.AdvancedFilterDialog",
               "keytip": "Q",
               "kind": "button",
               "label": "Advanced...",
-              "line": "third-of-three",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "third-of-three"
             },
             {
               "id": "a-v",
@@ -5738,24 +5737,18 @@
                   "label": "Data Validation..."
                 },
                 {
+                  "command": "grid.circle-invalid-data",
                   "id": "TabData.GroupDataTools.DataValidationMenu.DataValidationCircleInvalid",
                   "keytip": "I",
                   "kind": "button",
-                  "label": "Circle Invalid Data",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Circle Invalid Data"
                 },
                 {
+                  "command": "grid.clear-validation-circles",
                   "id": "TabData.GroupDataTools.DataValidationMenu.DataValidationClearValidationCircles",
                   "keytip": "R",
                   "kind": "button",
-                  "label": "Clear Validation Circles",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Clear Validation Circles"
                 }
               ],
               "id": "a-v-menu",
@@ -5865,14 +5858,11 @@
                   "label": "Ungroup..."
                 },
                 {
+                  "command": "grid.clear-outline",
                   "id": "TabData.GroupOutline.OutlineUngroupMenu.OutlineClear",
                   "keytip": "C",
                   "kind": "button",
-                  "label": "Clear Outline",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Clear Outline"
                 }
               ],
               "id": "a-u",
@@ -5954,15 +5944,12 @@
               }
             },
             {
+              "command": "classic.workbook-statistics",
               "id": "TabReview.GroupProofing.StatusWorkbookStatistics",
               "keytip": "B",
               "kind": "button",
               "label": "Workbook Statistics",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "id": "TabReview.GroupPerformance",
