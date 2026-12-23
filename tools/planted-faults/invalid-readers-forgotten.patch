@@ -1,0 +1,17 @@
+Bead: dc-hpng4
+Fault: Under manual calculation the readers of an invalidated formula are no longer looked at by the next command.
+
+diff --git a/crates/calc-engine/src/recalc.rs b/crates/calc-engine/src/recalc.rs
+--- a/crates/calc-engine/src/recalc.rs
++++ b/crates/calc-engine/src/recalc.rs
+@@ -1494,7 +1494,9 @@ fn begin_with_scope(
+         let readers = dirty_closure(state, inputs, invalid.iter().copied().collect(), &|node| {
+             invalidation_areas(state, inputs, node)
+         });
+-        state.certificate_candidates.extend(readers.members().iter().copied());
++        if readers.members().iter().any(|node| !state.certificate_candidates.contains(node)) {
++            PLANTED_FAULT_REACHED!();
++        }
+         state.contract.invalidate(invalid);
+     }
+     let demanded = state.contract.demanded.clone();

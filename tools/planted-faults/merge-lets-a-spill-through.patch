@@ -1,0 +1,15 @@
+Bead: dc-0hs9q
+Fault: A merged area does not block a spill (review finding G4).
+
+diff --git a/crates/calc-engine/src/recalc.rs b/crates/calc-engine/src/recalc.rs
+--- a/crates/calc-engine/src/recalc.rs
++++ b/crates/calc-engine/src/recalc.rs
+@@ -8831,7 +8831,7 @@ fn collision(
+     // A merge blocks a spill whether or not its cells hold anything (dc-0hs9q).
+     let merges = crate::spill::merged_areas(view.state, inputs, extent.sheet());
+     if merges.iter().any(|merge| spill::merge_blocks(extent, *merge)) {
+-        return Collision::Blocked;
++        PLANTED_FAULT_REACHED!();
+     }
+     let definitions = inputs.definitions();
+     if definitions.unloaded_in(extent).next().is_some() {

@@ -1,0 +1,19 @@
+Bead: dc-j9k.589
+Functions: PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC
+Fault: A value that stands several times ranks as one from the middle of them and not as the first.
+
+diff --git a/crates/calc-func/src/ported/percentrank_common.rs b/crates/calc-func/src/ported/percentrank_common.rs
+--- a/crates/calc-func/src/ported/percentrank_common.rs
++++ b/crates/calc-func/src/ported/percentrank_common.rs
+@@ -77,7 +77,10 @@ pub fn percentrank(
+         }
+         // An exact hit on duplicates ranks the first of them: the count strictly below
+         // (Excel 16.0 b20625, dc-j9k.589).
+-        exact_rank(below, values.len(), mode)
++        if equal > 1 {
++            PLANTED_FAULT_REACHED!();
++        }
++        exact_rank(below + equal / 2, values.len(), mode)
+     } else {
+         let (Some(lower_x), Some(upper_x), Some(far)) = (nearest_below, nearest_above, far) else {
+             unreachable!("x lies between two values");

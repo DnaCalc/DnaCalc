@@ -1,0 +1,22 @@
+Bead: dc-7odft
+Functions: DMAX DMIN
+Fault: Two numbers alike in 15 digits count as equal, so the first of them is taken as the largest.
+
+diff --git a/crates/calc-func/src/catalogue/database.rs b/crates/calc-func/src/catalogue/database.rs
+--- a/crates/calc-func/src/catalogue/database.rs
++++ b/crates/calc-func/src/catalogue/database.rs
+@@ -579,10 +579,10 @@ fn database(
+                     Some(prior) => {
+                         // Bit for bit as MAX and MIN, not to 15 digits as the operators compare:
+                         // 2^53 is above 2^53 - 1 (Excel 16.0.20625, dc-7odft).
+-                        let order = match n.partial_cmp(&prior) {
+-                            Some(order) => order,
+-                            None => super::comparison::overflow_numbers(site, n, prior)?,
+-                        };
++                        let order = super::comparison::overflow_numbers(site, n, prior)?;
++                        if n.partial_cmp(&prior).is_some_and(|right| right != order) {
++                            PLANTED_FAULT_REACHED!();
++                        }
+                         if kind == Kind::Max { order.is_gt() } else { order.is_lt() }
+                     }
+                 };

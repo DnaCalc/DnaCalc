@@ -4,7 +4,7 @@
 //! `--cover` builds it a second time, in a target folder of its own, with a counter in every branch of
 //! this workspace's code and its dependencies, so that a case is also kept for reaching new code.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 pub const USAGE: &str = "cargo xtask workbook-fuzz [--cover] run [--seconds <S>] [--jobs <N>] [--seed <N>] \
@@ -25,6 +25,40 @@ fn host() -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Builds the fuzzer of the sources in `root` under `target`; the program.
+pub(crate) fn build(root: &Path, target: &Path, cover: bool) -> Result<PathBuf, String> {
+    let mut build = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    build.current_dir(root).args([
+        "build",
+        "--profile",
+        "fuzz",
+        "-p",
+        "workbook-cases",
+        "--bin",
+        "workbook-fuzz",
+    ]);
+    let mut program = target.to_owned();
+    if cover {
+        let host = host().ok_or("rustc -vV names no host")?;
+        program.push("cover");
+        build
+            .args(["--target", &host])
+            .env("RUSTFLAGS", COUNTERS)
+            .arg("--target-dir")
+            .arg(&program);
+        program.push(host);
+    } else {
+        build.arg("--target-dir").arg(&program);
+    }
+    program.push("fuzz");
+    program.push(format!("workbook-fuzz{}", std::env::consts::EXE_SUFFIX));
+    match build.status() {
+        Ok(status) if status.success() => Ok(program),
+        Ok(_) => Err("the build failed".to_owned()),
+        Err(why) => Err(format!("cargo: {why}")),
+    }
+}
+
 pub fn run(args: &[String]) -> ExitCode {
     // The readers need no optimised build, and a nightly step runs them.
     if args.first().is_some_and(|verb| verb == "files") {
@@ -37,40 +71,13 @@ pub fn run(args: &[String]) -> ExitCode {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), Into::into);
-    let mut build = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    build.args([
-        "build",
-        "--profile",
-        "fuzz",
-        "-p",
-        "workbook-cases",
-        "--bin",
-        "workbook-fuzz",
-    ]);
-    let mut program = target.clone();
-    if cover {
-        let Some(host) = host() else {
-            eprintln!("workbook-fuzz: rustc -vV names no host");
-            return ExitCode::from(2);
-        };
-        program.push("cover");
-        build
-            .args(["--target", &host])
-            .arg("--target-dir")
-            .arg(&program)
-            .env("RUSTFLAGS", COUNTERS);
-        program.push(host);
-    }
-    program.push("fuzz");
-    program.push(format!("workbook-fuzz{}", std::env::consts::EXE_SUFFIX));
-    match build.status() {
-        Ok(status) if status.success() => {}
-        Ok(_) => return ExitCode::from(2),
+    let program = match build(&root, &target, cover) {
+        Ok(program) => program,
         Err(why) => {
-            eprintln!("workbook-fuzz: cargo: {why}");
+            eprintln!("workbook-fuzz: {why}");
             return ExitCode::from(2);
         }
-    }
+    };
     match Command::new(&program).args(args).status() {
         Ok(status) => ExitCode::from(
             status

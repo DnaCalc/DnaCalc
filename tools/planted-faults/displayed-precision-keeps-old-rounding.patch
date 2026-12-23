@@ -1,0 +1,19 @@
+Bead: dc-c9oeh
+Fault: With precision as displayed, a new number format leaves the old rounded value (review finding N2).
+
+diff --git a/crates/calc-engine/src/edit.rs b/crates/calc-engine/src/edit.rs
+--- a/crates/calc-engine/src/edit.rs
++++ b/crates/calc-engine/src/edit.rs
+@@ -790,7 +790,11 @@ pub fn prepare_edit<'s, 'r>(
+         NodeChange::Replaced { node, .. } | NodeChange::Removed { node, .. } => Some(*node),
+         _ => None,
+     }));
+-    let rounded_again = rounded_again(state, inputs, change, &leaving);
++    let mut rounded_again = rounded_again(state, inputs, change, &leaving);
++    if !rounded_again.is_empty() {
++        PLANTED_FAULT_REACHED!();
++        rounded_again.clear();
++    }
+     roots.extend(rounded_again.iter().copied());
+     if schema_changed || dimensions_pending.is_some() {
+         roots.extend(state.nodes().map(|n| n.id()));

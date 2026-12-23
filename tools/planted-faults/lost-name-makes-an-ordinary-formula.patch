@@ -1,0 +1,20 @@
+Bead: dc-v3ikr.35
+Fault: =Rate typed again after the sheet of the name was deleted becomes an ordinary formula and shows =@Rate.
+
+diff --git a/crates/calc-fml/src/array_form.rs b/crates/calc-fml/src/array_form.rs
+--- a/crates/calc-fml/src/array_form.rs
++++ b/crates/calc-fml/src/array_form.rs
+@@ -301,7 +301,12 @@ fn is_constant(formula: &str) -> bool {
+         || quoted.is_some_and(|inside| !inside.replace("\"\"", "").contains('"'))
+         || text.eq_ignore_ascii_case("TRUE")
+         || text.eq_ignore_ascii_case("FALSE")
+-        || (text.starts_with('#') && !is_lost_area(text))
++        || (text.starts_with('#') && {
++            if is_lost_area(text) {
++                PLANTED_FAULT_REACHED!();
++            }
++            true
++        })
+ }
+ 
+ /// Whether a name's formula is a reference that has lost its sheet, `#REF!` or `#REF!$B$2:$C$3`. It makes a

@@ -1,0 +1,17 @@
+Bead: dc-v3ikr.37
+Fault: Undoing the deletion of a sheet or of rows brings formulas back without what they showed.
+
+diff --git a/crates/calc-host/src/history.rs b/crates/calc-host/src/history.rs
+--- a/crates/calc-host/src/history.rs
++++ b/crates/calc-host/src/history.rs
+@@ -75,6 +75,10 @@ impl Inverse {
+         let Inverse::Restore { deleted, .. } = self else {
+             return;
+         };
++        PLANTED_FAULT_REACHED!();
++        if engine.nodes().next().is_some() {
++            return;
++        }
+         let mut sheets = Vec::new();
+         let mut axes = Vec::new();
+         for edit in edits {

@@ -1,0 +1,23 @@
+Bead: dc-ztvv.26.127
+Functions: DATEDIF
+Fault: DATEDIF "yd" counts the days in the start year alone, and so takes the wrong February.
+
+diff --git a/crates/calc-func/src/ported/date_kernels.rs b/crates/calc-func/src/ported/date_kernels.rs
+--- a/crates/calc-func/src/ported/date_kernels.rs
++++ b/crates/calc-func/src/ported/date_kernels.rs
+@@ -462,7 +462,14 @@ pub(crate) fn datedif(start_serial: f64, end_serial: f64, unit: DateDiffUnit) ->
+                     }
+                 })
+                 .sum();
+-            Ok((walked as f64) + remaining_days())
++            let right = (walked as f64) + remaining_days();
++            let year = sy + i64::from((em, ed) < (sm, sd));
++            let end = excel_serial_from_ymd(DateSystem::System1900, year, em, ed).ok_or(W::Num)?;
++            let old = end - rounded_start as f64;
++            if old != right {
++                PLANTED_FAULT_REACHED!();
++            }
++            Ok(old)
+         }
+         DateDiffUnit::Md => Ok(remaining_days()),
+     }

@@ -1,0 +1,17 @@
+Bead: dc-gxxk3
+Fault: Formulas that read a table do not see that it was resized or renamed (review finding G3).
+
+diff --git a/crates/calc-engine/src/edit.rs b/crates/calc-engine/src/edit.rs
+--- a/crates/calc-engine/src/edit.rs
++++ b/crates/calc-engine/src/edit.rs
+@@ -667,6 +667,10 @@ pub fn prepare_edit<'s, 'r>(
+             let tables = inputs.definitions().tables();
+             !crate::read::same_table_bindings(tables, next)
+         });
++    if tables_changed {
++        PLANTED_FAULT_REACHED!();
++    }
++    let tables_changed = false;
+     let schema_changed = tables_changed || !relinked_books.is_empty() || change.operations.iter().any(|op| {
+         matches!(
+             op,
