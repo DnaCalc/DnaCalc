@@ -9341,10 +9341,11 @@ fn classic_print_at_end_lists_each_legacy_note_once_after_the_worksheet() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn classic_print_notes_keep_entries_together_wrap_and_go_on_over_pages() {
+fn classic_print_notes_follow_each_other_wrap_and_go_on_over_pages() {
     let (host, sheet) = workbook();
     let at = |r| Key(sheet.0, sheet.1, r, 1);
-    let long = "Line\n".repeat(30);
+    let numbered = |count| (1..=count).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\n");
+    let long = numbered(30);
     add_review_note(&host, at(1), &long, false);
     add_review_note(&host, at(2), &long, false);
     add_review_note(&host, at(3), &"W".repeat(100), false);
@@ -9358,8 +9359,11 @@ fn classic_print_notes_keep_entries_together_wrap_and_go_on_over_pages() {
     setup(1, PrintComments::AtEndOfSheet);
     let preview = ask(&operator, selected(1, 2));
     assert_eq!(preview.plan.pages.len(), 1);
-    assert_eq!(preview.plan.note_pages, [vec![at(1)], vec![at(2)]]);
-    assert_eq!(preview.notes, [long.clone(), long]);
+    // The second note begins under the first and goes on over the next page, as in Excel (dc-971p.57).
+    assert_eq!(preview.plan.note_pages, [vec![at(1), at(2)], vec![at(2)]]);
+    assert_eq!(preview.notes[0], long);
+    assert_eq!(preview.notes[1..].join("\n"), long);
+    assert_eq!(preview.note_marks.iter().map(|marks| marks.continued).collect::<Vec<_>>(), [false, false, true]);
     let before = stamp();
     // A long line wraps, and nothing of it is lost.
     let wrapped = ask(&operator, selected(3, 3));
@@ -9371,7 +9375,7 @@ fn classic_print_notes_keep_entries_together_wrap_and_go_on_over_pages() {
     assert!(bare.plan.note_pages.is_empty() && bare.notes.is_empty());
     assert_eq!(stamp().model, before.model);
     // A note longer than a page goes on over the next one, and the next note follows it.
-    let lines = (1..=100).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\n");
+    let lines = numbered(100);
     add_review_note(&host, at(7), &lines, false);
     add_review_note(&host, at(8), "Short", false);
     let split = ask(&operator, selected(7, 8));

@@ -299,6 +299,8 @@ pub struct Chart {
     pub name: String,
     /// Whether the frame's `xdr:cNvPr` carries `hidden="1"` (`ChartObject.Visible = False`, dc-oxh8w.3).
     pub hidden: bool,
+    /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.
+    pub prints: bool,
     pub anchor: ChartAnchor,
     /// The shape identity (`xdr:cNvPr id`) a chart this session made is written with: Excel's
     /// default name `Chart N` is its id less one, and the sheet's charts and shapes share one

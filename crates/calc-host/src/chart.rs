@@ -422,6 +422,11 @@ impl HostState {
         self.charts_matching(sheet, |chart| !chart.hidden, false)
     }
 
+    /// As [`HostState::charts`], without the charts set not to print.
+    pub fn printed_charts(&self, sheet: SheetId) -> (Vec<ChartView>, usize) {
+        self.charts_matching(sheet, |chart| chart.prints && !chart.hidden, false)
+    }
+
     pub(crate) fn chart_view_by_part(
         &self,
         sheet: SheetId,
@@ -3842,6 +3847,7 @@ pub(crate) fn assemble(
         part,
         name,
         hidden: false,
+        prints: true,
         anchor: new.anchor,
         drawing_id: new.drawing_id,
         lang: Some(host.run_language()),
