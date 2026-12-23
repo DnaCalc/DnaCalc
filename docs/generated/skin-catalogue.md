@@ -122,7 +122,7 @@ A browser and the system keep some chords for themselves, and those never reach 
 
 ## Commands
 
-199 of 640 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
+384 of 640 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
 
 | Command | Label | What it does | Arguments | Runs when | State | Keys (layer) | Office | Needs |
 |---|---|---|---|---|---|---|---|---|
@@ -333,141 +333,141 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `forms.title` | Set page title |  | `{}` | view:forms && writable |  |  |  |  |
 | `forms.toggle-input` | Change input behaviour |  |  | view:forms && writable |  |  |  |  |
 | `forms.toggle-picker` | Classic Companion |  |  | view:forms |  |  |  |  |
-| `grid.add-selection` | Add cell to selection |  | `{}` | block:grid && mode:ready |  |  |  |  |
-| `grid.add-selection-mode` | Add to Selection |  |  | block:grid && mode:ready |  | Shift+F8 (view) |  |  |
+| `grid.add-selection` | Add cell to selection | Extends the selection to the cell given as the argument. | `{}` | block:grid && mode:ready |  |  |  |  |
+| `grid.add-selection-mode` | Add to Selection | Turns Add to Selection on or off. While it is on, the keys move a second range that is added to what is selected. |  | block:grid && mode:ready |  | Shift+F8 (view) |  |  |
 | `grid.align-bottom` | Bottom Align | Aligns the selected cells to the bottom. |  | block:grid && mode:ready && writable | vertical:bottom |  | AlignBottomExcel |  |
 | `grid.align-center` | Center | Centres the selected cells. On cells that are centred already it gives them General again. |  | block:grid && mode:ready && writable | horizontal:center |  | AlignCenter |  |
 | `grid.align-left` | Align Left | Aligns the selected cells to the left. On cells that are aligned so already it gives them General again. |  | block:grid && mode:ready && writable | horizontal:left |  | AlignLeft |  |
 | `grid.align-middle` | Middle Align | Aligns the selected cells to the middle. A second press gives them Excel's default, the bottom, again. |  | block:grid && mode:ready && writable | vertical:center |  | AlignMiddleExcel |  |
 | `grid.align-right` | Align Right | Aligns the selected cells to the right. On cells that are aligned so already it gives them General again. |  | block:grid && mode:ready && writable | horizontal:right |  | AlignRight |  |
 | `grid.align-top` | Top Align | Aligns the selected cells to the top. A second press gives them Excel's default, the bottom, again. |  | block:grid && mode:ready && writable | vertical:top |  | AlignTopExcel |  |
-| `grid.all-borders` | All Borders |  |  | block:grid && mode:ready && writable |  |  | BordersAll |  |
-| `grid.anchor-reference` | Cycle reference anchors |  |  | block:grid && editing && writable |  | F4 (view), F4 (editor) |  |  |
+| `grid.all-borders` | All Borders | Draws a thin border on every edge of every cell in the one selected range. |  | block:grid && mode:ready && writable |  |  | BordersAll |  |
+| `grid.anchor-reference` | Cycle reference anchors | While editing a formula, cycles the reference at the caret through its absolute and relative forms. |  | block:grid && editing && writable |  | F4 (view), F4 (editor) |  |  |
 | `grid.angle-clockwise` | Angle Clockwise | Turns the text of the selected cells 45 degrees down. A second press sets it level again. |  | block:grid && mode:ready && writable | orientation:-45 |  | TextOrientationAngleClockwise |  |
 | `grid.angle-counterclockwise` | Angle Counterclockwise | Turns the text of the selected cells 45 degrees up. A second press sets it level again. |  | block:grid && mode:ready && writable | orientation:45 |  | TextOrientationAngleCounterclockwise |  |
-| `grid.apply-cell-menu-choice` | Apply Cell Menu Choice |  |  | block:grid && mode:ready |  | Enter (component), Space (component) |  |  |
-| `grid.apply-column-entry` | Pick Cell Entry |  | `{}` | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
-| `grid.apply-column-filter` | Apply Column Filter |  |  | block:grid && mode:ready && writable |  | Enter (component) |  |  |
-| `grid.apply-fill-choice` | Apply Fill Choice |  |  | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
-| `grid.apply-range-drop-choice` | Apply Range Drop Choice |  |  | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
+| `grid.apply-cell-menu-choice` | Apply Cell Menu Choice | Runs the choice that has the focus in the open cell menu. |  | block:grid && mode:ready |  | Enter (component), Space (component) |  |  |
+| `grid.apply-column-entry` | Pick Cell Entry | Enters the entry picked in the open list, or the one at the position given as the argument, into the cell. | `{}` | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
+| `grid.apply-column-filter` | Apply Column Filter | Applies the values ticked in the open filter list to the column. With every value ticked it clears the column's filter. |  | block:grid && mode:ready && writable |  | Enter (component) |  |  |
+| `grid.apply-fill-choice` | Apply Fill Choice | Runs the choice that has the focus in the open fill menu. |  | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
+| `grid.apply-range-drop-choice` | Apply Range Drop Choice | Runs the choice that has the focus in the open drop menu. |  | block:grid && mode:ready && writable |  | Enter (component), Space (component) |  |  |
 | `grid.auto-average` | Average | AutoSum with AVERAGE in place of SUM. |  | block:grid && mode:ready && writable |  |  | AutoSumAverage |  |
 | `grid.auto-count` | Count Numbers | AutoSum with COUNT in place of SUM. |  | block:grid && mode:ready && writable |  |  | AutoSumCount |  |
 | `grid.auto-max` | Max | AutoSum with MAX in place of SUM. |  | block:grid && mode:ready && writable |  |  | AutoSumMax |  |
 | `grid.auto-min` | Min | AutoSum with MIN in place of SUM. |  | block:grid && mode:ready && writable |  |  | AutoSumMin |  |
 | `grid.auto-sum` | AutoSum | AutoSum. On one cell it drafts =SUM over the unbroken numbers above it, or else to its left; on a selected line of blank cells it enters the totals. |  | block:grid && mode:ready && writable |  | Alt+= (view) | AutoSum, AutoSumMenu |  |
-| `grid.autofit-columns` | AutoFit Column Width |  | `{}` | block:grid && mode:ready && writable |  |  | ColumnWidthAutoFit |  |
-| `grid.autofit-rows` | AutoFit Row Height |  | `{}` | block:grid && mode:ready && writable |  |  | RowHeightAutoFit |  |
-| `grid.bold` | Bold |  |  | block:grid && mode:ready && writable | bold | Ctrl+B (view), Ctrl+2 (view) | Bold |  |
-| `grid.bottom-border` | Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderBottomNoToggle, BordersGallery |  |
-| `grid.cell-dragging-off` | Disable Fill Handle and Cell Drag-and-Drop |  |  | block:grid && mode:ready |  |  |  |  |
-| `grid.cell-dragging-on` | Enable Fill Handle and Cell Drag-and-Drop |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.autofit-columns` | AutoFit Column Width | Fits the width of the selected columns to what they hold. With a column number as the argument it fits that column, as a double click on its divider does. | `{}` | block:grid && mode:ready && writable |  |  | ColumnWidthAutoFit |  |
+| `grid.autofit-rows` | AutoFit Row Height | Fits the height of the selected rows to what they hold. With a row number as the argument it fits that row, as a double click on its divider does. | `{}` | block:grid && mode:ready && writable |  |  | RowHeightAutoFit |  |
+| `grid.bold` | Bold | Turns bold on or off for the selected cells, from the state the selected cells share, or the active cell's where they differ. |  | block:grid && mode:ready && writable | bold | Ctrl+B (view), Ctrl+2 (view) | Bold |  |
+| `grid.bottom-border` | Bottom Border | Draws a border along the bottom of the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderBottomNoToggle, BordersGallery |  |
+| `grid.cell-dragging-off` | Disable Fill Handle and Cell Drag-and-Drop | Stops the fill handle and dragging of selected cells in this window, and ends a drag that is under way. |  | block:grid && mode:ready |  |  |  |  |
+| `grid.cell-dragging-on` | Enable Fill Handle and Cell Drag-and-Drop | Allows the fill handle and dragging of selected cells in this window. |  | block:grid && mode:ready |  |  |  |  |
 | `grid.cell-style` | Cell Styles | Applies the cell style named in the argument to the selected cells. | `{"minLength":1,"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.center-across-selection` | Center Across Selection | Centres each row's text across the selected cells without merging them. A second press gives General again. |  | block:grid && mode:ready && writable | horizontal:centeracrossselection |  | CenterAcrossSelection |  |
-| `grid.clear-all` | Clear All |  |  | block:grid && mode:ready && writable |  |  | ClearAll |  |
-| `grid.clear-and-edit` | Clear and edit the cell |  |  | block:grid && mode:ready && writable |  | Backspace (view) |  |  |
-| `grid.clear-contents` | Clear Contents |  |  | block:grid && mode:ready && writable |  | Delete (view) | ClearContents |  |
-| `grid.clear-filter` | Clear Filter |  |  | block:grid && mode:ready && writable |  |  | SortClear |  |
-| `grid.clear-formats` | Clear Formats |  |  | block:grid && mode:ready && writable |  |  | ClearFormats |  |
-| `grid.clear-hyperlinks` | Clear Hyperlinks |  |  | block:grid && mode:ready && writable |  |  | HyperlinksClear |  |
-| `grid.clear-notes` | Clear Comments and Notes |  |  | block:grid && mode:ready && writable |  |  | ClearThreadedCommentsAndNotes |  |
-| `grid.clear-rules` | Clear Rules from Selected Cells |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingClearSelectedCells |  |
-| `grid.clear-sheet-rules` | Clear Rules from Entire Sheet |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingClearSheet |  |
-| `grid.clear-traces` | Remove All Arrows |  |  | block:grid && mode:ready |  |  | TraceRemoveAllArrows |  |
-| `grid.collapse-cell-menu` | Close Submenu |  |  | block:grid && mode:ready |  | ArrowLeft (component) |  |  |
+| `grid.clear-all` | Clear All | Clears everything from the selected cells: contents, formats, notes, links, validation and merges. |  | block:grid && mode:ready && writable |  |  | ClearAll |  |
+| `grid.clear-and-edit` | Clear and edit the cell | Empties the active cell's entry and starts editing it. Nothing changes in the workbook until the entry is entered. |  | block:grid && mode:ready && writable |  | Backspace (view) |  |  |
+| `grid.clear-contents` | Clear Contents | Clears what the selected cells hold. Their formats stay. |  | block:grid && mode:ready && writable |  | Delete (view) | ClearContents |  |
+| `grid.clear-filter` | Clear Filter | Clears the filter of the list or table at the active cell, so that all its rows show. |  | block:grid && mode:ready && writable |  |  | SortClear |  |
+| `grid.clear-formats` | Clear Formats | Clears the cell formats, conditional formats and merges of the selected cells. Their contents stay. |  | block:grid && mode:ready && writable |  |  | ClearFormats |  |
+| `grid.clear-hyperlinks` | Clear Hyperlinks | Takes the hyperlinks off the selected cells. The cells keep their text and format. |  | block:grid && mode:ready && writable |  |  | HyperlinksClear |  |
+| `grid.clear-notes` | Clear Comments and Notes | Clears the comments and notes of the selected cells. |  | block:grid && mode:ready && writable |  |  | ClearThreadedCommentsAndNotes |  |
+| `grid.clear-rules` | Clear Rules from Selected Cells | Takes the conditional formatting rules off the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingClearSelectedCells |  |
+| `grid.clear-sheet-rules` | Clear Rules from Entire Sheet | Takes every conditional formatting rule off the active sheet. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingClearSheet |  |
+| `grid.clear-traces` | Remove All Arrows | Takes the tracer arrows off the active sheet. |  | block:grid && mode:ready |  |  | TraceRemoveAllArrows |  |
+| `grid.collapse-cell-menu` | Close Submenu | Closes the open submenu of the cell menu. |  | block:grid && mode:ready |  | ArrowLeft (component) |  |  |
 | `grid.color-scale` | Color Scales | Adds a colour scale rule of conditional formatting to the selected cells: one of the listed two- or three-colour scales. | `{"enum":["green-yellow-red","red-yellow-green","green-white-red","red-white-green","blue-white-red","red-white-blue","white-red","red-white","green-white","white-green","green-yellow","yellow-green"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.comma-style` | Comma Style | Gives the selected cells the Comma Style number format. |  | block:grid && mode:ready && writable | number-format:_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_) |  | CommaStyle |  |
-| `grid.commit-legacy-array` | Enter Array Formula |  |  | block:grid && editing && writable |  | Ctrl+Shift+Enter (view), Ctrl+Shift+Enter (editor) |  |  |
-| `grid.commit-selection` | Enter in Selection |  |  | block:grid && editing && writable |  | Ctrl+Enter (view), Ctrl+Enter (editor) |  |  |
+| `grid.commit-legacy-array` | Enter Array Formula | Enters what is being typed as one array formula over the selected range. |  | block:grid && editing && writable |  | Ctrl+Shift+Enter (view), Ctrl+Shift+Enter (editor) |  |  |
+| `grid.commit-selection` | Enter in Selection | Enters what is being typed into every selected cell. |  | block:grid && editing && writable |  | Ctrl+Enter (view), Ctrl+Enter (editor) |  |  |
 | `grid.copy-formula-above` | Copy the formula from above | Copies the formula of the cell above into the active cell. Nothing happens in row 1. |  | block:grid && !mode:key-tips && !mode:object && !mode:point && writable |  | Ctrl+' (view), Ctrl+' (editor) |  |  |
-| `grid.copy-range` | Copy Selected Cells |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.copy-range` | Copy Selected Cells | Copies the selected range, or the range named in the arguments, to the destination given. The worksheet sends it after a drag. | `{}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.copy-value-above` | Copy the value from above | Copies the value of the cell above into the active cell. Nothing happens in row 1. |  | block:grid && !mode:key-tips && !mode:object && !mode:point && writable |  | Ctrl+Shift+" (view), Ctrl+Shift+' (view), Ctrl+Shift+" (editor), Ctrl+Shift+' (editor) |  |  |
 | `grid.currency-style` | Currency Style | Gives the selected cells the Currency Style number format. |  | block:grid && mode:ready && writable | number-format:_($* #,##0.00_);_($* (#,##0.00);_($* "-"??_);_(@_) |  | AccountingFormat, AccountingFormatMenu |  |
-| `grid.cycle-corner` | Move to the next selection corner |  |  | block:grid && mode:ready |  | Ctrl+. (view) |  |  |
+| `grid.cycle-corner` | Move to the next selection corner | Moves the active cell to the next corner of the one selected range, clockwise. Refused with several areas or in Add to Selection. |  | block:grid && mode:ready |  | Ctrl+. (view) |  |  |
 | `grid.data-bar` | Data Bars | Adds a data bar rule of conditional formatting to the selected cells: one of the listed colours, gradient or solid. | `{"enum":["blue-gradient","blue-solid","green-gradient","green-solid","red-gradient","red-solid","orange-gradient","orange-solid","light-blue-gradient","light-blue-solid","purple-gradient","purple-solid"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.data-edge-down` | Go to the data edge below |  |  | block:grid && mode:ready |  | Ctrl+ArrowDown (view) |  |  |
-| `grid.data-edge-left` | Go to the data edge to the left |  |  | block:grid && mode:ready |  | Ctrl+ArrowLeft (view) |  |  |
-| `grid.data-edge-right` | Go to the data edge to the right |  |  | block:grid && mode:ready |  | Ctrl+ArrowRight (view) |  |  |
-| `grid.data-edge-up` | Go to the data edge above |  |  | block:grid && mode:ready |  | Ctrl+ArrowUp (view) |  |  |
+| `grid.data-edge-down` | Go to the data edge below | Moves the active cell down to the edge of the data, as the workbook finds it. |  | block:grid && mode:ready |  | Ctrl+ArrowDown (view) |  |  |
+| `grid.data-edge-left` | Go to the data edge to the left | Moves the active cell left to the edge of the data, as the workbook finds it. |  | block:grid && mode:ready |  | Ctrl+ArrowLeft (view) |  |  |
+| `grid.data-edge-right` | Go to the data edge to the right | Moves the active cell right to the edge of the data, as the workbook finds it. |  | block:grid && mode:ready |  | Ctrl+ArrowRight (view) |  |  |
+| `grid.data-edge-up` | Go to the data edge above | Moves the active cell up to the edge of the data, as the workbook finds it. |  | block:grid && mode:ready |  | Ctrl+ArrowUp (view) |  |  |
 | `grid.decrease-decimal` | Decrease Decimal | Gives the selected cells the active cell's number format with one decimal less. A format without decimals of its own, such as a date, is left as it is. |  | block:grid && mode:ready && writable |  |  | DecimalsDecrease |  |
 | `grid.decrease-font-size` | Decrease Font Size | Steps the font size of the selected cells down, from the active cell's size, by the sizes of the Font Size box. |  | block:grid && mode:ready && writable |  |  | FontSizeDecrease |  |
 | `grid.decrease-indent` | Decrease Indent | Indents the selected cells one step less, each from its own indent. |  | block:grid && mode:ready && writable |  |  | IndentDecreaseExcel |  |
-| `grid.delete-line-end` | Delete to end of line |  |  | block:grid && editing && writable |  | Ctrl+Delete (view), Ctrl+Delete (editor) |  |  |
-| `grid.double-bottom-border` | Bottom Double Border |  |  | block:grid && mode:ready && writable |  |  | BorderDoubleBottom |  |
+| `grid.delete-line-end` | Delete to end of line | While editing, deletes from the caret to the end of the line, or the selected text. |  | block:grid && editing && writable |  | Ctrl+Delete (view), Ctrl+Delete (editor) |  |  |
+| `grid.double-bottom-border` | Bottom Double Border | Draws a double border along the bottom of the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderDoubleBottom |  |
 | `grid.double-underline` | Double Underline | Gives the selected cells a double underline, or takes it away when they have one. |  | block:grid && mode:ready && writable |  |  | UnderlineDouble |  |
-| `grid.drop-range-copy` | Copy Here |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-copy-down` | Shift Down and Copy |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-copy-right` | Shift Right and Copy |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-formats` | Copy Here as Formats Only |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-hyperlink` | Create Hyperlink Here |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-link` | Link Here |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-move` | Move Here |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-move-down` | Shift Down and Move |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-move-right` | Shift Right and Move |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.drop-range-values` | Copy Here as Values Only |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-copy` | Copy Here | After a drag with the right button, copies the dragged cells here. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-copy-down` | Shift Down and Copy | After a drag with the right button, inserts a copy of the dragged cells here and shifts the cells below down. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-copy-right` | Shift Right and Copy | After a drag with the right button, inserts a copy of the dragged cells here and shifts the cells beside to the right. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-formats` | Copy Here as Formats Only | After a drag with the right button, copies only the formats of the dragged cells here. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-hyperlink` | Create Hyperlink Here | Refused for now: making a hyperlink from a drag with the right button is not built. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-link` | Link Here | After a drag with the right button, fills the cells here with links to the dragged cells. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-move` | Move Here | After a drag with the right button, moves the dragged cells here. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-move-down` | Shift Down and Move | After a drag with the right button, inserts the dragged cells here and shifts the cells below down. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-move-right` | Shift Right and Move | After a drag with the right button, inserts the dragged cells here and shifts the cells beside to the right. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.drop-range-values` | Copy Here as Values Only | After a drag with the right button, copies only the values of the dragged cells here. |  | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.edit-cell` | Edit the cell | Opens the active cell for editing, as F2 does. |  | block:grid && mode:ready && writable |  | F2 (view) |  |  |
-| `grid.end-mode` | End Mode |  |  | block:grid && mode:ready |  | End (view) |  |  |
-| `grid.evaluate-selection` | Evaluate formula selection |  |  | block:grid && editing && writable |  | F9 (view), F9 (editor) |  |  |
-| `grid.expand-cell-menu` | Open Submenu |  |  | block:grid && mode:ready |  | ArrowRight (component) |  |  |
-| `grid.extend-down` | Extend down |  |  | block:grid && mode:ready |  | Shift+ArrowDown (view) |  |  |
-| `grid.extend-edge-down` | Extend to the data edge below |  |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowDown (view) |  |  |
-| `grid.extend-edge-left` | Extend to the data edge to the left |  |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowLeft (view) |  |  |
-| `grid.extend-edge-right` | Extend to the data edge to the right |  |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowRight (view) |  |  |
-| `grid.extend-edge-up` | Extend to the data edge above |  |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowUp (view) |  |  |
-| `grid.extend-left` | Extend left |  |  | block:grid && mode:ready |  | Shift+ArrowLeft (view) |  |  |
-| `grid.extend-page-down` | Extend down one page |  |  | block:grid && mode:ready |  | Shift+PageDown (view) |  |  |
-| `grid.extend-page-left` | Extend left one page |  |  | block:grid && mode:ready |  | Alt+Shift+PageUp (view) |  |  |
-| `grid.extend-page-right` | Extend right one page |  |  | block:grid && mode:ready |  | Alt+Shift+PageDown (view) |  |  |
-| `grid.extend-page-up` | Extend up one page |  |  | block:grid && mode:ready |  | Shift+PageUp (view) |  |  |
-| `grid.extend-right` | Extend right |  |  | block:grid && mode:ready |  | Shift+ArrowRight (view) |  |  |
-| `grid.extend-selection` | Extend Selection |  |  | block:grid && mode:ready |  | F8 (view) |  |  |
-| `grid.extend-to-row-start` | Extend the selection to the start of the row |  |  | block:grid && mode:ready |  | Shift+Home (view) |  |  |
-| `grid.extend-to-sheet-start` | Extend the selection to the start of the worksheet |  |  | block:grid && mode:ready |  | Ctrl+Shift+Home (view) |  |  |
-| `grid.extend-to-used-end` | Extend the selection to the last used cell |  |  | block:grid && mode:ready |  | Ctrl+Shift+End (view) |  |  |
-| `grid.extend-up` | Extend up |  |  | block:grid && mode:ready |  | Shift+ArrowUp (view) |  |  |
+| `grid.end-mode` | End Mode | Turns End mode on or off. The next arrow, Home or Enter key then goes to an edge and turns it off. |  | block:grid && mode:ready |  | End (view) |  |  |
+| `grid.evaluate-selection` | Evaluate formula selection | While editing a formula, replaces the selected part with its value. |  | block:grid && editing && writable |  | F9 (view), F9 (editor) |  |  |
+| `grid.expand-cell-menu` | Open Submenu | Opens the submenu of the choice that has the focus in the cell menu. |  | block:grid && mode:ready |  | ArrowRight (component) |  |  |
+| `grid.extend-down` | Extend down | Grows or shrinks the selection by one cell downward, from the active cell. After End it reaches to the data edge. |  | block:grid && mode:ready |  | Shift+ArrowDown (view) |  |  |
+| `grid.extend-edge-down` | Extend to the data edge below | Extends the selection down to the edge of the data. |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowDown (view) |  |  |
+| `grid.extend-edge-left` | Extend to the data edge to the left | Extends the selection left to the edge of the data. |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowLeft (view) |  |  |
+| `grid.extend-edge-right` | Extend to the data edge to the right | Extends the selection right to the edge of the data. |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowRight (view) |  |  |
+| `grid.extend-edge-up` | Extend to the data edge above | Extends the selection up to the edge of the data. |  | block:grid && mode:ready |  | Ctrl+Shift+ArrowUp (view) |  |  |
+| `grid.extend-left` | Extend left | Grows or shrinks the selection by one cell to the left, from the active cell. After End it reaches to the data edge. |  | block:grid && mode:ready |  | Shift+ArrowLeft (view) |  |  |
+| `grid.extend-page-down` | Extend down one page | Extends the selection one screen down. |  | block:grid && mode:ready |  | Shift+PageDown (view) |  |  |
+| `grid.extend-page-left` | Extend left one page | Extends the selection one screen to the left. |  | block:grid && mode:ready |  | Alt+Shift+PageUp (view) |  |  |
+| `grid.extend-page-right` | Extend right one page | Extends the selection one screen to the right. |  | block:grid && mode:ready |  | Alt+Shift+PageDown (view) |  |  |
+| `grid.extend-page-up` | Extend up one page | Extends the selection one screen up. |  | block:grid && mode:ready |  | Shift+PageUp (view) |  |  |
+| `grid.extend-right` | Extend right | Grows or shrinks the selection by one cell to the right, from the active cell. After End it reaches to the data edge. |  | block:grid && mode:ready |  | Shift+ArrowRight (view) |  |  |
+| `grid.extend-selection` | Extend Selection | Turns Extend Selection on or off. While it is on, the arrow and boundary keys grow the selection from the active cell. |  | block:grid && mode:ready |  | F8 (view) |  |  |
+| `grid.extend-to-row-start` | Extend the selection to the start of the row | Extends the selection to the first column of the row. |  | block:grid && mode:ready |  | Shift+Home (view) |  |  |
+| `grid.extend-to-sheet-start` | Extend the selection to the start of the worksheet | Extends the selection to the start of the sheet. |  | block:grid && mode:ready |  | Ctrl+Shift+Home (view) |  |  |
+| `grid.extend-to-used-end` | Extend the selection to the last used cell | Extends the selection to the last used cell of the sheet. |  | block:grid && mode:ready |  | Ctrl+Shift+End (view) |  |  |
+| `grid.extend-up` | Extend up | Grows or shrinks the selection by one cell upward, from the active cell. After End it reaches to the data edge. |  | block:grid && mode:ready |  | Shift+ArrowUp (view) |  |  |
 | `grid.fill-color` | Fill Color | Fills the selected cells with the colour in the argument: #RRGGBB, or automatic. | `{"type":"string"}` | block:grid && mode:ready && writable |  |  | CellFillColorPicker |  |
 | `grid.fill-down` | Fill Down | Fills the one selected range downward. |  | block:grid && mode:ready && writable |  | Ctrl+D (view) | FillDown |  |
-| `grid.fill-handle` | Fill Handle |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-copy` | Copy Cells |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-formats` | Fill Formatting Only |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-growth-trend` | Growth Trend |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-linear-trend` | Linear Trend |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-series` | Fill Series |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-series-dialog` | Series… |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.fill-handle-without-formats` | Fill Without Formatting |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle` | Fill Handle | Carries out a drag of the fill handle from the one selected range: fills, inserts or clears the cells named in the arguments. The worksheet sends it; it is not for a button. | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-copy` | Copy Cells | After a fill by dragging, makes the filled cells copies of the first ones. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-formats` | Fill Formatting Only | After a fill by dragging, keeps only the formats in the filled cells. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-growth-trend` | Growth Trend | After a fill by dragging, fills with a growth trend. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-linear-trend` | Linear Trend | After a fill by dragging, fills with a linear trend. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-series` | Fill Series | After a fill by dragging, makes the filled cells a series. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-series-dialog` | Series… | After a fill by dragging, opens the Series dialog for the fill. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.fill-handle-without-formats` | Fill Without Formatting | After a fill by dragging, fills the contents and leaves the formats of the filled cells as they were. |  | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.fill-left` | Fill Left | Fills the one selected range to the left. |  | block:grid && mode:ready && writable |  |  | FillLeft |  |
 | `grid.fill-right` | Fill Right | Fills the one selected range to the right. |  | block:grid && mode:ready && writable |  | Ctrl+R (view) | FillRight |  |
 | `grid.fill-up` | Fill Up | Fills the one selected range upward. |  | block:grid && mode:ready && writable |  |  | FillUp |  |
-| `grid.filter-cell-color` | Filter by Selected Cell's Color |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.filter-cell-value` | Filter by Selected Cell's Value |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.filter-font-color` | Filter by Selected Cell's Font Color |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.filter-icon` | Filter by Selected Cell's Icon |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.first-column-entry` | First Cell Entry |  |  | block:grid && mode:ready |  | Home (component) |  |  |
-| `grid.first-object` | Select First Worksheet Object |  |  | block:grid && mode:ready |  | Ctrl+Alt+5 (view) |  |  |
-| `grid.flash-fill` | Flash Fill |  |  | block:grid && mode:ready && writable |  | Ctrl+E (view) | QuickCode |  |
-| `grid.focus-fill-choice` | Next Fill Choice |  |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
-| `grid.focus-next-range-drop-choice` | Next Range Drop Choice |  |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
-| `grid.focus-previous-range-drop-choice` | Previous Range Drop Choice |  |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
-| `grid.follow-hyperlink` | Follow hyperlink |  | `{}` | block:grid && mode:ready |  |  |  |  |
+| `grid.filter-cell-color` | Filter by Selected Cell's Color | Filters the list at the active cell to the rows with that cell's fill color. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.filter-cell-value` | Filter by Selected Cell's Value | Filters the list at the active cell to the rows with that cell's value. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.filter-font-color` | Filter by Selected Cell's Font Color | Filters the list at the active cell to the rows with that cell's font color. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.filter-icon` | Filter by Selected Cell's Icon | Filters the list at the active cell to the rows with that cell's conditional formatting icon. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.first-column-entry` | First Cell Entry | Moves the pick in the open entry list to the first entry. |  | block:grid && mode:ready |  | Home (component) |  |  |
+| `grid.first-object` | Select First Worksheet Object | Selects the first object on the active sheet. |  | block:grid && mode:ready |  | Ctrl+Alt+5 (view) |  |  |
+| `grid.flash-fill` | Flash Fill | Asks the workbook for a Flash Fill of the one selected range. The result waits for review before it is kept. |  | block:grid && mode:ready && writable |  | Ctrl+E (view) | QuickCode |  |
+| `grid.focus-fill-choice` | Next Fill Choice | Moves the focus to the next choice of the open fill menu. |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
+| `grid.focus-next-range-drop-choice` | Next Range Drop Choice | Moves the focus to the next choice of the open drop menu. |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
+| `grid.focus-previous-range-drop-choice` | Previous Range Drop Choice | Moves the focus to the choice before in the open drop menu. |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
+| `grid.follow-hyperlink` | Follow hyperlink | Follows the hyperlink given as the argument: goes to a place in the workbook, or opens an http, https or mailto address. Other kinds of address are refused, and so is a link read before the workbook changed. | `{}` | block:grid && mode:ready |  |  |  |  |
 | `grid.font-color` | Font Color | Gives the text of the selected cells the colour in the argument: #RRGGBB, or automatic. | `{"type":"string"}` | block:grid && mode:ready && writable |  |  | FontColorPicker |  |
 | `grid.font-name` | Font | Gives the selected cells the font named in the argument (1 or more characters). | `{"type":"string"}` | block:grid && mode:ready && writable | font-name |  | Font |  |
 | `grid.font-size` | Font Size | Gives the selected cells the font size in the argument: 1 to 409 points, in whole or half points, as a number or as text. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | font-size |  | FontSize |  |
-| `grid.format-currency` | Apply Currency Format |  |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+$ (view) |  |  |
-| `grid.format-date` | Apply Date Format |  |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+# (view) |  |  |
-| `grid.format-general` | Apply General Format |  |  | block:grid && mode:ready && writable | number-format:General | Ctrl+Shift+~ (view) |  |  |
-| `grid.format-number` | Apply Number Format |  |  | block:grid && mode:ready && writable | number-format:#,##0.00 | Ctrl+Shift+! (view) |  |  |
-| `grid.format-percentage` | Apply Percentage Format |  |  | block:grid && mode:ready && writable | number-format:0% | Ctrl+Shift+% (view) | PercentStyle |  |
-| `grid.format-scientific` | Apply Scientific Format |  |  | block:grid && mode:ready && writable | number-format:0.00E+00 | Ctrl+Shift+^ (view) |  |  |
-| `grid.format-time` | Apply Time Format |  |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+@ (view) |  |  |
+| `grid.format-currency` | Apply Currency Format | Gives the selected cells the currency format with two decimals; the workbook puts its regional form in place. |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+$ (view) |  |  |
+| `grid.format-date` | Apply Date Format | Gives the selected cells the short date format with day, month and year; the workbook puts its regional form in place. |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+# (view) |  |  |
+| `grid.format-general` | Apply General Format | Gives the selected cells the General number format. |  | block:grid && mode:ready && writable | number-format:General | Ctrl+Shift+~ (view) |  |  |
+| `grid.format-number` | Apply Number Format | Gives the selected cells the number format #,##0.00. |  | block:grid && mode:ready && writable | number-format:#,##0.00 | Ctrl+Shift+! (view) |  |  |
+| `grid.format-percentage` | Apply Percentage Format | Gives the selected cells the number format 0%. |  | block:grid && mode:ready && writable | number-format:0% | Ctrl+Shift+% (view) | PercentStyle |  |
+| `grid.format-scientific` | Apply Scientific Format | Gives the selected cells the number format 0.00E+00. |  | block:grid && mode:ready && writable | number-format:0.00E+00 | Ctrl+Shift+^ (view) |  |  |
+| `grid.format-time` | Apply Time Format | Gives the selected cells the time format with hour, minute and AM or PM; the workbook puts its regional form in place. |  | block:grid && mode:ready && writable | number-format | Ctrl+Shift+@ (view) |  |  |
 | `grid.freeze-first-column` | Freeze First Column | Freezes the first column of the active sheet. |  | block:grid && mode:ready && writable | freeze |  | FreezeFirstColumn |  |
 | `grid.freeze-panes` | Freeze or Unfreeze Panes | Freezes the panes at the active cell, or unfreezes them when they are frozen. |  | block:grid && mode:ready && writable | freeze |  | FreezePanes |  |
 | `grid.freeze-top-row` | Freeze Top Row | Freezes the top row of the active sheet. |  | block:grid && mode:ready && writable | freeze |  | FreezeTopRow |  |
-| `grid.generate-getpivotdata-off` | Turn Off Generate GetPivotData |  |  | block:grid && mode:ready |  |  |  |  |
-| `grid.generate-getpivotdata-on` | Generate GetPivotData |  |  | block:grid && mode:ready |  |  |  |  |
-| `grid.go-to-objects` | Select Worksheet Objects from Cells |  |  | block:grid && mode:ready |  |  |  |  |
-| `grid.group` | Group |  |  | block:grid && mode:ready && writable |  | Alt+Shift+ArrowRight (view) | OutlineGroup |  |
-| `grid.hide-columns` | Hide Columns |  |  | block:grid && mode:ready && writable |  | Ctrl+0 (view) | ColumnsHide |  |
-| `grid.hide-detail` | Hide Detail |  |  | block:grid && mode:ready && writable |  |  | OutlineHideDetail |  |
-| `grid.hide-rows` | Hide Rows |  |  | block:grid && mode:ready && writable |  | Ctrl+9 (view) | RowsHide |  |
+| `grid.generate-getpivotdata-off` | Turn Off Generate GetPivotData | Sets the window's choice to write a plain reference when a formula points at a PivotTable cell. |  | block:grid && mode:ready |  |  |  |  |
+| `grid.generate-getpivotdata-on` | Generate GetPivotData | Sets the window's choice to write GETPIVOTDATA when a formula points at a PivotTable cell. |  | block:grid && mode:ready |  |  |  |  |
+| `grid.go-to-objects` | Select Worksheet Objects from Cells | Selects every object on the active sheet. Go To Special runs it for its Objects choice. |  | block:grid && mode:ready |  |  |  |  |
+| `grid.group` | Group | Groups the selected whole rows or whole columns one outline level deeper. For a range of cells it asks rows or columns. |  | block:grid && mode:ready && writable |  | Alt+Shift+ArrowRight (view) | OutlineGroup |  |
+| `grid.hide-columns` | Hide Columns | Hides the columns of the selected cells. |  | block:grid && mode:ready && writable |  | Ctrl+0 (view) | ColumnsHide |  |
+| `grid.hide-detail` | Hide Detail | Hides the rows or columns of the selected outline group. For a range of cells it asks rows or columns. |  | block:grid && mode:ready && writable |  |  | OutlineHideDetail |  |
+| `grid.hide-rows` | Hide Rows | Hides the rows of the selected cells. |  | block:grid && mode:ready && writable |  | Ctrl+9 (view) | RowsHide |  |
 | `grid.icon-set` | Icon Sets | Adds an icon set rule of conditional formatting to the selected cells: one of the listed sets. | `{"enum":["3Arrows","3ArrowsGray","3Flags","3TrafficLights1","3TrafficLights2","3Signs","3Symbols","3Symbols2","4Arrows","4ArrowsGray","4RedToBlack","4Rating","4TrafficLights","5Arrows","5ArrowsGray","5Rating","5Quarters","3Stars","3Triangles","5Boxes"],"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.in-cell-editing-off` | Turn Off Editing Directly in Cells | Turns off editing directly in cells. |  | block:grid && mode:ready |  |  |  |  |
 | `grid.in-cell-editing-on` | Turn On Editing Directly in Cells | Turns on editing directly in cells. |  | block:grid && mode:ready |  |  |  |  |
@@ -475,114 +475,114 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.increase-font-size` | Increase Font Size | Steps the font size of the selected cells up, from the active cell's size, by the sizes of the Font Size box. |  | block:grid && mode:ready && writable |  |  | FontSizeIncrease |  |
 | `grid.increase-indent` | Increase Indent | Indents the selected cells one step more, each from its own indent. |  | block:grid && mode:ready && writable |  |  | IndentIncreaseExcel |  |
 | `grid.insert-line-break` | Insert a line break | Puts a line break into the text being edited. |  | block:grid && editing && writable |  | Alt+Enter (view), Alt+Enter (editor) |  |  |
-| `grid.insert-range` | Insert Selected Cells |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.insert-range` | Insert Selected Cells | Inserts the moved or copied range at the destination given, shifting cells down or right as the arguments say. The worksheet sends it after a drag. | `{}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.insert-worksheet` | Insert Worksheet | Inserts a worksheet before the active sheet. |  | block:grid && mode:ready && writable |  | Shift+F11 (view) | SheetInsert |  |
-| `grid.italic` | Italic |  |  | block:grid && mode:ready && writable | italic | Ctrl+I (view), Ctrl+3 (view) | Italic |  |
-| `grid.last-column-entry` | Last Cell Entry |  |  | block:grid && mode:ready |  | End (component) |  |  |
-| `grid.left-border` | Left Border |  |  | block:grid && mode:ready && writable |  |  | BorderLeftNoToggle |  |
+| `grid.italic` | Italic | Turns italic on or off for the selected cells, from the state the selected cells share, or the active cell's where they differ. |  | block:grid && mode:ready && writable | italic | Ctrl+I (view), Ctrl+3 (view) | Italic |  |
+| `grid.last-column-entry` | Last Cell Entry | Moves the pick in the open entry list to the last entry. |  | block:grid && mode:ready |  | End (component) |  |  |
+| `grid.left-border` | Left Border | Draws a border along the left of the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderLeftNoToggle |  |
 | `grid.lock-cell` | Lock Cell | Locks the selected cells for when the sheet is protected, or unlocks them when they are locked. |  | block:grid && mode:ready && writable | locked |  | Lock |  |
-| `grid.move-down` | Move down |  |  | block:grid && mode:ready |  | ArrowDown (view) |  |  |
-| `grid.move-left` | Move left |  |  | block:grid && mode:ready |  | ArrowLeft (view) |  |  |
-| `grid.move-range` | Move Selected Cells |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.move-right` | Move right |  |  | block:grid && mode:ready |  | ArrowRight (view) |  |  |
-| `grid.move-up` | Move up |  |  | block:grid && mode:ready |  | ArrowUp (view) |  |  |
+| `grid.move-down` | Move down | Moves the active cell one cell down, past a merged cell as one cell. With Scroll Lock on it scrolls the sheet instead, after End it goes to the data edge, and in Extend Selection it grows the selection. |  | block:grid && mode:ready |  | ArrowDown (view) |  |  |
+| `grid.move-left` | Move left | Moves the active cell one cell left, past a merged cell as one cell. With Scroll Lock on it scrolls the sheet instead, after End it goes to the data edge, and in Extend Selection it grows the selection. |  | block:grid && mode:ready |  | ArrowLeft (view) |  |  |
+| `grid.move-range` | Move Selected Cells | Moves the selected range, or the range named in the arguments, to the destination given. The worksheet sends it after a drag. | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.move-right` | Move right | Moves the active cell one cell right, past a merged cell as one cell. With Scroll Lock on it scrolls the sheet instead, after End it goes to the data edge, and in Extend Selection it grows the selection. |  | block:grid && mode:ready |  | ArrowRight (view) |  |  |
+| `grid.move-up` | Move up | Moves the active cell one cell up, past a merged cell as one cell. With Scroll Lock on it scrolls the sheet instead, after End it goes to the data edge, and in Extend Selection it grows the selection. |  | block:grid && mode:ready |  | ArrowUp (view) |  |  |
 | `grid.new-worksheet` | New Sheet | Inserts a worksheet after the active sheet, as the New Sheet button beside the tabs does. |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.next-area` | Move to the next selected area |  |  | block:grid && mode:ready |  | Ctrl+Alt+ArrowRight (view) |  |  |
-| `grid.next-cell-menu-choice` | Next Cell Menu Choice |  |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
-| `grid.next-column-entry` | Next Cell Entry |  |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
-| `grid.next-object` | Select Next Worksheet Object |  |  | block:grid && mode:object |  | Tab (view) |  |  |
-| `grid.no-border` | No Border |  |  | block:grid && mode:ready && writable |  |  | BorderNone |  |
+| `grid.next-area` | Move to the next selected area | With two or more areas selected, makes the first cell of the next area the active cell. The selection stays. |  | block:grid && mode:ready |  | Ctrl+Alt+ArrowRight (view) |  |  |
+| `grid.next-cell-menu-choice` | Next Cell Menu Choice | Moves the focus to the next choice of the open cell menu. |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
+| `grid.next-column-entry` | Next Cell Entry | Moves the pick in the open entry list one down. |  | block:grid && mode:ready |  | ArrowDown (component) |  |  |
+| `grid.next-object` | Select Next Worksheet Object | With an object selected, selects the next object on the sheet. |  | block:grid && mode:object |  | Tab (view) |  |  |
+| `grid.no-border` | No Border | Takes the borders off the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderNone |  |
 | `grid.number-format` | Number Format | Gives the selected cells the number format code in the argument. The argument more opens Format Cells at Number. A category's name other than General is refused. | `{"type":"string"}` | block:grid && mode:ready && writable | number-format |  | NumberFormatGallery |  |
-| `grid.object-menu.selection-pane` | Selection Pane |  |  | block:grid && mode:object |  | Enter (component), Space (component) |  |  |
-| `grid.open-cell-menu` | Worksheet Cell Menu |  |  | block:grid && mode:ready |  | Shift+F10 (view), ContextMenu (view) |  |  |
-| `grid.open-column-entry-list` | Pick From Drop-down List |  |  | block:grid && mode:ready && writable |  | Alt+ArrowDown (view) |  |  |
-| `grid.open-object-menu` | Worksheet Object Menu |  | `{}` | block:grid && !editing |  |  |  |  |
-| `grid.open-selected-object-menu` | Open the Selected Object Menu |  |  | block:grid && mode:object |  | Shift+F10 (view) |  |  |
-| `grid.outline-border` | Outline Border |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+& (view) | BorderOutside |  |
-| `grid.overwrite-alerts-off` | Turn Off Cell Overwrite Alerts |  |  | block:grid && mode:ready |  |  |  |  |
-| `grid.overwrite-alerts-on` | Turn On Cell Overwrite Alerts |  |  | block:grid && mode:ready |  |  |  |  |
-| `grid.page-down` | Page Down |  |  | block:grid && mode:ready |  | PageDown (view) |  |  |
-| `grid.page-left` | Page Left |  |  | block:grid && mode:ready |  | Alt+PageUp (view) |  |  |
-| `grid.page-right` | Page Right |  |  | block:grid && mode:ready |  | Alt+PageDown (view) |  |  |
-| `grid.page-up` | Page Up |  |  | block:grid && mode:ready |  | PageUp (view) |  |  |
-| `grid.previous-area` | Move to the previous selected area |  |  | block:grid && mode:ready |  | Ctrl+Alt+ArrowLeft (view) |  |  |
-| `grid.previous-cell-menu-choice` | Previous Cell Menu Choice |  |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
-| `grid.previous-column-entry` | Previous Cell Entry |  |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
-| `grid.previous-fill-choice` | Previous Fill Choice |  |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
-| `grid.previous-object` | Select Previous Worksheet Object |  |  | block:grid && mode:object |  | Shift+Tab (view) |  |  |
+| `grid.object-menu.selection-pane` | Selection Pane | From the open object menu: closes the menu and shows the Selection Pane. |  | block:grid && mode:object |  | Enter (component), Space (component) |  |  |
+| `grid.open-cell-menu` | Worksheet Cell Menu | Opens the cell menu at the selection. |  | block:grid && mode:ready |  | Shift+F10 (view), ContextMenu (view) |  |  |
+| `grid.open-column-entry-list` | Pick From Drop-down List | Opens a list below the active cell with the entries the workbook offers for it, to pick one. |  | block:grid && mode:ready && writable |  | Alt+ArrowDown (view) |  |  |
+| `grid.open-object-menu` | Worksheet Object Menu | Opens the menu of the worksheet object named in the arguments, at the point given. | `{}` | block:grid && !editing |  |  |  |  |
+| `grid.open-selected-object-menu` | Open the Selected Object Menu | Opens the menu of the selected object. |  | block:grid && mode:object |  | Shift+F10 (view) |  |  |
+| `grid.outline-border` | Outline Border | Draws a thin border around the one selected range. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+& (view) | BorderOutside |  |
+| `grid.overwrite-alerts-off` | Turn Off Cell Overwrite Alerts | Stops asking before dragged or dropped cells overwrite cells that hold something. |  | block:grid && mode:ready |  |  |  |  |
+| `grid.overwrite-alerts-on` | Turn On Cell Overwrite Alerts | Asks before dragged or dropped cells overwrite cells that hold something. |  | block:grid && mode:ready |  |  |  |  |
+| `grid.page-down` | Page Down | Moves the view and the active cell one screen down. |  | block:grid && mode:ready |  | PageDown (view) |  |  |
+| `grid.page-left` | Page Left | Moves the view and the active cell one screen to the left. |  | block:grid && mode:ready |  | Alt+PageUp (view) |  |  |
+| `grid.page-right` | Page Right | Moves the view and the active cell one screen to the right. |  | block:grid && mode:ready |  | Alt+PageDown (view) |  |  |
+| `grid.page-up` | Page Up | Moves the view and the active cell one screen up. |  | block:grid && mode:ready |  | PageUp (view) |  |  |
+| `grid.previous-area` | Move to the previous selected area | With two or more areas selected, makes the first cell of the area before the active cell. The selection stays. |  | block:grid && mode:ready |  | Ctrl+Alt+ArrowLeft (view) |  |  |
+| `grid.previous-cell-menu-choice` | Previous Cell Menu Choice | Moves the focus to the choice before in the open cell menu. |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
+| `grid.previous-column-entry` | Previous Cell Entry | Moves the pick in the open entry list one up. |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
+| `grid.previous-fill-choice` | Previous Fill Choice | Moves the focus to the choice before in the open fill menu. |  | block:grid && mode:ready |  | ArrowUp (component) |  |  |
+| `grid.previous-object` | Select Previous Worksheet Object | With an object selected, selects the object before on the sheet. |  | block:grid && mode:object |  | Shift+Tab (view) |  |  |
 | `grid.reapply-filter` | Reapply Filter | Applies the filter at the active cell again to the data as it is now. |  | block:grid && mode:ready && writable |  | Ctrl+Alt+L (view) | FilterReapply |  |
-| `grid.remove-hyperlinks` | Remove Hyperlinks |  |  | block:grid && mode:ready && writable |  |  | HyperlinksRemove |  |
-| `grid.repeat-number-format` | Repeat the last number format |  |  | block:grid && mode:ready && writable |  | F4 (view) |  |  |
-| `grid.resize-axis` | Resize a worksheet row or column |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.reveal-active` | Scroll to the active cell |  |  | block:grid && mode:ready |  | Ctrl+Backspace (view) |  |  |
-| `grid.right-border` | Right Border |  |  | block:grid && mode:ready && writable |  |  | BorderRightNoToggle |  |
+| `grid.remove-hyperlinks` | Remove Hyperlinks | Takes the hyperlinks off the selected cells, and the format of the cells that had one. |  | block:grid && mode:ready && writable |  |  | HyperlinksRemove |  |
+| `grid.repeat-number-format` | Repeat the last number format | Applies again the number format key that was last used, when nothing else changed since. Repeating any other edit is refused for now. |  | block:grid && mode:ready && writable |  | F4 (view) |  |  |
+| `grid.resize-axis` | Resize a worksheet row or column | Sets the height of a row or the width of a column: the arguments say rows or columns, which one and the size. The worksheet sends it after a drag of a divider. | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.reveal-active` | Scroll to the active cell | Scrolls the sheet so that the active cell shows. |  | block:grid && mode:ready |  | Ctrl+Backspace (view) |  |  |
+| `grid.right-border` | Right Border | Draws a border along the right of the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderRightNoToggle |  |
 | `grid.rotate-text-down` | Rotate Text Down | Turns the text of the selected cells 90 degrees down. A second press sets it level again. |  | block:grid && mode:ready && writable | orientation:-90 |  | TextOrientationRotateDown |  |
 | `grid.rotate-text-up` | Rotate Text Up | Turns the text of the selected cells 90 degrees up. A second press sets it level again. |  | block:grid && mode:ready && writable | orientation:90 |  | TextOrientationRotateUp |  |
-| `grid.row-start` | Go to the start of the row |  |  | block:grid && mode:ready |  | Home (view) |  |  |
-| `grid.scroll-lock` | Scroll Lock |  |  | block:grid && mode:ready |  | ScrollLock (view) |  |  |
-| `grid.select-active-cell` | Select only the active cell |  |  | block:grid && mode:ready |  | Shift+Backspace (view) |  |  |
-| `grid.select-all` | Select Region or Worksheet |  |  | block:grid && mode:ready |  | Ctrl+A (view), Ctrl+Shift+Space (view) |  |  |
+| `grid.row-start` | Go to the start of the row | Moves the active cell to the first column of its row. After End it goes to the last used cell of the sheet. |  | block:grid && mode:ready |  | Home (view) |  |  |
+| `grid.scroll-lock` | Scroll Lock | Turns Scroll Lock on or off. While it is on, the arrow keys scroll the sheet and the active cell stays. |  | block:grid && mode:ready |  | ScrollLock (view) |  |  |
+| `grid.select-active-cell` | Select only the active cell | Selects only the active cell, or the merged cell it is in. |  | block:grid && mode:ready |  | Shift+Backspace (view) |  |  |
+| `grid.select-all` | Select Region or Worksheet | Grows the selection through the region or table around it, then to the whole sheet. The workbook decides the steps. |  | block:grid && mode:ready |  | Ctrl+A (view), Ctrl+Shift+Space (view) |  |  |
 | `grid.select-all-dependents` | Select All Dependents | Selects the cells whose formulas refer to the selection, at every level. Without an argument it starts from the selection; with a cell as the argument, from that cell. | `{}` | block:grid && mode:ready |  | Ctrl+Shift+} (view), Ctrl+Shift+] (view) |  |  |
-| `grid.select-all-objects` | Select All Worksheet Objects |  |  | block:grid && mode:object |  | Ctrl+A (view), Ctrl+Shift+Space (view) |  |  |
+| `grid.select-all-objects` | Select All Worksheet Objects | With an object selected, selects every object on the sheet. |  | block:grid && mode:object |  | Ctrl+A (view), Ctrl+Shift+Space (view) |  |  |
 | `grid.select-all-precedents` | Select All Precedents | Selects the cells the formulas of the selection refer to, at every level. Without an argument it starts from the selection; with a cell as the argument, from that cell. | `{}` | block:grid && mode:ready |  | Ctrl+Shift+{ (view), Ctrl+Shift+[ (view) |  |  |
-| `grid.select-columns` | Select entire columns |  |  | block:grid && mode:ready |  | Ctrl+Space (view) |  |  |
+| `grid.select-columns` | Select entire columns | Lengthens the selection to its whole columns. Inside a table it takes the table's column first. |  | block:grid && mode:ready |  | Ctrl+Space (view) |  |  |
 | `grid.select-conditional-formats` | Select Conditional Formatting | Selects the cells with conditional formatting, as Go To Special does. Without an argument it starts from the selection; with a cell as the argument, from that cell. | `{}` | block:grid && mode:ready |  |  | GoToConditionalFormatting |  |
 | `grid.select-constants` | Select Constants | Selects the cells with constants among the selected cells, as Go To Special does. Without an argument it starts from the selection; with a cell as the argument, from that cell. | `{}` | block:grid && mode:ready |  |  | GoToConstants |  |
-| `grid.select-current-region` | Select the Current Region |  |  | block:grid && mode:ready |  | Ctrl+Shift+* (view) |  |  |
+| `grid.select-current-region` | Select the Current Region | Selects the current region: the block of filled cells around the active cell. |  | block:grid && mode:ready |  | Ctrl+Shift+* (view) |  |  |
 | `grid.select-direct-dependents` | Select Direct Dependents | Selects the cells whose formulas refer directly to the selection. Without an argument it starts from the selection; with a cell as the argument, from that cell. | `{}` | block:grid && mode:ready |  | Ctrl+] (view) |  |  |
 | `grid.select-direct-precedents` | Select Direct Precedents | Selects the cells the formulas of the selection refer to directly. Without an argument it starts from the selection; with a cell as the argument, from that cell. | `{}` | block:grid && mode:ready |  | Ctrl+[ (view) |  |  |
 | `grid.select-formulas` | Select Formulas | Selects the cells with formulas among the selected cells, as Go To Special does. Without an argument it starts from the selection; with a cell as the argument, from that cell. | `{}` | block:grid && mode:ready |  |  | GoToFormulas |  |
-| `grid.select-heading` | Select Worksheet from Header |  | `{}` | block:grid && mode:ready |  |  |  |  |
+| `grid.select-heading` | Select Worksheet from Header | Selects whole rows or columns from a heading: the arguments name the heading and whether it replaces, extends or ends a drag. With no argument it selects the whole sheet. | `{}` | block:grid && mode:ready |  |  |  |  |
 | `grid.select-notes` | Select Cells with Notes | Selects the cells that have a note, as Go To Special does. Without an argument it starts from the selection; with a cell as the argument, from that cell. | `{}` | block:grid && mode:ready |  |  | GoToCommentsLegacy |  |
-| `grid.select-object` | Select Worksheet Object |  | `{}` | block:grid && !editing |  |  |  |  |
-| `grid.select-rows` | Select entire rows |  |  | block:grid && mode:ready |  | Shift+Space (view) |  |  |
+| `grid.select-object` | Select Worksheet Object | Selects the worksheet object named in the argument; with a second argument of true it adds the object to, or takes it from, the selected objects. | `{}` | block:grid && !editing |  |  |  |  |
+| `grid.select-rows` | Select entire rows | Widens the selection to its whole rows. Inside a table it takes the table's row first. |  | block:grid && mode:ready |  | Shift+Space (view) |  |  |
 | `grid.select-validation` | Select Data Validation | Selects the cells with data validation, as Go To Special does. Without an argument it starts from the selection; with a cell as the argument, from that cell. | `{}` | block:grid && mode:ready |  |  | GoToDataValidation |  |
-| `grid.select-visible` | Visible Cells Only |  |  | block:grid && mode:ready |  | Alt+; (view) |  |  |
-| `grid.selection-pane` | Selection Pane |  |  | block:grid && !editing |  | Alt+F10 (view) | SelectionPane |  |
-| `grid.selection-pane.visibility` | Show or Hide Selection Pane |  | `{"type":"boolean"}` | block:grid && !editing |  |  |  |  |
-| `grid.sheet-start` | Go to the start of the worksheet |  |  | block:grid && mode:ready |  | Ctrl+Home (view) |  |  |
-| `grid.show-detail` | Show Detail |  |  | block:grid && mode:ready && writable |  |  | OutlineShowDetail |  |
-| `grid.sort-fill` | Put Selected Cell Color On Top |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.sort-font` | Put Selected Font Color On Top |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.sort-icon` | Put Selected Formatting Icon On Top |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.strikethrough` | Strikethrough |  |  | block:grid && mode:ready && writable | strikethrough | Ctrl+5 (view) | Strikethrough |  |
-| `grid.table-names-off` | Turn Off Table Names in Formulas |  |  | block:grid && mode:ready |  |  |  |  |
-| `grid.table-names-on` | Use Table Names in Formulas |  |  | block:grid && mode:ready |  |  |  |  |
+| `grid.select-visible` | Visible Cells Only | Narrows the selection to its visible cells, leaving out hidden rows and columns. |  | block:grid && mode:ready |  | Alt+; (view) |  |  |
+| `grid.selection-pane` | Selection Pane | Shows the Selection Pane, or hides it when it is open. |  | block:grid && !editing |  | Alt+F10 (view) | SelectionPane |  |
+| `grid.selection-pane.visibility` | Show or Hide Selection Pane | Shows the Selection Pane with the argument true, hides it with false. | `{"type":"boolean"}` | block:grid && !editing |  |  |  |  |
+| `grid.sheet-start` | Go to the start of the worksheet | Moves the active cell to the start of the sheet. |  | block:grid && mode:ready |  | Ctrl+Home (view) |  |  |
+| `grid.show-detail` | Show Detail | Shows the rows or columns of the selected outline group. For a range of cells it asks rows or columns. |  | block:grid && mode:ready && writable |  |  | OutlineShowDetail |  |
+| `grid.sort-fill` | Put Selected Cell Color On Top | Sorts the one selected range so that rows with the active cell's fill color come first. The result waits for review. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.sort-font` | Put Selected Font Color On Top | Sorts the one selected range so that rows with the active cell's font color come first. The result waits for review. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.sort-icon` | Put Selected Formatting Icon On Top | Sorts the one selected range so that rows with the active cell's conditional formatting icon come first. The result waits for review. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.strikethrough` | Strikethrough | Turns strikethrough on or off for the selected cells, from the state the selected cells share, or the active cell's where they differ. |  | block:grid && mode:ready && writable | strikethrough | Ctrl+5 (view) | Strikethrough |  |
+| `grid.table-names-off` | Turn Off Table Names in Formulas | Sets the window's choice to write plain cell references, not table names, in formulas made by pointing. |  | block:grid && mode:ready |  |  |  |  |
+| `grid.table-names-on` | Use Table Names in Formulas | Sets the window's choice to write table names in formulas made by pointing. |  | block:grid && mode:ready |  |  |  |  |
 | `grid.table-style` | Format as Table | On a table, gives it the table style named in the argument. Elsewhere it opens Create Table with that style. | `{"minLength":1,"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
-| `grid.thick-bottom-border` | Thick Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderThickBottom |  |
-| `grid.thick-outside-borders` | Thick Outside Borders |  |  | block:grid && mode:ready && writable |  |  | BorderThickOutside |  |
-| `grid.toggle-checkbox` | Toggle Linked Worksheet Checkbox |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `grid.thick-bottom-border` | Thick Bottom Border | Draws a thick border along the bottom of the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderThickBottom |  |
+| `grid.thick-outside-borders` | Thick Outside Borders | Draws a thick border around the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderThickOutside |  |
+| `grid.toggle-checkbox` | Toggle Linked Worksheet Checkbox | Ticks or clears the linked checkbox named in the arguments, on the sheet that is open. | `{}` | block:grid && mode:ready && writable |  |  |  |  |
 | `grid.toggle-filter` | Toggle Filter | Puts filter arrows on the one selected range, or takes them off. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+L (view) | Filter |  |
-| `grid.toggle-formulas` | Show Formulas |  |  | block:grid && mode:ready && writable |  | Ctrl+` (view) | ShowFormulas |  |
-| `grid.toggle-gridlines` | Toggle Gridlines |  |  | block:grid && mode:ready && writable | gridlines |  | GridlinesExcel, ViewSheetGridlines |  |
-| `grid.toggle-headings` | Toggle Headings |  |  | block:grid && mode:ready && writable | headings |  | ViewHeadings, ViewSheetHeadings |  |
-| `grid.toggle-outline-symbols` | Show or Hide Outline Symbols |  |  | block:grid && mode:ready && writable |  | Ctrl+8 (view) |  |  |
-| `grid.toggle-overtype` | Toggle Overtype |  |  | block:grid && mode:edit && writable |  | Insert (view), Insert (editor) |  |  |
+| `grid.toggle-formulas` | Show Formulas | Shows formulas in the cells of the active sheet, or their values again. |  | block:grid && mode:ready && writable |  | Ctrl+` (view) | ShowFormulas |  |
+| `grid.toggle-gridlines` | Toggle Gridlines | Shows or hides the gridlines of the active sheet. |  | block:grid && mode:ready && writable | gridlines |  | GridlinesExcel, ViewSheetGridlines |  |
+| `grid.toggle-headings` | Toggle Headings | Shows or hides the row and column headings of the active sheet. |  | block:grid && mode:ready && writable | headings |  | ViewHeadings, ViewSheetHeadings |  |
+| `grid.toggle-outline-symbols` | Show or Hide Outline Symbols | Shows or hides the outline symbols of the active sheet. |  | block:grid && mode:ready && writable |  | Ctrl+8 (view) |  |  |
+| `grid.toggle-overtype` | Toggle Overtype | While editing in a cell, switches between inserting and typing over. |  | block:grid && mode:edit && writable |  | Insert (view), Insert (editor) |  |  |
 | `grid.toggle-point-mode` | Toggle formula pointing | While a cell is edited, switches between moving the caret in the text and pointing at cells with the arrow keys, as F2 does. |  | block:grid && editing && writable |  | F2 (view), F2 (editor) |  |  |
-| `grid.top-border` | Top Border |  |  | block:grid && mode:ready && writable |  |  | BorderTopNoToggle |  |
-| `grid.top-bottom-border` | Top and Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderTopAndBottom |  |
-| `grid.top-double-bottom-border` | Top and Double Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderTopAndDoubleBottom |  |
-| `grid.top-thick-bottom-border` | Top and Thick Bottom Border |  |  | block:grid && mode:ready && writable |  |  | BorderTopAndThickBottom |  |
-| `grid.trace-dependents` | Trace Dependents |  |  | block:grid && mode:ready |  |  | TraceDependents |  |
-| `grid.trace-precedents` | Trace Precedents |  |  | block:grid && mode:ready |  |  | TracePrecedents |  |
-| `grid.underline` | Underline |  |  | block:grid && mode:ready && writable | underline | Ctrl+U (view), Ctrl+4 (view) | Underline, UnderlineGallery |  |
-| `grid.undo-bar-evaluation` | Undo Formula Bar evaluation |  |  | block:grid && editing && writable |  | Ctrl+Z (view), Ctrl+Z (editor) |  |  |
-| `grid.ungroup` | Ungroup |  |  | block:grid && mode:ready && writable |  | Alt+Shift+ArrowLeft (view) | OutlineUngroup |  |
-| `grid.unhide-columns` | Unhide Columns |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+) (view) | ColumnsUnhide |  |
-| `grid.unhide-rows` | Unhide Rows |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+( (view) | RowsUnhide |  |
-| `grid.used-end` | Go to the last used cell |  |  | block:grid && mode:ready |  | Ctrl+End (view) |  |  |
+| `grid.top-border` | Top Border | Draws a border along the top of the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderTopNoToggle |  |
+| `grid.top-bottom-border` | Top and Bottom Border | Draws a thin border along the top and the bottom of the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderTopAndBottom |  |
+| `grid.top-double-bottom-border` | Top and Double Bottom Border | Draws a thin border along the top and a double one along the bottom of the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderTopAndDoubleBottom |  |
+| `grid.top-thick-bottom-border` | Top and Thick Bottom Border | Draws a thin border along the top and a thick one along the bottom of the one selected range. |  | block:grid && mode:ready && writable |  |  | BorderTopAndThickBottom |  |
+| `grid.trace-dependents` | Trace Dependents | Draws arrows to the cells whose formulas read the active cell. Run again, it goes one level further on. |  | block:grid && mode:ready |  |  | TraceDependents |  |
+| `grid.trace-precedents` | Trace Precedents | Draws arrows from the cells the active cell's formula reads. Run again, it goes one level further back. |  | block:grid && mode:ready |  |  | TracePrecedents |  |
+| `grid.underline` | Underline | Gives the selected cells a single underline, or takes any underline away when they have one. Where they differ the active cell decides. |  | block:grid && mode:ready && writable | underline | Ctrl+U (view), Ctrl+4 (view) | Underline, UnderlineGallery |  |
+| `grid.undo-bar-evaluation` | Undo Formula Bar evaluation | While editing, puts back the part of the formula that Evaluate replaced. |  | block:grid && editing && writable |  | Ctrl+Z (view), Ctrl+Z (editor) |  |  |
+| `grid.ungroup` | Ungroup | Takes the selected whole rows or whole columns one outline level out. For a range of cells it asks rows or columns. |  | block:grid && mode:ready && writable |  | Alt+Shift+ArrowLeft (view) | OutlineUngroup |  |
+| `grid.unhide-columns` | Unhide Columns | Shows the hidden columns within the columns of the selected cells. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+) (view) | ColumnsUnhide |  |
+| `grid.unhide-rows` | Unhide Rows | Shows the hidden rows within the rows of the selected cells. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+( (view) | RowsUnhide |  |
+| `grid.used-end` | Go to the last used cell | Moves the active cell to the last used cell of the sheet. |  | block:grid && mode:ready |  | Ctrl+End (view) |  |  |
 | `grid.vertical-text` | Vertical Text | Stacks the letters of the selected cells one below the other. A second press sets the text level again. |  | block:grid && mode:ready && writable | orientation:stacked |  | TextOrientationVertical |  |
-| `grid.view-normal` | Normal View |  |  | block:grid && mode:ready && writable |  |  | ViewNormalViewExcel |  |
-| `grid.view-page-break-preview` | Page Break Preview |  |  | block:grid && mode:ready && writable |  |  | ViewPageBreakPreviewView |  |
-| `grid.view-page-layout` | Page Layout View |  |  | block:grid && mode:ready && writable |  |  | ViewPageLayoutView |  |
-| `grid.walk-down` | Commit and move down |  |  | block:grid && !mode:key-tips && !mode:object |  | Enter (view), Enter (editor) |  |  |
-| `grid.walk-left` | Commit and move left |  |  | block:grid && !mode:key-tips && !mode:object |  | Shift+Tab (view), Shift+Tab (editor) |  |  |
-| `grid.walk-right` | Commit and move right |  |  | block:grid && !mode:key-tips && !mode:object |  | Tab (view), Tab (editor) |  |  |
-| `grid.walk-up` | Commit and move up |  |  | block:grid && !mode:key-tips && !mode:object |  | Shift+Enter (view), Shift+Enter (editor) |  |  |
-| `grid.wrap-text` | Wrap Text |  |  | block:grid && mode:ready && writable | wrap |  | WrapText |  |
+| `grid.view-normal` | Normal View | Asks the workbook for Normal view of the active sheet. |  | block:grid && mode:ready && writable |  |  | ViewNormalViewExcel |  |
+| `grid.view-page-break-preview` | Page Break Preview | Asks the workbook for Page Break Preview of the active sheet. |  | block:grid && mode:ready && writable |  |  | ViewPageBreakPreviewView |  |
+| `grid.view-page-layout` | Page Layout View | Asks the workbook for Page Layout view of the active sheet. |  | block:grid && mode:ready && writable |  |  | ViewPageLayoutView |  |
+| `grid.walk-down` | Commit and move down | Enters what is being typed and moves one cell down. With nothing being typed it moves down, or pastes once when a copy is marked; after End it goes to the end of the row. |  | block:grid && !mode:key-tips && !mode:object |  | Enter (view), Enter (editor) |  |  |
+| `grid.walk-left` | Commit and move left | Enters what is being typed and moves one cell to the left. |  | block:grid && !mode:key-tips && !mode:object |  | Shift+Tab (view), Shift+Tab (editor) |  |  |
+| `grid.walk-right` | Commit and move right | Enters what is being typed and moves one cell to the right. |  | block:grid && !mode:key-tips && !mode:object |  | Tab (view), Tab (editor) |  |  |
+| `grid.walk-up` | Commit and move up | Enters what is being typed and moves one cell up. |  | block:grid && !mode:key-tips && !mode:object |  | Shift+Enter (view), Shift+Enter (editor) |  |  |
+| `grid.wrap-text` | Wrap Text | Turns text wrapping on or off for the selected cells, from the state the selected cells share, or the active cell's where they differ. |  | block:grid && mode:ready && writable | wrap |  | WrapText |  |
 | `grid.zoom` | Zoom | Sets the zoom of the active sheet: a whole percentage from 10 to 400, as a number or as text with or without %. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | zoom |  | ZoomClassic, ZoomCurrent100 |  |
-| `grid.zoom-in` | Zoom Worksheet In |  |  | block:grid && mode:ready && writable | zoom |  |  |  |
-| `grid.zoom-out` | Zoom Worksheet Out |  |  | block:grid && mode:ready && writable | zoom |  |  |  |
+| `grid.zoom-in` | Zoom Worksheet In | Steps the zoom of the active sheet inward. |  | block:grid && mode:ready && writable | zoom |  |  |  |
+| `grid.zoom-out` | Zoom Worksheet Out | Steps the zoom of the active sheet outward. |  | block:grid && mode:ready && writable | zoom |  |  |  |
 | `inspector.atlas` | Toggle Sheet Atlas |  |  |  |  |  |  |  |
 | `inspector.audit-print` | Print audit |  |  | !editing |  | Ctrl+P (view) |  |  |
 | `inspector.back` | Previous inspected cell |  |  | !editing |  | Alt+ArrowLeft (view) |  |  |
