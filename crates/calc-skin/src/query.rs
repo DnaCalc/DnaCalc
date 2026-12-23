@@ -675,12 +675,17 @@ pub struct CalcStatus {
     pub activity: CalcActivity,
     /// The cell Excel names for a circular reference, when one is reported.
     pub circular: Option<Key>,
+    /// How much of the calculation in progress is done, in percent; `None` while none runs. A host from before
+    /// this field says nothing.
+    #[serde(default)]
+    pub running: Option<u8>,
 }
 
 impl CalcStatus {
     /// The word the Strip shows, as Excel's status bar does; empty when there is nothing to say.
     pub fn word(&self) -> &'static str {
         match (self.activity, self.mode, self.circular) {
+            (CalcActivity::Pending, _, _) if self.running.is_some() => "Calculating",
             (CalcActivity::Pending, CalcMode::Manual, _) => "Calculate",
             (CalcActivity::Pending, _, _) => "Calculating",
             (CalcActivity::Done, _, Some(_)) => "Circular reference",
@@ -724,6 +729,7 @@ mod tests {
             mode: CalcMode::Manual,
             activity: CalcActivity::Pending,
             circular: None,
+            running: None,
         };
         let wire = Answer {
             stamp: stamp(),
@@ -754,6 +760,7 @@ mod tests {
             mode,
             activity,
             circular,
+            running: None,
         };
         let cell = Some(Key(0, 0, 1, 1));
         assert_eq!(
@@ -768,5 +775,9 @@ mod tests {
             status(CalcMode::Automatic, CalcActivity::Done, cell).word(),
             "Circular reference"
         );
+        // Manual: "Calculate" asks for F9, and the calculation it starts says that it runs.
+        let asked = status(CalcMode::Manual, CalcActivity::Pending, None);
+        assert_eq!(asked.word(), "Calculate");
+        assert_eq!(CalcStatus { running: Some(0), ..asked }.word(), "Calculating");
     }
 }

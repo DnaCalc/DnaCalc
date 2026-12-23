@@ -466,7 +466,10 @@ fn status_word(status: &query::CalcStatus, active: Option<Key>) -> String {
     match status.circular.filter(|_| status.activity == query::CalcActivity::Done) {
         Some(at) if active.is_some_and(|active| (active.0, active.1) == (at.0, at.1)) => format!("Circular References: {}", super::a1(at)),
         Some(_) => "Circular References".into(),
-        None => status.word().into(),
+        None => match status.running {
+            Some(done) => format!("{}: {done}%", status.word()),
+            None => status.word().into(),
+        },
     }
 }
 
@@ -478,7 +481,8 @@ fn calculation(session: Session) -> impl IntoView {
     });
     view! {
         <span data-dnacalc="calculation" data-running=move || status.get().map(|status| {
-            (status.activity == query::CalcActivity::Pending && status.mode != query::CalcMode::Manual).to_string()
+            (status.activity == query::CalcActivity::Pending
+                && (status.running.is_some() || status.mode != query::CalcMode::Manual)).to_string()
         })>{move || status.get().map(|status| status_word(&status, session.active()))}</span>
     }
 }

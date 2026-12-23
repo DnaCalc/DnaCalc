@@ -4,9 +4,8 @@
 // behaviour: the page, the protocol and the workbook are unchanged. `dnacalc serve` loads this same script with a
 // data-dnacalc-socket attribute to select its loopback WebSocket carrier.
 //
-// WebView2 sends host-to-page tiles in a read-only shared buffer with the control text as metadata.
-// Text-only controls stay strings. The older runtime and loopback carriers use
-// `text U+0001 base64(bytes)`; uploads also use that string route.
+// Every message is a string; one with bytes is `text U+0001 base64(bytes)`, both ways. WebView2's shared
+// buffers are not used: one can arrive after a string posted later, and the page then drops the update.
 (function () {
   "use strict";
   var host = window.chrome && window.chrome.webview;
@@ -54,23 +53,6 @@
     return mark < 0 ? 0 : parseInt(text.slice(1, mark), 10);
   }
 
-  if (!socketCarrier && typeof host.releaseBuffer === "function") {
-    host.addEventListener("sharedbufferreceived", function (event) {
-      var buffer = event.getBuffer();
-      try {
-        var text = event.additionalData && event.additionalData.text;
-        if (typeof text !== "string") { return; }
-        var receive = receivers.get(channelOf(text));
-        if (receive) {
-          // Callers can retain or transfer their copy. The WebView allocation is read-only.
-          receive({ data: text }, buffer.slice(0));
-        }
-      } finally {
-        host.releaseBuffer(buffer);
-      }
-    });
-  }
-
   function encode(bytes) {
     var text = "";
     for (var at = 0; at < bytes.length; at += 0x8000) {
@@ -101,15 +83,14 @@
     this._onmessage = null;
     this._onerror = null;
     this._listeners = [];
-    this._receive = function (event, bytes) {
+    this._receive = function (event) {
       var data = event.data;
       if (typeof data !== "string" || (!socketCarrier && data.startsWith("ribbon:"))) { return; }
       if (!socketCarrier && data.startsWith(DESKTOP_MARK)) { return; }
       if (channelOf(data) !== channel) { return; }
       if (channel !== 0) { data = data.slice(data.indexOf(CHANNEL_MARK) + 1); }
       var split = data.indexOf(SEPARATOR);
-      var message = bytes ? [data, bytes] :
-        split < 0 ? data : [data.slice(0, split), decode(data.slice(split + 1)).buffer];
+      var message = split < 0 ? data : [data.slice(0, split), decode(data.slice(split + 1)).buffer];
       var delivered = { data: message };
       // The handler slot, as a browser's event dispatch reads it: a page script that wraps the
       // `onmessage` accessor (the smoke suite's latency page does) still sees every message.

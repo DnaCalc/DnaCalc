@@ -846,13 +846,28 @@ impl SkinHost {
 
     /// Drive one host calculation slice. A carrier calls this while work remains.
     pub fn advance(&self) -> bool {
+        self.advance_within(None)
+    }
+
+    /// [`Self::advance`] with at most `formulas` evaluated, for a carrier that measures how long they take.
+    pub fn advance_at_most(&self, formulas: usize) -> bool {
+        self.advance_within(Some(calc_host::WorkBudget::evaluations(formulas)))
+    }
+
+    fn advance_within(&self, budget: Option<calc_host::WorkBudget>) -> bool {
         let mut state = self.state.borrow_mut();
         if state.runtime.macro_waits() {
             return false;
         }
         if state.session().has_pending_calculation() {
             let before = state.stamp();
-            let progress = state.session_mut().advance_calculation();
+            let progress = {
+                let mut session = state.session_mut();
+                match budget {
+                    Some(budget) => session.advance_calculation_within(budget),
+                    None => session.advance_calculation(),
+                }
+            };
             state.record_calculation(before, Some(&progress));
         }
         let pending = state.session().has_pending_calculation();
