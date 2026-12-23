@@ -586,3 +586,35 @@ fn dc_xw99r__a_cell_remembers_the_apostrophe_of_its_text() {
     enter(&mut book, at, "7");
     assert!(!book.host().quote_prefix(at));
 }
+
+/// What the editor holds after Delete and Backspace took the percent sign or a digit, entered as it stands.
+#[test]
+fn dc_dmyvi__a_shortened_percent_entry_is_read_as_excel_reads_it() {
+    let table = include_str!("../../../docs/research/formula-bar-2026-12-23/percent-delete.tsv");
+    let mut book = book(" ");
+    let at = CellKey::new(sheet(&book), 2, 2).unwrap();
+    let mut wrong = Vec::new();
+    for row in rows(table) {
+        let [_, _, keys, editor, value, kind, _, message, ..] = row[..] else { panic!("{row:?}") };
+        let text = editor.rsplit(" | ").next().unwrap().trim();
+        // Delete in Ready mode and a cell left empty enter no text; the sign of a new number is replayed above.
+        if text.is_empty() {
+            continue;
+        }
+        if book.host().number_format(at) != Some("0%") {
+            set_format(&mut book, at, "0%");
+        }
+        let entered = type_in(&mut book, at, text);
+        let held = match book.host().model().cell(at) {
+            _ if entered.is_err() => "refused".to_owned(),
+            Some(CellInput::Number(number)) => number.get().to_string(),
+            Some(CellInput::Text(text)) => text.text().to_string_lossy(),
+            other => format!("{other:?}"),
+        };
+        let expected = if message == "refused" { message } else { value };
+        if held != expected {
+            wrong.push(format!("{keys}: {text} gave {held}, Excel {value} {kind} {message}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
