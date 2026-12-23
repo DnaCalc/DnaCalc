@@ -326,7 +326,7 @@ mod tests {
         moved.threshold_formulas = vec!["$F$8<2".into()];
         let boxes = new_visual_rule(vec![area(1)], &VisualRule::IconSet { name: "5Boxes".into(), reverse: false, show_value: true }).unwrap();
         let bar = new_visual_rule(vec![area(4)], &VisualRule::DataBar {
-            low: VisualThreshold::Lowest, high: VisualThreshold::Highest, rgb: [1, 2, 3], show_value: true, fill: Some(BarFill::Solid),
+            low: VisualThreshold::Automatic, high: VisualThreshold::Automatic, rgb: [1, 2, 3], show_value: true, fill: Some(BarFill::Solid),
         }).unwrap();
         let saved = part(conditional::rewrite(&sheet_xml, &[boxes, moved, bar]).unwrap());
         let text = String::from_utf8(saved.bytes().to_vec()).unwrap();

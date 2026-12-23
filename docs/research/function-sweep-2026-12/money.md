@@ -548,6 +548,11 @@ rule differ) 495 agree, 311 before; the earlier sets agree as before or better, 
 tie. The last two conditions were read from this same set, so 300 more histories of the same kind, not seen before, were asked: all 276 that Excel answered agree
 (264 before the repair).
 
+A cycle of five and a half points gives hills at 5 and 11 and a spectrum whose period is 6. Excel returns
+11 where its frequency has at least half the power of the one at 5, else 6: all 51 kept histories of this
+kind agree since 23 December, 18 of them newly. An exact cycle of 11 whose spectrum says 5 stays 5 in Excel
+(`2;4;6;5;3;2;4;8;8;6;3` seven times). What still differs are histories at the tie between a cycle and its half.
+
 The sets are in `crates/calc-func/tests/fixtures/ets-seasons.tsv`. The line numbers and the inventory below describe the code before that.
 
 **Recorded scope.** `K:314-692`.

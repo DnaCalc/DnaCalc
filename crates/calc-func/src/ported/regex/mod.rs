@@ -193,6 +193,10 @@ fn search(
 }
 
 impl RegexPattern {
+    pub(crate) fn group_count(&self) -> usize {
+        self.group_count
+    }
+
     pub(crate) fn matches(&self, text: &str, limit: Option<usize>) -> Result<RegexMatches, PatternError> {
         let chars: Vec<char> = text.chars().collect();
         let found = find(&self.program, &chars, limit)?;

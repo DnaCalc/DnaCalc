@@ -192,6 +192,12 @@ query!(
     /// The theme colors a color palette offers.
     PaletteOf {} => crate::ColorPalette, |_: &PaletteOf| WorkbookQuery::ColorPalette);
 query!(
+    /// The table styles that the table at a cell, or a new one, can have.
+    TableStylesAt { at: Key } => crate::StyleChoices, |q: &TableStylesAt| WorkbookQuery::TableStyles { at: q.at });
+query!(
+    /// The cell styles that a cell can have.
+    CellStylesAt { at: Key } => crate::StyleChoices, |q: &CellStylesAt| WorkbookQuery::CellStyles { at: q.at });
+query!(
     /// What the workbook's file states of it as a document.
     PropertiesOf {} => crate::WorkbookProperties, |_: &PropertiesOf| WorkbookQuery::Properties);
 query!(
@@ -463,7 +469,7 @@ pub struct FormulaFacts {
     /// The cell's entry as the formula bar shows it.
     pub input: String,
     pub formula: bool,
-    /// Whether the cell shows percentages: a number typed over it gets a percent sign. New in 1.26.
+    /// Whether the cell shows percentages: a number typed over it gets a percent sign. New in 1.29.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub percent: bool,
     pub precedents: Vec<Area>,

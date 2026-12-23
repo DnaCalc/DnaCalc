@@ -10,7 +10,9 @@ use crate::commands::{CommandId, Invocation};
 use crate::view::PartContext;
 use crate::Live;
 use crate::dialogs::colors;
-use calc_skin::{ThemeSwatch, ViewToolbar, query};
+use crate::style_gallery::{self, Gallery};
+use calc_skin::{StyleChoices, ThemeSwatch, ViewToolbar, query};
+use calc_skin::grid::Key;
 use dna_skin_runtime::client::Watch;
 use dna_skin_runtime::blocks::{BlockFocus, BlockSpec, COMMAND_NODES, Region};
 use dna_skin_runtime::commands::{Reading, StateValue};
@@ -128,6 +130,44 @@ struct Chosen {
 #[derive(Clone, Copy, Default)]
 struct ThemeColors(RwSignal<Vec<Vec<ThemeSwatch>>>);
 
+/// The styles that the galleries of a window last read.
+#[derive(Clone, Copy, Default)]
+struct Styles(RwSignal<Vec<(Gallery, StyleChoices)>>);
+
+/// The question an open gallery of styles asks.
+#[derive(Clone, Copy)]
+enum Reader {
+    Tables(Watch<query::TableStylesAt>),
+    Cells(Watch<query::CellStylesAt>),
+}
+
+impl Reader {
+    fn start(session: Session, gallery: Gallery, at: Key) -> Self {
+        match gallery {
+            Gallery::Tables => Self::Tables(session.watch(query::TableStylesAt { at })),
+            Gallery::Cells => Self::Cells(session.watch(query::CellStylesAt { at })),
+        }
+    }
+
+    fn answer(self, session: Session) -> Option<(Gallery, StyleChoices)> {
+        let (gallery, answer) = match self {
+            Self::Tables(watch) => (Gallery::Tables, session.read(watch)),
+            Self::Cells(watch) => (Gallery::Cells, session.read(watch)),
+        };
+        match answer {
+            Live::Ready(answer) => Some((gallery, answer.body)),
+            _ => None,
+        }
+    }
+
+    fn stop(self, session: Session) {
+        match self {
+            Self::Tables(watch) => session.unwatch(watch),
+            Self::Cells(watch) => session.unwatch(watch),
+        }
+    }
+}
+
 /// Whether the node opens a menu of colors.
 fn is_palette(node: &CommandNode) -> bool {
     node.children.iter().any(|child| child.icon.as_deref().is_some_and(is_color))
@@ -238,10 +278,43 @@ pub fn command_bar_with(
         });
         on_cleanup(stop);
     }
+    // The galleries of styles are read the same way, for the active cell, each time they open.
+    let Styles(styles) = session.local::<Styles>();
+    if kind == BarKind::Group && all.with_value(|tree| style_gallery::holds(tree)) {
+        let choosing = Memo::new(move |_| all.with_value(|tree| {
+            nav.with(|nav| nav.open_path(tree).into_iter().find_map(|id| Gallery::of(find(tree, id)?)))
+        }));
+        let reading = RwSignal::new(None::<Reader>);
+        let stop = move || if let Some(reader) = reading.try_get_untracked().flatten() {
+            reader.stop(session);
+            reading.set(None);
+        };
+        Effect::new(move |_| {
+            stop();
+            if let Some((gallery, at)) = choosing.get().zip(untrack(|| session.active())) {
+                reading.set(Some(Reader::start(session, gallery, at)));
+            }
+        });
+        Effect::new(move |_| {
+            if let Some((gallery, answer)) = reading.get().and_then(|reader| reader.answer(session)) {
+                let known = styles.with_untracked(|styles| styles.iter().any(|held| held.0 == gallery && held.1 == answer));
+                if !known {
+                    styles.update(|styles| {
+                        styles.retain(|held| held.0 != gallery);
+                        styles.push((gallery, answer));
+                    });
+                }
+            }
+        });
+        on_cleanup(stop);
+    }
     let shown = Memo::new(move |_| {
         all.with_value(|tree| match kind {
             BarKind::Toolbar => nodes::overflow(&mount, tree, fit.get()),
-            BarKind::Group => theme.with(|theme| with_theme(tree, theme)),
+            BarKind::Group => styles.with(|styles| styles.iter().fold(
+                theme.with(|theme| with_theme(tree, theme)),
+                |tree, (gallery, styles)| style_gallery::with_styles(&tree, *gallery, styles),
+            )),
             BarKind::Menu | BarKind::ViewMenu => tree.clone(),
         })
     });
@@ -550,6 +623,9 @@ fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
 /// The picture of a node's icon. An icon can be a color, `#RRGGBB`, which is a swatch, or a blend of colors.
 fn picture(node: &CommandNode) -> Option<AnyView> {
     let name = node.icon.as_deref()?;
+    if style_gallery::is_sample(name) {
+        return style_gallery::picture(node);
+    }
     if is_color(name) {
         return Some(view! { <span class="dna-bar-swatch" style:background=name.to_owned() aria-hidden="true"></span> }.into_any());
     }
@@ -882,6 +958,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let children = StoredValue::new(node.children.clone());
             let menu_label = node.label.clone();
             let palette = is_palette(&node);
+            let gallery = Gallery::of(&node).map(Gallery::name);
             let in_group = |line: NodeLine| bar.kind == BarKind::Group && !in_menu && node.line == Some(line);
             let corner = in_group(NodeLine::Corner);
             let pictured = if corner {
@@ -894,7 +971,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 pictured => pictured,
             };
             // A toolbar shows only the picture, except on a ribbon's tall button, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && (!in_menu || node.icon.as_deref().is_some_and(is_color));
+            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || style_gallery::is_sample(icon)));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {
@@ -961,7 +1038,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                     {move || open_for_menu().then(|| {
                         let menu = NodeRef::<leptos::html::Div>::new();
                         view! {
-                            <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") aria-label=menu_label.clone()
+                            <div class="dna-bar-menu" role="menu" data-palette=palette.then_some("true") data-gallery=gallery aria-label=menu_label.clone()
                                 data-side=side_with_room(menu) node_ref=menu>
                                 {level(bar, children.get_value(), true)}
                             </div>

@@ -154,7 +154,7 @@ pub use facts::alignment as style_alignment;
 pub use format::{
     BorderPatch, FillColor, FormatPatch, InteriorPatch, RangeEdges, border_affected_areas,
     border_for_style, format_regions, format_samples, indent_step, patched_style, prepare_all_borders,
-    prepare_format_cells, prepare_horizontal_borders, prepare_no_borders, prepare_outline_border,
+    prepare_cell_style, prepare_format_cells, prepare_horizontal_borders, prepare_no_borders, prepare_outline_border,
     prepare_side_border, prepare_thick_outline_border,
 };
 pub use format_edges::{EdgeChange, EdgeLine, EdgeWeight, EdgesPatch, decompose as decompose_edge};
