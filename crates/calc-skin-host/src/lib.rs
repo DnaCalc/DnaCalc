@@ -1625,6 +1625,14 @@ impl WorkbookPort for Connection {
                 scope: calc_host::CalcScope::Workbook,
                 selection: calc_host::EvalSelection::ForceAll,
             },
+            Operation::SetCalculation(mode) => {
+                self.check_write(&state)?;
+                SkinIntent::SetCalcMode(match mode {
+                    CalculationMode::Automatic => calc_host::CalcMode::Automatic,
+                    CalculationMode::ExceptTables => calc_host::CalcMode::AutomaticExceptTables,
+                    CalculationMode::Manual => calc_host::CalcMode::Manual,
+                })
+            }
             Operation::CalculateRebuild => SkinIntent::Rebuild,
             Operation::CalculateObserved => SkinIntent::CalculateObserved,
             Operation::Revert(_) => {

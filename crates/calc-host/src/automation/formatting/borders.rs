@@ -349,6 +349,7 @@ impl WorkbookAutomation {
             line: Some(line),
             weight: (line != EdgeLine::None).then_some(weight),
             color: (line != EdgeLine::None).then_some(color),
+            tint: None,
         };
         self.write_edges(target, call, move |area| {
             let mut out = Vec::new();

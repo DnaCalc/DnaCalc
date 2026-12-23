@@ -244,7 +244,7 @@ fn number_format_code(text: &str) -> Result<CellFormatting, String> {
     Ok(CellFormatting { number_format: Some(text.into()), ..Default::default() })
 }
 
-fn color(args: &Value) -> Result<FormatColor, String> {
+pub(super) fn color(args: &Value) -> Result<FormatColor, String> {
     let text = args.as_str().unwrap_or_default();
     if text == "automatic" {
         return Ok(FormatColor::Automatic);

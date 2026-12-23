@@ -95,6 +95,10 @@ pub enum Commit {
     GoTo(String),
     /// Insert text at the formula editor's opening selection, leaving its draft uncommitted.
     InsertDraft(String),
+    /// Begin a call of this function at the editor's opening selection, or as a new entry of the active cell.
+    Function(String),
+    /// Draw borders in this color from now on.
+    LineColor(calc_skin::FormatColor),
     /// OK presses this button and the dialog stays open, as Find Next does.
     Press(FieldId),
     /// Select the cells of one kind, as Go To Special does. The workbook finds them.
@@ -431,7 +435,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
     }
     if !matches!(
         commit,
-        Commit::Nothing | Commit::FillLists(_) | Commit::GoTo(_) | Commit::SelectSpecial { .. }
+        Commit::Nothing | Commit::LineColor(_) | Commit::FillLists(_) | Commit::GoTo(_) | Commit::SelectSpecial { .. }
     ) {
         if !matches!(session.seam(), Seam::Idle) {
             return Err("Finish reviewing the current edit first.".into());
@@ -446,9 +450,10 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
             return Err(message);
         }
     }
-    let insertion = if matches!(commit, Commit::InsertDraft(_)) {
+    let drafted = matches!(commit, Commit::Function(_)) && session.local::<DialogDraft>().0.with_value(Option::is_some);
+    let insertion = if drafted || matches!(commit, Commit::InsertDraft(_)) {
         let Some(draft) = session.local::<DialogDraft>().0.get_value().filter(|draft| draft.current(session)) else {
-            let message = "The formula draft changed. Reopen Paste Name.".to_owned();
+            let message = format!("The formula draft changed. Reopen {}.", family.label);
             say(session, message.clone());
             return Err(message);
         };
@@ -489,6 +494,8 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::InsertDraft(text) => {
             insertion.ok_or("Open a formula draft first.")?.insert(session, &text)?;
         }
+        Commit::Function(function) => crate::functions::enter(session, insertion, &function)?,
+        Commit::LineColor(color) => session.local::<crate::border_pen::BorderPen>().choose(|stroke| stroke.color = color),
         Commit::Press(_) => {}
         Commit::SelectSpecial { areas, active, kind } =>
             session.select_special(calc_skin::query::SpecialCellsOf { areas, active, kind }),

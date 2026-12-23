@@ -3,13 +3,12 @@
 //! agreed on a case that shows it. The cases that show something unsettled are the ones to ask.
 
 use super::case::Case;
-use super::cover;
 use super::make::{Maker, a_number, at_mut, halfway};
 use crate::fuzz::rng::{Rng, hex_f64, parse_hex_bits};
 use crate::fuzz::spec_gen::validate_generated_args;
 use crate::fuzz::steer::{classify_outcome, evaluate_traced};
 use calc_verdict::WitnessInvocation;
-use smart_fuzz::{Arms, Corpus, Observation, hash64};
+use smart_fuzz::{Arms, Corpus, Observation, cover, hash64};
 use std::collections::{BTreeSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
@@ -168,6 +167,19 @@ impl<'a> Explorer<'a> {
         new
     }
 
+    /// A case made the way `arm` says. Of the everyday ones that only answer with an error few are taken: people
+    /// have those in their workbooks too, but not often.
+    fn made(&mut self, arm: &str, kept: Option<&Case>) -> Option<Case> {
+        let mut case = self.maker.make(arm, kept, &mut self.rng)?;
+        for _ in 0..5 {
+            if !arm.starts_with("ordinary/") || self.rng.chance(0.15) || !look(&case, self.context).answer.starts_with("error:") {
+                break;
+            }
+            case = self.maker.make(arm, kept, &mut self.rng)?;
+        }
+        Some(case)
+    }
+
     /// Makes and runs up to `count` cases within [`ROUND`], shared among the arms by what they have been worth.
     pub fn explore(&mut self, count: usize, arms: &mut Arms) {
         let declared: BTreeSet<String> = self.maker.arms().into_iter().collect();
@@ -197,7 +209,7 @@ impl<'a> Explorer<'a> {
                     if i % 8 == 0 {
                         kept = self.seen.pick(&mut self.picks).cloned();
                     }
-                    if let Some(case) = self.maker.make(&arm, kept.as_ref(), &mut self.rng) {
+                    if let Some(case) = self.made(&arm, kept.as_ref()) {
                         new += self.run(case, &arm);
                     }
                 }
@@ -231,7 +243,7 @@ impl<'a> Explorer<'a> {
         let route = |explorer: &Self, value: f64| {
             let case = with(value);
             let places = explorer.sound(&case).then(|| look(&case, explorer.context).behaviours);
-            places.map(|b| b.into_iter().map(|b| if b >> 63 == 1 { b } else { b / 8 }).collect::<Vec<_>>())
+            places.map(|b| b.into_iter().map(|b| if b >> 63 == 1 { b } else { cover::place(b) }).collect::<Vec<_>>())
         };
         let (Some(here), Some(there)) = (route(self, from), route(self, far)) else { return 0 };
         if here == there {
@@ -273,7 +285,7 @@ impl<'a> Explorer<'a> {
             if fresh.len() >= count / 2 {
                 break;
             }
-            if let Some(case) = self.maker.make(&arm, None, &mut self.rng)
+            if let Some(case) = self.made(&arm, None)
                 && self.sound(&case)
                 && !self.asked.contains(&case.key())
             {

@@ -907,7 +907,7 @@ pub(crate) fn apply_font_patch(before: &Font, patch: &FormatPatch) -> Result<Fon
     Ok(font)
 }
 
-fn apply_color_tint(color: Option<&mut StyleColor>, tint: FiniteNumber) -> Result<(), String> {
+pub(crate) fn apply_color_tint(color: Option<&mut StyleColor>, tint: FiniteNumber) -> Result<(), String> {
     if tint.get() == 0.0 {
         if let Some(color) = color {
             color.tint = None;
@@ -1017,6 +1017,7 @@ fn default_border() -> crate::EdgeChange {
         line: Some(crate::EdgeLine::Continuous),
         weight: Some(crate::EdgeWeight::Thin),
         color: Some(FillColor::Automatic),
+        tint: None,
     }
 }
 
