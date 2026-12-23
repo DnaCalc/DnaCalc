@@ -45,6 +45,8 @@ mod shell;
 #[cfg(windows)]
 mod startup_paint;
 #[cfg(windows)]
+mod timer_watch;
+#[cfg(windows)]
 mod webview;
 #[cfg(windows)]
 pub mod winhttp;
@@ -56,6 +58,8 @@ pub use shell::{
     CloseHandler, ObjectHandler, Placement, Shell, client_size, placement_of, pump_pending,
     pump_window_messages, set_window_title, show_window, window_visible,
 };
+#[cfg(windows)]
+pub use timer_watch::TimerWatch;
 #[cfg(windows)]
 pub use webview::{
     RUNTIME_DOWNLOAD, SEPARATOR, ThreadMessage, ThreadTimer, WebView, WebViewOptions, base64,

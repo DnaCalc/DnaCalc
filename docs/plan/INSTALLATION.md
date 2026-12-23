@@ -35,6 +35,10 @@ Three per-user data folders exist today, with two spellings:
 | `%LOCALAPPDATA%\DNA Calc\webview2` | DNA Calc's WebView2 profile | `DNACALC_WEBVIEW2_DATA` |
 | `%LOCALAPPDATA%\DnaCalc` | the macro-security level | `DNACALC_SETTINGS_DIR` |
 
+`DNACALC_TIMER_LOG` names a file in which DNA Calc for Windows records when the timer that drives
+calculation is silent, stopped or started again, and how far each calculation is (dc-00fy5). Without
+it no log is written.
+
 Unifying them costs little before the first release and a migration after it. Section 3 proposes one
 function that decides the data root; the portable mode and the macOS seam both need it.
 
