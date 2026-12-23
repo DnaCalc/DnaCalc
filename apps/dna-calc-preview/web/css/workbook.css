@@ -632,7 +632,7 @@
 }
 /* The filter's arrow stands over the end of the header, on its own paper, whatever fill the table's style gives the
    cell. It takes no room from the text, so a narrow header stays one line high. */
-.dna-sheet td:is([data-filter-header="true"], [data-filter-header="pivot"]) { position: relative; }
+.dna-sheet td:is([data-filter-header="true"], [data-filter-header="pivot"]):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-sheet td:is([data-filter-header="true"], [data-filter-header="pivot"])::after {
     content: "▾";
     position: absolute;
@@ -941,6 +941,9 @@
 .dna-editor-slot { display: contents; }
 .dna-sheet td:has(> .dna-editor-slot) { overflow: visible; z-index: 3; }
 .dna-sheet td:has(> .dna-editor-slot):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
+/* While a cell is edited only the edit text shows, as in Excel: text that lies over its cell would lie over the editor
+   too, and long text would go on beside it. */
+.dna-sheet td:has(> .dna-editor-slot) > :is(.dna-overflow-text, .dna-across-text, .dna-turned-text, .dna-wrapped-text, .dna-incoming-text) { visibility: hidden; }
 /* Excel draws the edit text from the cell's left edge whatever the cell's alignment, and the
    editor grows to the right as the text overflows: the highlighted text sizes the editor and the
    field lies over it, so the caret and the text it edits are drawn in one place (dc-kiafv). */

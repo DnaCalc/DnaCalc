@@ -6,6 +6,7 @@ pub mod client;
 pub mod commands;
 pub mod definition;
 pub mod draft;
+pub mod factory;
 pub mod journal;
 pub mod nodes;
 pub mod qat;
