@@ -9396,9 +9396,9 @@ fn dc_q4i5y__a_filter_arrow_offers_the_colors_of_the_cells_and_not_of_the_table_
     })).unwrap();
     let shown = menu();
     let colors = |list: &[FilterColor]| list.iter().map(|entry| (entry.color.clone(), entry.at.2)).collect::<Vec<_>>();
-    assert_eq!(colors(&shown.fills), [(None, 2), (Some("#ff0000".into()), 3), (Some("#ffffff".into()), 4)]);
-    assert_eq!(colors(&shown.fonts), [(None, 2), (Some("#0000ff".into()), 5)]);
-    operator.commit(revised(6, stamp(), ModelChange::FilterByCell { at: shown.fills[2].at, by: CellFilter::Fill })).unwrap();
+    assert_eq!(colors(&shown.fills), [(Some("#ff0000".into()), 3), (Some("#ffffff".into()), 4), (None, 2)]);
+    assert_eq!(colors(&shown.fonts), [(Some("#0000ff".into()), 5), (None, 2)]);
+    operator.commit(revised(6, stamp(), ModelChange::FilterByCell { at: shown.fills[1].at, by: CellFilter::Fill })).unwrap();
     assert_eq!(menu().color, Some(ChosenColor { by: CellFilter::Fill, color: Some("#ffffff".into()) }));
     operator.commit(revised(7, stamp(), ModelChange::FilterByCell { at: shown.fonts[0].at, by: CellFilter::Font })).unwrap();
     assert_eq!(menu().color, Some(ChosenColor { by: CellFilter::Font, color: None }));

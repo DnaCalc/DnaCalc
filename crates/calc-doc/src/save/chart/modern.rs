@@ -1,0 +1,210 @@
+//! New Excel 2016 charts (dc-zjsg.6): the `cx:chartSpace` part of a chart whose one plot is of kind `cx:<layoutId>`,
+//! read back by `load/chartex.rs`, and the frame that names it, a block of alternatives with a text box for readers
+//! that do not know the chart. The structure follows [MS-ODRAWXML] 2.24.3. Excel's own files name the cells through
+//! hidden names (`_xlchart.v1.0`); the references themselves are written here.
+use super::*;
+
+const CX: &str = "http://schemas.microsoft.com/office/drawing/2014/chartex";
+const REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+pub(super) const CONTENT_TYPE: &str = "application/vnd.ms-office.chartex+xml";
+
+/// Whether the chart is one of Excel 2016's, which has a part and a frame of its own form.
+pub(super) fn is_modern(chart: &Chart) -> bool {
+    chart.plots.iter().any(|plot| plot.kind.starts_with("cx:"))
+}
+
+fn plain(text: &str) -> String {
+    let mut out = Vec::new();
+    super::super::text::xstring(&text.encode_utf16().collect::<Vec<_>>(), &mut out);
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Whether a reference is one row of several cells, whose points run along the row.
+fn along_row(formula: &str) -> bool {
+    let cells = formula.rsplit_once('!').map_or(formula, |(_, cells)| cells).replace('$', "");
+    crate::load::address::area(&cells).is_some_and(|(top, left, bottom, right)| top == bottom && right > left)
+}
+
+fn reference(data: &ChartData, row: bool) -> String {
+    let direction = if row { " dir=\"row\"" } else { "" };
+    data.formula.as_deref().map_or_else(String::new, |f| format!("<cx:f{direction}>{}</cx:f>", plain(f)))
+}
+
+fn level(points: &[Option<String>], numeric: bool) -> String {
+    if points.is_empty() {
+        return String::new();
+    }
+    let format = if numeric { " formatCode=\"General\"" } else { "" };
+    let body: String = points
+        .iter()
+        .enumerate()
+        .filter_map(|(at, point)| point.as_ref().map(|point| format!("<cx:pt idx=\"{at}\">{}</cx:pt>", plain(point))))
+        .collect();
+    format!("<cx:lvl ptCount=\"{}\"{format}>{body}</cx:lvl>", points.len())
+}
+
+fn labels(labels: &ChartLabels) -> String {
+    let flag = |on: bool| u8::from(on);
+    let position = labels.position.as_deref().map_or_else(String::new, |at| format!(" pos=\"{at}\""));
+    format!(
+        "<cx:dataLabels{position}><cx:visibility seriesName=\"{}\" categoryName=\"{}\" value=\"{}\"/></cx:dataLabels>",
+        flag(labels.series),
+        flag(labels.category),
+        flag(labels.value)
+    )
+}
+
+/// What a kind's series says of its layout.
+fn layout(plot: &ChartPlot, series: &ChartSeries) -> String {
+    let flag = |on: bool| u8::from(on);
+    match plot.kind.as_str() {
+        "cx:waterfall" => {
+            let points: String = plot.subtotals.iter().map(|at| format!("<cx:idx val=\"{at}\"/>")).collect();
+            format!("<cx:layoutPr><cx:subtotals>{points}</cx:subtotals></cx:layoutPr>")
+        }
+        "cx:treemap" => "<cx:layoutPr><cx:parentLabelLayout val=\"overlapping\"/></cx:layoutPr>".into(),
+        "cx:boxWhisker" => {
+            let [mean, line, outliers, inner] = plot.box_visibility.unwrap_or([true, false, true, false]);
+            format!(
+                "<cx:layoutPr><cx:visibility meanLine=\"{}\" meanMarker=\"{}\" nonoutliers=\"{}\" outliers=\"{}\"/><cx:statistics quartileMethod=\"{}\"/></cx:layoutPr>",
+                flag(line),
+                flag(mean),
+                flag(inner),
+                flag(outliers),
+                if plot.box_inclusive { "inclusive" } else { "exclusive" }
+            )
+        }
+        "cx:clusteredColumn" => match &plot.binning {
+            // The values summed for each name.
+            None if series.categories.is_some() => "<cx:layoutPr><cx:aggregation/></cx:layoutPr>".into(),
+            binning => {
+                let binning = binning.clone().unwrap_or_default();
+                let one = |name: &str, value: &Option<String>| {
+                    value.as_deref().map_or_else(String::new, |value| format!("<cx:{name} val=\"{}\"/>", plain(value)))
+                };
+                let outer = |name: &str, value: &Option<String>| {
+                    value.as_deref().map_or_else(String::new, |value| format!(" {name}=\"{}\"", plain(value)))
+                };
+                format!(
+                    "<cx:layoutPr><cx:binning intervalClosed=\"{}\"{}{}>{}{}</cx:binning></cx:layoutPr>",
+                    if binning.closed_left { "l" } else { "r" },
+                    outer("underflow", &binning.underflow),
+                    outer("overflow", &binning.overflow),
+                    one("binSize", &binning.size),
+                    if binning.size.is_none() { one("binCount", &binning.count) } else { String::new() }
+                )
+            }
+        },
+        _ => String::new(),
+    }
+}
+
+/// The title's size and weight.
+fn title_text(chart: &Chart) -> String {
+    let Some(style) = chart.element_text.get("title") else { return String::new() };
+    let size = style.size.map_or_else(String::new, |size| format!(" sz=\"{size}\""));
+    let bold = style.bold.map_or_else(String::new, |bold| format!(" b=\"{}\"", u8::from(bold)));
+    let language = chart.lang.as_deref().unwrap_or("en-US");
+    format!("<cx:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{size}{bold}/></a:pPr><a:endParaRPr lang=\"{language}\"{size}{bold}/></a:p></cx:txPr>")
+}
+
+/// The `cx:chartSpace` part of `chart`.
+pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
+    let fail = |s: &str| SaveRefusal::ChartNotModelled { part: chart.part.clone(), detail: s.into(), owner: "dc-zjsg" };
+    let [plot] = chart.plots.as_slice() else {
+        return Err(fail("A chart of this kind has one plot"));
+    };
+    let layout_id = plot.kind.trim_start_matches("cx:");
+    if !matches!(layout_id, "waterfall" | "funnel" | "treemap" | "sunburst" | "boxWhisker" | "clusteredColumn") {
+        return Err(fail("Choose a supported chart type"));
+    }
+    if plot.series.is_empty() || plot.series.len() > 255 || plot.series.iter().any(|s| s.values.is_none()) {
+        return Err(fail("Each series needs a values range"));
+    }
+    if !chart.axes.is_empty() || chart.title_formula.is_some() || plot.series.iter().any(|s| s.filtered) {
+        return Err(fail("This chart type takes no classic axes, title formula or filtered series"));
+    }
+    if chart.legend.as_deref().is_some_and(|p| !matches!(p, "r" | "l" | "t" | "b")) {
+        return Err(fail("Choose a supported legend position"));
+    }
+    let hierarchy = matches!(layout_id, "treemap" | "sunburst");
+    let size = if hierarchy { "size" } else { "val" };
+    let row = plot.series[0].values.as_ref().and_then(|data| data.formula.as_deref()).is_some_and(along_row);
+    let mut out = format!("<cx:chartSpace xmlns:a=\"{A}\" xmlns:r=\"{REL}\" xmlns:cx=\"{CX}\"><cx:chartData>");
+    for (id, series) in plot.series.iter().enumerate() {
+        out += &format!("<cx:data id=\"{id}\">");
+        if let Some(data) = &series.categories {
+            out += &format!("<cx:strDim type=\"cat\">{}{}", reference(data, row), level(&data.cache, false));
+            for outer in &series.outer_levels {
+                out += &level(outer, false);
+            }
+            out += "</cx:strDim>";
+        }
+        let data = series.values.as_ref().expect("checked above");
+        out += &format!("<cx:numDim type=\"{size}\">{}{}</cx:numDim></cx:data>", reference(data, row), level(&data.cache, true));
+    }
+    out += "</cx:chartData><cx:chart>";
+    if let Some(title) = &chart.title {
+        out += &format!("<cx:title pos=\"t\" align=\"ctr\" overlay=\"0\"><cx:tx><cx:txData><cx:v>{}</cx:v></cx:txData></cx:tx>{}</cx:title>", plain(title), title_text(chart));
+    }
+    out += "<cx:plotArea><cx:plotAreaRegion>";
+    for (id, series) in plot.series.iter().enumerate() {
+        out += &format!("<cx:series layoutId=\"{layout_id}\" uniqueId=\"{}\">", create::guid(chart, series.unique_id.unwrap_or(series.index)));
+        if let Some(name) = &series.name {
+            let text = name.cache.first().cloned().flatten().unwrap_or_default();
+            out += &format!("<cx:tx><cx:txData>{}<cx:v>{}</cx:v></cx:txData></cx:tx>", reference(name, false), plain(&text));
+        }
+        if let Some(own) = &series.labels {
+            out += &labels(own);
+        }
+        out += &format!("<cx:dataId val=\"{id}\"/>{}", layout(plot, series));
+        if plot.pareto {
+            out += "<cx:axisId val=\"1\"/>";
+        }
+        out += "</cx:series>";
+        if plot.pareto {
+            // The line's identity is past those the series can take.
+            out += &format!(
+                "<cx:series layoutId=\"paretoLine\" ownerIdx=\"{id}\" uniqueId=\"{}\"><cx:axisId val=\"2\"/></cx:series>",
+                create::guid(chart, 0x1000_0000 + series.index)
+            );
+        }
+    }
+    out += "</cx:plotAreaRegion>";
+    if !hierarchy {
+        let gap = plot.gap_width.as_deref().map_or_else(String::new, |gap| format!(" gapWidth=\"{}\"", plain(gap)));
+        // A funnel has the axis of its names alone.
+        let names = u8::from(layout_id == "funnel");
+        out += &format!("<cx:axis id=\"{names}\"><cx:catScaling{gap}/><cx:tickLabels/></cx:axis>");
+        if layout_id != "funnel" {
+            out += "<cx:axis id=\"1\"><cx:valScaling/><cx:majorGridlines/><cx:tickLabels/></cx:axis>";
+        }
+        if plot.pareto {
+            out += "<cx:axis id=\"2\"><cx:valScaling max=\"1\" min=\"0\"/><cx:units unit=\"percentage\"/><cx:tickLabels/></cx:axis>";
+        }
+    }
+    out += "</cx:plotArea>";
+    if let Some(at) = &chart.legend {
+        out += &format!("<cx:legend pos=\"{at}\" align=\"ctr\" overlay=\"0\"/>");
+    }
+    out += "</cx:chart>";
+    let looks = colour::fresh_fill(chart.area_fill.as_deref(), &chart.area_border);
+    if !looks.is_empty() {
+        out += &String::from_utf8_lossy(&looks).replace("c:spPr", "cx:spPr").replace(&format!("xmlns:c=\"{C}\""), "");
+    }
+    out += "</cx:chartSpace>";
+    Ok(out.into_bytes())
+}
+
+/// `graphic`, the chart's `xdr:graphicFrame`, as the choice of a reader that knows the chart, beside a text box of
+/// `size` (in EMU) for the others.
+pub(super) fn alternatives(chart: &Chart, graphic: &str, size: (i64, i64)) -> String {
+    // Funnels came to Excel later than the others.
+    let (prefix, version) = if chart.plots.iter().any(|plot| plot.kind == "cx:funnel") { ("cx2", "2015/10/21") } else { ("cx1", "2015/9/8") };
+    let (width, height) = if size.0 > 0 && size.1 > 0 { size } else { (4_572_000, 2_743_200) };
+    format!(
+        "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:{prefix}=\"http://schemas.microsoft.com/office/drawing/{version}/chartex\" Requires=\"{prefix}\">{graphic}</mc:Choice><mc:Fallback><xdr:sp macro=\"\" textlink=\"\"><xdr:nvSpPr><xdr:cNvPr id=\"0\" name=\"\"/><xdr:cNvSpPr><a:spLocks noTextEdit=\"1\"/></xdr:cNvSpPr></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"{width}\" cy=\"{height}\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom><a:solidFill><a:prstClr val=\"white\"/></a:solidFill><a:ln w=\"1\"><a:solidFill><a:prstClr val=\"green\"/></a:solidFill></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow=\"clip\" horzOverflow=\"clip\"/><a:lstStyle/><a:p><a:r><a:rPr lang=\"en-US\" sz=\"1100\"/><a:t>This chart isn't available in your version of Excel. Editing this shape or saving this workbook into a different file format will permanently break the chart.</a:t></a:r></a:p></xdr:txBody></xdr:sp></mc:Fallback></mc:AlternateContent>"
+    )
+}
+
+pub(super) const FRAME_URI: &str = CX;
