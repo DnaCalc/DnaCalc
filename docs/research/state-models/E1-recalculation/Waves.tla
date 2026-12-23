@@ -100,12 +100,17 @@ Reaches(n, at, fuel) == IF at = n THEN TRUE ELSE IF at = None \/ fuel = 0 THEN F
                         ELSE Reaches(n, waitsOn[at], fuel - 1)
 
 \* an evaluation read a cell whose formula is still to be evaluated: Attempt::Waits -> defer
-Waits(on) ==
+\* (R: a formula kept as circular may lose the area it filled, and then the readers of that area
+\* go to the next wave, as after Done; found by a recorded run, dc-v3ikr.19)
+Waits(on, R) ==
   /\ current # None /\ on # current /\ on \in scheduled /\ on \notin evaluated
   /\ IF Reaches(current, on, Cardinality(Nodes))
        THEN \* a cycle only the evaluations found: resume_cycle keeps every member (iteration off)
             LET members == {current} \cup Chain(current, on)
                 w1 == [m \in Nodes |-> SelectSeq(waiting[m], LAMBDA x : x \notin members)] IN
+            /\ R \subseteq (IF members \cap Anchors # {}
+                              THEN (evaluated \cup members) \cup (Nodes \ scheduled) ELSE {})
+            /\ rewave' = rewave \cup R
             /\ kept' = kept \cup members
             /\ evaluated' = evaluated \cup members
             /\ evals' = [m \in Nodes |-> IF m \in members /\ evals[m] < 3 THEN evals[m] + 1 ELSE evals[m]]
@@ -118,11 +123,12 @@ Waits(on) ==
                  ELSE /\ ready' = ready
                       /\ waitsOn' = [m \in Nodes |-> IF m \in members THEN None ELSE waitsOn[m]]
                       /\ waiting' = w1
-       ELSE /\ waitsOn' = [waitsOn EXCEPT ![current] = on]
+       ELSE /\ R = {} /\ UNCHANGED rewave
+            /\ waitsOn' = [waitsOn EXCEPT ![current] = on]
             /\ waiting' = [waiting EXCEPT ![on] = Append(@, current)]
             /\ UNCHANGED <<ready, evaluated, kept, evals>>
   /\ current' = None
-  /\ UNCHANGED <<order, next, scheduled, rewave, waves, done, refused, wrongKeep, yields>>
+  /\ UNCHANGED <<order, next, scheduled, waves, done, refused, wrongKeep, yields>>
 
 \* the budget ended inside the cell: Attempt::Suspended, the node goes to the front of `ready`
 Yield ==
@@ -171,7 +177,7 @@ Finish ==
 
 Next == \/ TakeReady \/ TakeOrder \/ Yield \/ KeepStuck \/ Finish
         \/ \E R \in SUBSET Nodes : Done(R) \/ NextWave(R)
-        \/ \E on \in Nodes : Waits(on)
+        \/ \E on \in Nodes, R \in SUBSET Nodes : Waits(on, R)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
 --------------------------------------------------------------------------

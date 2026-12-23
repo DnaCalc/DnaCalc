@@ -1,0 +1,42 @@
+{
+  "case": "let-with-intersected-name",
+  "description": "=LET(x,Block+1,x+x) entered again in Data!B6: value of Data!B6: n:4000000000000000, not refused",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/step/clear",
+    "case": "let-with-intersected-name",
+    "detail": "=LET(x,Block+1,x+x) entered again in Data!B6: value of Data!B6: n:4000000000000000, not refused",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "reentry",
+    "seed": 92,
+    "signature": "reentry | value n for refused | name | =LET(R,R+N,R+R) =N"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "name",
+      "Block",
+      "=Data!$B$4:$C$9"
+    ]
+  ],
+  "workbook": {
+    "names": [
+      {
+        "name": "Block",
+        "refers_to": "=0.25"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "B6": "=LET(x,Block+1,x+x)"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

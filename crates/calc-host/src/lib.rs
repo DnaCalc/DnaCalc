@@ -230,6 +230,8 @@ pub use project::{
     ProjectedCell, ProjectedSpill, ProjectedValue, ProjectionError, ProjectionPage,
     ProjectionRequest, StaleCause, StaleValue, project, project_values,
 };
+#[cfg(feature = "schedule-trace")]
+pub use calc_engine::{ScheduleRecord, ScheduleStep, record_schedule, take_schedule};
 #[cfg(feature = "growth-counts")]
 pub use recalc::{RecalcBoundary, step_measured};
 pub use recalc::{

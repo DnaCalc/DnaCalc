@@ -293,25 +293,21 @@ fn filter(site: &Site<'_>, args: &[CalcValue], services: &mut EvalServices<'_>) 
             result(site, k::made_array(rows.len(), cols.len(), cells))
         }
         None if args.get(2).is_none_or(CalcValue::is_missing) => fail(WorksheetErrorCode::Calc),
-        // The fallback is given back as it came, but an array taken out of a group's cell is given
-        // on as one value ([`CalcArray::given_as_one_value`]): it spills, and a function reads its
-        // first element (Excel 16.0.20625, sweep280 money r9 FB3:
-        // `=FILTER({1;2},{0;0},INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,{7,8}),0,0),1,2))` spills
-        // 7, 8, its ROWS and COLUMNS are 1 and its SUM 7). Whether INDEX spills a group's FILTER
-        // result follows its arguments (calc-fml):
-        // LAMBDA(x,FILTER(x,x<0,{7,8})) spills 7, 8 (dc-h9u.2), LAMBDA(x,FILTER({1,2},{0,0},
-        // {7,8})) and LAMBDA(x,FILTER({7,8},{1,1})) show 7 (GB3).
+        // The fallback is given back as it came, but in an ordinary formula an array taken out of a
+        // group's cell gives the one value it is read as ([`CalcArray::boxed`]; Excel 16.0.20625,
+        // sweep280 money r9 FB3, b standing for the box {7,8}: `=SUM(FILTER({1;2},{0;0},b))` is 7,
+        // its ROWS and COLUMNS 1, while `=FILTER({1;2},{0;0},b)`, an array formula, spills 7, 8),
+        // and so does a reference a group's cell holds ([`CalcValue::group_cell_reference`]; GB2:
+        // with g = GROUPBY({"a";"b"},{1;3},LAMBDA(x,A1:A2),0,0),
+        // `=LET(f,FILTER({1;2},{0;0},INDEX(g,1,2)),ROWS(f)&"x"&COLUMNS(f)&"s"&SUM(f))` is "1x1s7").
         None => {
-            // So is a reference a group's cell holds ([`CalcValue::group_cell_reference`]), as its
-            // values (sweep280 money r9 GB2: with g = GROUPBY({"a";"b"},{1;3},LAMBDA(x,A1:A2),0,0),
-            // `=LET(f,FILTER({1;2},{0;0},INDEX(g,1,2)),ROWS(f)&"x"&COLUMNS(f)&"s"&SUM(f))` is "1x1s7").
-            let group_reference = args[2].is_group_cell_reference();
+            let group_reference = args[2].is_group_cell_reference() && !services.whole_arrays();
             let fallback = kit::as_result(site, args, 2, services)?;
             Ok(match fallback.core_ref() {
                 CoreRef::Array(array)
                     if (array.is_boxed() || group_reference) && fallback.callable_value().is_none() =>
                 {
-                    CalcValue::array(array.clone().given_as_one_value(services.one_value_made()))
+                    array.get(0, 0).expect("a non-empty array").clone()
                 }
                 _ => fallback,
             })
@@ -1244,8 +1240,15 @@ ported_shared_family! {
     }
     16 expand_fn |s, a, sv| {
         scalar_error(&a[0])?;
+        // A range of several cells is read only once the dimensions have been checked against its
+        // size (Excel 16.0.20625, eval1 q3: `=EXPAND(A:Q,1,1)` is #VALUE! and `=EXPAND(A:Q,1/0,1)`
+        // #DIV/0!).
+        let area = match a[0].as_reference().map(|reference| reference.areas()) {
+            Some([area]) if area.cell_count() > 1 => Some(*area),
+            _ => None,
+        };
         let mut args = Vec::with_capacity(a.len());
-        args.push(prepared_one(s, a, 0, sv)?);
+        args.push(if area.is_some() { a[0].clone() } else { prepared_one(s, a, 0, sv)? });
         // Fn2 EXPAND reads a one-cell reference's scalar error before padding. An actual
         // one-cell array keeps its array origin; HSTACK/VSTACK retain reference errors as cells.
         if a[0].as_reference().is_some()
@@ -1258,24 +1261,31 @@ ported_shared_family! {
         read_numbers(s, &mut args, &[1, 2], &[])?;
         // The dimensions are checked before the pad is read (`=EXPAND({1},#N/A,2,B1:B2)` and
         // `=EXPAND({1,2},1,#DIV/0!,(A1,B1))` are their dimension's error).
-        result(s, k::expand_extent(&args))?;
+        let shape = match (area, args[0].as_array()) {
+            (Some(area), _) => ArrayShape { rows: area.row_count() as usize, cols: area.column_count() as usize },
+            (None, Some(array)) => array.shape(),
+            (None, None) => ArrayShape { rows: 1, cols: 1 },
+        };
+        result(s, k::expand_extent(shape, &args[1..]))?;
         if a.len() > 3 {
-            // The pad is read as one value: a one-cell reference is its cell and a reference of
-            // several areas #VALUE!, which fills the cells it pads (cfr2 fx-fn-82e-5:
+            // The pad is read as one value: a one-cell reference is its cell, a range of several
+            // cells #VALUE!, unread (eval1 q3: `=EXPAND({1},2,2,A:Q)` and `=EXPAND({1},1,1,A1:A2)`),
+            // and a reference of several areas #VALUE! in the cells it pads (cfr2 fx-fn-82e-5:
             // `=EXPAND({1},2,2,(A1,B1))` spills 1, #VALUE! over #VALUE!, #VALUE!, and
             // `=EXPAND({1},1,1,(A1,B1))` is 1); a computed array reaches the kernel whole
             // (w090-successor-00071-expand-arg4).
-            args.push(match a[3].as_reference() {
-                Some(reference) if reference.areas().len() > 1 => CalcValue::error(WorksheetErrorCode::Value),
-                Some(_) => {
-                    let pad = prepared_one(s, a, 3, sv)?;
-                    match pad.as_array() {
-                        Some(array) if array.cell_count() == 1 => array.get(0, 0).expect("one cell").clone(),
-                        _ => pad,
-                    }
-                }
+            args.push(match a[3].as_reference().map(|reference| reference.areas()) {
+                Some([area]) if area.cell_count() > 1 => return fail(WorksheetErrorCode::Value),
+                Some([_]) => match prepared_one(s, a, 3, sv)?.as_array() {
+                    Some(array) => array.get(0, 0).expect("one cell").clone(),
+                    None => return Err(s.not_modelled(Some(3))),
+                },
+                Some(_) => CalcValue::error(WorksheetErrorCode::Value),
                 None => a[3].clone(),
             });
+        }
+        if area.is_some() {
+            args[0] = prepared_one(s, a, 0, sv)?;
         }
         result(s, k::eval_expand_prepared(&args))
     }

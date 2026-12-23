@@ -1881,6 +1881,10 @@ impl HostSession {
                     _ => None,
                 };
                 let mut held = Vec::new();
+                // The formulas a longer table takes in its columns are calculated at once, under Manual calculation
+                // too (Excel 16.0.20625, dc-v3ikr.25).
+                let resized = matches!(&command,
+                    crate::WorkbookCommand::Table { change: crate::TableChange::Resize { .. }, .. });
                 let prepared = match &command {
                     crate::WorkbookCommand::SortRowsWithOptions {
                         area,
@@ -1906,6 +1910,7 @@ impl HostSession {
                             return Ok(());
                         }
                         let edits = self.authored_edits(edits);
+                        let entered = if resized { self.formulas_entered(&edits) } else { Vec::new() };
                         let done = self.edit_with_history(
                             edits,
                             coordinates,
@@ -1914,9 +1919,8 @@ impl HostSession {
                             &mut receipt,
                         );
                         if done.is_ok() {
-                            for (at, result) in held {
-                                self.host.engine.hold_result(at, result);
-                            }
+                            self.hold_shown(held, &mut receipt);
+                            self.collapse_spills(entered, &mut receipt);
                         }
                         done
                     })
@@ -1950,8 +1954,21 @@ impl HostSession {
                     });
                 if done.is_ok() && was_blank && self.host.model().cell(at).is_some() {
                     // Excel's table AutoExpansion is its own undo step after the typing.
+                    // A new column takes its name from what its header cell shows, so a formula typed there is
+                    // calculated first (dc-v3ikr.13).
+                    if crate::tables::beside(&self.host, at).is_some_and(|table| table.area.first().row() == at.row()) {
+                        while matches!(self.host.model().cell(at), Some(calc_doc_model::CellInput::Formula(_)))
+                            && self.host.engine.result(at).is_none()
+                            && self.host.has_pending_calculation()
+                            && !matches!(receipt.recalc, Some(HostProgress::Waiting { .. } | HostProgress::Failed(_)))
+                        {
+                            self.recalculate(&mut receipt);
+                        }
+                    }
                     if let Some(edits) = crate::tables::auto_expansion(&self.host, at) {
+                        let entered = self.formulas_entered(&edits);
                         let _ = self.dispatch(SkinIntent::Edit { edits });
+                        self.collapse_spills(entered, &mut receipt);
                     }
                 }
                 done
@@ -2051,9 +2068,7 @@ impl HostSession {
                             .unwrap_or_default();
                         let done = self.edit_coordinates(edits, coordinates, None, &mut receipt);
                         if done.is_ok() {
-                            for (at, result) in held {
-                                self.host.engine.hold_result(at, result);
-                            }
+                            self.hold_shown(held, &mut receipt);
                         }
                         done
                     }
@@ -2107,6 +2122,8 @@ impl HostSession {
                 let leaving_manual = self.host.calc_mode() == CalcMode::Manual;
                 self.host.options.calc_mode = Some(mode);
                 if mode != CalcMode::Manual {
+                    // What was cancelled, by an interrupt or a new file name, is calculated now (dc-v3ikr.18).
+                    self.host.calculation_cancelled = false;
                     // With iteration on Excel never holds a cycle as calculated, so leaving
                     // manual calculation calculates the cycles again whatever was edited
                     // (Excel 16.0.20625.20108, engine case manual-iteration, state 22; dc-t6eye).
@@ -2980,10 +2997,6 @@ impl HostSession {
     ) -> CellEdit {
         let file_form = |formula: &FormulaText, sheet| {
             let lookup = |qualifier: Option<&str>, spelling: &str| {
-                if qualifier.is_none() && calc_fml::reference::is_current_row_cell(spelling) {
-                    // One value, as a name for a constant is.
-                    return Some("0");
-                }
                 let local = match qualifier {
                     Some(name) => model
                         .sheets()
@@ -3041,7 +3054,7 @@ impl HostSession {
             Some((text, dynamic))
         };
         let stored = |formula: &FormulaText, at| {
-            crate::shown::stored_tables(model, at, formula).unwrap_or_else(|| formula.clone())
+            crate::shown::stored_references(model, at, formula).unwrap_or_else(|| formula.clone())
         };
         match edit {
             CellEdit::Set {
@@ -3075,6 +3088,11 @@ impl HostSession {
                     )
                     .expect("a nonempty array source"),
                 }
+            }
+            CellEdit::SetName { name, scope, formula: Some(formula) } => {
+                let (equals, text) = formula.strip_prefix('=').map_or(("", formula.as_str()), |text| ("=", text));
+                let written = crate::shown::written_references(model, text).map(|text| format!("{equals}{text}"));
+                CellEdit::SetName { name, scope, formula: Some(written.unwrap_or(formula)) }
             }
             edit => edit,
         }
@@ -3161,24 +3179,39 @@ impl HostSession {
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let mut anchors = self.spills_entered_into(&edits);
-        if self.host.calc_mode() == CalcMode::Manual {
-            // Excel calculates a formula as it is entered, from the values its precedents hold
-            // (stale ones included); what depends on it stays as it was (dc-hpng4; engine cases
-            // manual-entry, manual-range-ops).
-            anchors.extend(edits.iter().filter_map(|edit| match edit {
-                CellEdit::Set {
-                    at,
-                    input: calc_doc_model::CellInput::Formula(_),
-                } => Some(*at),
-                CellEdit::SetArray { array, .. } => Some(array.area().first()),
-                _ => None,
-            }));
-            anchors.sort();
-            anchors.dedup();
-        }
+        anchors.extend(self.formulas_entered(&edits));
+        anchors.sort();
+        anchors.dedup();
         self.edit(edits, receipt)?;
         self.collapse_spills(anchors, receipt);
         Ok(())
+    }
+
+    /// Under Manual calculation Excel calculates a formula as it is entered, from the values its precedents hold
+    /// (stale ones included); what depends on it stays as it was (dc-hpng4; engine cases manual-entry,
+    /// manual-range-ops). The cells of the formulas `edits` enter then; none in the other modes, where the
+    /// recalculation after the edit has them.
+    fn formulas_entered(&self, edits: &[CellEdit]) -> Vec<CellKey> {
+        if self.host.calc_mode() != CalcMode::Manual {
+            return Vec::new();
+        }
+        let entered = edits.iter().filter_map(|edit| match edit {
+            CellEdit::Set { at, input: calc_doc_model::CellInput::Formula(_) } => Some(*at),
+            CellEdit::SetArray { array, .. } => Some(array.area().first()),
+            _ => None,
+        });
+        entered.collect()
+    }
+
+    /// Shows each result in its cell as a value held from before, and tells the subscribers (dc-v3ikr.12).
+    fn hold_shown(&mut self, held: Vec<(CellKey, calc_engine::FormulaResult)>, receipt: &mut IntentReceipt) {
+        if held.is_empty() {
+            return;
+        }
+        for (at, result) in held {
+            self.host.engine.hold_result(at, result);
+        }
+        receipt.deltas += self.deliver_changes(DeltaCause::Committed { revision: self.host.revision() }, false);
     }
 
     fn edit_coordinates(

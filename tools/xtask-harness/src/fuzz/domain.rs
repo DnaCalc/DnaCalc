@@ -40,7 +40,6 @@ pub struct ParamSpec {
 #[derive(Clone, Debug)]
 pub struct RegionSpec {
     pub name: &'static str,
-    pub base_weight: f64,
     pub kind: RegionKind,
 }
 
@@ -86,11 +85,9 @@ pub enum RegionKind {
 #[derive(Clone, Debug)]
 pub struct DomainSpec {
     pub function: String,
-    pub min_arity: usize,
     pub max_arity: usize,
     pub params: Vec<ParamSpec>,
     pub regions: Vec<RegionSpec>,
-    pub has_custom_hints: bool,
     pub merged: super::spec_gen::MergedSpec,
 }
 
@@ -231,44 +228,36 @@ fn infer_param_kind(
     ParamKind::RealGeneral
 }
 
-fn universal_regions(has_custom: bool) -> Vec<RegionSpec> {
-    // Keep universal coverage active even for hinted functions, scaled appropriately.
-    let scale = if has_custom { 0.45 } else { 1.0 };
+fn universal_regions() -> Vec<RegionSpec> {
     vec![
         RegionSpec {
             name: "special_values",
             // Special anchors: 0, +-1, +-2^k, tiny/huge normals, +-DBL_MAX, +-2^53, typed decimals
-            base_weight: 1.0 * scale,
             kind: RegionKind::GenericSpecialValues,
         },
         RegionSpec {
             name: "sign_patterns",
             // Systematic sign/zero combinations across numeric parameters
-            base_weight: 0.9 * scale,
             kind: RegionKind::GenericSignPatterns,
         },
         RegionSpec {
             name: "log_uniform",
             // Log-uniform magnitudes spanning 2^-1020..2^1020
-            base_weight: 1.0 * scale,
             kind: RegionKind::GenericLogUniform,
         },
         RegionSpec {
             name: "near_integers",
             // Values within +-2^-m and +-1..4 ULP of integers
-            base_weight: 0.7 * scale,
             kind: RegionKind::GenericNearIntegers,
         },
         RegionSpec {
             name: "arity_and_optional",
             // All valid arities min..=max with omitted and explicit optional parameters
-            base_weight: 0.6 * scale,
             kind: RegionKind::GenericArityAndOptional,
         },
         RegionSpec {
             name: "type_coercion_edges",
             // Numeric/non-numeric text, booleans, blanks, and error propagation
-            base_weight: 0.35 * scale,
             kind: RegionKind::GenericTypeCoercionEdges,
         },
     ]
@@ -280,43 +269,36 @@ fn custom_regions(function: &str) -> Vec<RegionSpec> {
             RegionSpec {
                 name: "rate_ordinary_loans",
                 // Standard positive integer nper loans/annuities, type 0/1, missing and shifted guesses
-                base_weight: 1.2,
                 kind: RegionKind::RateOrdinaryLoans,
             },
             RegionSpec {
                 name: "rate_fractional_and_neg_nper",
                 // Fractional positive nper and negative integer/fractional/extreme nper, type 0/1
-                base_weight: 1.8,
                 kind: RegionKind::RateFractionalAndNegNper,
             },
             RegionSpec {
                 name: "rate_fv_neg_pv_and_zero_terms",
                 // fv = -pv (+-ULPs), pmt = 0, pv = 0, fv = 0, and near-zero balance cancellation
-                base_weight: 1.5,
                 kind: RegionKind::RateFvNegPvAndZeroTerms,
             },
             RegionSpec {
                 name: "rate_near_flat_and_regimes",
                 // Near-flat balances, current==before ties, Regime II/III/IV huge roots (2^29..2^46), near -1
-                base_weight: 2.2,
                 kind: RegionKind::RateNearFlatAndRegimes,
             },
             RegionSpec {
                 name: "rate_underflow_and_overflow",
                 // Tiny normal cashflows (1e-308..1e-290), huge cashflows, negative-period beginning-payment overflow
-                base_weight: 2.0,
                 kind: RegionKind::RateUnderflowAndOverflow,
             },
             RegionSpec {
                 name: "rate_convergence_budget",
                 // High-iteration secant trajectories near 200-step cap and 1e-7 vs 1e-4 acceptance frontiers
-                base_weight: 1.8,
                 kind: RegionKind::RateConvergenceBudget,
             },
             RegionSpec {
                 name: "rate_constructed_roots",
                 // Inverse-constructed exact roots across (-1+1e-8..1e14) with +-ULP perturbations and varied guesses
-                base_weight: 2.0,
                 kind: RegionKind::RateConstructedRoots,
             },
         ],
@@ -324,31 +306,26 @@ fn custom_regions(function: &str) -> Vec<RegionSpec> {
             RegionSpec {
                 name: "irr_two_flow_exact",
                 // Two-flow [-a, b] exact analytical roots across magnitudes and guess near -1 and 2^53
-                base_weight: 1.6,
                 kind: RegionKind::IrrTwoFlowExact,
             },
             RegionSpec {
                 name: "irr_multi_flow_ordinary",
                 // 3..12 cashflows with single sign change, missing and explicit guesses
-                base_weight: 1.4,
                 kind: RegionKind::IrrMultiFlowOrdinary,
             },
             RegionSpec {
                 name: "irr_multi_sign_and_retries",
                 // Multiple sign changes triggering retry ladder (0.1, -0.1, 2/3) and negative 1-u crossings
-                base_weight: 2.0,
                 kind: RegionKind::IrrMultiSignAndRetries,
             },
             RegionSpec {
                 name: "irr_scale_and_budget",
                 // Scaled cashflows (2^-1000..2^1000, 2^15..2^30 post-budget 1e-4, tiny DAZ/FTZ)
-                base_weight: 1.8,
                 kind: RegionKind::IrrScaleAndBudget,
             },
             RegionSpec {
                 name: "irr_flat_and_edges",
                 // Huge roots u~1, flat secant stagnation, leading/trailing zeros, all-same-sign #NUM!
-                base_weight: 1.6,
                 kind: RegionKind::IrrFlatAndEdges,
             },
         ],
@@ -356,31 +333,26 @@ fn custom_regions(function: &str) -> Vec<RegionSpec> {
             RegionSpec {
                 name: "yield_single_period",
                 // Single coupon period (n==1) across bases 0..4, freq 1/2/4, 30/360 month-end dsc==0
-                base_weight: 1.6,
                 kind: RegionKind::YieldSinglePeriod,
             },
             RegionSpec {
                 name: "yield_multi_period_ordinary",
                 // Multi-period bonds (n=2..60) across bases 0..4, freq 1/2/4, par/premium/discount, on/off coupon
-                base_weight: 1.6,
                 kind: RegionKind::YieldMultiPeriodOrdinary,
             },
             RegionSpec {
                 name: "yield_extreme_price_and_coupon",
                 // Deep discount/extreme premium, zero/high coupon, negative-base crossings and 100-iter cap
-                base_weight: 2.0,
                 kind: RegionKind::YieldExtremePriceAndCoupon,
             },
             RegionSpec {
                 name: "yield_date_and_domain_edges",
                 // Leap-year/month-end/1900 dates, fractional serials, invalid dates/frequencies/bases
-                base_weight: 1.5,
                 kind: RegionKind::YieldDateAndDomainEdges,
             },
             RegionSpec {
                 name: "yield_near_par_and_seed",
                 // Prices within +-ULPs of par/redemption targeting seed cancellation and 1e-10 Newton stop
-                base_weight: 1.6,
                 kind: RegionKind::YieldNearParAndSeed,
             },
         ],
@@ -389,7 +361,7 @@ fn custom_regions(function: &str) -> Vec<RegionSpec> {
 }
 
 impl DomainSpec {
-    /// Build a domain spec for `function` from `calc-catalogue` metadata plus default hint files.
+    #[cfg(test)]
     pub fn for_function(function: &str) -> Result<Self, String> {
         let hints = super::hints::load_default_hints()?;
         Self::for_function_with_hints(function, &hints)
@@ -419,20 +391,16 @@ impl DomainSpec {
             });
         }
         let custom = custom_regions(&name);
-        let has_custom_hints = !custom.is_empty();
-        let scale = if has_custom_hints { 0.45 } else { 1.0 };
-        let mut regions = universal_regions(has_custom_hints);
+        let mut regions = universal_regions();
         regions.push(RegionSpec {
             name: "spec_generic_domain",
             // Catalogue-derived domain kinds, valid ranges, repeating groups, and lifting
-            base_weight: 1.1 * scale,
             kind: RegionKind::SpecGenericDomain,
         });
         if merged.has_whole_array_params() {
             regions.push(RegionSpec {
                 name: "spec_lifting_and_shapes",
                 // dc-dfl.2.6 per-parameter lifting and whole-array shape variations
-                base_weight: 0.65 * scale,
                 kind: RegionKind::SpecLiftingAndShapes,
             });
         }
@@ -440,7 +408,6 @@ impl DomainSpec {
             regions.push(RegionSpec {
                 name: "hint_anchors_and_edges",
                 // Hint-file specials and documented edges with +-ULP perturbations
-                base_weight: 1.5,
                 kind: RegionKind::SpecHintAnchorsAndEdges,
             });
         }
@@ -448,7 +415,6 @@ impl DomainSpec {
             regions.push(RegionSpec {
                 name: "hint_ranges_and_relations",
                 // Hint-file intervals (inside + just outside) and relations (honoured + broken)
-                base_weight: 1.6,
                 kind: RegionKind::SpecHintRangesAndRelations,
             });
         }
@@ -456,18 +422,15 @@ impl DomainSpec {
             regions.push(RegionSpec {
                 name: "hint_error_edges",
                 // Hint-file error_edges triggers targeting Excel error boundaries
-                base_weight: 1.0,
                 kind: RegionKind::SpecHintErrorEdges,
             });
         }
         regions.extend(custom);
         Ok(Self {
             function: name,
-            min_arity,
             max_arity,
             params,
             regions,
-            has_custom_hints,
             merged,
         })
     }
@@ -1579,29 +1542,27 @@ mod tests {
     #[test]
     fn catalogue_introspection_covers_hinted_and_arbitrary_functions() {
         let rate = DomainSpec::for_function("RATE").unwrap();
-        assert_eq!(rate.min_arity, 3);
+        assert_eq!(rate.merged.min_arity, 3);
         assert_eq!(rate.max_arity, 6);
-        assert!(rate.has_custom_hints);
         assert!(rate.regions.len() >= 12);
 
         let irr = DomainSpec::for_function("IRR").unwrap();
-        assert_eq!(irr.min_arity, 1);
+        assert_eq!(irr.merged.min_arity, 1);
         assert_eq!(irr.max_arity, 2);
         assert_eq!(irr.params[0].kind, ParamKind::ArrayNumeric);
 
         let yld = DomainSpec::for_function("YIELD").unwrap();
-        assert_eq!(yld.min_arity, 6);
+        assert_eq!(yld.merged.min_arity, 6);
         assert_eq!(yld.max_arity, 7);
 
         // Unhinted arbitrary function works purely from catalogue metadata.
         let pmt = DomainSpec::for_function("PMT").unwrap();
-        assert!(!pmt.has_custom_hints);
-        assert_eq!(pmt.min_arity, 3);
+        assert_eq!(pmt.merged.min_arity, 3);
         assert_eq!(pmt.max_arity, 5);
         let mut rng = Rng::from_seed(7);
         for region in &pmt.regions {
             let args = pmt.generate(region.kind, &mut rng);
-            assert!((pmt.min_arity..=pmt.max_arity).contains(&args.len()));
+            assert!((pmt.merged.min_arity..=pmt.max_arity).contains(&args.len()));
         }
     }
 

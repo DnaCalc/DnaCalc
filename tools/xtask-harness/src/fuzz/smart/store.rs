@@ -50,6 +50,9 @@ pub struct Visit {
     pub engine: String,
     pub looked: usize,
     pub asked: usize,
+    /// The questions asked beside those to make differences simple.
+    #[serde(default)]
+    pub cuts: usize,
     pub agreed: usize,
     pub last_bits: usize,
     pub differed: usize,
@@ -75,6 +78,14 @@ impl Store {
     pub fn open(folder: PathBuf) -> Result<Self, String> {
         std::fs::create_dir_all(folder.join("kept")).map_err(|e| failed(&folder, e))?;
         Ok(Self { folder })
+    }
+
+    /// Keeps a second run out of the folder until the file is dropped, however this one ends.
+    pub fn alone(&self) -> Result<std::fs::File, String> {
+        let path = self.folder.join("lock");
+        let lock = std::fs::File::create(&path).map_err(|e| failed(&path, e))?;
+        lock.try_lock().map_err(|_| format!("another run works in {}", self.folder.display()))?;
+        Ok(lock)
     }
 
     /// The lines of a file; one cut short by a stop is left out.
@@ -203,4 +214,20 @@ pub fn shape(case: &Case) -> String {
         },
     };
     case.args.iter().map(one).collect::<Vec<_>>().join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_run_at_a_time_works_in_a_folder() {
+        let folder = std::env::temp_dir().join(format!("smart-fuzz-lock-{}", std::process::id()));
+        let store = Store::open(folder.clone()).unwrap();
+        let first = store.alone().unwrap();
+        assert!(store.alone().is_err());
+        drop(first);
+        assert!(store.alone().is_ok());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

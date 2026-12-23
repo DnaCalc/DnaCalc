@@ -146,7 +146,7 @@ no-losses rule; review every landing with Neon; close only on a clean live re-sw
   re-import, redo your `br` write, flush, verify `git grep -c "^<<<<<<<" -- .beads` is empty, and
   push at once.
 - **Judging x87 transcendental chains on a host of the other vendor (`fxc2`, 2026-12-12).** The
-  smart and deep fuzzers compute ours with the engine as built, and on x86-64 that is the host's own
+  function fuzzer computes ours with the engine as built, and on x86-64 that is the host's own
   x87. `dna-koderbot` is Intel; Excel's machine is AMD (Ryzen 7 4800H), and FYL2X differs between the
   two in the last extended bits. Where a stored `ln` lies within an extended ulp of a binary64
   midpoint one unit flips, and a later root or power amplifies it (MIRR: 123 ulp). Lane `fxc1`'s six

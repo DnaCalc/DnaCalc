@@ -285,3 +285,80 @@ fn dc_qrnem_chart_sheet_events_pass_chart_object() {
         "new:Chart:Chart1;deact:Worksheet:Sheet1;act:Chart:Chart1;deact:Chart:Chart1;act:Worksheet:Sheet1;"
     );
 }
+
+const WATCH: &str = "Public WithEvents Sheet As Worksheet\nPublic WithEvents Book As Workbook\nPrivate Sub Sheet_Change(ByVal Target As Range)\n History = History & \"sheet:\" & Target.Address(False, False) & \";\"\nEnd Sub\nPrivate Sub Book_SheetChange(ByVal Sh As Object, ByVal Target As Range)\n History = History & \"book:\" & Sh.Name & \":\" & Target.Address(False, False) & \";\"\nEnd Sub\n";
+const LISTEN: &str = "Public Sub Listen()\n Set Watching = New Watch\n Set Watching.Sheet = ThisWorkbook.Worksheets(\"Sheet1\")\n Set Watching.Book = ThisWorkbook.Worksheets(1).Parent\n ThisWorkbook.Worksheets(1).Range(\"A1\").Value2 = 1\n History = History & \"end;\"\nEnd Sub\nPublic Sub Forget()\n Set Watching.Sheet = Nothing\n Worksheets(1).Range(\"A2\").Value2 = 1\nEnd Sub\nPublic Sub Drop()\n Set Watching = Nothing\n Worksheets(1).Range(\"A3\").Value2 = 1\nEnd Sub\nPublic Sub Named()\n Set Watching = New Watch\n Set Watching.Book = ThisWorkbook\n Set Watching.Sheet = Sheet1\n Worksheets(1).Range(\"A4\").Value2 = 1\nEnd Sub\n";
+
+/// A `WithEvents` variable takes any reference to a workbook or worksheet of the project's own
+/// workbook, however the program came by it, on both engines (dc-dls0z).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn withevents_variables_hear_a_workbook_and_a_worksheet_reached_through_the_model() {
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let mut session = session();
+        let sheet = session.host().sheets()[0].id();
+        let project = calc_host_vba::prepare(
+            &calc_host_vba::Placement::thread_default(),
+            session.host(),
+            "book.xlsm",
+            &[
+                ModuleSource { name: "Api".into(), source: format!("Private Watching As Watch\n{API}{LISTEN}"), target: ModuleTarget::Standard },
+                ModuleSource { name: "Watch".into(), source: WATCH.into(), target: ModuleTarget::Class },
+                ModuleSource { name: "Sheet1".into(), source: String::new(), target: ModuleTarget::Worksheet(sheet) },
+                ModuleSource { name: "ThisWorkbook".into(), source: String::new(), target: ModuleTarget::Workbook },
+            ],
+            100_000,
+            Some(backend),
+        )
+        .unwrap();
+        project.clone().install(&mut session);
+        let mut run = |name: &str| {
+            let receipt = project.run_procedure(&mut session, name, &[]);
+            assert!(matches!(receipt.outcome, calc_host_vba::Outcome::Success(_)), "{backend:?} {name}: {receipt:?}");
+        };
+        run("Api.Listen");
+        assert_eq!(trace(&project), "sheet:A1;book:Sheet1:A1;end;", "{backend:?}");
+        run("Api.Forget");
+        assert_eq!(trace(&project), "sheet:A1;book:Sheet1:A1;end;book:Sheet1:A2;", "{backend:?}");
+        run("Api.Drop");
+        assert_eq!(trace(&project), "sheet:A1;book:Sheet1:A1;end;book:Sheet1:A2;", "{backend:?}");
+        // The document modules' own names are references like any other.
+        run("Api.Named");
+        assert!(trace(&project).ends_with("sheet:A4;book:Sheet1:A4;"), "{backend:?} {}", trace(&project));
+        // The person's edit between runs reaches a variable the project keeps.
+        run("Api.Listen");
+        let b1 = calc_host::value::CellKey::new(sheet, 1, 2).unwrap();
+        assert!(session.dispatch(SkinIntent::EnterCell { at: b1, text: "5".into() }).accepted());
+        assert!(trace(&project).ends_with("end;sheet:B1;book:Sheet1:B1;"), "{backend:?} {}", trace(&project));
+    }
+}
+
+/// Excel 16.0.20625 (dc-dls0z): the `WithEvents` variable's handler runs before the sheet module's,
+/// though the module listened first.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_withevents_variable_hears_an_event_before_the_sheets_own_module() {
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let mut session = session();
+        let sheet = session.host().sheets()[0].id();
+        let listen = "Private Held As Watch\nPublic Sub Listen()\n Set Held = New Watch\n Set Held.Sheet = Worksheets(1)\n Worksheets(1).Range(\"B1\").Value = 1\nEnd Sub\n";
+        let project = calc_host_vba::prepare(
+            &calc_host_vba::Placement::thread_default(),
+            session.host(),
+            "book.xlsm",
+            &[
+                ModuleSource { name: "Api".into(), source: format!("{API}{listen}"), target: ModuleTarget::Standard },
+                ModuleSource { name: "Watch".into(), source: WATCH.into(), target: ModuleTarget::Class },
+                ModuleSource { name: "Sheet1".into(), source: SHEET.into(), target: ModuleTarget::Worksheet(sheet) },
+                ModuleSource { name: "ThisWorkbook".into(), source: String::new(), target: ModuleTarget::Workbook },
+            ],
+            100_000,
+            Some(backend),
+        )
+        .unwrap();
+        project.clone().install(&mut session);
+        let receipt = project.run_procedure(&mut session, "Api.Listen", &[]);
+        assert!(matches!(receipt.outcome, calc_host_vba::Outcome::Success(_)), "{backend:?}: {receipt:?}");
+        assert_eq!(trace(&project), "sheet:B1;sheet;", "{backend:?}");
+    }
+}

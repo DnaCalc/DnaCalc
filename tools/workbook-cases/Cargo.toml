@@ -14,9 +14,9 @@ portability = "native-only"
 calc-doc = { path = "../../crates/calc-doc" }
 calc-fml = { path = "../../crates/calc-fml" }
 calc-func = { path = "../../crates/calc-func" }
-calc-host = { path = "../../crates/calc-host" }
+calc-host = { path = "../../crates/calc-host", features = ["schedule-trace"] }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "94bd39e13b079fc4c80432db9af4aaba558bfd41" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "256f9cfb8914267d5584f20f8ffa209d3c8153d0" }
 calc-verdict = { path = "../calc-verdict" }
 smart-fuzz = { path = "../smart-fuzz" }
 miniz_oxide = "=0.8.9"

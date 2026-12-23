@@ -584,11 +584,9 @@ fn formula2_source(
     root: Option<&calc_doc_model::ModelRoot>,
     at: CellKey,
 ) -> Result<String, AutoError> {
-    use calc_value::NameScope;
-
     let refuse = || AutoError::not_modelled("Range.Formula2 formula translation", FORMULA_OWNER);
     let shown = match root {
-        Some(root) => crate::shown_formula_text(root, at, text),
+        Some(root) => crate::shown::shown_without_intersections(root, at, text),
         None => calc_fml::assist::display_formula(text),
     };
     let tree = calc_fml::parse_formula(&shown);
@@ -601,13 +599,7 @@ fn formula2_source(
     if form == FormulaForm::Dynamic {
         return Ok(shown);
     }
-    calc_fml::eval::explicit_legacy_intersections(&shown, |name| {
-        let names = root?.definitions().name_table();
-        names
-            .lookup(NameScope::Sheet(at.sheet()), name)
-            .or_else(|| names.lookup(NameScope::Workbook, name))
-            .map(|node| node.definition().formula.as_str())
-    })
+    crate::shown::explicit_intersections(root, at, &shown)
     .ok_or_else(refuse)
 }
 
