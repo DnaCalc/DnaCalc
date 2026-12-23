@@ -2645,7 +2645,7 @@ mod tests {
         let mut client = opened();
         let calc = client.watch(CalcState);
         let request = sent(&mut client)[0].0;
-        let reason = Refusal::Invalid { path: "watch".into(), reason: "Too many workbook watches".into() };
+        let reason = Refusal::Transport("Too many workbook watches".into());
         let changes = client.deliver(failure(request, reason.clone()));
         assert!(changes.watches.contains(&calc.key()));
         assert_eq!(client.read(calc), Live::Refused(reason));
