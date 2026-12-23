@@ -439,7 +439,7 @@ fn dc_oxh8w_11_page_count_follows_the_setup() {
         .accepted()
     );
     assert_eq!(page_count(s.host(), sheet), Ok(6));
-    let plan = print_plan(s.host(), sheet, &print_geometry(s.host(), sheet), (0, 0)).unwrap();
+    let plan = print_plan(s.host(), sheet, &print_geometry(s.host(), sheet), (0, 0), calc_host::printing::PrintLimits::PREVIEW).unwrap();
     let breaks = plan.breaks();
     assert_eq!(breaks.rows, [(48, false), (95, false)]);
     assert_eq!(breaks.columns, [(10, false)]);
@@ -453,7 +453,7 @@ fn dc_oxh8w_11_page_count_follows_the_setup() {
     let (mut s, sheet) = open();
     let key = calc_host::value::CellKey::new(sheet, 120, 10).unwrap();
     assert!(s.dispatch(SkinIntent::EnterCell { at: key, text: "1".into() }).accepted());
-    let plan = print_plan(s.host(), sheet, &print_geometry(s.host(), sheet), (0, 0)).unwrap();
+    let plan = print_plan(s.host(), sheet, &print_geometry(s.host(), sheet), (0, 0), calc_host::printing::PrintLimits::PREVIEW).unwrap();
     assert_eq!(plan.breaks().rows, [(45, false), (89, false)]);
     assert_eq!(plan.breaks().columns, [(10, false)]);
     assert_eq!(page_count(s.host(), sheet), Ok(6));

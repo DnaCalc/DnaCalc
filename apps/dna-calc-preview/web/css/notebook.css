@@ -85,6 +85,7 @@
 .dna-notebook-prose textarea { box-sizing: border-box; padding: var(--dna-gap-2); font: inherit; resize: vertical; }
 .dna-notebook-empty { border: 0; padding: 0; background: none; color: var(--dna-ink-2); font: inherit; cursor: text; }
 .dna-notebook-hint { color: var(--dna-ink-2); font-size: 0.8rem; }
+.dna-notebook-home { display: flex; align-items: center; gap: var(--dna-gap-2); margin-block-start: var(--dna-gap-3); }
 
 .dna-notebook-chip { color: var(--dna-accent-ink); font-variant-numeric: tabular-nums; }
 .dna-notebook-draft { color: var(--dna-ink-2); }

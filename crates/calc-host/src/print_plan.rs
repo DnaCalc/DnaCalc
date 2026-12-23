@@ -4,7 +4,7 @@
 //! automatic breaks are calibrated against the Excel PB1 answers (`crates/calc-host/src/printing/pb1.rs`).
 
 use crate::HostState;
-use crate::printing::{Geometry, PageBreak as ModelBreak, PageSettings, PrintPlan, paginate};
+use crate::printing::{Geometry, PageBreak as ModelBreak, PageSettings, PrintLimits, PrintPlan, paginate_within};
 use crate::value::{CellKey, GridArea};
 use calc_session_types::grid::Area;
 use calc_value::SheetId;
@@ -171,10 +171,11 @@ pub fn print_plan(
     sheet: SheetId,
     geometry: &Geometry,
     extent: (u32, u32),
+    limits: PrintLimits,
 ) -> Result<PrintPlan, String> {
     let area = crate::print_name(host, sheet, "_xlnm.Print_Area").unwrap_or_default();
     let areas = print_areas(host, sheet, &area, geometry, extent)?;
-    plan_for_areas(host, sheet, geometry, &areas)
+    plan_for_areas(host, sheet, geometry, &areas, limits)
 }
 
 /// Print Selection substitutes the chosen rectangles for Print_Area only.
@@ -184,6 +185,7 @@ pub fn plan_for_areas(
     sheet: SheetId,
     geometry: &Geometry,
     areas: &[GridArea],
+    limits: PrintLimits,
 ) -> Result<PrintPlan, String> {
     if areas.iter().any(|a| a.sheet() != sheet) {
         return Err("Choose print ranges on one worksheet".into());
@@ -191,15 +193,16 @@ pub fn plan_for_areas(
     let settings = page_settings(host, sheet);
     let titles = crate::print_name(host, sheet, "_xlnm.Print_Titles").unwrap_or_default();
     let (rows, cols) = print_titles(host, sheet, &titles)?;
-    let mut plan = paginate(
+    let mut plan = paginate_within(
         &settings,
         geometry,
         &areas.iter().copied().map(Area::of).collect::<Vec<_>>(),
         rows,
         cols,
+        limits,
     )?;
     if settings.get("pageSetup", "cellComments") == Some("atEnd") && !plan.pages.is_empty() {
-        append_note_pages(host, sheet, areas, &mut plan)?;
+        append_note_pages(host, sheet, areas, &mut plan, limits)?;
     }
     Ok(plan)
 }
@@ -317,9 +320,10 @@ pub fn note_pages(
     host: &HostState,
     sheet: SheetId,
     plan: &PrintPlan,
+    limits: PrintLimits,
     prints: impl Fn(CellKey) -> bool,
 ) -> Result<Vec<Vec<NoteEntry>>, String> {
-    use crate::printing::{MAX_PRINT_CELLS, MAX_PRINT_PAGES};
+    use crate::printing::MAX_PRINT_CELLS;
 
     let mut notes = Vec::new();
     for note in host.model().definitions().review_notes(sheet) {
@@ -353,8 +357,8 @@ pub fn note_pages(
         while lines.peek().is_some() {
             let address = usize::from(!continued);
             if continued || address >= remaining {
-                if plan.pages.len() + pages.len() >= MAX_PRINT_PAGES {
-                    return Err("Notes exceed the 200-page print limit (dc-971p.57)".into());
+                if plan.pages.len() + pages.len() >= limits.pages {
+                    return Err(format!("Notes exceed the {}-page print limit (dc-971p.57)", limits.pages));
                 }
                 pages.push(Vec::new());
                 remaining = room;
@@ -374,8 +378,9 @@ fn append_note_pages(
     sheet: SheetId,
     areas: &[GridArea],
     plan: &mut PrintPlan,
+    limits: PrintLimits,
 ) -> Result<(), String> {
-    let pages = note_pages(host, sheet, plan, |at| areas.iter().any(|area| area.contains(at)))?;
+    let pages = note_pages(host, sheet, plan, limits, |at| areas.iter().any(|area| area.contains(at)))?;
     plan.note_pages = pages.iter()
         .map(|page| page.iter().map(|entry| calc_session_types::grid::Key::of(entry.at)).collect())
         .collect();
@@ -385,7 +390,7 @@ fn append_note_pages(
 /// `PageSetup.Pages.Count`: the pages of the sheet's pagination (Excel PB1 `pages` lines).
 pub fn page_count(host: &HostState, sheet: SheetId) -> Result<u32, String> {
     let geometry = print_geometry(host, sheet);
-    print_plan(host, sheet, &geometry, (0, 0)).map(|plan| plan.page_count() as u32)
+    print_plan(host, sheet, &geometry, (0, 0), PrintLimits::FILE).map(|plan| plan.page_count() as u32)
 }
 
 #[cfg(test)]

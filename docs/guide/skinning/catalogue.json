@@ -783,7 +783,7 @@
     {"args":{},"chords":[{"chord":"ArrowUp","layer":"view","when":"view:notebook && mode:notebook-command"},{"chord":"K","layer":"view","when":"view:notebook && mode:notebook-command"}],"does":"Chooses the Notebook cell before and scrolls to it.","enabled_when":"view:notebook && mode:notebook-command","id":"notebook.previous","label":"Previous cell"},
     {"args":{},"does":"Adds an empty Markdown cell above the chosen cell.","enabled_when":"view:notebook && mode:notebook-command && writable","id":"notebook.prose-above","label":"Insert Markdown above"},
     {"args":{},"does":"Adds an empty Markdown cell below the chosen cell.","enabled_when":"view:notebook && mode:notebook-command && writable","id":"notebook.prose-below","label":"Insert Markdown below"},
-    {"args":{},"does":"Switches to the Classic view and goes to the worksheet source of the cell named in the argument.","enabled_when":"view:notebook","id":"notebook.reveal","label":"Reveal cell in Classic"},
+    {"args":{},"does":"Switches to the Classic view and goes to the worksheet source of the cell named in the argument. Shows its worksheet first when that is hidden.","enabled_when":"view:notebook","id":"notebook.reveal","label":"Reveal cell in Classic"},
     {"args":{},"does":"Throws away the formula change that was not yet entered, for the chosen cell or the cell named in the argument.","enabled_when":"view:notebook","id":"notebook.revert","label":"Revert cell"},
     {"args":{},"does":"Switches the table output of the cell named in the argument between 20 and 200 rows a page.","enabled_when":"view:notebook","id":"notebook.rows-limit","label":"Change rows per page"},
     {"args":{},"does":"Shows the rows of a table output from the offset given; the arguments name the cell and the offset.","enabled_when":"view:notebook","id":"notebook.rows-page","label":"Show another page of rows"},
@@ -794,6 +794,7 @@
     {"args":{},"chords":[{"chord":"Shift+Enter","layer":"view","when":"view:notebook && editing && writable"}],"does":"Enters the formula being edited and chooses the next cell, or adds an empty slot after the last.","enabled_when":"view:notebook && editing && writable","id":"notebook.run-next","label":"Run and advance"},
     {"args":{},"does":"Saves the Markdown given in the arguments into the cell they name, and closes its editor.","enabled_when":"view:notebook && writable","id":"notebook.save-prose","label":"Save Markdown"},
     {"args":{},"does":"Enters a value into the cell of a linked input. The arguments name the input and the value.","enabled_when":"view:notebook && mode:notebook-command && writable","id":"notebook.set-control","label":"Change linked input"},
+    {"args":{},"does":"Shows the worksheet that holds the Notebook's own formulas among the other sheets, or hides it again.","enabled_when":"view:notebook && writable","id":"notebook.show-sheet","label":"Show or hide the Notebook's worksheet"},
     {"args":{},"does":"Shows each part of a formula with its value, or hides them again: the chosen formula, or that of the cell named in the argument.","enabled_when":"view:notebook","id":"notebook.tree","label":"Show or hide formula parts"},
     {"args":{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"},"does":"Writes all drafted inputs of a page together.","enabled_when":"writable","id":"page.apply-inputs","label":"Apply page inputs"},
     {"args":{"additionalProperties":false,"properties":{"place":{"type":"string"},"source":{"type":"object"}},"required":["place","source"],"type":"object"},"does":"Writes one drafted input of a page to its cell.","enabled_when":"writable","id":"page.commit-input","label":"Apply this page input"},
@@ -867,7 +868,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.48",
+  "contract": "1.49",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},

@@ -41,6 +41,7 @@ pub(super) fn mount(state: State) -> impl IntoView {
                     <Show when=move || chain.get().is_some_and(|chain| chain.cells.is_empty())>
                         <p>"Add a formula or Markdown, or link a worksheet cell, from the toolbar above."</p>
                     </Show>
+                    {super::home::flag(state)}
                 }.into_any(),
             }}
         </section>
@@ -216,6 +217,9 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
             .ok()
             .and_then(|snapshot| snapshot.source(id).cloned())
     });
+    let broken = Memo::new(move |_| {
+        item.with(|item| item.as_ref().is_some_and(|item| state.snapshot().is_ok_and(|snapshot| snapshot.is_broken(item))))
+    });
     let constant = move || {
         let at = source.get().as_ref().and_then(first_cell);
         readings.cells.with(|cells| {
@@ -275,6 +279,7 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                 }}
             </header>
             {move || match shape.get() {
+                Some(item) if broken.get() => broken_entry(state, id, item).into_any(),
                 Some(Item { kind: Kind::Prose { .. }, .. }) => prose(state, id, markdown).into_any(),
                 Some(Item { kind: Kind::Function { name, .. }, .. }) =>
                     super::names::live_function(state.session, name).into_any(),
@@ -291,7 +296,7 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                 }.into_any(),
                 Some(Item { kind: Kind::Formula, folded, line_numbers, .. }) => match source.get() {
                     Some(source) => formula(state, readings, id, source, folded, line_numbers).into_any(),
-                    None => view! { <p role="status">"The worksheet source is unavailable."</p> }.into_any(),
+                    None => ().into_any(),
                 },
                 Some(Item { kind: Kind::Table { name }, folded, .. }) => {
                     if folded { return view! { <p>"Output folded"</p> }.into_any(); }
@@ -302,6 +307,26 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
             }}
         </article>
         {super::author::form(state, super::author::Place::After(id))}
+    }
+}
+
+/// An entry whose cells were deleted shows what a formula that read them shows. It stays until the person deletes it.
+fn broken_entry(state: State, id: AnchorId, item: Item) -> impl IntoView {
+    let formula = item.owns_cell() && matches!(item.kind, Kind::Formula);
+    let open = move |_| if formula {
+        invoke(state.session, "notebook.focus", id);
+        let _ = state.session.command("notebook.edit");
+    };
+    view! {
+        <div class="dna-notebook-output" aria-label="Output" on:dblclick=open>
+            <div class="dna-notebook-value dna-notebook-error" data-notebook-output data-notebook-broken>"#REF!"</div>
+        </div>
+        <p class="dna-notebook-hint" role="status">{if formula {
+            "The cell that held this formula was deleted. Press Enter to type it again, or D twice to delete the entry."
+        } else {
+            "The cells this entry showed were deleted. Press D twice to delete the entry."
+        }}</p>
+        {formula.then(|| super::author::form(state, super::author::Place::Slot(id)))}
     }
 }
 

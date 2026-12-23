@@ -1232,7 +1232,7 @@ fn dependency_atlas_counts_cross_sheet_readers_at_sheet_granularity() {
     let c1 = Key(report.0, report.1, 1, 3);
     let c2 = Key(report.0, report.1, 2, 3);
     let mut new_sheet = batch(1, vec![
-        Change::Model(ModelChange::InsertWorksheet { name: "Inputs".into(), sheet: data }),
+        Change::Model(ModelChange::InsertWorksheet { name: "Inputs".into(), sheet: data, hidden: false }),
     ]);
     new_sheet.base = Some(placed.stamp.model);
     connection.commit(new_sheet).unwrap();
@@ -1948,7 +1948,7 @@ fn a_first_entry_on_a_new_sheet_keeps_its_apostrophe() {
     let placed = query::NewSheetPlacement::decode(connection.ask(placement.request(), BUDGET).unwrap()).unwrap();
     let (at, label) = (placed.body.at, placed.body.label.unwrap());
     let mut edit = batch(1, vec![
-        Change::Model(ModelChange::InsertWorksheet { name: "Analysis".into(), sheet: Sheet(at.0, at.1) }),
+        Change::Model(ModelChange::InsertWorksheet { name: "Analysis".into(), sheet: Sheet(at.0, at.1), hidden: false }),
         enter(label, "'2026"),
         enter(at, "12"),
     ]);
