@@ -25253,10 +25253,30 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Rendered("[data-cell=A1] [role=checkbox][aria-checked=true]", true)],
     },
+    Case {
+        name: "Review > Notes > Convert to Comments warns, and makes a note a comment",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NewCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note'][data-dialog-ready=true]", true)),
+            Action::Keys("[data-field='review.author']", "Ann"),
+            Action::Keys("[data-field='review.text']", "Look here"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-cell=B2][data-review=note]", true)),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ConvertComments"]),
+            Action::Wait(Check::Rendered("[data-dialog='convert-notes'][data-dialog-ready=true]", true)),
+            Action::Wait(Check::Text("dialog-ok", "Convert All Notes")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-cell=B2][data-review=comment]", true)),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Rendered("[data-cell=B2][data-review=note]", true)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 664;
+const DIALOG_CASES: usize = 665;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29852,4 +29872,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-ribbon-settings-file", 661),
     dialog_single_case("classic-navigation-pane", 662),
     dialog_single_case("classic-cell-checkbox", 663),
+    dialog_single_case("classic-convert-notes", 664),
 ];
