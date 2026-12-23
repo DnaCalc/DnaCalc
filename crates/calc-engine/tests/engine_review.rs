@@ -1260,3 +1260,45 @@ fn certificates__calculate_range_ends_beside_a_spill_outside_it() {
         }
     }
 }
+
+/// dc-ccur7: a spill an entry blocks is settled beside a volatile formula that may spill towards it, and
+/// spills once the entry goes.
+#[test]
+fn dc_ccur7__a_blocked_spill_beside_a_volatile_formula_is_settled() {
+    // Data in column B below B1, and what B1's INDIRECT gives.
+    for (blocks, volatile) in [
+        (vec![2, 3], "INDIRECT(\"D1\")"),
+        (vec![2], "INDIRECT(\"D1\")"),
+        (vec![3], "INDIRECT(\"D1\")"),
+        (vec![3], "INDIRECT(\"D1:D2\")"),
+    ] {
+        let label = format!("{blocks:?} {volatile}");
+        let (ids, entries) = sheets(&["S", "Other"]);
+        let (s, other) = (ids[0], ids[1]);
+        let (spill, beside) = (at(s, 2, 1), at(s, 1, 2));
+        let mut cells = vec![(spill, formula("_xlfn.SEQUENCE(2,2)")), (beside, formula(volatile))];
+        cells.extend(blocks.iter().map(|&row| (at(s, row, 2), number(1.0))));
+        let arrays = [spill, beside].map(|cell| {
+            ArrayFormula::new(GridArea::cell(cell), ArrayKind::Dynamic { collapsed: false })
+        });
+        let root = root(entries, cells, Definitions::new(arrays.to_vec(), vec![], vec![], []));
+        let mut state = EngineState::new(&root);
+        recalc(&mut state, &root);
+        let blocked = value(&state, spill);
+        assert!(blocked.as_error().is_some(), "{label}: {blocked:?}");
+        assert_eq!(state.stale(&root), Some(vec![]), "{label}: opened");
+        let mut root = edit(&mut state, &root, vec![set(at(other, 9, 1), number(1.0))]);
+        for _ in 0..2 {
+            recalc(&mut state, &root);
+            assert_eq!(value(&state, spill), blocked, "{label}");
+            assert_eq!(state.stale(&root), Some(vec![]), "{label}: after an entry elsewhere");
+        }
+        if volatile.ends_with("D1\")") {
+            let clear = blocks.iter().map(|&row| WorkbookOp::Clear { area: area(s, row, 2, row, 2) }).collect();
+            root = edit(&mut state, &root, clear);
+            recalc(&mut state, &root);
+            assert_eq!(value(&state, spill), n(1.0), "{label}: unblocked");
+            assert_eq!(state.stale(&root), Some(vec![]), "{label}: unblocked");
+        }
+    }
+}

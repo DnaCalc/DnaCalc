@@ -4106,7 +4106,7 @@ fn unknown_shape_reach(at: CellKey) -> GridArea {
 }
 
 /// Whether a cell of `area` may hold neither a constant nor a formula, so that a spill can fill it.
-pub(crate) fn may_hold_blank(inputs: &ModelRoot, area: GridArea) -> bool {
+fn may_hold_blank(inputs: &ModelRoot, area: GridArea) -> bool {
     /// Above this many cells an area is taken to hold a blank one without counting.
     const COUNTED: u64 = 1 << 16;
     let count = area.cell_count();
