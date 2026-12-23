@@ -28,6 +28,16 @@ pub(super) fn fresh_series(color: Option<&str>, line: &ChartBorder) -> Vec<u8> {
     format!("<c:spPr xmlns:c=\"{C}\" xmlns:a=\"{A}\">{f}{ln}</c:spPr>").into_bytes()
 }
 
+/// The `c:spPr` of a series that lets through what lies behind it, in a color of the theme.
+pub(super) fn see_through(series: &ChartSeries) -> Vec<u8> {
+    let color = series.paint.fill.as_deref().and_then(|color| color.split('+').next())
+        .filter(|color| color.bytes().all(|byte| byte.is_ascii_alphanumeric()));
+    let (None, Some(color), Some(alpha)) = (&series.fill, color, series.paint.alpha) else { return Vec::new() };
+    format!(
+        "<c:spPr xmlns:c=\"{C}\" xmlns:a=\"{A}\"><a:solidFill><a:schemeClr val=\"{color}\"><a:alpha val=\"{alpha}\"/></a:schemeClr></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>"
+    ).into_bytes()
+}
+
 // `outline` distinguishes a:ln from c:spPr. Only fills are replaced; pen width, dash,
 // joins, effects, transforms, extensions and the source's namespace spelling stay intact.
 pub(super) fn replace(
