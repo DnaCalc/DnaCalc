@@ -628,11 +628,24 @@ ported_shared_family! {
         prob_of_bounds(s, a, sv)
     }
     54 frequency |s, a, sv| {
-        // Data or bins left out are #VALUE!, where each is read (Excel 16.0.20625, kept as
-        // work-FREQUENCY-1: `=FREQUENCY(,{3;1;3})`, `=FREQUENCY(,1/0)`, `=FREQUENCY(A1:A4,)`).
-        let left_out = |index: usize| matches!(a[index].core_ref(), CoreRef::Missing);
-        if left_out(0) {
-            return fail(WorksheetErrorCode::Value);
+        // Both arguments are taken, in order, before a cell of either is read: one left out is
+        // #VALUE!, an error given directly is the answer, and bins that are an array of references,
+        // which the data may be, are #VALUE! however few they are (Excel 16.0.20625, work-FREQUENCY-1:
+        // `=FREQUENCY(,1/0)`, `=FREQUENCY(A1:A4,)`, `..,OFFSET(B1,{0;1},0))`, `..,OFFSET(B1,{1},0))` and
+        // `..,INDIRECT({"B1";"B2"}))` are #VALUE!, `..,OFFSET(B1,1,0))` and `..,(B1,B2))` count; eval1 q1,
+        // q2 and q4: `=FREQUENCY({1;#N/A},)` and `=FREQUENCY({1;#N/A},OFFSET(C1,{0;1},0))` are #VALUE!,
+        // `=FREQUENCY(1/0,)` and `=FREQUENCY(A3,1/0)`, A3 holding #N/A, #DIV/0!).
+        for (index, argument) in a.iter().enumerate() {
+            match argument.core_ref() {
+                CoreRef::Missing => return fail(WorksheetErrorCode::Value),
+                CoreRef::Error(code) if argument.callable_value().is_none() => return fail(code),
+                CoreRef::Array(array)
+                    if index == 1 && array.iter_row_major().any(|cell| cell.as_reference().is_some()) =>
+                {
+                    return fail(WorksheetErrorCode::Value);
+                }
+                _ => {}
+            }
         }
         let mut data = Vec::new();
         let mut held_array = false;
@@ -651,16 +664,6 @@ ported_shared_family! {
             Ok(())
         })?;
         super::aggregate::held_arrays_last(held_array)?;
-        // The bins are one range or the values of an array: an array of references, which the data
-        // may be, is #VALUE!, however few it holds (work-FREQUENCY-1: `..,OFFSET(B1,{0;1},0))`,
-        // `..,OFFSET(B1,{1},0))` and `..,INDIRECT({"B1";"B2"}))`, while `..,OFFSET(B1,1,0))` and
-        // `..,(B1,B2))` count).
-        let references = a[1].as_array().is_some_and(|array| {
-            array.iter_row_major().any(|cell| cell.as_reference().is_some())
-        });
-        if left_out(1) || references {
-            return fail(WorksheetErrorCode::Value);
-        }
         // FREQUENCY ignores nonnumeric data even when supplied directly. Its bins reader passes
         // over what the bins hold that is no number, an error included, but bins that are an
         // error given directly are the answer; the bins end at the first array they hold, and an
@@ -751,15 +754,20 @@ fn regression(
     // and so are `=IFERROR(GROWTH({1;2},{1;2;3},4,ROUND(8E+307*2,-308)),0)*0+ROUND(5,0)`, whose
     // shapes do not agree, and `IFERROR(GROWTH({"a";2;3},..))`, while const B1 holding that number,
     // read from the cell, raises nothing: `=TREND(A1:A3,{1;2;3},4,B1)*0+ROUND(5,0)` is 5).
-    // An error, a left-out known_ys or text as const before it does not stop the taking; a LAMBDA
-    // as const or stats, which cannot be taken, does (fx-fn-z9l-4, each inside
+    // An error, a left-out known_ys, text as const or a LAMBDA before it does not stop the taking,
+    // and a LAMBDA as const or stats is #VALUE! in its turn, as text that spells no logical is
+    // (fx-fn-z9l-4 and -6, each inside
     // `=IFERROR(..,0)*0+ROUND(5,0)`: GROWTH(#N/A,{1;2;3},4,ROUND(..)), GROWTH(A1:A3,#N/A,4,..),
     // GROWTH(A1:A3,{1;2;3},#N/A,..), LINEST(#N/A,{1;2;3},ROUND(..)), LOGEST(,{1;2;3},ROUND(..)) and
-    // LINEST(A1:A3,{1;2;3},"x",ROUND(..)) are #NUM!; LINEST(A1:A3,{1;2;3},LAMBDA(x,x),ROUND(..)) is 5).
+    // LINEST(A1:A3,{1;2;3},"x",ROUND(..)), LINEST(A1:A3,{1;2;3},LAMBDA(x,x),ROUND(..)),
+    // LINEST(LAMBDA(x,x),{1;2;3},ROUND(..)) and TREND(A1:A3,{1;2;3},LAMBDA(x,x),ROUND(..)) are #NUM!).
     let mut first_code = None;
     for (index, argument) in a.iter().enumerate() {
-        if flag(index) && argument.callable_value().is_some() {
-            return fail(first_code.unwrap_or(WorksheetErrorCode::Value));
+        // A LAMBDA is no error given directly: as known_ys, known_xs or new_xs it is the array
+        // holding it, read with the others.
+        if argument.callable_value().is_some() {
+            first_code = first_code.or(flag(index).then_some(WorksheetErrorCode::Value));
+            continue;
         }
         if flag(index) && argument.as_reference().is_none() {
             let first = argument.as_array().and_then(|array| array.get(0, 0)).unwrap_or(argument);
@@ -1042,7 +1050,9 @@ mod tests {
     fn growth_tests_const_past_the_range() {
         let past = CalcValue::excel_overflow_number(f64::from_bits(0x7ff1_ccf3_85eb_c8a0)).unwrap();
         let (result, raised) = growth_with(vec![1.0, 2.0, 5.0], past.clone());
-        assert!(result.ok().and_then(|value| value.as_number()).is_some_and(|n| (n - 5.903836027749966).abs() < 1e-12));
+        // An array of one element (eval1 q1: `=TYPE(GROWTH(..))` of one is 64).
+        let one = result.ok().and_then(|value| value.as_array()?.get(0, 0)?.as_number());
+        assert!(one.is_some_and(|n| (n - 5.903836027749966).abs() < 1e-12));
         assert!(raised);
         let (_, raised) = growth_with(vec![1.0, 2.0, 5.0], CalcValue::logical(false));
         assert!(!raised);

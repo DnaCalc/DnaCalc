@@ -39,7 +39,8 @@ impl WorkbookAutomation {
         self.with_write(|session| {
             self.guard_area(session, *area)?;
             let host = session.host();
-            crate::check_destination(host, *area, crate::PasteMode::All).map_err(|error| {
+            let whole = crate::copy::check_array_destination(host, *area, |_| false);
+            crate::check_destination(host, *area, crate::PasteMode::All).and(whole).map_err(|error| {
                 match error {
                     crate::CopyRefusal::PartialSpill { .. } | crate::CopyRefusal::Protected => {
                         rejected()

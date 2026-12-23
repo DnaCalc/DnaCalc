@@ -302,7 +302,7 @@ impl Shape {
 
     fn intersects(self, admission: Admission) -> Option<bool> {
         match (self, admission) {
-            (Self::Scalar, _) | (_, Admission::Lift) => Some(false),
+            (Self::Scalar, _) | (_, Admission::Lift | Admission::LiftUnlessHeld) => Some(false),
             (Self::Range, Admission::IntersectAll | Admission::IntersectReferences)
             | (Self::Array, Admission::IntersectAll) => Some(true),
             (Self::Array, Admission::IntersectReferences) => Some(false),

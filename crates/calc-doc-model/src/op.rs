@@ -112,7 +112,8 @@ pub enum WorkbookOp {
     /// and the array fills the area: a legacy array's fixed area, or the extent a dynamic array's
     /// result last spilled into (the engine spills a dynamic array over its result's own shape).
     /// An array formula whose anchor lies in the area is replaced; one that meets the area
-    /// without its anchor in it is refused ([`crate::ApplyError::ArrayOverlap`]).
+    /// without its anchor in it is refused ([`crate::ApplyError::ArrayOverlap`]) when it is a legacy
+    /// array, and keeps only its anchor when it is a dynamic one.
     SetArray {
         array: ArrayFormula,
         input: CellInput,

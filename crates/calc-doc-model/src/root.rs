@@ -2,7 +2,7 @@
 //! skin layout.
 
 use crate::cells::{Bounds, CellPage, OccupiedCells, SheetPages, locate};
-use crate::definitions::{ArrayFormula, Definitions};
+use crate::definitions::{ArrayFormula, ArrayKind, Definitions};
 use crate::input::CellInput;
 use crate::layout::{BlockId, LayoutError, SkinLayout, SkinLayoutEdit};
 use crate::op::{OpBatch, WorkbookOp};
@@ -1197,13 +1197,14 @@ impl ModelRoot {
             Some(layout) if layout != *self.layout => Arc::new(layout),
             _ => Arc::clone(&self.layout),
         };
-        // An authored array must not meet an array the batch keeps.
+        // An authored array must not meet an array formula with a fixed area the batch keeps. A dynamic array owns its
+        // anchor alone: its area is what it filled when the file was saved.
         let touched_anchor = |at: CellKey| edited.iter().any(|area| area.contains(at));
         for (operation, array) in &added {
             if let Some(kept) = self
                 .definitions
                 .arrays_meeting(array.area())
-                .find(|kept| !touched_anchor(kept.anchor()))
+                .find(|kept| kept.kind() == ArrayKind::Legacy && !touched_anchor(kept.anchor()))
             {
                 return Err(ApplyError::ArrayOverlap {
                     operation: *operation,

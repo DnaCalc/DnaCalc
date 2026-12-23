@@ -87,44 +87,18 @@ pub fn takes_value_as_is(spelling: &str, index: usize) -> bool {
         )
 }
 
-/// Whether `spelling` returns an array: given one value of an array that stands for a whole one
-/// (TRANSPOSE or FILTER's fallback of an array taken out of a GROUPBY cell), its call is worked out
-/// twice, over the whole array, which is what spills and what an operator or a function that runs
-/// once per element takes, and over the one value, which is what a function reading the result
-/// sees; every other function is worked out over both too, but shows the one value's answer and
-/// carries the whole's for the calls given it (calc-value `CalcValue::with_whole`; Excel 16.0.20625,
-/// sweep280 whole r15 tj1, tj2: `=SUM(t)` is 4 and `=VSTACK(SUM(t),0)` spills 20;0 for t standing
-/// for 4;9;2;5, `=SEQUENCE(1,ROWS(t))` spills 1|2|3|4).
-///
-/// Excel 16.0.20625 (sweep280 stats r9 grp1, grp2; t = TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},
-/// LAMBDA(x,{1,2,3}),0,0),1,2)), one value standing for {1;2;3}): `=MMULT(t,{1,1,1})` spills
-/// three rows while `=ROWS(..)` of it is 1 and `=COLUMNS(..)` 3, `=MMULT({1,1,1},t)` is 6,
-/// `=SORT(t,,-1)` spills 3;2;1 while `=INDEX(SORT(t,,-1),1,1)` is 1, `=XLOOKUP(2,t,{7;8;9})` is 8
-/// and `=TYPE(..)` of it 16 (the #N/A a function sees), `=VSTACK(t,9)` spills 1;2;3;9 and
-/// `=ROWS(..)` of it is 2, `=SUM(MMULT(u,u))` is 1 where `=SUM(MMULT(u,u)*1)` is 54; and so for
-/// every name below. `=XMATCH(2,t)`, `=MATCH(2,t,0)` and `=VLOOKUP(2,t,1,0)` are #N/A, `=INDEX(t,2,1)`
-/// #REF!, `=LOOKUP(2,t)` 1, `=MDETERM(u)` 1 and `=SUMPRODUCT(t,{1;1;1})` #VALUE!: they show the one
-/// value's answer. MAP, BYROW, BYCOL, SCAN and REDUCE are not on the list ([`reads_one_value_whole`]).
+/// Whether `spelling` returns an array: such a call reads what an operator worked out over an array
+/// taken out of a group's cell as the whole array, where any other that aggregates reads its first
+/// element (calc-value `CalcArray::value_boxed`; Excel 16.0.20625, sweep280 whole r14 op1, op2, B
+/// the box {8;3}: `=SUM(B+0)` is 8, `=SUM(TAKE(B+0,2))` and `=SUM(VSTACK(B+0))` 11).
 pub fn returns_array(spelling: &str) -> bool {
     ARRAY_RESULTS.binary_search(&spelling).is_ok()
 }
 
-/// Whether `spelling` reads one value standing for a whole array as the whole array, as it is:
-/// MAP, BYROW, BYCOL, SCAN and REDUCE, which run their LAMBDA over the elements, rows or columns
-/// of an array. What they give is given on as one value too unless the LAMBDA worked it out
-/// element by element (calc-func lambda_helpers; Excel 16.0.20625, sweep280 stats r9 grp3:
-/// `=SUM(REDUCE(1,s,LAMBDA(a,v,a*v)))` is 20 and `=ROWS(MAP(s,LAMBDA(v,v+1)))` 3 with s standing
-/// for {5;1;4}; money r11 OV2: `=ROWS(MAP(t,LAMBDA(v,v)))` is 1; whole r10 fr3, t standing for
-/// 6;2;9;4: `=ROWS(MAP({1;2;3;4},t,LAMBDA(a,b,a+b)))` is 4 and `=REDUCE(t,{1;2},LAMBDA(a,v,a))`
-/// spills 6;2;9;4).
-pub fn reads_one_value_whole(spelling: &str) -> bool {
-    matches!(spelling, "BYCOL" | "BYROW" | "MAP" | "REDUCE" | "SCAN")
-}
-
-/// Whether a formula that calls `spelling` shows its answer over the whole array wherever it was
-/// worked out over one value standing for one (calc-value `CalcValue::with_whole`), its own call's
-/// and every other's: CELL. Excel 16.0.20625 (cfr2 fx-fn-ff0-2, U standing for 3;1;4, so COUNT(U)
-/// is 1 over the one value and 3 over the whole, A1:A5 holding 10..50 and B1:B5 1..5):
+/// Whether every part of a formula that calls `spelling` reads an array held in a group's cell as
+/// the array it is, though Excel stores the formula as an ordinary one: CELL. Excel 16.0.20625
+/// (cfr2 fx-fn-ff0-2, U standing for 3;1;4 taken out of a group's cell by TRANSPOSE, so COUNT(U) is
+/// 1 in an ordinary formula and 3 in an array formula, A1:A5 holding 10..50 and B1:B5 1..5):
 /// `=CELL("row",XLOOKUP(COUNT(U),B1:B5,A1:A5))` 3, `=CELL("row",OFFSET(A1,COUNT(U),0))` 4,
 /// `=CELL("contents",CHOOSE(COUNT(U),A1,A2,A3))` 30, `=CELL("address",A1)&COUNT(U)` $A$13 and
 /// `=CELL(IF(COUNT(U)=3,"row","col"),C1)` 1, while without CELL `=ROW(XLOOKUP(..))` is 1,

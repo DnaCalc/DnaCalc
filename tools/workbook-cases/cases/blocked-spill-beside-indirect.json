@@ -1,0 +1,53 @@
+{
+  "case": "blocked-spill-beside-indirect",
+  "description": "undo to the state after step 1 [\"set\",\"Data!A9\",1]: value of My Sheet!A2: e:2045, not e:2045 (stale)",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "blocked-spill-beside-indirect",
+    "detail": "undo to the state after step 1 [\"set\",\"Data!A9\",1]: value of My Sheet!A2: e:2045, not e:2045 (stale)",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "undo",
+    "seed": 2,
+    "signature": "undo | value e:2045 for e:2045 (stale) | insert-rows set | =INDIRECT(N) =SEQUENCE(N,N)"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "set",
+      "Data!A9",
+      1
+    ],
+    [
+      "insert-rows",
+      "S",
+      3,
+      2
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "S"
+      },
+      {
+        "cells": {},
+        "name": "Data"
+      },
+      {
+        "cells": {
+          "A2": "=SEQUENCE(2,2)",
+          "B1": "=INDIRECT(1)",
+          "B2": 1,
+          "B3": 1
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

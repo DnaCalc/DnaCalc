@@ -384,3 +384,84 @@ fn dc_h9u_2__worksheet_index_preserves_group_cell_arrays() {
     check_groupby_cell(format!("SUM(INDEX({grouped},1,2))"), None, &[(1, 1, "4")]);
     check_groupby_cell(format!("INDEX({fallback},1,2)"), None, &[(1, 1, "7"), (1, 2, "8")]);
 }
+
+/// What a cell shows, as the fixture writes it.
+fn cell_answer(session: &HostSession, at: CellKey) -> String {
+    let projection =
+        project(session.host(), &ProjectionRequest { cells: vec![at] }).expect("projected");
+    match projection.cells()[0].value() {
+        ProjectedValue::Calculated { value, .. } => match value.core_ref() {
+            CoreRef::Number(n) => format!("0x{:016x}", n.to_bits()),
+            CoreRef::Text(t) => format!("text:{}", t.to_string_lossy()),
+            CoreRef::Logical(b) => format!("logical:{}", if b { "True" } else { "False" }),
+            CoreRef::Error(code) => format!("error:{code:?}"),
+            other => format!("{other:?}"),
+        },
+        other => format!("{other:?}"),
+    }
+}
+
+/// Every formula of `answers` gives what Excel shows. The file holds blocks of cells (`A1 = 10`), each
+/// followed by the formulas asked over them, a formula's answer after a tab: the spilled cells, a tab
+/// between two cells of a row and two between rows.
+fn check_answers(answers: &str) {
+    let open = || {
+        let source = Arc::new(MemorySource::new(calc_host::blank_package()));
+        HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).expect("a new workbook opens")
+    };
+    let mut session = open();
+    let (mut asked, mut wrong) = (0, Vec::new());
+    let mut in_cells = false;
+    for line in answers.lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
+        let sheet = session.host().sheets()[0].id();
+        let enter = |session: &mut HostSession, at: CellKey, text: &str| {
+            assert!(session.dispatch(SkinIntent::EnterCell { at, text: text.to_owned() }).accepted(), "{text}");
+        };
+        if !line.starts_with('=') {
+            if !in_cells {
+                session = open();
+                in_cells = true;
+            }
+            let (cell, text) = line.split_once(" = ").expect("a cell and its entry");
+            // A text in quotes is entered as a text, whatever it looks like.
+            let quoted = text.strip_prefix('"').and_then(|text| text.strip_suffix('"'));
+            let text = &quoted.map_or(text.to_owned(), |text| format!("'{text}"));
+            let (column, row) = cell.split_at(1);
+            let column = u32::from(column.as_bytes()[0] - b'A') + 1;
+            let sheet = session.host().sheets()[0].id();
+            enter(&mut session, CellKey::new(sheet, row.parse().unwrap(), column).unwrap(), text);
+            continue;
+        }
+        in_cells = false;
+        let (formula, answer) = line.split_once('\t').expect("a formula and its answer");
+        let anchor = CellKey::new(sheet, 1, 29).unwrap();
+        enter(&mut session, anchor, formula);
+        let (rows, columns) = session
+            .host()
+            .spill_area(anchor)
+            .map_or((1, 1), |area| (area.row_count(), area.column_count()));
+        let shown: Vec<String> = (0..rows)
+            .map(|r| {
+                let cells = (0..columns)
+                    .map(|c| cell_answer(&session, CellKey::new(sheet, 1 + r, 29 + c).unwrap()))
+                    .collect::<Vec<_>>();
+                cells.join("\t")
+            })
+            .collect();
+        let shown = shown.join("\t\t");
+        asked += 1;
+        if shown != answer {
+            wrong.push(format!("{formula}\n    Excel {answer}\n    here  {shown}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {asked} differ from Excel:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Arrays of one element stay arrays, GROUPBY and PIVOTBY take their arguments and work their groups
+/// in Excel's order, and an array held in a group's cell is read whole in an array formula and as one value in
+/// an ordinary one (dc-eq4wc).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_eq4wc__formulas_that_depend_on_the_evaluator_give_excels_answer() {
+    check_answers(include_str!("fixtures/evaluator-answers.txt"));
+}

@@ -12,6 +12,7 @@ pub mod fill_series;
 pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
+mod goal_seek;
 pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
@@ -22,6 +23,7 @@ pub mod outline_group;
 pub mod number_format;
 pub mod page_setup;
 mod paste_name;
+pub mod sparklines;
 pub mod protection;
 pub mod review;
 pub mod sheet_tabs;
@@ -86,6 +88,10 @@ pub const FAMILIES: &[&Family] = &[
     &colors::FONT,
     &colors::BORDER,
     &insert_function::FAMILY,
+    &goal_seek::FAMILY,
+    &sparklines::FAMILIES[0],
+    &sparklines::FAMILIES[1],
+    &sparklines::FAMILIES[2],
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

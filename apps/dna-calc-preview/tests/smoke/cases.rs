@@ -20774,9 +20774,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-node='h-2']", "aria-pressed", "false")),
             Action::Wait(Check::Js("three routes made three edits", "__dnaProbe().stamp.model === 3")),
             // A path the profile lists and nothing builds yet says who owes it.
-            Action::Keys("grid", "\u{e03a}awg"),
-            Action::Wait(Check::Js("Goal Seek says it is not built",
-                "[...document.querySelectorAll('[role=status],[role=alert]')].some(line => line.textContent.includes('Goal Seek is unavailable (dc-s2xup)'))")),
+            Action::Keys("grid", "\u{e03a}awt"),
+            Action::Wait(Check::Js("Data Table says it is not built",
+                "[...document.querySelectorAll('[role=status],[role=alert]')].some(line => line.textContent.includes('Data Table'))")),
             // The keys went into Data, and the ribbon with them.
             Action::Wait(Check::Attr("[data-ribbon-tab='a']", "aria-selected", "true")),
             Action::Click("[data-ribbon-tab='h']"),
@@ -23450,6 +23450,90 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    Case {
+        name: "Insert > Charts and Alt+F1 put a chart of the selected cells in the middle of the window",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "3\u{e007}4\u{e007}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "5")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column-stacked"]),
+            Action::Wait(Check::Js("one chart is drawn in the middle of the cells in view",
+                "(() => { const charts = document.querySelectorAll('[data-worksheet-chart][tabindex], [data-worksheet-chart]'); if (charts.length !== 1 || !charts[0].querySelector('svg, img')) return false; const chart = charts[0].getBoundingClientRect(); const grid = document.querySelector('[data-dnacalc=grid]').getBoundingClientRect(); const middle = (a, b) => (a + b) / 2; return Math.abs(middle(chart.left, chart.right) - middle(grid.left, grid.right)) < 80 && Math.abs(middle(chart.top, chart.bottom) - middle(grid.top, grid.bottom)) < 60; })()")),
+            Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.pie"]),
+            Action::Wait(Check::Js("a pie chart is added", "document.querySelectorAll('[data-worksheet-chart]').length === 2")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "\u{e00a}\u{e031}\u{e00a}"),
+            Action::Wait(Check::Js("Alt+F1 adds a chart", "document.querySelectorAll('[data-worksheet-chart]').length === 3")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Insert > Sparklines puts a sparkline of the data in the selected cell",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "3\u{e007}4\u{e007}5\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "5")),
+            Action::Wait(Check::Value("name-box", "A4")),
+            Action::Ribbon("n", &["TabInsert.GroupSparklinesInsert.SparklineColumnInsert"]),
+            Action::Wait(Check::Rendered("[data-dialog='create-column-sparklines'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='create-sparklines.cells']", "$A$4")),
+            Action::Keys("[data-field='create-sparklines.data']", "A1:A3\u{e007}"),
+            Action::Wait(Check::Js("the cell shows its columns", "getComputedStyle(document.querySelector('[data-cell=A4]')).backgroundImage.includes('svg')")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Review > Notes adds notes, and Next Note, Previous Note and Delete work on them",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NewCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note'][data-dialog-ready=true]", true)),
+            Action::Keys("[data-field='review.author']", "Ann"),
+            Action::Keys("[data-field='review.text']", "Look here"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note']", false)),
+            Action::Click("[data-cell=D5]"),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NewCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note'][data-dialog-ready=true]", true)),
+            Action::Keys("[data-field='review.author']", "Ann"),
+            Action::Keys("[data-field='review.text']", "Look here"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note']", false)),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NextCommentLegacy"]),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.PreviousCommentLegacy"]),
+            Action::Wait(Check::Value("name-box", "D5")),
+            Action::Ribbon("r", &["TabReview.GroupThreadedComments.ReviewDeleteComment"]),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NextCommentLegacy"]),
+            Action::Wait(Check::Value("name-box", "B2")),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NextCommentLegacy"]),
+        ],
+        checks: &[Check::Value("name-box", "B2"), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Data > What-If Analysis > Goal Seek finds the number that gives a value, or changes nothing",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "3\u{e007}=A1*2+1\u{e007}=ABS(A1)+1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "4")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("a", &["a-w", "a-w-g"]),
+            Action::Wait(Check::Rendered("[data-dialog='goal-seek'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='goal-seek.set']", "$A$2")),
+            Action::Keys("[data-field='goal-seek.goal']", "21"),
+            Action::Keys("[data-field='goal-seek.changing']", "A1\u{e007}"),
+            Action::Wait(Check::Rendered("[data-dialog='goal-seek']", false)),
+            Action::Wait(Check::Js("A1 gives A2 the value", "Math.abs(parseFloat(document.querySelector('[data-cell=A1]').textContent) - 10) < 0.001")),
+            Action::Click("[data-cell=A3]"),
+            Action::Ribbon("a", &["a-w", "a-w-g"]),
+            Action::Wait(Check::Rendered("[data-dialog='goal-seek'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='goal-seek.goal']", "-5"),
+            Action::Keys("[data-field='goal-seek.changing']", "A1\u{e007}"),
+            Action::Wait(Check::Js("the dialog says that no solution was found", "document.querySelector('[data-dialog=\"goal-seek\"]').textContent.includes('may not have found a solution')")),
+        ],
+        checks: &[Check::Js("A1 keeps its number", "Math.abs(parseFloat(document.querySelector('[data-cell=A1]').textContent) - 10) < 0.001")],
+    },
     // U2.05 follow-up (dc-sun2w): a Quick Access Toolbar with more commands than its row has room for.
     Case {
         name: "The Quick Access Toolbar puts what does not fit under More, and takes it back in a wider window",
@@ -23508,7 +23592,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 611;
+const DIALOG_CASES: usize = 615;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28050,5 +28134,9 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-border-pen", 607),
     dialog_single_case("classic-functions", 608),
     dialog_single_case("classic-chart-looks", 609),
-    dialog_single_case("quick-access-overflow", 610),
+    dialog_single_case("classic-insert-chart", 610),
+    dialog_single_case("classic-sparklines-insert", 611),
+    dialog_single_case("classic-note-navigation", 612),
+    dialog_single_case("classic-goal-seek", 613),
+    dialog_single_case("quick-access-overflow", 614),
 ];
