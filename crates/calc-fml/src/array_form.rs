@@ -45,7 +45,7 @@
 //! `SORT({1;2})`, `ROWS(IFERROR({1;2},0))`, `SORT(ROW(A1:A2))`, `N(A1:A2)`, `ROWS(N(IF(TRUE,{1;2}))*2)`,
 //! `IF({TRUE;FALSE},1,2)`, `INDEX({1;2},1,1)+0` or `INDEX(5,0,0)+0`.
 
-use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, Token, TokenKind};
+use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, TextSpan, Token, TokenKind};
 use calc_catalogue::{BindingForm, FileShapeRule, FunctionFileForm};
 use crate::reference::a1_cell as is_cell;
 use std::collections::BTreeMap;
@@ -70,10 +70,11 @@ pub struct Walked {
     pub edits: Vec<(usize, usize, String)>,
     /// Something inside the formula makes the answer to the question yes.
     pub inside: bool,
-    /// A range meets an operator or a parameter that takes one value.
-    pub intersects: bool,
     /// The formula may show more than one value.
     pub several: bool,
+    /// Each `@` Excel leaves out of the text of an ordinary formula, which intersects there by
+    /// itself, as the `@` and the end of what it takes. `edits` holds nothing for them.
+    pub implied: Vec<(TextSpan, usize)>,
 }
 
 /// Walks `expression`. `name_formula` gives the text of a defined name (by sheet qualifier and
@@ -92,14 +93,14 @@ pub fn walk<'d>(
         edits: Vec::new(),
         dynamic: false,
         array_place: false,
-        intersects: false,
+        implied: Vec::new(),
         scopes: Vec::new(),
     };
-    let shape = walk.walk(expression, 0)?;
+    let shape = walk.operand(expression, 0)?;
     Ok(Walked {
         edits: walk.edits,
         inside: walk.dynamic,
-        intersects: walk.intersects,
+        implied: walk.implied,
         several: shape.multi && !shape.one_element,
     })
 }
@@ -232,9 +233,8 @@ struct Walk<'n, 'd> {
     /// The expression walked is below a place that takes an array, through operators and parameters
     /// that take one value only: what is worked out there for each element needs no array formula.
     array_place: bool,
-    /// A range meets an operator or a parameter that takes one value: a legacy formula would
-    /// intersect it with the formula's row or column there.
-    intersects: bool,
+    /// See [`Walked::implied`].
+    implied: Vec<(TextSpan, usize)>,
     /// The LET and LAMBDA parameters in scope, innermost last.
     scopes: Vec<BTreeMap<String, Parameter>>,
 }
@@ -276,6 +276,13 @@ fn first_token(node: &SyntaxNode) -> Option<&Token> {
         SyntaxChild::Token(token) => Some(token),
         SyntaxChild::Node(_) => None,
     })
+}
+
+/// The edits that write an `@` and what it takes, up to `end`, as a file does: `_xlfn.SINGLE(x)`.
+pub fn intersection_edits(at: TextSpan, end: usize) -> [(usize, usize, String); 2] {
+    let name = calc_catalogue::unheld::operator_file_spelling(calc_catalogue::unheld::IMPLICIT_INTERSECTION_ID)
+        .expect("the implicit-intersection file spelling");
+    [(at.start, at.end(), format!("{name}(")), (end, end, ")".to_owned())]
 }
 
 /// The argument nodes of an argument list.
@@ -323,6 +330,25 @@ impl Walk<'_, '_> {
         let shape = self.walk(node, depth);
         self.array_place = outer;
         shape
+    }
+
+    /// Walks a whole formula or an operand of an operator. An ordinary formula intersects there by
+    /// itself, so an `@` over what may be several values is implied, unless that is in brackets
+    /// (Excel 16.0.20625: `=@Rng`, `=@SORT(A1:A3)`, `=@OFFSET(A1,0,0,3)` and `=1+@A1:A3` are stored
+    /// without it, `=@(Rng)`, `=@A1`, `=@SUM(A1:A3)` and `=SUM(@A1:A3)` with it).
+    fn operand(&mut self, node: &SyntaxNode, depth: usize) -> Result<Shape, FileFormError> {
+        let at = first_token(node).filter(|token| node.kind() == SyntaxKind::PrefixExpr && token.kind() == TokenKind::At);
+        let (Some(at), Some(taken)) = (at, node.child_nodes().next()) else {
+            return self.walk(node, depth);
+        };
+        let shape = self.walk(taken, depth + 1)?;
+        let (at, end) = (at.span(), taken.span().end());
+        if shape.multi && taken.kind() != SyntaxKind::GroupingExpr {
+            self.implied.push((at, end));
+        } else {
+            self.edits.extend(intersection_edits(at, end));
+        }
+        Ok(Shape::default())
     }
 
     /// Whether argument `position` of a call of `declaration` made here is at such a place.
@@ -569,10 +595,9 @@ impl Walk<'_, '_> {
                     .into_iter()
                     .chain(rights.iter().rev())
                 {
-                    let shape = self.walk(operand, depth + 1)?;
+                    let shape = self.operand(operand, depth + 1)?;
                     any |= shape.multi;
                     worked_below &= !shape.multi || shape.worked_below;
-                    self.intersects |= shape.range;
                 }
                 self.dynamic |= any && !worked_below;
                 Ok(Shape { multi: any, value: true, worked_below: any && worked_below, ..Shape::default() })
@@ -583,20 +608,13 @@ impl Walk<'_, '_> {
                 match (operator, operand) {
                     (Some((TokenKind::At, span)), Some(operand)) => {
                         self.walk(operand, depth + 1)?;
-                        let file_name = calc_catalogue::unheld::operator_file_spelling(
-                            calc_catalogue::unheld::IMPLICIT_INTERSECTION_ID,
-                        )
-                        .expect("the implicit-intersection file spelling");
-                        self.edits
-                            .push((span.start, span.end(), format!("{file_name}(")));
-                        self.insert(operand.span().end(), ")");
+                        self.edits.extend(intersection_edits(span, operand.span().end()));
                         multi(false)
                     }
                     (operator, Some(operand)) => {
-                        let shape = self.walk(operand, depth + 1)?;
+                        let shape = self.operand(operand, depth + 1)?;
                         let position = shape.position.filter(|_| matches!(operator, Some((TokenKind::Plus, _))));
                         self.dynamic |= shape.multi && !shape.worked_below;
-                        self.intersects |= shape.range;
                         // A prefix operator's result is a value, a unary `+` too: it reads the
                         // cell it is given (cfr2 fx-fn-e5f-4: `=ISREF(+A1)` FALSE, and
                         // `=DELTA(INDEX(+A1,0,0),2)` #VALUE! as `=DELTA(INDEX(-A1,0,0),-2)` is).
@@ -625,8 +643,7 @@ impl Walk<'_, '_> {
                     self.edits.push((span.start, span.end(), ")".to_owned()));
                     return multi(true);
                 }
-                let shape = self.walk(operand, depth + 1)?;
-                self.intersects |= shape.range;
+                let shape = self.operand(operand, depth + 1)?;
                 self.dynamic |= shape.multi && !shape.worked_below;
                 Ok(Shape { multi: shape.multi, value: true, worked_below: shape.worked_below, ..Shape::default() })
             }
@@ -931,9 +948,6 @@ impl Walk<'_, '_> {
             }
             if !self.reads() {
                 multi = true;
-                // A range where the function takes one value: evaluated elementwise, which a
-                // legacy formula would intersect instead.
-                self.intersects |= lifts_range && shape.range;
                 self.dynamic = true;
                 continue;
             }

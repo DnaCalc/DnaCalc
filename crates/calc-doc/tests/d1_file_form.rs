@@ -577,7 +577,7 @@ fn xlookup_returns_a_row_or_column_from_a_rectangle() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn array_form_review__stored_as_excel_stores_them() {
-    let open: [(&str, &[&str]); 5] = [
+    let open: [(&str, &[&str]); 4] = [
         (
             "dc-lugja",
             &[
@@ -670,35 +670,6 @@ fn array_form_review__stored_as_excel_stores_them() {
                 "SUM(FREQUENCY(S!A1:A3,S!B1:B3))",
             ],
         ),
-        (
-            "dc-vpp2p",
-            &[
-                "@(Rng*1)",
-                "@(Tab[Val]*1)",
-                "@(S!A1#*1)",
-                "@(S!A1:.A6*1)",
-                "@(S!A1:.A6)",
-                "@(OFFSET(S!A1,0,0,3)*1)",
-                "@(INDIRECT(\"S!A1:A3\")*1)",
-                "@ABS(Rng)",
-                "@ABS(Tab[Val])",
-                "@ABS(S!A1#)",
-                "@INDEX(S!A1:B6,0,1)",
-                "@SUM(S!A1:A3)",
-                "@SORT(S!A1:A3)",
-                "@SUM(Rng*2)",
-                "1+@S!A1:A3",
-                "@XLOOKUP(2,S!A1:A6,S!B1:C6)",
-                "@INDEX(S!A1:B6,2,2)",
-                "@S!A1",
-                "@TODAY()",
-                "@ABS(S!A1)",
-                "@LEN(Rng)",
-                "@(Rng)",
-                "@VLOOKUP(Rng,S!A:B,2,0)",
-                "@(ZIP5*1)",
-            ],
-        ),
     ];
     let links = [(1, "Book2.xlsx".to_owned())];
     let names = review_names();
@@ -779,4 +750,24 @@ fn a_name_outside_the_grid_is_no_cell() {
     ] {
         assert_eq!(form(entered, &names).1, array, "{entered}");
     }
+}
+
+/// A typed `@` in a formula whose form the author gave: an array formula keeps every one, an ordinary
+/// formula leaves out those it intersects at by itself, and a formula that is an array formula for
+/// another reason keeps them (dc-vpp2p).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_intersection_is_left_out_only_of_an_ordinary_formula() {
+    use calc_doc_model::FormulaForm::{Dynamic, Legacy};
+    let stored = |entered: &str, form| {
+        let units = entered.encode_utf16().collect();
+        let formula =
+            FormulaText::with_form(calc_doc_model::value::ExcelText::from_utf16_code_units(units), form).unwrap();
+        String::from_utf16(&calc_doc::file_form(&formula, &review_names()).unwrap().text).unwrap()
+    };
+    assert_eq!(stored("@Rng", Legacy), "Rng");
+    assert_eq!(stored("@Rng", Dynamic), "_xlfn.SINGLE(Rng)");
+    assert_eq!(stored("1+@Rng", Legacy), "1+Rng");
+    assert_eq!(stored("1+@Rng", Dynamic), "1+_xlfn.SINGLE(Rng)");
+    assert_eq!(form("Rng+@Rng", &review_names()), ("Rng+_xlfn.SINGLE(Rng)".to_owned(), true));
 }
