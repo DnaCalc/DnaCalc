@@ -32,6 +32,10 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
   `calc-com-host`, with its type library, rather than the C# library through .NET's COM host, which
   needs the .NET runtime on the machine and generates no type library.
 - **PowerShell** (`powershell/DnaCalc`) needs PowerShell 7.6 and stands on the C# wrapper.
+- **Open:** the COM server in `dnacalc.dll`; a run on real Windows and with the Microsoft compiler, and a
+  macOS build; Excel's VBA with `DnaCalc.bas`; in the functions library, EDATE and its like refuse an array
+  beside a range; `$sheet.Cells.Item(r,c) = x` fails in PowerShell without COM; `calcvba-cli run-project`
+  on Linux has no option that names the folder of a `Declare` library (a compiled program does find it).
 - Publishing to PyPI, NuGet, PowerShell Gallery or a GitHub release waits for the owner's yes.
 
 ## 1. Two binding interfaces
