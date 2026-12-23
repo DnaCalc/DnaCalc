@@ -43,10 +43,18 @@ const DISP_E_BADPARAMCOUNT: i32 = 0x8002_000Eu32 as i32;
 // Per-thread registry of active session `ObjectModel`s, keyed by an opaque `u64`
 // id held by `SpreadsheetHost` (which must be `Send + Sync` for `HostServices`).
 thread_local! {
-    static SESSION_MODELS: RefCell<HashMap<u64, Rc<dyn ObjectModel>>> = RefCell::new(HashMap::new());
+    static SESSION_MODELS: RefCell<HashMap<u64, Session>> = RefCell::new(HashMap::new());
     /// The objects that raise events, latest last. Every wrapper of such an object finds its hub
     /// here, so a `WithEvents` variable may hold any of them.
     static EVENT_HUBS: RefCell<Vec<(Weak<dyn ObjectModel>, ObjectRef, Weak<EventHub>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A session's object model, and the wrappers of the objects Excel has one of: each read of such
+/// an object gives the same wrapper, whose address is what `ObjPtr` answers (dc-bhl6c). They hold
+/// the model, so the session drops them.
+struct Session {
+    model: Rc<dyn ObjectModel>,
+    single: HashMap<(ObjectRef, VbaIid), HostObject>,
 }
 
 static NEXT_MODEL_ID: AtomicU64 = AtomicU64::new(1);
@@ -56,14 +64,16 @@ pub(crate) fn register_model(model: Rc<dyn ObjectModel>) -> u64 {
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
         .expect("VBA object-model id exhausted");
     SESSION_MODELS.with(|map| {
-        map.borrow_mut().insert(id, model);
+        map.borrow_mut().insert(id, Session { model, single: HashMap::new() });
     });
     id
 }
 
 pub(crate) fn unregister_model(id: u64) {
     if id != 0 {
-        SESSION_MODELS.with(|map| { map.borrow_mut().remove(&id); });
+        // Dropping a wrapper calls the model, which may look a session up here.
+        let ended = SESSION_MODELS.with(|map| map.borrow_mut().remove(&id));
+        drop(ended);
     }
 }
 
@@ -71,7 +81,36 @@ pub(crate) fn get_model(id: u64) -> Option<Rc<dyn ObjectModel>> {
     if id == 0 {
         return None;
     }
-    SESSION_MODELS.with(|map| map.borrow().get(&id).cloned())
+    SESSION_MODELS.with(|map| map.borrow().get(&id).map(|session| session.model.clone()))
+}
+
+/// The one wrapper of `object` for `iid` in the session of `model`, made by `make` at the first
+/// read. An object that Excel makes anew at each read, or of no session, is made each time.
+fn single_view(
+    model: &Rc<dyn ObjectModel>,
+    object: &ObjectRef,
+    iid: VbaIid,
+    make: impl FnOnce() -> HostObject,
+) -> HostObject {
+    if !object.key.is_one_object() {
+        return make();
+    }
+    let id = SESSION_MODELS.with(|map| {
+        let sessions = map.borrow();
+        sessions.iter().find(|(_, session)| Rc::ptr_eq(&session.model, model)).map(|(id, _)| *id)
+    });
+    let Some(id) = id else { return make() };
+    let key = (object.clone(), iid);
+    let found = SESSION_MODELS.with(|map| map.borrow().get(&id)?.single.get(&key).cloned());
+    found.unwrap_or_else(|| {
+        let made = make();
+        SESSION_MODELS.with(|map| {
+            if let Some(session) = map.borrow_mut().get_mut(&id) {
+                session.single.insert(key, made.clone());
+            }
+        });
+        made
+    })
 }
 
 /// Active event subscriptions for a projected event source.
@@ -168,13 +207,14 @@ pub(crate) fn wrap_object(
     lease: Option<u64>,
 ) -> HostObject {
     let iid = descriptor::interface_iid_bytes(object.interface);
-    let inner = Rc::new_cyclic(|weak| ModelObject {
-        self_weak: weak.clone(),
-        model,
-        object,
-        lease,
-    });
-    make_view(inner, iid)
+    let new = |model, object| {
+        let inner = Rc::new_cyclic(|weak| ModelObject { self_weak: weak.clone(), model, object, lease });
+        make_view(inner, iid)
+    };
+    if lease.is_some() {
+        return new(model, object);
+    }
+    single_view(&model.clone(), &object.clone(), iid, || new(model, object))
 }
 
 fn make_view(inner: Rc<ModelObject>, iid: VbaIid) -> HostObject {
@@ -1001,7 +1041,10 @@ impl HostObjectServices for ModelObject {
         if interface_supports_iid(self.object.interface, interface)
             && let Some(inner) = self.self_weak.upgrade()
         {
-            Ok(make_view(inner, interface))
+            if self.lease.is_some() {
+                return Ok(make_view(inner, interface));
+            }
+            Ok(single_view(&self.model, &self.object, interface, || make_view(inner, interface)))
         } else {
             Err(438)
         }
