@@ -16,7 +16,7 @@ pub(super) fn mount(state: State) -> impl IntoView {
             .collect::<Vec<_>>()
     };
     view! {
-        <section class="dna-notebook" data-dnacalc="notebook" aria-label="Notebook" tabindex="0">
+        <section class="dna-notebook" data-dnacalc="notebook" aria-label="Notebook" tabindex="0" on:keydown=keep_page_unmarked>
             {super::author::form(state, super::author::Place::Top)}
             {super::names::lambda_form(state)}
             {super::blocks::inserter(state)}
@@ -275,6 +275,10 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                         {move || address(state.session, source.get().as_ref().and_then(first_cell))}
                     </button>
                 </Show>
+                {move || {
+                    item.get().filter(|item| item.owns_cell() && matches!(item.kind, Kind::Formula))
+                        .map(|item| super::names::output_name_form(state, id, item.output_name))
+                }}
             </header>
             {move || match shape.get() {
                 Some(Item { kind: Kind::Prose { .. }, .. }) => prose(state, id, markdown).into_any(),
@@ -302,12 +306,18 @@ fn item_card(state: State, readings: FormulaReadings, id: AnchorId) -> impl Into
                 }
                 None => ().into_any(),
             }}
-            {move || {
-                item.get().filter(|item| item.owns_cell() && matches!(item.kind, Kind::Formula))
-                    .map(|item| super::names::output_name_form(state, id, item.output_name))
-            }}
         </article>
         {super::author::form(state, super::author::Place::After(id))}
+    }
+}
+
+/// Ctrl+A on a cell would mark the words of the whole window. In a field it marks the field's text.
+fn keep_page_unmarked(event: leptos::ev::KeyboardEvent) {
+    use leptos::wasm_bindgen::JsCast;
+    let typing = event.target().and_then(|target| target.dyn_into::<leptos::web_sys::Element>().ok())
+        .is_some_and(|target| matches!(target.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT"));
+    if !typing && (event.ctrl_key() || event.meta_key()) && event.key().eq_ignore_ascii_case("a") {
+        event.prevent_default();
     }
 }
 
@@ -343,8 +353,12 @@ fn formula(
             item == id && session.stamp().is_some_and(|stamp| stamp.workbook == workbook)
         })
     });
+    let open = move |_| if !editing.get_untracked() {
+        invoke(session, "notebook.focus", id);
+        let _ = session.command("notebook.edit");
+    };
     view! {
-        <div class="dna-notebook-input">
+        <div class="dna-notebook-input" on:dblclick=open>
             <Show when=move || editing.get() fallback=move || view! {
                 <pre data-notebook-formula hidden=move || plain.get()><code>{move || {
                     if let Some(edit) = held() {
@@ -369,7 +383,7 @@ fn formula(
                 </p>
             </Show>
         </div>
-        <div class="dna-notebook-output" aria-label="Output">
+        <div class="dna-notebook-output" aria-label="Output" on:dblclick=open>
             {move || {
                 if folded { return view! { <p>"Output folded"</p> }.into_any(); }
                 let Some(cell) = cell.get() else {

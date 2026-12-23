@@ -1166,6 +1166,7 @@ fn draft_review(session: Session, draft: Draft) -> AnyView {
                         InputSignal::ValidationList => "Validation list",
                         InputSignal::UnlockedOnProtectedSheet => "Unlocked on protected sheet",
                         InputSignal::LinkedFormControl => "Linked Form Control",
+                        InputSignal::NamedValue => "Named, and read by formulas",
                     };
                     view! { <li><strong>{address}</strong>" · "{reason}</li> }
                 }).collect_view()}

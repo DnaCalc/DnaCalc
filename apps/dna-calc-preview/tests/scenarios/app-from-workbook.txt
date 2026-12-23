@@ -1,0 +1,19 @@
+# Make a small App from a workbook, and use it
+view Model map
+click "Revenue = Price * Units"
+type "Price = 120\n"
+type "Units = 1000\n"
+type "Revenue = Price * Units\n"
+expect "120000"
+view App
+expect "An App shows the inputs"
+click "Draft from file"
+expect "Price"
+click "Keep draft"
+click "Outputs"
+click "Run App"
+expect "Price"
+click "Price"
+press Ctrl+A
+type "150\n"
+expect "150000"

@@ -112,6 +112,8 @@ struct MapState {
     /// What is typed in the line that adds a box.
     line: RwSignal<String>,
     field: NodeRef<leptos::html::Input>,
+    /// The box that the line changes, with its workbook name. Without one the line adds a box.
+    editing: RwSignal<Option<(Key, Option<String>)>>,
 }
 
 impl Default for MapState {
@@ -127,6 +129,7 @@ impl Default for MapState {
             wire_page: RwSignal::new(0),
             line: RwSignal::new(String::new()),
             field: NodeRef::new(),
+            editing: RwSignal::new(None),
         }
     }
 }

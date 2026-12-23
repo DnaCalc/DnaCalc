@@ -34,6 +34,12 @@ pub(super) fn add(session: Session, state: MapState, text: &str) -> Result<(), S
         return Err("Finish the change in progress first.".into());
     }
     let line = Line::read(text)?;
+    if let Some((at, Some(name))) = state.editing.get_untracked()
+        && !name.eq_ignore_ascii_case(&line.name)
+    {
+        rename(session, state, at, name, line);
+        return Ok(());
+    }
     let sheet = backing(session, state).ok_or("The workbook has no visible worksheet for the box.")?;
     let known = query::DefinedName { scope: NameScope::Workbook, name: line.name.clone() };
     session.ask_once_with_budget(known, LOOKUP, move |answer| match answer {
@@ -57,6 +63,23 @@ pub(super) fn add(session: Session, state: MapState, text: &str) -> Result<(), S
         }
     });
     Ok(())
+}
+
+/// Gives a box another name. The formulas that read it follow, and so does the label beside it.
+fn rename(session: Session, state: MapState, at: Key, name: String, line: Line) {
+    describe(session, at, move |_, input, left, model| {
+        let mut changes = vec![Change::Model(ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::Rename { name: name.clone(), to: line.name.clone() },
+        })];
+        if let Some((label, _)) = left.filter(|(_, text)| text.replace(' ', "_") == name) {
+            changes.push(Change::Model(ModelChange::Enter { at: label, text: format!("'{}", line.label), over: false }));
+        }
+        if line.entry != input {
+            changes.push(Change::Model(ModelChange::Enter { at, text: line.entry, over: false }));
+        }
+        send(session, state, at, format!("Rename {name} to {}", line.name), model, changes);
+    });
 }
 
 fn change(session: Session, state: MapState, at: Key, line: Line, model: calc_skin::Revision) {
@@ -108,6 +131,7 @@ fn describe(session: Session, at: Key, then: impl FnOnce(Option<String>, String,
 pub(super) fn edit(session: Session, state: MapState) -> Result<(), String> {
     let at = session.active().ok_or("Select a box first.")?;
     describe(session, at, move |name, input, _, _| {
+        state.editing.set(Some((at, name.clone())));
         let name = name.unwrap_or_else(|| {
             format!("{}!{}", calc_skin::address::quoted_sheet(&sheet_name(session, Sheet(at.0, at.1))), a1(at))
         });
@@ -190,6 +214,7 @@ fn send(session: Session, state: MapState, at: Key, label: String, base: calc_sk
     session.submit_then(batch, move || {
         // The field is ready for the next line.
         state.line.set(String::new());
+        state.editing.set(None);
         session.select_cell(at);
         // The boxes are drawn anew, so a key pressed on one needs a place to go.
         if !typing(state) {
@@ -204,17 +229,37 @@ pub(super) fn form(session: Session, state: MapState) -> impl IntoView {
         <form class="dna-map-add" data-map-add on:submit=move |event| {
             event.prevent_default();
             invoke(session, "map.add", state.line.get_untracked());
-        } on:keydown=move |event| if event.key() == "Escape" && !event.is_composing() {
-            event.prevent_default();
-            event.stop_propagation();
-            state.line.set(String::new());
-            leave(state);
+        } on:keydown=move |event| {
+            if event.is_composing() {
+                return;
+            }
+            if event.key() == "Escape" {
+                event.prevent_default();
+                event.stop_propagation();
+                state.line.set(String::new());
+                state.editing.set(None);
+                leave(state);
+            } else if state.line.with_untracked(String::is_empty) && (event.ctrl_key() || event.meta_key()) && !event.alt_key() {
+                // Nothing is typed, so there is only the workbook to undo.
+                let command = match (event.key().to_ascii_lowercase().as_str(), event.shift_key()) {
+                    ("z", false) => "edit.undo",
+                    ("y", false) | ("z", true) => "edit.redo",
+                    _ => return,
+                };
+                event.prevent_default();
+                event.stop_propagation();
+                let _ = session.command(command);
+            }
         }>
             <input type="text" node_ref=state.field aria-label="Add a box: name = value or formula"
                 placeholder="Revenue = Price * Units" autocomplete="off" spellcheck="false"
                 prop:value=move || state.line.get()
                 on:input=move |event| state.line.set(event_target_value(&event))/>
-            <button type="submit" data-command="map.add">"Add box"</button>
+            <button type="submit" data-command="map.add">{move || match state.editing.get() {
+                Some((_, Some(name))) => format!("Change {name}"),
+                Some((_, None)) => "Change box".into(),
+                None => "Add box".into(),
+            }}</button>
         </form>
     }
 }
