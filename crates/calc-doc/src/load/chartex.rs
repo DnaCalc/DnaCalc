@@ -35,7 +35,7 @@ fn anchor_of(node: &Node) -> Option<ChartAnchor> {
 }
 
 /// The chart frames of an anchor: its object, or the chosen alternative's.
-fn anchor_frame(anchor: &Node, out: &mut Vec<(String, ChartAnchor, String, Option<String>, bool)>) {
+fn anchor_frame(anchor: &Node, out: &mut Vec<super::chart::Frame>) {
     let Some(place) = anchor_of(anchor) else { return };
     for object in &anchor.children {
         let object = match object.local.as_str() {
@@ -55,14 +55,22 @@ fn anchor_frame(anchor: &Node, out: &mut Vec<(String, ChartAnchor, String, Optio
                 .and_then(|d| d.child("chart"))
                 .and_then(|c| c.attribute("r:id"));
             if let Some(id) = id {
-                out.push((name.to_owned(), place, id.to_owned(), anchor.attribute("editAs").map(str::to_owned), hidden));
+                let prints = !anchor.child("clientData").is_some_and(|data| matches!(data.attribute("fPrintsWithSheet"), Some("0" | "false")));
+                out.push(super::chart::Frame {
+                    name: name.to_owned(),
+                    anchor: place,
+                    id: id.to_owned(),
+                    edit_as: anchor.attribute("editAs").map(str::to_owned),
+                    hidden,
+                    prints,
+                });
             }
         }
     }
 }
 
 /// The Excel 2016 chart frames of the drawing part `part`, in its order: each frame's name, anchor and relationship.
-pub(super) fn frames(package: &Package, part: &str) -> Vec<(String, ChartAnchor, String, Option<String>, bool)> {
+pub(super) fn frames(package: &Package, part: &str) -> Vec<super::chart::Frame> {
     let Some(root) = part_tree(package, part) else { return Vec::new() };
     let mut out = Vec::new();
     for child in &root.children {
@@ -284,6 +292,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         part: part.to_owned(),
         name,
         hidden: false,
+        prints: true,
         anchor,
         drawing_id: None,
         lang: None,
