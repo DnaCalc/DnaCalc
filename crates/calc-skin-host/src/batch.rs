@@ -69,7 +69,7 @@ pub(crate) fn edit_permissions(state: &State, areas: &[Area], active: Key) -> Re
 
 /// Refuse a filter command that the sheet's protection does not allow a person.
 pub(crate) fn may_filter(host: &calc_host::HostState, at: CellKey, toggle: bool) -> Result<(), Refusal> {
-    if calc_host::filter_protected(host, at, toggle) {
+    if calc_host::filter_protected(host, at.sheet(), toggle) {
         return Err(Refusal::Protected(source_area(GridArea::cell(at))));
     }
     Ok(())
@@ -1407,7 +1407,7 @@ fn prepare_one(
                                 PastePart::All | PastePart::AllUsingSourceTheme => Some(PasteMode::All),
                                 PastePart::Formulas => Some(PasteMode::Formulas),
                                 PastePart::Values => Some(PasteMode::Values),
-                                PastePart::Formats => Some(PasteMode::Formats),
+                                PastePart::Formats | PastePart::Painted => Some(PasteMode::Formats),
                                 PastePart::Comments => Some(PasteMode::Comments),
                                 PastePart::Validation => Some(PasteMode::Validation),
                                 PastePart::AllExceptBorders => Some(PasteMode::AllExceptBorders),
@@ -1468,8 +1468,10 @@ fn prepare_one(
                         ranges_with_metadata.push(target);
                     }
                     let pasted = plan.into_edits(host).map_err(excel)?;
-                    let protected = host.sheet_contents_protected(to.sheet());
-                    edits.extend(if protected { calc_host::keep_locks(host, pasted) } else { pasted });
+                    // Format Painter brings the source's lock too (docs/research/protection-2026-12-22).
+                    let painted = matches!(contents, PasteContents::Special { part: PastePart::Painted, .. });
+                    let keep = !painted && host.sheet_contents_protected(to.sheet());
+                    edits.extend(if keep { calc_host::keep_locks(host, pasted) } else { pasted });
                 }
                 ModelChange::FillRange { selected, direction } => {
                     require_current_model(request, base.model)?;
@@ -1889,7 +1891,7 @@ fn prepare_one(
                     if selected.iter().any(|area| area.sheet() != active.sheet()) {
                         return Err(invalid("Select sparklines of one worksheet"));
                     }
-                    let change = Box::new(crate::sparklines::edit(active, change)?);
+                    let change = Box::new(crate::sparklines::edit(state.session().host(), active, change)?);
                     let command = calc_host::WorkbookCommand::Sparkline {
                         sheet: active.sheet(),
                         revision: base.model.0,

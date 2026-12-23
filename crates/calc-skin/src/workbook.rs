@@ -363,6 +363,8 @@ pub enum WorkbookQuery {
     InvalidCells { sheet: Sheet },
     /// How much a worksheet and the workbook hold. New in 1.35.
     Statistics { sheet: Sheet },
+    /// Where the sparkline at `at` and its group take their data; nothing for another cell. New in 1.37.
+    SparklineSources { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
@@ -932,14 +934,15 @@ impl SparklineEnd {
     }
 }
 
-/// One change of the groups of sparklines (`ModelChange::EditSparklines`).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// One change of the groups of sparklines (`ModelChange::EditSparklines`). A reference is text as a person types it on
+/// the sheet: `A1:D4`, `=Sales!$A$1:$A$9`, a name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum SparklineEdit {
     Kind(SparklineKind),
     Show { point: SparklinePoint, on: bool },
     /// The color of the line or the columns (`None`), or of the points drawn apart. Automatic is refused.
     Color { point: Option<SparklinePoint>, color: crate::FormatColor },
-    /// The line's weight in points, 0.25 to 6.
+    /// The line's weight in points, 0 to 1584.
     Weight(f64),
     /// The horizontal axis is shown.
     Axis(bool),
@@ -949,14 +952,36 @@ pub enum SparklineEdit {
     HiddenData(bool),
     Lowest(SparklineEnd),
     Highest(SparklineEnd),
-    /// All groups in the selection become one.
+    /// The selected sparklines, two or more, become one group; the others stay in theirs.
     Group,
-    /// Each sparkline becomes a group of its own.
+    /// Each selected sparkline becomes a group of its own; the others stay in theirs.
     Ungroup,
     /// The selected sparklines are removed.
     Clear,
     /// The groups of the selected sparklines are removed.
     ClearGroups,
+    /// The data of the active cell's sparkline: one row or one column. New in 1.37, as are the ones after it.
+    Data(String),
+    /// The data and the cells of the active cell's group.
+    Place { data: String, cells: String },
+    /// The groups show the columns of their data instead of the rows, or the rows again.
+    SwitchRowColumn,
+    /// The points stand at these dates; an empty text spaces them evenly.
+    Dates(String),
+    /// Some changes as one.
+    Several(Vec<SparklineEdit>),
+}
+
+/// What the Sparkline dialogs show of a cell's sparkline: references as a person types them on its sheet. Those of the
+/// group are missing where its sparklines do not lie side by side.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SparklineSources {
+    pub data: Option<String>,
+    pub group_data: Option<String>,
+    pub cells: Option<String>,
+    pub dates: Option<String>,
+    /// The group's data has as many rows as columns, so they can be switched.
+    pub square: bool,
 }
 
 /// What a sparkline shows for an empty point.
@@ -1572,7 +1597,7 @@ pub enum ModelChange {
     },
     /// Data > Subtotal: at each change in the column `by` of the list, whose first row holds labels, a row with
     /// `function` of the rows of that value in each of `columns`, and one row for all of them, with the rows grouped.
-    /// Columns count from the list's first. `replace` takes the subtotals that are there out first. New in 1.36.
+    /// Columns count from the list's first. `replace` takes the subtotals that are there out first. New in 1.38.
     Subtotal {
         selected: Area,
         by: u32,
@@ -1582,7 +1607,7 @@ pub enum ModelChange {
         page_breaks: bool,
         below: bool,
     },
-    /// Remove All in the Subtotal dialog: the subtotals of the list go, with the grouping of its rows. New in 1.36.
+    /// Remove All in the Subtotal dialog: the subtotals of the list go, with the grouping of its rows. New in 1.38.
     RemoveSubtotals {
         selected: Area,
     },
@@ -1597,7 +1622,7 @@ pub enum ModelChange {
         replace: bool,
     },
     /// Consolidate: the ranges that `sources` names, brought together from the cell `to` on, by position or by the
-    /// labels in their first row or column. New in 1.37.
+    /// labels in their first row or column. New in 1.38.
     Consolidate {
         to: Key,
         sources: Vec<String>,
@@ -1606,7 +1631,7 @@ pub enum ModelChange {
         left_labels: bool,
     },
     /// New Cell Style: a style `name` with `parts` of the format of the cell at `at`. The cell does not get the style.
-    /// New in 1.37.
+    /// New in 1.38.
     AddCellStyle {
         at: Key,
         name: String,
@@ -1895,6 +1920,8 @@ pub enum PastePart {
     FormulasAndNumberFormats,
     ValuesAndNumberFormats,
     AllMergingConditionalFormats,
+    /// Format Painter: the formats, and on a protected sheet the source's lock with them.
+    Painted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

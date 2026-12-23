@@ -23840,6 +23840,131 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B2]", "Ann\u{2192}")],
     },
+    // dc-5m6h8: what Excel greys on a locked cell; Filter by Selected Cell's Value also switches a filter on.
+    Case {
+        name: "A locked cell's menu greys what the protected sheet refuses, and its Filter switches a filter on",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "Size\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Keys("grid", "1\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Keys("grid", "2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "2")),
+            Action::Ribbon("r", &["r-p-s"]),
+            Action::Wait(Check::Rendered("[data-dialog='protect-sheet'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='allow.filter']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::ContextClick("[data-cell=A2]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Wait(Check::Js("Excel's grey entries are grey, Filter and Sort are not, and New Note is absent",
+                "(menu => ['Paste Special…','Insert…','Delete…','Clear Contents','Quick Analysis','Get Data from Table/Range…','Format Cells…','Pick From Drop-down List…','Define Name…','Link'].every(label => menu.find(item => item.textContent.trim() === label)?.disabled) && ['Filter','Sort'].every(label => menu.some(item => item.textContent.trim().startsWith(label) && !item.disabled)) && !menu.some(item => item.textContent.trim() === 'New Note'))([...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')])")),
+            Action::Click("[data-command='grid.cell-menu-filter']"),
+            Action::Click("[data-command='grid.filter-cell-value']"),
+            Action::Wait(Check::Js("row 3 is hidden", "!document.querySelector('[data-cell=A3]')?.getBoundingClientRect().height")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A2]", "1"),
+            Check::Attr("[data-cell=A1]", "data-filter-header", "true"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
+    Case {
+        name: "The Sparkline tab's dialogs move a group, change its data and set its axis and empty cells",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e004}2\u{e007}7\u{e004}3\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+            Action::Click("[data-cell=D1]"),
+            Action::Ribbon("n", &["TabInsert.GroupSparklinesInsert.SparklineLineInsert"]),
+            Action::Wait(Check::Rendered("[data-dialog='create-line-sparklines'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='create-sparklines.cells']", "D1:D2"),
+            Action::Into("[data-field='create-sparklines.data']", "A1:B2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("both cells are drawn", "['D1', 'D2'].every(at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage.includes('svg'))")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu.SparklineEditLocationAndData"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-edit-group'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='create-sparklines.data']", "A1:B2")),
+            Action::Wait(Check::Value("[data-field='create-sparklines.cells']", "$D$1:$D$2")),
+            Action::Into("[data-field='create-sparklines.cells']", "E1:E2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-edit-group']", false)),
+            Action::Wait(Check::Js("the group moved", "['D1', 'D2', 'E1', 'E2'].map(at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage.includes('svg')).join() === 'false,false,true,true'")),
+            Action::Click("[data-cell=E2]"),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu.SwitchSparklineRowColumn"]),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu.SparklineEditSingleData"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-edit-data'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='create-sparklines.data']", "B1:B2")),
+            Action::Into("[data-field='create-sparklines.data']", "A2:B2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-edit-data']", false)),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineVerticalAxisCustomMinimumValue"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-minimum'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='sparkline.value']", "-5"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-minimum']", false)),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu.SparklineHiddenAndEmptyCells"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-empty-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='sparkline.points'] input[value=span]"),
+            Action::Click("[data-field='sparkline.hidden']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-empty-cells']", false)),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu.SparklineHiddenAndEmptyCells"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-empty-cells'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("both settings are kept", "document.querySelector(\"[data-field='sparkline.points'] input[value=span]\")?.checked \
+                && (document.querySelector(\"input[data-field='sparkline.hidden']\") ?? document.querySelector(\"[data-field='sparkline.hidden'] input\"))?.checked")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-empty-cells']", false)),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineVerticalAxisCustomMinimumValue"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-minimum'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='sparkline.value']", "-5")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-minimum']", false)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // U2.06 (dc-8fl4w): the export Excel 16.0.20625 wrote (crates/calc-doc/tests/fixtures/office_ui/README.md),
+    // as it stands, with the command element an export begins with.
+    Case {
+        name: "A new view from the Excel ribbon takes an export that Excel itself wrote",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-node='views']"),
+            Action::Click("[data-node='views.new']"),
+            Action::Click("[data-starter='excel-ribbon']"),
+            Action::Wait(Check::Rendered("[data-dnacalc=include-excel-customizations]", true)),
+            Action::WriteDownload("Excel Customizations.exportedUI", include_bytes!("../../../../crates/calc-doc/tests/fixtures/office_ui/excel-exported.exportedUI")),
+            Action::UploadDownloadsTo(&["Excel Customizations.exportedUI"], "include-excel-customizations"),
+            Action::Wait(Check::Js("the file is taken, and the page says its toolbar was not",
+                "(() => { const said = document.querySelector('[data-dnacalc=excel-customizations]')?.textContent ?? ''; \
+                 return said.includes('Quick Access Toolbar') && [...document.querySelectorAll('aside [role=alert]')].every(alert => alert.textContent.trim() === ''); })()")),
+            Action::Into("[data-dnacalc=view-name]", "Excel Export"),
+            Action::Keys("[data-dnacalc=view-name]", "\u{e004}"),
+            Action::Wait(Check::Text("view-id", "custom.excel-export")),
+            Action::Click("[data-command='studio.try-on']"),
+            Action::Click("[data-command='arrange.keep-suggestion-for-me']"),
+            Action::Wait(Check::Js("Own tab stands before Insert, which is named Put in",
+                "(() => { if (window.__dnaProbe().view !== 'custom.excel-export') return false; \
+                 const tabs = [...document.querySelectorAll('.dna-ribbon-tabs [data-ribbon-tab]')].map(tab => tab.textContent.trim()); \
+                 return !tabs.includes('Insert') && tabs.indexOf('Own tab') === tabs.indexOf('Home') + 1 && tabs.indexOf('Put in') === tabs.indexOf('Own tab') + 1 \
+                    && tabs.indexOf('Page Layout') === tabs.indexOf('Put in') + 1; })()")),
+            Action::Click("[data-ribbon-tab='person.mso_c1.1beb695d']"),
+            Action::Wait(Check::Js("the tab has Own group with the file's three controls in order, the first renamed",
+                "(() => { const groups = [...document.querySelectorAll('.dna-ribbon-panel > [data-group]')]; \
+                 if (groups.length !== 1 || groups[0].dataset.group !== 'Own group') return false; \
+                 const nodes = [...groups[0].querySelectorAll('button[data-node]')].map(node => node.dataset.node.split('.').pop()); \
+                 return nodes.join() === 'CalculateNow,AlignCenter,ConditionalFormattingMenu' \
+                    && groups[0].querySelector('button[data-node$=CalculateNow]').textContent.trim() === 'Recalculate'; })()")),
+            // A control of the file's own group runs our command.
+            Action::Click("[data-dnacalc=ribbon-group][data-group='Own group'] button[data-node$='AlignCenter']"),
+            Action::Wait(Check::Js("A1 is centred", "getComputedStyle(document.querySelector('[data-cell=A1]')).textAlign === 'center'")),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("centring from the file's own group was one edit", "__dnaProbe().stamp.model === 1"),
+        ],
+    },
     Case {
         name: "Alt H F S puts the caret in the font size box, and Enter gives the size",
         actions: &[
@@ -23988,7 +24113,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 634;
+const DIALOG_CASES: usize = 637;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28547,11 +28672,14 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-use-in-formula", 624),
     dialog_single_case("classic-advanced-filter", 625),
     dialog_single_case("classic-symbol", 626),
-    dialog_single_case("classic-box-key-tips", 627),
-    dialog_single_case("classic-subtotal", 628),
-    dialog_single_case("classic-error-checking", 629),
-    dialog_single_case("classic-name-box", 630),
-    dialog_single_case("classic-new-cell-style", 631),
-    dialog_single_case("classic-focus-cell", 632),
-    dialog_single_case("classic-consolidate", 633),
+    dialog_single_case("protected-cell-menu", 627),
+    dialog_single_case("classic-sparkline-dialogs", 628),
+    dialog_single_case("excel-own-export", 629),
+    dialog_single_case("classic-box-key-tips", 630),
+    dialog_single_case("classic-subtotal", 631),
+    dialog_single_case("classic-error-checking", 632),
+    dialog_single_case("classic-name-box", 633),
+    dialog_single_case("classic-new-cell-style", 634),
+    dialog_single_case("classic-focus-cell", 635),
+    dialog_single_case("classic-consolidate", 636),
 ];

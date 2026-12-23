@@ -117,14 +117,15 @@ pub(crate) fn prepare(
     if setup != original {
         edits.push(CellEdit::PageSetup { sheet, setup });
     }
-    let sheet_name = host
+    // As Excel writes it, so that the same area again is no change.
+    let qualifier = host
         .model()
         .sheet_by_id(sheet)
         .ok_or("Worksheet unavailable")?
         .name()
         .text()
-        .to_string_lossy()
-        .replace('\'', "''");
+        .to_string_lossy();
+    let qualifier = calc_fml::reference::format_sheet_qualifier(&qualifier);
     let col = |c| {
         let mut n = c;
         let mut out = String::new();
@@ -173,7 +174,7 @@ pub(crate) fn prepare(
                         b.row()
                     )
                 };
-                out.push(format!("'{sheet_name}'!{range}"));
+                out.push(format!("{qualifier}!{range}"));
             }
             if row_titles > 1 || col_titles > 1 {
                 return Err(

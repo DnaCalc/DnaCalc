@@ -8,8 +8,8 @@
 //! - copies a legacy (Ctrl+Shift+Enter) array formula whole: its formula relocated, authored as
 //!   an array over the same shape at the target; a source that holds only part of one is refused,
 //!   as Excel refuses to change part of an array;
-//! - copies a cell a dynamic array spilled into as its value when the array's anchor is not
-//!   copied with it (the anchor copied with it spills again at the target);
+//! - leaves the target of a cell a dynamic array spilled into empty (the anchor copied with it spills
+//!   again at the target); Paste Values brings the value;
 //! - fills a target that is a whole multiple of the source's shape by repeating the source (a fill
 //!   down or right is the copy of its first row or column over the rest); a single target cell
 //!   takes the source's shape;
@@ -522,7 +522,7 @@ impl CopySnapshot {
                 .iter()
                 .map(|cell| {
                     let unavailable = || CopyRefusal::UnavailableValue { at: cell.at() };
-                    let value = match (cell.value(), cell.value().current()) {
+                    let value = match (cell.value(), cell.value().shown()) {
                         (crate::ProjectedValue::Empty, _) => Ok(None),
                         (_, Some(value)) => match value_input(&value) {
                             Some(input) => Ok(Some(input)),
@@ -856,7 +856,7 @@ fn offset(
     CellKey::new(sheet, row, column).ok()
 }
 
-/// A value as the input a cell holds for it (a spilled cell copied as its value); `None` for a
+/// A value as the input a cell holds for it (Paste Values, and a fill from a spilled cell); `None` for a
 /// value no cell holds as an input (an array, a reference, an empty value).
 pub(crate) fn value_input(value: &CalcValue) -> Option<CellInput> {
     Some(match value.core_ref() {
@@ -1582,16 +1582,12 @@ fn copy_edits_from(
                     at: target,
                     input: input.clone(),
                 },
-                // A cell a dynamic array spilled into, whose anchor is not copied with it, is
-                // copied as its value.
+                // A cell a dynamic array filled holds nothing of its own, so a copy leaves the target empty
+                // (dc-qst8n); a fill repeats its value.
                 None => match snapshot
                     .filter(|s| {
-                        !s.spills
-                            .iter()
-                            .any(|area| {
-                                area.contains(source)
-                                    && shape.project(GridArea::cell(area.first())).is_some()
-                            })
+                        let filled = s.spills.iter().find(|area| area.contains(source));
+                        filled.is_none_or(|area| partial && shape.project(GridArea::cell(area.first())).is_none())
                             && !in_legacy(source)
                     })
                     .and_then(|s| s.values.get(&source))

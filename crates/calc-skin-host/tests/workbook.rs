@@ -6941,6 +6941,38 @@ fn dc_zjsg_7__the_selected_sparklines_change_group_and_clear() {
     let refused = edit(&[one(2, 6)], SparklineEdit::Color { point: None, color: FormatColor::Automatic });
     assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
 
+    // Edit Data: the references as the dialogs show them, one sparkline's data, the whole group elsewhere.
+    let sources = |row, column| ask(&operator, query::SparklineSourcesAt { at: at(row, column) });
+    assert_eq!(sources(4, 4), None);
+    let facts = sources(2, 6).unwrap();
+    assert_eq!((facts.data.as_deref(), facts.group_data.as_deref(), facts.cells.as_deref(), facts.dates, facts.square),
+        (Some("A2:D2"), Some("A1:D3"), Some("$F$1:$F$3"), None, false));
+    edit(&[one(2, 6)], SparklineEdit::Data("=A1:A3".into())).unwrap();
+    assert_eq!(shown(2, 6).unwrap().values, [Some(3.0), Some(13.0), Some(23.0)]);
+    assert_eq!(sources(2, 6).unwrap().group_data, None);
+    operator.run(Operation::Undo).unwrap();
+    edit(&[one(2, 6)], SparklineEdit::Place { data: "A1:C3".into(), cells: "G1:G3".into() }).unwrap();
+    assert!(shown(2, 6).is_none());
+    assert_eq!((shown(2, 7).unwrap().values.len(), shown(2, 7).unwrap().weight), (3, 2.25));
+    assert!(sources(2, 7).unwrap().square);
+    edit(&[one(2, 7)], SparklineEdit::SwitchRowColumn).unwrap();
+    assert_eq!(shown(2, 7).unwrap().values, [Some(-4.0), Some(6.0), Some(16.0)]);
+    edit(&[one(2, 7)], SparklineEdit::SwitchRowColumn).unwrap();
+    assert_eq!(shown(2, 7).unwrap().values, [Some(13.0), Some(6.0), Some(-1.0)]);
+    edit(&[one(2, 7)], SparklineEdit::Dates("A1:A3".into())).unwrap();
+    assert_eq!((sources(1, 7).unwrap().dates.as_deref(), shown(1, 7).unwrap().positions.len()), (Some("A1:A3"), 3));
+    let several = SparklineEdit::Several(vec![SparklineEdit::Dates(String::new()), SparklineEdit::Empty(EmptyPoints::Span), SparklineEdit::HiddenData(true)]);
+    edit(&[one(2, 7)], several).unwrap();
+    let line = shown(3, 7).unwrap();
+    assert!((line.positions.is_empty(), line.empty, line.hidden_data) == (true, EmptyPoints::Span, true));
+    for wrong in [
+        SparklineEdit::Data("A1:B2".into()), SparklineEdit::Data("nothing".into()),
+        SparklineEdit::Place { data: "A1:C3".into(), cells: "G1:G4".into() },
+    ] {
+        assert!(edit(&[one(2, 7)], wrong).is_err());
+    }
+    edit(&[one(2, 7)], SparklineEdit::Place { data: "A1:D3".into(), cells: "F1:F3".into() }).unwrap();
+
     // Both groups at once.
     edit(&[rows, columns], SparklineEdit::Axis(true)).unwrap();
     edit(&[rows, columns], SparklineEdit::Lowest(SparklineEnd::Value(-50.0))).unwrap();
@@ -6965,8 +6997,14 @@ fn dc_zjsg_7__the_selected_sparklines_change_group_and_clear() {
     edit(&[one(1, 6), one(5, 2)], SparklineEdit::Clear).unwrap();
     assert!(shown(1, 6).is_none() && shown(5, 2).is_none() && shown(2, 6).is_some());
     assert_eq!(groups(), [5]);
+    // Ungroup and Group take the selected sparklines alone (Excel 16.0.20625, 23 December 2026).
     edit(&[one(2, 6)], SparklineEdit::Ungroup).unwrap();
-    assert_eq!(groups(), [1; 5]);
+    assert_eq!(groups(), [1, 4]);
+    edit(&[one(2, 6), one(5, 1)], SparklineEdit::Group).unwrap();
+    assert_eq!(groups(), [2, 3]);
+    assert!(edit(&[one(2, 6)], SparklineEdit::Group).is_err());
+    edit(&[one(2, 6), one(3, 6), one(5, 3)], SparklineEdit::Ungroup).unwrap();
+    assert_eq!(groups(), [1, 1, 1, 1, 1]);
     edit(&[one(2, 6), columns], SparklineEdit::ClearGroups).unwrap();
     assert_eq!(groups(), [1]);
     let refused = edit(&[one(9, 9)], SparklineEdit::Clear);

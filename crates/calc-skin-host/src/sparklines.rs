@@ -24,7 +24,7 @@ fn stated(kind: &Option<String>, manual: &Option<String>) -> SparklineEnd {
 }
 
 /// The host's change for one of the page's. Its cell is the active one; the host takes it to each selected group.
-pub(crate) fn edit(cell: CellKey, change: &SparklineEdit) -> Result<SparklineChange, Refusal> {
+pub(crate) fn edit(host: &HostState, cell: CellKey, change: &SparklineEdit) -> Result<SparklineChange, Refusal> {
     let part = |point: SparklinePoint| match point {
         SparklinePoint::Negative => "negative",
         SparklinePoint::Markers => "markers",
@@ -40,7 +40,16 @@ pub(crate) fn edit(cell: CellKey, change: &SparklineEdit) -> Result<SparklineCha
         SparklineEnd::Group => option(name, "group"),
         SparklineEnd::Value(value) => option(name, &value.to_string()),
     };
-    Ok(match *change {
+    // A reference that names no range is the person's to repair.
+    let area = |text: &str| {
+        let text = text.trim().trim_start_matches('=').trim();
+        let origin = CellKey::new(cell.sheet(), 1, 1).ok();
+        match origin.map(|origin| host.resolve_reference_text(origin, text)) {
+            Some(calc_host::ReferenceTarget::Area(area)) => Ok(area),
+            _ => Err(Refusal::Invalid { reason: "Data source reference is not valid.".into() }),
+        }
+    };
+    Ok(match change.clone() {
         SparklineEdit::Kind(kind) => SparklineChange::Kind { cell, kind: kind_name(kind) },
         SparklineEdit::Show { point, on } => SparklineChange::Show { cell, point: part(point), on },
         SparklineEdit::Color { point, color } => {
@@ -66,6 +75,13 @@ pub(crate) fn edit(cell: CellKey, change: &SparklineEdit) -> Result<SparklineCha
         SparklineEdit::Ungroup => SparklineChange::Ungroup { cell },
         SparklineEdit::Clear => SparklineChange::Delete { cell },
         SparklineEdit::ClearGroups => SparklineChange::DeleteGroup { cell },
+        SparklineEdit::Data(data) => SparklineChange::Data { cell, data: area(&data)? },
+        SparklineEdit::Place { data, cells } => SparklineChange::Place { cell, data: area(&data)?, cells: area(&cells)? },
+        SparklineEdit::SwitchRowColumn => SparklineChange::Switch { cell },
+        SparklineEdit::Dates(dates) => option("dates", dates.trim().trim_start_matches('=')),
+        SparklineEdit::Several(changes) => {
+            SparklineChange::Several(changes.iter().map(|change| edit(host, cell, change)).collect::<Result<_, _>>()?)
+        }
     })
 }
 
@@ -142,4 +158,15 @@ pub(crate) fn shown(host: &HostState, areas: &[GridArea]) -> BTreeMap<CellKey, B
         }
     }
     shown
+}
+
+/// Where the sparkline in `cell` and its group take their data.
+pub(crate) fn sources(host: &HostState, cell: CellKey) -> Option<calc_skin::SparklineSources> {
+    host.sparkline_sources(cell).map(|found| calc_skin::SparklineSources {
+        data: found.data,
+        group_data: found.group_data,
+        cells: found.cells,
+        dates: found.dates,
+        square: found.square,
+    })
 }

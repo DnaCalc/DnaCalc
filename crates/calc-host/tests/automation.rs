@@ -20315,12 +20315,10 @@ fn list_column_delete_moves_cells_left_and_drops_the_deleted_columns_filter() {
 
     fill(&host, (8, 8), &[&["=SUM(Table1[Units])"]]);
     let remaining = obj(invoke(&model, &columns, "Item", vec![AutoValue::I4(2)]).unwrap());
-    let revision = host.session.borrow().host().revision();
-    let refused = invoke_kind(&model, &remaining, "Delete", InvokeKind::Method, vec![]);
-    assert!(matches!(refused, Err(AutoError::NotModelled { what, .. })
-        if what.contains("structured reference uses the deleted table column")));
-    assert_eq!(host.session.borrow().host().revision(), revision);
-    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 2);
+    invoke_kind(&model, &remaining, "Delete", InvokeKind::Method, vec![]).unwrap();
+    // As Excel does (2026-12-23), a reference that names the deleted column is lost.
+    assert_eq!(text(&model, &range(&model, "H8"), "Formula"), "=SUM(#REF!)");
+    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 1);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -26297,4 +26295,25 @@ fn dc_g4sfl_cell_formats_follow_allow_formatting_cells() {
     bold("D2").unwrap();
     protect(true, false);
     bold("A3").unwrap();
+}
+
+/// With "Select locked cells" off, Range.Select still selects a locked cell and Application.Goto fails (Excel
+/// 16.0.20625, docs/research/protection-2026-12-22).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_5m6h8__goto_a_locked_cell_fails_where_only_unlocked_cells_are_selected() {
+    let (host, model) = setup();
+    let app = model.application();
+    {
+        let mut session = host.session.borrow_mut();
+        let sheet = session.host().sheets()[0].id();
+        let protect = calc_host::ProtectSheet { contents: true, no_select: [true, false], ..Default::default() };
+        session.protect_sheet(sheet, &protect).unwrap();
+    }
+    let cell = || obj(invoke(&model, &app, "Range", vec![AutoValue::text("H20")]).unwrap());
+    let refused = invoke_kind(&model, &app, "Goto", InvokeKind::Method, vec![AutoValue::Object(cell())]);
+    assert!(refused.is_err(), "{refused:?}");
+    invoke_kind(&model, &cell(), "Select", InvokeKind::Method, vec![]).unwrap();
+    let selection = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
+    assert_eq!(text(&model, &selection, "Address"), "$H$20");
 }

@@ -44,8 +44,9 @@ cargo xtask fuzz smart status [--folder F]
 F is ~/function-fuzzer unless given; nothing is asked while a file PAUSE is in it, or while the --reserved file is there
 (~/codex-runs/EXCEL-RESERVED unless given)";
 
-/// After this many missed deadlines the run ends: six within an hour close the service to everyone.
-const MISSES: usize = 3;
+/// After this many missed deadlines within an hour the run ends: six close the service to everyone. A hang that is
+/// found takes three, so a run goes on after one and ends at the next sheet that misses its deadline.
+const MISSES: usize = 4;
 
 /// How long a run waits when the service has trouble.
 const PAUSE: Duration = Duration::from_secs(180);
@@ -207,11 +208,16 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         println!("{} is there: nothing is asked", file.display());
         return Ok(());
     }
-    let mut excel = excel::Live::new(client, &options.culture, holds, PAUSE)?;
+    let mut excel = excel::Live::new(client, &options.culture, holds, excel::Misses(store.folder.join("misses.txt")), PAUSE)?;
     let (engine, started) = (engine(root), Instant::now());
     let (mut waits, mut turn) = (0, 0);
     let mut done = std::collections::BTreeSet::new();
     loop {
+        let misses = excel::Excel::misses(&excel);
+        if misses >= MISSES {
+            println!("{misses} deadlines missed within an hour: the run ends");
+            break;
+        }
         let spent = excel::Excel::spent(&excel);
         if started.elapsed().as_secs_f64() > options.minutes * 60.0 || spent > options.excel_seconds {
             break;
@@ -243,13 +249,15 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         for record in store.findings().iter().skip(before) {
             println!("  {} {}\n      {}", if record.ordinary { "EVERYDAY" } else { "odd" }, record.finding.case, record.finding.detail);
         }
-        let misses = excel::Excel::misses(&excel);
-        if misses >= MISSES {
-            println!("{misses} deadlines missed: the run ends");
-            break;
-        }
         match stop {
-            None | Some(Stop::Costly) => {}
+            None => {}
+            // Excel is started anew after a hang; until it answers, the run stays out of the way.
+            Some(Stop::Costly) => {
+                if !excel::Excel::quick(&mut excel) {
+                    println!("Excel is not back yet: the run goes on in {} s", PAUSE.as_secs());
+                    std::thread::sleep(PAUSE);
+                }
+            }
             // A machine under load can miss a question or two; a service that takes no more this hour stays so.
             Some(Stop::Service(why)) if waits < 3 && !matches!(why, Failure::Busy(_) | Failure::Refused(_)) => {
                 waits += 1;

@@ -118,12 +118,19 @@ pub const FAMILIES: &[&Family] = &[
     &sparklines::FAMILIES[0],
     &sparklines::FAMILIES[1],
     &sparklines::FAMILIES[2],
+    &sparklines::EDITS[0],
+    &sparklines::EDITS[1],
+    &sparklines::EDITS[2],
+    &sparklines::EDITS[3],
+    &sparklines::EDITS[4],
+    &sparklines::EDITS[5],
+    &sparklines::EDITS[6],
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
 /// that reach a dialog another way (a named tab, or at once when no question is needed).
 pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
-    let mut commands = crate::dialog::commands(view, session, FAMILIES);
+    let mut commands: Vec<_> = crate::dialog::commands(view, session, FAMILIES).into_iter().map(sparklines::stated).collect();
     commands.extend(format_cells::commands(view, session));
     commands.extend(insert_delete::commands(view, session));
     commands.extend(merge::commands(view, session));
