@@ -100,12 +100,30 @@ fn serve_macros(session: Session, preview: Preview) {
     });
 }
 
+/// A comment's time, saved in UTC, as this computer's clock and region write it: the short date, hours and minutes.
+fn note_time(utc: &str) -> String {
+    use web_sys::js_sys::{Date, Object, Reflect};
+    // Excel saves the time without a mark of its zone.
+    let marked = if utc.ends_with(['Z', 'z']) { utc.to_owned() } else { format!("{utc}Z") };
+    let date = Date::new(&marked.into());
+    if date.get_time().is_nan() {
+        return utc.to_owned();
+    }
+    let options = Object::new();
+    for (name, value) in [("hour", "numeric"), ("minute", "2-digit")] {
+        let _ = Reflect::set(&options, &name.into(), &value.into());
+    }
+    let day = date.to_locale_date_string("default", &Object::new());
+    format!("{day} {}", date.to_locale_string("default", &options))
+}
+
 /// Refuse a document the page cannot print whole.
 fn check(document: &WorksheetPrint) -> Result<(), Refusal> {
     if document.plan.pages.is_empty() {
         return Err(Refusal::Invalid { reason: "There is nothing to print.".into() });
     }
-    if document.plan.note_pages.iter().map(Vec::len).sum::<usize>() != document.notes.len() {
+    let notes = document.plan.note_pages.iter().map(Vec::len).sum::<usize>();
+    if notes != document.notes.len() || notes != document.note_marks.len() {
         return Err(Refusal::Invalid {
             reason: "The print preview is missing worksheet notes. Refresh it before printing.".into(),
         });
@@ -1518,7 +1536,9 @@ pub fn mount(session: Session) -> impl IntoView {
         let show_margins = preview.show_margins;
         let current_zoom = zoom.get_untracked();
         let [left, right, top, bottom, header_top, footer_bottom] = plan.margins;
-        let mut texts = doc.notes.iter();
+        let mut texts = doc.notes.iter().zip(&doc.note_marks);
+        // The labels of every notes page are as wide as the widest one on the sheet.
+        let comments = doc.note_marks.iter().flat_map(|marks| &marks.labels).any(|(_, label)| label == "Comment:");
         let sheets = (0..count).map(|index| {
             let body = if let Some(page) = plan.pages.get(index) {
                 let regions = page.regions.iter().map(|r|region(&doc,r,&cells,pending,failed)).collect_view();
@@ -1526,11 +1546,16 @@ pub fn mount(session: Session) -> impl IntoView {
                     style:transform=format!("scale({})",plan.scale)>{regions}</div> }.into_any()
             } else {
                 let notes = plan.note_pages[index - plan.pages.len()].iter().map(|at| {
-                    let text = texts.next().expect("checked note count").clone();
-                    view! { <div class="dna-print-note">
+                    let (text, marks) = texts.next().expect("checked note count");
+                    let address = (!marks.continued).then(|| view! {
                         <span>"Cell:"</span><span>{address::address(at.2, at.3)}</span>
-                        <span>"Note:"</span><span>{text}</span>
-                    </div> }
+                    });
+                    let lines = (0..).zip(text.split('\n')).map(|(line, text)| {
+                        let label = marks.labels.iter().find(|(at, _)| *at == line).map(|(_, label)| label.clone());
+                        let text = if marks.times.contains(&line) { note_time(text) } else { text.to_owned() };
+                        view! { <span>{label}</span><span>{text}</span> }
+                    }).collect_view();
+                    view! { <div class="dna-print-note" class:dna-print-comments=comments>{address}{lines}</div> }
                 }).collect_view();
                 view! { <div class="dna-print-body" style:left=px(plan.margins[0])
                     style:top=px(plan.margins[2])>{notes}</div> }.into_any()
@@ -1687,7 +1712,7 @@ pub fn mount(session: Session) -> impl IntoView {
                         (pending.get() > 0).then_some("Loading images…")
                     }}</span>
                     {doc.settings.flag("pageSetup", "draft", false).then(|| view! {
-                        <span data-dnacalc="print-draft">"Draft omits worksheet graphics. Choose printer quality in the print dialog."</span>
+                        <span data-dnacalc="print-draft">"Draft prints the values only, without graphics, fills and borders. Choose printer quality in the print dialog."</span>
                     })}
                     {doc.circular_holds.then_some("Includes values held by circular references.")}
                     {doc.external_caches.then_some("Includes values from saved external links.")}

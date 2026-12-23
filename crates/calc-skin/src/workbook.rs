@@ -362,9 +362,9 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
-    /// The comments of one worksheet with their replies, row by row. New in 1.43.
+    /// The comments of one worksheet with their replies, row by row. New in 1.44.
     Comments { sheet: Sheet },
-    /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.44.
+    /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.45.
     WatchedCells,
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
@@ -449,6 +449,19 @@ pub enum WorkbookQuery {
     },
 }
 
+/// The labels and the times of one entry on a notes page. Lines count from 0 in the entry's text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrintNoteMarks {
+    /// The entry began on an earlier page: the line with the cell's address is not repeated.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continued: bool,
+    /// `(line, label)`: "Note:", "Comment:" or "Reply:".
+    pub labels: Vec<(u32, String)>,
+    /// Lines that are a time in UTC, as ISO 8601 text. The view writes them for its own clock and region.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub times: Vec<u32>,
+}
+
 /// A single revision of the paginated worksheet, including repeated title bands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetPrint {
@@ -459,9 +472,13 @@ pub struct WorksheetPrint {
     /// Saved whole-row and whole-column bands, even when no page repeats them.
     #[serde(default)]
     pub print_titles: String,
-    /// Text of legacy notes in the printed areas, in the plan's page order and broken into the lines of the page.
+    /// The text of the notes and threads in the printed areas, in the plan's page order and broken into the lines of
+    /// the page.
     #[serde(default)]
     pub notes: Vec<String>,
+    /// How each text of `notes` stands on its page.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub note_marks: Vec<PrintNoteMarks>,
     /// One image per visible chart, clipped to each printed region by the view.
     #[serde(default)]
     pub charts: Vec<(crate::ObjectFrame, crate::ChartImage)>,
@@ -1545,16 +1562,16 @@ pub enum ModelChange {
         direction: FillDirection,
     },
     /// Formulas > Define Name > Apply Names: in the formulas of `areas`, all on one worksheet, each reference that stands for
-    /// the cells of one of `names` becomes that name. With `absolute_only` the relative references stay. New in 1.44.
+    /// the cells of one of `names` becomes that name. With `absolute_only` the relative references stay. New in 1.45.
     ApplyNames { areas: Vec<Area>, names: Vec<String>, absolute_only: bool },
     /// Data > What-If Analysis > Data Table: `area`'s first row and first column hold the values and the formulas, and
     /// the table fills the rest. The values of the first row go into `row_input`, those of the first column into
-    /// `column_input`; at least one is given. New in 1.44.
+    /// `column_input`; at least one is given. New in 1.45.
     DataTable { area: Area, row_input: Option<Key>, column_input: Option<Key> },
-    /// Watch Window: the cells of `add` are watched too, those of `remove` no longer. New in 1.44.
+    /// Watch Window: the cells of `add` are watched too, those of `remove` no longer. New in 1.45.
     Watch { add: Vec<Area>, remove: Vec<Key> },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
-    /// New in 1.43.
+    /// New in 1.44.
     FillAcross {
         areas: Vec<Area>,
         sheets: Vec<Sheet>,
@@ -1765,6 +1782,8 @@ pub enum ModelChange {
     /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
     /// PivotTable arrow at `at`. New in 1.38.
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
+    /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
+    SortPivot { at: Key, field: u32, sort: crate::PivotSort },
     /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
     /// worksheet or table header.
     FilterColumn {
@@ -2428,9 +2447,9 @@ pub enum ModelProperty {
     Shapes,
     /// New in 1.32.
     Sparklines,
-    /// What-if data tables. New in 1.44.
+    /// What-if data tables. New in 1.45.
     DataTables,
-    /// The cells that Watch Window follows. New in 1.44.
+    /// The cells that Watch Window follows. New in 1.45.
     WatchedCells,
     /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
     Worksheets,

@@ -3,6 +3,17 @@
 use crate::{CellFilter, grid::Key};
 use serde::{Deserialize, Serialize};
 
+/// How a PivotTable orders the items of a field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PivotSort {
+    /// As they stand.
+    #[default]
+    Manual,
+    /// By their own labels, or by the total of the value field at the position `by`
+    /// ([`PivotFilterChoices::measures`](crate::query::PivotFilterChoices::measures)).
+    Sorted { descending: bool, by: Option<u32> },
+}
+
 /// What most cells of a filtered column hold.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FilterContent {

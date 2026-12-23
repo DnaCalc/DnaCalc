@@ -14,6 +14,7 @@ use calc_skin::query::{self, ViewDocumentFacts};
 use calc_skin::{AnchorId, Answer, DocId, Selection, SourceRef, Stamp, Target, ViewId};
 use dna_kit::{
     Live, Located, MountedView, Registry, Session, View, ViewCommand, ViewSpec, Watch,
+    view::{Contribution, ViewLayout},
 };
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,16 @@ struct Notebook {
     state: Cell<Option<State>>,
 }
 
+/// The view's own commands on the toolbar of the window.
+const TOOLS: &[Contribution] = &[
+    Contribution { command: "notebook.new-formula", label: "New formula" },
+    Contribution { command: "notebook.prose-below", label: "Add Markdown" },
+    Contribution { command: "notebook.link", label: "Link selection" },
+    Contribution { command: "notebook.new-function", label: "New function" },
+    Contribution { command: "notebook.inserter", label: "Insert block" },
+    Contribution { command: "notebook.layout", label: "Vertical / Pipeline" },
+];
+
 impl View for Notebook {
     fn spec(&self) -> ViewSpec {
         ViewSpec {
@@ -36,6 +47,10 @@ impl View for Notebook {
             title: "Notebook".into(),
             profile: "jupyter".into(),
         }
+    }
+
+    fn layout(&self) -> ViewLayout {
+        ViewLayout { contributions: TOOLS, ..ViewLayout::default() }
     }
 
     fn commands(&self, session: Session) -> Vec<ViewCommand> {
