@@ -1,0 +1,19 @@
+Bead: dc-v3ikr.33
+Fault: A calculation fails when a formula reads one that was released from waiting and is not calculated yet.
+
+diff --git a/crates/calc-engine/src/recalc.rs b/crates/calc-engine/src/recalc.rs
+--- a/crates/calc-engine/src/recalc.rs
++++ b/crates/calc-engine/src/recalc.rs
+@@ -8184,9 +8184,11 @@ fn evaluate_unstamped(
+         if named
+             && formula_cell
+             && !shared.waits_on.contains_key(&on)
+-            && !shared.ready.contains(&on)
+             && !shared.cyclic.contains(&on)
+         {
++            if shared.ready.contains(&on) {
++                PLANTED_FAULT_REACHED!();
++            }
+             return Err(RecalcFailure::UnscheduledRead { formula, cell });
+         }
+         if matches!(outcome, calc_fml::EvalStep::Suspended(_)) {

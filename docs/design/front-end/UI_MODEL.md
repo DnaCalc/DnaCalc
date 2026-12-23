@@ -49,6 +49,8 @@ Two things lie across the levels and hold no parts of their own:
 4. **All places run the same command.** A button, a key, a menu entry, the search box and an agent give the same command id with the same condition. A place never has a handler of its own.
 5. **Every edit is one batch** that the host previews and commits. That gives one undo step, whichever view it came from.
 
+What every view must keep to, and where we differ from Excel on purpose, is in [UI_RULES.md](UI_RULES.md).
+
 ## What was cleaned up on 2026-12-23
 
 - Undo, Redo and Save were in the title bar and again beside the ribbon. The second row is gone.

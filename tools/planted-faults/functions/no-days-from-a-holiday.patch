@@ -1,0 +1,19 @@
+Bead: dc-j9k.131
+Functions: WORKDAY
+Fault: WORKDAY with 0 days reads the holidays, and so moves away from a start that is one.
+
+diff --git a/crates/calc-func/src/catalogue/dates.rs b/crates/calc-func/src/catalogue/dates.rs
+--- a/crates/calc-func/src/catalogue/dates.rs
++++ b/crates/calc-func/src/catalogue/dates.rs
+@@ -258,7 +258,10 @@ fn workday(
+         return fail(W::Num);
+     }
+     if days.floor() == 0.0 {
+-        return serial_out(site, Ok(start.trunc()));
++        if intl {
++            return serial_out(site, Ok(start.trunc()));
++        }
++        PLANTED_FAULT_REACHED!();
+     }
+     if intl {
+         // A single holiday, given directly or in one cell, is converted to a number before the weekend is

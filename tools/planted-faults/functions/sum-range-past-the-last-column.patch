@@ -1,0 +1,20 @@
+Bead: dc-gev3i
+Functions: SUMIF AVERAGEIF
+Fault: A sum range that reaches past the last column has no answer, where Excel cuts it off.
+
+diff --git a/crates/calc-func/src/catalogue/conditional.rs b/crates/calc-func/src/catalogue/conditional.rs
+--- a/crates/calc-func/src/catalogue/conditional.rs
++++ b/crates/calc-func/src/catalogue/conditional.rs
+@@ -465,7 +465,11 @@ fn single(
+             let given = range(site, services, arguments, 2)?;
+             let (rows, columns) = criteria_range.shape();
+             let first = given.area.first();
+-            let last_column = (u64::from(first.column()) + u64::from(columns) - 1).min(u64::from(MAX_COLUMNS));
++            let last_column = u64::from(first.column()) + u64::from(columns) - 1;
++            if last_column > u64::from(MAX_COLUMNS) {
++                PLANTED_FAULT_REACHED!();
++                return Err(site.not_modelled(Some(2)));
++            }
+             let last_row = (u64::from(first.row()) + u64::from(rows) - 1).min(u64::from(MAX_ROWS));
+             let last = CellKey::new(first.sheet(), last_row as u32, last_column as u32)
+                 .expect("a cell on the sheet");

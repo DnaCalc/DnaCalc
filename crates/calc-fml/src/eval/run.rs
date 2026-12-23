@@ -323,8 +323,8 @@ struct ResumePoint {
 /// or its kernel's reads), a lazy call (an argument's admission or its kernel's reads) and a call
 /// of a function value. Their lazy arguments and LAMBDA bodies run in child blocks whose own
 /// instructions wait in place, so a wait never discards a child's progress. A spill reference
-/// reads occupancy, not values, and a user function or defined name waits inside its own frame
-/// or not at all; any other instruction reads no cell.
+/// reads occupancy, not values, and a user function or defined name waits inside its own frame,
+/// before it is entered ([`Run::user_call_slice`]) or not at all; any other instruction reads no cell.
 fn waits_for_inputs(instruction: &Instruction) -> bool {
     matches!(
         instruction,
@@ -1169,6 +1169,17 @@ impl Run<'_, '_> {
             };
             let started = function.begin_call(&arguments, frame.clone(), &mut context);
             if let Some(fault) = context.fault {
+                // An argument is not calculated yet, so the function was not entered: the call goes
+                // back to its operands and is made once the argument is there.
+                if function.allows_concurrent_async()
+                    && matches!(fault, EvalFault::MissingInput { cell } if self.reader.pending_producer(cell))
+                {
+                    if let (Some(effects), Some(index)) = (self.user_function_effects.as_deref_mut(), record) {
+                        effects.invocations.truncate(index);
+                        effects.calls -= 1;
+                    }
+                    self.stack.extend(arguments);
+                }
                 return Err(fault);
             }
             match started {
@@ -1723,7 +1734,9 @@ impl Run<'_, '_> {
             }
             if let Err(fault) = step {
                 if let EvalFault::MissingInput { cell } = fault
-                    && waits_for_inputs(instruction)
+                    && (waits_for_inputs(instruction)
+                        // A user function not entered yet, its operands put back.
+                        || matches!(instruction, Instruction::UserCall { .. }) && self.stack.len() == resume.depth)
                     && self.reader.pending_producer(cell)
                     && self
                         .user_function_effects

@@ -1,0 +1,20 @@
+Bead: dc-v3ikr.39
+Fault: Under manual calculation, an entry into a spill leaves the old value where the workbook was opened from its file.
+
+diff --git a/crates/calc-engine/src/state.rs b/crates/calc-engine/src/state.rs
+--- a/crates/calc-engine/src/state.rs
++++ b/crates/calc-engine/src/state.rs
+@@ -1351,7 +1351,12 @@ impl EngineState {
+         self.spills
+             .meeting(area)
+             .into_iter()
+-            .chain(cached)
++            .chain(cached.filter(|spill| {
++                if !spill.is_fixed() && spill.area().first() != spill.area().last() {
++                    PLANTED_FAULT_REACHED!();
++                }
++                false
++            }))
+             .filter(|spill| !spill.is_fixed() && spill.area().first() != spill.area().last())
+             .map(Spill::anchor)
+             .collect()

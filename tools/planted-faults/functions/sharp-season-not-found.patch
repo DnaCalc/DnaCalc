@@ -1,0 +1,19 @@
+Bead: dc-mdn6p.12
+Functions: FORECAST.ETS FORECAST.ETS.SEASONALITY
+Fault: The season of a history with one sharp peak in each period is not found.
+
+diff --git a/crates/calc-func/src/catalogue/statistics/ets.rs b/crates/calc-func/src/catalogue/statistics/ets.rs
+--- a/crates/calc-func/src/catalogue/statistics/ets.rs
++++ b/crates/calc-func/src/catalogue/statistics/ets.rs
+@@ -1755,6 +1755,11 @@ fn detect_period(y: &[f64]) -> usize {
+             }
+             let half = crest_in(twice.first, twice.last) / 2;
+             if (SHORT + 1..=last_lag).contains(&half) && half != last && correlation[half] > LEAST_CORRELATION && is_crest(half) {
++                let harmonic = harmonic_of(half) == top && half == 2 * top_period && half > first;
++                if half < core_end && !harmonic {
++                    PLANTED_FAULT_REACHED!();
++                    continue;
++                }
+                 push_unique(&mut seasons, half);
+             }
+         }

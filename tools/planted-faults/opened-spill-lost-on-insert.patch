@@ -1,0 +1,17 @@
+Bead: dc-v3ikr.17
+Fault: Under manual calculation a spill of an opened workbook loses its values when rows or columns move.
+
+diff --git a/crates/calc-engine/src/state.rs b/crates/calc-engine/src/state.rs
+--- a/crates/calc-engine/src/state.rs
++++ b/crates/calc-engine/src/state.rs
+@@ -2106,8 +2106,8 @@ impl EngineState {
+                         held_spills.extend(spill.moved_to(at));
+                     }
+                     let cached = was.and_then(|was| self.cached_arrays.get(was));
+-                    if let Some(spill) = cached.and_then(|spill| spill.moved_to(at)) {
+-                        cached_arrays.insert(spill);
++                    if cached.is_some() {
++                        PLANTED_FAULT_REACHED!();
+                     }
+                     self.unbind_node(node);
+                     anchors.insert(node, at);

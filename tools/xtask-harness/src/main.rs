@@ -71,6 +71,10 @@
 //! makes random workbooks and edits and checks what must hold of every workbook, without Excel
 //! (`workbook_fuzz.rs`, docs/design/workbook-fuzzer.md).
 //!
+//! `cargo xtask planted-faults list | run [--cover] [--seconds <s>] [--jobs <n>] [--seed <n>]... [--out <dir>]
+//! [<fault>...]` puts repaired faults back, one at a time and in a copy of the sources, and measures whether the
+//! workbook fuzzer finds them (`planted_faults.rs`, tools/planted-faults/README.md).
+//!
 //! `cargo xtask bench <dir> [--runs <n>] [--out <dir>] [--cache <dir>] [--edit
 //! <workbook>=<sheet>!<cell>]... [--excel] [--no-dna] [--timeout <s>]` times DNA Calc's open, full
 //! rebuild, full recalculation and a one-cell edit's recalculation of every workbook of a folder,
@@ -201,6 +205,8 @@ mod vba_case;
 mod verdict;
 // The witness command reads Excel through calc-oracle-excel, like the capture command.
 #[cfg(not(target_arch = "wasm32"))]
+mod planted_faults;
+#[cfg(not(target_arch = "wasm32"))]
 mod witness;
 #[cfg(not(target_arch = "wasm32"))]
 mod workbook_fuzz;
@@ -265,6 +271,8 @@ fn main() -> ExitCode {
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "workbook-fuzz" => workbook_fuzz::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
+        Some((command, rest)) if command == "planted-faults" => planted_faults::run(rest),
+        #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "classify" => classify::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "capture-select" => capture_select::run(rest),
@@ -305,6 +313,8 @@ fn main() -> ExitCode {
             usages.push(workbook_cases::scenario::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(workbook_fuzz::USAGE);
+            #[cfg(not(target_arch = "wasm32"))]
+            usages.push(planted_faults::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(classify::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
