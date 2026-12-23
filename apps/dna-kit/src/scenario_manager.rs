@@ -19,6 +19,8 @@ const DELETE: &str = "classic.delete-scenario";
 struct ScenarioManager {
     selected: RwSignal<Option<ScenarioRef>>,
     name: RwSignal<String>,
+    /// Whether protection keeps the chosen scenario from being renamed or deleted.
+    fixed: RwSignal<bool>,
 }
 
 pub static FAMILY: Family = Family {
@@ -42,6 +44,7 @@ pub static FAMILY: Family = Family {
         let manager = session.local::<ScenarioManager>();
         manager.name.set(String::new());
         manager.selected.set(None);
+        manager.fixed.set(false);
     },
     poll: Family::ready,
     end: Family::no_end,
@@ -212,6 +215,19 @@ impl ScenarioManager {
         });
         on_cleanup(move || session.unwatch(watch));
 
+        // The list is read again after an edit, so a scenario saved here is known as fixed at once.
+        Effect::new(move |_| {
+            let fixed = match session.read(watch) {
+                Live::Ready(answer) => self.selected.with(|chosen| {
+                    chosen.as_ref().is_some_and(|chosen| answer.body.iter().any(|item| {
+                        matches!(item, InventoryItem::Scenario(info) if info.fixed && info.scenario() == *chosen)
+                    }))
+                }),
+                _ => false,
+            };
+            self.fixed.set(fixed);
+        });
+
         let items = move || {
             let scenarios = match session.read(watch) {
                 Live::Ready(answer) => answer
@@ -235,6 +251,7 @@ impl ScenarioManager {
             view! {
                 <ul>
                     {scenarios.into_iter().map(|scenario| {
+                        let scenario = scenario.scenario();
                         let target = scenario.clone();
                         let label = scenario.name.clone();
                         let name = label.clone();
@@ -261,6 +278,7 @@ impl ScenarioManager {
         let no_record = move || unavailable() || self.selected.with(Option::is_none);
         let cannot_rename = move || {
             unavailable()
+                || self.fixed.get()
                 || self.selected.with(|scenario| {
                     scenario.as_ref().is_none_or(|scenario| {
                         self.name
@@ -277,7 +295,8 @@ impl ScenarioManager {
                 <button type="button" data-command=SHOW data-dnacalc="scenario-show"
                     disabled=no_record
                     on:click=move |_| { let _ = session.command(SHOW); }>"Show"</button>
-                <button type="button" data-command=DELETE data-dnacalc="scenario-delete" disabled=no_record
+                <button type="button" data-command=DELETE data-dnacalc="scenario-delete"
+                    disabled=move || no_record() || self.fixed.get()
                     on:click=move |_| { let _ = session.command(DELETE); }>"Delete"</button>
                 <p>"Changing cells " <code>{addresses}</code></p>
                 <div class="dna-scenario-fields">

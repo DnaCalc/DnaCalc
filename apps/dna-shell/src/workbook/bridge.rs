@@ -36,7 +36,7 @@ pub fn name_box(session: Session) -> impl IntoView {
             on:keydown=move |event: leptos::ev::KeyboardEvent| match event.key().as_str() {
                 "Enter" => {
                     typed.set(None);
-                    session.go_to(event_target_value(&event));
+                    session.go_to_typed(event_target_value(&event));
                     // What is typed next goes into the cell.
                     if let Some(stage) = session.local::<super::sheet_tabs::StageNode>().0.get_untracked() {
                         let _ = stage.focus();
