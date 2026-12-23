@@ -211,6 +211,8 @@
     {"args":null,"does":"With Paste Special open, picks its Values choice. Refused when the dialog is not open.","enabled_when":"block:grid && mode:ready && writable","id":"classic.select-paste-special-values","label":"Select Values in Paste Special"},
     {"args":null,"does":"Makes the selection the print area of the active sheet.","enabled_when":"block:grid && mode:ready && writable","id":"classic.set-print-area","idMso":["PrintAreaSetPrintArea"],"label":"Set Print Area"},
     {"args":{"type":"string"},"does":"Gives the sheet's tab the colour in the argument: #RRGGBB, or automatic for none.","enabled_when":"block:grid && mode:ready && writable","id":"classic.set-tab-color","label":"Tab Color"},
+    {"args":null,"does":"Gives the selected shapes a fill in any color, or none.","enabled_when":"block:grid && mode:object && writable","id":"classic.shape-fill-colors","idMso":["ObjectFillMoreColorsDialog"],"label":"More Fill Colors"},
+    {"args":null,"does":"Gives the outline of the selected objects any color, or none.","enabled_when":"block:grid && mode:object && writable","id":"classic.shape-outline-colors","idMso":["ObjectBorderOutlineColorMoreColorsDialog"],"label":"More Outline Colors"},
     {"args":null,"does":"Opens Page Setup on its Sheet tab.","enabled_when":"block:grid && mode:ready && writable","id":"classic.sheet-options","idMso":["PageSetupSheetDialog"],"label":"Sheet Options"},
     {"args":null,"does":"Asks Rows or Columns, then shows the detail of the outline group that the selected range spans.","enabled_when":"block:grid && mode:ready && writable","id":"classic.show-detail-cells","label":"Show Detail"},
     {"args":null,"does":"In the Scenario Manager, puts the chosen scenario's values into the sheet.","enabled_when":"block:grid && mode:ready && writable","id":"classic.show-scenario","label":"Show a worksheet scenario"},
@@ -873,7 +875,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.49",
+  "contract": "1.50",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},
