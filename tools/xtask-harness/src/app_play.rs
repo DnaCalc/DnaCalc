@@ -247,7 +247,7 @@ fn point(session: &Session, how: &Press, at: &Place) -> Result<(), String> {
     Ok(())
 }
 
-fn keys(session: &Session, modifiers: &str, keys: impl Iterator<Item = String>) -> Result<(), String> {
+pub(super) fn keys(session: &Session, modifiers: &str, keys: impl Iterator<Item = String>) -> Result<(), String> {
     let down = |key: String| json!({"type":"keyDown","value":key});
     let up = |key: String| json!({"type":"keyUp","value":key});
     let actions: Vec<_> = modifiers.chars().map(|key| down(key.to_string()))
@@ -329,7 +329,7 @@ fn take(session: &Session, step: &Step) -> Result<(), String> {
 }
 
 /// Waits until the page has drawn nothing for a moment. A page with a running clock never stops, so not for long.
-fn rest(session: &Session) -> Result<(), String> {
+pub(super) fn rest(session: &Session) -> Result<(), String> {
     let started = Instant::now();
     while started.elapsed() < Duration::from_secs(4) {
         let quiet = session.script(
@@ -400,7 +400,7 @@ fn play(app: &App, session: &Session, page: &str, scenario: &Scenario, out: &Pat
 }
 
 /// The bytes of a WebDriver picture, which comes in base64.
-fn decoded(text: &str) -> Result<Vec<u8>, String> {
+pub(super) fn decoded(text: &str) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::with_capacity(text.len() / 4 * 3);
     let (mut held, mut bits) = (0u32, 0);
     for letter in text.bytes().filter(|letter| *letter != b'=') {

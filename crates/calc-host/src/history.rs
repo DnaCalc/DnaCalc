@@ -398,6 +398,10 @@ pub(crate) fn inverse(
             prior.entry(at).or_insert_with(|| input.clone());
         }
     }
+    // A file holds the #SPILL! of a pivot without room in its cell; the pivot shows it, and no command can write it.
+    prior.retain(|at, input| {
+        !matches!(input, CellInput::Error(_)) || !definitions.pivots().tables().any(|table| table.collapsed && table.area.contains(*at))
+    });
     let mut inverse: Vec<CellEdit> = areas
         .into_iter()
         .map(|area| CellEdit::Clear { area })

@@ -113,11 +113,15 @@ impl Live {
         .map_err(failed)
     }
 
-    /// The page shows the board as it is now.
+    /// The page shows the board as it is now. The elements over the canvas follow a change of the drawing: all
+    /// that the person does to a control shows in it, and describing a large form takes longer than drawing it.
     fn show(&mut self) -> Result<(), String> {
-        if let Some(drawing) = self.board.drawing()? {
-            self.tell("draw", Some(&drawing))?;
-        }
+        let Some(drawing) = self.board.drawing()? else { return Ok(()) };
+        self.tell("draw", Some(&drawing))?;
+        self.describe()
+    }
+
+    fn describe(&self) -> Result<(), String> {
         self.tell("describe", Some(&self.board.described()?))
     }
 
@@ -255,7 +259,7 @@ pub fn FormView(
             Some(live) => match live.try_borrow_mut() {
                 Ok(mut live) => {
                     let look = page_look(&live.client);
-                    live.board.update(&now, look).and_then(|()| live.show())
+                    live.board.update(&now, look).and_then(|()| live.show()).and_then(|()| live.describe())
                 }
                 Err(_) => Ok(()),
             },
@@ -288,7 +292,11 @@ pub fn FormView(
         }
     });
     on_cleanup(move || {
-        let _ = live.try_update_value(Option::take);
+        if let Some(live) = live.try_update_value(Option::take).flatten()
+            && let Ok(live) = live.try_borrow()
+        {
+            let _ = live.tell("close", None);
+        }
     });
 
     let holes = Memo::new(move |_| {

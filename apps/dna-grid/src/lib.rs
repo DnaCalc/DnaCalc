@@ -3597,7 +3597,9 @@ fn worksheet(
                         let slot = merge_slots.get(&(row, column)).copied();
                         let piece = match slot {
                             Some(merged::Slot::Covered) => {
-                                plain.covered(column);
+                                // A written one would have the parser drop the cells after it.
+                                contents.extend(plain.take());
+                                contents.push(view! { <i class=format!("dna-covered {}", places::class(column)) aria-hidden="true"></i> }.into_any());
                                 continue;
                             }
                             Some(merged::Slot::Host(piece)) => Some(piece),

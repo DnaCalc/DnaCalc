@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Builds page_dotnet.zip. ExcelDna is the Source folder of the Excel-DNA repository's `linux` branch, whose
+       ExcelDna.Loader has been built for net10.0 first. The .zip also holds the .NET runtime, which is under the MIT
+       licence; Excel-DNA is under the zlib licence. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ExcelDnaBrowserTrim>true</ExcelDnaBrowserTrim>
+    <ExcelDnaBrowserManaged>$(ExcelDna)/ExcelDna.Loader/bin/Release/net10.0</ExcelDnaBrowserManaged>
+  </PropertyGroup>
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.props" />
+  <ItemGroup>
+    <Reference Include="ExcelDna.Integration" HintPath="$(ExcelDnaBrowserManaged)/ExcelDna.Integration.dll" />
+  </ItemGroup>
+  <Import Project="$(ExcelDna)/ExcelDna.Host.Browser/ExcelDna.AddIn.Browser.targets" />
+</Project>

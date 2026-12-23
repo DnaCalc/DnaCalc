@@ -662,6 +662,20 @@ fn snapshot(
 fn overlaps(a: GridArea, b: GridArea) -> bool {
     a.intersection(b).is_some()
 }
+/// The cells of `area` that hold something once `pending`, edits of cells that go before this change, are made.
+fn filled_after(host: &HostState, area: GridArea, pending: &[CellEdit]) -> BTreeSet<CellKey> {
+    let mut filled: BTreeSet<CellKey> = host.model().cells(area).into_iter().flatten().map(|(at, _)| at).collect();
+    for edit in pending {
+        match edit {
+            CellEdit::Clear { area } => filled.retain(|at| !area.contains(*at)),
+            CellEdit::Set { at, .. } if area.contains(*at) => {
+                filled.insert(*at);
+            }
+            _ => {}
+        }
+    }
+    filled
+}
 /// Checks where each pivot of the cache will sit. A hard problem (protection, the source, a table, an array, a
 /// spill, merged cells) is an error; the protection of the sheet `let_through` was asked for this change already. Output that would grow over another pivot or over nonblank cells is not: Excel
 /// lets the pivot take one cell, so those pivots are returned with the reason, for [`collapse`].
@@ -672,6 +686,7 @@ fn preflight_output_collapsing(
     source: GridArea,
     cache_id: u32,
     let_through: Option<SheetId>,
+    pending: &[CellEdit],
 ) -> Result<Vec<(String, String)>, String> {
     if after
         .tables()
@@ -745,14 +760,11 @@ fn preflight_output_collapsing(
         let old = before
             .tables()
             .find(|t| t.part == table.part)
-            .map(|t| t.area);
-        if host
-            .model()
-            .cells(area)
-            .into_iter()
-            .flatten()
-            .any(|(at, _)| old.is_none_or(|a| !a.contains(at)))
-        {
+            .map_or_else(Vec::new, |t| {
+                let filters = if t.collapsed { 0 } else { t.page_fields.len() };
+                [vec![t.area], page_cells(t, t.area.first(), filters).unwrap_or_default()].concat()
+            });
+        if filled_after(host, area, pending).into_iter().any(|at| !old.iter().any(|old| old.contains(at))) {
             blocked.push((
                 table.part.clone(),
                 fail("Move the cells beside this pivot before refreshing into a larger range"),
@@ -769,7 +781,7 @@ fn preflight_output(
     source: GridArea,
     cache_id: u32,
 ) -> Result<(), String> {
-    match preflight_output_collapsing(host, before, after, source, cache_id, None)?
+    match preflight_output_collapsing(host, before, after, source, cache_id, None, &[])?
         .into_iter()
         .next()
     {
@@ -1412,8 +1424,8 @@ pub(crate) fn prepare_set_layout(
             }
         }
     }
-    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
-    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked)?;
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None, &[])?;
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, &[])?;
     collapse(&mut after, &blocked);
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
@@ -1441,14 +1453,10 @@ pub(crate) fn prepare_move(
     part: &str,
     destination: &str,
 ) -> Result<Vec<CellEdit>, String> {
-    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
     if revision != host.revision().get() {
         return Err(fail("The workbook changed before moving the pivot"));
     }
     let before = host.model().definitions().pivots();
-    if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
-        return Err(fail("Unread pivot definitions prevent a move"));
-    }
     let selected = before
         .sheet(sheet)
         .and_then(|s| s.tables.iter().find(|t| t.part == part))
@@ -1461,16 +1469,55 @@ pub(crate) fn prepare_move(
             ));
         }
     };
+    move_table(host, sheet, part, destination)
+}
+
+/// The edits of a cut of `from` pasted at `to`, when `from` holds a pivot. The corner of the report filters goes to the
+/// place that `to` gives it, so a pivot without room above it is no matter here (Excel 16.0.20625, dc-2y7n7).
+/// `None` when no pivot stands in `from`.
+pub(crate) fn prepare_cut(host: &HostState, from: GridArea, to: CellKey) -> Result<Option<Vec<CellEdit>>, crate::copy::CopyRefusal> {
+    use crate::copy::CopyRefusal;
+    let state = host.model().definitions().pivots();
+    let held: Vec<&PivotTable> = state.tables().filter(|table| overlaps(output_extent(table), from)).collect();
+    let Some(&table) = held.first() else { return Ok(None) };
+    let refuse = |reason: &str| Err(CopyRefusal::Pivot(reason.into()));
+    let extent = output_extent(table);
+    if !from.contains(extent.first()) || !from.contains(extent.last()) {
+        return Err(CopyRefusal::PartOfPivot);
+    }
+    if held.len() > 1 || host.model().cells(from).into_iter().flatten().any(|(at, _)| !extent.contains(at)) {
+        return refuse("Moving a PivotTable together with other cells is not modelled (dc-2y7n7); move the PivotTable by itself");
+    }
+    let place = |at: CellKey| CellKey::new(to.sheet(), to.row() + at.row() - from.first().row(), to.column() + at.column() - from.first().column());
+    let (Ok(first), Ok(last), Ok(corner)) = (place(extent.first()), place(extent.last()), place(table.area.first())) else {
+        return Err(CopyRefusal::PastTheGrid);
+    };
+    let target = GridArea::new(first, last).map_err(|_| CopyRefusal::PastTheGrid)?;
+    if host.model().cells(target).into_iter().flatten().any(|(at, _)| !extent.contains(at)) {
+        return refuse("Moving a PivotTable over cells that hold something is not modelled (dc-2y7n7); clear them first");
+    }
+    move_table(host, table.area.sheet(), &table.part, corner).map(Some).map_err(CopyRefusal::Pivot)
+}
+
+/// Draws the pivot `part` on `sheet` with its first cell at `destination`, and empties its old cells.
+fn move_table(host: &HostState, sheet: SheetId, part: &str, destination: CellKey) -> Result<Vec<CellEdit>, String> {
+    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
+    let revision = host.revision().get();
+    let before = host.model().definitions().pivots();
+    if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
+        return Err(fail("Unread pivot definitions prevent a move"));
+    }
+    let selected = before
+        .sheet(sheet)
+        .and_then(|s| s.tables.iter().find(|t| t.part == part))
+        .ok_or_else(|| fail("The selected pivot is unavailable"))?;
     if destination.sheet() != sheet {
         return Err(unmeasured(
             "Moving a pivot to another worksheet is not modelled",
         ));
     }
-    if !selected.page_fields.is_empty() || selected.collapsed {
-        return Err(unmeasured(
-            "Moving a pivot with report filters or without room for its output is not modelled",
-        ));
-    }
+    // The filters stand above the cell. Without room for them the table moves down (Excel 16.0.20625, dc-2y7n7).
+    let destination = below_pages(destination, selected.page_places(selected.page_fields.len() as u32).1.0)?;
     if !selected.unsupported.is_empty() {
         return Err(fail(
             "Moving a pivot with unsupported metadata is not modelled",
@@ -1505,6 +1552,7 @@ pub(crate) fn prepare_move(
         .iter()
         .chain(&selected.column_fields)
         .filter_map(|&field| usize::try_from(field).ok())
+        .chain(selected.page_fields.iter().map(|page| page.field as usize))
         .collect();
     let (area, cache) = layout_cache(host, cache, revision, selected.area.first(), axis_fields)?;
     let mut after = (**before).clone();
@@ -1541,7 +1589,8 @@ pub(crate) fn prepare_move(
             "Moving a pivot over part of another pivot is not modelled",
         ));
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None, &[])?;
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, &[])?;
     if blocked.iter().any(|(blocked, _)| blocked.as_str() != part) {
         return Err(unmeasured(
             "A move that leaves another pivot of the cache without room is not modelled",
@@ -1557,6 +1606,7 @@ pub(crate) fn prepare_move(
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
+    edits.extend(page_edits);
     append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), None, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
@@ -1934,7 +1984,7 @@ pub(crate) fn relayout_one(
     added: Option<usize>,
     change: impl FnOnce(&mut PivotTable, &mut PivotCache) -> Result<(), String>,
 ) -> Result<Vec<CellEdit>, String> {
-    relayout_styled(host, before, table, let_through, added, None, change)
+    relayout_styled(host, before, table, let_through, added, None, &[], change)
 }
 
 /// The cells of a value field that gave up its number format show as General again.
@@ -1957,7 +2007,39 @@ fn general_values(host: &HostState, before: &PivotTable, after: &PivotTable, for
     }
 }
 
-/// [`relayout_one`] with a style table that already holds the number formats the change brings.
+/// The edits that bring back the pivots that show #SPILL!, when `edits` clear the cells in their way. Excel 16.0.20625
+/// does so at once, without a refresh (dc-2y7n7).
+pub(crate) fn returning(host: &HostState, edits: &[CellEdit]) -> Vec<CellEdit> {
+    let cleared = |sheet| edits.iter().any(|edit| matches!(edit, CellEdit::Clear { area } if area.sheet() == sheet));
+    let state = host.model().definitions().pivots();
+    let waiting: Vec<&PivotTable> = state.tables().filter(|table| table.collapsed && cleared(table.area.sheet())).collect();
+    // An edit that changes more than cells decides about the pivots itself.
+    if waiting.is_empty() || edits.iter().any(|edit| !matches!(edit, CellEdit::Clear { .. } | CellEdit::Set { .. } | CellEdit::SetFormat { .. } | CellEdit::View(_))) {
+        return Vec::new();
+    }
+    let (mut now, mut more) = ((**state).clone(), Vec::new());
+    for table in waiting {
+        if edits.iter().any(|edit| matches!(edit, CellEdit::Clear { area } if overlaps(*area, table.area))) {
+            continue;
+        }
+        let Ok(mut found) = relayout_styled(host, &now, table, None, None, None, edits, |_, _| Ok(())) else { continue };
+        let Some(CellEdit::Pivots(after)) = found.pop() else { continue };
+        let styled = |edits: &[CellEdit]| edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_)));
+        if after.tables().any(|other| other.part == table.part && other.collapsed) || (styled(&more) && styled(&found)) {
+            continue;
+        }
+        more.append(&mut found);
+        now = (*after).clone();
+    }
+    if !more.is_empty() {
+        more.push(CellEdit::Pivots(Arc::new(now)));
+    }
+    more
+}
+
+/// [`relayout_one`] with a style table that already holds the number formats the change brings, and `pending` edits of
+/// cells that go before it.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn relayout_styled(
     host: &HostState,
     before: &PivotState,
@@ -1965,9 +2047,9 @@ pub(crate) fn relayout_styled(
     let_through: Option<SheetId>,
     added: Option<usize>,
     styles: Option<calc_doc_model::StyleTable>,
+    pending: &[CellEdit],
     change: impl FnOnce(&mut PivotTable, &mut PivotCache) -> Result<(), String>,
 ) -> Result<Vec<CellEdit>, String> {
-    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
     if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
         return Err(fail("Unread pivot definitions prevent this pivot change"));
     }
@@ -2016,13 +2098,8 @@ pub(crate) fn relayout_styled(
             }
         }
     }
-    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, let_through)?;
-    if before.tables().any(|table| !table.page_fields.is_empty() && blocked.iter().any(|(part, _)| *part == table.part)) {
-        return Err(unmeasured(
-            "Changing a pivot with report filters without room for its output is not modelled",
-        ));
-    }
-    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked)?;
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, let_through, pending)?;
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, pending)?;
     collapse(&mut after, &blocked);
     if let Some(now) = after.tables().find(|now| now.part == table.part) {
         general_values(host, table, now, &mut formats);
@@ -2071,6 +2148,24 @@ fn below_pages(first: CellKey, rows: u32) -> Result<CellKey, String> {
     CellKey::new(first.sheet(), first.row().max(row), first.column()).map_err(|_| fail("Invalid report filter cell"))
 }
 
+/// The label and the item of each of `count` report filters over a table at `first`, and the first two cells of the
+/// blank row under them.
+fn page_cells(table: &PivotTable, first: CellKey, count: usize) -> Result<Vec<GridArea>, String> {
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let (places, (rows, _)) = table.page_places(count as u32);
+    let Some(top) = first.row().checked_sub(rows + 1).filter(|row| *row >= 1) else {
+        return Err(fail("There is no room above the pivot for its report filters"));
+    };
+    places.into_iter().map(|(row, column)| (top + row, column * 3)).chain([(first.row() - 1, 0)])
+        .map(|(row, column)| {
+            let at = |more| CellKey::new(first.sheet(), row, first.column() + column + more).map_err(|_| fail("Invalid report filter cell"));
+            GridArea::new(at(0)?, at(1)?).map_err(|_| fail("Invalid report filter area"))
+        })
+        .collect()
+}
+
 /// The cells of a report filter block: for each page field its caption and `(All)`, a row each from the first column of
 /// the table or as `PivotTable::page_places` has them, the last row two rows above the table (m5
 /// lay-clean-page-product). The old block is
@@ -2084,27 +2179,12 @@ fn page_block_edits(
     old_pages: &[u32],
     pages: &[u32],
     cache: &PivotCache,
+    pending: &[CellEdit],
 ) -> Result<Option<Vec<CellEdit>>, String> {
     let placed = after.tables().find(|table| table.part == before.part);
     let first = placed.unwrap_or(before).area.first();
-    // Each filter's label and item, and the first two cells of the blank row under them.
-    let block = |first: CellKey, count: usize| -> Result<Vec<GridArea>, String> {
-        if count == 0 {
-            return Ok(Vec::new());
-        }
-        let (places, (rows, _)) = before.page_places(count as u32);
-        let Some(top) = first.row().checked_sub(rows + 1).filter(|row| *row >= 1) else {
-            return Err(fail("There is no room above the pivot for its report filters"));
-        };
-        places.into_iter().map(|(row, column)| (top + row, column * 3)).chain([(first.row() - 1, 0)])
-            .map(|(row, column)| {
-                let at = |more| CellKey::new(first.sheet(), row, first.column() + column + more).map_err(|_| fail("Invalid report filter cell"));
-                GridArea::new(at(0)?, at(1)?).map_err(|_| fail("Invalid report filter area"))
-            })
-            .collect()
-    };
-    let old = block(before.area.first(), old_pages.len())?;
-    let new = block(first, pages.len())?;
+    let old = page_cells(before, before.area.first(), old_pages.len())?;
+    let new = page_cells(before, first, pages.len())?;
     let mut edits: Vec<_> = old.iter().map(|&area| CellEdit::Clear { area }).collect();
     if new.is_empty() {
         return Ok(Some(edits));
@@ -2112,7 +2192,7 @@ fn page_block_edits(
     // These cells must be empty (or those of the old filters) and lie in no pivot.
     let taken = |new: GridArea| {
         let definitions = host.model().definitions();
-        host.model().cells(new).into_iter().flatten().any(|(at, _)| !old.iter().any(|old| old.contains(at)) && !before.area.contains(at))
+        filled_after(host, new, pending).into_iter().any(|at| !old.iter().any(|old| old.contains(at)) && !before.area.contains(at))
             || after.tables().any(|t| t.part != before.part && overlaps(t.area, new))
             || definitions.tables().iter().any(|t| overlaps(t.area, new))
             || definitions.arrays_meeting(new).next().is_some()
@@ -2181,6 +2261,7 @@ fn settle_pages(
     after: &mut PivotState,
     cache: &PivotCache,
     blocked: &mut Vec<(String, String)>,
+    pending: &[CellEdit],
 ) -> Result<Vec<CellEdit>, String> {
     let pages = |table: &PivotTable| table.page_fields.iter().map(|page| page.field).collect::<Vec<u32>>();
     let mut edits = Vec::new();
@@ -2188,11 +2269,11 @@ fn settle_pages(
         let Some(now) = after.tables().find(|now| now.part == table.part) else { continue };
         let old = if table.collapsed { Vec::new() } else { pages(table) };
         let is_blocked = blocked.iter().any(|(part, _)| *part == table.part);
-        if !is_blocked && old == pages(now) {
+        if !is_blocked && old == pages(now) && (old.is_empty() || table.area.first() == now.area.first()) {
             continue;
         }
         let new = if is_blocked { Vec::new() } else { pages(now) };
-        match page_block_edits(host, after, table, &old, &new, cache)? {
+        match page_block_edits(host, after, table, &old, &new, cache, pending)? {
             Some(changed) => {
                 edits.extend(changed);
                 let part = &table.part;
@@ -2202,7 +2283,7 @@ fn settle_pages(
             }
             None => {
                 blocked.push((table.part.clone(), fail("Cells above this pivot are in the way of its report filters")));
-                edits.extend(page_block_edits(host, after, table, &old, &[], cache)?.unwrap_or_default());
+                edits.extend(page_block_edits(host, after, table, &old, &[], cache, pending)?.unwrap_or_default());
             }
         }
     }
@@ -2667,7 +2748,7 @@ pub(crate) fn refresh_from(
             .caches
             .caches
             .insert(selected.cache_id, Arc::new(read));
-        let blocked = preflight_output_collapsing(host, original, &state, area, selected.cache_id, None)?;
+        let blocked = preflight_output_collapsing(host, original, &state, area, selected.cache_id, None, &[])?;
         collapse(&mut state, &blocked);
         host.loaded()
             .check_pivot_state(&state)
@@ -2854,8 +2935,8 @@ pub(crate) fn refresh_from(
             }
         }
     }
-    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
-    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked)?;
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None, &[])?;
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked, &[])?;
     collapse(&mut after, &blocked);
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
@@ -3321,7 +3402,7 @@ pub(crate) fn prepare_create_layout(
         .tables
         .push(layout.table);
     // Nonblank cells or another pivot in the way: the new pivot takes its one corner cell (measured, ovl-create-onto-nonblank).
-    let blocked = preflight_output_collapsing(host, before, &after, source, cache_id, added)?;
+    let blocked = preflight_output_collapsing(host, before, &after, source, cache_id, added, &[])?;
     collapse(&mut after, &blocked);
     let mut edits = Vec::new();
     if !pages.is_empty() {
@@ -3349,6 +3430,7 @@ pub(crate) fn prepare_create_layout(
             &[],
             pages,
             &cache,
+            &[],
         )?
         .ok_or("Cells above the new pivot are in the way of its report filters (dc-8wp.15)")?);
     }

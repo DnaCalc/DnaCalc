@@ -122,7 +122,7 @@ pub(super) fn beside_icon(
 }
 
 /// What a conditional format's icon takes of the width of a cell that also shows its value.
-fn icon_room(cell: Option<&WorkbookCell>, normal: Option<&CellFace>, scale: f64) -> f64 {
+pub(super) fn icon_room(cell: Option<&WorkbookCell>, normal: Option<&CellFace>, scale: f64) -> f64 {
     cell.filter(|cell| cell.draws_text() && cell.mark.as_ref().is_some_and(|mark| mark.icon.is_some()))
         .map_or(0., |cell| crate::cell_icons::room(points(cell, normal), scale))
 }
@@ -147,7 +147,7 @@ pub(super) struct Overflow {
 }
 
 /// At least the width of `text`, so that text which fits is left alone. The shares are above those of the worksheet faces.
-fn widest(text: &str, em: f64) -> f64 {
+pub(super) fn widest(text: &str, em: f64) -> f64 {
     text.chars().map(|ch| match ch {
         'm' | 'w' | 'M' | 'W' | '@' | '%' => 1.1,
         'A'..='Z' => 0.9,

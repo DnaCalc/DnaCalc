@@ -1,11 +1,23 @@
-//! Add-ins written against the Excel C API and rebuilt as one `.wasm` file.
+//! Add-ins written against the Excel C API and rebuilt as one `.wasm` file, and Excel-DNA add-ins published for a
+//! browser as a `.zip` with their .NET runtime.
 
+use calc_doc::{PackageLimits, archive_files};
 use calc_host::{CallableTable, value::CalcValue};
 use calc_skin::AddinFeatures;
-use calc_xll_page::{AddinLink, PageXll};
+use calc_xll_page::{AddinLink, PageXll, dotnet_package};
 use std::rc::Rc;
 
-/// Starts an add-in from its file, in a Worker of its own.
+/// A published runtime is some 180 files and 30 MB.
+const LIMITS: PackageLimits = PackageLimits {
+    max_package_bytes: 128 << 20,
+    max_entries: 2_000,
+    max_part_bytes: 64 << 20,
+    max_expanded_bytes: 256 << 20,
+    expansion_ratio_floor: 1 << 20,
+    max_expansion_ratio: 200,
+};
+
+/// Starts an add-in from its `.wasm` file or its package, in a Worker of its own.
 pub type StartXll = fn(&[u8]) -> Result<Rc<dyn AddinLink>, String>;
 
 struct Loaded {
@@ -37,13 +49,14 @@ impl XllAddins {
         bytes: &[u8],
         mut functions: CallableTable,
     ) -> Result<(AddinFeatures, Vec<String>), String> {
-        if !bytes.starts_with(b"\0asm") {
+        let package = if bytes.starts_with(b"PK") { Some(dotnet_package(&archive_files(bytes.to_vec(), &LIMITS)?)) } else { None };
+        if package.is_none() && !bytes.starts_with(b"\0asm") {
             return Err("An XLL is a Windows program file, and a page cannot run one. Load it in DNA Calc for Windows, \
-                        or rebuild it from its source as a .wasm file."
+                        or rebuild it from its source for a browser."
                 .into());
         }
         let start = self.start.ok_or("This page cannot run add-ins.")?;
-        let addin = PageXll::open(name, start(bytes)?)?;
+        let addin = PageXll::open(name, start(package.as_deref().unwrap_or(bytes))?)?;
         let own = addin.functions()?;
         if let Err(why) = crate::provider::join(&mut functions, &own) {
             addin.close();
