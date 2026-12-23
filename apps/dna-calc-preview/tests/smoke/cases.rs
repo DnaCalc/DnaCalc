@@ -22962,6 +22962,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic's View tab hides the headings and the formula bar and shows them again",
         actions: &[
+            // Wide enough for the Show group to stand open.
+            Action::Window(1600, 1000),
             Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
             Action::Into("name-box", "C5"),
@@ -24516,10 +24518,37 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=A1]", "5"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Review > Show Comments lists the sheet's comments and leads to those of the other sheets",
+        actions: &[
+            Action::Keys("grid", "\u{e009}\u{e008}\u{e032}\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='cell-comment'][data-dialog-ready=true]", true)),
+            Action::Into("[data-field='review.author']", "Pat"),
+            Action::Into("[data-field='review.text']", "Check totals"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='cell-comment']")),
+            Action::Ribbon("r", &["TabReview.GroupThreadedComments.ShowThreadedComments"]),
+            Action::Wait(Check::Js("the pane lists the comment", "document.querySelector('[data-dnacalc=comments-pane] [data-comment=A1]')?.textContent.includes('PatCheck totals')")),
+            Action::Wait(Check::Absent("[data-dnacalc=comments-onward]")),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Text("[data-dnacalc=comments-pane] p", "There are no comments on this sheet.")),
+            Action::Wait(Check::Text("[data-dnacalc=comments-onward]", "Return to first comment")),
+            Action::Click("comments-onward"),
+            Action::Wait(Check::Attr("[data-comment=A1] button", "aria-pressed", "true")),
+            Action::Click(".dna-comment-reply"),
+            Action::Wait(Check::Value("[data-field='review.thread']", "Pat: Check totals")),
+            Action::Into("[data-field='review.author']", "Sam"),
+            Action::Into("[data-field='review.text']", "Checked"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Count("[data-comment=A1] .dna-comment-message", 2)),
+            Action::Click("comments-pane-close"),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=comments-pane]"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 647;
+const DIALOG_CASES: usize = 648;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29098,4 +29127,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-draw-shapes", 644),
     dialog_single_case("classic-circular-references", 645),
     dialog_single_case("classic-fill-across", 646),
+    dialog_single_case("classic-comments-pane", 647),
 ];

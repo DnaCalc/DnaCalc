@@ -968,6 +968,8 @@ pub enum StateBinding {
     FormulaBar,
     /// Checked while every note on the sheet is shown.
     AllNotes,
+    /// Checked while the Comments pane is beside the sheet.
+    CommentsPane,
     /// Checked while the row and the column of the active cell stand out.
     FocusCell,
     /// Checked while values that are out of date are struck through.
@@ -1229,6 +1231,7 @@ impl StateBinding {
             Self::Headings => "headings".into(),
             Self::FormulaBar => "formula-bar".into(),
             Self::AllNotes => "all-notes".into(),
+            Self::CommentsPane => "comments-pane".into(),
             Self::FocusCell => "focus-cell".into(),
             Self::StaleValues => "stale-values".into(),
             Self::Zoom => "zoom".into(),
@@ -1267,7 +1270,7 @@ impl StateBinding {
 
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
-        !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::Zoom
+        !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::CommentsPane | Self::Zoom
             | Self::FocusCell | Self::StaleValues
             | Self::SheetProtected | Self::StructureProtected | Self::Page(_) | Self::Table(_) | Self::Sparkline(_))
     }
@@ -1357,6 +1360,8 @@ pub struct StateFacts<'a> {
     /// The window shows the formula bar.
     pub formula_bar: bool,
     pub all_notes: bool,
+    /// The Comments pane is beside the sheet.
+    pub comments_pane: bool,
     pub focus_cell: bool,
     pub format_stale_values: bool,
     /// The tool that draws on the cells.
@@ -1464,6 +1469,7 @@ impl CommandSpec {
             StateBinding::Headings => state.checked = geometry(&|geometry| !geometry.hide_headings),
             StateBinding::FormulaBar => state.checked = Reading::Known(facts.formula_bar),
             StateBinding::AllNotes => state.checked = Reading::Known(facts.all_notes),
+            StateBinding::CommentsPane => state.checked = Reading::Known(facts.comments_pane),
             StateBinding::FocusCell => state.checked = Reading::Known(facts.focus_cell),
             StateBinding::StaleValues => state.checked = Reading::Known(facts.format_stale_values),
             StateBinding::SheetProtected => {

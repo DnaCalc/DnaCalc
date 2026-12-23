@@ -76,7 +76,9 @@ use std::sync::Arc;
 const TOUCH_HISTORY: usize = 100;
 const CALC_HISTORY: usize = 32;
 const MAX_CALC_FOOTPRINT: usize = 4096;
-const MAX_WATCHES: usize = 32;
+/// What one page may follow at a time. A form takes about three watches for each of its fields, and a schedule shown
+/// whole one for each part.
+const MAX_WATCHES: usize = 128;
 
 fn invalid(reason: impl Into<String>) -> Refusal {
     Refusal::Invalid {

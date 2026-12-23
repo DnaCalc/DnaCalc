@@ -189,6 +189,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "ChartChoice", variant: "funnel", minor: 41, feature: None },
     Added { family: "ModelChange", variant: "FillAcross", minor: 42, feature: None },
     Added { family: "FillAcross", variant: "*", minor: 42, feature: None },
+    Added { family: "WorkbookQuery", variant: "Comments", minor: 42, feature: None },
     Added { family: "ModelChange", variant: "ChangeChart", minor: 41, feature: None },
     Added { family: "ModelChange", variant: "DeleteObjects", minor: 41, feature: None },
     Added { family: "ModelChange", variant: "PlaceObjects", minor: 41, feature: None },

@@ -2635,6 +2635,11 @@
    "kind": "button",
    "command": "grid.next-comment"
   },
+  "ShowThreadedComments": {
+   "kind": "toggle",
+   "command": "grid.show-comments",
+   "state": "comments-pane"
+  },
   "PreviousCommentLegacy": {
    "kind": "button",
    "command": "grid.previous-note"

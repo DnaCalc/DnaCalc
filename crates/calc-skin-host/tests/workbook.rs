@@ -10081,3 +10081,36 @@ fn dc_q4i5y__a_filter_arrow_offers_the_colors_of_the_cells_and_not_of_the_table_
     operator.commit(revised(7, stamp(), ModelChange::FilterByCell { at: shown.fonts[1].at, by: CellFilter::Font })).unwrap();
     assert_eq!(menu().color, Some(ChosenColor { by: CellFilter::Font, color: None }));
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__a_sheet_lists_its_comments_with_replies_and_no_notes() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let comment = |author: &str, text: &str, reply| ReviewChange::Comment {
+        author: author.into(), text: text.into(), timestamp: "2026-12-23T10:00:00.000Z".into(), reply,
+    };
+    let steps = [
+        (at(7, 1), comment("Pat", "Second", false)),
+        (at(2, 4), comment("Pat", "First", false)),
+        (at(2, 4), comment("Sam", "Answer", true)),
+        (at(1, 1), ReviewChange::NewNote { author: "Lee".into(), text: "A note".into() }),
+    ];
+    for (id, (at, change)) in (1..).zip(steps) {
+        operator.commit(revised(id, stamp(), ModelChange::ReviewCell { at, change })).unwrap();
+    }
+    let said: Vec<_> = ask(&operator, query::CommentsOf { sheet }).comments.into_iter()
+        .map(|comment| (comment.at, comment.review.transcript())).collect();
+    assert_eq!(said, [(at(2, 4), "Pat: First\nSam: Answer".to_owned()), (at(7, 1), "Pat: Second".to_owned())]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__a_page_may_follow_a_form_of_forty_fields_but_not_without_end() {
+    let (host, _) = workbook();
+    let operator = port(&host);
+    let opened = (0..200).map_while(|_| operator.watch(WorkbookQuery::CalcState, BUDGET).ok()).count();
+    assert_eq!(opened, 128);
+}

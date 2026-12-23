@@ -362,6 +362,8 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
+    /// The comments of one worksheet with their replies, row by row. New in 1.42.
+    Comments { sheet: Sheet },
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
     DuplicateRows { selected: Area, columns: Vec<u32>, header: Option<bool> },
@@ -1150,6 +1152,19 @@ pub struct ReviewedCell {
     pub at: Key,
     /// A comment with replies; otherwise a note.
     pub threaded: bool,
+}
+
+/// The comments of one worksheet, row by row. Notes are not among them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SheetComments {
+    pub comments: Vec<SheetComment>,
+}
+
+/// One comment with its replies. Without messages the conversation was too long to send.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SheetComment {
+    pub at: Key,
+    pub review: CellReview,
 }
 
 /// The root and replies in worksheet order. An oversized conversation retains its marker
