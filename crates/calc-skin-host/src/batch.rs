@@ -2637,11 +2637,11 @@ fn prepare_one(
                     let source = grid_area(*source)?;
                     let Some(to) = to else {
                         let session = state.session();
-                        let plan = session.prepare_pivot_on_new_sheet(source, base.sheet.key(), &calc_host::PivotFields::default())
+                        let plan = session.prepare_pivot_on_new_sheet(source, source.sheet(), &calc_host::PivotFields::default())
                             .map_err(invalid)?;
                         inserted = Some((Sheet::of(plan.sheet), plan.name));
                         show = Some(plan.sheet);
-                        selection = Some(GridArea::cell(plan.at));
+                        selection = Some(calc_host::Selection { active: Some(plan.at), areas: vec![GridArea::cell(plan.at)] });
                         edits.extend(plan.edits);
                         continue;
                     };
@@ -3476,6 +3476,7 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
             | ModelChange::InsertWorksheetAfter { .. }
             | ModelChange::CopySheet { .. }
             | ModelChange::ShowPivotDetail { .. }
+            | ModelChange::InsertPivot { to: None, .. }
             | ModelChange::MoveChart { .. }
             | ModelChange::InsertChartSheet { .. }
             | ModelChange::RenameSheet { .. }

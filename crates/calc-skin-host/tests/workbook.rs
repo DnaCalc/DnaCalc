@@ -3319,6 +3319,28 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     change(5, ModelChange::MovePivot { at: top, to: at(20, 2) }).unwrap();
     assert_eq!(facts(20, 2).map(|facts| facts.area.0), Some(at(20, 2)));
     assert_eq!(facts(top.2, top.3), None);
+
+    // The Design tab's changes, and one style option without the others.
+    use calc_skin::{PivotEdit, PivotForm, PivotOption};
+    let top = at(20, 2);
+    let options = facts(20, 2).unwrap().options;
+    let bands = PivotEdit::Option { option: PivotOption::BandedRows, on: true };
+    for (id, edit) in [(6, PivotEdit::Name("Totals".into())), (7, PivotEdit::Style(Some("PivotStyleMedium9".into()))), (8, bands),
+        (9, PivotEdit::Form(PivotForm::Tabular)), (10, PivotEdit::GrandTotals { rows: true, columns: false })] {
+        change(id, ModelChange::ChangePivot { at: top, change: edit }).unwrap();
+    }
+    let held = facts(20, 2).unwrap();
+    assert_eq!((held.name.as_str(), held.style.as_deref()), ("Totals", Some("PivotStyleMedium9")));
+    assert_eq!(held.options.len(), options.len() + 1);
+    assert!(held.options.contains(&PivotOption::BandedRows) && options.iter().all(|option| held.options.contains(option)));
+
+    // An empty PivotTable on a sheet of its own, which is the one shown.
+    change(11, ModelChange::InsertPivot { source: Area(at(1, 1), at(4, 3)), to: None }).unwrap();
+    let summary = ask(&connection, query::Summary);
+    assert_eq!(summary.sheets.len(), 2);
+    let first = Key(summary.sheets[0].sheet.0, summary.sheets[0].sheet.1, 3, 1);
+    let held = ask(&connection, query::PivotAt { at: first }).unwrap();
+    assert_eq!((held.fields.len(), held.arrangement), (3, PivotArrangement::default()));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
