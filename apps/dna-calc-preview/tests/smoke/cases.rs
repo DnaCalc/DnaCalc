@@ -24479,10 +24479,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Fill > Across Worksheets copies the contents to the other selected worksheet",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Js("Sheet2 is active", "document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Sheet2'")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "5\u{e007}=A1*2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "10")),
+            Action::ShiftClick("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 2)),
+            Action::Into("name-box", "A1:A2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "true")),
+            Action::Ribbon("h", &["h-f-i", "h-f-i-a"]),
+            Action::Wait(Check::Rendered("[data-dialog='fill-across'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog='fill-across'] input[value=contents]"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='fill-across']")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Js("Sheet1 is active", "document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Sheet1'")),
+            Action::Wait(Check::Text("[data-cell=A2]", "10")),
+        ],
+        checks: &[Check::Text("[data-cell=A1]", "5"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 646;
+const DIALOG_CASES: usize = 647;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29060,4 +29085,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-chart-design", 643),
     dialog_single_case("classic-draw-shapes", 644),
     dialog_single_case("classic-circular-references", 645),
+    dialog_single_case("classic-fill-across", 646),
 ];

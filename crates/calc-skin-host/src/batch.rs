@@ -1502,6 +1502,27 @@ fn prepare_one(
                     let keep = !painted && host.sheet_contents_protected(to.sheet());
                     edits.extend(if keep { calc_host::keep_locks(host, pasted) } else { pasted });
                 }
+                ModelChange::FillAcross { areas: from, sheets, what } => {
+                    require_current_model(request, base.model)?;
+                    let from = from.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
+                    let [first, rest @ ..] = from.as_slice() else { return Err(invalid("Select the cells to fill across")) };
+                    if rest.iter().any(|area| area.sheet() != first.sheet()) {
+                        return Err(invalid("Select the cells of one worksheet to fill across"));
+                    }
+                    let sheets: Vec<_> = sheets.iter().map(|sheet| sheet.id()).filter(|sheet| *sheet != first.sheet()).collect();
+                    if sheets.is_empty() {
+                        return Err(invalid("Select the worksheets to fill"));
+                    }
+                    let held = state.session();
+                    let host = held.host();
+                    if let Some(sheet) = sheets.iter().find(|sheet| host.sheet_contents_protected(**sheet)) {
+                        return Err(Refusal::Protected(SourceRef::Sheet(Sheet::of(*sheet))));
+                    }
+                    edits.extend(calc_host::prepare_fill_across(host, &from, &sheets, *what).map_err(|reason| Refusal::Excel { reason })?);
+                    let filled = sheets.iter().flat_map(|sheet| from.iter().map(|area| calc_host::across(*area, *sheet)));
+                    areas.extend(filled.clone());
+                    ranges_with_metadata.extend(filled);
+                }
                 ModelChange::FillRange { selected, direction } => {
                     require_current_model(request, base.model)?;
                     let selected = grid_area(*selected)?;

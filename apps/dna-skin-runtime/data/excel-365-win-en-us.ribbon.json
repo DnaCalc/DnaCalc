@@ -421,10 +421,7 @@
   },
   "FillAcrossWorksheets": {
    "kind": "button",
-   "missing": {
-    "owner": "dc-s2xup",
-    "reason": "Not modelled yet"
-   }
+   "command": "classic.fill-across"
   },
   "FillDown": {
    "kind": "button",

@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 41;
+pub const CONTRACT_MINOR: u32 = 42;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +187,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "ChartChoice", variant: "box-whisker", minor: 41, feature: None },
     Added { family: "ChartChoice", variant: "waterfall", minor: 41, feature: None },
     Added { family: "ChartChoice", variant: "funnel", minor: 41, feature: None },
+    Added { family: "ModelChange", variant: "FillAcross", minor: 42, feature: None },
+    Added { family: "FillAcross", variant: "*", minor: 42, feature: None },
     Added { family: "ModelChange", variant: "ChangeChart", minor: 41, feature: None },
     Added { family: "ModelChange", variant: "DeleteObjects", minor: 41, feature: None },
     Added { family: "ModelChange", variant: "PlaceObjects", minor: 41, feature: None },

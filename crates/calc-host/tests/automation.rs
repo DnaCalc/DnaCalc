@@ -19945,6 +19945,41 @@ fn dc_sei2d__remove_duplicates_and_subtotals_of_a_range() {
     invoke_kind(&model, &sub("A1:B8"), "RemoveSubtotal", InvokeKind::Method, vec![]).unwrap();
 }
 
+/// dc-coi23: Sheets.FillAcrossSheets gives the other worksheets a range of one of them, or its contents or formats alone.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__a_range_is_filled_across_worksheets() {
+    let (_host, model) = setup();
+    let sheets = worksheets(&model);
+    let [one, two, three] = [(); 3].map(|()| obj(invoke_kind(&model, &sheets, "Add", InvokeKind::Method, vec![]).unwrap()));
+    let on = |sheet: &ObjectRef, a: &str| obj(invoke(&model, sheet, "Range", vec![AutoValue::text(a)]).unwrap());
+    let formula = |sheet: &ObjectRef, a: &str| match invoke_kind(&model, &on(sheet, a), "Formula", InvokeKind::Get, vec![]).unwrap() {
+        AutoValue::Text(text) => text.to_string_lossy(),
+        other => format!("{other:?}"),
+    };
+    let bold = |sheet: &ObjectRef| {
+        let font = obj(invoke_kind(&model, &on(sheet, "B2"), "Font", InvokeKind::Get, vec![]).unwrap());
+        matches!(invoke_kind(&model, &font, "Bold", InvokeKind::Get, vec![]).unwrap(), AutoValue::Bool(true))
+    };
+    put_value(&model, &on(&one, "A2"), AutoValue::R8(4.0)).unwrap();
+    invoke_kind(&model, &on(&one, "B2"), "Formula", InvokeKind::Put, vec![AutoValue::text("=A2*2")]).unwrap();
+    put_value(&model, &on(&two, "A2"), AutoValue::text("old")).unwrap();
+    let font = obj(invoke_kind(&model, &on(&one, "B2"), "Font", InvokeKind::Get, vec![]).unwrap());
+    invoke_kind(&model, &font, "Bold", InvokeKind::Put, vec![AutoValue::Bool(true)]).unwrap();
+    let fill = |args| invoke_kind(&model, &sheets, "FillAcrossSheets", InvokeKind::Method, args);
+    fill(vec![AutoValue::Object(on(&one, "A2:B2")), AutoValue::I4(2)]).unwrap();
+    for sheet in [&two, &three] {
+        assert_eq!([formula(sheet, "A2"), formula(sheet, "B2")], ["4", "=A2*2"]);
+        assert!(!bold(sheet), "the contents alone");
+    }
+    put_value(&model, &on(&three, "B2"), AutoValue::text("own")).unwrap();
+    fill(vec![AutoValue::Object(on(&one, "A2:B2")), AutoValue::I4(-4122)]).unwrap();
+    assert_eq!((formula(&three, "B2").as_str(), bold(&three)), ("own", true), "the formats alone");
+    fill(vec![AutoValue::Object(on(&one, "B2"))]).unwrap();
+    assert_eq!(formula(&three, "B2"), "=A2*2", "both, when nothing is said");
+    assert!(fill(vec![AutoValue::Object(on(&one, "B2")), AutoValue::I4(9)]).is_err());
+}
+
 /// dc-1g3je: Range.TextToColumns cuts at delimiters or after characters; FieldInfo says how each field is read, and a
 /// cell below the range that holds text stays.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

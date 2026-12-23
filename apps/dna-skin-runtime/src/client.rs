@@ -2241,6 +2241,12 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
         batch.changes = vec![Change::Model(ModelChange::FormatCells { areas: selected, format: format.clone() })];
         return Ok(());
     }
+    // One change fills them all from the active worksheet.
+    if let ModelChange::FillAcross { areas, what, .. } = change {
+        let change = ModelChange::FillAcross { areas: areas.clone(), sheets: selection.grouped.clone(), what: *what };
+        batch.changes = vec![Change::Model(change)];
+        return Ok(());
+    }
     if let ModelChange::StepIndent { areas, more } = change {
         let mut selected = Vec::new();
         for &sheet in &selection.grouped {

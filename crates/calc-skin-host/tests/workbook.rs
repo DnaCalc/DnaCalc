@@ -6983,6 +6983,36 @@ fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__the_selected_worksheets_are_filled_in_one_step() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    operator.commit(revised(1, stamp(), ModelChange::InsertWorksheetBefore { before: sheet })).unwrap();
+    let other = operator.ask(query::Summary.request(), BUDGET).unwrap();
+    let other = query::Summary::decode(other).unwrap().body.sheets.into_iter().map(|entry| entry.sheet).find(|held| *held != sheet).unwrap();
+    let at = |sheet: calc_skin::grid::Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(2, vec![enter(at(sheet, 1, 1), "3"), enter(at(sheet, 1, 2), "=A1+1")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let shown = |sheet| {
+        while host.advance() {}
+        ask(&operator, query::Cells { interest: Interest::Area(Area(at(sheet, 1, 1), at(sheet, 1, 2))) }).cells
+            .into_iter().map(|cell| cell.text).filter(|text| !text.is_empty()).collect::<Vec<_>>()
+    };
+    let areas = vec![Area(at(sheet, 1, 1), at(sheet, 1, 2))];
+    let fill = |number, sheets: Vec<_>| operator.commit(revised(number, stamp(), ModelChange::FillAcross {
+        areas: areas.clone(), sheets, what: calc_skin::FillAcross::All,
+    }));
+    fill(3, vec![sheet, other]).unwrap();
+    assert_eq!(shown(other), ["3", "4"]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((shown(other), shown(sheet)), (Vec::new(), vec!["3".to_owned(), "4".to_owned()]));
+    assert!(fill(5, vec![sheet]).is_err(), "no other worksheet is named");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__subtotals_are_added_replaced_and_removed_as_one_step() {
     use calc_skin::SubtotalFunction;
     let (host, sheet) = workbook();

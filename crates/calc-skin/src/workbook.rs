@@ -1512,6 +1512,13 @@ pub enum ModelChange {
         selected: Area,
         direction: FillDirection,
     },
+    /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
+    /// New in 1.42.
+    FillAcross {
+        areas: Vec<Area>,
+        sheets: Vec<Sheet>,
+        what: crate::FillAcross,
+    },
     /// Extends selected seed cells into an adjoining area using the workbook's AutoFill behavior.
     ExtendFill {
         from: Area,
