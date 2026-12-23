@@ -90,6 +90,7 @@ impl WorkbookAutomation {
             Self::put_vertical_alignment,
         );
         handlers.on("Range", "Locked", InvokeKind::Get, Self::locked);
+        handlers.on("Range", "PrefixCharacter", InvokeKind::Get, Self::prefix_character);
         handlers.on("Range", "Locked", InvokeKind::Put, Self::put_locked);
         handlers.on("Range", "Hidden", InvokeKind::Get, Self::range_hidden);
         handlers.on("Range", "Hidden", InvokeKind::Put, Self::put_range_hidden);
@@ -209,6 +210,13 @@ impl WorkbookAutomation {
         self.read_format(target, call, AutoValue::Bool, |host, style| {
             Ok(super::protection::style_locked(host, style))
         })
+    }
+
+    /// `Range.PrefixCharacter`: the apostrophe a text was entered with, or an empty text
+    /// (docs/research/ww36-2026-12-06/FINDINGS.md 6e). Null where the cells differ is assumed, as for formats.
+    fn prefix_character(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let text = |quoted: bool| AutoValue::text(if quoted { "'" } else { "" });
+        self.read_format(target, call, text, |host, style| Ok(host.style_quote_prefix(style)))
     }
 
     /// `Range.Locked = ...`: on a protected sheet only under `UserInterfaceOnly`; AllowFormattingCells does not cover it

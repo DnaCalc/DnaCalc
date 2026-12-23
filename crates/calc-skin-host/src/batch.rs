@@ -3,7 +3,7 @@ use calc_doc_model::{CellInput, CellText, FiniteNumber, ModelRoot, ScenarioInput
 use calc_host::value::{CellKey, CoreRef, ExcelText, GridArea, SheetId, WorksheetErrorCode};
 use calc_host::{
     Axis, CellEdit, CommandError, HostSession, IntentError, PasteArithmetic as HostPasteArithmetic,
-    PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions, TypedEntry,
+    PasteCellOptions, PasteMode, PasteOptionsRefusal, PasteSource, SeriesRefusal, SeriesStep, SortKey, SortOptions, EntryRoute, TypedEntry,
     prepare_column_visibility, prepare_fill_handle, prepare_fill_handle_choice, prepare_filter_toggle, prepare_paste,
     prepare_paste_column_widths,
     prepare_numeric_series, prepare_paste_oriented, prepare_row_visibility, prepare_sort_rows,
@@ -81,6 +81,21 @@ pub(crate) fn allowed(host: &calc_host::HostState, area: GridArea, edit: calc_ho
         return Err(Refusal::Protected(source_area(area)));
     }
     Ok(())
+}
+
+/// What a person's paste of `mode` writes: on a sheet that is protected without "Format cells" the content alone,
+/// and nothing for `Formats` (docs/research/protection-2026-12-22/commands.tsv). A program's paste brings the format.
+fn person_paste_mode(host: &calc_host::HostState, to: GridArea, mode: PasteMode) -> Option<PasteMode> {
+    if !host.protection_refuses_for(to.sheet(), calc_host::Editor::Person, calc_host::ProtectedEdit::Format).unwrap_or(true) {
+        return Some(mode);
+    }
+    match mode {
+        PasteMode::Formats => None,
+        PasteMode::All | PasteMode::AllExceptBorders | PasteMode::AllMergingConditionalFormats
+        | PasteMode::FormulasAndNumberFormats => Some(PasteMode::Formulas),
+        PasteMode::ValuesAndNumberFormats => Some(PasteMode::Values),
+        mode => Some(mode),
+    }
 }
 
 fn editability(session: &HostSession, area: GridArea, entry: bool) -> Result<(), Refusal> {
@@ -1149,7 +1164,7 @@ fn prepare_one(
                         ModelChange::EnterStyled { style, .. }
                             if style.number_format.as_deref() == Some("@") && !text.is_empty() =>
                         {
-                            prepare_typed(&state.session(), at, &format!("'{text}"))?
+                            TypedEntry { route: EntryRoute::Pasted, ..prepare_typed(&state.session(), at, &format!("'{text}"))? }
                         }
                         ModelChange::EnterStyled { .. } | ModelChange::PasteText { .. } => {
                             state.session().prepare_pasted(at, text).map_err(|error| entry_refusal(at, error))?
@@ -1235,7 +1250,11 @@ fn prepare_one(
                 }
                 ModelChange::EnterBound { bound, text } => {
                     let at = crate::query::bound_cell(state, bound)?;
-                    let entry = prepare_literal(&state.session(), at, text)?;
+                    // The apostrophe of a list's choice keeps it a text; it is not the person's.
+                    let mut entry = prepare_literal(&state.session(), at, text)?;
+                    if text.starts_with('\'') {
+                        entry.route = EntryRoute::Pasted;
+                    }
                     typed.push(entry.clone());
                     edits.extend(entry.edits);
                     areas.push(GridArea::cell(at));
@@ -1415,6 +1434,12 @@ fn prepare_one(
                             .map_err(|reason| Refusal::Excel { reason: reason.to_string() })?;
                         areas.push(target);
                         edits.extend(widths);
+                        continue;
+                    };
+                    let Some(mode) = person_paste_mode(host, to, mode) else {
+                        // Paste Formatting is offered, does nothing and leaves nothing to undo.
+                        allowed(host, to, calc_host::ProtectedEdit::Cells(&[to]))?;
+                        areas.push(to);
                         continue;
                     };
                     let excel = |reason| Refusal::Excel { reason };
@@ -1705,7 +1730,8 @@ fn prepare_one(
                 ModelChange::ReapplyFilter { at } | ModelChange::ClearFilter { at } => {
                     require_current_model(request, base.model)?;
                     let at = cell(*at)?;
-                    may_filter(state.session().host(), at, false)?;
+                    // The Data tab's Clear and Reapply stay grey even where "Use AutoFilter" is ticked (commands.tsv).
+                    may_filter(state.session().host(), at, true)?;
                     let prepare = match change {
                         ModelChange::ClearFilter { .. } => calc_host::prepare_filter_clear,
                         _ => calc_host::prepare_filter_reapply,

@@ -549,9 +549,6 @@ fn dc_7xbin__every_recorded_cell_is_edited_and_entered_as_in_excel() {
         }
         let before = format_of(book, at);
         let text = calc_host::search::edited_text(book.host(), at, book.host().model().cell(at));
-        // Whether a text was entered with an apostrophe is not kept (the cell format's quotePrefix), so ours shows one
-        // wherever the text would be read as something else.
-        let text = if kind == "String" && (format != "@" || held.starts_with('\'')) { edited.to_owned() } else { text };
         let difference = (text != edited).then(|| format!("edited as {text:?}, Excel {edited:?}")).or_else(|| {
             type_in(book, at, &text).err().or_else(|| {
                 let after = if after.is_empty() { &before } else { after };
@@ -562,4 +559,62 @@ fn dc_7xbin__every_recorded_cell_is_edited_and_entered_as_in_excel() {
         differences.extend(difference.map(|difference| format!("{held} ({kind}) in {format} ({:?}): {difference}", row[0])));
     }
     assert!(differences.is_empty(), "{} of {compared}\n{}", differences.len(), differences.join("\n"));
+}
+
+#[test]
+fn dc_xw99r__a_cell_remembers_the_apostrophe_of_its_text() {
+    let mut book = book(" ");
+    let sheet = sheet(&book);
+    let at = CellKey::new(sheet, 2, 2).unwrap();
+    let edited = |book: &HostSession| calc_host::search::edited_text(book.host(), at, book.host().model().cell(at));
+    type_in(&mut book, at, "'5").unwrap();
+    assert_eq!((edited(&book).as_str(), book.host().quote_prefix(at)), ("'5", true));
+    // F2 and Enter keeps it, and so does a number format.
+    type_in(&mut book, at, "'5").unwrap();
+    set_format(&mut book, at, "0.00");
+    assert_eq!(edited(&book), "'5");
+    // Another entry forgets it, whether text or number, and so does pasting; Undo brings it back.
+    type_in(&mut book, at, "milk").unwrap();
+    assert_eq!((edited(&book).as_str(), book.host().quote_prefix(at)), ("milk", false));
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(edited(&book), "'5");
+    paste(&mut book, at, "'5").unwrap();
+    assert_eq!((edited(&book).as_str(), book.host().quote_prefix(at)), ("''5", false));
+    // Range.Formula and Range.Value as well.
+    enter(&mut book, at, "'=A1");
+    assert_eq!((edited(&book).as_str(), book.host().quote_prefix(at)), ("'=A1", true));
+    enter(&mut book, at, "7");
+    assert!(!book.host().quote_prefix(at));
+}
+
+/// What the editor holds after Delete and Backspace took the percent sign or a digit, entered as it stands.
+#[test]
+fn dc_dmyvi__a_shortened_percent_entry_is_read_as_excel_reads_it() {
+    let table = include_str!("../../../docs/research/formula-bar-2026-12-23/percent-delete.tsv");
+    let mut book = book(" ");
+    let at = CellKey::new(sheet(&book), 2, 2).unwrap();
+    let mut wrong = Vec::new();
+    for row in rows(table) {
+        let [_, _, keys, editor, value, kind, _, message, ..] = row[..] else { panic!("{row:?}") };
+        let text = editor.rsplit(" | ").next().unwrap().trim();
+        // Delete in Ready mode and a cell left empty enter no text; the sign of a new number is replayed above.
+        if text.is_empty() {
+            continue;
+        }
+        if book.host().number_format(at) != Some("0%") {
+            set_format(&mut book, at, "0%");
+        }
+        let entered = type_in(&mut book, at, text);
+        let held = match book.host().model().cell(at) {
+            _ if entered.is_err() => "refused".to_owned(),
+            Some(CellInput::Number(number)) => number.get().to_string(),
+            Some(CellInput::Text(text)) => text.text().to_string_lossy(),
+            other => format!("{other:?}"),
+        };
+        let expected = if message == "refused" { message } else { value };
+        if held != expected {
+            wrong.push(format!("{keys}: {text} gave {held}, Excel {value} {kind} {message}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
