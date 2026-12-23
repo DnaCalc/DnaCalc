@@ -144,7 +144,7 @@ fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &s
             Some("a") => Some(NodeLine::FirstOfTwo),
             Some("b") => Some(NodeLine::SecondOfTwo),
             _ if stacked => Some([NodeLine::FirstOfThree, NodeLine::SecondOfThree, NodeLine::ThirdOfThree][out.len() % 3]),
-            _ => None,
+            _ => place.line,
         };
         place.launcher = row.kind.ends_with("(dialogBoxLauncher)");
         place.children = places(nodes, &row.children, &key, std::mem::take(&mut place.children), owner);

@@ -3986,7 +3986,6 @@
   },
   "ShapeOutlineColorPicker": {
    "kind": "split",
-   "label": "Shape Outline",
    "command": "grid.shape-outline",
    "args": "#0070C0"
   },
@@ -6553,7 +6552,8 @@
            "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker.ShapeFillTextureGallery",
            "ref": "ShapeFillTextureGallery"
           }
-         ]
+         ],
+         "line": "first-of-three"
         },
         {
          "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker",
@@ -6665,7 +6665,14 @@
            "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.ArrowStyleGallery",
            "ref": "ArrowStyleGallery"
           }
-         ]
+         ],
+         "label": "Shape Outline",
+         "line": "second-of-three"
+        },
+        {
+         "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeEffectsMenu",
+         "ref": "ShapeEffectsMenu",
+         "line": "third-of-three"
         }
        ]
       },
@@ -6673,6 +6680,31 @@
        "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor",
        "ref": "GroupArrangeWith3DEditor",
        "children": [
+        {
+         "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectBringForwardMenu",
+         "ref": "ObjectBringForwardMenu",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectSendBackwardMenu",
+         "ref": "ObjectSendBackwardMenu",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.SelectionPane",
+         "ref": "SelectionPane",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectAlignMenu",
+         "ref": "ObjectAlignMenu",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectsGroupMenu",
+         "ref": "ObjectsGroupMenu",
+         "line": "tall"
+        },
         {
          "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectRotateGallery",
          "ref": "ObjectRotateGallery",
@@ -6697,7 +6729,8 @@
            "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectRotateGallery.ObjectRotationOptionsDialog",
            "ref": "ObjectRotationOptionsDialog"
           }
-         ]
+         ],
+         "line": "tall"
         },
         {
          "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor.ObjectsArrangeMenu",
@@ -6838,6 +6871,31 @@
        "ref": "GroupArrangeWith3DEditor",
        "children": [
         {
+         "key": "TabSetPictureTools.TabPictureToolsFormat.GroupArrangeWith3DEditor.ObjectBringForwardMenu",
+         "ref": "ObjectBringForwardMenu",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetPictureTools.TabPictureToolsFormat.GroupArrangeWith3DEditor.ObjectSendBackwardMenu",
+         "ref": "ObjectSendBackwardMenu",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetPictureTools.TabPictureToolsFormat.GroupArrangeWith3DEditor.SelectionPane",
+         "ref": "SelectionPane",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetPictureTools.TabPictureToolsFormat.GroupArrangeWith3DEditor.ObjectAlignMenu",
+         "ref": "ObjectAlignMenu",
+         "line": "tall"
+        },
+        {
+         "key": "TabSetPictureTools.TabPictureToolsFormat.GroupArrangeWith3DEditor.ObjectsGroupMenu",
+         "ref": "ObjectsGroupMenu",
+         "line": "tall"
+        },
+        {
          "key": "TabSetPictureTools.TabPictureToolsFormat.GroupArrangeWith3DEditor.ObjectRotateGallery",
          "ref": "ObjectRotateGallery",
          "children": [
@@ -6861,7 +6919,8 @@
            "key": "TabSetPictureTools.TabPictureToolsFormat.GroupArrangeWith3DEditor.ObjectRotateGallery.ObjectRotationOptionsDialog",
            "ref": "ObjectRotationOptionsDialog"
           }
-         ]
+         ],
+         "line": "tall"
         },
         {
          "key": "TabSetPictureTools.TabPictureToolsFormat.GroupArrangeWith3DEditor.ObjectsArrangeMenu",

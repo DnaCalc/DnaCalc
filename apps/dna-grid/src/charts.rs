@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use calc_skin::grid::Sheet;
+use calc_skin::grid::{Key, Sheet};
 use calc_skin::{
     ChartChoice, ChartEdit, ChartSide, DrawingKind, DrawingObject, LabelPlace, LegendPlace, ModelChange, Selection, SourceRef, WorksheetObjects,
 };
@@ -105,9 +105,10 @@ fn design(session: Session, label: &str, change: impl FnOnce(&SelectedChart) -> 
     Ok(())
 }
 
-/// The object that is asked for and not drawn yet: the objects there were before it, and the selection it comes from.
+/// The object that is asked for and not drawn yet: the objects there were before it, and the selection it comes from with
+/// its active cell.
 #[derive(Clone, Copy, Default)]
-struct NewObject(RwSignal<Option<(Sheet, BTreeSet<String>, SourceRef)>>);
+struct NewObject(RwSignal<Option<(Sheet, BTreeSet<String>, SourceRef, Option<Key>)>>);
 
 /// The objects the sheet had when they were last read.
 #[derive(Clone, Copy)]
@@ -137,7 +138,7 @@ pub(super) fn note(session: Session, sheet: Sheet, objects: &WorksheetObjects) {
 pub(super) fn expect(session: Session, sheet: Sheet) {
     let Some(selection) = session.selection() else { return };
     let before = session.mounted::<Known>().0.with_value(|(on, names)| if *on == Some(sheet) { names.clone() } else { BTreeSet::new() });
-    session.mounted::<NewObject>().0.set(Some((sheet, before, selection.target)));
+    session.mounted::<NewObject>().0.set(Some((sheet, before, selection.target, selection.active)));
 }
 
 fn insert(session: Session, chart: ChartChoice) -> Result<(), String> {
@@ -160,10 +161,12 @@ pub(super) fn awaited(session: Session) -> Option<Sheet> {
 pub(super) fn drawn(session: Session, sheet: Sheet, objects: &WorksheetObjects) {
     let state = session.mounted::<NewObject>().0;
     let awaited = state.get_untracked().filter(|(own, ..)| *own == sheet);
-    let new = awaited.and_then(|(own, before, from)| Some((own, from, names(objects).find(|name| !before.contains(*name))?.clone())));
-    let Some((own, from, name)) = new else { return };
+    let new = awaited.and_then(|(own, before, from, active)| Some((own, from, active, names(objects).find(|name| !before.contains(*name))?.clone())));
+    let Some((own, from, active, name)) = new else { return };
     state.set(None);
-    if let Some(selection) = session.selection().filter(|selection| selection.target == from) {
+    // Objects that became one group are gone, and their selection with them: the cell is active that was before.
+    let gone = from.object_names().is_some_and(|(_, held)| held.iter().any(|held| names(objects).all(|name| name != held)));
+    if let Some(selection) = session.selection().filter(|now| now.target == from || (gone && now.active == active)) {
         session.select(Selection {
             seq: 0,
             target: SourceRef::Object { sheet: own, name: name.clone() },

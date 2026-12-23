@@ -23461,6 +23461,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column-stacked"]),
             Action::Wait(Check::Js("one chart is drawn in the middle of the cells in view",
                 "(() => { const charts = document.querySelectorAll('[data-worksheet-chart][tabindex], [data-worksheet-chart]'); if (charts.length !== 1 || !charts[0].querySelector('svg, img')) return false; const chart = charts[0].getBoundingClientRect(); const grid = document.querySelector('[data-dnacalc=grid]').getBoundingClientRect(); const middle = (a, b) => (a + b) / 2; return Math.abs(middle(chart.left, chart.right) - middle(grid.left, grid.right)) < 80 && Math.abs(middle(chart.top, chart.bottom) - middle(grid.top, grid.bottom)) < 60; })()")),
+            Action::Click("[data-cell=A2]"),
             Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.pie"]),
             Action::Wait(Check::Js("a pie chart is added", "document.querySelectorAll('[data-worksheet-chart]').length === 2")),
             Action::Click("[data-cell=A2]"),
