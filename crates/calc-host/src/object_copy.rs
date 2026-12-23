@@ -24,7 +24,8 @@ fn basis(host: &HostState) -> Basis {
 
 #[derive(Clone, Debug)]
 enum Copied {
-    Chart { chart: Box<Chart>, place: [f64; 4] },
+    /// `source` is the part of the chart it was copied from.
+    Chart { source: String, chart: Box<Chart>, place: [f64; 4] },
     Shape(CopiedShape),
 }
 
@@ -57,7 +58,6 @@ fn chart_copy(host: &HostState, sheet: SheetId, source: &Chart, [left, top, widt
     let mut charts = definitions.charts(sheet).to_vec();
     let mut copy = source.clone();
     copy.part = host.loaded().available_part_name("charts/dnaChart", "xml", &reserved);
-    copy.made = true;
     copy.anchor = ChartAnchor::TwoCell {
         from: host.point_at(sheet, left, top),
         to: host.point_at(sheet, left + width, top + height),
@@ -72,6 +72,12 @@ fn chart_copy(host: &HostState, sheet: SheetId, source: &Chart, [left, top, widt
     } else if numbered {
         copy.name = (1..).map(|number| format!("Chart {number}"))
             .find(|name| !charts.iter().any(|chart| chart.name == *name)).expect("a free number");
+    }
+    // The page names an object by its name, so a name that is taken gets a number.
+    let shapes = host.shapes(sheet);
+    let taken = |name: &str| charts.iter().any(|chart| chart.name == name) || shapes.iter().any(|shape| shape.name == name);
+    if taken(&copy.name) {
+        copy.name = (2..).map(|number| format!("{} {number}", copy.name)).find(|name| !taken(name)).expect("a free name");
     }
     charts.push(copy);
     host.loaded().check_chart_set_on(sheet, &charts, false).map_err(|error| error.to_string())?;
@@ -106,11 +112,9 @@ impl HostSession {
                 if chart::is_chart_sheet(host, sheet) {
                     return Err("Copy the chart sheet and not its chart.".into());
                 }
-                if !held.made {
-                    return Err("A chart the file holds cannot be copied yet (dc-sei2d).".into());
-                }
-                let (left, top, width, height) = host.anchor_rectangle(sheet, &held.anchor);
-                objects.push(Copied::Chart { chart: Box::new(held.clone()), place: [left, top, width, height] });
+                let (left, top, width, height) = host.frame_rectangle(sheet, held);
+                let chart = Box::new(chart::own_copy(host, sheet, held));
+                objects.push(Copied::Chart { source: held.part.clone(), chart, place: [left, top, width, height] });
             } else if definitions.controls(sheet).iter().any(|control| control.name == *name) {
                 return Err("A form control cannot be copied yet (dc-sei2d).".into());
             } else {
@@ -120,7 +124,7 @@ impl HostSession {
         }
         // The copies lie over one another as their sources do.
         let above = |object: &Copied| match object {
-            Copied::Chart { chart, .. } => (1, definitions.charts(sheet).iter().position(|held| held.part == chart.part)),
+            Copied::Chart { source, .. } => (1, definitions.charts(sheet).iter().position(|held| held.part == *source)),
             Copied::Shape(shape) => (0, host.shapes(sheet).iter().position(|held| held.name == shape.name())),
         };
         objects.sort_by_key(above);
@@ -153,11 +157,13 @@ impl HostSession {
                 Copied::Shape(shape) => {
                     shapes.push((if sheet == copy.sheet { shape.clone() } else { shape.elsewhere()? }, moved(shape.place()).map(crate::Points::new)));
                 }
-                Copied::Chart { chart, place } => {
+                Copied::Chart { source, chart, place } => {
                     // Its cells have moved, or their sheet has another name: the chart itself knows where they are.
-                    let now = || definitions.all_charts().flat_map(|(_, held)| held).find(|held| held.part == chart.part);
-                    let chart = if same_basis { chart } else {
-                        now().ok_or("The worksheet's cells have moved since the chart was copied. Copy it again.")?
+                    let now = || definitions.all_charts()
+                        .find_map(|(on, held)| Some((on, held.iter().find(|held| held.part == *source)?)));
+                    let chart = if same_basis { (**chart).clone() } else {
+                        let (on, held) = now().ok_or("The worksheet's cells have moved since the chart was copied. Copy it again.")?;
+                        chart::own_copy(host, on, held)
                     };
                     steps.push(Step::Chart(chart, moved(*place)));
                 }
@@ -167,14 +173,14 @@ impl HostSession {
             steps.insert(0, Step::Shapes(shapes));
         }
         self.prepare_steps(steps, |host, step| match step {
-            Step::Chart(chart, place) => chart_copy(host, sheet, chart, place),
+            Step::Chart(chart, place) => chart_copy(host, sheet, &chart, place),
             Step::Shapes(copies) => shapes::prepare(host, sheet, host.revision().get(), ShapeChange::Paste { copies }),
         })
     }
 }
 
-enum Step<'a> {
-    Chart(&'a Chart, [f64; 4]),
+enum Step {
+    Chart(Chart, [f64; 4]),
     Shapes(Vec<(CopiedShape, [crate::Points; 4])>),
 }
 

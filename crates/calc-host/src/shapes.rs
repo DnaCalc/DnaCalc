@@ -1533,7 +1533,11 @@ pub(crate) fn prepare(
             let mut renumbered = std::collections::BTreeMap::new();
             let first = shapes.len();
             for (source, [l, t, w, h]) in &copies {
-                let (copy, ids) = source.copy(host, sheet, next, (l.get(), t.get(), w.get(), h.get()));
+                let (mut copy, ids) = source.copy(host, sheet, next, (l.get(), t.get(), w.get(), h.get()));
+                let charts = host.model().definitions().charts(sheet);
+                if shapes.iter().map(|held| &held.name).chain(charts.iter().map(|chart| &chart.name)).any(|name| *name == copy.name) {
+                    copy.name = format!("{} {}", copy.name, copy.id - 1);
+                }
                 next = ids.values().max().map_or(next, |last| last + 1);
                 renumbered.extend(ids);
                 shapes.push(copy);

@@ -635,7 +635,11 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
         }
     };
     let (width, height) = ext;
-    let open = format!("<xdr:{tag} xmlns:xdr=\"{XDR}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\">{anchor}");
+    let edit_as = match chart.edit_as.as_deref() {
+        Some(kind @ ("oneCell" | "absolute")) if tag == "twoCellAnchor" => format!(" editAs=\"{kind}\""),
+        _ => String::new(),
+    };
+    let open = format!("<xdr:{tag} xmlns:xdr=\"{XDR}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\"{edit_as}>{anchor}");
     let mut bytes = format!("<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=").into_bytes();
     super::super::text::attribute_value(&chart.name, &mut bytes);
     if chart.hidden {
@@ -713,6 +717,7 @@ fn empty(part: String) -> Chart {
         title: None,
         title_formula: None,
         made: true,
+        copy_of: None,
         auto_title_deleted: false,
         plot_visible_only: true,
         legend: None,
@@ -1052,13 +1057,13 @@ pub(crate) fn add_with(
         // A macro chart's series carry the caches Excel writes, read from the cells now (dc-piw0.9).
         let filled;
         let chart = match caches {
-            Some(source) if matches!(chart.anchor, ChartAnchor::TwoCell { .. }) => {
+            Some(source) if chart.copy_of.is_none() && matches!(chart.anchor, ChartAnchor::TwoCell { .. }) => {
                 filled = cache::filled(chart, source);
                 &filled
             }
             _ => chart,
         };
-        let mut bytes = render(chart)?;
+        let mut bytes = if chart.copy_of.is_some() { super::copied::render(package, base, chart)? } else { render(chart)? };
         // A chart of this session is already where the row and column edits moved it.
         let structural = structural.filter(|_| !chart.made);
         if let Some((edits, before)) = structural {
@@ -1088,7 +1093,9 @@ pub(crate) fn add_with(
                 "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
             },
         )?;
-        if modern::is_modern(chart) {
+        if chart.copy_of.is_some() {
+            super::copied::companions(package, chart, out)?;
+        } else if modern::is_modern(chart) {
             for companion in modern::companions(chart)? {
                 parts::put_part(package, out, &companion.part, companion.bytes);
                 parts::ensure_content_type(package, out, &companion.part, companion.content_type)?;

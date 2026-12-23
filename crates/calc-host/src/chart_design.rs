@@ -182,7 +182,7 @@ fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result
     if own_shape(kind) || held.plots.iter().any(|plot| own_shape(&plot.kind)) {
         return Err("Insert a new chart of that kind: a chart cannot change to or from it yet (dc-sei2d).".into());
     }
-    if chart::file_held(host, &held.part) {
+    if chart::from_file(host, held) {
         let (kind, stacked) = match kind.rsplit_once('-') {
             Some((kind, "stacked")) => (kind, true),
             Some(_) => return Err("A chart the file holds cannot change to this kind yet (dc-zjsg)".into()),

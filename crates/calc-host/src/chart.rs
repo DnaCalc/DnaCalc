@@ -3382,6 +3382,26 @@ pub(crate) fn file_held(host: &HostState, part: &str) -> bool {
         .any(|(_, held)| held.iter().any(|c| c.part == part))
 }
 
+/// Whether the saver writes the chart from a part of the file, its own or the one it was copied from: it changes as far
+/// as the saver can rewrite that part.
+pub(crate) fn from_file(host: &HostState, chart: &calc_doc_model::Chart) -> bool {
+    chart.copy_of.is_some() || file_held(host, &chart.part)
+}
+
+/// The chart on its own, to be put somewhere under another part: its frame and its references are those of the sheet as it
+/// is now, and one the file holds says which part it comes from.
+pub(crate) fn own_copy(host: &HostState, sheet: SheetId, chart: &calc_doc_model::Chart) -> calc_doc_model::Chart {
+    let mut copy = host.current_chart(sheet, chart).into_owned();
+    if let Some(anchor) = host.current_anchor(sheet, &chart.anchor, chart.edit_as.as_deref(), chart.made) {
+        copy.anchor = anchor;
+    }
+    if copy.copy_of.is_none() && file_held(host, &chart.part) {
+        copy.copy_of = Some(chart.part.clone());
+    }
+    copy.made = true;
+    copy
+}
+
 /// `Chart.Location`: a chart this session made moves from `sheet` to `to`, a chart sheet (one chart, the sheet's
 /// absolute frame) or a worksheet (a two-cell frame at `place` in points), keeping its part, plots and axes.
 pub(crate) fn prepare_move(
@@ -3470,7 +3490,7 @@ pub(crate) fn prepare_set_source(
         .iter()
         .position(|c| c.part == part)
         .ok_or_else(|| fail("The chart no longer exists"))?;
-    if file_held(host, part) {
+    if from_file(host, &charts[index]) {
         return Err(fail(
             "The series of a chart the file holds are not replaced yet",
         ));
@@ -3855,6 +3875,7 @@ pub(crate) fn assemble(
         title: new.title,
         title_formula: None,
         made: true,
+        copy_of: None,
         auto_title_deleted: new.auto_title_deleted,
         plot_visible_only: true,
         legend: match kind {
