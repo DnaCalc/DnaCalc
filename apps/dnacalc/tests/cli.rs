@@ -1268,8 +1268,10 @@ fn dc_ceqxn__skin_validate_names_the_member_at_fault_and_the_schemas_and_catalog
         }
         std::fs::write(&path, document.to_string()).unwrap();
         let mut args = vec!["skin", "validate", path.as_str(), "--json"];
+        // A case names the workbook it is checked against: an empty one, or one of the examples.
+        let example = refusal["workbook"].as_str().filter(|name| *name != "blank").map(|name| format!("{examples}/{name}"));
         if refusal["needs_workbook"] == true {
-            args.extend(["--workbook", workbook.as_str()]);
+            args.extend(["--workbook", example.as_deref().unwrap_or(workbook.as_str())]);
         }
         let (report, code, text) = dnacalc(&args);
         assert_eq!(code, 2, "{}: {text}", refusal["why"]);

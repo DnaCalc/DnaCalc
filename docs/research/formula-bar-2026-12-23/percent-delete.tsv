@@ -1,0 +1,106 @@
+automatic percent	cell held	keys	editor after each key	value	kind	shown	message
+on		5{Del}	5% | 5	5	Double	500%	
+on		5{Del}6	5% | 5 | 56	56	Double	5600%	
+on		5{Del}{Del}	5% | 5 | 5	5	Double	500%	
+on		5{BS}	5% | %	%	String	%	
+on		5{BS}6	5% | % | 6%	0.06	Double	6%	
+on		5{BS}{BS}	5% | % | %	%	String	%	
+on		5{BS}{Del}	5% | % | 		empty		
+on		5{BS}{Del}6	5% | % |  | 6	6	Double	600%	
+on		12{BS}	1% | 12% | 1%	0.01	Double	1%	
+on		12{Del}	1% | 12% | 12	12	Double	1200%	
+on		12{BS}{BS}	1% | 12% | 1% | %	%	String	%	
+on		12{Del}{BS}{BS}3	1% | 12% | 12 | 1 |  | 3	3	Double	300%	
+on		5%{BS}	5% | 5% | 5	5	Double	500%	
+on		5%{Del}	5% | 5% | 5%	0.05	Double	5%	
+on		5%{BS}{BS}	5% | 5% | 5 | 		empty		
+on		5{F2}{End}{BS}	5% | 5% | 5% | 5	5	Double	500%	
+on		5{F2}{End}{BS}6	5% | 5% | 5% | 5 | 56	56	Double	5600%	
+on		5{F2}{R}{BS}	5% | 5% | 5% | 5	5	Double	500%	
+on		5{F2}{L}{Del}	5% | 5% | 5% | %	%	String	%	
+on		5{F2}{L}{Del}6	5% | 5% | 5% | % | 6%	0.06	Double	6%	
+on		12{F2}{H}{Del}	1% | 12% | 12% | 12% | 2%	0.02	Double	2%	
+on		0.5{BS}	0% | 0.% | 0.5% | 0.%	0	Double	0%	
+on		0.5{BS}{BS}	0% | 0.% | 0.5% | 0.% | 0%	0	Double	0%	
+on		-5{Del}	- | -5% | -5	-5	Double	-500%	
+on		-5{BS}	- | -5% | -%		empty		refused
+on		-5{BS}{BS}	- | -5% | -% | %	%	String	%	
+on		{F2}{BS}	 | 		empty		
+on		{F2}{BS}{BS}	 |  | 		empty		
+on		{F2}{BS}7	 |  | 7	7	Double	700%	
+on		{F2}{L}{Del}	 |  | 		empty		
+on		{F2}{L}{BS}	 |  | 		empty		
+on		{F2}{H}{Del}	 |  | 		empty		
+on		{BS}5	 | 5	5	Double	500%	
+on		{BS}5{Del}	 | 5 | 5	5	Double	500%	
+on		{Del}5	 | 5%	0.05	Double	5%	
+on	0.25	5{Del}	5% | 5	5	Double	500%	
+on	0.25	5{Del}6	5% | 5 | 56	56	Double	5600%	
+on	0.25	5{Del}{Del}	5% | 5 | 5	5	Double	500%	
+on	0.25	5{BS}	5% | %	%	String	%	
+on	0.25	5{BS}6	5% | % | 6%	0.06	Double	6%	
+on	0.25	5{BS}{BS}	5% | % | %	%	String	%	
+on	0.25	5{BS}{Del}	5% | % | 		empty		
+on	0.25	5{BS}{Del}6	5% | % |  | 6	6	Double	600%	
+on	0.25	12{BS}	1% | 12% | 1%	0.01	Double	1%	
+on	0.25	12{Del}	1% | 12% | 12	12	Double	1200%	
+on	0.25	12{BS}{BS}	1% | 12% | 1% | %	%	String	%	
+on	0.25	12{Del}{BS}{BS}3	1% | 12% | 12 | 1 |  | 3	3	Double	300%	
+on	0.25	5%{BS}	5% | 5% | 5	5	Double	500%	
+on	0.25	5%{Del}	5% | 5% | 5%	0.05	Double	5%	
+on	0.25	5%{BS}{BS}	5% | 5% | 5 | 		empty		
+on	0.25	5{F2}{End}{BS}	5% | 5% | 5% | 5	5	Double	500%	
+on	0.25	5{F2}{End}{BS}6	5% | 5% | 5% | 5 | 56	56	Double	5600%	
+on	0.25	5{F2}{R}{BS}	5% | 5% | 5% | 5	5	Double	500%	
+on	0.25	5{F2}{L}{Del}	5% | 5% | 5% | %	%	String	%	
+on	0.25	5{F2}{L}{Del}6	5% | 5% | 5% | % | 6%	0.06	Double	6%	
+on	0.25	12{F2}{H}{Del}	1% | 12% | 12% | 12% | 2%	0.02	Double	2%	
+on	0.25	0.5{BS}	0% | 0.% | 0.5% | 0.%	0	Double	0%	
+on	0.25	0.5{BS}{BS}	0% | 0.% | 0.5% | 0.% | 0%	0	Double	0%	
+on	0.25	-5{Del}	- | -5% | -5	-5	Double	-500%	
+on	0.25	-5{BS}	- | -5% | -%	0.25	Double	25%	refused
+on	0.25	-5{BS}{BS}	- | -5% | -% | %	%	String	%	
+on	0.25	{F2}{BS}	25% | 25	25	Double	2500%	
+on	0.25	{F2}{BS}{BS}	25% | 25 | 2	2	Double	200%	
+on	0.25	{F2}{BS}7	25% | 25 | 257	257	Double	25700%	
+on	0.25	{F2}{L}{Del}	25% | 25% | 25	25	Double	2500%	
+on	0.25	{F2}{L}{BS}	25% | 25% | 2%	0.02	Double	2%	
+on	0.25	{F2}{H}{Del}	25% | 25% | 5%	0.05	Double	5%	
+on	0.25	{BS}5	 | 5	5	Double	500%	
+on	0.25	{BS}5{Del}	 | 5 | 5	5	Double	500%	
+on	0.25	{Del}5	 | 5%	0.05	Double	5%	
+off	0.25	5{Del}	5 | 5	5	Double	500%	
+off	0.25	5{Del}6	5 | 5 | 56	56	Double	5600%	
+off	0.25	5{Del}{Del}	5 | 5 | 5	5	Double	500%	
+off	0.25	5{BS}	5 | 		empty		
+off	0.25	5{BS}6	5 |  | 6	6	Double	600%	
+off	0.25	5{BS}{BS}	5 |  | 		empty		
+off	0.25	5{BS}{Del}	5 |  | 		empty		
+off	0.25	5{BS}{Del}6	5 |  |  | 6	6	Double	600%	
+off	0.25	12{BS}	1 | 12 | 1	1	Double	100%	
+off	0.25	12{Del}	1 | 12 | 12	12	Double	1200%	
+off	0.25	12{BS}{BS}	1 | 12 | 1 | 		empty		
+off	0.25	12{Del}{BS}{BS}3	1 | 12 | 12 | 1 |  | 3	3	Double	300%	
+off	0.25	5%{BS}	5 | 5% | 5	5	Double	500%	
+off	0.25	5%{Del}	5 | 5% | 5%	0.05	Double	5%	
+off	0.25	5%{BS}{BS}	5 | 5% | 5 | 		empty		
+off	0.25	5{F2}{End}{BS}	5 | 5 | 5 | 		empty		
+off	0.25	5{F2}{End}{BS}6	5 | 5 | 5 |  | 6	6	Double	600%	
+off	0.25	5{F2}{R}{BS}	5 | 5 | 5 | 		empty		
+off	0.25	5{F2}{L}{Del}	5 | 5 | 5 | 		empty		
+off	0.25	5{F2}{L}{Del}6	5 | 5 | 5 |  | 6	6	Double	600%	
+off	0.25	12{F2}{H}{Del}	1 | 12 | 12 | 12 | 2	2	Double	200%	
+off	0.25	0.5{BS}	0 | 0. | 0.5 | 0.	0	Double	0%	
+off	0.25	0.5{BS}{BS}	0 | 0. | 0.5 | 0. | 0	0	Double	0%	
+off	0.25	-5{Del}	- | -5 | -5	-5	Double	-500%	
+off	0.25	-5{BS}	- | -5 | -	-	String	-	
+off	0.25	-5{BS}{BS}	- | -5 | - | 		empty		
+off	0.25	{F2}{BS}	25% | 25	25	Double	2500%	
+off	0.25	{F2}{BS}{BS}	25% | 25 | 2	2	Double	200%	
+off	0.25	{F2}{BS}7	25% | 25 | 257	257	Double	25700%	
+off	0.25	{F2}{L}{Del}	25% | 25% | 25	25	Double	2500%	
+off	0.25	{F2}{L}{BS}	25% | 25% | 2%	0.02	Double	2%	
+off	0.25	{F2}{H}{Del}	25% | 25% | 5%	0.05	Double	5%	
+off	0.25	{BS}5	 | 5	5	Double	500%	
+off	0.25	{BS}5{Del}	 | 5 | 5	5	Double	500%	
+off	0.25	{Del}5	 | 5	5	Double	500%	

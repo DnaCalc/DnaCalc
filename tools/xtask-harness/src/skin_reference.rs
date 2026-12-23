@@ -1061,6 +1061,8 @@ pub fn reference(root: &Path) -> Result<Reference, String> {
             "of": case.of,
             "set": case.set,
             "needs_workbook": case.workbook.is_some(),
+            // `blank`, or a workbook of the examples folder.
+            "workbook": case.workbook,
             "path": first.path,
             "reason": first.reason,
             "schema_refuses": by_schema.first().map(|(path, reason)| json!({ "path": path, "reason": reason })),
