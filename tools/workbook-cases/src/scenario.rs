@@ -63,10 +63,10 @@ use calc_host::value::{
 };
 use calc_host::{
     ArrayKind, Axis, AxisChange, AxisEdit, CalcMode, CalcScope, CellEdit, CellInput, CellText,
-    EvalSelection, FiniteNumber, FormatPatch, FormatProfile, FormulaForm, HostOptions, HostProgress,
-    HostSession, HostState, IterationSettings, MemorySource, NameEdit, NameScope, OpenPolicy,
-    PackageRead, ProjectedValue, ProjectionRequest, Selection, SheetChange, SkinIntent, SortKey,
-    SortOptions, TableChange, ValueChange, WorkbookCommand, current_region, project,
+    EvalSelection, FiniteNumber, FormatPatch, FormatProfile, FormulaForm, HostOptions,
+    HostProgress, HostSession, HostState, IterationSettings, MemorySource, NameEdit, NameScope,
+    OpenPolicy, PackageRead, ProjectedValue, ProjectionRequest, Selection, SheetChange, SkinIntent,
+    SortKey, SortOptions, TableChange, ValueChange, WorkbookCommand, current_region, project,
 };
 use calc_verdict::sha256_hex;
 use serde_json::{Map, Value};
@@ -381,6 +381,11 @@ pub(crate) enum Step {
         table: String,
         to: String,
     },
+    TableColumnFormula {
+        table: String,
+        column: String,
+        formula: String,
+    },
     Merge {
         range: RangeRef,
     },
@@ -405,7 +410,14 @@ pub(crate) enum Step {
 pub(crate) fn only_fuzzed(op: &str) -> bool {
     matches!(
         op,
-        "undo" | "redo" | "table-rename" | "merge" | "unmerge" | "number-format" | "displayed-precision"
+        "undo"
+            | "redo"
+            | "table-rename"
+            | "table-column-formula"
+            | "merge"
+            | "unmerge"
+            | "number-format"
+            | "displayed-precision"
     )
 }
 
@@ -424,7 +436,7 @@ pub(crate) fn kind_of(op: &str) -> &'static str {
         "iteration" | "max-iterations" | "max-change" => "iteration",
         "data-table" => "data-table",
         "undo" | "redo" => "history",
-        "table-resize" | "table-rename" => "table",
+        "table-resize" | "table-rename" | "table-column-formula" => "table",
         "merge" | "unmerge" | "number-format" => "format",
         "displayed-precision" => "calc-control",
         "wait-async" | "wait" => "async",
@@ -749,6 +761,14 @@ pub(crate) fn read_step(op: &str, args: &[Value]) -> Result<Step, String> {
             Step::TableRename {
                 table: text(0)?,
                 to: text(1)?,
+            }
+        }
+        "table-column-formula" => {
+            arity(3)?;
+            Step::TableColumnFormula {
+                table: text(0)?,
+                column: text(1)?,
+                formula: text(2)?,
             }
         }
         "merge" => {
@@ -1832,10 +1852,20 @@ pub(crate) fn apply(
             send(session, SkinIntent::Edit { edits }, drive)
         }
         // Range.Table.
-        Step::DataTable { range, row_input, column_input } => {
+        Step::DataTable {
+            range,
+            row_input,
+            column_input,
+        } => {
             let host = session.host();
-            let input = |cell: &Option<CellRef>| cell.as_ref().map(|cell| key_of(host, cell)).transpose();
-            let edits = calc_host::prepare_data_table(host, area_of(host, range)?, input(row_input)?, input(column_input)?)?;
+            let input =
+                |cell: &Option<CellRef>| cell.as_ref().map(|cell| key_of(host, cell)).transpose();
+            let edits = calc_host::prepare_data_table(
+                host,
+                area_of(host, range)?,
+                input(row_input)?,
+                input(column_input)?,
+            )?;
             send(session, SkinIntent::Edit { edits }, drive)
         }
         // ListObject.Resize.
@@ -1848,14 +1878,41 @@ pub(crate) fn apply(
             let (part, name) = (table_part(session.host(), table)?, to.clone());
             change_table(session, TableChange::Rename { part, name }, drive)
         }
+        Step::TableColumnFormula {
+            table,
+            column,
+            formula,
+        } => {
+            let part = table_part(session.host(), table)?;
+            let tables = session.host().model().definitions().tables();
+            let columns = tables
+                .iter()
+                .find(|held| held.part == part)
+                .map(|held| &held.columns);
+            let place = columns.and_then(|columns| columns.iter().position(|name| name == column));
+            let place = place.ok_or_else(|| format!("table {table} has no column {column:?}"))?;
+            let change = TableChange::CalculatedColumn {
+                part,
+                column: place as u32 + 1,
+                formula: Some(formula.clone()),
+            };
+            change_table(session, change, drive)
+        }
         Step::Merge { range } => {
             let areas = vec![area_of(session.host(), range)?];
-            let command = WorkbookCommand::MergeCells { areas, across: false };
+            let command = WorkbookCommand::MergeCells {
+                areas,
+                across: false,
+            };
             send(session, SkinIntent::Command(command), drive)
         }
         Step::Unmerge { range } => {
             let areas = vec![area_of(session.host(), range)?];
-            send(session, SkinIntent::Command(WorkbookCommand::UnmergeCells { areas }), drive)
+            send(
+                session,
+                SkinIntent::Command(WorkbookCommand::UnmergeCells { areas }),
+                drive,
+            )
         }
         Step::NumberFormat { range, code } => {
             let areas = vec![area_of(session.host(), range)?];
@@ -1863,7 +1920,11 @@ pub(crate) fn apply(
                 number_format: Some(code.clone()),
                 ..FormatPatch::default()
             };
-            send(session, SkinIntent::Command(WorkbookCommand::FormatCells { areas, patch }), drive)
+            send(
+                session,
+                SkinIntent::Command(WorkbookCommand::FormatCells { areas, patch }),
+                drive,
+            )
         }
         Step::DisplayedPrecision => send(session, SkinIntent::SetDisplayedPrecision, drive),
         // The add-in's calls returned while the step before settled (`settle`); nothing is
@@ -1889,14 +1950,25 @@ fn table_part(host: &HostState, table: &str) -> Result<String, String> {
     let tables = host.model().definitions().tables();
     tables
         .iter()
-        .find(|held| workbook_names_equal(&held.display_name, table) || workbook_names_equal(&held.name, table))
+        .find(|held| {
+            workbook_names_equal(&held.display_name, table)
+                || workbook_names_equal(&held.name, table)
+        })
         .map(|held| held.part.clone())
         .ok_or_else(|| format!("the workbook holds no table {table:?}"))
 }
 
-fn change_table(session: &mut HostSession, change: TableChange, drive: &mut Drive) -> Result<(), String> {
+fn change_table(
+    session: &mut HostSession,
+    change: TableChange,
+    drive: &mut Drive,
+) -> Result<(), String> {
     let revision = session.host().revision().get();
-    send(session, SkinIntent::Command(WorkbookCommand::Table { revision, change }), drive)
+    send(
+        session,
+        SkinIntent::Command(WorkbookCommand::Table { revision, change }),
+        drive,
+    )
 }
 
 /// The locale profile of a user culture with these separators.

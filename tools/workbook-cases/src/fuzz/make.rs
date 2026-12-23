@@ -26,7 +26,9 @@ const TABLE_COLUMNS: [&str; 3] = ["Qty", "Price", "Total"];
 const FORMS: [(&str, &[&str]); 16] = [
     (
         "arithmetic",
-        &["^+^", "^-^", "^*~", "^/^", "-^", "^^~", "(^+^)*^", "^%"],
+        &[
+            "^+^", "^-^", "^*~", "^/^", "@/3", "-^", "^^~", "(^+^)*^", "^%",
+        ],
     ),
     ("compare", &["^>^", "^=^", "^<>?", "^&^", "^&?"]),
     (
@@ -225,7 +227,7 @@ const FORMS: [(&str, &[&str]); 16] = [
 ];
 
 /// The kinds of step, and how often each is taken in a case made around something else.
-const STEPS: [(&str, u32); 31] = [
+const STEPS: [(&str, u32); 32] = [
     ("set", 30),
     ("formula", 18),
     ("clear", 6),
@@ -247,6 +249,7 @@ const STEPS: [(&str, u32); 31] = [
     ("rename-name", 1),
     ("table-resize", 2),
     ("table-rename", 1),
+    ("table-column-formula", 1),
     ("merge", 2),
     ("unmerge", 1),
     ("number-format", 2),
@@ -283,9 +286,24 @@ struct Maker<'a> {
     sheets: Vec<String>,
     names: Vec<String>,
     tables: Vec<String>,
+    /// Cells known to hold a formula.
+    formulas: Vec<(String, At)>,
+    /// Precision is as displayed: a number format then changes values.
+    precise: bool,
     /// The kinds of formula and step this case is made around.
     form: Option<&'a str>,
     step: Option<&'a str>,
+}
+
+/// The kind of formula that a kind of step has the most to change in: a case made around the step has more of them.
+fn companion(step: &str) -> Option<&'static str> {
+    match step {
+        "table-resize" | "table-rename" | "table-column-formula" => Some("table"),
+        "merge" | "unmerge" => Some("spill"),
+        "number-format" | "displayed-precision" => Some("arithmetic"),
+        "name" | "delete-name" | "rename-name" => Some("name"),
+        _ => None,
+    }
 }
 
 fn quoted(sheet: &str) -> String {
@@ -373,7 +391,15 @@ impl Maker<'_> {
                 }
             };
         }
-        let around = self.form.filter(|_| depth == 2 && self.rng.percent(60));
+        if self.precise && depth == 2 && self.rng.percent(35) {
+            // A value that each number format rounds to another.
+            let pattern = *self
+                .rng
+                .pick(&["@/3", "^/7", "@*0.37", "SUM(%)/3", "2/3", "@+1/3"]);
+            return self.fill(pattern, 1);
+        }
+        let around = self.form.or_else(|| self.step.and_then(companion));
+        let around = around.filter(|_| depth == 2 && self.rng.percent(60));
         let index = match around {
             Some(form) => FORMS.iter().position(|(name, _)| *name == form),
             // Without this a workbook with a table seldom has a formula that reads it.
@@ -543,12 +569,61 @@ impl Maker<'_> {
         if !self.tables.is_empty() && self.rng.percent(6) {
             return "table-resize";
         }
+        if self.precise && self.rng.percent(20) {
+            return "number-format";
+        }
         let weights: Vec<f64> = STEPS.iter().map(|(_, weight)| f64::from(*weight)).collect();
         let kind = STEPS[self.rng.weighted(&weights).expect("some weight")].0;
-        if matches!(kind, "table-resize" | "table-rename") && self.tables.is_empty() {
+        if matches!(
+            kind,
+            "table-resize" | "table-rename" | "table-column-formula"
+        ) && self.tables.is_empty()
+        {
             return "set";
         }
         kind
+    }
+
+    /// A formula for the cell `at`: now and then one that spills over, or else reads, the cells below it.
+    fn formula_in(&mut self, at: At) -> String {
+        if !self
+            .rng
+            .percent(if self.form == Some("spill") { 15 } else { 3 })
+        {
+            return self.formula();
+        }
+        let rows = 1 + self.rng.below(3) as u32;
+        let below = range_name((at.0 + 1, at.1), (at.0 + rows, at.1));
+        let test = cell_name(self.at());
+        let rows = rows + 1;
+        match self.rng.below(3) {
+            0 => format!("=IF({test},SEQUENCE({rows}),SUM({below}))"),
+            1 => format!("=IF({test},SUM({below}),SEQUENCE({rows}))"),
+            _ => format!("=IFERROR(SEQUENCE({rows})/{test},COUNT({below}))"),
+        }
+    }
+
+    /// The step that makes the last column of a table a calculated one.
+    fn column_formula(&mut self) -> Vec<Value> {
+        let index = self.rng.below(self.tables.len().max(1));
+        let table = self
+            .tables
+            .get(index)
+            .map_or(TABLE_NAMES[0], String::as_str);
+        let formula = *self.rng.pick(&[
+            "[@Qty]*[@Price]",
+            "[@Qty]*2",
+            "E2+F2",
+            "SUM(E2:F2)",
+            "$A$1*E2",
+            "SUM([Qty])",
+        ]);
+        vec![
+            json!("table-column-formula"),
+            json!(table),
+            json!(TABLE_COLUMNS[2]),
+            json!(formula),
+        ]
     }
 
     fn step(&mut self) -> Vec<Value> {
@@ -560,8 +635,11 @@ impl Maker<'_> {
                 step.push(self.constant());
             }
             "formula" => {
-                step.push(json!(self.cell_ref()));
-                step.push(json!(self.formula()));
+                let (sheet, at) = (self.sheet(), self.at());
+                step.push(json!(format!("{sheet}!{}", cell_name(at))));
+                self.formulas.push((sheet, at));
+                let formula = self.formula_in(at);
+                step.push(json!(formula));
             }
             "type" => {
                 step.push(json!(self.cell_ref()));
@@ -649,13 +727,20 @@ impl Maker<'_> {
                 let index = self.rng.below(self.tables.len().max(1));
                 let sheet = self.sheets.get(index).unwrap_or(&self.sheets[0]).clone();
                 let last = 3 + self.rng.below(7);
-                let table = self.tables.get(index).map_or(TABLE_NAMES[0], String::as_str);
+                let table = self
+                    .tables
+                    .get(index)
+                    .map_or(TABLE_NAMES[0], String::as_str);
                 step.extend([json!(table), json!(format!("{sheet}!E1:G{last}"))]);
             }
+            "table-column-formula" => return self.column_formula(),
             "table-rename" => {
                 let index = self.rng.below(self.tables.len().max(1));
                 let to = (*self.rng.pick(&TABLE_NAMES)).to_owned();
-                let table = self.tables.get(index).map_or(TABLE_NAMES[0], String::as_str);
+                let table = self
+                    .tables
+                    .get(index)
+                    .map_or(TABLE_NAMES[0], String::as_str);
                 step.extend([json!(table), json!(to)]);
                 if !self.tables.contains(&to)
                     && let Some(held) = self.tables.get_mut(index)
@@ -665,12 +750,27 @@ impl Maker<'_> {
             }
             "merge" | "unmerge" => {
                 let (sheet, at) = (self.sheet(), self.at());
-                let last = (at.0 + self.rng.below(3) as u32, at.1 + 1 + self.rng.below(2) as u32);
+                let last = (
+                    at.0 + self.rng.below(3) as u32,
+                    at.1 + 1 + self.rng.below(2) as u32,
+                );
                 step.push(json!(format!("{sheet}!{}", range_name(at, last))));
             }
             "number-format" => {
-                step.push(json!(self.range_ref()));
-                step.push(json!(*self.rng.pick(&["0", "0.0", "0%", "0.00", "General"])));
+                // Mostly a formula's own cell, whose value the format can change under precision as displayed.
+                let own = if self.formulas.is_empty() || self.rng.percent(30) {
+                    None
+                } else {
+                    Some(self.rng.pick(&self.formulas).clone())
+                };
+                let own = own.filter(|(sheet, _)| self.sheets.contains(sheet));
+                step.push(match own {
+                    Some((sheet, at)) => json!(format!("{sheet}!{}", range_name(at, at))),
+                    None => json!(self.range_ref()),
+                });
+                step.push(json!(
+                    *self.rng.pick(&["0", "0.0", "0%", "0.00", "General"])
+                ));
             }
             "calc-mode" => step.push(json!(*self.rng.pick(&["manual", "automatic", "automatic"]))),
             "calculate-sheet" => step.push(json!(self.sheet())),
@@ -694,7 +794,8 @@ impl Maker<'_> {
         if tables {
             // A second one has the same columns at the same places, so that a formula in it reads the same.
             let count = 1 + usize::from(self.sheets.len() > 1 && self.rng.percent(50));
-            self.tables.extend(TABLE_NAMES[..count].iter().map(|name| (*name).to_owned()));
+            self.tables
+                .extend(TABLE_NAMES[..count].iter().map(|name| (*name).to_owned()));
         }
         for index in 0..self.sheets.len() {
             let mut sheet = Sheet {
@@ -708,10 +809,12 @@ impl Maker<'_> {
                 }
             }
             if let Some(table) = self.tables.get(index).cloned() {
+                // With the same formula in every row the column is a calculated one, which new rows get too.
+                let calculated = self.rng.percent(60);
                 for (column, name) in TABLE_COLUMNS.iter().enumerate() {
                     sheet.cells.insert((1, 5 + column as u32), json!(*name));
                     for row in 2..=4 {
-                        let value = if column == 2 && self.rng.percent(60) {
+                        let value = if column == 2 && (calculated || self.rng.percent(40)) {
                             json!("=[@Qty]*[@Price]")
                         } else {
                             json!(1 + self.rng.below(5))
@@ -732,7 +835,8 @@ impl Maker<'_> {
                 if !(sheet.tables.is_empty() && sheet.arrays.is_empty()) && at.1 >= 5 {
                     continue;
                 }
-                sheet.cells.insert(at, json!(self.formula()));
+                sheet.cells.insert(at, json!(self.formula_in(at)));
+                self.formulas.push((self.sheets[index].clone(), at));
             }
             if self.rng.percent(8) {
                 let first = (6 + self.rng.below(3) as u32, 4);
@@ -807,15 +911,31 @@ pub(crate) fn make(arm: &str, held: Option<(&Case, &Case)>, rng: &mut Rng) -> Ca
         sheets,
         names: Vec::new(),
         tables: Vec::new(),
+        formulas: Vec::new(),
+        precise: false,
         form: arm.strip_prefix("new/formula/"),
         step: arm.strip_prefix("new/step/"),
     };
+    let formats = matches!(maker.step, Some("number-format" | "displayed-precision"));
+    maker.precise = maker.rng.percent(if formats { 80 } else { 4 });
     let mut case = maker.workbook();
+    if maker.precise {
+        case.steps.push(vec![json!("displayed-precision")]);
+    }
+    if maker.step == Some("table-resize") && maker.rng.percent(60) {
+        // New rows get the formula of a calculated column.
+        case.steps.push(maker.column_formula());
+    }
     for _ in 0..3 + maker.rng.below(12) {
         let step = maker.step();
         case.steps.push(step);
     }
-    if maker.rng.percent(25) {
+    // These steps leave the most to do under manual calculation.
+    let alone = matches!(
+        maker.step,
+        Some("calculate-sheet" | "calculate-range" | "table-resize" | "table-column-formula")
+    );
+    if maker.rng.percent(if alone { 60 } else { 25 }) {
         let sheet = maker.rng.pick(&case.sheets).name.clone();
         by_hand(&mut case.steps, &sheet, maker.rng);
     }
@@ -920,11 +1040,20 @@ fn changed(change: &str, case: &Case, other: &Case, rng: &mut Rng) -> Case {
 
 fn maker_after<'a>(case: &Case, steps: usize, rng: &'a mut Rng) -> Maker<'a> {
     let (sheets, names, tables) = known(case, steps);
+    let is_formula = |value: &Value| value.as_str().is_some_and(|text| text.starts_with('='));
+    let formulas = case.sheets.iter().flat_map(|sheet| {
+        let held = sheet.cells.iter().filter(|(_, value)| is_formula(value));
+        held.map(|(at, _)| (sheet.name.clone(), *at))
+    });
     Maker {
         rng,
         sheets,
         names,
         tables,
+        formulas: formulas.collect(),
+        precise: case.steps[..steps]
+            .iter()
+            .any(|step| step[0] == "displayed-precision"),
         form: None,
         step: None,
     }

@@ -41,7 +41,8 @@ pub struct JsInvocation {
 /// guest execution, its limits, and conversion between guest values and prepared worksheet values.
 /// An engine that runs a script's jobs between calls also takes functions that return a Promise: it starts
 /// them with `invoke_async` and hands their results over later in `take_settled`. The other engines keep the
-/// defaults, and streaming functions still need an extension (dc-26wtr.7).
+/// defaults. A streaming function is started the same way: its request stays open and settles once for every
+/// value, until it is cancelled.
 pub trait JsEngine: fmt::Debug {
     fn load_module(&mut self, id: &str, source: &str) -> Result<(), JsHostError>;
     fn register_functions(&mut self, metadata: &FunctionsMetadata) -> Result<(), JsHostError>;
@@ -65,7 +66,7 @@ pub trait JsEngine: fmt::Debug {
     ) -> Result<JsStart, JsHostError> {
         self.invoke_sync(spec, arguments, invocation).map(JsStart::Value)
     }
-    /// The Promises that settled since the last time, each once.
+    /// The Promises that settled since the last time, each once, and the new values of streaming functions.
     fn take_settled(&mut self) -> Vec<JsSettled> {
         Vec::new()
     }

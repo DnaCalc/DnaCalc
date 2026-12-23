@@ -3,6 +3,7 @@
 mod callable;
 mod engine;
 mod metadata;
+mod streams;
 #[cfg(any(all(feature = "engine-quickjs", not(target_arch = "wasm32")), all(feature = "engine-v8", not(target_arch = "wasm32")), all(feature = "engine-browser", target_arch = "wasm32"), all(feature = "engine-boa", not(target_arch = "wasm32"))))]
 mod office_api;
 
@@ -22,6 +23,7 @@ mod browser_guest;
 mod boa_backend;
 
 pub use callable::JsAddin;
+pub use streams::{JsStreams, StreamNews};
 pub use engine::{ExecLimits, JsArgument, JsEngine, JsHostError, JsInvocation, JsSettled, JsStart};
 pub use metadata::{
     DataType, Dimensionality, FunctionOptions, FunctionResult, FunctionSpec, FunctionsMetadata,

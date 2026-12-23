@@ -1124,7 +1124,8 @@ impl Run<'_, '_> {
                 self.invocation
                     .as_ref()
                     .is_some_and(|frame| frame.single_threaded),
-            );
+            )
+            .with_full_calculation(self.invocation.as_ref().and_then(|frame| frame.full_calculation));
             let id = frame.id;
             let record = self.user_function_effects.as_deref_mut().map(|effects| {
                 effects.calls += 1;

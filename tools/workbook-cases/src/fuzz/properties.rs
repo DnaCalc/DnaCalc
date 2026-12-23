@@ -428,14 +428,28 @@ fn lost_value(before: &State, now: &State, then: &State) -> Option<String> {
         if let Some((at, _)) = sheet.cells.iter().find(|(_, cell)| unvalued(cell)) {
             return Some(format!("{}!{} shows no value", sheet.name, cell_name(*at)));
         }
-        if then.circular || before.book.sheets.iter().any(|other| other.name == sheet.name) {
+        if then.circular
+            || before
+                .book
+                .sheets
+                .iter()
+                .any(|other| other.name == sheet.name)
+        {
             continue;
         }
-        let was = then.book.sheets.iter().find(|other| other.name == sheet.name);
+        let was = then
+            .book
+            .sheets
+            .iter()
+            .find(|other| other.name == sheet.name);
         let shown = |at| sheet.cells.get(at).is_some_and(|cell| cell.value.is_some());
         for (at, cell) in was.into_iter().flat_map(|was| &was.cells) {
             if let Some(value) = cell.value.as_ref().filter(|_| !shown(at)) {
-                return Some(format!("{}!{} shows nothing, not {value}", sheet.name, cell_name(*at)));
+                return Some(format!(
+                    "{}!{} shows nothing, not {value}",
+                    sheet.name,
+                    cell_name(*at)
+                ));
             }
         }
     }
@@ -492,10 +506,18 @@ impl Checker<'_> {
             if state.circular {
                 continue;
             }
-            let calculate = k > 0 && self.case.steps[k - 1][0] == "calculate" && state.refused.is_none();
+            let calculate =
+                k > 0 && self.case.steps[k - 1][0] == "calculate" && state.refused.is_none();
             let waits = state.book.manual && !calculate;
             if waits && states[..=k].iter().any(State::unvalued) {
                 continue;
+            }
+            if let Some((what, detail)) = state.overrun.as_ref().filter(|_| !waits) {
+                return Err(Failure {
+                    property: Property::Settled,
+                    kind: format!("a spill covers {what}"),
+                    detail: format!("{}: {detail}", step_text(self.case, k)),
+                });
             }
             for sheet in &state.book.sheets {
                 for (at, cell) in &sheet.cells {
@@ -532,7 +554,11 @@ impl Checker<'_> {
 
     fn refusal(&mut self, states: &[State]) -> Result<(), Failure> {
         for k in 1..states.len() {
-            if let Some(why) = states[k].refused.as_ref().filter(|_| self.always_taken(&states[k - 1], k)) {
+            if let Some(why) = states[k]
+                .refused
+                .as_ref()
+                .filter(|_| self.always_taken(&states[k - 1], k))
+            {
                 return Err(Failure {
                     property: Property::Refusal,
                     kind: format!("Excel always takes this step: {}", without_numbers(why)),
@@ -562,7 +588,9 @@ impl Checker<'_> {
         let sheets = &before.book.sheets;
         let held = |place: usize| {
             let name = step.get(place).and_then(Value::as_str).unwrap_or_default();
-            sheets.iter().any(|sheet| sheet.name.eq_ignore_ascii_case(name))
+            sheets
+                .iter()
+                .any(|sheet| sheet.name.eq_ignore_ascii_case(name))
         };
         match step[0].as_str().unwrap_or_default() {
             "calculate" | "calculate-full" | "calculate-rebuild" => true,
@@ -570,7 +598,9 @@ impl Checker<'_> {
             "delete-sheet" => held(1) && sheets.len() > 1,
             "rename-sheet" => held(1) && !held(2),
             "move-sheet" => {
-                held(1) && (step.get(2).and_then(Value::as_u64)).is_some_and(|to| (1..=sheets.len() as u64).contains(&to))
+                held(1)
+                    && (step.get(2).and_then(Value::as_u64))
+                        .is_some_and(|to| (1..=sheets.len() as u64).contains(&to))
             }
             _ => false,
         }
@@ -773,7 +803,10 @@ impl Checker<'_> {
                     self.out.failures.push(Failure {
                         property: Property::Undo,
                         kind: format!("{word} leaves a cell without its value"),
-                        detail: format!("{word} to the state {}: {detail}", step_text(self.case, k)),
+                        detail: format!(
+                            "{word} to the state {}: {detail}",
+                            step_text(self.case, k)
+                        ),
                     });
                     return Ok(());
                 }
@@ -882,7 +915,11 @@ impl Checker<'_> {
         for sheet in &last.book.sheets {
             for (at, cell) in &sheet.cells {
                 // A data table's `=TABLE(,A1)` is shown and not entered.
-                let Some(formula) = cell.formula.as_ref().filter(|text| !text.starts_with("=TABLE(")) else {
+                let Some(formula) = cell
+                    .formula
+                    .as_ref()
+                    .filter(|text| !text.starts_with("=TABLE("))
+                else {
                     continue;
                 };
                 let place = format!("{}!{}", sheet.name, cell_name(*at));
@@ -896,7 +933,9 @@ impl Checker<'_> {
                 {
                     continue;
                 }
-                let stored = |session: &HostSession| calc_host::search::entry_text(session.host().model().cell(key));
+                let stored = |session: &HostSession| {
+                    calc_host::search::entry_text(session.host().model().cell(key))
+                };
                 let function_value = |text: &str| text.contains("_xleta.");
                 let before = stored(&session);
                 let mut drive = Drive::default();

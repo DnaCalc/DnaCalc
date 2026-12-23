@@ -24514,6 +24514,25 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("[data-dialog='insert-chart']")),
             Action::Wait(Check::Js("the second chart is there and selected", "document.querySelectorAll('[data-worksheet-chart]').length === 2 && document.querySelectorAll('[data-worksheet-chart][data-object-selected=true]').length === 1")),
+            // A funnel has the axis of its names, which takes a title and gridlines and can go.
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxisTitlesGallery",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxisTitlesGallery.vertical",
+            ]),
+            Action::Wait(Check::Js("the axis has a title", "(() => { const svg = atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]); return svg.includes('Axis Title'); })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery.major-horizontal",
+            ]),
+            Action::Wait(Check::Js("lines stand between the names", "(() => { const svg = atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]); return svg.includes('chart-gridline') && svg.includes('axis:1'); })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxesGallery",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxesGallery.vertical",
+            ]),
+            Action::Wait(Check::Js("the axis is gone", "(() => { const svg = atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]); return !svg.includes('axis:1') && !svg.includes('Axis Title'); })()")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },

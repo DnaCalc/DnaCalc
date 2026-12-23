@@ -1,0 +1,41 @@
+{
+  "case": "rows-inserted-through-a-data-table",
+  "description": "after step 2 [\"insert-rows\",\"DT\",3,2]: DT!D3 =TABLE(,A1) shows None, empty",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "rows-inserted-through-a-data-table",
+    "detail": "after step 2 [\"insert-rows\",\"DT\",3,2]: DT!D3 =TABLE(,A1) shows None, empty",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "settled",
+    "seed": 43,
+    "signature": "settled | no value | data-table insert-rows | "
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "data-table",
+      "DT!C1:D6",
+      null,
+      "DT!A1"
+    ],
+    [
+      "insert-rows",
+      "DT",
+      3,
+      2
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "DT"
+      }
+    ]
+  }
+}

@@ -7,7 +7,8 @@ use calc_fml::{
 use calc_host::value::{CalcValue, CellKey, GridArea, SheetId};
 use calc_host::{
     AsyncDisposition, CalcMode, HostOptions, HostProgress, HostSession, Interest, MemorySource,
-    OpenPolicy, ProjectedValue, ProjectionRequest, SkinIntent, WorkBudget, project,
+    OpenPolicy, ProjectedValue, ProjectionRequest, RtdConnection, RtdConnector, RtdDisposition, RtdLease, SkinIntent,
+    TopicKey, WorkBudget, project,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -83,6 +84,38 @@ impl UserFunctionInvocation for Waiting {
     }
 }
 
+/// `LIVE(x)` shows the latest value pushed for x, 0 at first, and never waits. The same object connects its
+/// topics, each under the lease 1.
+#[derive(Debug)]
+struct Live;
+
+fn live(name: &str) -> TopicKey {
+    TopicKey::new("Live", "", &[name.to_owned()])
+}
+
+impl RtdConnector for Live {
+    fn connect(&self, _: &TopicKey, _: CellKey, _: bool) -> Result<RtdConnection, String> {
+        Ok(RtdConnection { lease: RtdLease(1), provisional: Some((1, CalcValue::number(0.0))) })
+    }
+}
+
+impl UserFunction for Live {
+    fn allows_concurrent_async(&self) -> bool {
+        true
+    }
+    fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
+        Err("the test functions need a context".into())
+    }
+    fn call_with_context(
+        &self,
+        arguments: &[CalcValue],
+        context: &mut dyn UserFunctionContext,
+    ) -> Result<CalcValue, String> {
+        let read = context.read_topic(&live(&text(&arguments[0])), false)?;
+        Ok(read.value.expect("a connected topic has a value").1)
+    }
+}
+
 struct Book {
     session: HostSession,
     sheet: SheetId,
@@ -105,7 +138,9 @@ impl Book {
             let provider = Provider { entries: Rc::clone(&entries), requests: Rc::clone(&requests), waits };
             functions.register(name, Rc::new(provider)).unwrap();
         }
+        functions.register("LIVE", Rc::new(Live)).unwrap();
         session.set_user_functions(functions);
+        session.set_rtd_connector(Rc::new(Live));
         if seen {
             session.subscribe(Interest::Sheet(sheet), Box::new(|_| {})).unwrap();
         }
@@ -150,6 +185,12 @@ impl Book {
         let answer = self.session.complete_async(&token, value);
         self.run();
         answer
+    }
+    /// A new value for `LIVE(name)`, and the calculation that shows it.
+    fn push(&mut self, name: &str, sequence: u64, value: f64) {
+        let pushed = self.session.update_rtd(live(name), RtdLease(1), sequence, number(value));
+        assert_eq!(pushed, RtdDisposition::Accepted);
+        self.calculate();
     }
     fn answer(&mut self, address: &str, value: f64) {
         assert_eq!(self.answer_with(address, CalcValue::number(value)), AsyncDisposition::Accepted);
@@ -365,6 +406,50 @@ fn an_edit_while_calls_wait_starts_them_again_and_drops_the_old_results() {
         book.answer("B1", 90.0);
         book.shows(&[("C1", "110")]);
         assert_eq!(*book.entries.borrow(), ["SLOW 1", "SLOW 2", "SLOW 9", "SLOW 2"]);
+    });
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_pushed_value_shows_while_a_call_waits_and_does_not_start_it_again() {
+    // Excel shows a stream's values while a Promise is pending (async-mechanisms-excel.md, ww11).
+    let cells = [
+        ("A1", "1"),
+        ("B1", "=SLOW(A1)"),
+        ("C1", "=B1+D1"),
+        ("D1", "=LIVE(7)"),
+        ("E1", "=D1+100"),
+        ("F1", "=SLOW(D1)"),
+    ];
+    each(&cells, |mut book| {
+        book.calculate();
+        book.waits(&["B1", "F1"]);
+        for (sequence, value) in [(2, 71.0), (3, 72.0), (4, 73.0)] {
+            book.push("7", sequence, value);
+            book.shows(&[("B1", "-"), ("D1", &value.to_string()), ("E1", &(value + 100.0).to_string())]);
+            book.waits(&["B1", "F1"]);
+        }
+        book.answer("B1", 10.0);
+        book.shows(&[("B1", "10"), ("C1", "83")]);
+        book.answer("F1", 5.0);
+        book.shows(&[("F1", "5")]);
+        // F1 reads the pushed value, so each one calls it again; B1 does not.
+        let mut entries = book.entries.borrow().clone();
+        entries.sort();
+        assert_eq!(entries, ["SLOW 0", "SLOW 1", "SLOW 71", "SLOW 72", "SLOW 73"]);
+    });
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_answer_that_arrives_just_before_a_pushed_value_is_used() {
+    each(&[("B1", "=SLOW(1)+1"), ("C1", "=B1*2"), ("D1", "=LIVE(7)")], |mut book| {
+        book.calculate();
+        let token = book.session.host().pending_async().remove(0);
+        assert_eq!(book.session.complete_async(&token, number(10.0)), AsyncDisposition::Accepted);
+        book.push("7", 2, 71.0);
+        book.shows(&[("B1", "11"), ("C1", "22"), ("D1", "71")]);
+        assert_eq!(*book.entries.borrow(), ["SLOW 1"]);
     });
 }
 
