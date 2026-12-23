@@ -39,10 +39,11 @@ pub(super) fn fixture(name: &str) -> Result<Vec<u8>, String> {
 
 type BuildResult = Result<(Vec<u8>, usize), Box<dyn std::error::Error>>;
 
-const FIXTURES: [(&str, fn() -> BuildResult); 20] = [
+const FIXTURES: [(&str, fn() -> BuildResult); 21] = [
     ("Budget", budget),
     ("ClassicTable", classic_table),
     ("ClassicNotes", classic_notes),
+    ("ClassicThreads", classic_threads),
     ("ClassicLinks", classic_links),
     ("ClassicCharts", || classic_charts(calc_doc::DisplayObjects::All)),
     ("ClassicChartsHidden", || classic_charts(calc_doc::DisplayObjects::Hidden)),
@@ -405,6 +406,41 @@ fn classic_notes() -> BuildResult {
         }));
         if !outcome.accepted() {
             return Err(format!("Could not add the Classic note: {outcome:?}").into());
+        }
+        Ok(())
+    })
+}
+
+/// A thread with a reply in B2 and a note in D4, for the notes pages.
+fn classic_threads() -> BuildResult {
+    use calc_host::{ReviewAction, ReviewSource, SkinIntent, WorkbookCommand};
+
+    let mut w = Fixture::new(&["Data"])?;
+    w.text(0, 1, 1, "Quarter plan");
+    w.number(0, 4, 4, 42.);
+    w.finish_with(|book| {
+        let sheet = book.host().sheets()[0].id();
+        for (row, column, threaded, reply, author, text) in [
+            (4, 4, false, false, "Analyst", "Forecast approved"),
+            (2, 2, true, false, "Analyst", "Is this right?"),
+            (2, 2, true, true, "Reviewer", "Yes."),
+        ] {
+            let parent = book.host().model().definitions().review_notes(sheet).iter()
+                .position(|note| reply && note.source.as_ref().is_some_and(ReviewSource::threaded)).map(|index| index as u32);
+            let outcome = book.dispatch(SkinIntent::Command(WorkbookCommand::ReviewAction {
+                at: CellKey::new(sheet, row, column)?,
+                revision: book.host().revision().get(),
+                action: ReviewAction::Create {
+                    parent,
+                    threaded,
+                    author: author.into(),
+                    text: text.into(),
+                    timestamp: if threaded { "2026-12-23T08:42:00Z".into() } else { String::new() },
+                },
+            }));
+            if !outcome.accepted() {
+                return Err(format!("Could not add the thread: {outcome:?}").into());
+            }
         }
         Ok(())
     })

@@ -24491,10 +24491,44 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Print writes threads and notes on one page at the end, with the labels right-aligned",
+        actions: &[
+            Action::WriteCast("ClassicThreads"),
+            Action::UploadDownloadTo("ClassicThreads.xlsx", "open-file"),
+            Action::Wait(Check::Text("[data-cell=A1]", "Quarter plan")),
+            Action::Print(false),
+            Action::Wait(Check::Count("[data-print-page]", 1)),
+            Action::Click("print-notes"),
+            Action::Wait(Check::Count("[data-print-page='2'] .dna-print-note", 2)),
+            Action::Wait(Check::Text("[data-print-page='2'] .dna-print-note span:nth-child(2)", "B2")),
+            Action::Wait(Check::Text("[data-print-page='2'] .dna-print-note span:nth-child(3)", "Comment:")),
+            Action::Wait(Check::Text("[data-print-page='2'] .dna-print-note span:nth-child(4)", "Analyst")),
+            Action::Wait(Check::Text("[data-print-page='2'] .dna-print-note span:nth-child(9)", "Reply:")),
+            Action::CapturePrintPdf("classic-print-threads.b64"),
+        ],
+        checks: &[
+            Check::Js("a comment's time is written for this computer", r#"(() => {
+                const line = document.querySelector("[data-print-page='2'] .dna-print-note span:nth-child(8)").textContent;
+                const at = new Date("2026-12-23T08:42:00Z");
+                return line.startsWith(at.toLocaleDateString()) && line.includes(':42') && !line.includes('Z');
+            })()"#),
+            Check::Js("the labels of both cells end at one place, and the texts begin at one place", r#"(() => {
+                const notes = [...document.querySelectorAll("[data-print-page='2'] .dna-print-note")];
+                const [thread, note] = notes.map(note => [note.children[0], note.children[1]].map(part => part.getBoundingClientRect()));
+                return Math.abs(thread[0].right - note[0].right) < 1 && Math.abs(thread[1].left - note[1].left) < 1;
+            })()"#),
+            Check::Js("the entry is as high as its lines", r#"(() => {
+                const page = document.querySelector("[data-print-page='2']");
+                const [thread, note] = page.querySelectorAll('.dna-print-note');
+                return thread.offsetHeight === 8 * 20 - 20 && note.offsetTop - thread.offsetTop === 8 * 20;
+            })()"#),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 646;
+const DIALOG_CASES: usize = 647;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29072,4 +29106,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-chart-design", 643),
     dialog_single_case("classic-draw-shapes", 644),
     dialog_single_case("classic-circular-references", 645),
+    dialog_single_case("classic-print-threads", 646),
 ];
