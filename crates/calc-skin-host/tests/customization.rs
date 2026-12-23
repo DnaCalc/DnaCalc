@@ -1,7 +1,8 @@
 //! A person's ribbon settings file through the contract (UI_PLAN U2.06, dc-8fl4w): the host reads it, keeps it
 //! whole, says what it holds, and writes it back with a page's edits and nothing else changed.
 //!
-//! The files here are written by hand from [MS-CUSTOMUI2]. No file Excel wrote has been read yet.
+//! The first files here are written by hand from [MS-CUSTOMUI2]. The last test reads the files Excel 16.0.20625
+//! wrote (crates/calc-doc/tests/fixtures/office_ui/README.md).
 
 use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, blank_package};
 use calc_skin::*;
@@ -80,8 +81,11 @@ fn dc_8fl4w__the_sample_hides_draw_alone_and_comes_back_byte_for_byte() {
     // Written with no edit, in both formats: the bytes that were read.
     let (name, revision, file) = page.write(&again.revision, Vec::new(), CustomizationFormat::OfficeUi).unwrap();
     assert_eq!((name.as_str(), &revision, file.as_str()), ("Excel.officeUI", &again.revision, other.as_str()));
-    let (name, _, file) = page.write(&again.revision, Vec::new(), CustomizationFormat::ExportedUi).unwrap();
-    assert_eq!((name.as_str(), file.as_str()), ("Excel Customizations.exportedUI", other.as_str()));
+    // As an export it begins with the command element Excel puts there, with the file's own prefix.
+    let (name, exported, file) = page.write(&again.revision, Vec::new(), CustomizationFormat::ExportedUi).unwrap();
+    assert_eq!((name.as_str(), file), ("Excel Customizations.exportedUI", format!("<q7:cmd app=\"Excel\" dt=\"1\" />{other}")));
+    // The export is the kept file now; as the settings file it loses the element again.
+    assert_eq!(page.write(&exported, Vec::new(), CustomizationFormat::OfficeUi).unwrap().2, other);
     // Without the toolbar element there is no toolbar.
     assert_eq!(page.read(&HIDES_DRAW.replace("<mso:qat/>", "")).unwrap().toolbar, None);
 }
@@ -135,7 +139,7 @@ fn dc_8fl4w__edits_change_their_own_tags_and_a_refused_edit_or_file_changes_noth
         UiEdit::Insert { parent: vec![1, 0, 0], index: 9, element: "control".into(), attributes: vec![("idQ".into(), "mso:Redo".into()), ("visible".into(), "true".into())] },
         UiEdit::Remove { path: vec![1, 0, 0, 1] },
     ];
-    let (_, revision, file) = page.write(&said.revision, edits, CustomizationFormat::ExportedUi).unwrap();
+    let (_, revision, file) = page.write(&said.revision, edits, CustomizationFormat::OfficeUi).unwrap();
     let expected = WHOLE
         .replace("<mso:tab idQ=\"mso:TabDrawInk\" visible=\"false\"/>", "<mso:tab idQ=\"mso:TabDrawInk\" visible=\"true\"/>")
         .replace("label=\"Letters\"", "label=\"Type\"")
@@ -173,4 +177,53 @@ fn dc_8fl4w__edits_change_their_own_tags_and_a_refused_edit_or_file_changes_noth
     // Without its bytes a read is refused.
     let (reply, _) = page.send(WorkbookRequest::ReadCustomization { format: CustomizationFormat::OfficeUi }, None);
     assert_eq!(reply, Message::Failure(Refusal::Invalid { reason: "The settings file is missing".into() }));
+}
+
+/// Native-only: the host opens a workbook package from memory through calc-host's native session.
+///
+/// Excel's own export, changed through the contract and written back as an export for Excel to import. With
+/// `DNACALC_WRITE_EXPORT=<path>` the written file is also put there, to be handed to Excel.
+#[test]
+#[allow(non_snake_case)]
+fn dc_8fl4w__excels_own_export_is_said_changed_and_written_in_both_formats() {
+    const EXCEL_CHANGED: &str = include_str!("../../calc-doc/tests/fixtures/office_ui/excel-changed.officeUI");
+    const EXCEL_EXPORTED: &str = include_str!("../../calc-doc/tests/fixtures/office_ui/excel-exported.exportedUI");
+    let page = Page::new();
+    let said = page.read(EXCEL_EXPORTED).unwrap();
+    assert_eq!(said.diagnostics, Vec::<String>::new());
+    // The same is said of the export and of the settings file.
+    let settings = Page::new().read(EXCEL_CHANGED).unwrap();
+    assert_eq!((&said.tabs, &said.toolbar, said.from_scratch), (&settings.tabs, &settings.toolbar, false));
+    let toolbar = said.toolbar.as_ref().unwrap();
+    assert_eq!((toolbar.shared.len(), toolbar.document.len()), (15, 0));
+    let shown: Vec<_> = toolbar.shared.iter().filter(|control| control.visible == Some(true)).map(|control| control.id.clone()).collect();
+    assert_eq!(shown, ["AutoSaveSwitch", "FileSave", "Undo", "Redo", "BordersGallery", "CalculateNow"].map(built_in));
+    let own = &said.tabs[0];
+    assert_eq!((own.path.as_slice(), &own.id, &own.at, own.label.as_deref()),
+        ([0, 1, 0].as_slice(), &Some(UiName::Custom("mso_c1.1BEB695D".into())), &Some(UiAnchor::Before(UiName::BuiltIn("TabInsert".into()))), Some("Own tab")));
+    assert_eq!(own.children[0].children.iter().map(|control| control.label.as_deref()).collect::<Vec<_>>(), [Some("Recalculate"), None, None]);
+    assert_eq!((&said.tabs[1].id, said.tabs[1].label.as_deref()), (&built_in("TabInsert"), Some("Put in")));
+    assert_eq!((&said.tabs[2].id, said.tabs[2].visible, said.tabs[2].children[0].visible), (&built_in("TabDrawInk"), Some(false), Some(false)));
+
+    // Rename the own tab and its first control, show Spelling on the toolbar, and add Bold to the own group.
+    let edits = vec![
+        set(&[0, 1, 0], "label", Some("DNA Calc tab")),
+        set(&[0, 1, 0, 0, 0], "label", Some("Compute")),
+        set(&[0, 0, 0, 7], "visible", Some("true")),
+        UiEdit::Insert { parent: vec![0, 1, 0, 0], index: 3, element: "control".into(), attributes: vec![("idQ".into(), "mso:Bold".into()), ("visible".into(), "true".into())] },
+    ];
+    let (name, revision, file) = page.write(&said.revision, edits, CustomizationFormat::ExportedUi).unwrap();
+    let expected = EXCEL_EXPORTED
+        .replace("label=\"Own tab\"", "label=\"DNA Calc tab\"")
+        .replace("label=\"Recalculate\"", "label=\"Compute\"")
+        .replace("<mso:control idQ=\"mso:Spelling\" visible=\"false\"/>", "<mso:control idQ=\"mso:Spelling\" visible=\"true\"/>")
+        .replace("<mso:control idQ=\"mso:ConditionalFormattingMenu\" visible=\"true\"/>", "<mso:control idQ=\"mso:ConditionalFormattingMenu\" visible=\"true\"/><mso:control idQ=\"mso:Bold\" visible=\"true\"/>");
+    assert_eq!((name.as_str(), file.as_str()), ("Excel Customizations.exportedUI", expected.as_str()));
+    assert!(file.starts_with("<mso:cmd app=\"Excel\" dt=\"1\" /><mso:customUI "));
+    if let Ok(path) = std::env::var("DNACALC_WRITE_EXPORT") {
+        std::fs::write(path, &file).unwrap();
+    }
+    // The settings file Excel would keep after importing it: the same without the command element.
+    let (name, _, kept) = page.write(&revision, Vec::new(), CustomizationFormat::OfficeUi).unwrap();
+    assert_eq!((name.as_str(), kept.as_str()), ("Excel.officeUI", expected.strip_prefix("<mso:cmd app=\"Excel\" dt=\"1\" />").unwrap()));
 }
