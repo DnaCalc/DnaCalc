@@ -736,11 +736,7 @@ fn preflight_output_collapsing(
                 "Pivot output cannot overwrite a table or array result",
             ));
         }
-        if host
-            .loaded()
-            .sheet(area.sheet())
-            .is_some_and(|s| s.merged_areas().iter().any(|m| overlaps(area, *m)))
-        {
+        if host.merged_areas(area.sheet()).iter().any(|merged| overlaps(area, *merged)) {
             return Err(fail("Pivot output cannot cross merged cells"));
         }
         if changed
@@ -859,6 +855,9 @@ fn direct_data_fills_to_clear(
                 sheet
                     .explicit_styles()
                     .filter_map(|(row, col, _)| CellKey::new(table.area.sheet(), row, col).ok())
+                    // The file's cells, where the rows and columns inserted and deleted since have put them.
+                    .filter_map(|at| host.axis_edits.iter().try_fold(GridArea::cell(at), |area, edit| calc_doc_model::moved_area(*edit, area)))
+                    .map(|area| area.first())
                     .filter(|&at| in_body(at)),
             );
         }
@@ -2197,7 +2196,7 @@ fn page_block_edits(
             || definitions.tables().iter().any(|t| overlaps(t.area, new))
             || definitions.arrays_meeting(new).next().is_some()
             || host.engine.spills().any(|s| overlaps(new, s.area()))
-            || host.loaded().sheet(new.sheet()).is_some_and(|s| s.merged_areas().iter().any(|m| overlaps(new, *m)))
+            || host.merged_areas(new.sheet()).iter().any(|merged| overlaps(new, *merged))
     };
     if new.iter().any(|&area| taken(area)) {
         return Ok(None);
@@ -3163,10 +3162,8 @@ pub(crate) fn prepare_create_layout(
     if revision != host.revision().get() {
         return Err(fail("The source changed; choose its fields again"));
     }
-    if host.loaded().workbook_part().ends_with(".bin") || !host.axis_edits.is_empty() {
-        return Err(fail(
-            "Save as XLSX and reopen before creating pivots after structural edits",
-        ));
+    if host.loaded().workbook_part().ends_with(".bin") {
+        return Err(fail("Save the workbook as XLSX and reopen it before creating a pivot"));
     }
     let before = host.model().definitions().pivots();
     if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
