@@ -15,7 +15,7 @@ use serde_json::json;
 use super::{model_batch, object_draw, paging, selected_areas};
 
 /// Entries that set one thing.
-const SETS: [(&str, &str, ChartState); 28] = [
+const SETS: [(&str, &str, ChartState); 31] = [
     ("grid.chart-title-none", "None", ChartState::Title(false)),
     ("grid.chart-title-above", "Above Chart", ChartState::Title(true)),
     ("grid.chart-legend-none", "None", ChartState::Legend(None)),
@@ -34,6 +34,9 @@ const SETS: [(&str, &str, ChartState); 28] = [
     ("grid.chart-labels-inside-base", "Inside Base", ChartState::Labels(Some(LabelPlace::InsideBase))),
     ("grid.chart-labels-outside-end", "Outside End", ChartState::Labels(Some(LabelPlace::OutsideEnd))),
     ("grid.chart-labels-best-fit", "Best Fit", ChartState::Labels(Some(LabelPlace::BestFit))),
+    ("grid.chart-data-table-none", "None", ChartState::DataTable(None)),
+    ("grid.chart-data-table-legend-keys", "With Legend Keys", ChartState::DataTable(Some(true))),
+    ("grid.chart-data-table-no-legend-keys", "No Legend Keys", ChartState::DataTable(Some(false))),
     ("grid.chart-error-bars-none", "None", ChartState::ErrorBars(None)),
     ("grid.chart-error-bars-standard-error", "Standard Error", ChartState::ErrorBars(Some(ErrorBars::StandardError))),
     ("grid.chart-error-bars-percentage", "Percentage", ChartState::ErrorBars(Some(ErrorBars::Percentage))),
@@ -125,6 +128,7 @@ fn edit(state: ChartState, chart: &SelectedChart) -> ChartEdit {
         ChartState::Legend(place) => ChartEdit::Legend(place),
         ChartState::Labels(place) => ChartEdit::Labels(place),
         ChartState::Lines(lines) => ChartEdit::Lines(lines),
+        ChartState::DataTable(keys) => ChartEdit::DataTable(keys),
         ChartState::UpDownBars(shown) => ChartEdit::UpDownBars(shown),
         ChartState::ErrorBars(bars) => ChartEdit::ErrorBars(bars),
         ChartState::NoTrendline | ChartState::Trendline => ChartEdit::Trendline(None),

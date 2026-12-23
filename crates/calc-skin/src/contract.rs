@@ -271,6 +271,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "ChartEdit", variant: "UpDownBars", minor: 58, feature: None },
     Added { family: "ChartEdit", variant: "ErrorBars", minor: 58, feature: None },
     Added { family: "ChartEdit", variant: "Trendline", minor: 58, feature: None },
+    Added { family: "ChartEdit", variant: "DataTable", minor: 58, feature: None },
+    Added { family: "DataTableFacts", variant: "*", minor: 58, feature: None },
     Added { family: "ChartLines", variant: "*", minor: 58, feature: None },
     Added { family: "ErrorBars", variant: "*", minor: 58, feature: None },
     Added { family: "ErrorBarFacts", variant: "*", minor: 58, feature: None },

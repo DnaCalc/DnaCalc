@@ -97,6 +97,19 @@ pub struct ChartFacts {
     /// What it shows of error bars, or none where it cannot have them. New in 1.58.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_bars: Option<ErrorBarFacts>,
+    /// The table of the numbers under it, or none where its kind cannot have one. New in 1.58.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data_table: Option<DataTableFacts>,
+}
+
+/// The data table of a chart. New in 1.58.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DataTableFacts {
+    None,
+    /// With a key of each series beside its name.
+    LegendKeys,
+    NoLegendKeys,
 }
 
 /// The error bars of a chart. New in 1.58.

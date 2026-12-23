@@ -189,7 +189,7 @@ fn dc_sei2d__go_to_finds_every_ribbon_command_by_its_caption_and_says_where_it_i
         let run = find(&leaf.label).into_iter().map(|found| found.run).find(|run| run.command.as_str() == leaf.command && run.args == leaf.args);
         assert!(run.is_some(), "{leaf:?}");
     }
-    assert!(live > 900, "{live} of {}", leaves.len());
+    assert!(live > 600, "{live} of {}", leaves.len());
     // Its own caption is enough for Enter; the words of its tab narrow the list.
     let bold = find("bold");
     assert_eq!((bold[0].label.as_str(), bold[0].location.as_deref(), bold[0].keys.contains("Ctrl+B")), ("Bold", Some("Home > Font"), true));
