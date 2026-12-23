@@ -287,12 +287,15 @@ struct Parameter {
     prefixed: bool,
 }
 
-/// Whether a defined name's formula is a constant (a number, a text, a logical or an error).
+/// Whether a defined name's formula is one constant (a number, a text, a logical or an error). `Inf` is
+/// a name, and `"q"&"r"` two texts joined (dc-otkr6).
 fn is_constant(formula: &str) -> bool {
     let text = formula.trim();
     let text = text.strip_prefix('=').unwrap_or(text);
-    text.parse::<f64>().is_ok()
-        || (text.starts_with('"') && text.ends_with('"') && text.len() >= 2)
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let quoted = text.strip_prefix('"').and_then(|rest| rest.strip_suffix('"'));
+    digits.starts_with(|c: char| c == '.' || c.is_ascii_digit()) && text.parse::<f64>().is_ok()
+        || quoted.is_some_and(|inside| !inside.replace("\"\"", "").contains('"'))
         || text.eq_ignore_ascii_case("TRUE")
         || text.eq_ignore_ascii_case("FALSE")
         || text.starts_with('#')

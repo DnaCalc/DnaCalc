@@ -583,15 +583,7 @@ fn xlookup_returns_a_row_or_column_from_a_rectangle() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn array_form_review__stored_as_excel_stores_them() {
-    let open: [(&str, &[&str]); 1] = [
-        (
-            "dc-otkr6",
-            &[
-                "KCat&\"a\"",
-                "InfN*2",
-                "InfN",
-            ],
-        ),
+    let open: [(&str, &[&str]); 0] = [
     ];
     let links = [(1, "Book2.xlsx".to_owned())];
     let names = review_names();
