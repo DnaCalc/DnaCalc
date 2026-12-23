@@ -495,6 +495,7 @@ impl WorkbookAutomation {
         handlers.on("Window", "Parent", InvokeKind::Get, Self::current_book);
         handlers.on("Range", "Value", InvokeKind::Get, Self::range_value);
         handlers.on("Range", "Value2", InvokeKind::Get, Self::range_value2);
+        handlers.on("Range", "Table", InvokeKind::Method, Self::range_table);
         handlers.on("Range", "GoalSeek", InvokeKind::Method, Self::range_goal_seek);
         handlers.on("Range", "Address", InvokeKind::Get, Self::range_address);
         handlers.on("Range", "Row", InvokeKind::Get, Self::range_row);
@@ -1142,6 +1143,52 @@ impl WorkbookAutomation {
             let meta = self.metadata()?;
             self.validate(target, &meta)?;
             f(&mut access, &meta)
+        })
+    }
+
+    /// `Range.Table`: the range becomes a what-if data table (learn.microsoft.com, Range.Table).
+    fn range_table(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        if call.args.len() > 2 {
+            return Err(geometry::bad_count());
+        }
+        let invalid = || AutoError::excel(1004, "Input cell reference is not valid.");
+        let range = |object: &ObjectRef| match &object.key {
+            ObjectKey::Range(reference) | ObjectKey::RangeView { reference, .. } | ObjectKey::RangeEdge { reference, .. } => {
+                Ok(reference.clone())
+            }
+            _ => Err(invalid()),
+        };
+        self.with_write(|session| {
+            let meta = self.metadata()?;
+            self.validate(target, &meta)?;
+            let mut access = Access::Session(session, false);
+            let mut inputs = [None, None];
+            for (input, given) in inputs.iter_mut().zip(&call.args) {
+                *input = match given {
+                    AutoValue::Missing | AutoValue::Empty => None,
+                    AutoValue::Object(object) => {
+                        self.validate(object, &meta)?;
+                        let held = self.resolve(&mut access, &range(object)?)?;
+                        match held.areas() {
+                            [area] if area.cell_count() == 1 => Some(area.first()),
+                            _ => return Err(invalid()),
+                        }
+                    }
+                    _ => return Err(invalid()),
+                };
+            }
+            let held = self.resolve(&mut access, &range(target)?)?;
+            let [area] = held.areas() else {
+                return Err(AutoError::excel(1004, "Table method of Range class failed"));
+            };
+            let area = *area;
+            self.guard_area(session, area)?;
+            let edits = crate::prepare_data_table(session.host(), area, inputs[0], inputs[1])
+                .map_err(|reason| AutoError::excel(1004, reason))?;
+            match session.execute(crate::SessionCommand::Edit { edits }).error {
+                Some(error) => Err(AutoError::excel(1004, error.to_string())),
+                None => Ok(AutoValue::Bool(true)),
+            }
         })
     }
 

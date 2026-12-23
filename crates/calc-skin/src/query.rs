@@ -218,6 +218,9 @@ query!(
     /// The cells that have a comment or a note.
     AllReviewedCells {} => crate::ReviewedCells, |_: &AllReviewedCells| WorkbookQuery::ReviewedCells);
 query!(
+    /// The cells that Watch Window follows.
+    WatchedCellsOf {} => crate::WatchedCells, |_: &WatchedCellsOf| WorkbookQuery::WatchedCells);
+query!(
     /// The comments of a worksheet with their replies.
     CommentsOf { sheet: Sheet } => crate::SheetComments, |q: &CommentsOf| WorkbookQuery::Comments { sheet: q.sheet });
 query!(

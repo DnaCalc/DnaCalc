@@ -834,12 +834,8 @@ impl LoadedWorkbook {
                 crate::save::chart::source(&self.package, &self.model, original, chart)?;
             }
             if original.anchor != chart.anchor || original.name != chart.name || original.hidden != chart.hidden {
-                let source = self.sheet(sheet).ok_or_else(|| crate::SaveRefusal::ChartNotModelled {
-                    part: chart.part.clone(),
-                    detail: "Save and reopen the new worksheet before moving a chart".into(),
-                    owner: "dc-zjsg",
-                })?;
-                crate::save::chart::check_frames(&self.package, &self.model, source, &[(original, chart)], &[], &[], &[])?;
+                let source = self.sheet_or_new(sheet, false);
+                crate::save::chart::check_frames(&self.package, &self.model, &source, &[(original, chart)], &[], &[], &[])?;
             }
             Ok(())
         } else {
@@ -917,21 +913,8 @@ impl LoadedWorkbook {
         }
         let new = &new[..];
         if !anchor_edits.is_empty() || !new.is_empty() || !moved_in.is_empty() || !removed.is_empty() {
-            // A sheet a session made has no loaded part; the saver writes it from the model (dc-oxh8w.23, dc-e0v7r.1).
-            let owned;
-            let source = match self.sheet(sheet) {
-                Some(source) => source,
-                None => {
-                    let part = if chart_sheet {
-                        "xl/chartsheets/dnaCheck.xml"
-                    } else {
-                        "xl/worksheets/dnaCheck.xml"
-                    };
-                    owned = LoadedSheet::empty(sheet, "dnaCheck".into(), part.into());
-                    &owned
-                }
-            };
-            crate::save::chart::check_frames(&self.package, &self.model, source, &anchor_edits, new, &moved_in, &removed)?;
+            let source = self.sheet_or_new(sheet, chart_sheet);
+            crate::save::chart::check_frames(&self.package, &self.model, &source, &anchor_edits, new, &moved_in, &removed)?;
         }
         Ok(())
     }
@@ -944,7 +927,19 @@ impl LoadedWorkbook {
         shapes: &[calc_doc_model::Shape],
     ) -> Result<(), crate::SaveRefusal> {
         let original = self.model.definitions().shapes(sheet);
-        crate::save::chart::check_shapes(&self.package, &self.model, self.sheet(sheet), original, shapes)
+        crate::save::chart::check_shapes(&self.package, &self.model, &self.sheet_or_new(sheet, false), original, shapes)
+    }
+
+    /// The loaded sheet, or for one a session made, which has no loaded part, the empty part the saver starts from
+    /// (dc-oxh8w.23, dc-e0v7r.1).
+    fn sheet_or_new(&self, sheet: SheetId, chart_sheet: bool) -> std::borrow::Cow<'_, LoadedSheet> {
+        self.sheet(sheet).map_or_else(
+            || {
+                let folder = if chart_sheet { "chartsheets" } else { "worksheets" };
+                std::borrow::Cow::Owned(LoadedSheet::empty(sheet, "dnaCheck".into(), format!("xl/{folder}/dnaCheck.xml")))
+            },
+            std::borrow::Cow::Borrowed,
+        )
     }
 
     /// Preflight the hyperlink and relationship rewrite used when saving a worksheet.
@@ -1829,6 +1824,7 @@ impl LoadedWorkbook {
                 WorkbookOp::SetCell { at, .. } => own_sheet(at.sheet())?,
                 WorkbookOp::Clear { area } => own_sheet(area.sheet())?,
                 WorkbookOp::SetArray { array, .. } => own_sheet(array.area().sheet())?,
+                WorkbookOp::SetDataTable(table) => own_sheet(table.area().sheet())?,
                 WorkbookOp::SetPageSetup { sheet, .. } => own_sheet(*sheet)?,
                 WorkbookOp::SetScenarios { sheet, .. } => own_sheet(*sheet)?,
                 WorkbookOp::SetTabColor { sheet, .. } => {
@@ -2683,6 +2679,7 @@ pub fn load_preserving_sheet_ids(
     let mut table_visibility = Vec::new();
     let mut conditional_sources = Vec::new();
     let mut scenarios = Vec::new();
+    let mut watches = Vec::new();
     let mut data_tables = Vec::new();
     let mut hidden_rows: Vec<(SheetId, u32, Option<(u32, u32, u32, u32)>)> = Vec::new();
     let mut repairs = Vec::new();
@@ -2719,6 +2716,7 @@ pub fn load_preserving_sheet_ids(
                 if !loaded.conditional_sources.is_empty() {
                     conditional_sources.push((id, loaded.conditional_sources));
                 }
+                watches.push((id, loaded.watches));
                 if let Some(records) = loaded.scenarios {
                     scenarios.push((id, records));
                 }
@@ -3021,6 +3019,9 @@ pub fn load_preserving_sheet_ids(
     }
     for (sheet, rules) in conditional_sources {
         definitions = definitions.with_conditional_rules(sheet, rules);
+    }
+    for (sheet, cells) in watches {
+        definitions = definitions.with_watches(sheet, cells);
     }
     for (sheet, records) in scenarios {
         definitions = definitions.with_scenarios(sheet, Some(records));

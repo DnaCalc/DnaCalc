@@ -970,6 +970,8 @@ pub enum StateBinding {
     AllNotes,
     /// Checked while the Comments pane is beside the sheet.
     CommentsPane,
+    /// Checked while Watch Window is beside the sheet.
+    WatchWindow,
     /// Checked while the row and the column of the active cell stand out.
     FocusCell,
     /// Checked while values that are out of date are struck through.
@@ -985,6 +987,9 @@ pub enum StateBinding {
     Table(Option<TableShift>),
     /// The name of the table at the active cell.
     TableName,
+    /// The height or the width of the selected objects, in inches.
+    ObjectHeight,
+    ObjectWidth,
     /// Checked while this option of the table at the active cell is on.
     TableOption(TableOption),
     /// Enabled while the active cell holds a sparkline, and checked when its group is set this way.
@@ -995,6 +1000,11 @@ pub enum StateBinding {
     BorderTool(BorderTool),
     /// Checked while the workbook calculates this way.
     Calculation(CalculationMode),
+}
+
+/// A length in inches as the ribbon writes it: two decimals at most.
+fn inches_text(inches: f64) -> String {
+    format!("{}\"", (inches * 100.0).round() / 100.0)
 }
 
 /// What a command shows of the selected chart.
@@ -1232,6 +1242,7 @@ impl StateBinding {
             Self::FormulaBar => "formula-bar".into(),
             Self::AllNotes => "all-notes".into(),
             Self::CommentsPane => "comments-pane".into(),
+            Self::WatchWindow => "watch-window".into(),
             Self::FocusCell => "focus-cell".into(),
             Self::StaleValues => "stale-values".into(),
             Self::Zoom => "zoom".into(),
@@ -1248,6 +1259,8 @@ impl StateBinding {
             Self::Chart(state) => state.key(),
             Self::Table(None) => "table".into(),
             Self::TableName => "table-name".into(),
+            Self::ObjectHeight => "object-height".into(),
+            Self::ObjectWidth => "object-width".into(),
             Self::TableOption(option) => match option {
                 TableOption::HeaderRow => "table-header-row",
                 TableOption::TotalRow => "table-total-row",
@@ -1270,7 +1283,7 @@ impl StateBinding {
 
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
-        !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::CommentsPane | Self::Zoom
+        !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::CommentsPane | Self::WatchWindow | Self::ObjectHeight | Self::ObjectWidth | Self::Zoom
             | Self::FocusCell | Self::StaleValues
             | Self::SheetProtected | Self::StructureProtected | Self::Page(_) | Self::Table(_) | Self::Sparkline(_))
     }
@@ -1362,6 +1375,10 @@ pub struct StateFacts<'a> {
     pub all_notes: bool,
     /// The Comments pane is beside the sheet.
     pub comments_pane: bool,
+    /// Watch Window is beside the sheet.
+    pub watch_window: bool,
+    /// The height and the width of the selected objects in inches, each where they all have the same.
+    pub object_size: Option<(Option<f64>, Option<f64>)>,
     pub focus_cell: bool,
     pub format_stale_values: bool,
     /// The tool that draws on the cells.
@@ -1470,6 +1487,7 @@ impl CommandSpec {
             StateBinding::FormulaBar => state.checked = Reading::Known(facts.formula_bar),
             StateBinding::AllNotes => state.checked = Reading::Known(facts.all_notes),
             StateBinding::CommentsPane => state.checked = Reading::Known(facts.comments_pane),
+            StateBinding::WatchWindow => state.checked = Reading::Known(facts.watch_window),
             StateBinding::FocusCell => state.checked = Reading::Known(facts.focus_cell),
             StateBinding::StaleValues => state.checked = Reading::Known(facts.format_stale_values),
             StateBinding::SheetProtected => {
@@ -1538,6 +1556,17 @@ impl CommandSpec {
                     state.reason = Some("Select cells of a table.".into());
                 }
             }
+            StateBinding::ObjectHeight | StateBinding::ObjectWidth => match facts.object_size {
+                Some((height, width)) => {
+                    let inches = if *binding == StateBinding::ObjectHeight { height } else { width };
+                    state.value = inches.map_or(Reading::Mixed, |inches| Reading::Known(StateValue::Text(inches_text(inches))));
+                }
+                None if state.enabled => {
+                    state.enabled = false;
+                    state.reason = Some("Select an object.".into());
+                }
+                None => {}
+            },
             StateBinding::TableName | StateBinding::TableOption(_) => {
                 let table = match facts.geometry {
                     Fact::Known(geometry) => facts.selected.and_then(|selected| geometry.table_at(selected.0)),
@@ -2212,7 +2241,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { comments_pane: false, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
+        StateFacts { comments_pane: false, watch_window: false, object_size: None, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

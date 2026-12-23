@@ -2,6 +2,8 @@
 
 pub mod add_ins;
 pub mod advanced_filter;
+mod add_watch;
+pub mod apply_names;
 pub mod axis_size;
 pub mod colors;
 mod cell_read;
@@ -15,6 +17,7 @@ pub mod fill_series;
 pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
+mod data_table;
 mod goal_seek;
 mod remove_duplicates;
 mod error_checking;
@@ -124,9 +127,12 @@ pub const FAMILIES: &[&Family] = &[
     &colors::SPARKLINES[6],
     &insert_function::FAMILY,
     &goal_seek::FAMILY,
+    &data_table::FAMILY,
+    &add_watch::FAMILY,
     &remove_duplicates::FAMILY,
     &advanced_filter::FAMILY,
     &subtotal::FAMILY,
+    &apply_names::FAMILY,
     &fill_across::FAMILY,
     &error_checking::FAMILY,
     &new_cell_style::FAMILY,

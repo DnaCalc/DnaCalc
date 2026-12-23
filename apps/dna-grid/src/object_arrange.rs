@@ -2,12 +2,12 @@
 
 use calc_skin::grid::Sheet;
 use calc_skin::{DrawingEdit, FormatColor, ModelChange, ObjectFrame, ObjectRect};
-use dna_kit::commands::Args;
+use dna_kit::commands::{Args, StateBinding};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
 use serde_json::json;
 
-use super::object_drag::Drawn;
+use super::object_drag::{Drawn, INCH};
 use super::{charts, model_batch};
 
 /// Commands that do one thing to every selected object.
@@ -118,6 +118,86 @@ fn place(session: Session, label: &str, arrange: Arrange) -> Result<(), String> 
     Ok(())
 }
 
+/// The arrow keys move the selected objects, and with Ctrl by one pixel (Microsoft's blog "Nudging"). How far Excel
+/// goes without Ctrl is not published; it is asked in dc-sei2d.
+const NUDGES: [(&str, &str, &str, f64, f64); 8] = [
+    ("grid.nudge-left", "Move Object Left", "ArrowLeft", -NUDGE, 0.0),
+    ("grid.nudge-right", "Move Object Right", "ArrowRight", NUDGE, 0.0),
+    ("grid.nudge-up", "Move Object Up", "ArrowUp", 0.0, -NUDGE),
+    ("grid.nudge-down", "Move Object Down", "ArrowDown", 0.0, NUDGE),
+    ("grid.nudge-left-pixel", "Move Object Left One Pixel", "Ctrl+ArrowLeft", -1.0, 0.0),
+    ("grid.nudge-right-pixel", "Move Object Right One Pixel", "Ctrl+ArrowRight", 1.0, 0.0),
+    ("grid.nudge-up-pixel", "Move Object Up One Pixel", "Ctrl+ArrowUp", 0.0, -1.0),
+    ("grid.nudge-down-pixel", "Move Object Down One Pixel", "Ctrl+ArrowDown", 0.0, 1.0),
+];
+const NUDGE: f64 = 10.0;
+
+/// The rectangles moved together, as far as the sheet's top left corner lets them.
+fn nudged(rects: &[ObjectRect], dx: f64, dy: f64) -> Vec<ObjectRect> {
+    let least = |of: fn(&ObjectRect) -> f64| rects.iter().map(of).fold(f64::INFINITY, f64::min);
+    let (dx, dy) = (dx.max(-least(|rect| rect.x)), dy.max(-least(|rect| rect.y)));
+    rects.iter().map(|rect| ObjectRect { x: rect.x + dx, y: rect.y + dy, ..*rect }).collect()
+}
+
+fn nudge(session: Session, label: &str, dx: f64, dy: f64) -> Result<(), String> {
+    let (sheet, names) = chosen(session)?;
+    let places: Vec<(String, ObjectFrame)> = session.mounted::<Drawn>().0.with_value(|drawn| {
+        let held: Vec<_> = names.iter().filter_map(|name| Some((name, drawn.rect(sheet, name)?))).collect();
+        let rects: Vec<_> = held.iter().map(|(_, rect)| *rect).collect();
+        let scale = drawn.scale();
+        held.iter().zip(nudged(&rects, dx * scale, dy * scale)).filter(|((_, before), after)| before != after)
+            .map(|((name, _), rect)| ((*name).clone(), drawn.frame(sheet, rect))).collect()
+    });
+    if !places.is_empty() {
+        let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
+        session.submit(model_batch(stamp, label, ModelChange::PlaceObjects { sheet, places }));
+    }
+    Ok(())
+}
+
+/// Excel's largest object is 22.75 feet long: 1,584 points for a line's width, and 169.3 inches for a side.
+const LONGEST: f64 = 169.3;
+
+/// A length as a person types it: a number of inches, or one with its unit.
+fn inches(typed: &str) -> Option<f64> {
+    let typed = typed.trim();
+    let units = [("\"", 1.0), ("in", 1.0), ("cm", 1.0 / 2.54), ("mm", 1.0 / 25.4), ("pt", 1.0 / 72.0), ("px", 1.0 / INCH)];
+    let (number, unit) = units.iter().find_map(|(unit, inch)| Some((typed.strip_suffix(unit)?, *inch))).unwrap_or((typed, 1.0));
+    let inches = number.trim().replace(',', ".").parse::<f64>().ok()? * unit;
+    (0.0..=LONGEST).contains(&inches).then_some(inches)
+}
+
+/// One object with this height or width. A picture keeps its proportions, as Excel's pictures do.
+fn sized(rect: ObjectRect, side: f64, height: bool, locked: bool) -> ObjectRect {
+    let old = if height { rect.height } else { rect.width };
+    let factor = if locked && old > 0.0 { side / old } else { 1.0 };
+    if height {
+        ObjectRect { height: side, width: rect.width * factor, ..rect }
+    } else {
+        ObjectRect { width: side, height: rect.height * factor, ..rect }
+    }
+}
+
+fn size(session: Session, label: &str, typed: &str, height: bool) -> Result<(), String> {
+    let (sheet, names) = chosen(session)?;
+    let inches = inches(typed).ok_or("Enter a length from 0 to 169.3 inches.")?;
+    let shown = session.local::<dna_kit::charts::ObjectSize>().0.get_untracked();
+    // A box that is left as it was shows a rounded length, and changes nothing.
+    if shown.and_then(|(tall, wide)| if height { tall } else { wide }).is_some_and(|now| (now - inches).abs() < 0.005) {
+        return Ok(());
+    }
+    let pictures = untrack(|| session.selection_targets()).iter().any(|kind| kind == "picture");
+    let places: Vec<(String, ObjectFrame)> = session.mounted::<Drawn>().0.with_value(|drawn| {
+        let side = inches * INCH * drawn.scale();
+        names.iter().filter_map(|name| {
+            Some((name.clone(), drawn.frame(sheet, sized(drawn.rect(sheet, name)?, side, height, pictures))))
+        }).collect()
+    });
+    let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
+    session.submit(model_batch(stamp, label, ModelChange::PlaceObjects { sheet, places }));
+    Ok(())
+}
+
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> Vec<ViewCommand> {
     let object = "mode:object && writable";
     let edits = EDITS.into_iter().map(|(id, label, edit)| {
@@ -126,7 +206,10 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     let places = PLACES.into_iter().map(|(id, label, arrange)| {
         ViewCommand::new(view, id, label, &[], move |_| place(session, label, arrange)).when(object)
     });
-    let mut commands: Vec<_> = edits.chain(places).collect();
+    let nudges = NUDGES.into_iter().map(|(id, label, key, dx, dy)| {
+        ViewCommand::new(view, id, label, &[key], move |_| nudge(session, label, dx, dy)).when(object)
+    });
+    let mut commands: Vec<_> = edits.chain(places).chain(nudges).collect();
     let color = |id, label, edit: fn(Option<FormatColor>) -> DrawingEdit| {
         ViewCommand::new(view, id, label, &[], move |invocation| {
             change(session, label, edit(Some(super::formatting::color(&invocation.args)?)))
@@ -142,6 +225,15 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     })
     .when(object)
     .args(Args::Schema(json!({ "type": "number", "minimum": 0.25, "maximum": 1584 }))));
+    for (id, label, height) in [("grid.object-height", "Shape Height", true), ("grid.object-width", "Shape Width", false)] {
+        let state = if height { StateBinding::ObjectHeight } else { StateBinding::ObjectWidth };
+        commands.push(ViewCommand::new(view, id, label, &[], move |invocation| {
+            size(session, label, invocation.args.as_str().ok_or("Enter a length.")?, height)
+        })
+        .when(object)
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(state));
+    }
     commands.push(ViewCommand::new(view, "grid.group-objects", "Group", &[], move |_| {
         let (sheet, names) = chosen(session)?;
         if names.len() < 2 {
@@ -172,5 +264,30 @@ mod tests {
         let down = |arrange| arranged(&held, arrange).iter().map(|rect| rect.y).collect::<Vec<_>>();
         assert_eq!((down(Arrange::Top), down(Arrange::Bottom)), (vec![0.0; 3], vec![50.0; 3]));
         assert_eq!(down(Arrange::Down), [50.0, 0.0, 25.0]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_sei2d__a_typed_length_sizes_an_object() {
+        let close = |typed: &str, wanted: f64| assert!((inches(typed).unwrap() - wanted).abs() < 1e-9, "{typed}");
+        close("2.5", 2.5);
+        close("1\"", 1.0);
+        close(" 5,08 cm", 2.0);
+        close("36pt", 0.5);
+        assert_eq!((inches("wide"), inches("-1"), inches("200")), (None, None, None));
+        let rect = ObjectRect { x: 5.0, y: 6.0, width: 40.0, height: 20.0 };
+        assert_eq!(sized(rect, 30.0, true, false), ObjectRect { height: 30.0, ..rect });
+        assert_eq!(sized(rect, 30.0, true, true), ObjectRect { height: 30.0, width: 60.0, ..rect });
+        assert_eq!(sized(rect, 80.0, false, true), ObjectRect { width: 80.0, height: 40.0, ..rect });
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_sei2d__objects_move_together_and_stay_on_the_sheet() {
+        let rect = |x, y| ObjectRect { x, y, width: 20.0, height: 10.0 };
+        let held = [rect(4.0, 50.0), rect(30.0, 0.0)];
+        assert_eq!(nudged(&held, 10.0, 0.0), [rect(14.0, 50.0), rect(40.0, 0.0)]);
+        assert_eq!(nudged(&held, -10.0, 0.0), [rect(0.0, 50.0), rect(26.0, 0.0)]);
+        assert_eq!(nudged(&held, 0.0, -1.0), held);
     }
 }
