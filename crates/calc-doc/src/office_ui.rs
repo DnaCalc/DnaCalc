@@ -10,7 +10,7 @@
 
 use std::ops::Range;
 
-use crate::ribbon::RibbonKind;
+use calc_xml::RibbonKind;
 use crate::{XmlEvent, XmlPart, XmlReader};
 
 /// The namespace of Office 2010 and later.

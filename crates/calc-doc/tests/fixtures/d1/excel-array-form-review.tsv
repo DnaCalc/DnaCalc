@@ -251,3 +251,20 @@ LAMBDA(x1,x1+1)(2)	_xlfn.LAMBDA(_xlpm.x1,_xlpm.x1+1)(2)	true	3	_xlfn.LAMBDA(_xlp
 '[Book2.xlsx]My Sheet'!B2	'[1]My Sheet'!B2	false	7		
 '[Book2.xlsx]Data'!B2	[1]Data!B2	false	7		
 SUM('[Book2.xlsx]Q1'!B2:B3)	SUM([1]Q1!B2:B3)	false	7		
+SUM(CHOOSE({1,2},S!A1:A3,S!A1:A3))	SUM(CHOOSE({1,2},S!A1:A3,S!A1:A3))	false	12		
+SUM(IF({1;1;1},S!A1:A3))	SUM(IF({1;1;1},S!A1:A3))	false	6		
+SUM(IF({1;0},1,2))	SUM(IF({1;0},1,2))	false	3		
+IFS({TRUE;FALSE},1,TRUE,2)	_xlfn.IFS({TRUE;FALSE},1,TRUE,2)	true	1		
+TYPE(SWITCH(1,1,S!A1:A2))	TYPE(_xlfn.SWITCH(1,1,S!A1:A2))	false	64		
+TYPE(TAKE(S!A1:A3,2))	TYPE(_xlfn.TAKE(S!A1:A3,2))	false	64		
+COUNTBLANK(IF(TRUE,{1,2}))	COUNTBLANK(IF(TRUE,{1,2}))	true	#VALUE!		
+SUM(IF(TRUE,{1,2}))	SUM(IF(TRUE,{1,2}))	false	3		
+VLOOKUP(2,CHOOSE({1,2},S!A1:A6,S!B1:B6),2,0)	VLOOKUP(2,CHOOSE({1,2},S!A1:A6,S!B1:B6),2,0)	false	20		
+IF({TRUE;FALSE},1,2)	IF({TRUE;FALSE},1,2)	true	1		
+CHOOSE({1,2},5,6)	CHOOSE({1,2},5,6)	true	5		
+IFS(TRUE,1)	_xlfn.IFS(TRUE,1)	true	1		
+SUM(IF(S!A1:A3>1,S!A1:A3))	SUM(IF(S!A1:A3>1,S!A1:A3))	true	5		
+SUM(IF({1;1;1},S!A1:A3,0))	SUM(IF({1;1;1},S!A1:A3,0))	false	6		
+TYPE(S!A1:A2)	TYPE(S!A1:A2)	true	64		
+COUNTBLANK(S!A1:A2)	COUNTBLANK(S!A1:A2)	false	0		
+TYPE(IF(TRUE,S!A1:A2))	TYPE(IF(TRUE,S!A1:A2))	true	64		
