@@ -253,6 +253,7 @@ pub fn prepare_save_with_cache_policy(
 pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> SavePolicy {
     if host.overrides().borrow().is_empty()
         && host.sheet_protection_saves.is_empty()
+        && host.edit_ranges.is_empty()
         && host.book_protection.is_none()
         && host.display_objects.is_none()
     {
@@ -268,6 +269,7 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
             sheets: BTreeMap::new(),
             display_objects: None,
             protections: BTreeMap::new(),
+            edit_ranges: BTreeMap::new(),
             book_protection: None,
         });
     for (&sheet, o) in host.overrides().borrow().iter() {
@@ -315,6 +317,11 @@ pub(crate) fn effective_save_policy(host: &HostState, policy: &SavePolicy) -> Sa
     for (&sheet, saved) in &host.sheet_protection_saves {
         if host.model.sheet_by_id(sheet).is_some() {
             views.protections.insert(sheet, saved.as_ref().map(|saved| saved.to_save()));
+        }
+    }
+    for &sheet in host.edit_ranges.keys() {
+        if host.model.sheet_by_id(sheet).is_some() {
+            views.edit_ranges.insert(sheet, host.edit_ranges(sheet));
         }
     }
     views.book_protection = host.book_protection.clone().or(views.book_protection);

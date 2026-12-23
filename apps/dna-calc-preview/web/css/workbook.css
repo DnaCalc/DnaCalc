@@ -1771,8 +1771,9 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-ribbon-panel { box-sizing: border-box; min-block-size: 7.35rem; flex-wrap: nowrap; overflow-x: clip; }
 .dna-ribbon-panel[data-crowded=true] { flex-wrap: wrap; }
 .dna-ribbon-panel > .dna-ribbon-group { flex: none; }
-.dna-workbook .dna-ribbon-group-button { flex: 1; min-block-size: 1.7rem; padding: 0.2rem 0.6rem; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: default; }
-.dna-ribbon-group-button::after { content: " ▾"; font-size: 0.75em; }
+.dna-workbook .dna-ribbon-group-button { display: flex; flex: 1; flex-direction: column; align-items: center; min-block-size: 1.7rem; padding: 0.35rem 0.6rem; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: default; }
+.dna-ribbon-group-button > .dna-bar-icon { inline-size: 1.75rem; block-size: 1.75rem; margin-block-end: 0.2rem; }
+.dna-ribbon-group-button::after { content: "▾"; font-size: 0.75em; }
 .dna-workbook .dna-ribbon-group-button:is(:hover, [aria-expanded=true]) { background: var(--dna-paper-2); }
 .dna-ribbon-flyout { position: absolute; inset-block-start: 100%; z-index: 30; display: flex; flex-direction: column; padding: 0.25rem 0.35rem; border: 1px solid var(--dna-line); background: var(--dna-paper); box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); }
 .dna-ribbon-flyout[data-side=start] { inset-inline-start: 0; }

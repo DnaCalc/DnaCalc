@@ -408,3 +408,5 @@
 }
 #dna-dialog-panel-rules .dna-dialog-fields { grid-template-columns: repeat(5, max-content) 1fr; }
 #dna-dialog-panel-rules label.dna-dialog-field { grid-column: 1 / -1; }
+#dna-dialog-panel-edit-ranges .dna-dialog-fields { grid-template-columns: repeat(4, max-content) 1fr; }
+#dna-dialog-panel-edit-ranges label.dna-dialog-field { grid-column: 1 / -1; }

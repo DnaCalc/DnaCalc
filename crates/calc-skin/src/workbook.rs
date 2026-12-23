@@ -525,6 +525,9 @@ pub struct SheetSummary {
     /// How the sheet's contents are protected; `None` when they are not. New in 1.20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protection: Option<crate::SheetProtection>,
+    /// What may be changed while it is protected (contract 1.59).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub edit_ranges: Vec<crate::EditRange>,
 }
 
 impl SheetSummary {
@@ -2996,6 +2999,26 @@ pub enum Operation {
         allowed: crate::SheetAllowance,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         credential: Option<crate::SecretHandle>,
+    },
+    /// Add a range that may be changed while `sheet` is protected, change the one titled `range`, or take that one away
+    /// (`to` left out). A protected sheet refuses. It leaves no step to undo.
+    ChangeEditRange {
+        workbook: WorkbookId,
+        sheet: Sheet,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<crate::EditRangeChange>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        credential: Option<crate::SecretHandle>,
+    },
+    /// Give the password of the range titled `range`: its cells can be changed until the sheet is protected again or
+    /// the workbook is closed. Refused with [`Refusal::WrongPassword`] for another one.
+    UnlockRange {
+        workbook: WorkbookId,
+        sheet: Sheet,
+        range: String,
+        credential: crate::SecretHandle,
     },
     /// End a protection. Refused with [`Refusal::PasswordNeeded`] or [`Refusal::WrongPassword`] when it has a
     /// password and `credential` does not name the right one.

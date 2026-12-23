@@ -18,7 +18,7 @@ const STRUCTURE: FieldId = "protection.structure";
 const WINDOWS: FieldId = "protection.windows";
 const NOTE: FieldId = "protection.note";
 
-const NOT_IDENTICAL: &str = "Confirmation password is not identical.";
+pub(crate) const NOT_IDENTICAL: &str = "Confirmation password is not identical.";
 
 /// What a double-click on a tab says while the structure is protected.
 pub const STRUCTURE_LOCKED: &str = "Workbook is protected and cannot be changed.";
@@ -46,6 +46,20 @@ const ITEMS: [Item; 15] = [
 /// A password in the page. It is never printed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Password(String);
+
+impl Password {
+    pub(crate) fn new(text: &str) -> Self {
+        Self(text.to_owned())
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(crate) fn take(self) -> String {
+        self.0
+    }
+}
 
 impl std::fmt::Debug for Password {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -374,6 +388,7 @@ pub fn limit(session: Session, command: &str) -> Option<&'static str> {
     Some(match command {
         DELETE | HIDE | MOVE_COPY | TAB_COLOR | UNHIDE | "sheet.rename" | "grid.insert-worksheet" | "grid.new-worksheet"
             if structure_protected(session) => STRUCTURE_LOCKED,
+        super::edit_ranges::OPEN if sheet_protected(session) => "Unprotect the sheet first.",
         SHEET if session.selection().is_some_and(|selection| selection.grouped.len() > 1) => {
             "Ungroup the sheets first."
         }

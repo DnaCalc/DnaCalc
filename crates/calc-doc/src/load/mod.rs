@@ -134,6 +134,19 @@ pub struct FileProtection {
     pub no_select: [bool; 2],
 }
 
+/// Cells that may be changed on a protected sheet, with a password or without one: a `protectedRange` element
+/// (ECMA-376 18.3.1.71).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EditRange {
+    /// Its title, unique on its sheet.
+    pub name: String,
+    pub areas: Vec<GridArea>,
+    /// The password that opens it; none lets everyone change its cells.
+    pub password: crate::PasswordHash,
+    /// `securityDescriptor`: the Windows users who need no password. It is kept, not read.
+    pub security: Option<String>,
+}
+
 /// One sheet's records beside the model: its part, and the style and formula records of its
 /// occupied cells.
 #[derive(Clone, Debug)]
@@ -158,6 +171,7 @@ pub struct LoadedSheet {
     /// `sheetPr codeName` as the worksheet reader read it (see [`LoadedWorkbook::vba_document_names`]).
     code_name: Option<Option<String>>,
     protection: Option<FileProtection>,
+    edit_ranges: Vec<EditRange>,
     merged_areas: Vec<GridArea>,
     ignored_number_text: Vec<GridArea>,
     validations: Arc<[Validation]>,
@@ -202,6 +216,7 @@ impl LoadedSheet {
             code_name: None,
             protection: None,
             merged_areas: Vec::new(),
+            edit_ranges: Vec::new(),
             ignored_number_text: Vec::new(),
             validations: Arc::from([]),
             sparklines: Arc::from([]),
@@ -226,6 +241,10 @@ impl LoadedSheet {
     /// The `sheetProtection` element of the sheet as the file holds it (password hash and Allow* attributes).
     pub fn protection(&self) -> Option<&FileProtection> {
         self.protection.as_ref()
+    }
+    /// The ranges of the sheet that may be changed while it is protected, where the file has them.
+    pub fn edit_ranges(&self) -> &[EditRange] {
+        &self.edit_ranges
     }
     /// Imported merged ranges, retained as metadata; ordinary cells remain canonical inputs.
     pub fn merged_areas(&self) -> &[GridArea] {
@@ -1097,7 +1116,6 @@ impl LoadedWorkbook {
                     "picture" => return Some("a background picture"),
                     "legacyDrawingHF" => return Some("pictures in its header or footer"),
                     "customSheetViews" => return Some("custom views"),
-                    "protectedRanges" => return Some("ranges that a password unlocks"),
                     "dataConsolidate" => return Some("data consolidation settings"),
                     "customProperties" => return Some("custom properties"),
                     "webPublishItems" => return Some("web publishing settings"),
@@ -2776,6 +2794,7 @@ pub fn load_preserving_sheet_ids(
                     code_name: loaded.code_name,
                     protection: loaded.protection,
                     merged_areas: loaded.merged_areas,
+                    edit_ranges: loaded.edit_ranges,
                     ignored_number_text: loaded.ignored_number_text,
                     validations: loaded.validations.into(),
                     sparklines: loaded.sparklines.into(),
