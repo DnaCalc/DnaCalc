@@ -178,6 +178,7 @@ struct Styles(RwSignal<Vec<(Gallery, StyleChoices)>>);
 enum Reader {
     Tables(Watch<query::TableStylesAt>),
     Cells(Watch<query::CellStylesAt>),
+    Sparklines(Watch<query::SparklineStylesAt>),
     Names(Watch<query::Inventory>, Key),
     Circular(Watch<query::CalcState>),
 }
@@ -187,6 +188,7 @@ impl Reader {
         match gallery {
             Gallery::Tables => Self::Tables(session.watch(query::TableStylesAt { at })),
             Gallery::Cells => Self::Cells(session.watch(query::CellStylesAt { at })),
+            Gallery::Sparklines => Self::Sparklines(session.watch(query::SparklineStylesAt { at })),
             Gallery::Names => Self::Names(crate::dialogs::paste_name::watch(session), at),
             Gallery::Circular => Self::Circular(session.watch(query::CalcState)),
         }
@@ -196,6 +198,7 @@ impl Reader {
         let (gallery, answer) = match self {
             Self::Tables(watch) => (Gallery::Tables, session.read(watch)),
             Self::Cells(watch) => (Gallery::Cells, session.read(watch)),
+            Self::Sparklines(watch) => (Gallery::Sparklines, session.read(watch)),
             Self::Names(watch, at) => {
                 return match session.read(watch) {
                     Live::Ready(answer) => Some((Gallery::Names, crate::dialogs::paste_name::choices(answer.body, Sheet(at.0, at.1)))),
@@ -219,6 +222,7 @@ impl Reader {
         match self {
             Self::Tables(watch) => session.unwatch(watch),
             Self::Cells(watch) => session.unwatch(watch),
+            Self::Sparklines(watch) => session.unwatch(watch),
             Self::Names(watch, _) => session.unwatch(watch),
             Self::Circular(watch) => session.unwatch(watch),
         }

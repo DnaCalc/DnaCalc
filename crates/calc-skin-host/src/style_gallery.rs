@@ -48,6 +48,22 @@ pub(crate) fn tables(host: &HostState, at: CellKey) -> StyleChoices {
     }
 }
 
+/// The styles of the Sparkline Style gallery, with the one that the sparkline at `at` has.
+pub(crate) fn sparklines(host: &HostState, at: CellKey) -> StyleChoices {
+    let group = host.sparklines_in(at.sheet(), &[calc_host::value::GridArea::cell(at)]).into_iter().map(|(group, _)| group).next();
+    StyleChoices {
+        chosen: group.and_then(calc_host::sparkline_style_of).map(|place| place.to_string()),
+        styles: calc_host::sparkline_styles().into_iter().enumerate().map(|(place, style)| StyleChoice {
+            name: (place + 1).to_string(),
+            label: style.name,
+            heading: String::new(),
+            samples: style.colors.iter().map(|color| StyleSample {
+                ink: host.sparkline_colour(color).and_then(|color| rgb(host, &color)), ..StyleSample::default()
+            }).collect(),
+        }).collect(),
+    }
+}
+
 fn sample(host: &HostState, look: &CellLook) -> StyleSample {
     let border = look.border.as_ref();
     StyleSample {

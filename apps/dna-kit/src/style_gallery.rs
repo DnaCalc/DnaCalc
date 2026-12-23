@@ -1,4 +1,4 @@
-//! The galleries of a ribbon whose entries the workbook gives: Format as Table, Cell Styles, Use in Formula and
+//! The galleries of a ribbon whose entries the workbook gives: Format as Table, Cell Styles, Sparkline Style, Use in Formula and
 //! Circular References. A gallery is a menu with an entry of the gallery's command; while it is open, the workbook's styles or names stand in that entry's place.
 
 use calc_skin::{StyleChoices, StyleSample};
@@ -10,6 +10,7 @@ use serde_json::Value;
 pub(crate) enum Gallery {
     Tables,
     Cells,
+    Sparklines,
     Names,
     Circular,
 }
@@ -29,6 +30,7 @@ impl Gallery {
         match node.command.as_deref()? {
             "grid.table-style" => Some(Self::Tables),
             "grid.cell-style" => Some(Self::Cells),
+            "grid.sparkline-style" => Some(Self::Sparklines),
             crate::dialogs::paste_name::USE => Some(Self::Names),
             crate::circular::GO => Some(Self::Circular),
             _ => None,
@@ -39,6 +41,7 @@ impl Gallery {
         match self {
             Self::Tables => "tables",
             Self::Cells => "cells",
+            Self::Sparklines => "sparklines",
             Self::Names => "names",
             Self::Circular => "circular-references",
         }
@@ -86,7 +89,7 @@ fn rgb([red, green, blue]: [u8; 3]) -> String {
     format!("#{red:02x}{green:02x}{blue:02x}")
 }
 
-/// A style's picture: a small table, or the name of a cell style in its own look.
+/// A style's picture: a small table, a line with its points, or the name of a cell style in its own look.
 pub(crate) fn picture(node: &CommandNode) -> Option<AnyView> {
     let icon = node.icon.as_deref()?;
     let chosen = icon.starts_with(CHOSEN);
@@ -102,9 +105,27 @@ pub(crate) fn picture(node: &CommandNode) -> Option<AnyView> {
                 style:border-right=edge(cell.beside)>{node.label.clone()}</span>
         }.into_any());
     }
+    if samples.len() == 8 {
+        return Some(view! {
+            <svg class="dna-style-sparkline" data-chosen=chosen.then_some("true") viewBox="0 0 50 35" aria-hidden="true" inner_html=sparkline(&samples)></svg>
+        }.into_any());
+    }
     Some(view! {
         <svg class="dna-style-table" data-chosen=chosen.then_some("true") viewBox="0 0 50 35" aria-hidden="true" inner_html=table(&samples)></svg>
     }.into_any())
+}
+
+/// A line with every kind of point that a sparkline can show apart, each in the style's color.
+fn sparkline(inks: &[StyleSample]) -> String {
+    let ink = |place: usize| rgb(inks[place].ink.unwrap_or_default());
+    let (series, negative, markers, first, last, high, low) = (ink(0), ink(1), ink(3), ink(4), ink(5), ink(6), ink(7));
+    let points = [(5, 20, first), (13, 12, markers.clone()), (21, 5, high), (29, 18, markers), (37, 30, low), (41, 24, negative), (46, 13, last)];
+    let line: Vec<_> = points.iter().map(|(x, y, _)| format!("{x},{y}")).collect();
+    let mut drawn = format!(r#"<polyline points="{}" fill="none" stroke="{series}" stroke-width="1.5"/>"#, line.join(" "));
+    for (x, y, color) in points {
+        drawn.push_str(&format!(r#"<circle cx="{x}" cy="{y}" r="2.2" fill="{color}"/>"#));
+    }
+    drawn
 }
 
 /// Five columns of each row, with a dash for what stands in a cell.

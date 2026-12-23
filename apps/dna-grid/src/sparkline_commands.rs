@@ -72,6 +72,16 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     }
     commands.push(color("grid.sparkline-color", "Sparkline Color", None));
     commands.push(
+        ViewCommand::new(view, "grid.sparkline-style", "Sparkline Style", &[], move |invocation| {
+            let style = formatting::number(&invocation.args).filter(|style| (1.0..=36.0).contains(style) && style.fract() == 0.0)
+                .ok_or("Give a style from 1 to 36.")?;
+            submit(session, "Sparkline Style", SparklineEdit::Style(style as u8))
+        })
+        .when("mode:ready && writable")
+        .args(Args::Schema(json!({ "type": ["integer", "string"] })))
+        .state(StateBinding::Sparkline(SparklineState::Any)),
+    );
+    commands.push(
         ViewCommand::new(view, "grid.sparkline-weight", "Sparkline Weight", &[], move |invocation| {
             let points = formatting::number(&invocation.args).filter(|points| (0.0..=1584.0).contains(points))
                 .ok_or("Give a weight from 0 to 1584 points.")?;

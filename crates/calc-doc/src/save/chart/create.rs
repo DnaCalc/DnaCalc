@@ -361,6 +361,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 line.color = line.color.or_else(|| s.fill.clone());
             }
             series.extend(colour::fresh_series(s.fill.as_deref(), &line));
+            if bubble {
+                series.extend(colour::see_through(s));
+            }
             // Excel writes `invertIfNegative` (off) on every bar series, after the fill and before
             // the data (Q0, ~/codex-runs/eng1 excel-report chart1.xml). Its other chart types write
             // (dc-piw0.10 Q17): a line series `marker` (none) before the data and `smooth` (0) after
@@ -385,7 +388,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if p.kind == "lineChart" {
                 series.extend(b"<c:marker><c:symbol val=\"none\"/></c:marker>");
             }
-            if (stock || p.kind == "radarChart") && let Some(marker) = &s.marker {
+            if (stock || matches!(p.kind.as_str(), "radarChart" | "scatterChart")) && let Some(marker) = &s.marker {
                 series.extend(b"<c:marker>");
                 series.extend(fresh_number("symbol", marker.symbol.as_deref().unwrap_or("auto")));
                 if let Some(size) = marker.size {

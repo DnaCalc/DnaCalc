@@ -212,6 +212,9 @@ query!(
     SparklineSourcesAt { at: Key } => Option<crate::SparklineSources>,
     |q: &SparklineSourcesAt| WorkbookQuery::SparklineSources { at: q.at });
 query!(
+    /// The styles that the sparkline of a cell can have.
+    SparklineStylesAt { at: Key } => crate::StyleChoices, |q: &SparklineStylesAt| WorkbookQuery::SparklineStyles { at: q.at });
+query!(
     /// The cell styles that a cell can have.
     CellStylesAt { at: Key } => crate::StyleChoices, |q: &CellStylesAt| WorkbookQuery::CellStyles { at: q.at });
 query!(
