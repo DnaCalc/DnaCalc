@@ -365,11 +365,6 @@ impl Plain {
         self.0.push_str("</td>");
     }
 
-    /// The place of a cell that a merged one stands over.
-    pub fn covered(&mut self, column: u32) {
-        let _ = write!(self.0, "<i class=\"dna-covered {}\" aria-hidden=\"true\"></i>", crate::places::class(column).trim_end());
-    }
-
     /// The cells written since the last call, if there are any.
     pub fn take(&mut self) -> Option<AnyView> {
         (!self.0.is_empty()).then(|| Markup(std::mem::take(&mut self.0)).into_any())
