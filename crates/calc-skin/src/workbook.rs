@@ -819,8 +819,8 @@ pub struct WorkbookCell {
     pub review: Option<Box<CellReview>>,
 }
 
-/// The data bar and the icon of a cell's conditional formats.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// The data bar and the icon of a cell's conditional formats, and the sparkline in the cell.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct CellMark {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bar: Option<DataBar>,
@@ -829,6 +829,53 @@ pub struct CellMark {
     /// The rule shows its bar or icon only: the cell's text is not drawn.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hides_text: bool,
+    /// The small chart in the cell, drawn under its text. New in 1.28.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sparkline: Option<Box<Sparkline>>,
+}
+
+/// A sparkline with the look of its group.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Sparkline {
+    pub kind: SparklineKind,
+    /// The points in order. A cell without a number is an empty point.
+    pub values: Vec<Option<f64>>,
+    /// Where each point stands between the first date (0) and the last (1); empty for an even spacing. A point
+    /// without a date is not drawn.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub positions: Vec<Option<f64>>,
+    /// The ends of the vertical axis.
+    pub min: f64,
+    pub max: f64,
+    pub empty: EmptyPoints,
+    /// The line's weight in points.
+    pub weight: f64,
+    pub right_to_left: bool,
+    pub series: [u8; 3],
+    /// The horizontal axis, and the points drawn apart, each with its color. `None` is not drawn apart.
+    pub axis: Option<[u8; 3]>,
+    pub markers: Option<[u8; 3]>,
+    pub negative: Option<[u8; 3]>,
+    pub first: Option<[u8; 3]>,
+    pub last: Option<[u8; 3]>,
+    pub high: Option<[u8; 3]>,
+    pub low: Option<[u8; 3]>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SparklineKind {
+    Line,
+    Column,
+    WinLoss,
+}
+
+/// What a sparkline shows for an empty point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EmptyPoints {
+    Gap,
+    Zero,
+    /// A line joins the points on both sides.
+    Span,
 }
 
 /// `fraction` of the cell's width, from 0 to 1.

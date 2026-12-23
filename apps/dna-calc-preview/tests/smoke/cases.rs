@@ -23062,10 +23062,33 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-971p.57.
+    Case {
+        name: "Classic draws sparklines in their cells and prints them",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/sparklines.xlsx"),
+            Action::Wait(Check::Text("[data-cell=F1]", "Spark")),
+            Action::Wait(Check::Js("a line, columns and win/loss are drawn", "[2, 3, 4, 5, 6, 7, 8].every(row => \
+                getComputedStyle(document.querySelector(`[data-cell=F${row}]`)).backgroundImage.includes('data:image/svg'))")),
+            Action::Wait(Check::Js("keep the first line",
+                "(window.firstSparkline = getComputedStyle(document.querySelector('[data-cell=F2]')).backgroundImage).length > 0")),
+            Action::Click("[data-cell=A2]"),
+            Action::Into("formula-bar", "9"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Js("the line follows its number",
+                "getComputedStyle(document.querySelector('[data-cell=F2]')).backgroundImage !== window.firstSparkline")),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Count("[data-print-page]", 1)),
+        ],
+        checks: &[
+            Check::Js("seven sparklines are on the page", "[...document.querySelectorAll('[data-print-page] td')] \
+                .filter(cell => getComputedStyle(cell).backgroundImage.includes('data:image/svg')).length === 7"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 600;
+const DIALOG_CASES: usize = 601;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27597,4 +27620,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("protected-filter", 597),
     dialog_single_case("start-check", 598),
     dialog_single_case("classic-style-galleries", 599),
+    dialog_single_case("classic-print-sparklines", 600),
 ];

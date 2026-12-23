@@ -7882,13 +7882,50 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
     assert!(!widths().iter().any(|&(first, last, _, _)| first <= 2 && last >= 2));
 }
 
+/// Each sparkline comes with its cell, on the sheet and in print, with the ends of its axis and its group's colors, and
+/// it follows a number that changes elsewhere.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__sparklines_come_with_their_cells_and_print() {
+    use calc_skin::{EmptyPoints, SparklineKind as Kind};
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx"));
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let column = Area(at(1, 6), at(9, 6));
+    let read = |area| ask(&operator, query::Cells { interest: Interest::Area(area) }).cells;
+    let of = |cells: &[calc_skin::WorkbookCell], row| cells.iter().find(|cell| cell.at == at(row, 6)).unwrap()
+        .mark.as_ref().unwrap().sparkline.as_deref().cloned().unwrap();
+    let cells = read(column);
+    assert_eq!(cells.iter().filter(|cell| cell.mark.is_some()).count(), 7);
+    let (line, bars, wins, custom, dated) =
+        (of(&cells, 2), of(&cells, 4), of(&cells, 6), of(&cells, 7), of(&cells, 8));
+    assert_eq!((line.kind, bars.kind, wins.kind), (Kind::Line, Kind::Column, Kind::WinLoss));
+    assert_eq!((line.min, line.max, line.high), (2., 8., Some([0, 0xB0, 0x50])));
+    assert_eq!(of(&cells, 3).values, [Some(1.), None, Some(4.), Some(2.), Some(5.)]);
+    // Two rows share both ends. A group with ends of its own keeps them.
+    assert_eq!((bars.min, bars.max, bars.axis), (-2., 15., Some([0; 3])));
+    assert_eq!((of(&cells, 5).min, of(&cells, 5).max), (-2., 15.));
+    assert_eq!((custom.min, custom.max, custom.empty, custom.weight), (0., 10., EmptyPoints::Span, 2.25));
+    assert_eq!(dated.positions, [Some(0.), Some(0.125), Some(0.5), Some(0.625), Some(1.)]);
+    // One cell of a group is as it is among all.
+    assert_eq!(of(&read(Area(at(5, 6), at(5, 6))), 5), of(&cells, 5));
+
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.plan.pages.len(), 1);
+    assert_eq!(preview.plan.pages[0].body, Area(at(1, 1), at(9, 6)));
+    assert_eq!(of(&preview.cells.cells, 4), bars);
+
+    operator.commit(batch(1, vec![enter(at(5, 4), "30")])).unwrap();
+    assert_eq!(of(&read(Area(at(4, 6), at(4, 6))), 4).max, 30.);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_print_confines_objects_to_the_selected_regions_and_repeated_titles() {
-    for (bytes, column, row, omitted_in_draft) in [
-        (include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").as_slice(), 6, 2, false),
-        (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2, false),
-        (include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").as_slice(), 2, 4, true),
+    for (bytes, column, row, omitted_in_draft, prints) in [
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").as_slice(), 6, 2, false, true),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2, false, false),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").as_slice(), 2, 4, true, true),
     ] {
         let (host, sheet) = object_fixture(bytes);
         let operator = port(&host);
@@ -7901,14 +7938,14 @@ fn classic_print_confines_objects_to_the_selected_regions_and_repeated_titles() 
         let layout = worksheet_metrics(&selection.geometry);
         assert_eq!(layout.width(1), selection.plan.pages[0].regions[0].width);
         assert!(selection.pictures.is_empty() && selection.charts.is_empty());
-        // Shapes print with their appearance. Sparklines and controls are refused where they are in scope.
+        // Shapes and sparklines print. Controls are refused where they are in scope.
         let shapes = omitted_in_draft;
         let refused = |query| match operator.ask(query, BUDGET) {
             Err(Refusal::NotModelled { owner, what }) => {
                 assert_eq!(owner, "dc-971p.57");
-                assert!(!shapes || !what.starts_with("Printing worksheet"), "{what}");
+                assert!(!prints || !what.starts_with("Printing worksheet"), "{what}");
             }
-            answer => assert!(shapes && answer.is_ok()),
+            answer => assert!(prints && answer.is_ok()),
         };
         if shapes {
             assert!(ask(&operator, request(vec![overlap])).pictures.iter().any(|shape| shape.appearance.is_some()));
@@ -7936,7 +7973,7 @@ fn classic_print_confines_objects_to_the_selected_regions_and_repeated_titles() 
         assert_eq!(stamp(), before);
 
         if !omitted_in_draft {
-            // The same scope applies to Draft. These controls and sparklines
+            // The same scope applies to Draft. The controls
             // are still unsupported when they appear in a body or title.
             let draft = PageSettings { draft_quality: Some(true), ..Default::default() };
             operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(draft) })).unwrap();

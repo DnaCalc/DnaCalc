@@ -57,6 +57,7 @@ mod selection_pane;
 mod hyperlinks;
 mod merged;
 mod scrollbars;
+mod sparkline;
 pub mod stage;
 mod trace;
 
