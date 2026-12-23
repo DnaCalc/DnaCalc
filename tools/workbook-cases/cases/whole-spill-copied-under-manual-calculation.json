@@ -1,0 +1,30 @@
+{
+  "format": "dnacalc-engine-scenario/1",
+  "case": "whole-spill-copied-under-manual-calculation",
+  "shape": [
+    "fuzz"
+  ],
+  "description": "",
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "A1": "=SEQUENCE(3)",
+          "C2": 7
+        }
+      }
+    ]
+  },
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "copy",
+      "S!A1:A3",
+      "S!C1"
+    ]
+  ]
+}

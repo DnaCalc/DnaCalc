@@ -1039,12 +1039,13 @@ pub(crate) fn copy_edits(
 
 /// Under Manual calculation Excel places a copied or filled formula together with the value its source
 /// cell shows, stale or not (Excel 16.0.20625.20108, engine case manual-range-ops, states 3 to 6;
-/// dc-brv78). The source's published result, for each destination cell the source tiles onto.
+/// dc-brv78). The source's published result, for each destination cell the source tiles onto. A formula that spills
+/// comes with its first value, and with its spill when all of that is copied (dc-v3ikr.43).
 pub(crate) fn shown_values_of_sources(
     host: &HostState,
     from: GridArea,
     to: GridArea,
-) -> Vec<(CellKey, calc_engine::FormulaResult)> {
+) -> (Vec<(CellKey, calc_engine::FormulaResult)>, Vec<calc_engine::Spill>) {
     use calc_engine::FormulaResult::{Calculated, FileCached};
     let (rows, columns) = (from.row_count(), from.column_count());
     // A single target cell takes the source's shape.
@@ -1053,9 +1054,10 @@ pub(crate) fn shown_values_of_sources(
     } else if to.row_count() % rows == 0 && to.column_count() % columns == 0 {
         (to.row_count(), to.column_count())
     } else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
     let mut held = Vec::new();
+    let mut spills = Vec::new();
     for row in 0..to_rows {
         for column in 0..to_columns {
             let source = CellKey::new(
@@ -1071,8 +1073,24 @@ pub(crate) fn shown_values_of_sources(
             let (Ok(source), Ok(at)) = (source, at) else {
                 continue;
             };
-            if host.engine.spill_covering(source).is_some() {
-                continue;
+            if let Some(spill) = host.engine.spill_covering(source).or(host.engine.cached_array_covering(source)) {
+                if spill.anchor() != source {
+                    // A part of an old array formula is copied as an array of its own, with the values it shows.
+                    let value = spill.value_at(source);
+                    let shown = match host.engine.result(spill.anchor()) {
+                        Some(Calculated { calculation, .. }) => {
+                            Some(Calculated { value: value.clone(), calculation: calculation.clone() })
+                        }
+                        Some(FileCached(cache)) => crate::save::cached(value)
+                            .map(|value| FileCached(calc_doc_model::FileCached::new(value, cache.source().clone()))),
+                        _ => None,
+                    };
+                    held.extend(shown.filter(|_| spill.is_fixed()).map(|shown| (at, shown)));
+                    continue;
+                }
+                if from.contains(spill.area().last()) {
+                    spills.extend(spill.moved_to(at));
+                }
             }
             if let Some(result @ (Calculated { .. } | FileCached(_))) =
                 host.engine.result(source)
@@ -1081,7 +1099,7 @@ pub(crate) fn shown_values_of_sources(
             }
         }
     }
-    held
+    (held, spills)
 }
 
 /// The shown values a sort moves with its formulas: the published result of each formula cell of the

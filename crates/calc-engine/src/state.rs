@@ -1670,6 +1670,27 @@ impl EngineState {
         true
     }
 
+    /// [`EngineState::hold_result`] with a value no calculation gave.
+    pub fn hold_value(&mut self, at: CellKey, value: calc_value::CalcValue) -> bool {
+        let tick = crate::CalcTick::new(self.last_tick);
+        let calculation = crate::Calculation::new(self.revision(), tick, NumericMode::default());
+        self.hold_result(at, FormulaResult::Calculated { value, calculation })
+    }
+
+    /// Shows `spill` around its anchor, as [`EngineState::hold_result`] shows the anchor's own value, unless it meets
+    /// another.
+    pub fn hold_spill(&mut self, spill: Spill) {
+        let held = self.node_at(spill.anchor()).and_then(|node| self.results.of(node));
+        let index = match held {
+            Some(FormulaResult::FileCached(_)) => &mut self.cached_arrays,
+            Some(_) => &mut self.spills,
+            None => return,
+        };
+        if index.meeting(spill.area()).is_empty() {
+            index.insert(spill);
+        }
+    }
+
     /// Rebase a package extension while retaining unchanged live holdings as stale displays.
     /// Every node remains pending; old read certificates are discarded. New worksheet caches
     /// enter through the ordinary imported-cache validator and never become calculated values.
