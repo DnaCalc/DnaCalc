@@ -244,7 +244,7 @@ pub enum WorkbookQuery {
     ColumnEntries { at: Key, use_validation: bool },
     /// The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. New in 1.38.
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
-    /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
+    /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.39.
     PivotDetail { at: Key },
     InputCandidates {
         scope: SourceRef,
@@ -731,7 +731,7 @@ pub struct WorksheetGeometry {
     /// The cells with a PivotTable's filter arrow. New in 1.38.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pivot_arrows: Vec<Key>,
-    /// The areas of the sheet's PivotTables, without their report filters. New in 1.40.
+    /// The areas of the sheet's PivotTables, without their report filters. New in 1.39.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pivot_tables: Vec<Area>,
     /// Each table's full rectangle and its data body, excluding headers and totals.
@@ -1654,7 +1654,7 @@ pub enum ModelChange {
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
     /// Show the source rows behind the PivotTable value at `at` as a table on a new sheet beside it. `widths` are the
     /// widths of its columns in digits, from `PivotDetailColumns`; a column without one has the ordinary width. New in
-    /// 1.40.
+    /// 1.39.
     ShowPivotDetail { at: Key, widths: Vec<f64> },
     SetValidation {
         selected: Area,
