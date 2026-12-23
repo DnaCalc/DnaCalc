@@ -3,3 +3,6 @@
 loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
 reentry | refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas*	dc-v3ikr.36
 loaded | refused one way: Sorting moving multirow or blocked array formulas*	dc-v3ikr.31
+refusal | Excel always takes this step: the edit was refused: the document refused the edit: Renaming or deleting sheets with*	dc-v3ikr.44
+settled | no value under manual calculation | calc-mode copy*	dc-v3ikr.43
+undo | undo leaves a cell without its value | calc-mode copy set | =SEQUENCE(N)	dc-v3ikr.43

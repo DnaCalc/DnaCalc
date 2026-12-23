@@ -7,6 +7,7 @@ use calc_func::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, Wor
 use calc_func::value::{CellKey, ReferenceLike, fold_workbook_name};
 use calc_func::{UserFunction, UserFunctionContext};
 pub use calcvba_host::{Backend, JitDecline};
+pub mod calcforms;
 mod context;
 pub mod debug;
 mod descriptor;

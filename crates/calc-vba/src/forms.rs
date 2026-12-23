@@ -62,6 +62,10 @@ pub struct FormWindow {
     /// presenter that shows controls renders this and sends the person's input back through
     /// [`FormView::next_input`].
     pub model: Option<String>,
+    /// The form runs on CalcForms ([`crate::calcforms`]). There is no `model`: the window gets the
+    /// form as drawings through [`FormView::post`] (JSON: `width`, `height` in points and a
+    /// CalcForms `scene`), and gives its input as [`crate::calcforms::FormInput::turn`] writes it.
+    pub drawn: bool,
 }
 
 /// One visible form window supplied by the application.
@@ -109,6 +113,10 @@ thread_local! {
 /// Set the application carrier on its workbook thread.
 pub fn set_form_presenter(presenter: Option<Rc<dyn FormPresenter>>) {
     PRESENTER.with(|current| *current.borrow_mut() = presenter);
+}
+
+pub(crate) fn presenter() -> Option<Rc<dyn FormPresenter>> {
+    PRESENTER.with(|presenter| presenter.borrow().clone())
 }
 
 pub(crate) struct Form {
@@ -787,6 +795,7 @@ impl Form {
                         geometry: self.geometry.get(),
                         start_up_position: self.start_up_position.get(),
                         model: self.has_controls().then(|| view::model(self, modal)),
+                        drawn: false,
                     })
                     .map_err(|reason| refused(&format!("UserForm.Show: {reason}")))
             })
@@ -1167,9 +1176,11 @@ pub(crate) fn end_failed_run() {
         form.close();
         form.initialized.set(false);
     }
+    crate::calcforms::end_failed_run();
 }
 
 pub(crate) fn pump_from_host() -> Result<(), TypedFault> {
+    crate::calcforms::settle(false)?;
     if PENDING.with(|pending| pending.borrow().is_empty()) {
         return Ok(());
     }
@@ -1284,6 +1295,7 @@ pub fn pump_modeless() -> Result<bool, String> {
         shown.retain(|form| form.upgrade().is_some_and(|form| form.visible()));
         shown.clone()
     });
+    crate::calcforms::settle(true).map_err(|fault| fault.description.to_string())?;
     let mut any = false;
     for form in shown.into_iter().filter_map(|form| form.upgrade()) {
         let Some(view) = form.view.borrow().clone() else {

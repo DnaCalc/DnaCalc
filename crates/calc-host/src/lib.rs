@@ -298,7 +298,7 @@ pub use calc_doc_model::{
     ArrayFormula, ArrayKind, AuthoredRevision, Axis, AxisChange, AxisEdit, AxisEditError,
     AxisFormat, AxisFormatEdit, AxisLayouts, BlockId, BlockKind, CachedValue, CellInput, CellText,
     DefinedName, Definitions, FileCached, FiniteNumber, FormulaForm, FormulaText, FrozenPanes,
-    IterationSettings, ModelRoot, NameScope, PaneLayout, PlacementId, ReviewNote, ReviewSource,
+    IterationSettings, ModelRoot, NameScope, NoteStyle, PaneLayout, PlacementId, ReviewNote, ReviewSource,
     RowHidden, SheetEdit, SheetEntry, SheetKey, SheetName, SheetVisibility, SkinLayoutEdit,
     SourcePart, SplitPanes, Spot, StyleColor, StyleTable, UnloadedCell, ViewKind,
 };
@@ -361,7 +361,7 @@ pub use sparkline_styles::{SPARKLINE_COLORS, SparklineStyle, sparkline_style_of,
 pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineSources, SparklineView};
 mod review;
 pub use calc_doc_model::NoteStylePatch;
-pub use review::ReviewAction;
+pub use review::{ReviewAction, note_frame};
 
 mod copy_metadata;
 

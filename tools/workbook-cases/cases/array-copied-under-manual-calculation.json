@@ -1,0 +1,40 @@
+{
+  "case": "array-copied-under-manual-calculation",
+  "description": "after step 2 [\"copy\",\"Data!A4:C5\",\"Data!C3\"]: Data!C3 =SEQUENCE(2) shows None, stale, never calculated (AwaitingRecalc)",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "array-copied-under-manual-calculation",
+    "detail": "after step 2 [\"copy\",\"Data!A4:C5\",\"Data!C3\"]: Data!C3 =SEQUENCE(2) shows None, stale, never calculated (AwaitingRecalc)",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "settled",
+    "seed": 889,
+    "signature": "settled | no value under manual calculation | calc-mode copy | =SEQUENCE(N)"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "copy",
+      "Data!A4:C5",
+      "Data!C3"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A4": "=SEQUENCE(2)"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

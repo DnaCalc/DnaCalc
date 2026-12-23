@@ -41,6 +41,9 @@ pub enum ModuleKind {
     /// A UserForm (designer) module: a class whose default instance is named after it, hosted by
     /// `MSForms.UserForm` (dc-1jia7).
     Form,
+    /// A UserForm on CalcForms: a class with a default instance, written by
+    /// [`crate::calcforms::compose`].
+    CalcForm,
     Worksheet,
     /// A chart sheet document bound by its persisted code name.
     Chart,
@@ -114,6 +117,10 @@ impl LoadedProject {
     ) -> Result<(), String> {
         crate::forms::attach(self.session.form_session(), module, design)
     }
+    /// The project has forms on CalcForms: settle its modeless forms at the end of each macro.
+    pub fn attach_calcforms(&self) {
+        crate::calcforms::attach(self.session.form_session());
+    }
     pub fn reset(&self) -> Result<(), String> {
         calcvba_host_api::Session::reset(&*self.session).map_err(|e| e.to_string())
     }
@@ -166,6 +173,10 @@ pub struct ProjectReferences {
     pub(crate) types_only: std::sync::Arc<crate::typelib_table::TypeLibraryTable>,
 }
 impl ProjectReferences {
+    /// Whether a worksheet's ActiveX controls use the MSForms type library.
+    pub fn has_worksheet_controls(&self) -> bool {
+        !self.worksheet_controls.is_empty()
+    }
     pub fn none() -> Self {
         Self::default()
     }

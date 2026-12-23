@@ -148,6 +148,11 @@ impl AutoError {
 pub trait ObjectModel {
     /// The Application object.
     fn application(&self) -> ObjectRef;
+    /// Where the identities in this model's object keys hold: two models with the same one name the
+    /// same workbook by the same key. A model on its own shares them with no other.
+    fn identity_space(&self) -> usize {
+        std::ptr::from_ref(self).cast::<()>() as usize
+    }
     /// The application's legacy command bars, when provided by the host.
     fn command_bars(&self) -> Option<std::rc::Rc<crate::command_bars::CommandBars>> {
         None
