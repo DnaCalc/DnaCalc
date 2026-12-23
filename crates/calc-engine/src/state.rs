@@ -525,6 +525,14 @@ impl Default for ParallelMinimum {
     }
 }
 
+/// What deleted formula cells showed ([`EngineState::deleted_results`]).
+#[derive(Clone, Debug, Default)]
+pub struct DeletedResults {
+    results: Vec<(CellKey, FormulaResult)>,
+    spills: Vec<Spill>,
+    cached_arrays: Vec<Spill>,
+}
+
 impl EngineState {
     /// Retain bounded result differences with new live publications.
     pub fn observe_result_differences(&mut self) {
@@ -1528,8 +1536,8 @@ impl EngineState {
     /// stays on the node now at `moved(anchor)` (`None`: the cell is gone) as a stale display, with
     /// no stamp, so it proves nothing and the node stays pending (dc-1nbp.15). A host commits it
     /// for an undo of a structural edit and for a table rebuild, where Manual mode would otherwise
-    /// show every formula cell empty until the next recalculation. A spill is kept only where its
-    /// anchor did not move.
+    /// show every formula cell empty until the next recalculation. A spill moves with its anchor, as
+    /// under the edit itself, unless it then meets another.
     pub fn rebuilt_holding_results(
         &self,
         inputs: &ModelRoot,
@@ -1549,13 +1557,53 @@ impl EngineState {
                     .results
                     .publish(node, to, result.clone().without_stamp(), None);
             }
-            if to == at
-                && let Some(spill) = self.spills.get(at)
+            if let Some(spill) = self.spills.get(at).and_then(|spill| spill.moved_to(to))
+                && state.spills.meeting(spill.area()).is_empty()
             {
-                state.spills.insert(spill.clone());
+                state.spills.insert(spill);
+            }
+            if let Some(spill) = self.cached_arrays.get(at).and_then(|spill| spill.moved_to(to))
+                && state.cached_arrays.meeting(spill.area()).is_empty()
+            {
+                state.cached_arrays.insert(spill);
             }
         }
         state
+    }
+
+    /// What the formula cells `deleted` names show, for the edit that deletes them to be undone
+    /// ([`EngineState::hold_deleted`]).
+    pub fn deleted_results(&self, deleted: &dyn Fn(CellKey) -> bool) -> DeletedResults {
+        let mut held = DeletedResults::default();
+        for node in self.nodes().filter(|node| deleted(node.anchor())) {
+            let at = node.anchor();
+            if let Some(result) = self.results.of(node.id()) {
+                held.results.push((at, result.clone().without_stamp()));
+                held.spills.extend(self.spills.get(at).cloned());
+                held.cached_arrays.extend(self.cached_arrays.get(at).cloned());
+            }
+        }
+        held
+    }
+
+    /// Shows again what cells brought back by an undo showed when they were deleted: under Manual calculation
+    /// nothing else fills them (dc-v3ikr.37). Like every held display it has no stamp, and the nodes stay pending.
+    pub fn hold_deleted(&mut self, held: &DeletedResults) {
+        for (at, result) in &held.results {
+            if let Some(node) = self.node_at(*at) {
+                self.results.publish(node, *at, result.clone(), None);
+            }
+        }
+        for (spills, index) in [
+            (&held.spills, &mut self.spills),
+            (&held.cached_arrays, &mut self.cached_arrays),
+        ] {
+            for spill in spills {
+                if self.by_anchor.contains_key(&spill.anchor()) && index.meeting(spill.area()).is_empty() {
+                    index.insert(spill.clone());
+                }
+            }
+        }
     }
 
     /// Shows `result` in the formula cell `at` as a held display with no stamp: it proves nothing and

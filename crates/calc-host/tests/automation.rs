@@ -12056,6 +12056,35 @@ fn dc_b4k8c__a_macros_show_detail_opens_and_closes_a_label_with_a_field_under_it
     label("B8", "West");
 }
 
+/// The same on the column labels (Excel's answers on dc-b4k8c: an open item reads True and a closed one False).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b4k8c__a_macros_show_detail_opens_and_closes_a_column_label() {
+    let fixture = include_bytes!("fixtures/pivot/show-details/column-label-region.xlsx");
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(fixture.to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let (_host, model) = setup_session(session);
+    let output = obj(invoke(&model, &worksheets(&model), "Item", vec![AutoValue::text("Out")]).unwrap());
+    invoke_kind(&model, &output, "Select", InvokeKind::Method, vec![]).unwrap();
+    let cell = |at: &str| obj(invoke(&model, &output, "Range", vec![AutoValue::text(at)]).unwrap());
+    let shown = |at: &str| matches!(invoke(&model, &cell(at), "ShowDetail", vec![]).unwrap(), AutoValue::Bool(true));
+    let show = |at: &str, value: bool| {
+        invoke_kind(&model, &cell(at), "ShowDetail", InvokeKind::Put, vec![AutoValue::Bool(value)])
+    };
+    let label = |at: &str, want: &str| {
+        assert!(matches!(cell_text(&model, at), AutoValue::Text(found) if found.to_string_lossy() == want), "{at} {want}");
+    };
+    assert_eq!([shown("C5"), shown("D5"), shown("G5")], [false, true, false]);
+    show("D5", false).unwrap();
+    label("E5", "Q2");
+    show("E5", true).unwrap();
+    label("G5", "Q2 Total");
+    assert_eq!([shown("D5"), shown("E5")], [false, true]);
+}
+
 /// Excel permits hidden tabs that supply or contain PivotTables. Changing tab visibility
 /// preserves the table and cache, including in the saved workbook.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

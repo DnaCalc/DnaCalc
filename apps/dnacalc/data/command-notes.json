@@ -148,7 +148,7 @@
   "classic.paste-transpose": "Pastes the copied cells at the selection with rows and columns swapped.",
   "classic.paste-values": "Pastes only the values of the copied cells at the selection.",
   "classic.paste-values-number-formats": "Pastes the values and number formats of the copied cells at the selection.",
-  "classic.pivot-show-detail": "Asks for the source field to show under the selected row label of a PivotTable, and puts it there as the innermost field of the rows.",
+  "classic.pivot-show-detail": "Asks for the source field to show under the selected row or column label of a PivotTable, and puts it there as the innermost field of its axis.",
   "classic.print-gridlines": "Prints the sheet's gridlines, or stops printing them.",
   "classic.print-headings": "Prints the row and column headings, or stops printing them.",
   "classic.print-preview": "Opens the print preview of the active sheet, from which it can be printed.",
