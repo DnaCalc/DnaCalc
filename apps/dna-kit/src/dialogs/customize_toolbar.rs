@@ -302,8 +302,8 @@ mod tests {
     fn dc_gfmgq__commands_are_added_moved_and_removed_in_the_draft() {
         let mut state = opened(&Qat::default());
         assert!(!state.list_changed(PLACES));
-        let bold = commands("home").into_iter().find(|choice| choice.label == "Bold").expect("Home has Bold").value;
-        state.set_choices(COMMANDS, commands("home"));
+        let bold = commands("h").into_iter().find(|choice| choice.label == "Bold").expect("Home has Bold").value;
+        state.set_choices(COMMANDS, commands("h"));
         state.set_choice(COMMANDS, bold);
         press(&mut state, ADD);
         assert_eq!(shown(&state), ["file.save", "edit.undo", "edit.redo", "grid.bold"]);

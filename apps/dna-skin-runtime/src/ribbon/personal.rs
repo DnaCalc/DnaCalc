@@ -192,7 +192,8 @@ impl Tree {
         let text = serde_json::to_string(layer).unwrap_or_default();
         let mark = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |mark, byte| (mark ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
         profile.id = format!("{}-{PERSON}-{mark:016x}", base.id);
-        (profile, applied.faults.iter().map(ToString::to_string).collect())
+        // Which keys Excel gives a person's own tab is not measured, so it has none, and that is no fault of theirs.
+        (profile, applied.faults.iter().filter(|fault| !fault.path.ends_with(".keytip")).map(ToString::to_string).collect())
     }
 }
 
