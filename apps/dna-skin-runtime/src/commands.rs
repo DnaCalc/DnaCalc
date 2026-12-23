@@ -10,7 +10,7 @@
 //! except a safety key, and every binding that changes what the view's profile does is counted.
 
 use calc_skin::grid::Area;
-use calc_skin::{CalculationMode, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
+use calc_skin::{CalculationMode, ChartFacts, ChartSide, LabelPlace, LegendPlace, TableOption, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
     CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Sparkline, SparklineEnd, SparklineKind, SparklinePoint, Stamp, TextOrientation, UnderlineStyle,
     VerticalAlignment, ViewId, WorksheetGeometry,
 };
@@ -456,6 +456,8 @@ pub enum KeyTipAction {
     CommandGroup(String),
     /// Resolve this numbered tip through the same binding as Alt plus its digit.
     QuickAccess,
+    /// Puts the caret in the box at this place of the ribbon.
+    Box(String),
     NotModelled { owner: String },
 }
 
@@ -966,6 +968,10 @@ pub enum StateBinding {
     FormulaBar,
     /// Checked while every note on the sheet is shown.
     AllNotes,
+    /// Checked while the row and the column of the active cell stand out.
+    FocusCell,
+    /// Checked while values that are out of date are struck through.
+    StaleValues,
     Zoom,
     /// Checked while the sheet is protected. The command is then called Unprotect Sheet.
     SheetProtected,
@@ -975,12 +981,79 @@ pub enum StateBinding {
     /// Enabled while the selection lies in a table: anywhere, or where the table can take this change, which is
     /// hidden elsewhere.
     Table(Option<TableShift>),
+    /// The name of the table at the active cell.
+    TableName,
+    /// Checked while this option of the table at the active cell is on.
+    TableOption(TableOption),
     /// Enabled while the active cell holds a sparkline, and checked when its group is set this way.
     Sparkline(SparklineState),
+    /// Enabled while one chart is selected, and checked when it is set this way.
+    Chart(ChartState),
     /// Checked while this tool draws on the cells.
     BorderTool(BorderTool),
     /// Checked while the workbook calculates this way.
     Calculation(CalculationMode),
+}
+
+/// What a command shows of the selected chart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChartState {
+    /// Nothing but that there is one.
+    Any,
+    /// It has a title, or none.
+    Title(bool),
+    Axis(ChartSide),
+    AxisTitle(ChartSide),
+    /// The gridlines that start at this axis.
+    Gridlines { axis: ChartSide, minor: bool },
+    Legend(Option<LegendPlace>),
+    /// The place of its labels. A place that its kind does not offer is left out.
+    Labels(Option<LabelPlace>),
+}
+
+impl ChartState {
+    fn key(self) -> String {
+        fn name(value: &impl serde::Serialize) -> String {
+            serde_json::to_value(value).ok().and_then(|name| name.as_str().map(str::to_owned)).unwrap_or_default()
+        }
+        match self {
+            Self::Any => "chart".into(),
+            Self::Title(shown) => format!("chart-title:{}", if shown { "above" } else { "none" }),
+            Self::Axis(axis) => format!("chart-axis:{}", name(&axis)),
+            Self::AxisTitle(axis) => format!("chart-axis-title:{}", name(&axis)),
+            Self::Gridlines { axis, minor } => format!("chart-gridlines:{}-{}", if minor { "minor" } else { "major" }, name(&axis)),
+            Self::Legend(place) => format!("chart-legend:{}", place.map_or("none".into(), |place| name(&place))),
+            Self::Labels(place) => format!("chart-labels:{}", place.map_or("none".into(), |place| name(&place))),
+        }
+    }
+
+    /// Whether the chart is set this way, or why its kind cannot be.
+    fn checked(self, chart: &ChartFacts) -> Result<Option<bool>, &'static str> {
+        let axis = |side: ChartSide| match side {
+            ChartSide::Horizontal => chart.horizontal.as_ref(),
+            ChartSide::Vertical => chart.vertical.as_ref(),
+        }.ok_or("This kind of chart has no axes.");
+        Ok(match self {
+            Self::Any => None,
+            Self::Title(shown) => Some(chart.title.is_some() == shown),
+            Self::Axis(side) => Some(axis(side)?.shown),
+            Self::AxisTitle(side) => Some(axis(side)?.title.is_some()),
+            Self::Gridlines { axis: side, minor } => {
+                let axis = axis(side)?;
+                Some(if minor { axis.minor_gridlines } else { axis.major_gridlines })
+            }
+            Self::Legend(place) => Some(chart.legend == place),
+            Self::Labels(place) => Some(chart.labels == place),
+        })
+    }
+
+    fn offered(self, chart: &ChartFacts) -> bool {
+        match self {
+            Self::Labels(Some(LabelPlace::Automatic)) => chart.label_places.is_empty(),
+            Self::Labels(Some(place)) => chart.label_places.contains(&place),
+            _ => true,
+        }
+    }
 }
 
 /// What a command shows of the group of sparklines at the active cell.
@@ -1156,6 +1229,8 @@ impl StateBinding {
             Self::Headings => "headings".into(),
             Self::FormulaBar => "formula-bar".into(),
             Self::AllNotes => "all-notes".into(),
+            Self::FocusCell => "focus-cell".into(),
+            Self::StaleValues => "stale-values".into(),
             Self::Zoom => "zoom".into(),
             Self::SheetProtected => "sheet-protected".into(),
             Self::StructureProtected => "structure-protected".into(),
@@ -1167,7 +1242,18 @@ impl StateBinding {
             Self::BorderTool(BorderTool::Grid) => "draw-border-grid".into(),
             Self::BorderTool(BorderTool::Eraser) => "erase-border".into(),
             Self::Sparkline(state) => state.key(),
+            Self::Chart(state) => state.key(),
             Self::Table(None) => "table".into(),
+            Self::TableName => "table-name".into(),
+            Self::TableOption(option) => match option {
+                TableOption::HeaderRow => "table-header-row",
+                TableOption::TotalRow => "table-total-row",
+                TableOption::BandedRows => "table-banded-rows",
+                TableOption::FirstColumn => "table-first-column",
+                TableOption::LastColumn => "table-last-column",
+                TableOption::BandedColumns => "table-banded-columns",
+                TableOption::FilterButton => "table-filter-button",
+            }.into(),
             Self::Table(Some(shift)) => match shift {
                 TableShift::RowsAbove => "table-rows-above",
                 TableShift::RowBelow => "table-row-below",
@@ -1182,6 +1268,7 @@ impl StateBinding {
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
         !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::Zoom
+            | Self::FocusCell | Self::StaleValues
             | Self::SheetProtected | Self::StructureProtected | Self::Page(_) | Self::Table(_) | Self::Sparkline(_))
     }
 }
@@ -1270,11 +1357,15 @@ pub struct StateFacts<'a> {
     /// The window shows the formula bar.
     pub formula_bar: bool,
     pub all_notes: bool,
+    pub focus_cell: bool,
+    pub format_stale_values: bool,
     /// The tool that draws on the cells.
     pub border_tool: Option<BorderTool>,
     pub calculation: Option<CalculationMode>,
     /// The sparkline in the active cell.
     pub sparkline: Option<&'a Sparkline>,
+    /// The chart that is selected alone.
+    pub chart: Option<&'a ChartFacts>,
 }
 
 pub const PROTECTED: &str = "The cells are protected.";
@@ -1373,6 +1464,8 @@ impl CommandSpec {
             StateBinding::Headings => state.checked = geometry(&|geometry| !geometry.hide_headings),
             StateBinding::FormulaBar => state.checked = Reading::Known(facts.formula_bar),
             StateBinding::AllNotes => state.checked = Reading::Known(facts.all_notes),
+            StateBinding::FocusCell => state.checked = Reading::Known(facts.focus_cell),
+            StateBinding::StaleValues => state.checked = Reading::Known(facts.format_stale_values),
             StateBinding::SheetProtected => {
                 state.checked = Reading::Known(facts.sheet_protected);
                 state.caption = facts.sheet_protected.then_some("Unprotect Sheet...");
@@ -1407,6 +1500,24 @@ impl CommandSpec {
                 }
                 None => {}
             },
+            StateBinding::Chart(set) => match facts.chart {
+                Some(chart) => {
+                    state.hidden = !set.offered(chart);
+                    match set.checked(chart) {
+                        Ok(checked) => state.checked = checked.map_or(Reading::Unsupported, Reading::Known),
+                        Err(reason) if state.enabled => {
+                            state.enabled = false;
+                            state.reason = Some(reason.into());
+                        }
+                        Err(_) => {}
+                    }
+                }
+                None if state.enabled => {
+                    state.enabled = false;
+                    state.reason = Some("Select one chart.".into());
+                }
+                None => {}
+            },
             StateBinding::Table(shift) => {
                 let offered = facts.selected.is_some_and(|selected| match facts.geometry {
                     Fact::Known(geometry) => geometry.table_bounds.iter().any(|table| match shift {
@@ -1419,6 +1530,27 @@ impl CommandSpec {
                 if !offered && state.enabled {
                     state.enabled = false;
                     state.reason = Some("Select cells of a table.".into());
+                }
+            }
+            StateBinding::TableName | StateBinding::TableOption(_) => {
+                let table = match facts.geometry {
+                    Fact::Known(geometry) => facts.selected.and_then(|selected| geometry.table_at(selected.0)),
+                    _ => None,
+                };
+                let refused = match (binding, table) {
+                    (_, None) => Some("Select a cell of a table."),
+                    (StateBinding::TableOption(TableOption::FilterButton), Some(table))
+                        if !table.options.contains(&TableOption::HeaderRow) => Some("The filter buttons stand in the header row."),
+                    _ => None,
+                };
+                if let Some(reason) = refused.filter(|_| state.enabled) {
+                    state.enabled = false;
+                    state.reason = Some(reason.into());
+                }
+                match (binding, table) {
+                    (StateBinding::TableOption(option), Some(table)) => state.checked = Reading::Known(table.options.contains(option)),
+                    (StateBinding::TableName, Some(table)) => state.value = Reading::Known(StateValue::Text(table.name.clone())),
+                    _ => {}
                 }
             }
             StateBinding::Zoom => {
@@ -2074,7 +2206,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, all_notes: false, sheet_protected: false, structure_protected: false, formula_bar: true }
+        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

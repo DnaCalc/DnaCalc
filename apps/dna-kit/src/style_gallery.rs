@@ -1,5 +1,5 @@
-//! The galleries of a ribbon whose entries the workbook gives: Format as Table, Cell Styles and Use in Formula. A gallery is a
-//! menu with an entry of the gallery's command; while it is open, the workbook's styles or names stand in that entry's place.
+//! The galleries of a ribbon whose entries the workbook gives: Format as Table, Cell Styles, Use in Formula and
+//! Circular References. A gallery is a menu with an entry of the gallery's command; while it is open, the workbook's styles or names stand in that entry's place.
 
 use calc_skin::{StyleChoices, StyleSample};
 use dna_skin_runtime::nodes::{CommandNode, NodeKind};
@@ -11,6 +11,7 @@ pub(crate) enum Gallery {
     Tables,
     Cells,
     Names,
+    Circular,
 }
 
 /// Before the picture of a style in a node's icon, which is its samples.
@@ -29,6 +30,7 @@ impl Gallery {
             "grid.table-style" => Some(Self::Tables),
             "grid.cell-style" => Some(Self::Cells),
             crate::dialogs::paste_name::USE => Some(Self::Names),
+            crate::circular::GO => Some(Self::Circular),
             _ => None,
         }
     }
@@ -38,6 +40,7 @@ impl Gallery {
             Self::Tables => "tables",
             Self::Cells => "cells",
             Self::Names => "names",
+            Self::Circular => "circular-references",
         }
     }
 }

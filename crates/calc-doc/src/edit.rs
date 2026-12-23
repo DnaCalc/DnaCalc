@@ -260,8 +260,8 @@ fn no_sheet() -> SheetId {
 /// rewriting every formula's and defined name's references (calc-engine's
 /// `ReferenceRewriter`). Refused, with nothing made, as Excel refuses the same edit:
 ///
-/// - an operation that is not an axis edit ([`EditError::NotAxisEdit`]): sheet edits and cell
-///   edits are not admitted in a structural batch here;
+/// - a sheet edit, or an axis edit after an operation of another kind ([`EditError::NotAxisEdit`]):
+///   the rows and columns move first, and what follows fills the worksheet they leave;
 /// - an edit that changes part of a legacy array formula, inserting inside it or deleting some but
 ///   not all of its rows or columns ([`EditError::ArrayPart`]);
 /// - an edit that changes a table's header or totals row, deletes the whole table, or inserts or
@@ -282,7 +282,13 @@ pub fn prepare_structural_edit(
     let mut current: Option<Arc<ModelRoot>> = None;
     for (operation, op) in batch.operations.iter().enumerate() {
         let WorkbookOp::EditAxis(edit) = op else {
-            return Err(EditError::NotAxisEdit { operation });
+            let filling = &batch.operations[operation..];
+            if let Some(at) = filling.iter().position(|op| matches!(op, WorkbookOp::EditAxis(_) | WorkbookOp::EditSheet(_))) {
+                return Err(EditError::NotAxisEdit { operation: operation + at });
+            }
+            let root: &ModelRoot = current.as_deref().unwrap_or(model);
+            prepare_edit(root, &OpBatch { base: root.revision(), operations: filling.to_vec() })?;
+            break;
         };
         let next = {
             let root: &ModelRoot = current.as_deref().unwrap_or(model);

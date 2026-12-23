@@ -1,9 +1,13 @@
-//! The commands of Home's Insert, Delete and Clear Rules menus that are about the table under the selection.
+//! The commands about the table under the selection: Home's Insert, Delete and Clear Rules menus, and the Table Design
+//! tab.
 
 use calc_skin::grid::Area;
-use calc_skin::{ClearWhat, ModelChange, TableShift};
-use dna_kit::commands::StateBinding;
+use calc_skin::{ClearWhat, ModelChange, TableEdit, TableOption, TableShift};
+use dna_kit::commands::{Args, StateBinding};
+use dna_kit::dialogs::table_design::selected_table;
 use dna_kit::{Live, Session, ViewCommand};
+
+use serde_json::json;
 
 use super::{containing_table, model_batch, selected_areas};
 
@@ -15,6 +19,22 @@ const SHIFTS: [(&str, &str, TableShift); 6] = [
     ("grid.delete-table-rows", "Delete Table Rows", TableShift::DeleteRows),
     ("grid.delete-table-columns", "Delete Table Columns", TableShift::DeleteColumns),
 ];
+
+const OPTIONS: [(&str, &str, TableOption); 7] = [
+    ("grid.table-header-row", "Header Row", TableOption::HeaderRow),
+    ("grid.table-total-row", "Total Row", TableOption::TotalRow),
+    ("grid.table-banded-rows", "Banded Rows", TableOption::BandedRows),
+    ("grid.table-first-column", "First Column", TableOption::FirstColumn),
+    ("grid.table-last-column", "Last Column", TableOption::LastColumn),
+    ("grid.table-banded-columns", "Banded Columns", TableOption::BandedColumns),
+    ("grid.table-filter-button", "Filter Button", TableOption::FilterButton),
+];
+
+fn design(session: Session, label: &str, change: TableEdit) -> Result<(), String> {
+    let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a cell of a table.")?;
+    session.submit(model_batch(stamp, label, ModelChange::ChangeTable { at, change }));
+    Ok(())
+}
 
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> Vec<ViewCommand> {
     let mut commands: Vec<ViewCommand> = SHIFTS.into_iter().map(|(id, label, shift)| {
@@ -37,6 +57,35 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
             let (whole, _) = *containing_table(Area(at, at), &geometry.body).ok_or("Select a cell of a table.")?;
             let change = ModelChange::Clear { areas: vec![whole], what: ClearWhat::ConditionalRules };
             session.submit(model_batch(stamp, "Clear Rules from This Table", change));
+            Ok(())
+        })
+        .when("mode:ready && writable")
+        .state(StateBinding::Table(None)),
+    );
+    commands.push(
+        ViewCommand::new(view, "grid.table-name", "Table Name", &[], move |invocation| {
+            let name = invocation.args.as_str().ok_or("Enter a name for the table.")?.trim().to_owned();
+            if selected_table(session).is_some_and(|table| table.name == name) {
+                return Ok(());
+            }
+            design(session, "Table Name", TableEdit::Rename(name))
+        })
+        .when("mode:ready && writable")
+        .args(Args::Schema(json!({ "type": "string" })))
+        .state(StateBinding::TableName),
+    );
+    commands.extend(OPTIONS.into_iter().map(|(id, label, option)| {
+        ViewCommand::new(view, id, label, &[], move |_| {
+            let table = selected_table(session).ok_or("Select a cell of a table.")?;
+            design(session, label, TableEdit::Set { option, on: !table.options.contains(&option) })
+        })
+        .when("mode:ready && writable")
+        .state(StateBinding::TableOption(option))
+    }));
+    commands.push(
+        ViewCommand::new(view, "grid.table-style-clear", "Clear", &[], move |_| {
+            let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a cell of a table.")?;
+            session.submit(model_batch(stamp, "Table Style", ModelChange::StyleTable { at, style: String::new() }));
             Ok(())
         })
         .when("mode:ready && writable")

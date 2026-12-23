@@ -39,6 +39,10 @@ pub struct RibbonProfile {
     /// The definitions, by identifier. An identifier without a namespace is a built-in Office `idMso` and is
     /// case-sensitive; `dna:<name>` is this profile's own; `<namespace>:<name>` belongs to a provider.
     pub nodes: BTreeMap<String, ControlDef>,
+    /// The pictures of built-in controls that show their caption beside it, by `idMso`. They go into `nodes` when the
+    /// published list is added.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub images: BTreeMap<String, String>,
     #[serde(default)]
     pub backstage: Vec<Placement>,
     pub tabs: Vec<Placement>,
@@ -93,6 +97,9 @@ pub struct ControlDef {
     pub number: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub image: Option<String>,
+    /// Its caption stands beside the picture.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub captioned: bool,
     /// The state binding the control shows, as the command table names it (`bold`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state: Option<String>,
@@ -219,6 +226,7 @@ pub struct Control {
     pub state: Option<String>,
     pub visible_when: Option<String>,
     pub image: Option<String>,
+    pub captioned: bool,
     pub choices: Vec<Choice>,
     pub remember: bool,
     pub missing: Option<Unavailable>,
@@ -233,6 +241,8 @@ pub enum TipAction {
     /// Runs the command and keeps the next keys of this path available.
     CommandGroup(String),
     QuickAccess,
+    /// Puts the caret in the box at this place.
+    Box(String),
     Missing { owner: String },
 }
 
@@ -483,6 +493,7 @@ impl RibbonProfile {
                 state: def.state.clone(),
                 visible_when: def.visible_when.clone(),
                 image: def.image.clone(),
+                captioned: def.captioned,
                 choices: def.choices.clone(),
                 remember: def.remember,
                 missing: def.missing.clone(),
@@ -593,6 +604,7 @@ impl Resolved {
                 let action = match (&control.command, &control.missing, control.kind) {
                     (_, _, ControlKind::QuickAccess) => TipAction::QuickAccess,
                     (_, Some(missing), _) => TipAction::Missing { owner: missing.owner.clone() },
+                    (Some(_), _, ControlKind::Combo) => TipAction::Box(control.key.clone()),
                     // The keys of a split open what it holds; only a press runs its own command.
                     (_, _, ControlKind::Split) if control.has_children => TipAction::Group,
                     (Some(command), _, _) if control.has_children => TipAction::CommandGroup(command.clone()),
@@ -701,6 +713,11 @@ impl Resolved {
         };
         let mut node = CommandNode::of(&control.key, kind, &control.label);
         node.icon = control.image.clone();
+        node.captioned = control.captioned;
+        if control.kind == ControlKind::CheckBox && control.line.is_some() && node.icon.is_none() {
+            node.icon = Some("check-box".into());
+            node.captioned = true;
+        }
         node.keytip = control.keytip.clone();
         if kind != NodeKind::Menu {
             node.command = control.command.clone();
@@ -782,8 +799,8 @@ pub fn key_tip_faults(ribbon: &ViewRibbon, root: &str) -> Vec<Fault> {
         let tip = tab.and_then(|tab| tab.keytip.as_deref()).or_else(|| node.and_then(|node| node.keytip.as_deref())).unwrap_or("");
         let reason = if tip.split(' ').any(str::is_empty) || tip != tip.to_uppercase() {
             format!("A key tip is an upper-case key, or several with one space between, not {tip:?}")
-        } else if node.is_some_and(|node| matches!(node.kind, NodeKind::Separator | NodeKind::List | NodeKind::Combo)) {
-            "Only a tab, a menu and a button have a key tip".into()
+        } else if node.is_some_and(|node| matches!(node.kind, NodeKind::Separator | NodeKind::List)) {
+            "Only a tab, a menu, a button and a box have a key tip".into()
         } else if !paths.insert(path.clone()) {
             format!("The keys {path} already reach another place")
         } else {
@@ -801,6 +818,7 @@ pub fn view_key_tips(ribbon: &ViewRibbon) -> Arc<KeyTree> {
         let label = tab.map(|tab| &tab.label).or_else(|| node.map(|node| &node.label)).cloned().unwrap_or_default();
         let action = match node {
             Some(CommandNode { unavailable: Some(missing), .. }) => TipAction::Missing { owner: missing.owner.clone() },
+            Some(node) if node.kind == NodeKind::Combo => TipAction::Box(node.id.clone()),
             Some(node) if !node.opens() => node.command.clone().map_or(TipAction::Group, TipAction::Command),
             Some(_) => TipAction::Group,
             None => tab.and_then(|tab| tab.command.clone()).map_or(TipAction::Group, TipAction::CommandGroup),
@@ -828,6 +846,7 @@ fn key_tree(tips: Vec<Tip>) -> KeyTree {
             TipAction::Command(id) => KeyTipAction::Command(id),
             TipAction::CommandGroup(id) => KeyTipAction::CommandGroup(id),
             TipAction::QuickAccess => KeyTipAction::QuickAccess,
+            TipAction::Box(place) => KeyTipAction::Box(place),
             TipAction::Missing { owner } => KeyTipAction::NotModelled { owner },
         },
         args: tip.args,
@@ -869,7 +888,7 @@ mod tests {
         assert_eq!((profile.id.as_str(), profile.locale.as_str()), ("excel-365-win-en-us", "en-US"));
         let resolved = profile.resolve();
         let tips = resolved.tips();
-        assert_eq!(tips.len(), 631);
+        assert_eq!(tips.len(), 642);
 
         // Bold is bound once, in its definition; the tip, the painted node and the Office ID all come from it.
         let bold = resolved.control("h-1").unwrap();
@@ -881,7 +900,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 272);
+        assert_eq!(profile.office_ids().len(), 311);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1036,25 +1055,44 @@ mod tests {
         // What the profile adds to the tabs: the choices of galleries, which the list does not open, and ours. Each
         // color menu holds its default and the ten standard colors.
         // Icon Sets lists the 17 standard sets, Size ten papers, Data Bars twelve bars under two headings and Color
-        // Scales twelve scales. Insert > Charts lists sixteen charts. Line Color adds eleven colors and Line Style the fourteen choices of a line.
+        // Scales twelve scales. Insert > Charts lists 28 charts. Line Color adds eleven colors and Line Style the fourteen choices of a line.
         // Each menu of functions has one entry, in whose place its functions stand.
         let colors = |path: &&str| ["dna:fill-color.", "dna:font-color.", "dna:border-color.", "dna:border-line.", "dna:functions.", "dna:tab-color.", "dna:icon-set.", "dna:paper.", "dna:data-bar.", "dna:color-scale.", "dna:chart."].iter().any(|list| path.starts_with(list));
         let (palette, added): (Vec<_>, Vec<_>) =
             tabs.iter().filter(|path| ours(path)).map(|path| path.rsplit('/').next().unwrap()).partition(colors);
-        assert_eq!(palette.len(), 33 + 17 + 10 + 14 + 12 + 11 + 14 + 13 + 16);
+        assert_eq!(palette.len(), 33 + 17 + 10 + 14 + 12 + 11 + 14 + 13 + 28);
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
-            "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:table-style.default", "dna:cell-style.normal", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
-            "dna:page.portrait", "dna:page.landscape", "dna:use-name", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:studio.open",
+            "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:table-style.default", "dna:cell-style.normal", "dna:shapes.all", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
+            "dna:page.portrait", "dna:page.landscape", "dna:arrange.rotate-right", "dna:arrange.rotate-left", "dna:arrange.flip-vertical",
+            "dna:arrange.flip-horizontal", "dna:use-name", "dna:circular-reference", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:studio.open",
         ]);
         // A tab set is a section, so its tabs begin the path here.
         let sets: Vec<_> = published["contextual"].iter().filter_map(|path| path.split_once('/').map(|(_, path)| path.to_owned())).collect();
         let (own, theirs): (Vec<_>, Vec<_>) =
             placed(&|section| matches!(section, Section::Contextual(_))).into_iter().partition(|path| path.contains("/dna:"));
         assert_eq!(theirs, sets);
-        // Seven menus of ten colors, nine weights, and the three headings of the Axis menu.
+        // The table styles stand in the place of the first; then seven menus of ten colors, nine weights, and the three
+        // headings of the Axis menu.
+        let (tables, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabTableToolsDesignExcel/"));
+        assert_eq!(tables, ["TabTableToolsDesignExcel/GroupTableStylesExcel/TableStylesGalleryExcel/dna:table-style.default"]);
+        // The entries of Add Chart Element: two axes, three for axis titles, three for the chart's title, eleven for
+        // labels, four gridlines and five for the legend.
+        let (elements, own): (Vec<_>, Vec<_>) =
+            own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartLayouts/AddChartElementMenu/"));
+        assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 4 + 5);
+        // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights and four
+        // turns. Picture Format has the outline and the turns.
+        let (shapes, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabDrawingToolsFormat/"));
+        assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 4);
+        let (pictures, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPictureToolsFormat/"));
+        assert_eq!(pictures.len(), 11 + 9 + 4);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
         assert_eq!(own.len(), 7 * 10 + 9 + 3);
+        // Check boxes on a contextual tab stand three high.
+        let options: Vec<_> = resolved.nodes("TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStyleOptions").into_iter().filter_map(|node| node.line).collect();
+        let column = [NodeLine::FirstOfThree, NodeLine::SecondOfThree, NodeLine::ThirdOfThree];
+        assert_eq!(options, [column.as_slice(), &column, &column[..1]].concat());
 
         // Nothing is silent: a control runs a command, holds others or names an owner, and one whose caption was
         // not captured says so and is not drawn.
@@ -1065,7 +1103,7 @@ mod tests {
             assert_eq!(control.uncaptioned, control.label == control.def && profile.nodes[&control.def].uncaptioned, "{}", control.key);
             open += usize::from(control.missing.is_some());
         }
-        assert!(open > 3000, "{open}");
+        assert!(open > 2000, "{open}");
         fn drawn(nodes: &[CommandNode], found: &mut Vec<String>) {
             for node in nodes {
                 found.push(node.id.clone());
@@ -1228,4 +1266,15 @@ mod tests {
         // Against the real table, every command the Excel profile names must exist (checked in the shell's tests).
         assert_eq!(profile.check(None).len(), 6);
     }
-}
+}    #[test]
+    fn dc_y8y37__the_keys_of_a_box_put_the_caret_in_it() {
+        let tree = key_tips("excel-365-win-en-us").unwrap();
+        let of = |path: &str| tree.tips().iter().find(|tip| tip.path == path).map(|tip| tip.action.clone());
+        for (path, place) in [
+            ("H F F", "TabHome.GroupFont.Font"), ("H F S", "TabHome.GroupFont.FontSize"), ("H N", "TabHome.GroupNumber.NumberFormatGallery"),
+        ] {
+            assert_eq!(of(path), Some(KeyTipAction::Box(place.into())), "{path}");
+        }
+    }
+
+

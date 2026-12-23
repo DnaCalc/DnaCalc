@@ -2,9 +2,9 @@
 //! over the selected range, or over the current region of a single cell.
 
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
-use crate::Session;
+use crate::{Live, Session, Watch};
 use calc_skin::grid::Area;
-use calc_skin::ModelChange;
+use calc_skin::{ModelChange, query};
 use leptos::prelude::*;
 
 pub const OPEN: &str = "classic.create-table";
@@ -47,14 +47,12 @@ pub static FAMILY: Family = Family {
             ],
         }],
     },
-    begin: Family::no_read,
-    poll: |session, target, state| {
-        state.set_text(STYLE, session.local::<Style>().0.get_untracked().unwrap_or_default());
-        state.set_text(RANGE, absolute(target.areas[0]));
-        state.set_flag(HEADERS, true);
-        crate::Live::Ready(())
+    begin,
+    poll,
+    end: |session| {
+        session.local::<Style>().0.set(None);
+        unwatch(session);
     },
-    end: |session| session.local::<Style>().0.set(None),
     enabled: Family::always,
     shown: |_, field| field != STYLE,
     changed: Family::unlinked,
@@ -65,6 +63,40 @@ pub static FAMILY: Family = Family {
     done: Family::no_done,
     modal: true,
 };
+
+/// The range around a single cell.
+#[derive(Clone, Copy, Default)]
+struct Around(RwSignal<Option<Watch<query::DuplicatesIn>>>);
+
+fn begin(session: Session, target: &Target) {
+    unwatch(session);
+    let watch = session.watch(query::DuplicatesIn { selected: target.areas[0], columns: Vec::new(), header: Some(true) });
+    session.local::<Around>().0.set(Some(watch));
+}
+
+fn unwatch(session: Session) {
+    let around = session.local::<Around>().0;
+    if let Some(watch) = around.get_untracked() {
+        session.unwatch(watch);
+    }
+    around.set(None);
+}
+
+fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
+    let Some(watch) = session.local::<Around>().0.get() else { return Live::Loading };
+    let area = match session.read(watch) {
+        Live::Ready(answer) => answer.body.area,
+        // Empty cells, for one, make a table too.
+        Live::Refused(_) => target.areas[0],
+        _ => return Live::Loading,
+    };
+    state.set_text(STYLE, session.local::<Style>().0.get_untracked().unwrap_or_default());
+    // A range that was selected stays as it is.
+    let one = target.areas[0].0 == target.areas[0].1;
+    state.set_text(RANGE, absolute(if one { area } else { target.areas[0] }));
+    state.set_flag(HEADERS, true);
+    Live::Ready(())
+}
 
 /// Excel acts on one rectangle: several areas get its "multiple selections" refusal.
 fn one_area(session: Session) -> Result<Target, String> {
