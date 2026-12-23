@@ -397,7 +397,9 @@ pub(super) fn layer(
         let arrived = move || { desk.arrived.try_update(|arrived| *arrived += 1); };
         characters.fetch(arrived);
         held.pictures.fetch(arrived);
-        done.filter(|()| characters.contrast().is_some())
+        // Until the first characters are here the table shows the text, if there is any.
+        let written = || blocks.with_value(|blocks| blocks.values().any(|block| block.shows.as_ref().is_some_and(|shows| shows.lacking.is_some())));
+        done.filter(|()| characters.contrast().is_some() || !written())
     };
     desk.drawn.set_value(Some(Box::new(move || blocks.try_with_value(|blocks| serde_json::json!({
         "zoom": zoom,

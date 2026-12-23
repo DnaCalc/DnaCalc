@@ -335,6 +335,11 @@
       if (!waiting) { setTimeout(move, Math.max(0, sentAt + MOVE_EVERY - performance.now())); }
       waiting = event;
     });
+    // Outside, so that the control under the pointer hears that it has gone.
+    canvas.addEventListener("pointerleave", function () {
+      waiting = last = null;
+      send("mouse\tmousemove\t-1\t-1\t0\t0");
+    });
     canvas.addEventListener("pointerdown", function (event) {
       move();
       canvas.setPointerCapture(event.pointerId);

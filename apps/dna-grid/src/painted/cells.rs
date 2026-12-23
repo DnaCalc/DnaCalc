@@ -240,7 +240,8 @@ impl Sheet<'_> {
             };
             let room = self.room(cell, piece.is_some(), &cells, content, width_of);
             if self.text(list, cell, at, piece.is_some(), room.as_ref()).is_none() {
-                let (before, after) = room.map_or((0, 0), |room| (room.left as i32, room.right as i32));
+                let (before, after) = self.turned(cell)
+                    .unwrap_or_else(|| room.map_or((0, 0), |room| (room.left as i32, room.right as i32)));
                 list.fills.push(Fill { at: Bounds(at.0 - before, at.1, at.2 + after, at.3), colour: None });
                 list.pictures.truncate(pictures);
             } else if (self.arrow)(row, column) {
@@ -384,6 +385,18 @@ impl Sheet<'_> {
         let face = cell.face.as_deref().or(self.normal);
         text.then(|| alignment::overflow(cell.at, &cell.text, alignment::horizontal(cell.alignment.horizontal, Some(&cell.shown.value)),
             merged, alignment::em(face, self.scale()), self.segments, cells, &content.slots, width)).flatten()
+    }
+
+    /// How far turned text may reach past its cell's left and right edges: a rising line to the right, a falling one to the left.
+    fn turned(&self, cell: &WorkbookCell) -> Option<(i32, i32)> {
+        let rotation = cell.alignment.rotation;
+        if rotation == 0 || rotation == calc_skin::CellAlignment::STACKED {
+            return None;
+        }
+        let em = alignment::em(cell.face.as_deref().or(self.normal), self.scale());
+        let (sin, cos) = f64::from(rotation.abs()).to_radians().sin_cos();
+        let reach = (alignment::widest(&cell.text, em) * cos + 2. * em * sin).ceil() as i32;
+        Some(if rotation > 0 { (0, reach) } else { (reach, 0) })
     }
 
     /// Grid lines give way to text that runs over them, as far as it goes.
@@ -748,13 +761,13 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_bh2hz_what_the_painter_does_not_draw_stays_the_tables() {
         // Text that may run over the empty cells beside it leaves those too.
-        for (cell, beside) in [
-            (WorkbookCell { alignment: calc_skin::CellAlignment { rotation: 45, ..Default::default() }, ..text(1, 1, "turned") }, Some([255; 3])),
-            (text(1, 1, "ابجد"), None),
+        for cell in [
+            WorkbookCell { alignment: calc_skin::CellAlignment { rotation: 45, ..Default::default() }, ..text(1, 1, "turned") },
+            text(1, 1, "ابجد"),
         ] {
             let list = draw(&[vec![cell]], &[]);
             assert!(list.texts.is_empty());
-            assert_eq!([seen(&list, 5, 5), seen(&list, 63, 19), seen(&list, 64, 5)], [None, None, beside]);
+            assert_eq!([seen(&list, 5, 5), seen(&list, 63, 19), seen(&list, 64, 5)], [None; 3]);
         }
     }
 }
