@@ -1,0 +1,39 @@
+{
+  "case": "undo-of-a-merge-shows-the-value-again",
+  "description": "undo to the state after step 1 [\"calc-mode\",\"manual\"]: My Sheet!B2 shows no value",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "undo-of-a-merge-shows-the-value-again",
+    "detail": "undo to the state after step 1 [\"calc-mode\",\"manual\"]: My Sheet!B2 shows no value",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "undo",
+    "seed": 889,
+    "signature": "undo | undo leaves a cell without its value | calc-mode merge | =N"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "merge",
+      "My Sheet!B1:D3"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B2": "=1"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

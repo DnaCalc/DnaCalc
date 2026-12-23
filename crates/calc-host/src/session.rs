@@ -1358,6 +1358,7 @@ impl HostSession {
             inverse: Ok(Inverse::MacroCheckpoint(checkpoint)),
             before,
             after: self.shown(),
+            taken: Default::default(),
         });
     }
 
@@ -2370,6 +2371,7 @@ impl HostSession {
                     imported: None,
                     before: selection.clone().into(),
                     after: selection.into(),
+                    taken: Default::default(),
                 });
                 session.deliver_changes(DeltaCause::Committed { revision }, false);
             }
@@ -3307,6 +3309,7 @@ impl HostSession {
                     .into_model();
             }
             all.extend(edits.iter().cloned());
+            let taken = crate::history::shown_where(&self.host.engine, &edits);
             steps.push(Step {
                 skin: Some(unit.history),
                 forward: edits,
@@ -3315,6 +3318,7 @@ impl HostSession {
                 inverse: Ok(inverse),
                 before: running.clone(),
                 after: unit.selection.clone().map_or_else(|| running.clone(), Shown::from),
+                taken,
             });
             moves.extend(unit.coordinates);
             if let Some(chosen) = unit.selection {
@@ -3328,7 +3332,7 @@ impl HostSession {
         if all.is_empty() {
             return Ok(());
         }
-        self.commit_moves(&all, &moves, receipt)?;
+        self.commit_moves(&all, &moves, None, receipt)?;
         if let Some(selection) = selection {
             self.select_quietly(selection, receipt);
         }
@@ -3435,7 +3439,8 @@ impl HostSession {
         if let Ok(inverse) = &mut inverse {
             inverse.keep_deleted(&self.host.engine, &edits);
         }
-        self.commit_moves(&edits, &coordinates, receipt)?;
+        let taken = crate::history::shown_where(&self.host.engine, &edits);
+        self.commit_moves(&edits, &coordinates, None, receipt)?;
         // Keep the inverse with this entry's Change even when recalculation defers delivery.
         let undo_entry = self
             .active_command
@@ -3467,6 +3472,7 @@ impl HostSession {
             inverse,
             before,
             after: self.shown(),
+            taken,
         });
         self.after_commit(receipt, undo_entry);
         Ok(())
@@ -3496,7 +3502,7 @@ impl HostSession {
         coordinates: Option<&calc_fml::reference::StructuralEdit>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
-        self.commit_moves(edits, coordinates.map_or(&[], std::slice::from_ref), receipt)
+        self.commit_moves(edits, coordinates.map_or(&[], std::slice::from_ref), None, receipt)
     }
 
     /// Commit `edits`, then move references and the calculation scope through each of
@@ -3505,6 +3511,7 @@ impl HostSession {
         &mut self,
         edits: &[CellEdit],
         coordinates: &[calc_fml::reference::StructuralEdit],
+        shown: Option<&calc_engine::DeletedResults>,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let scope = crate::command::active_scope(&self.host)
@@ -3522,6 +3529,10 @@ impl HostSession {
         let base = self.host.revision();
         let committed =
             dispatch_slice(&mut self.host, base, edits).map_err(IntentError::Command)?;
+        // Under Automatic calculation the calculation that follows fills them.
+        if let Some(shown) = shown.filter(|_| self.host.calc_mode() == calc_doc::CalcMode::Manual) {
+            self.host.engine.hold_deleted(shown);
+        }
         for edit in coordinates {
             self.host.references.apply(edit);
         }
@@ -3650,6 +3661,7 @@ impl HostSession {
             inverse,
             before: self.shown(),
             after: self.shown(),
+            taken: Default::default(),
         });
         self.after_commit(receipt, None);
         Ok(())
@@ -3700,7 +3712,8 @@ impl HostSession {
                 "The macro checkpoint is no longer the last workbook change.".into(),
             ));
         }
-        let step = self.history.pop_undo().ok_or(IntentError::NothingToUndo)?;
+        let mut step = self.history.pop_undo().ok_or(IntentError::NothingToUndo)?;
+        let taken = crate::history::shown_where(&self.host.engine, &step.forward);
         let inverse = match &step.inverse {
             Ok(inverse) => inverse.clone(),
             Err(irreversible) => {
@@ -3715,14 +3728,14 @@ impl HostSession {
                 let coordinates = step.coordinates.iter().rev()
                     .map(crate::history::inverse_coordinates)
                     .collect::<Vec<_>>();
-                self.commit_moves(&edits, &coordinates, receipt)
+                self.commit_moves(&edits, &coordinates, Some(&step.taken), receipt)
             }
             Inverse::Restore {
                 model,
                 axis_edits,
                 source,
                 deleted,
-            } => self.restore_history_model(model, axis_edits, source, &deleted, receipt),
+            } => self.restore_history_model(model, axis_edits, source, [&deleted, &step.taken], receipt),
             Inverse::MacroCheckpoint(saved) => {
                 if checkpoint.is_none() {
                     let label = step
@@ -3734,7 +3747,7 @@ impl HostSession {
                     self.history.restore_undo(step);
                     return Err(IntentError::MacroCheckpointRequired(label));
                 }
-                self.restore_history_model(saved.model, saved.axis_edits, None, &saved.deleted, receipt)
+                self.restore_history_model(saved.model, saved.axis_edits, None, [&saved.deleted, &step.taken], receipt)
                     .map(|()| {
                         self.host.options.calc_mode = saved.calc_mode;
                         self.set_workbook_events_enabled(saved.enable_events);
@@ -3746,6 +3759,7 @@ impl HostSession {
             self.history.restore_undo(step);
             return Err(error);
         }
+        step.taken = taken;
         let shown = step.before.clone();
         if checkpoint.is_none() {
             self.history.undone(step);
@@ -3760,7 +3774,7 @@ impl HostSession {
         model: Arc<calc_doc_model::ModelRoot>,
         axis_edits: Vec<AxisEdit>,
         source: Option<calc_doc::LoadedWorkbook>,
-        deleted: &calc_engine::DeletedResults,
+        shown: [&calc_engine::DeletedResults; 2],
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let refreshed = source.is_some();
@@ -3770,9 +3784,12 @@ impl HostSession {
         let committed = if let Some(source) = &source {
             crate::command::restore_package_source(&mut self.host, &model, source)
         } else {
-            crate::command::restore(&mut self.host, &model, axis_edits.clone(), deleted)
+            crate::command::restore(&mut self.host, &model, axis_edits.clone(), shown[0])
         }
         .map_err(IntentError::Command)?;
+        if self.host.calc_mode() == calc_doc::CalcMode::Manual {
+            self.host.engine.hold_deleted(shown[1]);
+        }
         if let Some(source) = source {
             self.host.loaded = source;
             self.host.vba_project = None;
@@ -3795,6 +3812,7 @@ impl HostSession {
         if let Ok(inverse) = &mut step.inverse {
             inverse.keep_deleted(&self.host.engine, &step.forward);
         }
+        let taken = crate::history::shown_where(&self.host.engine, &step.forward);
         let result = if let Some(source) = &step.imported {
             self.restore_template_source(source.clone(), receipt)
         } else if self.host.model.view_part().trail().is_some()
@@ -3805,14 +3823,15 @@ impl HostSession {
         {
             let mut edits = step.forward.clone();
             self.retain_trail_in_edits(&mut edits);
-            self.commit_moves(&edits, &step.coordinates, receipt)
+            self.commit_moves(&edits, &step.coordinates, Some(&step.taken), receipt)
         } else {
-            self.commit_moves(&step.forward, &step.coordinates, receipt)
+            self.commit_moves(&step.forward, &step.coordinates, Some(&step.taken), receipt)
         };
         if let Err(error) = result {
             self.history.restore_redo(step);
             return Err(error);
         }
+        step.taken = taken;
         let shown = step.after.clone();
         self.history.redone(step);
         self.show_quietly(shown, receipt);

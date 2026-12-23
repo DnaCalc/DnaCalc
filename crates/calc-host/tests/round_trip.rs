@@ -24250,6 +24250,43 @@ fn shown_value(book: &HostSession, at: CellKey) -> Option<CalcValue> {
     }
 }
 
+/// Under Manual calculation, Undo and Redo bring a formula back with the value it showed, and the array beside it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_42__undo_and_redo_under_manual_calculation_show_the_values_again() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    let (b1, b2) = (at(s, "B1"), at(s, "B2"));
+    enter(&mut book, at(s, "A1"), "7");
+    enter(&mut book, at(s, "A2"), "8");
+    enter(&mut book, b1, "=A1:A2*2");
+    assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    let spill = |book: &HostSession| match session_value(book, b2) {
+        ProjectedValue::Stale(stale) => stale.last_value().cloned(),
+        ProjectedValue::Calculated { value, .. } => Some(value),
+        _ => None,
+    };
+    let n = |value| Some(CalcValue::number(value));
+    enter(&mut book, b1, "1");
+    assert_eq!(spill(&book), None);
+    for _ in 0..2 {
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!((shown_value(&book, b1), spill(&book)), (n(14.), n(16.)));
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        assert_eq!(spill(&book), None);
+    }
+    enter(&mut book, at(s, "C1"), "=A1+1");
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    let areas = vec![GridArea::new(at(s, "B4"), at(s, "C5")).unwrap()];
+    enter(&mut book, at(s, "C5"), "=A1+2");
+    let merge = calc_host::WorkbookCommand::MergeCells { areas, across: false };
+    assert!(book.dispatch(SkinIntent::Command(merge)).accepted());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(shown_value(&book, at(s, "C5")), n(9.));
+    assert_eq!(shown_value(&book, at(s, "C1")), n(8.));
+}
+
 /// Under Manual calculation an entry over a spill's first cell empties the cells beside it at once, and a deleted
 /// row leaves all its values (Excel 16.0.20625), in the session that calculated and in the file opened again.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
