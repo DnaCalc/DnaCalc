@@ -15269,21 +15269,17 @@ fn dc_oc78o_merge_arguments_and_array_overlap_are_error_1004() {
         .0,
         1004
     );
-    // A merge across part of an array formula is refused.
+    // A merge across part of an array formula is refused, and one over a spill is not (Excel 16.0.20625: ww19,
+    // ww23 and dc-7f5dt).
     let sheet = host.session.borrow().host().sheets()[0].id();
+    invoke_kind(&model, &range(&model, "H2:H3"), "FormulaArray", InvokeKind::Put, vec![AutoValue::text("={1;2}")])
+        .unwrap();
+    assert_eq!(excel_error(merge_call(&model, "H2:I2", "Merge", InvokeKind::Method, vec![])).0, 1004);
+    assert!(matches!(merged(&model, "H2:I2"), AutoValue::Bool(false)));
     enter(&host, CellKey::new(sheet, 2, 5).unwrap(), "=SEQUENCE(2)");
-    assert_eq!(
-        excel_error(merge_call(
-            &model,
-            "E2:F3",
-            "Merge",
-            InvokeKind::Method,
-            vec![]
-        ))
-        .0,
-        1004
-    );
-    assert!(matches!(merged(&model, "E2:F3"), AutoValue::Bool(false)));
+    merge_call(&model, "E2:F3", "Merge", InvokeKind::Method, vec![]).unwrap();
+    assert!(matches!(merged(&model, "E2:F3"), AutoValue::Bool(true)));
+    assert_eq!(text(&model, &range(&model, "E2"), "Text"), "#SPILL!");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

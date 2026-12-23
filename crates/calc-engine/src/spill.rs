@@ -197,9 +197,11 @@ pub(crate) fn beside_anchor(extent: GridArea) -> impl Iterator<Item = GridArea> 
     row_rest.into_iter().chain(below)
 }
 
-/// Whether `extent` holds a cell of `area` other than its own first cell.
-pub(crate) fn covers_beside_anchor(extent: GridArea, area: GridArea) -> bool {
-    beside_anchor(extent).any(|beside| meets(beside, area))
+/// Whether the merged area `merge` keeps an array from spilling over `extent`: it covers a cell of it,
+/// the anchor too (dc-7f5dt; Excel 16.0.20625: `={1;2;3}` in A1 is #SPILL! when A1:B1 is merged, before
+/// or after the entry). An array of one cell spills nowhere: `=SEQUENCE(1)` there stays 1.
+pub(crate) fn merge_blocks(extent: GridArea, merge: GridArea) -> bool {
+    extent.first() != extent.last() && meets(extent, merge)
 }
 
 /// The merged areas of `sheet`: the authored set, or while the sheet keeps its imported ones,

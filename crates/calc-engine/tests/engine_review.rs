@@ -814,7 +814,7 @@ fn g4__a_blank_merge_blocks_a_spill() {
 }
 
 /// G4: merging, moving and removing a merge places the spill again, and its readers follow. A
-/// merge beside the spill, or one of the anchor alone, does not block it.
+/// merge beside the spill does not block it; one over the anchor alone does (dc-7f5dt).
 #[test]
 fn g4__an_edit_of_the_merges_places_the_spill_again() {
     let (ids, entries) = sheets(&["S"]);
@@ -831,7 +831,7 @@ fn g4__an_edit_of_the_merges_places_the_spill_again() {
         (vec![area(s, 3, 1, 3, 2)], false),
         (vec![area(s, 4, 1, 4, 2)], true),
         (vec![area(s, 1, 2, 3, 2)], true),
-        (vec![area(s, 1, 1, 1, 2)], true),
+        (vec![area(s, 1, 1, 1, 2)], false),
         (vec![area(s, 4, 1, 4, 2), area(s, 1, 1, 2, 1)], false),
         (vec![], true),
     ] {
@@ -852,6 +852,33 @@ fn g4__an_edit_of_the_merges_places_the_spill_again() {
         let mut fresh = EngineState::new(&root);
         recalc(&mut fresh, &root);
         assert_eq!(value(&fresh, a1), value(&state, a1), "opened with {merges:?}");
+    }
+}
+
+/// A merge over the anchor blocks an array that would spill, in either direction and merged first or
+/// last, and leaves one of a single cell alone (dc-7f5dt; Excel 16.0.20625, 2026-12-23).
+#[test]
+fn g4__a_merge_over_the_anchor_blocks_what_would_spill() {
+    let blocked = CalcValue::error(calc_doc_model::value::WorksheetErrorCode::Spill);
+    for (text, merge, expected) in [
+        ("{1;2;3}", (1, 2), blocked.clone()),
+        ("{1,2,3}", (2, 1), blocked.clone()),
+        ("_xlfn.SEQUENCE(1)", (1, 2), n(1.0)),
+    ] {
+        let (ids, entries) = sheets(&["S"]);
+        let s = ids[0];
+        let a1 = at(s, 1, 1);
+        let mut root = root(entries, vec![(a1, formula(text))], dynamic(a1));
+        let mut state = EngineState::new(&root);
+        recalc(&mut state, &root);
+        assert_eq!(value(&state, a1), n(1.0), "{text}");
+        let areas = vec![area(s, 1, 1, merge.0, merge.1)];
+        root = edit(&mut state, &root, vec![WorkbookOp::SetMerges { sheet: s, areas }]);
+        recalc(&mut state, &root);
+        assert_eq!(value(&state, a1), expected, "{text} merged last");
+        let mut fresh = EngineState::new(&root);
+        recalc(&mut fresh, &root);
+        assert_eq!(value(&fresh, a1), expected, "{text} merged first");
     }
 }
 

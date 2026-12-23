@@ -315,3 +315,49 @@ fn dc_gev3i__a_formula_entered_into_the_spill_of_an_anchor_reading_its_own_cell_
     assert!(session.dispatch(SkinIntent::Recalculate).accepted());
     assert_eq!(error_at(&session, at(23, 5)), Some(WorksheetErrorCode::Spill));
 }
+
+fn opened(bytes: Vec<u8>, mode: CalcMode) -> HostSession {
+    let options = HostOptions { calc_mode: Some(mode), ..Default::default() };
+    HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), options).unwrap()
+}
+
+fn shows(session: &HostSession, at: CellKey) -> String {
+    let page = project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+    match page.cells()[0].value() {
+        ProjectedValue::Empty => "empty".to_owned(),
+        ProjectedValue::Calculated { value, .. } => format!("{:?}", value.core_ref()),
+        ProjectedValue::Stale(stale) => format!("{:?}", stale.last_value().unwrap().core_ref()),
+        other => format!("{other:?}"),
+    }
+}
+
+/// dc-7f5dt: a merge over the anchor of a dynamic array is let through and blocks its spill, unmerged it
+/// spills again, and one over an array entered with Ctrl+Shift+Enter is refused (Excel 16.0.20625,
+/// 2026-12-23, asked by lane engfix2: 1a).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_7f5dt__a_merge_over_the_anchor_blocks_the_spill() {
+    use calc_host::WorkbookCommand::{MergeCells, UnmergeCells};
+    let mut session = opened(calc_host::blank_package(), CalcMode::Automatic);
+    let sheet = session.host().sheets()[0].id();
+    let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+    enter(&mut session, at(1, 1), "={1;2;3}");
+    let over = |first, last| vec![calc_host::value::GridArea::new(first, last).unwrap()];
+    let merge = |areas| SkinIntent::Command(MergeCells { areas, across: false });
+    let column = |session: &HostSession| [1, 2, 3].map(|row| shows(session, at(row, 1)));
+    let receipt = session.dispatch(merge(over(at(1, 1), at(1, 2))));
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(column(&session), ["Error(Spill)", "empty", "empty"]);
+    let unmerge = SkinIntent::Command(UnmergeCells { areas: over(at(1, 1), at(1, 2)) });
+    assert!(session.dispatch(unmerge).accepted());
+    assert_eq!(column(&session), ["Number(1.0)", "Number(2.0)", "Number(3.0)"]);
+    let area = calc_host::value::GridArea::new(at(1, 5), at(3, 5)).unwrap();
+    let formula = calc_host::value::ExcelText::from_interop_assignment("{1;2;3}");
+    let formula = calc_host::FormulaText::new(formula).unwrap();
+    let edits = vec![calc_host::CellEdit::SetArray {
+        array: calc_host::ArrayFormula::new(area, calc_host::ArrayKind::Legacy),
+        formula,
+    }];
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    assert!(!session.dispatch(merge(over(at(1, 5), at(1, 6)))).accepted());
+}
