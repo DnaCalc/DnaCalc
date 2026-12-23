@@ -1251,6 +1251,7 @@ pub(crate) fn prepare(
                     auto_title_deleted: false,
                     title,
                     legend,
+                    styled: false,
                 },
             )
         }

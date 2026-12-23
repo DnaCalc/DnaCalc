@@ -6,7 +6,7 @@ use super::*;
 pub enum ColumnContent {
     /// Texts, or as many texts as numbers.
     Text,
-    /// Numbers that are no dates.
+    /// Numbers that are no dates, or as many as dates; TRUE and FALSE count with them.
     Number,
     /// Numbers with a date or time format.
     Date,
@@ -37,7 +37,7 @@ pub struct FilterMenu {
     pub blank: Option<bool>,
     /// What most of its cells hold.
     pub content: ColumnContent,
-    /// The fills the column shows, in the order of its cells.
+    /// The fills the column shows, in the order of its cells, No Fill last.
     pub fills: Vec<ColumnColor>,
     /// The font colors, likewise.
     pub fonts: Vec<ColumnColor>,
@@ -67,6 +67,8 @@ pub fn filter_menu(host: &HostState, at: CellKey) -> Result<FilterMenu, String> 
                 colors.push((color, cell));
             }
         }
+        // No Fill, or the automatic color, stands last (Excel, dc-2y7n7).
+        colors.sort_by_key(|(color, _)| color.is_none());
         Ok(colors)
     };
     let (fills, fonts, colors_unread) = match (colors(MarkKind::Fill), colors(MarkKind::Font)) {

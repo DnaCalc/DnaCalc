@@ -85,6 +85,8 @@ const THREADED_COMMENTS: &str =
     "http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments";
 const CHART_CONTENT_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.drawingml.chart+xml";
+/// The parts whose formulas are a chart's: the classic charts and Excel 2016's.
+const CHART_CONTENT_TYPES: [&str; 2] = [CHART_CONTENT_TYPE, "application/vnd.ms-office.chartex+xml"];
 const RELATIONSHIPS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 
 /// The relationship types of a worksheet whose targets hold no position of its cells (an OLE object's embedded data,
@@ -1716,7 +1718,7 @@ impl Pass<'_, '_> {
 
     /// Every element `local` in `namespace` whose text is a formula (a chart's `c:f`): rewritten
     /// as a workbook-scoped name's formula.
-    fn texts(&mut self, namespace: &str, local: &str) -> Result<(), SaveRefusal> {
+    fn texts(&mut self, namespaces: &[&str], local: &str) -> Result<(), SaveRefusal> {
         loop {
             let Some((event, tag)) = self.reader.next()? else {
                 return Ok(());
@@ -1724,7 +1726,7 @@ impl Pass<'_, '_> {
             let XmlEvent::Start(element) = event else {
                 continue;
             };
-            if !element.name.is(namespace, local) {
+            if !namespaces.iter().any(|namespace| element.name.is(namespace, local)) {
                 continue;
             }
             let (text, range) = self.content(tag)?;
@@ -1748,7 +1750,9 @@ struct Corner {
     range: (usize, usize),
 }
 
-const CHART: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+/// The namespaces of a classic chart and of one of Excel 2016's.
+const CHART_NAMESPACES: [&str; 2] =
+    ["http://schemas.openxmlformats.org/drawingml/2006/chart", "http://schemas.microsoft.com/office/drawing/2014/chartex"];
 
 /// What a pass over a part other than a worksheet does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1857,7 +1861,7 @@ pub(super) fn chart_pass(
     rewrite: &Rewrite<'_>,
 ) -> Result<Option<Vec<u8>>, SaveRefusal> {
     let mut pass = Pass::new(xml, edit.sheet(), edit, rewrite);
-    pass.texts(CHART, "f")?;
+    pass.texts(&CHART_NAMESPACES, "f")?;
     Ok(applied(xml.bytes(), pass.edits))
 }
 
@@ -1932,7 +1936,7 @@ pub(super) fn sheet_charts(
     for chart in package
         .parts()
         .iter()
-        .filter(|part| part.content_type() == Some(CHART_CONTENT_TYPE))
+        .filter(|part| part.content_type().is_some_and(|kind| CHART_CONTENT_TYPES.contains(&kind)))
     {
         let mut part = match current.get(chart.name()) {
             Some(bytes) => read_part(package, chart.name())?.with_bytes(bytes.clone()),
@@ -1964,7 +1968,7 @@ fn chart_rewrite(xml: &XmlPart, rewrite: &Rewrite<'_>) -> Result<Option<Vec<u8>>
     let unused = AxisEdit::new(SheetId::from_parts(0, 0), Axis::Rows, AxisChange::Insert, 1, 1)
         .expect("a row insertion");
     let mut pass = Pass::new(xml, unused.sheet(), unused, rewrite);
-    pass.texts(CHART, "f")?;
+    pass.texts(&CHART_NAMESPACES, "f")?;
     Ok(applied(xml.bytes(), pass.edits))
 }
 
@@ -2317,7 +2321,7 @@ pub(super) fn moved(
     for chart in package
         .parts()
         .iter()
-        .filter(|part| part.content_type() == Some(CHART_CONTENT_TYPE))
+        .filter(|part| part.content_type().is_some_and(|kind| CHART_CONTENT_TYPES.contains(&kind)))
     {
         let mut current = read_part(package, chart.name())?;
         let mut changed = false;

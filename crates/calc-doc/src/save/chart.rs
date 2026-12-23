@@ -10,13 +10,14 @@ use crate::{
     opc::Package,
     xml::{XmlEvent, XmlPart},
 };
-use calc_doc_model::{Chart, ChartBorder, ChartData, ChartPlot, ChartSeries, ModelRoot};
+use calc_doc_model::{Chart, ChartBorder, ChartData, ChartLabels, ChartPlot, ChartSeries, ModelRoot};
 const C: &str = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 const A: &str = "http://schemas.openxmlformats.org/drawingml/2006/main";
 pub(crate) mod cache;
 mod colour;
 mod create;
 mod filter;
+mod modern;
 mod stored;
 mod font;
 pub(crate) fn check_frames(
