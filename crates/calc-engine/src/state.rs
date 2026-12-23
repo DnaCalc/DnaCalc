@@ -1279,6 +1279,36 @@ impl EngineState {
         self.volatile.contains(&node)
     }
 
+    /// The formula cells every recalculation calculates: the volatile ones and all that read them, which is what
+    /// Excel marks with `ca` in a file (docs/architecture/VOLATILITY.md, X6 and X7), in cell order. `None` when
+    /// `inputs` is not at the state's revision.
+    pub fn volatile_cone(&self, inputs: &ModelRoot) -> Option<Vec<CellKey>> {
+        if inputs.revision() != self.revision {
+            return None;
+        }
+        if self.volatile.is_empty() {
+            return Some(Vec::new());
+        }
+        let roots: BTreeSet<NodeId> = self.volatile.iter().copied().collect();
+        // The closure also holds arrays that only stand where a volatile spill could grow. The mark is for readers.
+        let reached: BTreeSet<CellKey> = crate::recalc::cone_closure(self, inputs, &roots)
+            .members()
+            .iter()
+            .map(|&node| live_anchor(self, node))
+            .collect();
+        let mut waiting: Vec<CellKey> = roots.iter().map(|&node| live_anchor(self, node)).collect();
+        let mut cells: BTreeSet<CellKey> = waiting.iter().copied().collect();
+        while let Some(at) = waiting.pop() {
+            let area = self.spill(at).map_or(GridArea::cell(at), Spill::area);
+            for reader in self.readers_of_area(inputs, area) {
+                if reached.contains(&reader) && cells.insert(reader) {
+                    waiting.push(reader);
+                }
+            }
+        }
+        Some(cells.into_iter().collect())
+    }
+
     /// The attempted extent of the last published blocked spill. Callers must check that its result is current.
     pub fn blocked_spill_area(&self, anchor: CellKey) -> Option<GridArea> {
         self.blocked_spills.get(&anchor).copied()

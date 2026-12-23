@@ -23840,10 +23840,40 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B2]", "Ann\u{2192}")],
     },
+    // dc-5m6h8: what Excel greys on a locked cell; Filter by Selected Cell's Value also switches a filter on.
+    Case {
+        name: "A locked cell's menu greys what the protected sheet refuses, and its Filter switches a filter on",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "Size\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A2")),
+            Action::Keys("grid", "1\u{e007}"),
+            Action::Wait(Check::Value("name-box", "A3")),
+            Action::Keys("grid", "2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "2")),
+            Action::Ribbon("r", &["r-p-s"]),
+            Action::Wait(Check::Rendered("[data-dialog='protect-sheet'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='allow.filter']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::ContextClick("[data-cell=A2]", false),
+            Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
+            Action::Wait(Check::Js("Excel's grey entries are grey, Filter and Sort are not, and New Note is absent",
+                "(menu => ['Paste Special…','Insert…','Delete…','Clear Contents','Quick Analysis','Get Data from Table/Range…','Format Cells…','Pick From Drop-down List…','Define Name…','Link'].every(label => menu.find(item => item.textContent.trim() === label)?.disabled) && ['Filter','Sort'].every(label => menu.some(item => item.textContent.trim().startsWith(label) && !item.disabled)) && !menu.some(item => item.textContent.trim() === 'New Note'))([...document.querySelectorAll('[data-dnacalc=worksheet-cell-menu] [data-command]')])")),
+            Action::Click("[data-command='grid.cell-menu-filter']"),
+            Action::Click("[data-command='grid.filter-cell-value']"),
+            Action::Wait(Check::Js("row 3 is hidden", "!document.querySelector('[data-cell=A3]')?.getBoundingClientRect().height")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A2]", "1"),
+            Check::Attr("[data-cell=A1]", "data-filter-header", "true"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 627;
+const DIALOG_CASES: usize = 628;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28402,4 +28432,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-use-in-formula", 624),
     dialog_single_case("classic-advanced-filter", 625),
     dialog_single_case("classic-symbol", 626),
+    dialog_single_case("protected-cell-menu", 627),
 ];

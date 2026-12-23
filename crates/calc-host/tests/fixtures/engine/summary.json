@@ -3917,8 +3917,8 @@
     "fuzz-ca802148d3f58fe3": {
       "book_sha256": "3921e07f9a158c98de347f546323399f3f265c9826307abcd1641de1756d95dc",
       "counts": {
-        "constants": 146,
-        "constants_differing": 1,
+        "constants": 145,
+        "constants_differing": 0,
         "fail": 21,
         "formula_cells": 180,
         "formula_texts": 180,
@@ -3987,8 +3987,8 @@
         },
         "range-op": {
           "counts": {
-            "constants": 47,
-            "constants_differing": 1,
+            "constants": 46,
+            "constants_differing": 0,
             "fail": 0,
             "formula_cells": 58,
             "formula_texts": 58,
@@ -9878,8 +9878,8 @@
     },
     "range-op": {
       "counts": {
-        "constants": 2571,
-        "constants_differing": 1,
+        "constants": 2570,
+        "constants_differing": 0,
         "fail": 27,
         "formula_cells": 4799,
         "formula_texts": 4773,
@@ -9964,8 +9964,8 @@
   "total": {
     "cases": 74,
     "counts": {
-      "constants": 60401,
-      "constants_differing": 17,
+      "constants": 60400,
+      "constants_differing": 16,
       "fail": 435,
       "formula_cells": 327054,
       "formula_texts": 326802,
