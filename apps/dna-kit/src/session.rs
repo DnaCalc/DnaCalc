@@ -1170,6 +1170,11 @@ impl Session {
         });
     }
 
+    /// The draft's text with what the workbook would have added to it: it is entered as it stands.
+    pub fn edit_completed_text(self, text: String) {
+        self.update(|client| client.edit_completed_text(text));
+    }
+
     pub fn move_draft_to_formula_bar(self) {
         self.update(Client::move_draft_to_formula_bar);
     }

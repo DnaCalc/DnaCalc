@@ -316,6 +316,7 @@ struct Ext {
     pointing: RwSignal<Option<Pointing>>,
     point_armed: RwSignal<bool>,
     literal_suggestion: StoredValue<Option<Signal<Option<String>>>>,
+    automatic_suffix: StoredValue<Option<Signal<Option<&'static str>>>>,
     /// The field's element id, when the owner gives it one (a skip link's target); the
     /// completion list and its options take ids from it, for `aria-controls` and
     /// `aria-activedescendant`.
@@ -418,6 +419,7 @@ impl FormulaAssist {
                 pointing: RwSignal::new(None),
                 point_armed: RwSignal::new(true),
                 literal_suggestion: StoredValue::new(None),
+                automatic_suffix: StoredValue::new(None),
                 dom_id: StoredValue::new(None),
             }),
             call,
@@ -438,6 +440,11 @@ impl FormulaAssist {
     /// Draw an optional suffix after the field text, without adding it to the draft.
     pub fn set_inline_literal_suggestion(self, suffix: Signal<Option<String>>) {
         self.ext().literal_suggestion.set_value(Some(suffix));
+    }
+
+    /// Shows what the workbook adds behind the text when it is entered, such as the percent sign of a percent cell.
+    pub fn set_automatic_suffix(self, suffix: Signal<Option<&'static str>>) {
+        self.ext().automatic_suffix.set_value(Some(suffix));
     }
 
     /// The caller's defined names and registered functions, offered beside the catalogue; the
@@ -847,6 +854,7 @@ impl FormulaAssist {
         };
         let text = self.text;
         let suffix = self.ext().literal_suggestion.get_value();
+        let automatic = self.ext().automatic_suffix.get_value();
         let dom_id = self.ext().dom_id.get_value();
         let popup = self.popup;
         let controls = dom_id.map(|id| format!("{id}-completions"));
@@ -878,6 +886,9 @@ impl FormulaAssist {
                     {move || suffix.and_then(|suffix| suffix.get()).map(|suffix| view! {
                         <span class="oc-inline-literal-suggestion"
                             data-onecalc="inline-literal-suggestion">{suffix}</span>
+                    })}
+                    {move || automatic.and_then(|suffix| suffix.get()).map(|suffix| view! {
+                        <span data-onecalc="automatic-suffix">{suffix}</span>
                     })}
                     "\n"
                 </pre>

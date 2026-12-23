@@ -58,6 +58,9 @@ pub(crate) fn person_entry_at(
 ) -> Result<(Option<CellInput>, EntryFormat), EntryRefusal> {
     match read_entry_at(text, environment, model, at) {
         Err(refusal @ EntryRefusal::Signed { .. }) => {
+            if let Some(number) = trailing_minus(text, environment) {
+                return Ok((Some(number), EntryFormat::General));
+            }
             let formula = entry::signed_formula(text)?.ok_or(refusal)?;
             read_entry_at(&formula, environment, model, at)
         }
@@ -66,6 +69,18 @@ pub(crate) fn person_entry_at(
             read_entry_at(text, environment, model, at)
         }
         read => read,
+    }
+}
+
+/// The number of `-5-` (-5) and `+5-` (5): a minus sign behind a signed number is dropped when it is typed. Pasted it
+/// is text, and so is `5-` either way (Excel 16.0.20625, docs/research/formula-bar-2026-12-23).
+pub(crate) fn trailing_minus(text: &str, environment: &CalcEnvironment) -> Option<CellInput> {
+    let number = text.strip_suffix('-').filter(|number| {
+        number.starts_with(['+', '-']) && number.ends_with(|c: char| c.is_ascii_digit())
+    })?;
+    match interpret_entry_in(number, Some(environment)) {
+        Ok(input @ Some(CellInput::Number(_))) => input,
+        _ => None,
     }
 }
 

@@ -34,22 +34,6 @@ pub enum HintArgKind {
 }
 
 impl HintArgKind {
-    /// Stable kebab-case spelling matching the shared hint format.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Number => "number",
-            Self::Integer => "integer",
-            Self::DateSerial => "date-serial",
-            Self::TimeFraction => "time-fraction",
-            Self::Text => "text",
-            Self::Logical => "logical",
-            Self::Reference => "reference",
-            Self::Array => "array",
-            Self::Criteria => "criteria",
-            Self::Any => "any",
-        }
-    }
-
     /// Whether this argument kind is fundamentally numeric (can take intervals, ULPs, relations).
     pub const fn is_numeric(self) -> bool {
         matches!(
@@ -161,11 +145,6 @@ impl HintBank {
     #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.functions.is_empty()
-    }
-
-    /// Sorted list of loaded source filenames.
-    pub fn loaded_files(&self) -> &[String] {
-        &self.loaded_files
     }
 
     /// Iterate over all loaded function hints in deterministic spelling order.
@@ -1250,7 +1229,6 @@ mod tests {
             let decoded: HintArgKind =
                 serde_json::from_str(&format!("\"{raw}\"")).expect("decode arg kind");
             assert_eq!(decoded, expected);
-            assert_eq!(decoded.as_str(), raw);
         }
     }
 
@@ -1341,7 +1319,7 @@ mod tests {
         let bank = HintBank::load_dir(&dir).expect("load dir");
         assert_eq!(bank.len(), 2);
         assert_eq!(
-            bank.loaded_files(),
+            bank.loaded_files,
             &["01-securities.json".to_owned(), "02-tvm.json".to_owned()]
         );
         assert!(bank.get("YIELD").is_some());

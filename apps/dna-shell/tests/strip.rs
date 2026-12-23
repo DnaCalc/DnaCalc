@@ -68,7 +68,7 @@ fn open() -> Page {
             .unwrap(),
     );
     let numbers = [(1, "1"), (2, "2"), (3, "6")]
-        .map(|(row, text)| Change::Model(ModelChange::Enter { at: page.at(row, 1), text: text.into() }));
+        .map(|(row, text)| Change::Model(ModelChange::Enter { at: page.at(row, 1), text: text.into(), over: false }));
     submit(&page, numbers.into());
     submit(&page, vec![Change::Model(ModelChange::SetValidationRule {
         selected: Area(page.at(1, 1), page.at(1, 1)),

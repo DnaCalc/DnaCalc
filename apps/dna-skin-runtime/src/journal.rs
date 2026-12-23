@@ -61,6 +61,8 @@ pub struct Draft {
     pub text: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wrap_on_commit: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub over: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copied_value: Option<calc_skin::RawValue>,
 }
@@ -498,7 +500,7 @@ impl Recovered {
     pub fn lines(&self) -> Vec<String> {
         let mut lines: Vec<String> = self.entries.iter().map(|entry| match &entry.step {
             Step::Commit(batch) => batch.label.clone().unwrap_or_else(|| match batch.changes.as_slice() {
-                [Change::Model(ModelChange::Enter { at, text })] => {
+                [Change::Model(ModelChange::Enter { at, text, .. })] => {
                     format!("Enter {} at {}", text, a1(*at))
                 }
                 changes => format!("{} workbook changes", changes.len()),
@@ -707,7 +709,7 @@ mod tests {
             expects: Vec::new(),
             selection_seq: Some(9),
             label: None,
-            changes: vec![Change::Model(ModelChange::Enter { at, text: text.into() })],
+            changes: vec![Change::Model(ModelChange::Enter { at, text: text.into(), over: false })],
         }
     }
 
@@ -737,9 +739,9 @@ mod tests {
         writer.ran(&Operation::SetMacroSecurity(calc_skin::MacroSecurity::Off), stamp(1, 1));
         writer.committed(&enter(2, 1, 1, Key(0, 1, 3, 2), "=B2*2"), stamp(1, 2));
         writer.ran(&Operation::Undo, stamp(1, 3));
-        writer.drafts(vec![Draft { at, text: "=SU".into(), wrap_on_commit: false, copied_value: None }], stamp(1, 3));
-        writer.drafts(vec![Draft { at, text: "=SUM(".into(), wrap_on_commit: false, copied_value: None }], stamp(1, 3));
-        writer.drafts(vec![Draft { at, text: "=SUM(".into(), wrap_on_commit: false, copied_value: None }], stamp(1, 3));
+        writer.drafts(vec![Draft { at, text: "=SU".into(), wrap_on_commit: false, over: false, copied_value: None }], stamp(1, 3));
+        writer.drafts(vec![Draft { at, text: "=SUM(".into(), wrap_on_commit: false, over: false, copied_value: None }], stamp(1, 3));
+        writer.drafts(vec![Draft { at, text: "=SUM(".into(), wrap_on_commit: false, over: false, copied_value: None }], stamp(1, 3));
         let text = current(&store);
         assert_eq!(text.lines().count(), 8, "a header, the selection, four steps and two draft records");
         let recovered = Recovered::read(&text).unwrap();
@@ -747,7 +749,7 @@ mod tests {
         assert_eq!(recovered.opened, Stamp { calc: CalcGeneration(0), ..stamp(1, 0) });
         assert_eq!(recovered.entries.len(), 4);
         assert_eq!(recovered.committed(), 3, "Copy is replayed and is not a change to count");
-        assert_eq!(recovered.drafts, vec![Draft { at, text: "=SUM(".into(), wrap_on_commit: false, copied_value: None }]);
+        assert_eq!(recovered.drafts, vec![Draft { at, text: "=SUM(".into(), wrap_on_commit: false, over: false, copied_value: None }]);
         assert_eq!(recovered.selection, Some(selection));
         assert_eq!(recovered.summary(), "Unsaved edits recovered (3 committed changes, 1 held draft)");
         assert_eq!(recovered.lines(), ["Enter 5 at B2", "Copy", "Enter =B2*2 at B3", "Undo", "Draft at B2: =SUM("]);
@@ -755,7 +757,7 @@ mod tests {
         // A draft alone is worth recovering; a draft emptied again is not.
         let store = Rc::new(MemoryStore::default());
         let mut writer = Writer::new(store.clone());
-        let draft = Draft { at, text: "North\nSouth".into(), wrap_on_commit: true, copied_value: None };
+        let draft = Draft { at, text: "North\nSouth".into(), wrap_on_commit: true, over: false, copied_value: None };
         writer.drafts(vec![draft.clone()], stamp(1, 0));
         let recovered = Recovered::read(&current(&store)).unwrap();
         assert_eq!(recovered.summary(), "Unsaved edits recovered (0 committed changes, 1 held draft)");
@@ -775,7 +777,7 @@ mod tests {
         let first = enter(1, 1, 0, committed, "41");
         let second = enter(2, 1, 1, committed, "42");
         writer.committed(&first, stamp(1, 1));
-        let held = Draft { at: held, text: "=A1+1".into(), wrap_on_commit: false, copied_value: None };
+        let held = Draft { at: held, text: "=A1+1".into(), wrap_on_commit: false, over: false, copied_value: None };
         for i in 1..=256 {
             let model = if i <= 128 { 1 } else { 2 };
             writer.selected(&Selection {
@@ -791,7 +793,7 @@ mod tests {
             writer.drafts(
                 vec![
                     held.clone(),
-                    Draft { at: editing, text: format!("=A1+{i}"), wrap_on_commit: false, copied_value: None },
+                    Draft { at: editing, text: format!("=A1+{i}"), wrap_on_commit: false, over: false, copied_value: None },
                 ],
                 stamp(1, model),
             );
@@ -808,7 +810,7 @@ mod tests {
                 Entry { step: Step::Commit(second), after: stamp(1, 2) },
             ],
         );
-        assert_eq!(recovered.drafts, [held, Draft { at: editing, text: "=A1+256".into(), wrap_on_commit: false, copied_value: None }]);
+        assert_eq!(recovered.drafts, [held, Draft { at: editing, text: "=A1+256".into(), wrap_on_commit: false, over: false, copied_value: None }]);
         assert_eq!(recovered.selection.unwrap().seq, 256);
         let lines = text.lines().count();
         assert!(lines <= 40, "obsolete draft and selection records accumulated: {lines} lines");

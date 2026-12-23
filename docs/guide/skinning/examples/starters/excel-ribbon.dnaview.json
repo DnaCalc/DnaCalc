@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "a5a751659fe0b830",
+      "revision": "2fefd72ada4e86ed",
       "tabs": [
         {
           "command": "file.page",
@@ -552,16 +552,6 @@
                 {
                   "children": [
                     {
-                      "id": "TabHome.GroupFont.BordersGallery.BorderColorPickerExcel.BorderMoreColorsDialog",
-                      "keytip": "M",
-                      "kind": "button",
-                      "label": "More Colors...",
-                      "unavailable": {
-                        "owner": "dc-coi23",
-                        "reason": "No command is bound to it yet"
-                      }
-                    },
-                    {
                       "args": "automatic",
                       "command": "grid.border-line-color",
                       "id": "h-b-i.automatic",
@@ -647,6 +637,13 @@
                       "id": "h-b-i.purple",
                       "kind": "button",
                       "label": "Purple"
+                    },
+                    {
+                      "command": "classic.border-colors",
+                      "id": "h-b-i-m",
+                      "keytip": "M",
+                      "kind": "button",
+                      "label": "More Colors..."
                     }
                   ],
                   "id": "h-b-i",
@@ -2342,14 +2339,11 @@
                   "label": "Min"
                 },
                 {
+                  "command": "classic.insert-function",
                   "id": "TabHome.GroupEditingExcel.AutoSumMenu.AutoSumMoreFunctions",
                   "keytip": "F",
                   "kind": "button",
-                  "label": "More Functions...",
-                  "unavailable": {
-                    "owner": "dc-coi23",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "More Functions..."
                 }
               ],
               "command": "grid.auto-sum",
@@ -4155,15 +4149,13 @@
               "label": "Function Library"
             },
             {
+              "command": "classic.insert-function",
+              "icon": "insert-function",
               "id": "TabFormulas.GroupFunctionLibrary.FunctionWizard",
               "keytip": "F",
               "kind": "button",
               "label": "Insert Function...",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "children": [
@@ -4204,14 +4196,11 @@
                   "label": "Min"
                 },
                 {
+                  "command": "classic.insert-function",
                   "id": "TabFormulas.GroupFunctionLibrary.AutoSumMenu.AutoSumMoreFunctions",
                   "keytip": "F",
                   "kind": "button",
-                  "label": "More Functions...",
-                  "unavailable": {
-                    "owner": "dc-coi23",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "More Functions..."
                 }
               ],
               "command": "grid.auto-sum",
@@ -4225,16 +4214,22 @@
             {
               "children": [
                 {
+                  "args": "category:Recently Used",
+                  "command": "classic.enter-function",
+                  "id": "TabFormulas.GroupFunctionLibrary.FunctionsRecentlyUsedtInsertGallery.recent",
+                  "kind": "button",
+                  "label": "Recently Used Functions"
+                },
+                {
+                  "command": "classic.insert-function",
+                  "icon": "insert-function",
                   "id": "TabFormulas.GroupFunctionLibrary.FunctionsRecentlyUsedtInsertGallery.FunctionWizard",
                   "keytip": "F",
                   "kind": "button",
-                  "label": "Insert Function...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Insert Function..."
                 }
               ],
+              "icon": "functions-recent",
               "id": "TabFormulas.GroupFunctionLibrary.FunctionsRecentlyUsedtInsertGallery",
               "keytip": "R",
               "kind": "menu",
@@ -4244,16 +4239,22 @@
             {
               "children": [
                 {
+                  "args": "category:Financial",
+                  "command": "classic.enter-function",
+                  "id": "TabFormulas.GroupFunctionLibrary.FunctionsFinancialInsertGallery.financial",
+                  "kind": "button",
+                  "label": "Financial Functions"
+                },
+                {
+                  "command": "classic.insert-function",
+                  "icon": "insert-function",
                   "id": "TabFormulas.GroupFunctionLibrary.FunctionsFinancialInsertGallery.FunctionWizard",
                   "keytip": "F",
                   "kind": "button",
-                  "label": "Insert Function...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Insert Function..."
                 }
               ],
+              "icon": "functions-financial",
               "id": "TabFormulas.GroupFunctionLibrary.FunctionsFinancialInsertGallery",
               "keytip": "I 1",
               "kind": "menu",
@@ -4263,16 +4264,22 @@
             {
               "children": [
                 {
+                  "args": "category:Logical",
+                  "command": "classic.enter-function",
+                  "id": "TabFormulas.GroupFunctionLibrary.FunctionsLogicalInsertGallery.logical",
+                  "kind": "button",
+                  "label": "Logical Functions"
+                },
+                {
+                  "command": "classic.insert-function",
+                  "icon": "insert-function",
                   "id": "TabFormulas.GroupFunctionLibrary.FunctionsLogicalInsertGallery.FunctionWizard",
                   "keytip": "F",
                   "kind": "button",
-                  "label": "Insert Function...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Insert Function..."
                 }
               ],
+              "icon": "functions-logical",
               "id": "TabFormulas.GroupFunctionLibrary.FunctionsLogicalInsertGallery",
               "keytip": "L",
               "kind": "menu",
@@ -4282,16 +4289,22 @@
             {
               "children": [
                 {
+                  "args": "category:Text",
+                  "command": "classic.enter-function",
+                  "id": "TabFormulas.GroupFunctionLibrary.FunctionsTextInsertGallery.text",
+                  "kind": "button",
+                  "label": "Text Functions"
+                },
+                {
+                  "command": "classic.insert-function",
+                  "icon": "insert-function",
                   "id": "TabFormulas.GroupFunctionLibrary.FunctionsTextInsertGallery.FunctionWizard",
                   "keytip": "F",
                   "kind": "button",
-                  "label": "Insert Function...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Insert Function..."
                 }
               ],
+              "icon": "functions-text",
               "id": "TabFormulas.GroupFunctionLibrary.FunctionsTextInsertGallery",
               "keytip": "T",
               "kind": "menu",
@@ -4301,16 +4314,22 @@
             {
               "children": [
                 {
+                  "args": "category:Date & Time",
+                  "command": "classic.enter-function",
+                  "id": "TabFormulas.GroupFunctionLibrary.FunctionsDateTimeInsertGallery.date-time",
+                  "kind": "button",
+                  "label": "Date & Time Functions"
+                },
+                {
+                  "command": "classic.insert-function",
+                  "icon": "insert-function",
                   "id": "TabFormulas.GroupFunctionLibrary.FunctionsDateTimeInsertGallery.FunctionWizard",
                   "keytip": "F",
                   "kind": "button",
-                  "label": "Insert Function...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Insert Function..."
                 }
               ],
+              "icon": "functions-date",
               "id": "TabFormulas.GroupFunctionLibrary.FunctionsDateTimeInsertGallery",
               "keytip": "E",
               "kind": "menu",
@@ -4320,16 +4339,22 @@
             {
               "children": [
                 {
+                  "args": "category:Lookup & Reference",
+                  "command": "classic.enter-function",
+                  "id": "TabFormulas.GroupFunctionLibrary.FunctionsLookupReferenceInsertGallery.lookup-reference",
+                  "kind": "button",
+                  "label": "Lookup & Reference Functions"
+                },
+                {
+                  "command": "classic.insert-function",
+                  "icon": "insert-function",
                   "id": "TabFormulas.GroupFunctionLibrary.FunctionsLookupReferenceInsertGallery.FunctionWizard",
                   "keytip": "F",
                   "kind": "button",
-                  "label": "Insert Function...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Insert Function..."
                 }
               ],
+              "icon": "functions-lookup",
               "id": "TabFormulas.GroupFunctionLibrary.FunctionsLookupReferenceInsertGallery",
               "keytip": "O",
               "kind": "menu",
@@ -4339,16 +4364,22 @@
             {
               "children": [
                 {
+                  "args": "category:Math & Trig",
+                  "command": "classic.enter-function",
+                  "id": "TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.math-trig",
+                  "kind": "button",
+                  "label": "Math & Trig Functions"
+                },
+                {
+                  "command": "classic.insert-function",
+                  "icon": "insert-function",
                   "id": "TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.FunctionWizard",
                   "keytip": "F",
                   "kind": "button",
-                  "label": "Insert Function...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Insert Function..."
                 }
               ],
+              "icon": "functions-math",
               "id": "TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery",
               "keytip": "G",
               "kind": "menu",
@@ -4360,14 +4391,19 @@
                 {
                   "children": [
                     {
+                      "args": "category:Statistical",
+                      "command": "classic.enter-function",
+                      "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsStatisticalInsertGallery.statistical",
+                      "kind": "button",
+                      "label": "Statistical Functions"
+                    },
+                    {
+                      "command": "classic.insert-function",
+                      "icon": "insert-function",
                       "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsStatisticalInsertGallery.FunctionWizard",
                       "keytip": "F",
                       "kind": "button",
-                      "label": "Insert Function...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
+                      "label": "Insert Function..."
                     }
                   ],
                   "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsStatisticalInsertGallery",
@@ -4378,14 +4414,19 @@
                 {
                   "children": [
                     {
+                      "args": "category:Engineering",
+                      "command": "classic.enter-function",
+                      "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsEngineeringInsertGallery.engineering",
+                      "kind": "button",
+                      "label": "Engineering Functions"
+                    },
+                    {
+                      "command": "classic.insert-function",
+                      "icon": "insert-function",
                       "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsEngineeringInsertGallery.FunctionWizard",
                       "keytip": "F",
                       "kind": "button",
-                      "label": "Insert Function...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
+                      "label": "Insert Function..."
                     }
                   ],
                   "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsEngineeringInsertGallery",
@@ -4396,14 +4437,19 @@
                 {
                   "children": [
                     {
+                      "args": "category:Cube",
+                      "command": "classic.enter-function",
+                      "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCubeInsertGallery.cube",
+                      "kind": "button",
+                      "label": "Cube Functions"
+                    },
+                    {
+                      "command": "classic.insert-function",
+                      "icon": "insert-function",
                       "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCubeInsertGallery.FunctionWizard",
                       "keytip": "F",
                       "kind": "button",
-                      "label": "Insert Function...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
+                      "label": "Insert Function..."
                     }
                   ],
                   "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCubeInsertGallery",
@@ -4414,14 +4460,19 @@
                 {
                   "children": [
                     {
+                      "args": "category:Information",
+                      "command": "classic.enter-function",
+                      "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsInformationInsertGallery.information",
+                      "kind": "button",
+                      "label": "Information Functions"
+                    },
+                    {
+                      "command": "classic.insert-function",
+                      "icon": "insert-function",
                       "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsInformationInsertGallery.FunctionWizard",
                       "keytip": "F",
                       "kind": "button",
-                      "label": "Insert Function...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
+                      "label": "Insert Function..."
                     }
                   ],
                   "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsInformationInsertGallery",
@@ -4432,13 +4483,18 @@
                 {
                   "children": [
                     {
+                      "args": "category:Compatibility",
+                      "command": "classic.enter-function",
+                      "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCompatibility.compatibility",
+                      "kind": "button",
+                      "label": "Compatibility Functions"
+                    },
+                    {
+                      "command": "classic.insert-function",
+                      "icon": "insert-function",
                       "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCompatibility.FunctionWizard",
                       "kind": "button",
-                      "label": "Insert Function...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
+                      "label": "Insert Function..."
                     }
                   ],
                   "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCompatibility",
@@ -4448,14 +4504,19 @@
                 {
                   "children": [
                     {
+                      "args": "category:Web",
+                      "command": "classic.enter-function",
+                      "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsWebInsertGallery.web",
+                      "kind": "button",
+                      "label": "Web Functions"
+                    },
+                    {
+                      "command": "classic.insert-function",
+                      "icon": "insert-function",
                       "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsWebInsertGallery.FunctionWizard",
                       "keytip": "F",
                       "kind": "button",
-                      "label": "Insert Function...",
-                      "unavailable": {
-                        "owner": "dc-sei2d",
-                        "reason": "No command is bound to it yet"
-                      }
+                      "label": "Insert Function..."
                     }
                   ],
                   "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsWebInsertGallery",
@@ -4464,6 +4525,7 @@
                   "label": "Web"
                 }
               ],
+              "icon": "functions-more",
               "id": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu",
               "keytip": "Q",
               "kind": "menu",
@@ -4665,34 +4727,25 @@
             {
               "children": [
                 {
+                  "command": "calc.automatic",
                   "id": "TabFormulas.GroupCalculation.CalculationOptionsMenu.CalculationOptionsAutomatically",
                   "keytip": "A",
                   "kind": "toggle",
-                  "label": "Automatic",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Automatic"
                 },
                 {
+                  "command": "calc.partial",
                   "id": "TabFormulas.GroupCalculation.CalculationOptionsMenu.CalculationOptionsAutomaticallyExceptDataTables",
                   "keytip": "P",
                   "kind": "toggle",
-                  "label": "Partial",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Partial"
                 },
                 {
+                  "command": "calc.manual",
                   "id": "TabFormulas.GroupCalculation.CalculationOptionsMenu.CalculationOptionsManuallly",
                   "keytip": "M",
                   "kind": "toggle",
-                  "label": "Manual",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Manual"
                 },
                 {
                   "id": "TabFormulas.GroupCalculation.CalculationOptionsMenu.StaleValueNotification",
@@ -4705,6 +4758,7 @@
                   }
                 }
               ],
+              "icon": "calculation-options",
               "id": "TabFormulas.GroupCalculation.CalculationOptionsMenu",
               "keytip": "X",
               "kind": "menu",

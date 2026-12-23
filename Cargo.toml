@@ -60,6 +60,7 @@ members = [
     "tools/com-descriptor",
     "tools/smart-fuzz",
     "tools/touchstone-client",
+    "tools/workbook-cases",
     "tools/xtask",
     "tools/xtask-harness",
 ]
@@ -96,3 +97,8 @@ codegen-units = 1
 [profile.perf]
 inherits = "release"
 debug = "line-tables-only"
+
+# The workbook fuzzer (`cargo xtask workbook-fuzz`): fast enough to search, with every debug check on.
+[profile.fuzz]
+inherits = "dev"
+opt-level = 2

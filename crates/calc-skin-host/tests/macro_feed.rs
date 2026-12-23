@@ -857,7 +857,7 @@ fn dc_rp33q__a_page_takes_over_a_macros_copy_and_pastes_it() {
         answer.body["cells"][0]["text"].as_str().map(str::to_owned)
     };
 
-    commit(1, ModelChange::Enter { at: at(2, 2), text: "=1+1".into() }).unwrap();
+    commit(1, ModelChange::Enter { at: at(2, 2), text: "=1+1".into(), over: false }).unwrap();
     run_fill(&page);
     assert_eq!((named(&page), named(&second)), (Some(Some(None)), Some(Some(None))));
     let copied = value(2, 2);
@@ -923,7 +923,7 @@ fn dc_20efh__a_page_copy_and_cut_are_what_com_reads() {
         expects: Vec::new(),
         selection_seq: None,
         label: None,
-        changes: vec![Change::Model(ModelChange::Enter { at: at(9, 9), text: "1".into() })],
+        changes: vec![Change::Model(ModelChange::Enter { at: at(9, 9), text: "1".into(), over: false })],
     };
     page.commit(edit).unwrap();
     assert_eq!(marked(&page), Some(None), "an edit ends a cut");

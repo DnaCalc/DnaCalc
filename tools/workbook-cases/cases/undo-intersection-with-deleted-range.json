@@ -1,0 +1,40 @@
+{
+  "case": "undo-intersection-with-deleted-range",
+  "description": "the edit was refused: the document refused the edit: operation 1 sets a formula the parser reads with a diagnostic: unexpected trailing token ErrorLiteral",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "undo-intersection-with-deleted-range",
+    "detail": "the edit was refused: the document refused the edit: operation 1 sets a formula the parser reads with a diagnostic: unexpected trailing token ErrorLiteral",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "undo",
+    "seed": 22,
+    "signature": "undo | undo refused | delete-cols set | =R R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "delete-cols",
+      "Data",
+      4,
+      1
+    ],
+    [
+      "set",
+      "Data!B1",
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B1": "=F3:$F$5 D9:D12"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

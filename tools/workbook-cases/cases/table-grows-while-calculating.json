@@ -1,0 +1,40 @@
+{
+  "case": "table-grows-while-calculating",
+  "description": "after step 1 [\"formula\",\"Data!H1\",\"=1\"]: definitions of : [(\"table Tab1_\", \"Data!E1:H4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\", \\\"1\\\"]\")], not [(\"table Tab1_\", \"Data!E1:G4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\"]\")]",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "table-grows-while-calculating",
+    "detail": "after step 1 [\"formula\",\"Data!H1\",\"=1\"]: definitions of : [(\"table Tab1_\", \"Data!E1:H4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\", \\\"1\\\"]\")], not [(\"table Tab1_\", \"Data!E1:G4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\"]\")]",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "slices",
+    "seed": 22,
+    "signature": "slices | definitions | formula | =INDIRECT(N) =N"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "formula",
+      "Data!H1",
+      "=1"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A1": "=INDIRECT(1)"
+        },
+        "name": "Data",
+        "tables": [
+          {
+            "name": "Tab1",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -68,11 +68,15 @@
     {"id":"arrange.suggest-my-views","args":null,"label":"Suggest my views with this workbook","enabled_when":"!editing && writable"},
     {"id":"arrange.try-suggestion","args":null,"label":"Try on the workbook's views","enabled_when":"!editing"},
     {"id":"arrange.withdraw-suggestion","args":null,"label":"Stop suggesting views with this workbook","enabled_when":"!editing && writable"},
+    {"id":"calc.automatic","args":null,"label":"Automatic","enabled_when":"!editing","state_binding":"calculation:automatic","idMso":["CalculationOptionsAutomatically"]},
     {"id":"calc.calculate","args":null,"label":"Calculate","idMso":["CalculateNow"],"chords":[{"chord":"F9","layer":"shell"}]},
     {"id":"calc.calculate-full","args":null,"label":"Calculate all formulas","enabled_when":"!editing","chords":[{"chord":"Ctrl+Alt+F9","layer":"shell"}]},
     {"id":"calc.calculate-rebuild","args":null,"label":"Rebuild dependencies and calculate","enabled_when":"!editing","chords":[{"chord":"Ctrl+Alt+Shift+F9","layer":"shell"}]},
     {"id":"calc.calculate-sheet","args":null,"label":"Calculate active sheet","enabled_when":"!editing","idMso":["CalculateSheet"],"chords":[{"chord":"Shift+F9","layer":"shell"}]},
+    {"id":"calc.manual","args":null,"label":"Manual","enabled_when":"!editing","state_binding":"calculation:manual","idMso":["CalculationOptionsManuallly"]},
+    {"id":"calc.partial","args":null,"label":"Partial","enabled_when":"!editing","state_binding":"calculation:partial","idMso":["CalculationOptionsAutomaticallyExceptDataTables"]},
     {"id":"classic.add-print-area","args":null,"label":"Add to Print Area","enabled_when":"block:grid && mode:ready && writable","idMso":["PrintAreaAddToPrintArea"]},
+    {"id":"classic.border-colors","args":null,"label":"More Border Colors","enabled_when":"block:grid && mode:ready && writable","idMso":["BorderMoreColorsDialog"]},
     {"id":"classic.cell-comment","args":null,"label":"New Comment or Reply","enabled_when":"block:grid && mode:ready && writable","idMso":["InsertNewComment","NewThreadedComment"],"chords":[{"chord":"Ctrl+Shift+F2","when":"block:grid && mode:ready && writable","layer":"view"},{"chord":"Ctrl+Shift+F2","when":"block:grid && mode:ready && writable && editing","layer":"editor"}]},
     {"id":"classic.cell-note","args":null,"label":"New or Edit Note","enabled_when":"block:grid && mode:ready && writable","idMso":["NewCommentLegacy"],"chords":[{"chord":"Shift+F2","when":"block:grid && mode:ready && writable","layer":"view"},{"chord":"Shift+F2","when":"block:grid && mode:ready && writable && editing","layer":"editor"}]},
     {"id":"classic.change-name","args":{},"label":"Change a defined name","enabled_when":"block:grid && mode:ready && writable"},
@@ -96,6 +100,7 @@
     {"id":"classic.delete-rows","args":null,"label":"Delete Sheet Rows","enabled_when":"block:grid && mode:ready && writable","idMso":["SheetRowsDelete"]},
     {"id":"classic.delete-scenario","args":null,"label":"Delete a worksheet scenario","enabled_when":"block:grid && mode:ready && writable"},
     {"id":"classic.delete-sheet","args":null,"label":"Delete Sheet","enabled_when":"block:grid && mode:ready && writable","idMso":["SheetDelete"]},
+    {"id":"classic.enter-function","args":{"type":"string"},"label":"Insert a Function","enabled_when":"block:grid && !mode:object && !mode:key-tips && writable"},
     {"id":"classic.fill-colors","args":null,"label":"More Fill Colors","enabled_when":"block:grid && mode:ready && writable","idMso":["FontShadingColorMoreColorsDialog"]},
     {"id":"classic.fill-series","args":null,"label":"Series","enabled_when":"block:grid && mode:ready && writable","idMso":["FillSeries"]},
     {"id":"classic.find","args":null,"label":"Find","enabled_when":"block:grid && mode:ready","idMso":["FindDialogExcel"],"chords":[{"chord":"Ctrl+F","when":"block:grid && mode:ready","layer":"view"},{"chord":"Shift+F5","when":"block:grid && mode:ready","layer":"view"},{"chord":"Ctrl+F","when":"block:grid && mode:ready && editing","layer":"editor"},{"chord":"Shift+F5","when":"block:grid && mode:ready && editing","layer":"editor"}]},
@@ -131,6 +136,7 @@
     {"id":"classic.insert","args":null,"label":"Insert","enabled_when":"block:grid && mode:ready && writable","chords":[{"chord":"Ctrl+Shift+=","when":"block:grid && mode:ready && writable","layer":"view"},{"chord":"Ctrl+Shift++","when":"block:grid && mode:ready && writable","layer":"view"},{"chord":"Ctrl++","when":"block:grid && mode:ready && writable","layer":"view"}]},
     {"id":"classic.insert-cells","args":null,"label":"Insert Cells","enabled_when":"block:grid && mode:ready && writable","idMso":["CellsInsertDialog"]},
     {"id":"classic.insert-columns","args":null,"label":"Insert Sheet Columns","enabled_when":"block:grid && mode:ready && writable","idMso":["SheetColumnsInsert"]},
+    {"id":"classic.insert-function","args":null,"label":"Insert Function","enabled_when":"block:grid && !mode:object && !mode:key-tips && writable","idMso":["AutoSumMoreFunctions","FunctionWizard"]},
     {"id":"classic.insert-page-break","args":null,"label":"Insert Page Break","enabled_when":"block:grid && mode:ready && writable","idMso":["PageBreakInsertExcel"]},
     {"id":"classic.insert-rows","args":null,"label":"Insert Sheet Rows","enabled_when":"block:grid && mode:ready && writable","idMso":["SheetRowsInsert"]},
     {"id":"classic.key-tips","args":null,"label":"Key tips","enabled_when":"view:classic && !editing","chords":[{"chord":"F10","when":"view:classic && !editing","layer":"view"}]},
@@ -689,5 +695,5 @@
   ],
   "extensions": {"dnakode.live-tree":"1.0.0"},
   "tools": ["explorer.dock"],
-  "icons": ["new","open","save","print","print-preview","spelling","cut","copy","paste","format-painter","undo","redo","hyperlink","auto-sum","sort-ascending","sort-descending","chart","help","find","bold","italic","underline","font-size-up","font-size-down","align-top","align-middle","align-bottom","orientation","wrap-text","fill-down","clear","double-underline","align-left","align-center","align-right","merge-center","currency","percent","comma","increase-decimal","decrease-decimal","increase-indent","decrease-indent","fill-color","font-color","draw-border","draw-border-grid","erase-border","border-none","border-bottom","border-double-bottom","border-thick-bottom","border-top","border-left","border-right","border-top-bottom","border-top-double-bottom","border-top-thick-bottom","border-all","border-outside","border-thick-outside"]
+  "icons": ["new","open","save","print","print-preview","spelling","cut","copy","paste","format-painter","undo","redo","hyperlink","auto-sum","sort-ascending","sort-descending","chart","help","find","bold","italic","underline","font-size-up","font-size-down","align-top","align-middle","align-bottom","orientation","wrap-text","fill-down","clear","double-underline","align-left","align-center","align-right","merge-center","currency","percent","comma","increase-decimal","decrease-decimal","increase-indent","decrease-indent","fill-color","font-color","draw-border","draw-border-grid","erase-border","insert-function","functions-recent","functions-financial","functions-logical","functions-text","functions-date","functions-lookup","functions-math","functions-more","calculation-options","border-none","border-bottom","border-double-bottom","border-thick-bottom","border-top","border-left","border-right","border-top-bottom","border-top-double-bottom","border-top-thick-bottom","border-all","border-outside","border-thick-outside"]
 }

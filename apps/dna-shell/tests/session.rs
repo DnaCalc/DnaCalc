@@ -4940,6 +4940,7 @@ fn app_clock_step_controls_a_workbook_source_and_keeps_its_formula() {
             Change::Model(ModelChange::Enter {
                 at: at(index as u32 + 1),
                 text: text.into(),
+                over: false,
             })
         })
         .collect();
@@ -5352,7 +5353,7 @@ fn operator_reviews_and_accepts_the_selected_proposal_from_the_shell() {
     let a = page.at(1, 1);
     let b = page.at(1, 2);
     let initial = session.stamp().unwrap();
-    let enter = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into() });
+    let enter = |at, text: &str| Change::Model(ModelChange::Enter { at, text: text.into(), over: false });
     let batch = |stamp: calc_skin::Stamp, changes| Batch {
         id: String::new(),
         workbook: Some(stamp.workbook),
