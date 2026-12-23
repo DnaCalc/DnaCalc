@@ -438,7 +438,7 @@ pub struct WorksheetPrint {
     /// Saved whole-row and whole-column bands, even when no page repeats them.
     #[serde(default)]
     pub print_titles: String,
-    /// Text of legacy notes in the printed areas, in the plan's page order.
+    /// Text of legacy notes in the printed areas, in the plan's page order and broken into the lines of the page.
     #[serde(default)]
     pub notes: Vec<String>,
     /// One image per visible chart, clipped to each printed region by the view.
@@ -451,6 +451,9 @@ pub struct WorksheetPrint {
     /// shapes, text boxes, connectors and groups with an appearance.
     #[serde(default)]
     pub pictures: Vec<crate::DrawingObject>,
+    /// The form controls that print, which lie over the drawings.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<crate::FormControlObject>,
     pub settings: crate::print::PageSettings,
     pub geometry: WorksheetGeometry,
     pub cells: CellWindow,

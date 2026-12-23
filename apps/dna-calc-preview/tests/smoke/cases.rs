@@ -23085,10 +23085,65 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 .filter(cell => getComputedStyle(cell).backgroundImage.includes('data:image/svg')).length === 7"),
         ],
     },
+    // dc-r6b20: typed-percent-editor.tsv in docs/research/formula-bar-2026-12-23.
+    Case {
+        name: "a number typed over a percent cell shows its percent sign from the first digit, and F2 adds none",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Keys("grid", "50%\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "50%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "50%")),
+            Action::Keys("grid", "-"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "-")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "12.5"),
+            Action::Wait(Check::Js("the cell shows -12.5%", "document.querySelector('[data-cell=A1] [data-onecalc=highlight]') \
+                .textContent.trim() === '-12.5%'")),
+            Action::Wait(Check::Value("formula-bar", "-12.5%")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "%"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "-12.5%")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "-13%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "-12.5%")),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "7%")),
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Value("formula-bar", "7%")),
+            Action::Keys("grid", "\u{e032}"),
+            Action::Wait(Check::Text("mode", "Edit")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e003}"),
+            Action::Wait(Check::Value("[data-cell=A1] [data-dna-editor] textarea", "7")),
+            Action::Wait(Check::Absent("[data-cell=A1] [data-onecalc=automatic-suffix]")),
+            Action::Keys("[data-cell=A1] [data-dna-editor] textarea", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "700%")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    // dc-971p.57.
+    Case {
+        name: "Classic prints the form controls of a sheet",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/form-controls.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "form-controls.xlsx")),
+            Action::Click("[data-command='classic.print-preview']"),
+            Action::Wait(Check::Rendered("[data-print-page] [data-print-control]", true)),
+        ],
+        checks: &[
+            Check::Js("every control is drawn, with a size, inside its page", "(() => { \
+                const all = [...document.querySelectorAll('[data-print-page] [data-print-control]')]; \
+                return all.length > 3 && all.every(control => { \
+                    const box = control.getBoundingClientRect(); \
+                    return box.width > 0 && box.height > 0 && control.childElementCount > 0; }); })()"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 602;
+const DIALOG_CASES: usize = 603;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27622,4 +27677,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-style-galleries", 599),
     dialog_single_case("classic-print-sparklines", 600),
     dialog_single_case("percent-entry", 601),
+    dialog_single_case("classic-print-controls", 602),
 ];
