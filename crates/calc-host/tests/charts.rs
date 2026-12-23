@@ -1954,6 +1954,23 @@ fn dc_971p_59__all_category_combination_orders_and_selected_plot_conversion() {
 /// frame set to 360 pt by the measured height and its text to the measured size; the scale is the one the painter
 /// and `Axis.MajorUnit` read. Radar charts (not offered by chart creation) reuse a made chart's view as a radar.
 /// ww4's one scatter reading (minimum 0 for values -3 to 10) fits no reading of its data and is left out.
+/// Excel's bar charts of five values without a legend: the largest value whose axis still has steps of 2 (Excel
+/// 16.0.20625, 23 December 2026, dc-zjsg.6).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[allow(non_snake_case)]
+fn dc_zjsg_6__the_steps_of_a_bar_charts_axis_follow_its_width_and_font() {
+    use calc_host::chart::{fitted_axis, AxisFit};
+    for (width, height, font, largest) in [
+        (200., 216., 9., 9.523), (280., 216., 9., 13.332), (360., 216., 9., 17.143), (480., 216., 9., 19.047),
+        (720., 216., 9., 19.047), (360., 216., 10., 15.236), (360., 216., 14., 11.427), (480., 216., 10., 19.047),
+        (480., 216., 14., 15.236), (720., 216., 14., 19.047), (360., 360., 9., 17.143), (480., 288., 9., 19.047),
+    ] {
+        let step = |value: f64| fitted_axis(0., value, AxisFit::for_plot(&ChartKind::Bar, Some((width, height)), font)).2;
+        assert_eq!((step(largest - 0.01), step(largest + 0.01)), (2., 5.), "{width} x {height}, {font}");
+    }
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dz2_dc_zjsg_13__automatic_value_axes_match_excels_ww4_readings() {
@@ -2074,6 +2091,9 @@ fn dz2_dc_zjsg_13__automatic_value_axes_match_excels_ww4_readings() {
         if *kind == "radar" {
             view.plots[0].kind = ChartKind::Radar;
         }
+        // ww4 did not record the legends. Excel gives such a bar chart 8 steps without one (23 December 2026,
+        // dc-zjsg.6) and gave these 7, which is the width left beside a legend on the right.
+        view.legend = (*kind == "bar").then(|| "r".into());
         let scale = calc_host::chart::category_scale(&view, &view.plots[0]).unwrap();
         let ours = [scale.minimum, scale.maximum, scale.step];
         if ours.map(f64::to_bits) != excel.map(f64::to_bits) {

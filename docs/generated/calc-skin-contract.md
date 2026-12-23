@@ -1112,7 +1112,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `Group` |  | 1.41 |  |  |
 | `Ungroup` |  | 1.41 |  |  |
 | `Text` | `String` | 1.41 |  | The text of one shape or text box, one line for each paragraph. |
-| `AltText` | `String` | 1.57 |  | The alternative text of one object, a chart too. |
+| `AltText` | `String` | 1.58 |  | The alternative text of one object, a chart too. |
 | `Fill` | `Option<FormatColor>` | 1.41 |  | The color inside, or none. |
 | `Outline` | `Option<FormatColor>` | 1.41 |  | The color of the outline or the line, or none. |
 | `OutlineWidth` | `u16` | 1.41 |  | The width of the outline or the line, in quarters of a point. |
@@ -1702,7 +1702,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `OutlineLevel` | `sheet: Sheet`, `rows: bool`, `level: u8` | 1.0 |  | The outline level buttons: shows groups below `level` (1 through 8) and collapses the rest. |
 | `AdvancedFilter` | `list: Area`, `criteria?: Option<Area>`, `to?: Option<Area>`, `unique: bool` | 1.35 |  | Advanced Filter: copies the records of `list`, whose first row holds the headings, that meet `criteria` to `to`, or without `to` hides its other rows and shows these. |
 | `ClearOutline` | `sheet: Sheet` | 1.35 |  | Removes every outline group of the worksheet's rows and columns. |
-| `AutoOutline` | `sheet: Sheet`, `area?: Option<Area>` | 1.57 |  | Groups the rows and columns that the worksheet's summary formulas are about, in place of the groups there are: those of the formulas in `area`, or of the whole worksheet. |
+| `AutoOutline` | `sheet: Sheet`, `area?: Option<Area>` | 1.58 |  | Groups the rows and columns that the worksheet's summary formulas are about, in place of the groups there are: those of the formulas in `area`, or of the whole worksheet. |
 | `OutlineSummary` | `sheet: Sheet`, `below: bool`, `right: bool` | 1.51 |  | Puts the summary rows of the worksheet's outline below or above their detail, and the summary columns right or left of it. |
 | `ToggleAutoFilter` | `selected: Area` | 1.0 |  |  |
 | `CreateTable` | `selected: Area`, `headers: bool`, `style?: Option<String>` | 1.0 |  | Ctrl+T: makes a table over the range (the current region of a single cell) named with the next free "TableN". |
@@ -1757,6 +1757,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `Clear` | `areas: Vec<Area>`, `what: ClearWhat` | 1.16 |  | Home's Clear menu, except Clear Contents, and Clear Rules from Selected Cells. |
 | `Checkboxes` | `areas: Vec<Area>`, `change: CheckboxChange` | 1.55 |  | Insert > Checkbox, and what Space and a click do to the checkboxes of a range. |
 | `ConvertNotes` | `sheet: Sheet` | 1.55 |  | Convert to Comments: every note of the worksheet becomes a comment. |
+| `ShowAllNotes` | `shown: bool` | 1.57 |  | Show All Notes: every note of the workbook stays open beside its cell, or none does. |
 | `MergeAcross` | `areas: Vec<Area>` | 1.0 |  | Merge Across: each row of each area becomes one merged cell holding its first value. |
 | `SetAllBorders` | `selected: Area` | 1.0 |  |  |
 | `SetOutlineBorder` | `selected: Area` | 1.0 |  |  |

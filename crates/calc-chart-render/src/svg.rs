@@ -1253,7 +1253,7 @@ const TABLE_APART: f64 = 14.5;
 
 /// Whether a legend, or a data table, names the last series of `plot` first. The table and a legend `beside` the plot
 /// list a stack as it lies, the last one on top; clustered bars are listed as they lie everywhere (Excel 16.0.20625,
-/// dc-zjsg.6; a legend beside clustered bars is taken to be as one below them).
+/// dc-zjsg.6).
 fn listed_backwards(plot: &PlotView, beside: bool) -> bool {
     match plot.kind {
         ChartKind::Bar => !plot.stacked,
@@ -5579,6 +5579,7 @@ mod ui29_chart_tests {
         let bar = picture(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-table-by-excel-bar.xlsx"));
         assert_eq!(names(&bar, "chart-table-series"), backward, "{bar}");
         assert_eq!(legend(&bar), "Legend: West; South; North");
+        assert_eq!(texts(&bar, "chart-axis-tick").len(), 11, "0 to 20 in steps of 2: {bar}");
         let (axis, head) = (texts(&bar, "chart-axis-tick")[0].1, texts(&bar, "chart-table-name")[0].1);
         // 25 pixels from the middle of the numbers to the middle of the names.
         assert!((head - axis - 25.).abs() < 1., "{axis} {head}");

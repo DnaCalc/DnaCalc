@@ -366,7 +366,7 @@ pub use sparkline_styles::{SPARKLINE_COLORS, SparklineStyle, sparkline_style_of,
 pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineSources, SparklineView};
 mod review;
 pub use calc_doc_model::NoteStylePatch;
-pub use review::{ReviewAction, note_frame, prepare_convert_notes};
+pub use review::{ReviewAction, note_frame, prepare_convert_notes, prepare_show_notes};
 
 mod copy_metadata;
 

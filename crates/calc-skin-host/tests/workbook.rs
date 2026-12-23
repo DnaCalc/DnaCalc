@@ -563,7 +563,7 @@ fn new_sheet_placement_is_typed_and_does_not_create_the_sheet() {
     let (host, original) = workbook();
     let port = port(&host);
     let proposal = query::NewSheetPlacement {
-        name: "Analysis".into(),
+        name: "Notebook".into(),
         kind: PlacementKind::Array,
         shape: Some(PlacementShape { rows: 5, columns: 7 }),
     };
@@ -1944,11 +1944,11 @@ fn the_view_part_answer_decodes_to_its_query_type() {
 fn a_first_entry_on_a_new_sheet_keeps_its_apostrophe() {
     let (host, _) = workbook();
     let connection = port(&host);
-    let placement = query::NewSheetPlacement { name: "Analysis".into(), kind: PlacementKind::Scalar, shape: None };
+    let placement = query::NewSheetPlacement { name: "Notebook".into(), kind: PlacementKind::Scalar, shape: None };
     let placed = query::NewSheetPlacement::decode(connection.ask(placement.request(), BUDGET).unwrap()).unwrap();
     let (at, label) = (placed.body.at, placed.body.label.unwrap());
     let mut edit = batch(1, vec![
-        Change::Model(ModelChange::InsertWorksheet { name: "Analysis".into(), sheet: Sheet(at.0, at.1), hidden: false }),
+        Change::Model(ModelChange::InsertWorksheet { name: "Notebook".into(), sheet: Sheet(at.0, at.1), hidden: false }),
         enter(label, "'2026"),
         enter(at, "12"),
     ]);
@@ -10885,6 +10885,14 @@ fn dc_971p_57__open_notes_keep_their_box_and_print_where_they_stand() {
     assert!(shown.plan.pages.len() > pages, "the note's box lies on a page of its own");
     let [open] = &shown.open_notes[..] else { panic!("only the note that stays open prints") };
     assert_eq!((open.at, open.text.as_str(), &open.look), (at(60, 2), "Far below", &below));
+
+    // Show All Notes prints them all; switched off, it closes also the one that stayed open by itself.
+    change(&host, 5, ModelChange::ShowAllNotes { shown: true });
+    assert_eq!(print(&host, sheet).open_notes.iter().map(|note| note.at).collect::<Vec<_>>(), [at(1, 1), at(60, 2)]);
+    change(&host, 6, ModelChange::ShowAllNotes { shown: false });
+    assert!(print(&host, sheet).open_notes.is_empty());
+    change(&host, 7, ModelChange::ShowAllNotes { shown: false });
+    change(&host, 8, ModelChange::ReviewCell { at: at(60, 2), change: ReviewChange::ShowNote { shown: true } });
 
     // Rows inserted inside the box make it longer, and the file says the same.
     host.with_session(SelectionCause::History, |session| {
