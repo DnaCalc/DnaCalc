@@ -286,12 +286,6 @@ pub struct EventSource {
 }
 
 impl EventSource {
-    pub(crate) fn application(model_id: u64, model: Rc<dyn ObjectModel>) -> Result<Self, String> {
-        let source = Self::for_object(model.clone(), model.application())?;
-        projection::register_application_events(model_id, &source.hub);
-        Ok(source)
-    }
-
     /// Does this project currently have a callback for the event?
     pub fn has_callbacks(&self, name: &str) -> bool {
         self.hub.has_callbacks(name)
@@ -304,8 +298,8 @@ impl EventSource {
 
     /// Deliver an application event with its workbook and window arguments.
     pub fn window_event_objects(&self, name: &str, workbook: ObjectRef, window: ObjectRef, max_steps: u64) -> Result<(), String> {
-        let workbook = projection::wrap_object(self.model.clone(), workbook, None, None);
-        let window = projection::wrap_object(self.model.clone(), window, None, None);
+        let workbook = projection::wrap_object(self.model.clone(), workbook, None);
+        let window = projection::wrap_object(self.model.clone(), window, None);
         self.raise(name, &mut [api::Value::Object(Some(workbook)), api::Value::Object(Some(window))], None, max_steps, next_lease())
     }
 
@@ -320,8 +314,8 @@ impl EventSource {
     /// Construct a document event source backed directly by a host `ObjectModel`
     /// (`WorkbookAutomation`) for a workbook or worksheet `ObjectRef`.
     pub fn for_object(model: Rc<dyn ObjectModel>, target: ObjectRef) -> Result<Self, String> {
-        let hub = projection::EventHub::new(target.interface);
-        let object = projection::wrap_object(model.clone(), target, None, Some(hub.clone()));
+        let hub = projection::EventHub::new(&model, &target);
+        let object = projection::wrap_object(model.clone(), target, None);
         Ok(Self {
             hub,
             object,
@@ -338,9 +332,9 @@ impl EventSource {
             Some(name_cell.clone()),
         ));
         let target = invocation_model::standalone_document_object(interface);
-        let hub = projection::EventHub::new(target.interface);
         let model: Rc<dyn ObjectModel> = standalone.clone();
-        let object = projection::wrap_object(model.clone(), target, None, Some(hub.clone()));
+        let hub = projection::EventHub::new(&model, &target);
+        let object = projection::wrap_object(model.clone(), target, None);
         Self {
             hub,
             object,
@@ -399,7 +393,7 @@ impl EventSource {
         };
         let lease = next_lease();
         let target_ref = standalone.register_event_range(target);
-        let target_obj = projection::wrap_object(self.model.clone(), target_ref, Some(lease), None);
+        let target_obj = projection::wrap_object(self.model.clone(), target_ref, Some(lease));
         self.raise(
             "Change",
             &mut [api::Value::Object(Some(target_obj))],
@@ -413,7 +407,7 @@ impl EventSource {
     /// `Range` `ObjectRef` under a per-event lease.
     pub fn change_object(&self, target: ObjectRef, max_steps: u64) -> Result<(), String> {
         let lease = next_lease();
-        let target_obj = projection::wrap_object(self.model.clone(), target, Some(lease), None);
+        let target_obj = projection::wrap_object(self.model.clone(), target, Some(lease));
         self.raise(
             "Change",
             &mut [api::Value::Object(Some(target_obj))],
@@ -452,8 +446,8 @@ impl EventSource {
         max_steps: u64,
     ) -> Result<(), String> {
         let lease = next_lease();
-        let sheet_obj = projection::wrap_object(self.model.clone(), sheet, None, None);
-        let target_obj = projection::wrap_object(self.model.clone(), target, Some(lease), None);
+        let sheet_obj = projection::wrap_object(self.model.clone(), sheet, None);
+        let target_obj = projection::wrap_object(self.model.clone(), target, Some(lease));
         self.raise(
             name,
             &mut [
@@ -468,7 +462,7 @@ impl EventSource {
 
     /// `Workbook_SheetCalculate(Sh)` against the attached host `ObjectModel`.
     pub fn sheet_calculate_object(&self, sheet: ObjectRef, max_steps: u64) -> Result<(), String> {
-        let sheet_obj = projection::wrap_object(self.model.clone(), sheet, None, None);
+        let sheet_obj = projection::wrap_object(self.model.clone(), sheet, None);
         self.raise(
             "SheetCalculate",
             &mut [api::Value::Object(Some(sheet_obj))],
@@ -485,14 +479,14 @@ impl EventSource {
 
     /// An event whose one argument is a worksheet (`SheetActivate`, `SheetDeactivate`, `NewSheet`).
     pub fn sheet_event_object(&self, name: &str, sheet: ObjectRef, max_steps: u64) -> Result<(), String> {
-        let sheet_obj = projection::wrap_object(self.model.clone(), sheet, None, None);
+        let sheet_obj = projection::wrap_object(self.model.clone(), sheet, None);
         self.raise(name, &mut [api::Value::Object(Some(sheet_obj))], None, max_steps, next_lease())
     }
 
     /// A document event whose only argument is a range, such as `Worksheet_SelectionChange`.
     pub fn range_event_object(&self, name: &str, target: ObjectRef, max_steps: u64) -> Result<(), String> {
         let lease = next_lease();
-        let target_obj = projection::wrap_object(self.model.clone(), target, Some(lease), None);
+        let target_obj = projection::wrap_object(self.model.clone(), target, Some(lease));
         self.raise(name, &mut [api::Value::Object(Some(target_obj))], None, max_steps, lease)
     }
 
@@ -523,10 +517,10 @@ impl EventSource {
         let name = if sheet.is_some() { "SheetBeforeDoubleClick" } else { "BeforeDoubleClick" };
         let mut args = Vec::new();
         if let Some(sheet) = sheet {
-            let sheet_obj = projection::wrap_object(self.model.clone(), sheet, None, None);
+            let sheet_obj = projection::wrap_object(self.model.clone(), sheet, None);
             args.push(api::Value::Object(Some(sheet_obj)));
         }
-        let target = projection::wrap_object(self.model.clone(), target, Some(lease), None);
+        let target = projection::wrap_object(self.model.clone(), target, Some(lease));
         args.push(api::Value::Object(Some(target)));
         self.cancellable_model(name, args, cancelled, max_steps, lease)
     }
@@ -961,7 +955,7 @@ impl super::LoadedProject {
         arguments: &[ProcedureArg],
         max_steps: u64,
     ) -> Result<ProcedureResult, ProcedureError> {
-        let object = projection::wrap_object(model.clone(), target, None, None);
+        let object = projection::wrap_object(model.clone(), target, None);
         let argument = calcvba_runtime::Variant::from_object_ref(object.object_ref());
         self.run_with_arguments(module, name, Some(argument), arguments, max_steps, false).0
     }
@@ -977,7 +971,7 @@ impl super::LoadedProject {
         arguments: &[ProcedureArg],
         max_steps: u64,
     ) -> Result<ProcedureResult, ProcedureError> {
-        let object = projection::wrap_object(model.clone(), target, None, None);
+        let object = projection::wrap_object(model.clone(), target, None);
         let argument = calcvba_runtime::Variant::from_object_ref(object.object_ref());
         self.run_with_arguments(module, name, Some(argument), arguments, max_steps, true).0
     }

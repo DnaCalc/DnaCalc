@@ -163,12 +163,21 @@ Rust test driving the real vtables and IDispatch (Windows), plus the page accept
 
 ## 8. Later routes
 
-- **VBA (CalcVBA session)**: DNA Calc's VBA host (`calc-vba` and `calc-host-vba`, dc-piw0.5) gives CalcVBA
-  the descriptor's type information for the "Excel" and "Office" references (Excel's and Office's real IIDs,
-  DISPIDs and vtable slots, so workbook VBA projects bind early without private member tables), and its
-  service-backed host objects route member calls directly to the same `ObjectModel` profiles
-  (`WorkbookAutomation` in DNA Calc; invocation / `ValuesOnly` in Formula Explorer). CalcVBA itself remains
-  host-neutral.
+- **VBA (CalcVBA)**: our object model is an ordinary library for VBA, with objects that stay Rust objects in
+  the process (dc-dls0z). `calc-vba` gives CalcVBA the descriptor's type information for the "Excel" and
+  "Office" references (Excel's and Office's real IIDs, DISPIDs and vtable slots), and every object it hands
+  over is a CalcVBA `HostObject` with services of its own: members early and late, enumeration, events, type
+  name and default value. CalcVBA asks the object, on VM3 and on the JIT, by the same route whether the
+  source binds it early or late. The members of the model's objects go to the same `ObjectModel` profiles as
+  every other caller's (`WorkbookAutomation` in DNA Calc; invocation or `ValuesOnly` in the Formula
+  Explorer). Forms, controls, pages and MSForms' own return values are objects of the same kind. The host
+  (`runtime/spreadsheet.rs`) is asked only about outside objects (section 8a) and for the value of the
+  one-slot Range that a compiled worksheet function takes (`typed_range`).
+  Two things are not like an ordinary library: a document module (`ThisWorkbook`, `Sheet1`) is a class of the
+  VBA project and one of our objects at once, and a UserForm is a class of the VBA project with a designer
+  behind it. `WithEvents` on Application, Workbook and Worksheet objects uses the object's event service;
+  Application events that DNA Calc does not raise yet are refused by name (dc-p89s2).
+  A variable's handler runs before the handler in the sheet's or workbook's own module, as in Excel.
 - **JavaScript**: Office.js-shaped batches over the same `ObjectModel`, once J1-J5 measure Office.js
   (deferred; harvest 14 section 6).
 
@@ -179,9 +188,7 @@ UserForm and MSForms objects) is one COM library among the libraries a VBA proje
 for the objects of its own library and for nothing else. Every other object is an **outside object**, and
 every request about one goes to CalcVBA unchanged, whether the source binds it early or late, whether or not
 the project has a reference to its library, on VM3 and on the JIT. DNA Calc adds no rule of its own in
-between. This holds however our own library reaches CalcVBA: today DNA Calc's host answers the calls
-directly, and a type library with ordinary objects behind it (dc-dls0z compares the two) would not change
-the contract.
+between. Our own library's objects answer for themselves (section 8).
 
 | Request | Who answers | What VBA sees when it fails |
 |---|---|---|
@@ -229,7 +236,6 @@ COM", with the error Excel gives for a class that is not there.
 - The Windows route is type-checked on Linux and has not run on Windows yet (dc-jhrky, dc-3rj1l).
 - `WithEvents` on an outside object is not wired on the JIT (dc-o1mu7).
 - The browser has no portable class beyond `Scripting.Dictionary` and `VBScript.RegExp` (dc-loed5).
-- `CreateObject` ignores a server name (dc-8bgdx).
 
 ## 9. Measured Excel behaviour these members follow (dc-1nbp.6, 2026-11-14)
 
