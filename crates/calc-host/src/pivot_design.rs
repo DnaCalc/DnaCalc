@@ -466,7 +466,7 @@ pub fn prepare_pivot_value(host: &HostState, at: CellKey, measure: u32, change: 
         };
     }
     let styles = (styles != **host.styles()).then_some(styles);
-    relayout_styled(host, pivots, table, None, None, styles, |changed, _| {
+    relayout_styled(host, pivots, table, None, None, styles, &[], |changed, _| {
         changed.data_fields[measure as usize] = next;
         Ok(())
     })
