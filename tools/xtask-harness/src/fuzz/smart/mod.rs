@@ -21,6 +21,7 @@ mod ordinary;
 mod queue;
 mod shrink;
 mod store;
+pub(crate) mod table;
 mod visit;
 
 use super::domain::DomainSpec;
@@ -38,7 +39,7 @@ const USAGE: &str = "\
 cargo xtask fuzz smart run [--minutes N] [--excel-seconds N] [--folder F] [--endpoint E] [--culture en-ZA] [--reserved FILE] [--seed N] [FUNCTION...]
 cargo xtask fuzz smart explore [--looks N] [--seed N] [FUNCTION...]    our side alone: what would be asked
 cargo xtask fuzz smart recheck [--folder F]    judges the findings again with today's code
-cargo xtask fuzz smart keep [--folder F] [FUNCTION...]    makes the findings permanent tests
+cargo xtask fuzz smart keep [--folder F] [FUNCTION...]    makes the findings permanent tests, and writes fuzz-status.tsv
 cargo xtask fuzz smart status [--folder F]
 F is ~/function-fuzzer unless given; nothing is asked while a file PAUSE is in it, or while the --reserved file is there
 (~/codex-runs/EXCEL-RESERVED unless given)";
@@ -265,23 +266,26 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
     Ok(())
 }
 
+/// The findings today's code still answers differently from Excel, with its answers.
+fn still_open(store: &Store) -> Vec<(Record, serde_json::Value)> {
+    let judged = store.findings().into_iter().map(|record| {
+        let ours = excel::ours_alone(&record.cells, &record.formula, &record.settings);
+        (record, ours)
+    });
+    judged.filter(|(record, ours)| excel::judge(&record.excel, ours) != excel::Verdict::Same).collect()
+}
+
 fn recheck(options: &Options) -> Result<(), String> {
     let store = Store::open(options.folder.clone())?;
-    let (mut open, mut repaired) = (0, 0);
-    for record in store.findings() {
-        let ours = excel::ours_alone(&record.cells, &record.formula, &record.settings);
-        if excel::judge(&record.excel, &ours) == excel::Verdict::Same {
-            repaired += 1;
-            continue;
-        }
-        open += 1;
+    let open = still_open(&store);
+    for (record, ours) in &open {
         println!(
             "{}\t{}\t{}\tExcel {}\tours {}",
             record.function, if record.ordinary { "everyday" } else { "odd" }, record.finding.case,
-            crate::cell_ask::shown(&record.excel), crate::cell_ask::shown(&ours)
+            crate::cell_ask::shown(&record.excel), crate::cell_ask::shown(ours)
         );
     }
-    println!("{open} open, {repaired} repaired since they were found");
+    println!("{} open, {} repaired since they were found", open.len(), store.findings().len() - open.len());
     Ok(())
 }
 
@@ -312,7 +316,12 @@ fn keep(root: &Path, options: &Options) -> Result<(), String> {
         store.publish(&records.iter().map(|r| r.finding.signature.clone()).collect::<Vec<_>>())?;
         println!("{} findings in {file}, here and in the evidence repository", records.len());
     }
-    Ok(())
+    let mut open: BTreeMap<String, u64> = BTreeMap::new();
+    for (record, _) in still_open(&store) {
+        *open.entry(record.function).or_default() += 1;
+    }
+    let lines = table::lines(&store.visits(), &open);
+    std::fs::write(root.join(table::PATH), table::text(&lines)).map_err(|e| format!("{}: {e}", table::PATH))
 }
 
 fn status(options: &Options) -> Result<(), String> {

@@ -68,7 +68,7 @@ A folder, `~/function-fuzzer` unless given:
 Matching answers are not stored beyond the kept cases: asking again is cheaper.
 
 `cargo xtask fuzz smart recheck` judges all findings with the present code, without Excel, and lists those still open.
-`cargo xtask fuzz smart keep` makes the findings permanent tests: a cell-context set `functions-fuzz-*.json` with the
+`cargo xtask fuzz smart keep` writes the status table that dnacalc.com/status shows, and makes the findings permanent tests: a cell-context set `functions-fuzz-*.json` with the
 questions here and Excel's answers in the evidence repository. An answer that may name a folder of the Excel machine is
 not written there. `cargo xtask cells sweep leftovers FUNCTION...` then lists the differences of ticked functions in
 `crates/calc-func/function-leftovers.tsv` under the family's bead. A wrong answer to everyday input is a P1 bead of its own.
@@ -99,8 +99,10 @@ here, because they name machines. The differences they found stay in the witness
 | `--validate-textures`, `texture` | Kept interesting matching cases | `kept/FUNCTION.jsonl`, cases that settle behaviour |
 | `--verify-storage`, `--audit-bank` | Checked that no matching answers were stored | Nothing to check: they are not stored |
 | `--all-catalogue --dry-run` | Made 1,000 valid cases of each function without Excel | A test in `spec_gen.rs`, and `fuzz smart explore` |
-| `fuzz coverage` | Added all runs ever made into `crates/calc-func/fuzz-status.tsv` | The table stands as it was; one made from the present state is to take its place (dc-1xayr) |
+| `fuzz deep` | 1.83 billion comparisons in 121 hours, up to 1,024 cases a request, designed shapes, a record of what hangs Excel | The run over all functions; the shapes are the arm `shape`; the record is `fuzz/known.rs` |
+| `fuzz deep --sheet` | Range functions over one laid-out sheet of columns of many kinds | The arm `block`; all questions go on shared sheets |
+| `fuzz coverage` | Added all runs ever made into `crates/calc-func/fuzz-status.tsv` | `fuzz smart keep` makes the table anew from the visits and the differences still open (dc-1xayr) |
 
-`fuzz deep` is out of use and goes after the first runs of this one. Still in use: `fuzz batch` (a designed batch
-asked whole), `fuzz canary` (the canary sets). Hostile files for the file readers are now
+The deep fuzzer went after the first live runs of this one; the last commit that holds it is 381437a93. Still in use:
+`fuzz batch` (a designed batch asked whole), `fuzz canary` (the canary sets). Hostile files for the file readers are now
 `cargo xtask workbook-fuzz files` ([workbook-fuzzer.md](workbook-fuzzer.md)).

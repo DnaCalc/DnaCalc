@@ -71,19 +71,8 @@ def load_fuzz_status(path):
             fn = (r.get('function') or '').strip().upper()
             if not fn:
                 continue
-            fuzz[fn] = [
-                int(r['cases_swept']),
-                int(r['matched']),
-                int(r['failed']),
-                int(r['regions_covered']),
-                int(r['regions_total']),
-                int(r['frontiers_mapped']),
-                int(r['open_clusters']),
-                r['last_sweep_date'].strip(),
-                int(r['sweeps']),
-                r['last_sweep_commit'].strip(),
-                int(r.get('harness_faults') or 0),
-            ]
+            numbers = [int(r[c]) for c in ('asked', 'agreed', 'last_bits', 'open', 'settled', 'seen')]
+            fuzz[fn] = [*numbers, r['last'].strip(), r['engine'].strip()]
     return fuzz
 
 
