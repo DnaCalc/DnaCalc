@@ -73,14 +73,14 @@ pub fn print_areas(
         return crate::print_references(host, sheet, print_area);
     }
     let (mut bottom, mut right) = extent;
-    // Chart and picture anchors can extend beyond the last populated cell.
+    // Charts, pictures and shapes can extend beyond the last populated cell.
     // Read only the frames so break queries need no rendering or calculation.
     let charts = host.model().definitions().charts(sheet).iter()
         .filter(|c| !c.hidden).map(|c| (&c.anchor, c.edit_as.as_deref()));
-    let pictures = host.shapes(sheet).iter()
-        .filter(|s| s.kind == crate::ShapeKind::Picture && s.prints && !s.hidden)
+    let shapes = host.shapes(sheet).iter()
+        .filter(|s| s.prints && !s.hidden)
         .map(|s| (&s.anchor, s.edit_as.as_deref()));
-    let mut frames = charts.chain(pictures).peekable();
+    let mut frames = charts.chain(shapes).peekable();
     if frames.peek().is_some() {
         let metrics = calc_session_types::metrics::sheet_metrics(Some(geometry.bands()));
         let corner = |point: crate::ChartCorner| (
@@ -107,6 +107,12 @@ pub fn print_areas(
     if let Some(a) = host.used_area(sheet) {
         bottom = bottom.max(a.last().row());
         right = right.max(a.last().column());
+    }
+    for line in host.model().definitions().sparklines(sheet).iter().flat_map(|group| &group.sparklines) {
+        if let Some(cell) = host.sparkline_cell(sheet, &line.cell) {
+            bottom = bottom.max(cell.row());
+            right = right.max(cell.column());
+        }
     }
     for r in crate::format_regions(host, GridArea::full_sheet(sheet))?
         .into_iter()
