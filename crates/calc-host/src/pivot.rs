@@ -1093,9 +1093,14 @@ pub(crate) fn prepare_set_layout(
         .sheet(sheet)
         .and_then(|s| s.tables.iter().find(|t| t.part == part))
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
-    if !selected.filters.is_empty() || !selected.unsupported.is_empty() {
+    if !selected.filters.is_empty() {
         return Err(fail(
-            "Changing this pivot's value filters or unsupported metadata is not modelled",
+            "Clear the filters of the PivotTable's fields before you move its fields (dc-2y7n7)",
+        ));
+    }
+    if !selected.unsupported.is_empty() {
+        return Err(fail(
+            "Changing this pivot's unsupported metadata is not modelled",
         ));
     }
     // Report filters as M5 measured them (lay-clean-page-product): each shows (All), one row each in the first two
@@ -1335,9 +1340,9 @@ pub(crate) fn prepare_move(
             "Moving a pivot with report filters or without room for its output is not modelled",
         ));
     }
-    if !selected.filters.is_empty() || !selected.unsupported.is_empty() {
+    if !selected.unsupported.is_empty() {
         return Err(fail(
-            "Moving a pivot with value filters or unsupported metadata is not modelled",
+            "Moving a pivot with unsupported metadata is not modelled",
         ));
     }
     // Excel refuses a first cell inside another pivot with this text (measured, ovl-move-location-onto-pivot).
@@ -1724,7 +1729,7 @@ fn rename_item(
     if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
         return Err(fail("Unread pivot definitions prevent renaming an item"));
     }
-    if !table.unsupported.is_empty() || !table.filters.is_empty() {
+    if !table.unsupported.is_empty() {
         return Err(fail("Renaming an item of this pivot is not modelled"));
     }
     let cache = before
@@ -1796,7 +1801,7 @@ pub(crate) fn relayout_one(
     if !before.caches.issues.is_empty() || before.sheets.values().any(|s| !s.issues.is_empty()) {
         return Err(fail("Unread pivot definitions prevent this pivot change"));
     }
-    if !table.unsupported.is_empty() || !table.filters.is_empty() {
+    if !table.unsupported.is_empty() {
         return Err(fail("Changing this pivot is not modelled"));
     }
     let cache = before
@@ -2972,6 +2977,8 @@ pub(crate) fn prepare_create_layout(
             ("dataCaption".into(), "Values".into()),
             // Without it Excel 16.0.20625 reads version 0 and offers no label filters (dc-2y7n7, 23 December 2026).
             ("createdVersion".into(), "6".into()),
+            // Excel writes this for every new table: a second filter of a field takes the place of the first.
+            ("multipleFieldFilters".into(), "0".into()),
             ("compact".into(), "1".into()),
             ("outline".into(), "0".into()),
             ("rowGrandTotals".into(), "1".into()),

@@ -299,7 +299,6 @@ pub(super) fn field_groups(
                 total: Total::default(),
                 old: usize::MAX,
                 hidden: false,
-                excluded: false,
                 caption: None,
             });
         }
@@ -348,7 +347,6 @@ pub(super) fn field_groups(
                     total: Total::default(),
                     old: usize::MAX,
                     hidden: false,
-                    excluded: false,
                     caption: None,
                 });
             }
@@ -403,50 +401,8 @@ pub(super) fn field_groups(
             ));
         }
     }
-    if let Some(filter) = table
-        .filters
-        .iter()
-        .find(|filter| filter.field as usize == row)
-    {
-        let kind = table
-            .data_fields
-            .get(filter.measure as usize)
-            .ok_or_else(|| bad("Invalid value-filter measure"))?
-            .subtotal
-            .as_str();
-        let mut scores = Vec::new();
-        for (i, group) in groups.iter().enumerate().filter(|(_, group)| !group.hidden) {
-            match group.total.result(kind).core_ref() {
-                calc_value::CoreRef::Number(n) if n.is_finite() => scores.push((i, n)),
-                _ => return Err(bad("A nonnumeric value-filter total is not modelled")),
-            }
-        }
-        match &filter.kind {
-            PivotFilterKind::TopCount(count) => {
-                scores.sort_by(|a, b| b.1.total_cmp(&a.1));
-                let n = (*count as usize).min(scores.len());
-                if n > 0 && n < scores.len() && scores[n - 1].1 == scores[n].1 {
-                    return Err(bad("A tie at the top-count boundary is not modelled"));
-                }
-                for &(i, _) in scores.iter().skip(n) {
-                    groups[i].excluded = true;
-                }
-            }
-            PivotFilterKind::ValueGreaterThan(value) => {
-                let threshold = value
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|n| n.is_finite())
-                    .ok_or_else(|| bad("Invalid value-filter threshold"))?;
-                for (i, score) in scores {
-                    groups[i].excluded = score <= threshold;
-                }
-            }
-            PivotFilterKind::Unsupported => return Err(bad("This pivot filter is not modelled")),
-        }
-    }
     if let Some(index) = field.sort_measure {
-        if groups.iter().any(|group| group.hidden || group.excluded) {
+        if groups.iter().any(|group| group.hidden) {
             return Err(bad("Value sorting hidden items is not modelled"));
         }
         let kind = table

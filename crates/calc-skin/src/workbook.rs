@@ -1763,6 +1763,10 @@ pub enum ModelChange {
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
     /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
     SortPivot { at: Key, field: u32, sort: crate::PivotSort },
+    /// Filter `field` by its labels or a value field, from the PivotTable arrow at `at`. The rule takes the place of
+    /// the field's other filters, unless the table allows several for a field. None clears all the field's filters.
+    /// New in 1.47.
+    FilterPivotBy { at: Key, field: u32, rule: Option<crate::PivotRule> },
     /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
     /// worksheet or table header.
     FilterColumn {

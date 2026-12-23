@@ -507,7 +507,10 @@ pub(super) fn render_axes(
         .fields
         .get(row)
         .is_some_and(|field| truthy(field.attributes.get("compact"), true));
-    let compact_column_values = values_only
+    // Two sums beside each other, alone or under each item of one column field (tests/fixtures/pivot/filters).
+    let compact_column_values = (values_only
+        || matches!(table.column_fields.as_slice(), [field, -2] if *field >= 0))
+        && row_values.is_none()
         && row_fields.len() == 2
         && compact_rows
         && table.data_fields.len() == 2
@@ -1038,7 +1041,6 @@ pub(super) fn render_axes(
                     total: Total::default(),
                     old: 0,
                     hidden: false,
-                    excluded: false,
                     caption: None,
                 }])
             } else if field == usize::MAX {
@@ -1057,7 +1059,6 @@ pub(super) fn render_axes(
                         total: Total::default(),
                         old: i,
                         hidden: false,
-                        excluded: false,
                         caption: None,
                     })
                     .collect())
@@ -1279,7 +1280,7 @@ pub(super) fn render_axes(
         if row_path
             .iter()
             .enumerate()
-            .any(|(level, &i)| row_levels[level][i].hidden || row_levels[level][i].excluded)
+            .any(|(level, &i)| row_levels[level][i].hidden)
         {
             continue;
         }

@@ -94,6 +94,8 @@ pub(super) struct Draft {
     add: bool,
 }
 
+/// The rows of the list just replaced are drawn once more from the new one, which may be shorter: `listed`, `shown`,
+/// `is_open`, `chosen` and `node` answer "no" for a row that is gone.
 impl Draft {
     pub(super) fn new(choices: ColumnFilterChoices) -> Self {
         let mut nodes: Vec<Node> = Vec::new();
@@ -167,15 +169,15 @@ impl Draft {
     }
 
     fn listed(&self, index: usize) -> bool {
-        !self.searching() || self.listed[index]
+        !self.searching() || self.listed.get(index) == Some(&true)
     }
 
     fn shown(&self, node: usize) -> bool {
-        !self.searching() || self.marks[node] != Mark::Gone
+        !self.searching() || self.marks.get(node).is_some_and(|mark| *mark != Mark::Gone)
     }
 
     fn is_open(&self, node: usize) -> bool {
-        self.open.get(&node).copied().unwrap_or(self.searching() && self.marks[node] == Mark::Above)
+        self.open.get(&node).copied().unwrap_or(self.searching() && self.marks.get(node) == Some(&Mark::Above))
     }
 
     /// Whether the search finds nothing.
@@ -184,7 +186,11 @@ impl Draft {
     }
 
     fn chosen(&self, index: usize) -> bool {
-        if self.searching() { self.found[index] } else { self.choices.values[index].1 }
+        if self.searching() {
+            self.found.get(index) == Some(&true)
+        } else {
+            self.choices.values.get(index).is_some_and(|value| value.1)
+        }
     }
 
     fn choose(&mut self, index: usize, chosen: bool) {
@@ -197,7 +203,7 @@ impl Draft {
 
     /// Whether all, none or some of the listed dates under a node are ticked.
     fn node(&self, node: usize) -> Option<bool> {
-        one(self.nodes[node].values.iter().filter(|&&index| self.listed(index)).map(|&index| self.chosen(index)))
+        one(self.nodes.get(node)?.values.iter().filter(|&&index| self.listed(index)).map(|&index| self.chosen(index)))
     }
 
     fn choose_node(&mut self, node: usize, chosen: bool) {
@@ -400,6 +406,17 @@ mod tests {
         ].iter().map(|date| date.to_vec()).collect();
         let values = dates.iter().map(|date| (format!("{date:?}"), true)).collect();
         Draft::new(ColumnFilterChoices { values, dates, ..Default::default() })
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_row_of_a_longer_list_before_is_not_in_the_shorter_one() {
+        let mut draft = Draft::new(ColumnFilterChoices { values: vec![("Apple".into(), true)], ..Default::default() });
+        assert!(draft.chosen(0) && !draft.chosen(1) && !draft.is_open(0) && draft.node(0).is_none());
+        draft.search = "A".into();
+        draft.seek();
+        assert!(draft.listed(0) && !draft.listed(1) && draft.chosen(0) && !draft.chosen(1));
+        assert!(!draft.shown(0) && !draft.is_open(0) && draft.node(0).is_none());
     }
 
     /// The tree as it is drawn: a closed node ends in `+`, an open one is followed by what is under it.
