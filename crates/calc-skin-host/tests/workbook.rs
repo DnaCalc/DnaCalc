@@ -7576,7 +7576,10 @@ fn dc_s9mzo__tables_and_pivot_tables_are_drawn_in_their_style() {
     let (opened, _) = object_fixture(&saved);
     let (area, looks) = opened.with_session(SelectionCause::Open, |session| {
         let host = session.host();
-        let area = host.model().definitions().pivots().tables().next().unwrap().area;
+        let table = host.model().definitions().pivots().tables().next().unwrap();
+        // Excel turns Label Filters gray for a table without a version (dc-2y7n7).
+        assert_eq!(table.attributes.get("createdVersion").map(String::as_str), Some("6"));
+        let area = table.area;
         let looks: Vec<_> = (area.first().row()..=area.last().row())
             .flat_map(|row| (area.first().column()..=area.last().column()).map(move |column| (row, column)))
             .filter_map(|(row, column)| {
