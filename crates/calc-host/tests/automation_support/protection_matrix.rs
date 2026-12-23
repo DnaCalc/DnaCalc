@@ -345,13 +345,9 @@ fn outcome(reply: &Reply) -> (String, String) {
     }
 }
 
-/// Every mapped edit under every column matches Excel, apart from the differences listed in [`KNOWN`] (`*` stands for
-/// every edit or every column; such an entry must still cover at least one difference).
-#[cfg_attr(not(target_arch = "wasm32"), test)]
-#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_irelq_protection_matrix_bank() {
-    let mut lines = MATRIX.lines();
-    let header: Vec<&str> = lines.next().unwrap().split('\t').collect();
+/// The rows of the matrix that `lines` holds: the differences not in [`KNOWN`], which of its entries covered one, and
+/// the number of cases.
+fn compare_rows(header: &[&str], lines: &[&str]) -> (Vec<String>, Vec<bool>, usize) {
     let mut differences = Vec::new();
     let mut used = vec![false; KNOWN.len()];
     let mut checked = 0;
@@ -414,6 +410,38 @@ fn dc_irelq_protection_matrix_bank() {
                 ));
             }
         }
+    }
+    (differences, used, checked)
+}
+
+/// Every mapped edit under every column matches Excel, apart from the differences listed in [`KNOWN`] (`*` stands for
+/// every edit or every column; such an entry must still cover at least one difference). Every case has a book of its
+/// own, so the rows run on a few threads (on one in a browser).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_irelq_protection_matrix_bank() {
+    let mut lines = MATRIX.lines();
+    let header: Vec<&str> = lines.next().unwrap().split('\t').collect();
+    let lines: Vec<&str> = lines.collect();
+    let parts: Vec<_> = if cfg!(target_arch = "wasm32") {
+        vec![compare_rows(&header, &lines)]
+    } else {
+        let header = &header;
+        std::thread::scope(|scope| {
+            let running: Vec<_> = lines
+                .chunks(lines.len().div_ceil(6))
+                .map(|rows| scope.spawn(move || compare_rows(header, rows)))
+                .collect();
+            running.into_iter().map(|part| part.join().expect("the rows are compared")).collect()
+        })
+    };
+    let mut differences = Vec::new();
+    let mut used = vec![false; KNOWN.len()];
+    let mut checked = 0;
+    for (found, covered, cases) in parts {
+        differences.extend(found);
+        used.iter_mut().zip(covered).for_each(|(used, covered)| *used |= covered);
+        checked += cases;
     }
     for (at, entry) in KNOWN.iter().enumerate() {
         if !used[at] {
