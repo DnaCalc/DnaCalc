@@ -1,8 +1,8 @@
 //! Context commands for the current worksheet selection.
 
 use super::worksheet_menu::{focus_grid, focus_item_in};
-use calc_skin::{CellFilter, ModelChange, Refusal, address, grid::Key};
-use dna_kit::{InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::{hyperlink, review}};
+use calc_skin::{CellFilter, ModelChange, Refusal, address, grid::Key, query};
+use dna_kit::{InputMode, Seam, Session, ViewCommand, dialog::Target, dialogs::{define_name, format_cells, hyperlink, insert_delete, protection, review}};
 use leptos::{
     ev::{MouseEvent, PointerEvent},
     leptos_dom::helpers::request_animation_frame,
@@ -83,6 +83,8 @@ struct Menu {
     link: Option<(calc_skin::Stamp, calc_skin::CellHyperlink)>,
     clear: Option<Key>,
     reapply: bool,
+    /// The sheet's protection keeps the active cell from being changed.
+    locked: bool,
     x: i32,
     y: i32,
 }
@@ -120,13 +122,25 @@ fn disabled(session: Session, action: &str) -> Option<&'static str> {
     match action {
         "grid.quick-analysis" => Some("Quick Analysis is unavailable in Classic."),
         "grid.get-data-from-table" => Some("Classic cannot create Power Query connections."),
-        paste_special::PASTE | paste_special::OPEN => {
-            (!paste_special::can_paste(session, action == paste_special::OPEN)).then_some(
-                if action == paste_special::OPEN { "Copy cells to use Paste Special." } else { "Cut or copy cells to paste." }
-            )
-        }
+        paste_special::PASTE if !paste_special::can_paste(session, false) => Some("Cut or copy cells to paste."),
+        paste_special::OPEN if !paste_special::can_paste(session, true) => Some("Copy cells to use Paste Special."),
         _ => session.mounted::<CellMenu>().0.with_untracked(|menu| {
             let menu = menu.as_ref()?;
+            if let Some(allowed) = protection::sheet_allowance(session) {
+                // What Excel greys on a locked cell with nothing ticked (docs/research/protection-2026-12-22). A box of
+                // the Protect Sheet dialog lets its own command through.
+                let off = match action {
+                    insert_delete::INSERT => !allowed.insert_rows && !allowed.insert_columns,
+                    insert_delete::DELETE => !allowed.delete_rows && !allowed.delete_columns,
+                    format_cells::OPEN => !allowed.format_cells,
+                    hyperlink::OPEN => menu.locked || !allowed.insert_hyperlinks,
+                    paste_special::OPEN | "grid.clear-contents" | super::column_entries::OPEN | define_name::OPEN => menu.locked,
+                    _ => false,
+                };
+                if off {
+                    return Some(dna_kit::commands::PROTECTED);
+                }
+            }
             match action {
                 hyperlink::LINK_TO_RANGE => hyperlink::range_link(session, &menu.target).err(),
                 CLEAR if menu.clear.is_none() => Some("The selected column has no filter to clear."),
@@ -235,6 +249,7 @@ fn items(session: Session) -> impl Iterator<Item = (&'static str, &'static str)>
         .mounted::<CellMenu>()
         .0
         .with_untracked(|menu| menu.as_ref().and_then(|menu| menu.threaded));
+    let notes = protection::sheet_allowance(session).is_none_or(|allowed| allowed.objects);
     ITEMS
         .into_iter()
         .filter_map(move |(command, label)| {
@@ -242,6 +257,7 @@ fn items(session: Session) -> impl Iterator<Item = (&'static str, &'static str)>
                 return match threaded {
                     Some(true) => None,
                     Some(false) => Some((command, "Edit Note")),
+                    None if !notes => None,
                     None => Some((command, label)),
                 };
             }
@@ -299,15 +315,22 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
             }
         });
     }
-    session.mounted::<CellMenu>().0.set(Some(Menu {
-        threaded,
-        link,
-        clear,
-        reapply,
-        target,
-        x,
-        y,
-    }));
+    let menu = Menu { threaded, link, clear, reapply, locked: false, target, x, y };
+    if !protection::sheet_protected(session) {
+        session.mounted::<CellMenu>().0.set(Some(menu));
+        return Ok(());
+    }
+    // On a protected sheet the entries depend on the cell's lock, which the host knows.
+    let permissions = query::EditPermissionsFor { areas: menu.target.areas.clone(), active: menu.target.active };
+    session.ask_once(permissions, move |answer| {
+        if session.mode() != InputMode::Ready || Target::selection(session).as_ref() != Ok(&menu.target) {
+            return;
+        }
+        match answer {
+            Ok(answer) => session.mounted::<CellMenu>().0.set(Some(Menu { locked: !answer.body.entry, ..menu })),
+            Err(reason) => session.refuse(reason),
+        }
+    });
     Ok(())
 }
 
@@ -567,6 +590,10 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<Vie
     commands.extend(FILTER_ITEMS.map(|((id, label), by)| {
         ViewCommand::new(view, id, label, &[], move |_| {
             let target = Target::selection(session)?;
+            // Without "Use AutoFilter" Excel does nothing here, without a message.
+            if protection::sheet_allowance(session).is_some_and(|allowed| !allowed.filter) {
+                return Ok(());
+            }
             session.submit(target.batch(
                 label,
                 ModelChange::FilterByCell {
