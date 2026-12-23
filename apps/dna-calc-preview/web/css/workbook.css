@@ -87,7 +87,8 @@
     color: var(--dna-chrome-ink);
     text-align: center;
 }
-.dna-workbook :is(button, input, .dna-book-formula, .dna-sheet):focus-visible {
+/* The worksheet shows by its active cell where the keys go, as Excel does. */
+.dna-workbook :is(button, input, .dna-book-formula):focus-visible {
     outline: 2px solid var(--dna-accent-ink);
     outline-offset: -2px;
 }
@@ -158,9 +159,28 @@
     height: 100%;
     min-width: 0;
     min-height: 0;
-    accent-color: var(--dna-ink-2);
+    border: 0;
+    border-radius: 0;
+    appearance: none;
+    background: none;
     touch-action: none;
 }
+.dna-sheet-scrollbar input::-webkit-slider-thumb {
+    appearance: none;
+    inline-size: 3rem;
+    block-size: 9px;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--dna-ink-2) 45%, var(--dna-paper-2));
+}
+.dna-sheet-scrollbar input::-moz-range-thumb {
+    inline-size: 3rem;
+    block-size: 9px;
+    border: 0;
+    border-radius: 5px;
+    background: color-mix(in srgb, var(--dna-ink-2) 45%, var(--dna-paper-2));
+}
+.dna-sheet-scrollbar input:is(:hover, :active)::-webkit-slider-thumb { background: var(--dna-ink-2); }
+.dna-sheet-scrollbar input:is(:hover, :active)::-moz-range-thumb { background: var(--dna-ink-2); }
 .dna-sheet-scrollbar[data-axis=row] input { writing-mode: vertical-lr; direction: ltr; }
 .dna-sheet-scrollbar input:disabled { visibility: hidden; }
 .dna-sheet-scroll-tip {
@@ -1691,7 +1711,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-ribbon-line { display: flex; align-items: center; }
 .dna-ribbon-block[data-form=three] > .dna-ribbon-line { block-size: 1.5rem; }
 .dna-workbook .dna-ribbon-block[data-form=three] > .dna-ribbon-line > .dna-bar-entry > .dna-bar-item { padding-block: 0.1rem; }
-.dna-ribbon-line > [data-kind=menu] > .dna-bar-item::after { content: " ▾"; font-size: 0.75em; }
+.dna-ribbon-line > [data-kind=menu] > .dna-bar-item::after { content: "▾"; margin-inline-start: 0.25em; font-size: 0.75em; }
 /* A tall button: its picture, its name in one or two lines, and a split's arrow under both. */
 .dna-ribbon-block[data-form=tall] > .dna-ribbon-line, .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex: 1; align-items: stretch; }
 .dna-ribbon-block[data-form=tall] .dna-ribbon-line > .dna-bar-entry { flex-direction: column; }
@@ -1710,7 +1730,8 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 /* A tab's groups stand in one row. A group the window has no room for is one button with its name
    (command_bar::ribbon_with decides which); the button opens the whole group below it. When even the buttons
    have no room, the row goes on in a second one. */
-.dna-ribbon-panel { flex-wrap: nowrap; overflow-x: clip; }
+/* Every tab is as high as the highest, so the worksheet stays where it is when the tab changes. */
+.dna-ribbon-panel { box-sizing: border-box; min-block-size: 7.35rem; flex-wrap: nowrap; overflow-x: clip; }
 .dna-ribbon-panel[data-crowded=true] { flex-wrap: wrap; }
 .dna-ribbon-panel > .dna-ribbon-group { flex: none; }
 .dna-workbook .dna-ribbon-group-button { flex: 1; min-block-size: 1.7rem; padding: 0.2rem 0.6rem; border: 0; background: none; color: inherit; font: inherit; white-space: nowrap; cursor: default; }
@@ -1737,6 +1758,7 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-ribbon-group[data-form~=slim] > .dna-bar .dna-bar-box[data-wide=true] { inline-size: 6.2rem; }
 /* A low window has no room for three lines: every group is one line there, without its name. */
 @media (max-height: 38rem) {
+    .dna-ribbon-panel { min-block-size: 0; }
     .dna-ribbon-panel .dna-bar { min-block-size: 1.7rem; }
     .dna-ribbon-panel .dna-ribbon-line > [data-unbuilt], .dna-ribbon-panel > .dna-ribbon-group:not(:has(.dna-ribbon-line > :not([data-unbuilt]))) { display: none; }
     .dna-workbook .dna-ribbon-tabs button { padding: 0.15rem 0.5rem; }

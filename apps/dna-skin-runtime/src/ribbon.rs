@@ -452,7 +452,7 @@ impl RibbonProfile {
             match self.nodes.get(&place.def) {
                 None => faults.push(Fault { path: format!("{path}.ref"), reason: format!("Place {} names the unknown definition {}", place.key, place.def) }),
                 Some(def) => {
-                    let leaf = matches!(def.kind, ControlKind::Button | ControlKind::Toggle | ControlKind::Combo | ControlKind::QuickAccess);
+                    let leaf = matches!(def.kind, ControlKind::Button | ControlKind::Toggle | ControlKind::CheckBox | ControlKind::Combo | ControlKind::QuickAccess);
                     if leaf && !place.children.is_empty() && def.command.is_none() {
                         faults.push(Fault { path: format!("{path}.children"), reason: format!("Place {} cannot hold other places", place.key) });
                     }
@@ -960,6 +960,11 @@ mod tests {
         // "View" under the label Gridlines says of what.
         let options: Vec<_> = resolved.nodes("TabPageLayoutExcel.GroupPageLayoutSheetOptions").into_iter().map(|node| node.label).collect();
         assert_eq!(options, ["Gridlines: View", "Gridlines: Print", "Headings: View", "Headings: Print", "Sheet Options"]);
+        // They are check boxes, as in Excel, and so are those of View > Show.
+        for group in ["TabPageLayoutExcel.GroupPageLayoutSheetOptions", "TabView.GroupViewShowHide"] {
+            let boxes = resolved.nodes(group).into_iter().filter(|node| node.icon.as_deref() == Some("check-box")).count();
+            assert!(boxes >= 4, "{group}: {boxes}");
+        }
 
         // A group has no key tip, so the keys pass through it; a compatibility path stays out of the tabs.
         assert_eq!(resolved.control("home-font").unwrap().path, None);
