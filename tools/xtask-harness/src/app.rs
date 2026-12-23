@@ -471,7 +471,7 @@ pub(crate) fn bind_web_entry(
     bindgen: &Path,
     package: &str,
     target: [&str; 2],
-    stack: Option<u64>,
+    links: &[&str],
     out: &Path,
 ) -> Result<(), String> {
     let [target_kind, entry] = target;
@@ -484,12 +484,12 @@ pub(crate) fn bind_web_entry(
     let target_dir = ws.target_dir();
     let profile = profile();
     let mut build = Command::new(cargo::cargo_program());
-    // `cargo rustc` hands the link argument to the final binary alone, so no dependency is
-    // rebuilt for it. The worker keeps the linker's default stack.
+    // `cargo rustc` hands link arguments to the final binary alone, so no dependency is rebuilt
+    // for them.
     build
         .current_dir(&ws.root)
         .args([
-            if stack.is_some() { "rustc" } else { "build" },
+            "rustc",
             "--locked",
             "--profile",
             &profile,
@@ -500,9 +500,10 @@ pub(crate) fn bind_web_entry(
         ])
         .args(["--target", WASM_TARGET])
         .arg("--target-dir")
-        .arg(&target_dir);
-    if let Some(bytes) = stack {
-        build.args(["--", "-C", &format!("link-arg=-zstack-size={bytes}")]);
+        .arg(&target_dir)
+        .arg("--");
+    for link in links {
+        build.args(["-C", &format!("link-arg={link}")]);
     }
     let built = cargo::output(&mut build)?;
     if !built.status.success() {
@@ -536,9 +537,16 @@ pub(crate) fn bundle(ws: &Workspace, app: &App, out: &Path) -> Result<Vec<(Strin
             "{} building {} for {WASM_TARGET} (profile {})",
             app.label, entry, profile()
         );
-        // Only the app's page needs the larger shadow stack.
-        let stack = (entry == app.entry).then_some(app.stack_bytes);
-        bind_web_entry(ws, &bindgen, package, ["--bin", entry], stack, out)?;
+        let stack = format!("-zstack-size={}", app.stack_bytes);
+        let links: &[&str] = if entry == app.entry {
+            // Only the app's page needs the larger shadow stack.
+            &[&stack]
+        } else {
+            // For the worker that runs VBA: its JIT adds functions to the program's table, and gives a
+            // macro that can wait a stack of its own. The other worker is no different for it.
+            &["--growable-table", "--export=__stack_pointer"]
+        };
+        bind_web_entry(ws, &bindgen, package, ["--bin", entry], links, out)?;
     }
     fs::copy(ws.root.join(app.page), out.join("index.html"))
         .map_err(|e| format!("cannot copy {}: {e}", app.page))?;

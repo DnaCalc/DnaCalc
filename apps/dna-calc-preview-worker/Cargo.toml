@@ -29,6 +29,7 @@ calc-js-host = { path = "../../crates/calc-js-host", features = ["engine-quickjs
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 calc-js-host = { path = "../../crates/calc-js-host", default-features = false, features = ["engine-browser"] }
+calc-vba = { path = "../../crates/calc-vba", features = ["browser-jit"] }
 wasm-bindgen-futures = "=0.4.67"
 wasm-bindgen = "=0.2.117"
 js-sys = "=0.3.94"
