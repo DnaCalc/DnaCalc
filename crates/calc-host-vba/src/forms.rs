@@ -190,6 +190,10 @@ struct FormProps {
     back_color: Option<u32>,
     fore_color: Option<u32>,
     font: Option<calc_vba::forms::FontDesign>,
+    picture: Option<Vec<u8>>,
+    picture_fit: calc_vba::forms::PictureFit,
+    border_style: Option<u8>,
+    special_effect: Option<u8>,
 }
 
 struct ControlSite {
@@ -237,7 +241,7 @@ fn form_control(f: &[u8], code_page: u16) -> Result<(FormProps, Vec<ControlSite>
     let flags = block.number(6).unwrap_or(0);
     // StreamData: MouseIcon, Font and Picture, each present when its mask bit is set.
     if mask & FORM_MASK_MOUSE_ICON != 0 {
-        skip_picture(&mut r)?;
+        picture(&mut r)?;
     }
     let mut font = None;
     if mask & FORM_MASK_FONT != 0 {
@@ -248,15 +252,17 @@ fn form_control(f: &[u8], code_page: u16) -> Result<(FormProps, Vec<ControlSite>
             std_font(&mut r)?
         });
     }
-    if mask & FORM_MASK_PICTURE != 0 {
-        skip_picture(&mut r)?;
-    }
+    let picture = if mask & FORM_MASK_PICTURE != 0 { Some(picture(&mut r)?.to_vec()) } else { None };
     let props = FormProps {
         caption: block.string(19),
         displayed: block.pairs.get(&10).copied(),
         back_color: block.number(1),
         fore_color: block.number(2),
         font,
+        picture,
+        picture_fit: picture_fit(&block, u64::from(mask), [25, 23, 24]),
+        border_style: block.number(7).map(|style| style as u8),
+        special_effect: block.number(17).map(|effect| effect as u8),
     };
     // SiteData.
     if flags & FORM_FLAG_DONTSAVECLASSTABLE == 0 {
@@ -308,14 +314,20 @@ fn control_sites(f: &[u8], code_page: u16) -> Result<Vec<ControlSite>, FormReadE
     Ok(form_control(f, code_page)?.1)
 }
 
-fn skip_picture(r: &mut Reader<'_>) -> Result<(), FormReadError> {
+/// The picture file in a `GuidAndPicture` (MS-OFORMS 2.4.8).
+fn picture<'a>(r: &mut Reader<'a>) -> Result<&'a [u8], FormReadError> {
     r.take(16)?; // CLSID_StdPicture
     if r.u32()? != 0x0000_746C {
         return bad("has a picture without its preamble");
     }
     let size = r.u32()? as usize;
-    r.take(size)?;
-    Ok(())
+    r.take(size)
+}
+
+/// PictureSizeMode, PictureAlignment and PictureTiling, at these bits of a property mask.
+fn picture_fit(block: &Block, mask: u64, [mode, alignment, tiling]: [u32; 3]) -> calc_vba::forms::PictureFit {
+    let small = |bit| block.number(bit).map(|value| value as u8);
+    calc_vba::forms::PictureFit { size_mode: small(mode), alignment: small(alignment), tiled: mask & (1 << tiling) != 0 }
 }
 
 /// A `StdFont` (MS-OFORMS 2.4.12).
@@ -446,7 +458,10 @@ fn embedded_control(
                 code_page,
             )?;
             (size, various, fore, back, caption, accelerator) = (5, 2, 0, 1, 3, 8);
-            pictures = [7, 10].iter().filter(|bit| mask & (1 << **bit) != 0).count();
+            // The picture, then the mouse pointer's.
+            pictures = [(7, true), (10, false)];
+            control.picture_position = block.number(4);
+            control.take_focus_on_click = mask & (1 << 9) == 0;
         }
         K::Label => {
             block = read_block(
@@ -459,7 +474,8 @@ fn embedded_control(
                 code_page,
             )?;
             (size, various, fore, back, caption, accelerator) = (5, 2, 0, 1, 3, 11);
-            pictures = [10, 12].iter().filter(|bit| mask & (1 << **bit) != 0).count();
+            pictures = [(10, true), (12, false)];
+            control.picture_position = block.number(4);
             if let Some(style) = block.number(8) {
                 control.border_style = style as u8;
             }
@@ -480,7 +496,9 @@ fn embedded_control(
                 code_page,
             )?;
             (size, various, fore, back, caption, accelerator) = (8, 0, 2, 1, 23, 29);
-            pictures = [27, 28].iter().filter(|bit| mask & (1 << **bit) != 0).count();
+            pictures = [(27, false), (28, true)];
+            control.picture_position = block.number(24);
+            control.list_width = block.number(10).map_or(0.0, |width| calc_vba::forms::himetric_to_points(width as i32));
             control.value = block.string(22);
             control.group_name = block.string(32);
             if let Some(kind) = block.number(6).and_then(|style| K::from_display_style(style as u8)) {
@@ -532,7 +550,7 @@ fn embedded_control(
             control.small_change = block.number(10).map_or(1, |n| n as i32);
             control.orientation = block.number(11).map_or(-1, |n| n as i32);
             (size, various, fore, back, caption, accelerator) = (3, 2, 0, 1, u32::MAX, u32::MAX);
-            pictures = usize::from(mask & (1 << 13) != 0);
+            pictures = [(13, false), (0, false)];
         }
         K::ScrollBar => {
             block = read_block(
@@ -552,15 +570,33 @@ fn embedded_control(
             control.large_change = block.number(12).map_or(1, |n| n as i32);
             control.orientation = block.number(13).map_or(-1, |n| n as i32);
             (size, various, fore, back, caption, accelerator) = (3, 2, 0, 1, u32::MAX, u32::MAX);
-            pictures = usize::from(mask & (1 << 16) != 0);
+            pictures = [(16, false), (0, false)];
         }
         K::TabStrip => {
             block = tab_strip_block(&mut c, mask, code_page)?;
             tab_strip_pages(&block, control);
             (size, various, fore, back, caption, accelerator) = (4, 18, 2, 1, u32::MAX, u32::MAX);
-            pictures = usize::from(mask & (1 << 24) != 0);
+            pictures = [(24, false), (0, false)];
         }
-        // Image keeps its defaults until it is read.
+        K::Image => {
+            // ImageControl (MS-OFORMS 2.2.3).
+            block = read_block(
+                &mut c, origin, mask,
+                &[(3, U32), (4, U32), (5, U8), (6, U8), (7, U8), (8, U8), (10, U16), (11, U8), (13, U32), (14, U16)],
+                &[(9, Pair)],
+                code_page,
+            )?;
+            (size, various, fore, back, caption, accelerator) = (9, 13, u32::MAX, 4, u32::MAX, u32::MAX);
+            pictures = [(10, true), (14, false)];
+            control.picture_fit = picture_fit(&block, mask, [7, 11, 12]);
+            if let Some(style) = block.number(5) {
+                control.border_style = style as u8;
+            }
+            if let Some(effect) = block.number(8) {
+                control.special_effect = effect as u8;
+            }
+        }
+        // A Frame and a MultiPage have a storage of their own.
         _ => return Ok(()),
     }
     if let Some((width, height)) = block.pairs.get(&size) {
@@ -580,6 +616,7 @@ fn embedded_control(
         .filter(|c| *c != '\0');
     if let Some(bits) = block.number(various) {
         // VariousPropertiesBitfield (MS-OFORMS 2.5.96.1).
+        control.various = Some(bits);
         control.enabled = bits & (1 << 1) != 0;
         control.locked = bits & (1 << 2) != 0;
         control.back_style_opaque = bits & (1 << 3) != 0;
@@ -589,14 +626,28 @@ fn embedded_control(
         control.multi_line = bits & (1 << 31) != 0;
     }
     // StreamData pictures, then TextProps.
-    for _ in 0..pictures {
-        r.take(16)?; // GUID
-        skip_picture_body(&mut r)?;
+    for (_, shown) in pictures.into_iter().filter(|(bit, _)| *bit != 0 && mask & (1 << bit) != 0) {
+        let file = picture(&mut r)?;
+        if shown {
+            control.picture = Some(file.to_vec());
+        }
     }
     if r.at < bytes.len() {
         let (font, align) = text_props(&mut r, code_page)?;
         control.font = font;
         control.text_align = align;
+    }
+    if matches!(control.kind, K::ListBox | K::ComboBox) {
+        // A `MorphDataColumnInfo` for each column up to the last one with a width of its own.
+        for _ in 0..block.number(15).unwrap_or(0) {
+            r.take(2)?; // Version
+            let cb = r.u16()? as usize;
+            let mut column = Reader { bytes: r.take(cb)?, at: 0 };
+            let width = if column.u32()? & 1 != 0 { Some(column.u32()? as i32) } else { None };
+            control
+                .column_widths
+                .push(width.filter(|width| *width >= 0).map(|width| f64::from(calc_vba::forms::himetric_to_points(width))));
+        }
     }
     Ok(())
 }
@@ -668,15 +719,6 @@ fn page_ids(x: &[u8]) -> Result<Vec<u32>, FormReadError> {
             return bad("MultiPage page IDs");
         }
     }
-}
-
-fn skip_picture_body(r: &mut Reader<'_>) -> Result<(), FormReadError> {
-    if r.u32()? != 0x0000_746C {
-        return bad("has a picture without its preamble");
-    }
-    let size = r.u32()? as usize;
-    r.take(size)?;
-    Ok(())
 }
 
 fn decode(bytes: &[u8], compressed: bool, _code_page: u16) -> String {
@@ -1289,6 +1331,10 @@ fn add_controls(
             if let Ok(frame) = add_controls(compound, &child, Some(index), out, code_page, depth + 1) {
                 let control = &mut out[index];
                 control.caption = frame.caption;
+                control.picture = frame.picture;
+                control.picture_fit = frame.picture_fit;
+                control.border_style = frame.border_style.unwrap_or(control.border_style);
+                control.special_effect = frame.special_effect.unwrap_or(control.special_effect);
                 if let Some((width, height)) = frame.displayed {
                     control.width = calc_vba::forms::himetric_to_points(width);
                     control.height = calc_vba::forms::himetric_to_points(height);
@@ -1356,6 +1402,8 @@ pub fn design_of(project: &[u8], module: &str, code_page: u16) -> Result<calc_vb
             design.caption = caption;
         }
     }
+    design.picture = props.picture;
+    design.picture_fit = props.picture_fit;
     if let Some(color) = props.back_color {
         design.back_color = color;
     }

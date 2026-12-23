@@ -210,7 +210,7 @@ impl Runner {
                 match startup {
                     Ok((runtime, addins, vba, office)) => {
                         if ready.send(Ok(office)).is_ok() {
-                            Owner::run(inbox, runtime, addins, vba, policy, form_inputs, agents);
+                            Owner::run(inbox, runtime, addins, vba, policy, userforms::BrowserForms::new(form_inputs, calcforms), agents);
                         }
                     }
                     Err(reason) => {
@@ -659,10 +659,9 @@ impl Owner {
         addins: ApplicationAddins,
         vba: VbaAddins,
         policy: MacroPolicy,
-        form_inputs: mpsc::Receiver<String>,
+        forms: userforms::BrowserForms,
         agents: String,
     ) {
-        let forms = userforms::BrowserForms::new(form_inputs);
         calc_host_vba::userforms::set_form_presenter(Some(Rc::new(forms.presenter())));
         let mut owner = Owner {
             runtime,
@@ -684,8 +683,7 @@ impl Owner {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
-            // A modeless form takes the person's input while no macro runs.
-            if let Err(reason) = calc_host_vba::userforms::pump_modeless() {
+            if let Err(reason) = owner.serve_forms() {
                 log_form_failure(&reason);
             }
             let elapsed = last_tick.elapsed();
@@ -694,6 +692,29 @@ impl Owner {
                 owner.tick(elapsed);
             }
         }
+    }
+
+    /// The person's input reaches the forms: the macro of a modal form on CalcForms goes on with it, and
+    /// while no macro runs the modeless forms take theirs.
+    fn serve_forms(&self) -> Result<(), String> {
+        if !self.forms.calcforms {
+            return calc_host_vba::userforms::pump_modeless().map(|_| ());
+        }
+        if !self.forms.came() {
+            return Ok(());
+        }
+        // Only the workbook window whose macro waits can take it on.
+        let skins = self.conns.values().flat_map(|conn| conn.channels.values()).filter_map(|entry| match entry {
+            Entry::Skin(skin, book) => Some((skin, Some(*book) == self.runtime.active_workbook())),
+            Entry::Office(_) => None,
+        });
+        let (active, others): (Vec<_>, Vec<_>) = skins.partition(|(_, active)| *active);
+        for (skin, _) in active.into_iter().chain(others) {
+            if skin.host().form_input_came()? {
+                break;
+            }
+        }
+        Ok(())
     }
 
     fn handle(&mut self, message: ToOwner) {
