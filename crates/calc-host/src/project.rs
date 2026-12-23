@@ -9,6 +9,7 @@ use crate::state::HostState;
 use calc_doc_model::value::{CalcValue, CellKey, GridArea, SheetId};
 use calc_doc_model::{AuthoredRevision, CellInput, FileCached};
 use calc_engine::{Calculation, FormulaResult, NotModeled};
+use std::borrow::Cow;
 use std::fmt;
 
 /// The cells a projection reads, in the order the page returns them.
@@ -122,6 +123,18 @@ pub enum ProjectedValue {
     },
     /// The cell's formula has no result that stands at the current revision.
     Stale(StaleValue),
+}
+
+impl ProjectedValue {
+    /// The value a person sees and a command takes from the cell while nothing it reads has changed: a literal, a
+    /// calculated value, or the value the file holds. `None` for an empty cell and where no value stands.
+    pub fn current(&self) -> Option<Cow<'_, CalcValue>> {
+        match self {
+            Self::Literal(value) | Self::Calculated { value, .. } => Some(Cow::Borrowed(value)),
+            Self::FileCached(cache) => Some(Cow::Owned(cache.value().to_value())),
+            Self::Empty | Self::NotModeled { .. } | Self::Stale(_) => None,
+        }
+    }
 }
 
 /// The extent of a current dynamic-array result or blocked attempt.

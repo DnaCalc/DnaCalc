@@ -728,6 +728,16 @@ impl Position {
             })
     }
 
+    /// The scrolling cells in view, those cut off at the far edges included.
+    fn in_view(&self) -> Area {
+        let last_row = self.row_at(self.rows.offset + self.rows.available - 1.0);
+        let last_column = self.column_at(self.columns.offset + self.columns.available - 1.0);
+        Area(
+            Key(self.at.0, self.at.1, self.row_at(self.rows.offset), self.column_at(self.columns.offset)),
+            Key(self.at.0, self.at.1, last_row, last_column),
+        )
+    }
+
     /// Whether the drawn window holds everything in view at `offset`.
     fn holds(&self, offset: (f64, f64)) -> bool {
         let axis = |span: Span, at: f64, start: f64, end: f64, sheet: f64| {
@@ -927,6 +937,11 @@ pub(super) fn scrolled(session: Session) {
     )
     .ok();
     model.settling.set(handle);
+}
+
+/// The cells the worksheet window shows now.
+pub(super) fn in_view(session: Session) -> Option<Area> {
+    Some(Position::read(session)?.in_view())
 }
 
 /// Tells the runtime where the settled scroll left the top left cell of the active sheet.

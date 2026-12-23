@@ -6719,11 +6719,11 @@ fn dc_asxai__the_key_path_the_ribbon_place_and_the_chord_reach_one_bold_and_show
 
     // A path that is not built says who owes it, and changes nothing.
     let before = session.stamp().unwrap().model;
-    for key in ["F10", "a", "w", "g"] {
+    for key in ["F10", "a", "w", "t"] {
         assert!(page.press(key, Focus::Stage), "{key}");
     }
     assert_eq!(session.stamp().unwrap().model, before);
-    assert!(session.notice().contains("Goal Seek"), "{}", session.notice());
+    assert!(session.notice().contains("Data Table"), "{}", session.notice());
 }
 
 /// Native-only: it counts the watches of a page built on the native test host.

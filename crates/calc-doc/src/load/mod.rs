@@ -1246,6 +1246,7 @@ impl LoadedWorkbook {
                 parts.push((part.clone(), true));
             }
         }
+        let mut metadata = None;
         for (part, strings) in parts {
             let Ok(xml) = self.package.read_xml(&part) else {
                 return false;
@@ -1274,6 +1275,7 @@ impl LoadedWorkbook {
             let mut parents: Vec<String> = Vec::new();
             let mut active = None;
             let mut array = None;
+            let mut value_metadata_held = false;
             loop {
                 match reader.next_event() {
                     Ok(Some(crate::xml::XmlEvent::Start(e))) => {
@@ -1282,10 +1284,34 @@ impl LoadedWorkbook {
                             // Only the owner accepted by the sheet loader can account for
                             // array storage. A cm on an ordinary cell is still opaque.
                             if !strings {
-                                array = e.attribute("r")
+                                let at = e.attribute("r")
                                     .and_then(address::cell)
-                                    .and_then(|(row, col)| CellKey::new(sheet.id(), row, col).ok())
-                                    .and_then(|at| self.model().definitions().array(at));
+                                    .and_then(|(row, col)| CellKey::new(sheet.id(), row, col).ok());
+                                array = at.and_then(|at| self.model().definitions().array(at));
+                                value_metadata_held = match (at, e.attribute("vm")) {
+                                    (Some(at), Some(vm)) => {
+                                        if metadata.is_none() {
+                                            let Ok(read) = metadata::read(&self.package, &self.workbook_part) else {
+                                                return false;
+                                            };
+                                            metadata = Some(read);
+                                        }
+                                        let value = vm.trim().parse::<u32>().ok()
+                                            .zip(metadata.as_ref())
+                                            .map(|(vm, metadata)| metadata.value(vm));
+                                        // What the model holds as the cell's error, or as the
+                                        // result of its formula. The save writes it anew.
+                                        match value {
+                                            Some(metadata::ValueMeta::Error(_)) => true,
+                                            Some(metadata::ValueMeta::Image(_)) => matches!(
+                                                self.model().cell(at),
+                                                Some(calc_doc_model::CellInput::Formula(_))
+                                            ),
+                                            _ => false,
+                                        }
+                                    }
+                                    _ => false,
+                                };
                             }
                         }
                         if active.is_some() {
@@ -1296,6 +1322,7 @@ impl LoadedWorkbook {
                                     "c" if !strings => e.attributes.iter().all(|a| {
                                         a.name.namespace.is_none()
                                             && (matches!(a.name.local.as_str(), "r" | "s" | "t")
+                                                || (a.name.local.as_str() == "vm" && value_metadata_held)
                                                 || (a.name.local.as_str() == "cm"
                                                     && array.is_some_and(|owner| matches!(
                                                         owner.kind(), calc_doc_model::ArrayKind::Dynamic { .. }

@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "2fefd72ada4e86ed",
+      "revision": "bbb49cc176d05a68",
       "tabs": [
         {
           "command": "file.page",
@@ -2952,8 +2952,57 @@
                     "owner": "dc-sei2d",
                     "reason": "No command is bound to it yet"
                   }
+                },
+                {
+                  "args": "column",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-column",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column",
+                  "kind": "button",
+                  "label": "Clustered Column"
+                },
+                {
+                  "args": "column-stacked",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-column-stacked",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column-stacked",
+                  "kind": "button",
+                  "label": "Stacked Column"
+                },
+                {
+                  "args": "column-percent",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-column-percent",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column-percent",
+                  "kind": "button",
+                  "label": "100% Stacked Column"
+                },
+                {
+                  "args": "bar",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-bar",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.bar",
+                  "kind": "button",
+                  "label": "Clustered Bar"
+                },
+                {
+                  "args": "bar-stacked",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-bar-stacked",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.bar-stacked",
+                  "kind": "button",
+                  "label": "Stacked Bar"
+                },
+                {
+                  "args": "bar-percent",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-bar-percent",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.bar-percent",
+                  "kind": "button",
+                  "label": "100% Stacked Bar"
                 }
               ],
+              "icon": "chart-column",
               "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery",
               "keytip": "C 1",
               "kind": "menu",
@@ -2971,8 +3020,57 @@
                     "owner": "dc-sei2d",
                     "reason": "No command is bound to it yet"
                   }
+                },
+                {
+                  "args": "line",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-line",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.line",
+                  "kind": "button",
+                  "label": "Line"
+                },
+                {
+                  "args": "line-stacked",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-line-stacked",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.line-stacked",
+                  "kind": "button",
+                  "label": "Stacked Line"
+                },
+                {
+                  "args": "line-percent",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-line-percent",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.line-percent",
+                  "kind": "button",
+                  "label": "100% Stacked Line"
+                },
+                {
+                  "args": "area",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-area",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.area",
+                  "kind": "button",
+                  "label": "Area"
+                },
+                {
+                  "args": "area-stacked",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-area-stacked",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.area-stacked",
+                  "kind": "button",
+                  "label": "Stacked Area"
+                },
+                {
+                  "args": "area-percent",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-area-percent",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.area-percent",
+                  "kind": "button",
+                  "label": "100% Stacked Area"
                 }
               ],
+              "icon": "chart-line",
               "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery",
               "keytip": "N 1",
               "kind": "menu",
@@ -2990,8 +3088,25 @@
                     "owner": "dc-sei2d",
                     "reason": "No command is bound to it yet"
                   }
+                },
+                {
+                  "args": "pie",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-pie",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.pie",
+                  "kind": "button",
+                  "label": "Pie"
+                },
+                {
+                  "args": "doughnut",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-doughnut",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.doughnut",
+                  "kind": "button",
+                  "label": "Doughnut"
                 }
               ],
+              "icon": "chart-pie",
               "id": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery",
               "keytip": "Q",
               "kind": "menu",
@@ -3047,8 +3162,17 @@
                     "owner": "dc-sei2d",
                     "reason": "No command is bound to it yet"
                   }
+                },
+                {
+                  "args": "scatter",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-scatter",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.scatter",
+                  "kind": "button",
+                  "label": "Scatter"
                 }
               ],
+              "icon": "chart-scatter",
               "id": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery",
               "keytip": "D",
               "kind": "menu",
@@ -3085,8 +3209,17 @@
                     "owner": "dc-sei2d",
                     "reason": "No command is bound to it yet"
                   }
+                },
+                {
+                  "args": "combo",
+                  "command": "grid.insert-chart",
+                  "icon": "chart-combo",
+                  "id": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery.combo",
+                  "kind": "button",
+                  "label": "Clustered Column - Line on Secondary Axis"
                 }
               ],
+              "icon": "chart-combo",
               "id": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery",
               "keytip": "S D",
               "kind": "menu",
@@ -3158,37 +3291,31 @@
               "label": "Sparklines"
             },
             {
+              "command": "classic.line-sparklines",
+              "icon": "sparkline-line",
               "id": "TabInsert.GroupSparklinesInsert.SparklineLineInsert",
               "keytip": "S L",
               "kind": "button",
               "label": "Line",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
+              "command": "classic.column-sparklines",
+              "icon": "sparkline-column",
               "id": "TabInsert.GroupSparklinesInsert.SparklineColumnInsert",
               "keytip": "S O",
               "kind": "button",
               "label": "Column",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
+              "command": "classic.win-loss-sparklines",
+              "icon": "sparkline-win-loss",
               "id": "TabInsert.GroupSparklinesInsert.SparklineWinLossInsert",
               "keytip": "S W",
               "kind": "button",
               "label": "Win/Loss",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "id": "TabInsert.GroupSlicerInsert",
@@ -5669,14 +5796,11 @@
                   "label": "Scenario Manager..."
                 },
                 {
+                  "command": "classic.goal-seek",
                   "id": "a-w-g",
                   "keytip": "G",
                   "kind": "button",
-                  "label": "Goal Seek...",
-                  "unavailable": {
-                    "owner": "dc-s2xup",
-                    "reason": "Not modelled yet"
-                  }
+                  "label": "Goal Seek..."
                 },
                 {
                   "id": "TabData.GroupForecast.WhatIfAnalysisMenu.DataTable",
@@ -5997,37 +6121,28 @@
               "line": "tall"
             },
             {
+              "command": "grid.clear-notes",
               "id": "TabReview.GroupThreadedComments.ReviewDeleteComment",
               "keytip": "D",
               "kind": "button",
               "label": "Delete",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
+              "command": "grid.previous-comment",
               "id": "TabReview.GroupThreadedComments.PreviousThreadedComment",
               "keytip": "V",
               "kind": "button",
               "label": "Previous Comment",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
+              "command": "grid.next-comment",
               "id": "TabReview.GroupThreadedComments.NextThreadedComment",
               "keytip": "N",
               "kind": "button",
               "label": "Next Comment",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "id": "TabReview.GroupThreadedComments.ShowThreadedComments",
@@ -6055,24 +6170,18 @@
                   "label": "New Note"
                 },
                 {
+                  "command": "grid.previous-note",
                   "id": "TabReview.GroupCommentsLegacy.ReviewNoteSplit.PreviousCommentLegacy",
                   "keytip": "P",
                   "kind": "button",
-                  "label": "Previous Note",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Previous Note"
                 },
                 {
+                  "command": "grid.next-note",
                   "id": "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NextCommentLegacy",
                   "keytip": "T",
                   "kind": "button",
-                  "label": "Next Note",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Next Note"
                 },
                 {
                   "id": "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy",
