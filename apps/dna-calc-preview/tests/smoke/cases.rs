@@ -24489,6 +24489,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Absent("[data-dnacalc=draw-surface]")),
             Action::Ribbon("shape-format", &["TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker", "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeFillColorPicker.red"]),
             Action::Wait(Check::Js("the oval is red", "document.querySelector(\"[data-worksheet-shape^='Oval']\").innerHTML.toUpperCase().includes('FF0000')")),
+            Action::Ribbon("shape-format", &["TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker", "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery", "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery.dash"]),
+            Action::Wait(Check::Js("the outline is dashed", "!!document.querySelector('[data-worksheet-shape][data-object-selected=true] [stroke-dasharray]')")),
             Action::Ribbon("shape-format", &["TabSetDrawingTools.TabDrawingToolsFormat.GroupShapes.TextBoxInsertExcel"]),
             Action::Wait(Check::Rendered("[data-dnacalc=draw-surface]", true)),
             Action::Drag("[data-cell=C6]", "[data-cell=F10]"),
