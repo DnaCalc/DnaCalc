@@ -83,6 +83,15 @@ pub(super) fn gridlines(minor: bool, color: Option<&str>, paint: &calc_doc_model
     bytes
 }
 
+/// Whether the plots stand in one chart as a combination: upright columns, lines and areas, each kind once on a pair of
+/// axes, of which there are two.
+fn combination(plots: &[ChartPlot]) -> bool {
+    plots.len() > 1
+        && plots.iter().all(|plot| category_kind(&plot.kind) && (plot.kind != "barChart" || plot.bar_direction.as_deref() == Some("col")))
+        && plots.iter().map(|plot| &plot.axis_ids).collect::<BTreeSet<_>>().len() <= 2
+        && plots.iter().map(|plot| (&plot.kind, &plot.axis_ids)).collect::<BTreeSet<_>>().len() == plots.len()
+}
+
 /// New parts have no opaque source records. Validate everything the fresh serializer owns.
 pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     let fail = |s| invalid(&chart.part, s);
@@ -113,10 +122,10 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     if modern::is_modern(chart) {
         return modern::render(chart);
     }
-    let combo = category_combination(&chart.plots);
+    let combo = combination(&chart.plots);
     if chart.plots.len() != 1 && !combo {
         return Err(fail(
-            "Use one supported plot or up to three distinct vertical category plots (dc-zjsg)",
+            "Use one supported plot, or vertical column, line and area plots with one of each kind on an axis pair (dc-zjsg)",
         ));
     }
     if chart.plots.iter().map(|p| p.series.len()).sum::<usize>() > 255 {
@@ -194,7 +203,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 return Err(fail("Pie and doughnut plots have no axes"));
             }
         } else {
-            if chart.axes.len() != (if combo { 4 } else { 2 })
+            // A combination without a series on the secondary axis has no secondary axes.
+            let pairs: BTreeSet<_> = chart.plots.iter().map(|plot| &plot.axis_ids).collect();
+            if chart.axes.len() != 2 * pairs.len()
                 || p.axis_ids.len() != 2
                 || p.axis_ids[0] == p.axis_ids[1]
             {

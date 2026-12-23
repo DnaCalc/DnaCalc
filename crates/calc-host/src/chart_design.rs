@@ -422,6 +422,11 @@ fn combined(host: &HostState, sheet: SheetId, held: &Chart, looks: &[SeriesPlot]
     if looks.iter().all(|look| look.secondary) {
         return Err("At least one series must be on the primary axis.".into());
     }
+    let together = |(at, look): (usize, &SeriesPlot)| looks[..at].iter()
+        .all(|other| (other.plot, other.secondary) != (look.plot, look.secondary) || other.grouping == look.grouping);
+    if !looks.iter().enumerate().all(together) {
+        return Err("Series of one kind on one axis are all stacked in the same way.".into());
+    }
     let upright = |plot: &calc_doc_model::ChartPlot| {
         matches!(plot.kind.as_str(), "lineChart" | "areaChart") || plot.kind == "barChart" && plot.bar_direction.as_deref() == Some("col")
     };

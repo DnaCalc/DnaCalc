@@ -144,6 +144,14 @@ fn kind_spec(_: &Target) -> Spec {
     spec
 }
 
+fn family_of(kind: SeriesKind) -> SeriesKind {
+    match kind {
+        SeriesKind::Column | SeriesKind::ColumnStacked | SeriesKind::ColumnPercent => SeriesKind::Column,
+        SeriesKind::Line | SeriesKind::LineStacked | SeriesKind::LinePercent => SeriesKind::Line,
+        SeriesKind::Area | SeriesKind::AreaStacked | SeriesKind::AreaPercent => SeriesKind::Area,
+    }
+}
+
 fn combining(state: &State) -> bool {
     state.spec.tabs.get(state.tab).is_some_and(|tab| tab.id == COMBO)
 }
@@ -207,6 +215,7 @@ pub static FAMILIES: [Family; 4] = [
         changed: |state, field| {
             let (Some(at), mut looks) = (state.choice(SERIES).and_then(|at| at.parse::<usize>().ok()), looks(state)) else { return };
             let Some((_, look)) = looks.get_mut(at) else { return };
+            let was = *look;
             match field {
                 SERIES_KIND => if let Some((kind, _)) = SERIES_KINDS.iter().find(|(_, label)| state.choice(SERIES_KIND) == Some(*label)) {
                     look.kind = *kind;
@@ -214,6 +223,11 @@ pub static FAMILIES: [Family; 4] = [
                 SECONDARY => look.secondary = state.flag(SECONDARY) == Some(true),
                 SERIES => {}
                 _ => return,
+            }
+            // The columns of one axis are all stacked in the same way, and so are its lines and areas.
+            let look = *look;
+            for (_, other) in looks.iter_mut().filter(|(_, other)| look != was && other.secondary == look.secondary && family_of(other.kind) == family_of(look.kind)) {
+                other.kind = look.kind;
             }
             show_series(state, &looks, at);
         },
