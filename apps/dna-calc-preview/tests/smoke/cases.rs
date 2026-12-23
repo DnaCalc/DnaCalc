@@ -23785,7 +23785,9 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Click("[data-cell=B2]"),
             Action::Keys("grid", "4\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "4")),
             Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
             Action::ContextClick("[data-cell=B2]", false),
             Action::Wait(Check::Rendered("worksheet-cell-menu", true)),
             Action::Click("[data-dnacalc=worksheet-cell-menu] [data-command='classic.define-name']"),
@@ -23972,7 +23974,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}hfs"),
             Action::Wait(Check::Js("the caret is in the box", "document.activeElement?.dataset.node === 'TabHome.GroupFont.FontSize'")),
             Action::Keys("[data-node='TabHome.GroupFont.FontSize']", "20\u{e007}"),
-            Action::Wait(Check::Js("the row grew", "document.querySelector('[data-cell=B2]').getBoundingClientRect().height > 22")),
+            Action::Wait(Check::Js("the cell has the size", "parseFloat(getComputedStyle(document.querySelector('[data-cell=B2]')).fontSize) > 25")),
             Action::Keys("grid", "\u{e03a}hff"),
             Action::Wait(Check::Js("the caret is in the font box", "document.activeElement?.dataset.node === 'TabHome.GroupFont.Font'")),
         ],

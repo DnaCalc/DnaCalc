@@ -352,6 +352,22 @@ pub(crate) fn bound_cell(state: &State, bound: &Bound) -> Result<CellKey, Refusa
     Err(invalid("A page input must bind to one cell"))
 }
 
+/// The cells a defined name refers to, in the order its definition lists them.
+fn name_areas(state: &State, scope: &NameScope, name: &str) -> Result<Vec<GridArea>, Refusal> {
+    let held = state.session(); let host = held.host();
+    let id = crate::dependencies::lookup_name(host, scope, name)?;
+    if let Some((area, spill)) = host.stable_name_source(id) {
+        let spilled = spill.then(|| host.spill_area(area.first())).flatten();
+        return Ok(vec![spilled.unwrap_or(area)]);
+    }
+    // A name may also list several areas of one worksheet.
+    let written = host.name_node(id).map(|node| node.definition().formula.clone()).unwrap_or_default();
+    host.sheets()
+        .iter()
+        .find_map(|sheet| calc_host::print_references(host, sheet.id(), &written).ok())
+        .ok_or_else(|| invalid(format!("{name} does not refer to a range of cells")))
+}
+
 pub(crate) fn source_areas(state: &State, source: &SourceRef) -> Result<Vec<GridArea>, Refusal> {
     let held = state.session(); let host = held.host();
     match source {
@@ -378,6 +394,7 @@ pub(crate) fn source_areas(state: &State, source: &SourceRef) -> Result<Vec<Grid
         SourceRef::Table { .. } => Ok(crate::rows::table_area(state, source)?
             .into_iter()
             .collect()),
+        SourceRef::Name { scope, name } => name_areas(state, scope, name),
         SourceRef::Workbook => Ok(host
             .sheets()
             .iter()

@@ -1098,7 +1098,7 @@ impl Connection {
         // A navigation destination (including Go To and the Name Box) can be
         // inside a merge. Resolve it before publishing the new active cell.
         // Client echoes already carry the selection made by the gesture.
-        if matches!(target, SourceRef::Cells { .. }) && !matches!(cause, SelectionCause::ClientEcho { .. }) {
+        if matches!(target, SourceRef::Cells { .. } | SourceRef::Name { .. }) && !matches!(cause, SelectionCause::ClientEcho { .. }) {
             let merges = state.session().host().merged_areas(active.sheet());
             if let Some(merged) = merges.iter().find(|area| area.contains(active)) {
                 active = merged.first();

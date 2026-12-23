@@ -8406,7 +8406,7 @@ fn accepted_spill_group(edit_first: bool) -> (SkinHost, calc_skin_host::Connecti
     (host, operator, sheet)
 }
 
-fn selected(operator: &calc_skin_host::Connection) -> Vec<Area> {
+fn selected(operator: &impl WorkbookPort) -> Vec<Area> {
     let cells = ask(operator, query::Cells { interest: Interest::Selection }).cells;
     cells.iter().map(|cell| Area(cell.at, cell.at)).collect()
 }
@@ -9418,4 +9418,47 @@ fn dc_7xbin__an_entry_is_edited_as_its_format_shows_it() {
         after.iter().map(|cell| (&cell.shown.value, &cell.text)).collect::<Vec<_>>(),
         before.iter().map(|cell| (&cell.shown.value, &cell.text)).collect::<Vec<_>>(),
     );
+}
+
+/// Go To and the Name Box select the cells that a name stands for (dc-sei2d).
+#[test]
+fn dc_sei2d__a_defined_name_leads_to_its_cells() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+    });
+    let stamp = operator.commit(batch(1, vec![
+        enter(at(1, 1), "=SEQUENCE(4,4)"),
+        enter(at(10, 1), "=SEQUENCE(3,2)"),
+    ])).unwrap();
+    let mut names = batch(2, vec![
+        define("Rates", "=Sheet1!$B$2:$B$3"),
+        define("Two", "=Sheet1!$A$1:$A$2,Sheet1!$C$1"),
+        define("Spilled", "=Sheet1!$A$10#"),
+        define("Five", "=5"),
+    ]);
+    names.base = Some(stamp.model);
+    operator.commit(names).unwrap();
+    while host.advance() {}
+    let go = |name: &str| {
+        let target = ask(&operator, query::Resolve { address: name.into() });
+        operator.navigate(Target::Source(target))
+    };
+    for (name, cells) in [
+        ("rates", vec![at(2, 2), at(3, 2)]),
+        ("Two", vec![at(1, 1), at(2, 1), at(1, 3)]),
+        ("Spilled", (10..=12).flat_map(|row| [at(row, 1), at(row, 2)]).collect()),
+    ] {
+        go(name).unwrap();
+        let mut selected: Vec<_> = selected(&operator).into_iter().map(|cell| cell.0).collect();
+        let mut cells: Vec<_> = cells;
+        selected.sort();
+        cells.sort();
+        assert_eq!(selected, cells, "{name}");
+    }
+    let refused = go("Five").unwrap_err();
+    assert!(matches!(&refused, Refusal::Invalid { reason } if reason == "Five does not refer to a range of cells"), "{refused:?}");
 }

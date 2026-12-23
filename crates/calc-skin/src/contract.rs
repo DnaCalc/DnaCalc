@@ -163,7 +163,6 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "Subtotal", minor: 38, feature: None },
     Added { family: "ModelChange", variant: "AddCellStyle", minor: 38, feature: None },
     Added { family: "ModelChange", variant: "Consolidate", minor: 38, feature: None },
-    Added { family: "StyleParts", variant: "*", minor: 38, feature: None },
     Added { family: "ModelChange", variant: "RemoveSubtotals", minor: 38, feature: None },
     Added { family: "SubtotalFunction", variant: "*", minor: 38, feature: None },
     Added { family: "ModelProperty", variant: "Sparklines", minor: 32, feature: None },
