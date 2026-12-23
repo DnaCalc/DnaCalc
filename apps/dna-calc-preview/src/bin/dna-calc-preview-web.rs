@@ -98,6 +98,10 @@ mod browser {
         options.set_type(WorkerType::Module);
         options.set_name("dnacalc-skin-v1");
         let worker = Worker::new_with_options(&script, &options)?;
+        // UserForms have a channel of their own to the worker (web/form-carrier.js).
+        if let Ok(connect) = js_sys::Reflect::get(&window, &"__dnacalcConnectForms".into())?.dyn_into::<js_sys::Function>() {
+            connect.call1(&JsValue::NULL, &worker)?;
+        }
         let ready = document.document_element().ok_or("No document root")?;
         let root: web_sys::HtmlElement = root.dyn_into()?;
         root.set_text_content(None);

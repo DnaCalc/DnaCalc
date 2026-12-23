@@ -1050,6 +1050,25 @@ impl super::LoadedProject {
         arguments: &[ProcedureArg],
         max_steps: u64,
     ) -> RunProgress {
+        self.run_waiting(module, name, arguments, max_steps, false)
+    }
+
+    /// Let the modeless CalcForms forms of this project activate, take the input their windows have, and draw
+    /// themselves. Their code may wait as a macro does. `None` for a project without such forms.
+    pub fn serve_forms(&self, max_steps: u64) -> Option<RunProgress> {
+        let module = crate::calcforms::LIFETIME_MODULE;
+        api::Session::procedures(&*self.session).iter().find(|procedure| procedure.module == module)?;
+        Some(self.run_waiting(module, "CalcFormsHostSettle", &[ProcedureArg::Bool(true)], max_steps, true))
+    }
+
+    fn run_waiting(
+        &self,
+        module: &str,
+        name: &str,
+        arguments: &[ProcedureArg],
+        max_steps: u64,
+        serves_forms: bool,
+    ) -> RunProgress {
         let call = match self.prepare_call(module, name, None, arguments, false) {
             Ok(call) => call,
             Err(error) => {
@@ -1064,6 +1083,7 @@ impl super::LoadedProject {
             session: self.session.clone(),
             lease: next_lease(),
             max_steps,
+            serves_forms,
             callbacks: api::TypedContext { remaining_blocks: max_steps },
             refused: RefCell::default(),
             host_refused: None,
@@ -1389,6 +1409,8 @@ pub struct PausedRun {
     session: Rc<OwnedSession>,
     lease: u64,
     max_steps: u64,
+    /// It serves the modeless forms itself, so its end leaves them alone.
+    serves_forms: bool,
     callbacks: api::TypedContext,
     refused: RefCell<Option<EventRefusal>>,
     /// The first refusal the spreadsheet context recorded, which decides the outcome.
@@ -1436,7 +1458,7 @@ impl PausedRun {
                 None => (outcome, failure),
             };
             let result = finish_call(&self.session, outcome, self.refused.take(), failure);
-            if depth == 0 { end_run(result, self.max_steps) } else { result }
+            if depth == 0 && !(self.serves_forms && result.is_ok()) { end_run(result, self.max_steps) } else { result }
         });
         RUN_DEPTH.with(|d| d.set(depth));
         self.denials = OBJECT_DENIALS.with(|d| d.replace(outer));

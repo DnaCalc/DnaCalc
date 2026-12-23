@@ -859,6 +859,27 @@ impl SkinHost {
         waiting_macro::show_started(&self.state, None);
     }
 
+    /// A UserForm's window has input for its form. The macro of a modal form that waits for it goes on; otherwise
+    /// the modeless forms take theirs. Whether the page may have news of it.
+    pub fn form_input_came(&self) -> Result<bool, String> {
+        if waiting_macro::resume_form(&self.state) {
+            self.show_waiting_prompt();
+            return Ok(true);
+        }
+        // The project of a macro that waits for something else runs nothing meanwhile, and neither do its forms.
+        let before = {
+            let state = self.state.borrow();
+            if state.runtime.macro_waits() {
+                return Ok(false);
+            }
+            state.stamp()
+        };
+        let taken = calc_host_vba::userforms::pump_modeless();
+        self.state.borrow_mut().record_macro_changes(before, "UserForm");
+        self.show_waiting_prompt();
+        taken.map(|_| true)
+    }
+
     /// The program's keyboard formats apply to each workbook opened on this connection.
     pub fn set_number_shortcuts(&self, shortcuts: NumberShortcuts) {
         self.state.borrow_mut().number_shortcuts = shortcuts;

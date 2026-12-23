@@ -30,14 +30,8 @@ mod agent;
 mod userforms;
 
 const BRIDGE: &str = include_str!("../../dna-calc-preview/web/desktop-bridge.js");
-/// Draws a macro's UserForm in the page and sends the person's input back (dc-3ir9d).
-const USERFORM_SCRIPT: &str = include_str!("../../dna-calc-preview/web/userform.js");
-/// Draws a form that runs on CalcForms, inside the window that `userform.js` opens for it.
-const CALCFORMS_SCRIPT: &str = include_str!("../../dna-calc-preview/web/calcforms.js");
-/// The mark of a UserForm message on the socket, both ways.
+/// The mark of a UserForm message on the socket, both ways (the page's userform.js, dc-3ir9d).
 const FORM_MARK: &str = "@form\u{2}";
-/// The page's letter widths, among its UserForm messages.
-const LETTERS_MARK: &str = "letters\t";
 static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
 const STACK: usize = 256 * 1024 * 1024;
 const NO_DOCUMENT: Document<'static> = Document {
@@ -409,10 +403,6 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
     let body =
         if name == "desktop-bridge.js" {
             BRIDGE.as_bytes()
-        } else if name == "userform.js" {
-            USERFORM_SCRIPT.as_bytes()
-        } else if name == "calcforms.js" {
-            CALCFORMS_SCRIPT.as_bytes()
         } else if name == "office-addins.json" {
             &policy.office.index
         } else if name == "office-host.js" && policy.office.has_frames() {
@@ -429,7 +419,6 @@ fn connection(mut stream: TcpStream, policy: &Policy) -> Result<(), String> {
                 };
                 let bridge = format!(concat!(
                     "{deployment}<script src=\"desktop-bridge.js\" data-dnacalc-socket=\"socket\"></script>\n",
-                    "<script src=\"calcforms.js\"></script>\n<script src=\"userform.js\"></script>\n",
                     "{office}<script type=\"module\""
                 ), deployment = policy.deployment, office = office);
                 injected = html.replacen("<script type=\"module\"", &bridge, 1);
@@ -598,7 +587,7 @@ struct Owner {
     /// The channel whose sheets the add-ins' C API was last given.
     bound: Option<(u64, u32)>,
     /// The page that draws a macro's UserForms.
-    forms: Rc<userforms::BrowserForms>,
+    forms: userforms::BrowserForms,
     /// Where the doors for agents are, without the secret of each.
     agents: String,
 }
@@ -674,7 +663,7 @@ impl Owner {
         agents: String,
     ) {
         let forms = userforms::BrowserForms::new(form_inputs);
-        calc_host_vba::userforms::set_form_presenter(Some(Rc::new(userforms::Presenter(forms.clone()))));
+        calc_host_vba::userforms::set_form_presenter(Some(Rc::new(forms.presenter())));
         let mut owner = Owner {
             runtime,
             conns: BTreeMap::new(),
@@ -1138,7 +1127,7 @@ fn relay(
             Ok(Message::Text(text)) => {
                 if let Some(input) = text.as_str().strip_prefix(FORM_MARK) {
                     // The page's letter widths, which must not wait for a form to be open.
-                    if let Some(widths) = input.strip_prefix(LETTERS_MARK) {
+                    if let Some(widths) = input.strip_prefix(calc_host_vba::calcforms::LETTERS_MARK) {
                         calc_host_vba::calcforms::PageLetters::tell(widths)?;
                         continue;
                     }

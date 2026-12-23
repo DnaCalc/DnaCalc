@@ -6,7 +6,7 @@ use calc_host::{
     FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, WorkBudget, blank_package,
 };
 use calc_skin::{AddinKind, AddinRoute, AddinWay, MacroPolicy};
-use calc_host_vba::{ADDIN_STEPS, Placement, VbaAddins};
+use calc_host_vba::{ADDIN_STEPS, Placement, VbaAddins, calcforms::MessageLink};
 use calc_skin_host::{AddinDesk, AddinMacros, FileOrigin, MacroCarrier, PageAddins, SkinHost, page_addin_routes};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -25,6 +25,7 @@ pub struct Hosted {
     vba: RefCell<VbaAddins>,
     office: RefCell<OfficeAddins>,
     xll: RefCell<XllAddins>,
+    forms: RefCell<Option<Rc<MessageLink>>>,
     macros: AddinMacros,
 }
 
@@ -33,6 +34,18 @@ impl Hosted {
     pub fn set_local_clock(&self, clock: fn() -> f64) {
         calc_host_vba::files::set_local_clock(clock);
         self.runtime.set_scheduled_macro_clock(move || Some(clock()));
+    }
+
+    /// Show the UserForms of this worker's workbooks in the page, which `post` sends a message to.
+    pub fn show_forms(&self, post: impl Fn(String) + 'static) {
+        *self.forms.borrow_mut() = Some(MessageLink::start(post));
+    }
+
+    /// Take a message of the page about its forms, and run what the person's input starts. Whether the page may
+    /// have news of the workbook.
+    pub fn take_form_message(&self, message: String) -> Result<bool, String> {
+        let link = self.forms.borrow().clone().ok_or("this worker shows no forms")?;
+        Ok(link.take(message)? && self.host.form_input_came()?)
     }
 
     /// Take the add-ins that run in Workers of their own: Office Add-ins, each script on an engine that
@@ -191,6 +204,7 @@ pub fn build(language: Option<&str>) -> Result<Hosted, String> {
         vba: RefCell::default(),
         office: RefCell::default(),
         xll: RefCell::default(),
+        forms: RefCell::default(),
         macros: AddinMacros::default(),
     })
 }
@@ -201,6 +215,11 @@ mod addin_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use calc_skin::{
+        Envelope, MacroSecurity, Message, Operation, Packet, Prompt, SurfaceAnswer, SurfaceBody, SurfaceMessage, SurfaceRequest,
+        WorkbookReply, WorkbookRequest as R,
+    };
+    use calc_skin_host::Connection;
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -229,7 +248,6 @@ mod tests {
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn a_reviewed_macros_timer_writes_the_workbook_when_it_is_due() {
         use calc_host::value::CellKey;
-        use calc_skin::{Envelope, MacroSecurity, Message, Operation, Packet, WorkbookReply, WorkbookRequest as R};
         use std::cell::Cell;
         thread_local!(static NOW: Cell<f64> = const { Cell::new(45_000.25) });
         const BOOK: &[u8] = include_bytes!("../../dna-calc-preview/tests/fixtures/macro-callbacks.xlsm");
@@ -248,7 +266,7 @@ mod tests {
             let Message::WorkbookReply(WorkbookReply::MacroReview(review)) =
                 ask(R::ReviewMacro { procedure: Some("Module1.ArmAt".into()) }, None) else { panic!("no review") };
             let ran = ask(R::Run(Operation::RunMacro { approval: review.approval.unwrap() }), None);
-            assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none()), "{ran:?}");
+            assert!(matches!(&ran, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none() && run.denials.is_empty()), "{ran:?}");
         };
         let rang = || hosted.host.with_session(calc_skin::SelectionCause::Open, |session| {
             let sheet = session.host().sheets()[0].id();
@@ -269,6 +287,165 @@ mod tests {
         ask(R::Run(Operation::SetMacroSecurity(MacroSecurity::Off)), None);
         NOW.set(45_000.5);
         assert!(!hosted.run_due_macro() && !rang(), "macros are Off");
+    }
+
+    const ORDER_ENTRY: &[u8] = include_bytes!("../../../crates/calc-host-vba/tests/fixtures/calcforms/order-entry.xlsm");
+
+    /// A worker whose page has opened the order form's workbook with `module` beside its own, and what the page
+    /// was sent about forms.
+    fn with_forms(module: &str, form: Option<&str>) -> (Hosted, Connection, Rc<RefCell<Vec<serde_json::Value>>>) {
+        let hosted = build(None).unwrap();
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        hosted.show_forms({
+            let sent = sent.clone();
+            move |message| sent.borrow_mut().push(serde_json::from_str(&message).unwrap())
+        });
+        let page = hosted.host.connect(
+            calc_skin::Origin::User { view: calc_skin::ViewId("classic".into()) },
+            calc_skin::WritePolicy::Commit,
+        );
+        page.welcome().unwrap();
+        ask(&page, R::Open { name: "Orders.xlsm".into() }, Some(ORDER_ENTRY.to_vec()));
+        hosted.host.with_session(calc_skin::SelectionCause::Open, |session| {
+            let saved = session.host().vba_project(&Default::default()).unwrap().unwrap();
+            let project = calc_vba::read_office_project(&saved.bytes)
+                .and_then(|project| project.with_module("Steps", calc_vba::OfficeModuleKind::Standard, module))
+                .and_then(|project| match form {
+                    Some(code) => project.with_module("OrderEntryForm", calc_vba::OfficeModuleKind::Designer, code),
+                    None => Ok(project),
+                })
+                .and_then(|project| project.to_blob())
+                .unwrap();
+            session.set_vba_project(project);
+        });
+        ask(&page, R::Run(Operation::SetMacroSecurity(MacroSecurity::Guarded)), None);
+        (hosted, page, sent)
+    }
+
+    fn ask(page: &Connection, request: R, bytes: Option<Vec<u8>>) -> Option<Message> {
+        page.handle_later(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(request)), bytes })
+            .map(|reply| reply.envelope.message)
+    }
+
+    /// Run a macro as a person does. `None` when it waits for them.
+    fn run_macro(page: &Connection, procedure: &str) -> Option<Message> {
+        let review = ask(page, R::ReviewMacro { procedure: Some(procedure.into()) }, None);
+        let Some(Message::WorkbookReply(WorkbookReply::MacroReview(review))) = review else { panic!("{review:?}") };
+        ask(page, R::Run(Operation::RunMacro { approval: review.approval.expect("it may run") }), None)
+    }
+
+    fn cell(hosted: &Hosted, row: u32) -> String {
+        hosted.host.with_session(calc_skin::SelectionCause::Open, |session| {
+            let sheet = session.host().sheets()[0].id();
+            match session.host().model().cell(calc_host::value::CellKey::new(sheet, row, 1).unwrap()) {
+                Some(calc_host::CellInput::Text(text)) => text.text().to_string_lossy(),
+                other => format!("{other:?}"),
+            }
+        })
+    }
+
+    /// The macro waits at `Show` between two inputs, and goes on when the person has closed the form.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_modal_form_waits_for_the_person_while_the_worker_is_free() {
+        let (hosted, page, sent) = with_forms(
+            "Public Sub Ask()\r\n Range(\"A1\").Value = \"before\"\r\n OrderEntryForm.Show\r\n \
+             Range(\"A2\").Value = OrderEntryForm.State()\r\nEnd Sub\r\n",
+            None,
+        );
+        let started = run_macro(&page, "Steps.Ask");
+        assert!(started.is_none(), "{started:?}");
+        let open = sent.borrow()[0]["open"].clone();
+        assert_eq!((&open["modal"], &open["caption"]), (&true.into(), &"CalcForms order entry".into()));
+        assert!(hosted.runtime.macro_waits());
+        assert_eq!(cell(&hosted, 1), "before");
+        let turn = |turn: &str| {
+            let message = serde_json::json!({ "form": open["form"], "turn": turn }).to_string();
+            let taken = hosted.take_form_message(message);
+            assert_eq!(taken, Ok(true), "{turn}: {:?} {:?}", hosted.runtime.macro_waits(), page.next_packets());
+        };
+        for letter in ["A", "d", "a"] {
+            turn(&format!("char\t{letter}"));
+        }
+        turn("key\tkeydown\t13\t0");
+        turn("key\tkeyup\t13\t0");
+        assert!(hosted.runtime.macro_waits());
+        // A step for a window that is not there leaves this one waiting.
+        hosted.take_form_message(r#"{"form":1,"event":"close"}"#.into()).unwrap();
+        assert!(hosted.runtime.macro_waits());
+        turn("key\tkeydown\t27\t0");
+        assert!(!hosted.runtime.macro_waits());
+        assert_eq!(sent.borrow().last().unwrap()["close"], open["form"]);
+        assert!(cell(&hosted, 2).starts_with("name=Ada;"), "{}", cell(&hosted, 2));
+        assert!(cell(&hosted, 2).ends_with(";saved=1;status=Saved Ada: Bolt;visible=False"), "{}", cell(&hosted, 2));
+        let ended = page.next_packets().unwrap().into_iter().any(|packet| {
+            matches!(packet.envelope.message, Message::WorkbookReply(WorkbookReply::MacroRun(run)) if run.error.is_none() && run.denials.is_empty())
+        });
+        assert!(ended, "the page is told that the macro ended");
+    }
+
+    /// Messages of the form's own code wait too, a run that fails leaves no window, and forms go on working after it.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn a_forms_messages_wait_and_forms_work_after_a_run_that_failed() {
+        let (hosted, page, sent) = with_forms(
+            "Public Sub Ask()\r\n OrderEntryForm.Show\r\n Range(\"A1\").Value = \"after\"\r\nEnd Sub\r\n\
+             Public Sub Beside()\r\n OrderEntryForm.Show vbModeless\r\nEnd Sub\r\n",
+            Some(
+                "Private Sub UserForm_Activate()\r\n MsgBox \"Welcome\"\r\nEnd Sub\r\n\
+                 Private Sub UserForm_QueryClose(Cancel As Integer, CloseMode As Integer)\r\n\
+                 Select Case MsgBox(\"Leave?\", vbYesNoCancel)\r\n Case vbNo\r\n Cancel = 1\r\n\
+                 Case vbCancel\r\n Do\r\n Loop\r\n End Select\r\nEnd Sub\r\n\
+                 Private Sub UserForm_Click()\r\n Range(\"A2\").Value = Range(\"A2\").Value & \"x\"\r\nEnd Sub\r\n",
+            ),
+        );
+        let answer = |text: &str, button: i32| {
+            let packets = page.next_packets().unwrap();
+            let prompt = packets.iter().find_map(|packet| match &packet.envelope.message {
+                Message::Surface(SurfaceMessage::Open(request)) => Some(request.clone()),
+                _ => None,
+            });
+            let prompt = prompt.unwrap_or_else(|| panic!("no {text}: {packets:?}"));
+            assert!(matches!(&prompt.body, SurfaceBody::Prompt(Prompt::MsgBox { text: shown, .. }) if shown == text), "{prompt:?}");
+            let SurfaceRequest { id, incarnation, revision, .. } = prompt;
+            ask(&page, R::AnswerSurface { id, incarnation, revision, answer: SurfaceAnswer::Button(button) }, None);
+        };
+        let form = || sent.borrow().iter().rev().find_map(|message| message.get("open").map(|open| open["form"].clone())).unwrap();
+        let tell = |mut message: serde_json::Value| {
+            message["form"] = form();
+            hosted.take_form_message(message.to_string()).unwrap()
+        };
+        let close = || tell(serde_json::json!({ "event": "close" }));
+        let click = || for kind in ["mousedown", "mouseup"] {
+            tell(serde_json::json!({ "turn": format!("mouse\t{kind}\t2\t2\t1\t0") }));
+        };
+        assert!(run_macro(&page, "Steps.Ask").is_none());
+        answer("Welcome", 1);
+        close();
+        answer("Leave?", 7);
+        assert!(hosted.runtime.macro_waits(), "No keeps it open");
+        click();
+        assert_eq!(cell(&hosted, 2), "x");
+        close();
+        // Its code never ends: the run is stopped and the window goes.
+        answer("Leave?", 2);
+        assert!(!hosted.runtime.macro_waits());
+        assert_eq!(sent.borrow().last().unwrap()["close"], form());
+        assert_eq!((cell(&hosted, 1).as_str(), cell(&hosted, 2).as_str()), ("None", "x"));
+
+        // Its macro ends at once. The form becomes active after it, and its message waits by itself.
+        assert!(run_macro(&page, "Steps.Beside").is_some());
+        answer("Welcome", 1);
+        assert!(!hosted.runtime.macro_waits());
+        click();
+        assert_eq!(cell(&hosted, 2), "xx");
+        close();
+        answer("Leave?", 7);
+        click();
+        close();
+        answer("Leave?", 6);
+        assert_eq!(cell(&hosted, 2), "xxx");
+        assert_eq!(sent.borrow().last().unwrap()["close"], form());
     }
 
     /// dc-6n34w remainder (dc-x13zl item 3): not only the same session, but the runtime's other scopes reach

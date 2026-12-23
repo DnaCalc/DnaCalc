@@ -84,6 +84,8 @@ struct Options {
     /// `--macros off|guarded|unguarded`: pins the macro security level for this run (`safe` is
     /// accepted as an alias for `guarded`).
     macros: Option<calc_macro_security::MacroSecurity>,
+    /// `--forms calcforms`: UserForms run on the CalcForms library and the page draws them.
+    calcforms: bool,
     /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
     /// debugger and an IDE attaches to this process by its id (dc-21icn).
     debug_vba: bool,
@@ -108,6 +110,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         headless: false,
         trust_macros: false,
         macros: None,
+        calcforms: false,
         debug_vba: false,
     };
     let mut args = args.iter().enumerate();
@@ -139,6 +142,13 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--open" => o.open = Some(PathBuf::from(value()?)),
             "--trust-macros" => o.trust_macros = true,
             "--debug-vba" => o.debug_vba = true,
+            "--forms" => {
+                o.calcforms = match value()?.as_str() {
+                    "dnacalc" => false,
+                    "calcforms" => true,
+                    text => return Err(format!("--forms is dnacalc or calcforms, not {text}")),
+                }
+            }
             "--macros" => {
                 let text = value()?;
                 o.macros = Some(
@@ -250,7 +260,12 @@ struct App {
     /// in order, and whether they are being delivered now.
     break_held: RefCell<VecDeque<String>>,
     replaying: Cell<bool>,
+    /// `--forms calcforms`: what the page and the workbooks' forms tell each other.
+    forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
 }
+
+/// The mark on the page's messages about UserForms, both ways (desktop-bridge.js).
+const FORM_MARK: &str = "@form\u{2}";
 
 /// Stores a changed macro security level in the per-user `settings` folder; a level the flag or the
 /// variable pins is shown and never stored. Whether it wrote.
@@ -444,9 +459,26 @@ impl App {
         if self.in_vba_break() {
             return self.request_in_vba_break(message);
         }
-        self.request_to_server(message);
+        match message.strip_prefix(FORM_MARK) {
+            Some(message) => self.form_message(message),
+            None => self.request_to_server(message),
+        }
         self.sync_vba_debugging();
         self.deliver_held();
+    }
+
+    /// What the page says about a UserForm. The page tells its letter widths also where the program
+    /// shows the forms itself.
+    fn form_message(&self, message: &str) {
+        let Some(link) = self.forms.borrow().clone() else { return };
+        let served = link.take(message.to_owned()).and_then(|input| {
+            if input { self.with_shown_host(|host| host.form_input_came()).transpose() } else { Ok(None) }
+        });
+        match served {
+            Ok(Some(_)) => self.post_primary_packets(),
+            Ok(None) => {}
+            Err(why) => eprintln!("dna-calc-desktop: UserForm: {why}"),
+        }
     }
 
     /// The page's messages held while VBA was stopped or held the thread, once the stopped call returned, in order.
@@ -480,6 +512,9 @@ impl App {
     /// (a read, an entry at a macro's Stop, a new page's start, the program's own commands) waits
     /// until the stopped call returned.
     fn request_in_vba_break(&self, message: &str) {
+        if message.starts_with(FORM_MARK) {
+            return self.break_held.borrow_mut().push_back(message.to_owned());
+        }
         let (channel, text) = channel_of(message);
         let (text, _) = split_message(text);
         let stopped = self
@@ -1076,7 +1111,16 @@ Open the download page now?"
         vba_debug_tried: Cell::new(None),
         break_held: RefCell::default(),
         replaying: Cell::new(false),
+        forms: RefCell::default(),
     });
+    if o.calcforms && app.web.is_some() {
+        let weak = Rc::downgrade(&app);
+        *app.forms.borrow_mut() = Some(calc_vba::calcforms::MessageLink::start(move |message| {
+            if let Some(app) = weak.upgrade() {
+                app.post(&format!("{FORM_MARK}{message}"), None);
+            }
+        }));
+    }
     if let Some(web) = &app.web {
         // The page's messages must not keep the app alive: a weak handle lets it drop at exit.
         let weak = Rc::downgrade(&app);
