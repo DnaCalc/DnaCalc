@@ -3408,7 +3408,7 @@ pub(crate) fn prepare_insert(
     // The title of the charts of 2016 says its text; Excel names the others itself. One series needs no legend, except
     // in a pie or doughnut (Excel 16.0.20625, dc-zjsg.6), and with these kinds.
     let modern = matches!(kind, "treemap" | "sunburst" | "histogram" | "pareto" | "box-whisker" | "waterfall" | "funnel");
-    let legend = next > 1 || next == 1 && (modern || matches!(kind, "pie" | "doughnut") || kind.starts_with("radar"));
+    let legend = next > 1 || next == 1 && (modern || matches!(kind, "pie" | "doughnut"));
     assemble(
         host,
         sheet,
