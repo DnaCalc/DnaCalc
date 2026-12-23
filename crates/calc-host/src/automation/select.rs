@@ -397,7 +397,7 @@ impl WorkbookAutomation {
                     .first()
                     .map(|a| a.sheet())
                     .ok_or_else(geometry::type_mismatch)?;
-                if !Self::visible_sheet(session, sheet) {
+                if !Self::visible_sheet(session, sheet) || session.host().selecting_refused(sheet, areas) {
                     return Err(Self::failed("Application", "Goto"));
                 }
                 self.select_intent(session, Self::range_selection(areas), "Application", "Goto")?;
@@ -429,7 +429,7 @@ impl WorkbookAutomation {
                 .first()
                 .map(|a| a.sheet())
                 .ok_or_else(geometry::type_mismatch)?;
-            if !Self::visible_sheet(session, sheet) {
+            if !Self::visible_sheet(session, sheet) || session.host().selecting_refused(sheet, areas) {
                 return Err(Self::failed("Application", "Goto"));
             }
             self.select_intent(session, Self::range_selection(areas), "Application", "Goto")?;

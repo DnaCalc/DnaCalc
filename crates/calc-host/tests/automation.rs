@@ -26211,3 +26211,24 @@ fn dc_g4sfl_cell_formats_follow_allow_formatting_cells() {
     protect(true, false);
     bold("A3").unwrap();
 }
+
+/// With "Select locked cells" off, Range.Select still selects a locked cell and Application.Goto fails (Excel
+/// 16.0.20625, docs/research/protection-2026-12-22).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_5m6h8__goto_a_locked_cell_fails_where_only_unlocked_cells_are_selected() {
+    let (host, model) = setup();
+    let app = model.application();
+    {
+        let mut session = host.session.borrow_mut();
+        let sheet = session.host().sheets()[0].id();
+        let protect = calc_host::ProtectSheet { contents: true, no_select: [true, false], ..Default::default() };
+        session.protect_sheet(sheet, &protect).unwrap();
+    }
+    let cell = || obj(invoke(&model, &app, "Range", vec![AutoValue::text("H20")]).unwrap());
+    let refused = invoke_kind(&model, &app, "Goto", InvokeKind::Method, vec![AutoValue::Object(cell())]);
+    assert!(refused.is_err(), "{refused:?}");
+    invoke_kind(&model, &cell(), "Select", InvokeKind::Method, vec![]).unwrap();
+    let selection = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
+    assert_eq!(text(&model, &selection, "Address"), "$H$20");
+}
