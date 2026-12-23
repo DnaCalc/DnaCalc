@@ -24763,7 +24763,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-dnacalc=comments-onward]", "See more comments")),
             Action::Click("comments-onward"),
             Action::Wait(Check::Attr("[data-comment=A1] button", "aria-pressed", "true")),
-            Action::Click(".dna-comment-reply"),
+            Action::Click("[data-comment=A1] .dna-comment-reply"),
             Action::Wait(Check::Value("[data-field='review.thread']", "Pat: Check totals")),
             Action::Into("[data-field='review.author']", "Sam"),
             Action::Into("[data-field='review.text']", "Checked"),
