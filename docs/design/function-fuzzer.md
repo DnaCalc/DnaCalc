@@ -1,6 +1,6 @@
 # The function fuzzer (`cargo xtask fuzz smart`)
 
-One program looks for worksheet functions that answer otherwise than Excel (dc-ztvv.26). It takes the
+One program looks for worksheet functions that answer otherwise than Excel (dc-ztvv.26.134). It takes the
 place of the steered, sweep, deep, fractal and patient-zero fuzzers. The workbook fuzzer is a program of its
 own ([workbook-fuzzer.md](workbook-fuzzer.md)) and shares its core, `tools/smart-fuzz`.
 
