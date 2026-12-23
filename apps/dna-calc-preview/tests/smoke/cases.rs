@@ -24666,6 +24666,52 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-flud4: the browser's own route: an .xlam a person chooses, and what only Windows can load.
+    Case {
+        name: "Add-ins loads an .xlam from a file, its functions calculate, and unloading takes them away",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "=Twice(21)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "#NAME?")),
+            Action::WriteDownload("Fast.xll", b"MZ"),
+            Action::WriteDownload("Twice.xlam", include_bytes!("../fixtures/twice.xlam")),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.options']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.add-ins']"),
+            Action::Wait(Check::Rendered("[data-dialog='add-ins'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::TextContains("[data-dialog='add-ins']", "A COM add-in is part of Windows")),
+            Action::UploadDownloadsTo(&["Fast.xll"], "add-in-file"),
+            Action::Wait(Check::TextContains("add-ins-notice", "An XLL is a Windows program file")),
+            Action::Wait(Check::Absent("[data-add-in]")),
+            // Macro security is Off when a page opens, and the window says where to change it.
+            Action::UploadDownloadsTo(&["Twice.xlam"], "add-in-file"),
+            Action::Wait(Check::TextContains("[data-add-in=Twice][data-state=Failed]", "Macro security is Off")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Attr("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)", "aria-pressed", "true")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.options']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.add-ins']"),
+            Action::Click("[data-add-in=Twice] input"),
+            Action::Wait(Check::TextContains("[data-add-in=Twice][data-state=Held]", "waits for your approval")),
+            Action::Wait(Check::Text("[data-cell=A1]", "#NAME?")),
+            Action::Click("add-in-approve"),
+            Action::Wait(Check::TextContains("[data-add-in=Twice][data-state=Loaded]", "Functions: QUARTER, TWICE")),
+            Action::Wait(Check::Js("its box is ticked", "document.querySelector('[data-add-in=Twice] input').checked")),
+            Action::Wait(Check::Text("[data-cell=A1]", "42")),
+            Action::Click("[data-add-in=Twice] input"),
+            Action::Wait(Check::Rendered("[data-add-in=Twice][data-state=NotLoaded]", true)),
+            Action::Wait(Check::Text("[data-cell=A1]", "#NAME?")),
+            Action::Click("add-in-remove"),
+            Action::Wait(Check::Absent("[data-add-in]")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+        ],
+        checks: &[Check::Text("[data-cell=A1]", "#NAME?")],
+    },
     Case {
         name: "Fill > Across Worksheets copies the contents to the other selected worksheet",
         actions: &[
@@ -24804,7 +24850,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 655;
+const DIALOG_CASES: usize = 656;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29386,9 +29432,10 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-print-threads", 647),
     dialog_single_case("pivot-sort", 648),
     dialog_single_case("classic-rows-hidden-to-the-end", 649),
-    dialog_single_case("classic-fill-across", 650),
-    dialog_single_case("classic-comments-pane", 651),
-    dialog_single_case("classic-apply-names", 652),
-    dialog_single_case("classic-data-table", 653),
-    dialog_single_case("classic-watch-window", 654),
+    dialog_single_case("add-ins", 650),
+    dialog_single_case("classic-fill-across", 651),
+    dialog_single_case("classic-comments-pane", 652),
+    dialog_single_case("classic-apply-names", 653),
+    dialog_single_case("classic-data-table", 654),
+    dialog_single_case("classic-watch-window", 655),
 ];

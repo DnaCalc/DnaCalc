@@ -1,5 +1,6 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
+mod addins;
 mod agent;
 mod application_input;
 mod file_grants;
@@ -53,6 +54,10 @@ mod waiting_macro;
 mod watched;
 mod wire_session;
 
+pub use addins::{
+    AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, page_addin_routes,
+    vba_addin_features, vba_addin_grant,
+};
 pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
 pub use macros::{MacroCarrier, RunningProject};
@@ -145,6 +150,8 @@ struct State {
     /// The application's RTD client (a loaded add-in set's), carried into each workbook this
     /// view opens, behind the model clock when there is one.
     rtd_connector: Option<Rc<dyn calc_host::RtdConnector>>,
+    /// The add-ins of the program, when it offers them.
+    addins: Option<Rc<AddinDesk>>,
     macros: macros::MacroSession,
     selection_seq: u64,
     selection: HostSelection,
@@ -730,6 +737,7 @@ impl SkinHost {
                 host_profile,
                 external_functions: None,
                 rtd_connector: None,
+                addins: None,
                 macros: Default::default(),
                 selection_seq: 1,
                 selection_cause: SelectionCause::Open,
@@ -798,6 +806,7 @@ impl SkinHost {
                 last_save: 0,
                 last_look: state.look_revision,
                 last_proposal: 0,
+                last_addins: 0,
                 last_macro: 0,
                 next_watch: 1,
                 next_publication: 1,
@@ -957,6 +966,7 @@ struct Local {
     last_save: u64,
     last_look: u64,
     last_proposal: u64,
+    last_addins: u64,
     last_macro: u64,
     next_watch: u64,
     next_publication: u64,
@@ -1528,6 +1538,10 @@ impl WorkbookPort for Connection {
                 self.choose_macro_mode(&mut state, mode)?;
                 return Ok(before);
             }
+            Operation::Addin(command) => {
+                self.ask_addins(&state, |desk, mode| desk.ask(command, mode))?;
+                return Ok(before);
+            }
             Operation::RunMacro { approval } => {
                 let receipt = self.run_macro(&mut state, approval, None)?.expect("a run nobody can answer later ends");
                 return receipt.error.map_or(Ok(receipt.stamp), Err);
@@ -1890,6 +1904,8 @@ impl WorkbookPort for Connection {
         let baseline_changed = local.last_baseline != state.baseline_revision;
         let saved = local.last_save != state.save_revision;
         let macro_changed = local.last_macro != state.macros.epoch;
+        let addins = state.addins.as_ref().map_or(0, |desk| desk.revision());
+        let addins_changed = local.last_addins != addins;
         let proposals_changed = local.last_proposal != state.proposal_revision;
         for (&watch, slot) in &mut local.watches {
             let completed_snapshot = matches!(slot.query, WorkbookQuery::ConsistentBindings { .. })
@@ -1905,6 +1921,7 @@ impl WorkbookPort for Connection {
                 && !((chart_changed || macro_changed) && matches!(slot.query, WorkbookQuery::Summary))
                 && !(saved && matches!(slot.query, WorkbookQuery::Summary | WorkbookQuery::CloseSummary))
                 && !(proposals_changed && matches!(slot.query, WorkbookQuery::Proposals | WorkbookQuery::AgentChat | WorkbookQuery::Summary))
+                && !(addins_changed && matches!(slot.query, WorkbookQuery::Addins))
                 && !(baseline_changed && matches!(
                     slot.query,
                     WorkbookQuery::NumericComparison { .. }
@@ -1998,6 +2015,7 @@ impl WorkbookPort for Connection {
         local.last_baseline = state.baseline_revision;
         local.last_save = state.save_revision;
         local.last_proposal = state.proposal_revision;
+        local.last_addins = addins;
         local.last_macro = state.macros.epoch;
         if updates.is_empty() && events.is_empty() && prior == Some(stamp) {
             return Ok(None);
@@ -2171,6 +2189,9 @@ impl Connection {
             (Message::WorkbookRequest(WorkbookRequest::HoldSecret), Some(bytes)) => {
                 self.hold_secret(bytes).map(|handle| (WorkbookReply::SecretHeld(handle), None))
             }
+            (Message::WorkbookRequest(WorkbookRequest::OfferAddin { name }), Some(bytes)) => self
+                .ask_addins(&self.host.borrow(), |desk, mode| desk.offer(name, bytes, mode))
+                .map(|()| (WorkbookReply::Accepted, None)),
             (Message::WorkbookRequest(WorkbookRequest::SaveCopy { workbook }), None) => {
                 self.save_copy(workbook).map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
             }
@@ -2299,6 +2320,7 @@ impl Connection {
             || local.last_look != state.look_revision
             || local.last_macro != state.macros.epoch
             || local.last_proposal != state.proposal_revision
+            || local.last_addins != state.addins.as_ref().map_or(0, |desk| desk.revision())
     }
 
     /// What there is to send: surface messages first, which wait for nothing, then one atomic update. A
@@ -2529,6 +2551,7 @@ impl Connection {
             WorkbookRequest::Open { .. } => return Err(invalid("The workbook file is missing")),
             WorkbookRequest::GrantFile { .. } => return Err(invalid("A granted file needs a binary carrier")),
             WorkbookRequest::HoldSecret => return Err(invalid("A password needs a binary carrier")),
+            WorkbookRequest::OfferAddin { .. } => return Err(invalid("The add-in file is missing")),
             WorkbookRequest::BlankWorkbook => return Err(invalid("A new workbook needs a binary carrier")),
             WorkbookRequest::ReadCustomization { .. } => return Err(invalid("The settings file is missing")),
             WorkbookRequest::WriteCustomization { .. } => return Err(invalid("A settings file needs a binary carrier")),

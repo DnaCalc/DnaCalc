@@ -400,7 +400,7 @@ pub fn calculate_now(shell: &Shell, session: &RefCell<HostSession>) -> Result<()
 pub fn run(
     shell: &Shell,
     addins: &mut AddinHost,
-    vba_addins: &crate::vba_addins::VbaAddins,
+    vba_addins: &calc_host_vba::VbaAddins,
     session: &Rc<RefCell<HostSession>>,
     opened: Opened,
     workbook_name: &str,
@@ -424,8 +424,7 @@ pub fn run(
     addins.native().set_status_sink(Rc::new(RuntimeStatus(runtime)))?;
     let mut book = session.borrow_mut();
     book.set_rtd_connector(rtd.clone());
-    let mut functions = addins.callables_with_early_execution(early_execution)?;
-    vba_addins.add_functions(&mut functions)?;
+    let mut functions = vba_addins.functions(&addins.callables_with_early_execution(early_execution)?)?;
     match &project {
         Some(project) => {
             functions.add_from(&project.functions())?;

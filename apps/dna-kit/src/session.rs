@@ -1590,6 +1590,16 @@ impl Session {
         });
     }
 
+    /// Gives the program an add-in's file to list and load. How the loading goes is on the watched list.
+    pub(crate) fn offer_addin(
+        self, name: String, bytes: Vec<u8>, complete: impl FnOnce(Result<(), Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.offer_addin(name, bytes, complete);
+            Changes::default()
+        });
+    }
+
     /// Requests the current workbook as a file, with its active view.
     pub fn save_copy(self, complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static) {
         self.update(|client| client.save_copy(complete));

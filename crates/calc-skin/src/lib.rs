@@ -7,6 +7,7 @@ pub mod query;
 pub mod site;
 pub mod tiles;
 
+mod addins;
 mod calculation;
 mod cell_format;
 mod chat;
@@ -39,6 +40,7 @@ mod workbook;
 pub use calc_session_types::{address, grid, metrics, print};
 pub use calc_session_types::*;
 pub use calc_syntax::{AnchorId, DocId, InvalidId, NoteId};
+pub use addins::*;
 pub use calculation::*;
 pub use cell_format::*;
 pub use chat::*;

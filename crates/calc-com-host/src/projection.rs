@@ -477,6 +477,18 @@ impl Projection {
             .map_err(message)
     }
 
+    /// The registered COM add-ins, when the application admits them.
+    pub fn com_addins(&self) -> Result<Vec<crate::ComAddin>, String> {
+        self.state.apartment.check().map_err(message)?;
+        self.state.office.listed().map_err(message)
+    }
+
+    /// Connect or disconnect a registered COM add-in until the application ends.
+    pub fn connect_com_addin(&self, progid: &str, connect: bool) -> Result<(), String> {
+        self.state.apartment.check().map_err(message)?;
+        self.state.office.connect_listed(progid, connect).map_err(message)
+    }
+
     pub fn close_addins(&self) -> Result<(), String> {
         self.state.apartment.check().map_err(message)?;
         let xll = self.state.host.close();
@@ -545,7 +557,7 @@ impl Drop for Projection {
         drop(application);
     }
 }
-fn message(error: AutoError) -> String {
+pub(crate) fn message(error: AutoError) -> String {
     error.description()
 }
 use windows::Win32::System::Variant::VARIANT;

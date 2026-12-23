@@ -14,6 +14,10 @@ pub(crate) struct Module {
     /// The measured xlOil 0.22.1 loader is a Windows image: never true here.
     pub(crate) measured_xloil: bool,
     pub(crate) delay_cleanup: Cell<bool>,
+    /// Its functions are left out of the published tables (`XllHost::withdraw`).
+    pub(crate) withdrawn: Cell<bool>,
+    /// Its functions that finished a call while RTD ran, as the owner's tables name them.
+    pub(crate) rtd_providers: std::cell::RefCell<std::collections::BTreeSet<crate::RtdProvider>>,
     /// A native async handle was issued for a function of this module. Its add-in thread may run
     /// module code after `xlAsyncReturn`, so the image stays loaded: `Drop` never calls `dlclose`.
     pub(crate) async_issued: Cell<bool>,
@@ -152,6 +156,8 @@ impl Module {
             path,
             measured_xloil: false,
             delay_cleanup: Cell::new(false),
+            withdrawn: Cell::new(false),
+            rtd_providers: Default::default(),
             async_issued: Cell::new(false),
             auto_free12: std::cell::OnceCell::new(),
             address_lookups: Cell::new(0),

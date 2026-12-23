@@ -237,6 +237,9 @@ query!(
     /// What the workbook's file states of it as a document.
     PropertiesOf {} => crate::WorkbookProperties, |_: &PropertiesOf| WorkbookQuery::Properties);
 query!(
+    /// The add-ins of the program that runs the workbook.
+    AddinsOf {} => crate::AddinList, |_: &AddinsOf| WorkbookQuery::Addins);
+query!(
     /// What Page Setup shows for a worksheet.
     PageSetupOf { sheet: Sheet } => crate::PageSettings,
     |q: &PageSetupOf| WorkbookQuery::PageSetup { sheet: q.sheet });

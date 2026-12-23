@@ -711,6 +711,47 @@ impl Office {
         Ok(())
     }
 
+    /// The registered add-ins this application may connect, without those a loaded XLL brought: they are its own.
+    /// Nothing is connected by listing them.
+    pub fn listed(&self) -> Result<Vec<crate::ComAddin>> {
+        if self.addin_mode.get() != AddinMode::Registered {
+            return Ok(Vec::new());
+        }
+        let collection = self.addins()?;
+        self.refresh(&collection, true)?;
+        let state = self.state()?;
+        let names = registered_addins(true).unwrap_or_default();
+        Ok(self
+            .children(&collection)
+            .iter()
+            .filter_map(|node| {
+                let data = node.addin.borrow().clone()?;
+                let name = names
+                    .iter()
+                    .find(|named| named.progid.eq_ignore_ascii_case(&data.progid))
+                    .map(|named| named.friendly_name.clone())
+                    .unwrap_or_default();
+                (!Self::is_xll(&state, &data.server)).then(|| crate::ComAddin {
+                    progid: data.progid.clone(),
+                    name,
+                    connected: data.connected.get(),
+                    error: data.failure.get().map(|code| crate::projection::message(AutoError::Status(code))),
+                })
+            })
+            .collect())
+    }
+
+    /// Connect or disconnect one of [`Self::listed`] for this run of the application, as a person does in
+    /// Excel's COM Add-ins dialog. Its registration stays as it is.
+    pub fn connect_listed(&self, progid: &str, connect: bool) -> Result<()> {
+        let collection = self.addins()?;
+        let node = self.children(&collection).into_iter().find(|node| {
+            node.addin.borrow().as_ref().is_some_and(|data| data.progid.eq_ignore_ascii_case(progid))
+        });
+        let change = if connect { Connection::AfterStartup } else { Connection::UserClosed };
+        self.connect(&node.ok_or(AutoError::Status(DISP_E_BADINDEX.0))?, change)
+    }
+
     fn is_xll(state: &State, server: &Server) -> bool {
         matches!(server, Server::InProcess(path) if state.host.contains_loaded_module(path))
     }

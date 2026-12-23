@@ -2778,6 +2778,14 @@
    "kind": "button",
    "command": "grid.clear-outline"
   },
+  "AddInManager": {
+   "kind": "button",
+   "command": "classic.add-ins"
+  },
+  "ComAddInsDialog": {
+   "kind": "button",
+   "command": "classic.add-ins"
+  },
   "StatusWorkbookStatistics": {
    "kind": "button",
    "command": "classic.workbook-statistics"

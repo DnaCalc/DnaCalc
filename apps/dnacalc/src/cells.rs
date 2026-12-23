@@ -416,7 +416,7 @@ fn run_open(cli: &Cli, answers: &DialogAnswers) -> Result<(Value, u8), Failure> 
             .find(|sheet| Some(sheet.id()) == id)
             .map(|sheet| sheet.name().text().to_string_lossy())
     };
-    let addins: Vec<_> = book.vba_addins.list().collect();
+    let addins: Vec<_> = crate::application_addins::list_vba(&book.vba_addins);
     let code = u8::from(
         addins.iter().any(|addin| !addin.notes.is_empty()) ||
         !failures.is_empty() || events.omitted > 0 || calculation.is_err() || actions.is_err(),
