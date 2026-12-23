@@ -1,7 +1,10 @@
 use crate::callbacks::Frame;
 use crate::host::{Addin, Registration};
 use crate::wire::{In, Out};
-use calc_func::{ReferenceRead, UserFunction, UserFunctionContext, UserReevaluationReason};
+use calc_func::{
+    ReferenceRead, UserFunction, UserFunctionContext, UserFunctionInvocation, UserFunctionStep, UserInvocationFrame,
+    UserReevaluationReason, new_async_request,
+};
 use calc_value::{CalcValue, CoreRef, WorksheetErrorCode};
 use calc_xll_values::*;
 use std::fmt;
@@ -22,9 +25,6 @@ impl fmt::Debug for PageFunction {
 /// The type codes `guest.js` calls the procedure with, the result's first.
 pub(crate) fn codes(signature: &XllSignature) -> Result<Vec<&'static str>, String> {
     use XllType::*;
-    if signature.asynchronous {
-        return Err("dc-snz.23: asynchronous functions are not supported in a page yet".into());
-    }
     let code = |kind: &XllType| {
         Ok(match kind {
             Double => "B",
@@ -43,6 +43,8 @@ pub(crate) fn codes(signature: &XllSignature) -> Result<Vec<&'static str>, Strin
             Fp12 => "K%",
             Oper12 => "Q",
             Oper12Reference => "U",
+            AsyncHandle => "X",
+            Void if signature.asynchronous => ">",
             // The Excel 4 types (`xloper`, narrow text and FP) and what native code changes in place.
             kind => return Err(format!("dc-snz.2: its type {kind:?} is not supported in a page")),
         })
@@ -63,16 +65,41 @@ impl PageFunction {
     }
 }
 
-/// Call a registered function: the native host's order of preparing arguments, entering and reading back.
+/// Call a registered function and wait for its value.
 pub(crate) fn invoke(
     addin: &Rc<Addin>,
     registration: &Rc<Registration>,
     arguments: &[CalcValue],
-    mut context: Option<&mut dyn UserFunctionContext>,
+    context: Option<&mut dyn UserFunctionContext>,
 ) -> Result<CalcValue, String> {
+    match enter(addin, registration, arguments, context, None)? {
+        Entered::Value(value) => Ok(value),
+        Entered::Waiting => unreachable!("only a call with a request waits"),
+    }
+}
+
+enum Entered {
+    Value(CalcValue),
+    /// The add-in answers with `xlAsyncReturn`.
+    Waiting,
+}
+
+/// Enter a registered function: the native host's order of preparing arguments, entering and reading back.
+/// `awaited` is the number an asynchronous function hands to `xlAsyncReturn`.
+fn enter(
+    addin: &Rc<Addin>,
+    registration: &Rc<Registration>,
+    arguments: &[CalcValue],
+    mut context: Option<&mut dyn UserFunctionContext>,
+    awaited: Option<u64>,
+) -> Result<Entered, String> {
+    let failed = |error| Ok(Entered::Value(CalcValue::error(error)));
     let signature = &registration.signature;
     if !registration.is_live() || addin.state.borrow().closed {
-        return Ok(CalcValue::error(WorksheetErrorCode::Name));
+        return failed(WorksheetErrorCode::Name);
+    }
+    if signature.asynchronous != awaited.is_some() {
+        return Err("dc-snz.23: an asynchronous function needs a calculation that can wait for it".into());
     }
     if signature.volatile
         && let Some(context) = &mut context
@@ -80,9 +107,11 @@ pub(crate) fn invoke(
         context.set_volatile(true);
     }
     let codes = codes(signature)?;
-    if arguments.len() > signature.arguments.len() {
-        return Err(format!("XLL expects at most {} arguments", signature.arguments.len()));
+    let most = signature.arguments.len() - usize::from(signature.asynchronous);
+    if arguments.len() > most {
+        return Err(format!("XLL expects at most {most} arguments"));
     }
+    let mut arguments = arguments.iter();
     let mut request = Out::default();
     request.u8(2);
     request.name(&registration.procedure);
@@ -91,8 +120,12 @@ pub(crate) fn invoke(
         request.name(code);
     }
     let here = context.as_ref().and_then(|context| context.caller()).map(|cell| cell.sheet());
-    for (index, kind) in signature.arguments.iter().enumerate() {
-        let mut value = arguments.get(index).cloned().unwrap_or_else(CalcValue::missing);
+    for kind in &signature.arguments {
+        if *kind == XllType::AsyncHandle {
+            request.number(awaited.unwrap_or_default() as f64);
+            continue;
+        }
+        let mut value = arguments.next().cloned().unwrap_or_else(CalcValue::missing);
         if !kind.allows_reference()
             && let Some(reference) = value.as_reference()
         {
@@ -105,12 +138,12 @@ pub(crate) fn invoke(
         }
         if let Some(scalar) = kind.scalar() {
             if value.as_error().is_some() {
-                return Ok(CalcValue::error(WorksheetErrorCode::Value));
+                return failed(WorksheetErrorCode::Value);
             }
             value = match coerce(value, scalar) {
                 Ok(value) => value,
                 Err((_, why)) if why.contains("dc-snz.") => return Err(why),
-                Err(_) => return Ok(CalcValue::error(WorksheetErrorCode::Value)),
+                Err(_) => return failed(WorksheetErrorCode::Value),
             };
         }
         put(*kind, &value, &mut request, &mut addin.state.borrow_mut().sheets, here)?;
@@ -123,8 +156,11 @@ pub(crate) fn invoke(
         return Err(UNCALCED_RETURN.into());
     }
     let reply = reply?;
+    if awaited.is_some() {
+        return Ok(Entered::Waiting);
+    }
     let returned = In(&reply).operand(&addin.state.borrow().sheets, here)?;
-    returned.value.map(normalize_return)
+    returned.value.map(|value| Entered::Value(normalize_return(value)))
 }
 
 /// One argument as `guest.js` takes it for its type.
@@ -184,7 +220,53 @@ fn put(
     }
 }
 
+/// An asynchronous call that was entered. Dropped while it waits, because its formula was calculated anew, edited
+/// or removed, what the add-in returns for it later is dropped too.
+#[derive(Debug)]
+struct AsyncCall {
+    addin: Rc<Addin>,
+    request: u64,
+    /// Its value, when the function was not entered: an argument has no value of its type.
+    value: Option<CalcValue>,
+}
+
+impl UserFunctionInvocation for AsyncCall {
+    fn resume(&mut self, context: &mut dyn UserFunctionContext, _quantum: u64) -> Result<UserFunctionStep, String> {
+        let request = self.request;
+        Ok(match self.value.take().or_else(|| context.take_async_result(request)) {
+            Some(value) => UserFunctionStep::Complete(value),
+            None => UserFunctionStep::Awaiting { request },
+        })
+    }
+}
+
+impl Drop for AsyncCall {
+    fn drop(&mut self) {
+        self.addin.state.borrow_mut().waiting.remove(&self.request);
+    }
+}
+
 impl UserFunction for PageFunction {
+    fn begin_call(
+        &self,
+        arguments: &[CalcValue],
+        _frame: UserInvocationFrame,
+        context: &mut dyn UserFunctionContext,
+    ) -> Result<Option<Box<dyn UserFunctionInvocation>>, String> {
+        let live = self.registration.is_live() && !self.addin.state.borrow().closed;
+        if !live || !self.registration.signature.asynchronous {
+            return Ok(None);
+        }
+        let request = new_async_request();
+        let mut call = AsyncCall { addin: self.addin.clone(), request, value: None };
+        self.addin.state.borrow_mut().waiting.insert(request);
+        let entered = enter(&self.addin, &self.registration, arguments, Some(&mut *context), Some(request));
+        if let Entered::Value(value) = entered.map_err(|why| told(why, context))? {
+            call.value = Some(value);
+        }
+        Ok(Some(Box::new(call)))
+    }
+
     /// A `#` function reads the last calculated value; the others are called again once a cell is ready.
     fn cached_reads(&self) -> bool {
         self.registration.signature.macro_equivalent
@@ -204,12 +286,14 @@ impl UserFunction for PageFunction {
         arguments: &[CalcValue],
         context: &mut dyn UserFunctionContext,
     ) -> Result<CalcValue, String> {
-        let result = self.invoke(arguments, Some(&mut *context));
-        if let Err(why) = &result
-            && let Some(owner) = crate::callbacks::owner(why)
-        {
-            context.refuse_by("an XLL invocation capability is not modelled", owner);
-        }
-        result
+        self.invoke(arguments, Some(&mut *context)).map_err(|why| told(why, context))
     }
+}
+
+/// Tell the calculation too, when the reason is something not built.
+fn told(why: String, context: &mut dyn UserFunctionContext) -> String {
+    if let Some(owner) = crate::callbacks::owner(&why) {
+        context.refuse_by("an XLL invocation capability is not modelled", owner);
+    }
+    why
 }

@@ -5214,6 +5214,13 @@ mod ui29_chart_tests {
             }
             let mut saved = Vec::new();
             book.save(&calc_host::SavePolicy::default(), &mut saved).unwrap_or_else(|error| panic!("{kind}: {error}"));
+            // Bubbles that lie over each other all show (Excel 16.0.20625).
+            if kind == "bubble" {
+                let document = calc_doc::open(Arc::new(MemorySource::new(saved.clone())), &OpenPolicy::default()).unwrap();
+                let part = String::from_utf8(document.package().read_part("xl/charts/dnaChart.xml").unwrap()).unwrap();
+                assert_eq!(part.matches("<a:alpha val=\"75000\"/>").count(), series, "{part}");
+                assert!(first.contains("fill-opacity=\"0.75\""), "{first}");
+            }
             // Excel refuses the whole file when one of these charts has no style or no colors, and shows no title whose
             // look is stated without its text (dc-zjsg.6).
             if plot.starts_with("cx:") {

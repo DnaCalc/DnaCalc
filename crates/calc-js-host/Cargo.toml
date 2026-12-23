@@ -34,7 +34,7 @@ boa_engine = { version = "=0.22.0", optional = true, default-features = false }
 wasm-bindgen = { version = "=0.2.117", optional = true }
 js-sys = { version = "=0.3.94", optional = true }
 wasm-bindgen-futures = { version = "=0.4.67", optional = true }
-web-sys = { version = "=0.3.94", optional = true, features = ["Worker", "Blob", "BlobPropertyBag", "Url"] }
+web-sys = { version = "=0.3.94", optional = true, features = ["Worker", "Blob", "MessageEvent", "BlobPropertyBag", "Url"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.67"

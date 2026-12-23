@@ -404,6 +404,14 @@ impl HostState {
         }
         self.calc_events.extend(events);
     }
+    /// Whether a calculation waits for a JavaScript function's Promise.
+    pub(crate) fn awaits_promise(&self) -> bool {
+        self.work.as_ref().is_some_and(|work| {
+            work.pending_async()
+                .any(|token| self.functions.provider_kind(token.provider) == Some(calc_fml::CallableProvider::JavaScript))
+        })
+    }
+
     /// List the asynchronous return tokens owned by the current calculation.
     pub fn pending_async(&self) -> Vec<calc_engine::contract::AsyncToken> {
         self.work

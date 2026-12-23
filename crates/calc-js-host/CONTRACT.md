@@ -50,11 +50,16 @@ The host also bounds decoded results. Limits apply at module initialization
 and invocation. Exhausting a limit produces an execution diagnostic.
 A completed worksheet value survives deadline cleanup.
 
-Promise completion and cancellation belong in the adapter's
-`UserFunction::begin_call` path and an extension to `JsEngine` for pending
-jobs (dc-26wtr.6). Streaming can extend the same invocation boundary for
-`setResult` and `onCanceled` (dc-26wtr.7). The synchronous adapter emits
-typed refusals for these calls. The shared-runtime webview and manifest
+A function that returns a Promise calculates where the engine runs the script's jobs between
+calls, which today is the browser Worker (`waits_for_promises`). `UserFunction::begin_call` starts
+it with `invoke_async` and leaves the cell waiting; the host asks `JsAddin::take_settled` when
+`BrowserWorker::on_settled` says so, and completes the calculation with each result. A rejected
+Promise is `#VALUE!`, or the `CustomFunctions.Error` it was rejected with. A call nobody waits for
+any more is cancelled: its `onCanceled` runs and its result is dropped. When a Worker is ended at
+its deadline, the calls that waited in it are `#VALUE!`. The deadline bounds each entry into the
+script, not how long a Promise takes. The embedded engines, and any call outside a calculation,
+still refuse a Promise by name (dc-26wtr.6), and every engine refuses streaming (dc-26wtr.7).
+The shared-runtime webview and manifest
 discovery are part of the Office.js add-in host (dc-17spk.5). Excel-backed
 cross-UDF parity, including coercions and edge cases, belongs to dc-17spk.22.
 

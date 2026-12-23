@@ -4,10 +4,10 @@
 use crate::wire::{In, Out};
 use crate::{AddinLink, PageXll, Serve};
 use calc_fml::CallableTable;
-use calc_func::{ReferenceRead, UserFunctionContext};
+use calc_func::{ReferenceRead, UserFunctionContext, UserFunctionStep, UserInvocationFrame};
 use calc_value::{CalcValue, CellKey, ExcelText, GridArea, IdAllocator, ReferenceLike, SheetId, WorksheetErrorCode};
 use calc_xll_values::*;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 fn text(text: &str) -> CalcValue {
@@ -50,15 +50,24 @@ struct StandIn {
     given: RefCell<Vec<u8>>,
     /// What the calls it made from its functions answered.
     answers: RefCell<Vec<(i32, Vec<u8>)>>,
+    /// What it has returned with xlAsyncReturn.
+    settled: RefCell<Vec<(u64, Result<Vec<u8>, String>)>>,
+    ended: Cell<bool>,
 }
 
 impl StandIn {
     fn new(functions: Functions) -> Rc<Self> {
-        Rc::new(Self { functions, given: RefCell::default(), answers: RefCell::default() })
+        Rc::new(Self { functions, given: RefCell::default(), answers: RefCell::default(), settled: RefCell::default(), ended: Cell::new(false) })
     }
 }
 
 impl AddinLink for StandIn {
+    fn take_settled(&self) -> Vec<(u64, Result<Vec<u8>, String>)> {
+        self.settled.take()
+    }
+    fn ended(&self) -> bool {
+        self.ended.get()
+    }
     fn request(&self, request: &[u8], serve: Serve<'_>) -> Result<Vec<u8>, String> {
         let mut request = In(request);
         let op = request.u8().unwrap();
@@ -115,12 +124,14 @@ struct Formula {
     cell: CellKey,
     pending: bool,
     refused: Vec<&'static str>,
+    /// What a call that waits has been answered.
+    result: Option<(u64, CalcValue)>,
 }
 
 impl Formula {
     fn new() -> Self {
         let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
-        Self { cell: CellKey::new(sheet, 2, 2).unwrap(), pending: false, refused: Vec::new() }
+        Self { cell: CellKey::new(sheet, 2, 2).unwrap(), pending: false, refused: Vec::new(), result: None }
     }
 
     fn reference(&self) -> CalcValue {
@@ -134,6 +145,9 @@ impl Formula {
 }
 
 impl UserFunctionContext for Formula {
+    fn take_async_result(&mut self, request: u64) -> Option<CalcValue> {
+        self.result.take_if(|(answered, _)| *answered == request).map(|(_, value)| value)
+    }
     fn caller(&self) -> Option<CellKey> {
         Some(self.cell)
     }
@@ -164,7 +178,7 @@ fn an_add_in_registers_its_functions_and_loses_them_when_it_closes() {
     let addin = StandIn::new(&[("Echo", "QQ"), ("Later", ">QX")]);
     let (xll, functions) = open(&addin);
     assert_eq!(xll.names(), ["ECHO", "LATER"]);
-    assert!(xll.notes().iter().any(|note| note.starts_with("LATER cannot calculate in a page")), "{:?}", xll.notes());
+    assert!(xll.notes().is_empty(), "{:?}", xll.notes());
 
     let mut formula = Formula::new();
     assert_eq!(formula.call(&functions, "echo", &[text("a")]).unwrap(), text("a"));
@@ -172,6 +186,7 @@ fn an_add_in_registers_its_functions_and_loses_them_when_it_closes() {
     // An omitted argument arrives as xltypeMissing, and a result of that type shows 0.
     assert_eq!(formula.call(&functions, "ECHO", &[]).unwrap(), CalcValue::number(0.));
     assert_eq!(addin.given.borrow()[0], 6);
+    // Only a calculation can wait: what calls a function for its value at once cannot.
     assert!(formula.call(&functions, "LATER", &[]).is_err());
     assert_eq!(formula.refused, ["an XLL invocation capability is not modelled"]);
 
@@ -272,4 +287,46 @@ fn an_add_in_that_cannot_register_does_not_load() {
     // `Q%` is no type.
     let why = PageXll::open("Tools.wasm", StandIn::new(&[("Echo", "Q%")])).err().unwrap();
     assert!(why.contains("could not start") && why.contains("Q%"), "{why}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_asynchronous_function_answers_when_the_add_in_returns_its_value() {
+    let addin = StandIn::new(&[("Later", ">QBX")]);
+    let (xll, functions) = open(&addin);
+    let mut formula = Formula::new();
+    let later = functions.resolve(functions.bind(None, "LATER").unwrap()).unwrap().clone();
+    let start = |formula: &mut Formula, value: CalcValue| {
+        let frame = UserInvocationFrame::new(None, Rc::new(()));
+        let mut call = later.begin_call(&[text("a"), value], frame, formula).unwrap().unwrap();
+        let step = call.resume(formula, 1).unwrap();
+        (call, step)
+    };
+    let waits = |step: UserFunctionStep| match step {
+        UserFunctionStep::Awaiting { request } => request,
+        step => panic!("{step:?}"),
+    };
+    let (mut first, step) = start(&mut formula, CalcValue::number(3.));
+    let one = waits(step);
+    // The add-in gets its two arguments and the request in place of its handle.
+    let expected = [plain(&text("a")), plain(&CalcValue::number(3.)), plain(&CalcValue::number(one as f64))].concat();
+    assert_eq!(*addin.given.borrow(), expected);
+    assert!(xll.take_settled().is_empty());
+
+    let (second, step) = start(&mut formula, CalcValue::number(4.));
+    let two = waits(step);
+    drop(second);
+    // The second formula was edited meanwhile: only the first has something to take.
+    *addin.settled.borrow_mut() = vec![(two, Ok(plain(&CalcValue::number(8.)))), (one, Ok(plain(&CalcValue::number(6.))))];
+    formula.result = xll.take_settled().pop();
+    assert!(xll.take_settled().is_empty());
+    assert!(matches!(first.resume(&mut formula, 1), Ok(UserFunctionStep::Complete(value)) if value == CalcValue::number(6.)));
+
+    // An argument without a value of its type never reaches the add-in.
+    let (_, step) = start(&mut formula, text("no number"));
+    assert!(matches!(step, UserFunctionStep::Complete(value) if value == CalcValue::error(WorksheetErrorCode::Value)));
+
+    let (_third, step) = start(&mut formula, CalcValue::number(5.));
+    addin.ended.set(true);
+    assert_eq!(xll.take_settled(), [(waits(step), CalcValue::error(WorksheetErrorCode::Value))]);
 }

@@ -546,6 +546,13 @@ pub enum SparklineChange {
         /// The color.
         color: calc_doc_model::StyleColor,
     },
+    /// The colors of a style of the Sparkline Style gallery for the group holding the sparkline in `cell`.
+    Style {
+        /// Cell whose sparkline group is colored.
+        cell: CellKey,
+        /// The style's place in [`crate::sparkline_styles`], from 1.
+        style: u8,
+    },
     /// The group holding the sparkline in `cell` given other data and other cells (Excel's Edit Group Location &
     /// Data), with its settings kept. Sparklines of other groups in those cells go.
     Place {
@@ -773,33 +780,20 @@ impl HostState {
     }
 }
 
-/// Excel's look for a sparkline it inserts: the first accent darkened by half, negative points in the second accent,
-/// a black axis, first and last points lightened (excel-answers, sparklines.xlsx).
+/// Excel's look for a sparkline it inserts: the first style of the gallery (excel-answers, sparklines.xlsx).
 fn new_group(kind: Option<String>, sparklines: Vec<calc_doc_model::Sparkline>) -> SparklineGroup {
-    let colour = |theme: &str, tint: Option<&str>| calc_doc_model::StyleColor {
-        theme: Some(theme.into()),
-        tint: tint.map(str::to_owned),
-        ..Default::default()
-    };
-    let darker = Some("-0.499984740745262");
-    let lighter = Some("0.39997558519241921");
-    let black = calc_doc_model::StyleColor { rgb: Some("FF000000".into()), ..Default::default() };
+    let style = crate::sparkline_styles().swap_remove(0);
     SparklineGroup {
         kind,
         empty_cells: Some("gap".into()),
-        colours: vec![
-            ("colorSeries".into(), colour("4", darker)),
-            ("colorNegative".into(), colour("5", None)),
-            ("colorAxis".into(), black),
-            ("colorMarkers".into(), colour("4", darker)),
-            ("colorFirst".into(), colour("4", lighter)),
-            ("colorLast".into(), colour("4", lighter)),
-            ("colorHigh".into(), colour("4", None)),
-            ("colorLow".into(), colour("4", None)),
-        ],
+        colours: style_colors(style),
         sparklines,
         ..Default::default()
     }
+}
+
+fn style_colors(style: crate::SparklineStyle) -> Vec<(String, calc_doc_model::StyleColor)> {
+    crate::SPARKLINE_COLORS.iter().map(|name| (*name).to_owned()).zip(style.colors).collect()
 }
 
 fn a1(at: CellKey) -> String {
@@ -927,7 +921,7 @@ impl SparklineChange {
         match &mut self {
             Self::Kind { cell, .. } | Self::Show { cell, .. } | Self::Colour { cell, .. } | Self::Option { cell, .. }
             | Self::Data { cell, .. } | Self::Ungroup { cell } | Self::Group { cell } | Self::DeleteGroup { cell }
-            | Self::Place { cell, .. } | Self::Switch { cell } | Self::Paint { cell, .. } | Self::Delete { cell } | Self::Add { cell, .. } => *cell = to,
+            | Self::Place { cell, .. } | Self::Switch { cell } | Self::Paint { cell, .. } | Self::Style { cell, .. } | Self::Delete { cell } | Self::Add { cell, .. } => *cell = to,
             Self::AddGroup { .. } | Self::Selected { .. } | Self::Several(_) => {}
         }
         self
@@ -1050,6 +1044,12 @@ fn apply(
                 Some((_, c)) => *c = colour,
                 None => colours.push((name.into(), colour)),
             }
+        }
+        SparklineChange::Style { cell, style } => {
+            let (g, _) = find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            let style = usize::from(style).checked_sub(1).and_then(|place| crate::sparkline_styles().into_iter().nth(place))
+                .ok_or_else(|| refusal("Choose a style from 1 to 36"))?;
+            groups[g].colours = style_colors(style);
         }
         SparklineChange::Option { cell, name, value } => {
             let (g, _) =

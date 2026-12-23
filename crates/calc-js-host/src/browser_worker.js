@@ -8,7 +8,9 @@
 // 1 boolean u8, 2 empty, 3 text, 4 error (u8 index; 7 is #CALC!), 5 matrix (u32 rows, u32 columns,
 // then the cells). Arguments use the same values, with an error spelled as text.
 // A guest's reply has raw bytes after its kind, and it can ask the host something first (kind 5, raw bytes).
-// The host then answers in the same buffer: flags[2] counts its answers, flags[3] is the length after the kind
+// A call that names a request may give a Promise. Its result then goes by message, [request, the same bytes],
+// since the host no longer waits. A guest sends the result of a request it left open the same way.
+// When a guest asks, the host answers in the same buffer: flags[2] counts its answers, flags[3] is the length after the kind
 // at byte 16, which is 0 for an answer, 1 for another request to work on meanwhile, 2 for a failure's text.
 (() => {
     "use strict";
@@ -21,6 +23,8 @@
     const Pending = Promise;
     const isFinite_ = Number.isFinite;
     const stringOf = String;
+    const whenSettled = Function.prototype.call.bind(Promise.prototype.then);
+    const Requests = Map;
     const parse = JSON.parse.bind(JSON);
     let helpers;
     const CODES = ["#NULL!", "#DIV/0!", "#VALUE!", "#REF!", "#NAME?", "#NUM!", "#N/A"];
@@ -33,9 +37,12 @@
             try { delete o[name]; } catch (_) { /* a non-configurable name stays */ }
         }
     }
-    let flags, dv, shared, guest, out = 16;
+    let flags, dv, shared, guest, out = 16, full = false;
     const need = n => {
-        if (out + n > dv.byteLength) throw new RangeError("result exceeds the browser bridge buffer");
+        if (out + n > dv.byteLength) {
+            full = true;
+            throw new RangeError("result exceeds the browser bridge buffer");
+        }
     };
     const u8 = v => { need(1); dv.setUint8(out++, v); };
     const u32 = v => { need(4); dv.setUint32(out, v, true); out += 4; };
@@ -57,6 +64,24 @@
         A.store(flags, 1, out - 16);
         A.add(flags, 0, 1);
         A.notify(flags, 0);
+    };
+    // A reply in bytes of its own: the host may be reading the shared buffer.
+    const apart = (kind, fill) => {
+        const held = [dv, shared, out];
+        try {
+            for (let size = 65536; ; size *= 16) {
+                const last = size >= held[0].byteLength;
+                const bytes = new ArrayBuffer(size);
+                dv = new DataView(bytes); shared = new Uint8Array(bytes); out = 0; full = false;
+                try { u8(kind); fill(); return shared.slice(0, out); } catch (e) {
+                    if (full && !last) continue;
+                    out = 0; u8(1); text(describe(e));
+                    return shared.slice(0, out);
+                }
+            }
+        } finally {
+            [dv, shared, out] = held;
+        }
     };
     const fail = (kind, e) => finish(kind, () => text(describe(e)));
 
@@ -147,25 +172,49 @@
         return args;
     };
 
+    // The calls whose Promise the host waits for, with the invocation object each function was given.
+    const waiting = new Requests();
+    const settle = (request, kind, fill) => {
+        if (waiting.delete(request)) tell([request, apart(kind, fill)]);
+    };
+    const cancel = request => {
+        const info = waiting.get(request);
+        waiting.delete(request);
+        if (info && typeof info.onCanceled === "function") info.onCanceled();
+    };
+    const errorIndex = e => {
+        const code = helpers.errorCode(e);
+        return typeof code === "string" ? CODES.indexOf(code) : -1;
+    };
+
     const invoke = m => {
         const implementation = helpers.lookup(m.id);
         if (!implementation) return fail(1, "function is not associated");
         let value;
+        const info = Object.create(null);
         try {
             const args = readArguments(m.args);
-            const info = Object.create(null);
             const given = parse(m.invocation);
             for (const key of Object.keys(given)) info[key] = given[key];
             info.isInValuePreview = false;
             args.push(info);
             value = implementation(...args);
         } catch (e) {
-            const code = helpers.errorCode(e);
-            const index = typeof code === "string" ? CODES.indexOf(code) : -1;
+            const index = errorIndex(e);
             if (index >= 0) return finish(0, () => { u8(4); u8(index); });
             return fail(1, e);
         }
-        if (value instanceof Pending) return finish(2);
+        if (value instanceof Pending) {
+            if (m.request !== undefined) {
+                waiting.set(m.request, info);
+                whenSettled(value, v => settle(m.request, 0, () => writeOutput(v, m.matrix)), e => {
+                    const index = errorIndex(e);
+                    if (index >= 0) settle(m.request, 0, () => { u8(4); u8(index); });
+                    else settle(m.request, 1, () => text(describe(e)));
+                });
+            }
+            return finish(2);
+        }
         finish(0, () => writeOutput(value, m.matrix));
     };
 
@@ -217,8 +266,11 @@
                     return finish(0);
                 case "call":
                     return invoke(m);
+                case "cancel":
+                    try { cancel(m.request); } catch (_) { /* the add-in's own fault, with nobody to tell */ }
+                    return;
                 case "guest": {
-                    const made = globalEval(m.source)(m.bytes, ask);
+                    const made = globalEval(m.source)(m.bytes, ask, (request, bytes) => tell([request, apart(0, () => raw(bytes))]));
                     if (made instanceof Pending) {
                         made.then(value => { guest = value; finish(0); }, e => fail(3, e));
                         return;

@@ -34,6 +34,10 @@ pub enum StaleCause {
     /// calculated, and no edit has committed since. The cause stands while a later recalculation
     /// of the same revision is in progress, until one publishes.
     RecalcFailed,
+    /// As [`Self::AwaitingRecalc`], while the recalculation waits for a JavaScript function's Promise. A cell
+    /// that never had a value shows #BUSY! meanwhile, as its dependents do; the others keep theirs (Excel
+    /// 16.0.20625, docs/research/async-mechanisms-excel.md, ww11).
+    AwaitingPromise,
     /// A keyboard save interrupted a waiting async calculation. The held cache is still available.
     InterruptedAsync,
     /// The result last published for the cell is the package's cache for the formula the package
@@ -75,6 +79,10 @@ impl StaleValue {
         self.last_value
             .clone()
             .or_else(|| self.file_cache.as_ref().map(|cache| cache.value().to_value()))
+            .or_else(|| {
+                (self.cause == StaleCause::AwaitingPromise)
+                    .then(|| CalcValue::error(calc_value::WorksheetErrorCode::Busy))
+            })
     }
 
     /// The calculation that published the cell's last result; `None` when none has.
@@ -252,7 +260,8 @@ impl std::error::Error for ProjectionError {}
 /// - a formula with no published result is [`ProjectedValue::Stale`].
 ///
 /// A stale cause is [`StaleCause::RecalcFailed`] when the last recalculation was of the current
-/// revision and failed, and [`StaleCause::AwaitingRecalc`] otherwise.
+/// revision and failed, [`StaleCause::AwaitingPromise`] while one waits for a Promise, and
+/// [`StaleCause::AwaitingRecalc`] otherwise.
 pub fn project(
     host: &HostState,
     request: &ProjectionRequest,
@@ -347,6 +356,7 @@ impl<'a> ValueProjection<'a> {
             .expect("the host keeps its authored revision and its engine state at one revision");
         let cause = match &host.last_failure {
             Some((revision, _)) if *revision == host.model.revision() => StaleCause::RecalcFailed,
+            _ if host.awaits_promise() => StaleCause::AwaitingPromise,
             _ => StaleCause::AwaitingRecalc,
         };
         Ok(Self { host, stale, cause })
