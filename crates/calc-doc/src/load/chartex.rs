@@ -221,7 +221,8 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         ..ChartTextStyle::default()
     };
     let element_text = (title_style != ChartTextStyle::default()).then(|| ("title".to_owned(), title_style)).into_iter().collect();
-    // The chart area's outline, where it states an RGB color.
+    // The chart area's fill and outline, where they state an RGB color.
+    let area_fill = root.child("spPr").and_then(|p| p.child("solidFill")?.child("srgbClr")?.attribute("val")).map(str::to_owned);
     let line = root.child("spPr").and_then(|p| p.child("ln"));
     let area_border = ChartBorder {
         none: line.is_some_and(|l| l.child("noFill").is_some()),
@@ -300,14 +301,15 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         unique_next: 0,
         title,
         title_formula: None,
-        auto_title_deleted: false,
+        // Without a title of its own such a chart shows none.
+        auto_title_deleted: chart_node.child("title").is_none(),
         plot_visible_only: false,
         legend,
         plots: vec![plot],
         axes: Vec::new(),
         text_style: Default::default(),
         element_text,
-        area_fill: None,
+        area_fill,
         area_paint: Default::default(),
         plot_paint: Default::default(),
         plot_fill: None,
