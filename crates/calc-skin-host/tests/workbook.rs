@@ -10704,7 +10704,7 @@ fn dc_1u7pt__a_page_makes_a_data_table() {
     part.workbook = Some(stamp().workbook);
     part.base = Some(stamp().model);
     let refused = operator.commit(part);
-    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason.contains("Cannot change part of a data table.")), "{refused:?}");
+    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason.contains("Can't change part of a data table.")), "{refused:?}");
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -24212,6 +24212,133 @@ fn dc_v3ikr_25__a_longer_table_calculates_its_new_formulas_under_manual_calculat
     }
 }
 
+/// Under Manual calculation a copied formula that spills shows its first value alone, or its whole spill when all of that
+/// was copied (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_43__a_copied_spill_shows_its_values_under_manual_calculation() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    enter(&mut book, at(s, "A1"), "=SEQUENCE(2,1,4)");
+    enter(&mut book, at(s, "E2"), "7");
+    assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    let area = |last: &str| GridArea::new(at(s, "A1"), at(s, last)).unwrap();
+    for (last, to) in [("A1", "C1"), ("A2", "E1")] {
+        let to = GridArea::cell(at(s, to));
+        assert!(book.dispatch(SkinIntent::Copy { from: area(last), to, cut: false }).accepted());
+    }
+    let shown = |book: &HostSession, cell: &str| shown_value(book, at(s, cell));
+    let n = |value| Some(CalcValue::number(value));
+    assert_eq!(shown(&book, "C1"), n(4.));
+    assert!(!shown(&book, "C2").is_some_and(|value| value == CalcValue::number(5.)));
+    assert_eq!((shown(&book, "E1"), shown(&book, "E2")), (n(4.), n(5.)));
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    assert_eq!(shown(&book, "C2"), n(5.));
+}
+
+/// A deleted sheet takes its table along: formulas and names that read the table lose it (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_44__a_sheet_with_a_table_is_deleted() {
+    use calc_doc_model::{NameScope, SheetEdit};
+    let mut book = session(&calc_host::blank_package());
+    let (s, _) = create_test_table(&mut book);
+    let table = book.host().model().definitions().tables()[0].clone();
+    let (name, column) = (table.display_name, table.columns[0].clone());
+    assert!(book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet {
+        sheet: None,
+        change: calc_host::SheetChange::Add { name: "Other".into() },
+    })).accepted());
+    let other = book.host().model().sheets().iter().map(|sheet| sheet.id()).find(|sheet| *sheet != s).unwrap();
+    enter(&mut book, at(other, "A1"), &format!("=SUM({name}[{column}])"));
+    let set = CellEdit::SetName {
+        scope: NameScope::Workbook,
+        name: "Whole".into(),
+        formula: Some(format!("{name}[{column}]")),
+    };
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![set] }).accepted());
+    let delete = SkinIntent::Edit { edits: vec![CellEdit::Sheet(SheetEdit::Remove { sheet: s })] };
+    let receipt = book.dispatch(delete);
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(written_formula(&book, at(other, "A1")), "=SUM(#REF!)");
+    let definitions = book.host().model().definitions();
+    assert!(definitions.tables().is_empty());
+    assert_eq!(definitions.names()[0].formula, "#REF!");
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let again = session(&saved);
+    assert!(again.host().model().definitions().tables().is_empty());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!(book.host().model().definitions().tables().len(), 1);
+}
+
+/// Rows and columns go into or out of a data table only as a whole, with the row and the column of its values and
+/// formulas (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_46__a_data_table_is_not_split() {
+    use AxisChange::{Delete, Insert};
+    for (axis, change, first, count, accepted) in [
+        (Axis::Rows, Insert, 2, 1, true),
+        (Axis::Rows, Insert, 3, 1, false),
+        (Axis::Rows, Insert, 5, 1, false),
+        (Axis::Rows, Insert, 7, 1, true),
+        (Axis::Rows, Delete, 2, 1, false),
+        (Axis::Rows, Delete, 4, 1, false),
+        (Axis::Rows, Delete, 2, 5, true),
+        (Axis::Columns, Insert, 3, 1, true),
+        (Axis::Columns, Insert, 4, 1, false),
+        (Axis::Columns, Delete, 3, 1, false),
+        (Axis::Columns, Delete, 3, 2, true),
+    ] {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().model().sheets()[0].id();
+        let area = GridArea::new(at(s, "C2"), at(s, "D6")).unwrap();
+        let edits = calc_host::prepare_data_table(book.host(), area, None, Some(at(s, "A1"))).unwrap();
+        assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+        let edit = AxisEdit::new(s, axis, change, first, count).unwrap();
+        let receipt = book.dispatch(SkinIntent::EditAxis(edit));
+        assert_eq!(receipt.accepted(), accepted, "{axis:?} {change:?} {first} {count}: {receipt:?}");
+    }
+}
+
+/// A data table made under Manual calculation shows 0 until Calculate, and the file holds its formula, also when the
+/// worksheet holds nothing else (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_48__a_data_table_made_under_manual_calculation() {
+    for (filled, mode) in [
+        (false, CalcMode::Manual),
+        (true, CalcMode::Manual),
+        (true, CalcMode::AutomaticExceptTables),
+    ] {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().model().sheets()[0].id();
+        if filled {
+            enter(&mut book, at(s, "D2"), "=A1+5");
+        }
+        assert!(book.dispatch(SkinIntent::SetCalcMode(mode)).accepted());
+        assert!(book.dispatch(SkinIntent::SetCalculateBeforeSave(false)).accepted());
+        let area = GridArea::new(at(s, "C2"), at(s, "D4")).unwrap();
+        let edits = calc_host::prepare_data_table(book.host(), area, None, Some(at(s, "A1"))).unwrap();
+        assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+        let zero = Some(CalcValue::number(0.));
+        assert_eq!((shown_value(&book, at(s, "D3")), shown_value(&book, at(s, "D4"))), (zero.clone(), zero.clone()));
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let again = session(&saved);
+        let t = again.host().model().sheets()[0].id();
+        assert_eq!(again.host().model().definitions().data_tables().len(), 1, "{filled}");
+        let sheet = again.host().loaded().sheet(t).unwrap();
+        let written = sheet.value_cache(4, 4).map(|cache| cache.value().to_value());
+        // Automatic except for data tables, a save calculates them.
+        let expected = if mode == CalcMode::Manual { 0. } else { 5. };
+        assert_eq!(written, Some(CalcValue::number(expected)), "{filled} {mode:?}");
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        assert_eq!(shown_value(&book, at(s, "D3")), Some(CalcValue::number(if filled { 5. } else { 0. })));
+    }
+}
+
 /// A name whose sheet was deleted still makes a dynamic array formula where it held an area, and an ordinary one
 /// where it held one cell (Excel 16.0.20625).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -24243,6 +24370,37 @@ fn dc_v3ikr_35__a_name_that_lost_its_sheet_makes_the_formula_its_area_did() {
         assert_eq!(formula.form(), form, "{refers_to}");
         if form == FormulaForm::Dynamic {
             assert_eq!(calc_host::shown_formula(model, cell), Some(format!("={name}")), "{refers_to}");
+        }
+    }
+}
+
+/// A name for one cell written as a range makes the formula a range makes, and it shows as typed (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_50__a_name_for_one_cell_written_as_a_range() {
+    use calc_doc_model::{FormulaForm, NameScope};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    let sheet = book.host().model().sheets()[0].name().text().to_string_lossy();
+    enter(&mut book, at(s, "B12"), "7");
+    for (name, area, form) in [
+        ("Rate", "$B$12:$B$12", FormulaForm::Dynamic),
+        ("Plain", "$B$12", FormulaForm::Legacy),
+    ] {
+        let set = CellEdit::SetName {
+            scope: NameScope::Workbook,
+            name: name.into(),
+            formula: Some(format!("{sheet}!{area}")),
+        };
+        assert!(book.dispatch(SkinIntent::Edit { edits: vec![set] }).accepted());
+        for (cell, typed, value) in [("D1", format!("={name}"), 7.), ("D2", format!("={name}+1"), 8.)] {
+            let cell = at(s, cell);
+            enter(&mut book, cell, &typed);
+            let model = book.host().model();
+            let Some(CellInput::Formula(formula)) = model.cell(cell) else { panic!("{typed}") };
+            assert_eq!(formula.form(), form, "{typed}");
+            assert_eq!(calc_host::shown_formula(model, cell), Some(typed));
+            assert_eq!(shown_value(&book, cell), Some(CalcValue::number(value)));
         }
     }
 }

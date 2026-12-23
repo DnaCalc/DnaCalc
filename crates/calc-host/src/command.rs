@@ -1453,7 +1453,6 @@ fn stage_slice<T>(
                 })
                 || (is_remove && (
                     host.model.layout().blocks().iter().any(|b| b.anchor().is_some_and(|a| a.sheet() == *sheet))
-                    || host.model.definitions().tables().iter().any(|t| t.sheet == *sheet)
                     || !on_chart_sheet && host.model.definitions().charts(*sheet).iter().any(|chart| !chart.made)))
             {
                 return Err(CommandError::Document(EditError::SheetOperation(
