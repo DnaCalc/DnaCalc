@@ -114,14 +114,14 @@ pub(crate) struct SaveDemand {
 
 /// A save calculation is complete when every required cell is calculated or typed-refused. Excel saves a
 /// workbook holding a cell the engine does not model; the refused cell keeps its file cache (and its provenance)
-/// in the saved file, it is never written as calculated (dc-e6b0j).
+/// in the saved file, it is never written as calculated (dc-e6b0j). A circular formula holds its value and is saved
+/// with it, as under automatic calculation (dc-v3ikr.3).
 pub(crate) fn save_completion_valid(receipt: &calc_engine::CompletionReceipt) -> bool {
     // TABLE sessions have real results but retain their Incomplete certificate.
     matches!(
         receipt.outcome,
         crate::CompletionOutcome::Complete | crate::CompletionOutcome::Incomplete
-    ) && receipt.coverage.calculated + receipt.coverage.refused == receipt.coverage.required
-        && receipt.coverage.held == 0
+    ) && receipt.coverage.calculated + receipt.coverage.refused + receipt.coverage.held == receipt.coverage.required
 }
 
 pub(crate) fn save_can_wait_for(host: &HostState, scope: &crate::CalcScope) -> bool {

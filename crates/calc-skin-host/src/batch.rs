@@ -1467,7 +1467,9 @@ fn prepare_one(
                     if !ranges_with_metadata.contains(&target) {
                         ranges_with_metadata.push(target);
                     }
-                    edits.extend(plan.into_edits(host).map_err(excel)?);
+                    let pasted = plan.into_edits(host).map_err(excel)?;
+                    let protected = host.sheet_contents_protected(to.sheet());
+                    edits.extend(if protected { calc_host::keep_locks(host, pasted) } else { pasted });
                 }
                 ModelChange::FillRange { selected, direction } => {
                     require_current_model(request, base.model)?;

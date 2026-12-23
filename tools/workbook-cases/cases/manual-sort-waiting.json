@@ -1,0 +1,46 @@
+{
+  "case": "manual-sort-waiting",
+  "description": "after step 3 [\"sort\",\"My Sheet!C4:C8\",1,\"asc\",false]: Some(\"Sorting keys without current calculated values; calculate the range first is not modelled (dc-971p); nothing was changed\"), not None",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/step/sort",
+    "case": "manual-sort-waiting",
+    "detail": "after step 3 [\"sort\",\"My Sheet!C4:C8\",1,\"asc\",false]: Some(\"Sorting keys without current calculated values; calculate the range first is not modelled (dc-971p); nothing was changed\"), not None",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 1,
+    "signature": "loaded | refused one way: Sorting keys without current calculated values; calculate the range first is not modelled (dc-#p); nothing was changed"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "clear",
+      "My Sheet!B1:B1"
+    ],
+    [
+      "sort",
+      "My Sheet!C4:C8",
+      1,
+      "asc",
+      false
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C4": "=B1"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}
