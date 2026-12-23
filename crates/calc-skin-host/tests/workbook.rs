@@ -6428,6 +6428,187 @@ fn dc_s9mzo__format_as_table_and_cell_styles() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__insert_chart_plots_the_selection_in_the_middle_of_the_window() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, vec![
+        enter(at(1, 1), "Region"), enter(at(1, 2), "Q1"), enter(at(1, 3), "Q2"),
+        enter(at(2, 1), "North"), enter(at(2, 2), "10"), enter(at(2, 3), "20"),
+        enter(at(3, 1), "South"), enter(at(3, 2), "30"), enter(at(3, 3), "=B3+10"),
+        enter(at(4, 1), "West"), enter(at(4, 2), "5"), enter(at(4, 3), "6"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    while host.advance() {}
+    // Twenty rows and ten columns are in view, from row 11.
+    let shown = Area(at(11, 1), at(30, 10));
+    let insert = |number, selected, chart| {
+        let done = operator.commit(revised(number, stamp(), ModelChange::InsertChart { selected, chart, shown }));
+        while host.advance() {}
+        done
+    };
+    let charts = || host.with_session(SelectionCause::Open, |session| session.host().model().definitions().charts(sheet.id()).to_vec());
+
+    // One cell stands for the region around it: two series of three points, named by their headings.
+    insert(2, Area(at(2, 2), at(2, 2)), ChartChoice::ColumnStacked).unwrap();
+    let made = charts().remove(0);
+    let plot = &made.plots[0];
+    assert_eq!((plot.kind.as_str(), plot.grouping.as_deref(), plot.bar_overlap), ("barChart", Some("stacked"), 100));
+    let formulas = |data: &Option<calc_doc_model::ChartData>| data.as_ref().and_then(|data| data.formula.clone()).unwrap();
+    assert_eq!(plot.series.iter().map(|one| (formulas(&one.name), formulas(&one.values))).collect::<Vec<_>>(), [
+        ("Sheet1!$B$1".into(), "Sheet1!$B$2:$B$4".into()), ("Sheet1!$C$1".into(), "Sheet1!$C$2:$C$4".into()),
+    ]);
+    assert_eq!(made.title.as_deref(), Some("Chart Title"));
+    let (window, chart) = host.with_session(SelectionCause::Open, |session| {
+        let corner = |row, column| calc_doc_model::DrawingPoint { row, column, ..Default::default() };
+        let window = calc_doc_model::ChartAnchor::TwoCell { from: corner(10, 0), to: corner(30, 10) };
+        (session.host().anchor_rectangle(sheet.id(), &window), session.host().anchor_rectangle(sheet.id(), &made.anchor))
+    });
+    assert!((chart.2 - 360.0).abs() < 0.01 && (chart.3 - 216.0).abs() < 0.01, "{chart:?}");
+    assert!((window.0 + window.2 / 2.0 - chart.0 - 180.0).abs() < 0.01 && (window.1 + window.3 / 2.0 - chart.1 - 108.0).abs() < 0.01,
+        "{window:?} {chart:?}");
+
+    // Every other chart is made and drawn, whole columns are cut to their used part, and Undo takes a chart away.
+    let whole = Area(at(1, 1), at(calc_host::value::MAX_ROWS, 3));
+    for (number, chart) in (3..).zip([
+        ChartChoice::Column, ChartChoice::ColumnPercent, ChartChoice::Bar, ChartChoice::BarStacked, ChartChoice::BarPercent,
+        ChartChoice::Line, ChartChoice::LineStacked, ChartChoice::LinePercent, ChartChoice::Area, ChartChoice::AreaStacked,
+        ChartChoice::AreaPercent, ChartChoice::Pie, ChartChoice::Doughnut, ChartChoice::Scatter, ChartChoice::Combo,
+    ]) {
+        insert(number, whole, chart).unwrap_or_else(|refusal| panic!("{chart:?}: {refusal:?}"));
+        let made = charts();
+        assert_eq!(made.len(), 2, "{chart:?}");
+        assert_eq!(made[1].plots.iter().map(|plot| plot.series.len()).sum::<usize>(), 2, "{chart:?}");
+        assert_eq!(read_objects(&operator, sheet).charts.len(), 2, "{chart:?}");
+        operator.run(Operation::Undo).unwrap();
+        assert_eq!(charts().len(), 1, "{chart:?}");
+    }
+    // Empty cells give an empty chart; one series is too few for a combination.
+    insert(30, Area(at(20, 5), at(20, 5)), ChartChoice::Line).unwrap();
+    assert!(charts()[1].plots[0].series.is_empty());
+    assert!(matches!(insert(31, Area(at(1, 1), at(4, 2)), ChartChoice::Combo), Err(Refusal::Excel { .. })));
+    // The charts are saved and read again.
+    let mut saved = Vec::new();
+    host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+    let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let first = again.host().sheets()[0].id();
+    assert_eq!(again.host().model().definitions().charts(first).len(), 2);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__a_typed_formula_gets_the_closing_parentheses_it_lacks() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let typed = |row, text: &str| ModelChange::Enter { at: at(row), text: text.into(), over: false };
+    let formula = |row| host.with_session(SelectionCause::Open, |session| match session.host().model().cell(at(row).cell().unwrap()) {
+        Some(calc_host::CellInput::Formula(formula)) => formula.text().to_string_lossy(),
+        other => panic!("{other:?}"),
+    });
+    operator.commit(revised(1, stamp(), typed(1, "=SUM(1,2"))).unwrap();
+    operator.commit(revised(2, stamp(), typed(2, "=ROUND(SUM(1,2)*(3+4"))).unwrap();
+    assert_eq!([formula(1), formula(2)], ["SUM(1,2)", "ROUND(SUM(1,2)*(3+4))"]);
+    // Anything else that is wrong is refused as before.
+    assert!(operator.commit(revised(3, stamp(), typed(3, "=SUM(1,2*"))).is_err());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__reviewed_cells_are_listed_row_by_row_with_their_kind() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let note = || ReviewChange::NewNote { author: "A".into(), text: "note".into() };
+    let comment = ReviewChange::Comment { author: "A".into(), text: "hello".into(), timestamp: "2026-12-23T10:00:00.000Z".into(), reply: false };
+    for (number, (at, change)) in (1..).zip([(at(5, 1), note()), (at(2, 3), comment), (at(2, 1), note())]) {
+        operator.commit(revised(number, stamp(), ModelChange::ReviewCell { at, change })).unwrap();
+    }
+    let found = ask(&operator, query::AllReviewedCells {}).cells;
+    assert_eq!(found.iter().map(|cell| (cell.at, cell.threaded)).collect::<Vec<_>>(),
+        [(at(2, 1), false), (at(2, 3), true), (at(5, 1), false)]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__goal_seek_enters_the_number_it_finds_or_nothing() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let mut data = batch(1, vec![enter(at(1), "3"), enter(at(2), "=A1*2+1"), enter(at(3), "=ABS(A1)+1"), enter(at(4), "text")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    while host.advance() {}
+    let number = |row| {
+        while host.advance() {}
+        ask(&operator, query::Cells { interest: Interest::Area(Area(at(row), at(row))) }).cells[0].text.parse::<f64>().unwrap()
+    };
+    let seek = |number, target, goal: &str, changing| {
+        operator.commit(revised(number, stamp(), ModelChange::GoalSeek { target, goal: goal.into(), changing }))
+    };
+    seek(2, at(2), "21", at(1)).unwrap();
+    assert!((number(1) - 10.0).abs() < 0.001 && (number(2) - 21.0).abs() < 0.001, "{} {}", number(1), number(2));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((number(1), number(2)), (3.0, 7.0));
+    // No number makes it negative: nothing changes, and Excel's words say so.
+    let before = stamp();
+    assert!(matches!(seek(3, at(3), "-5", at(1)), Err(Refusal::Excel { reason }) if reason.contains("may not have found a solution")));
+    assert!(seek(4, at(1), "5", at(4)).is_err());
+    assert!(seek(5, at(2), "5", at(4)).is_err());
+    assert!(seek(6, at(2), "abc", at(1)).is_err());
+    assert_eq!((stamp().model, number(1)), (before.model, 3.0));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__create_sparklines_gives_each_cell_its_row_or_column() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, (1..=3).flat_map(|row| (1..=4).map(move |column| (row, column)))
+        .map(|(row, column)| enter(at(row, column), &(row * 10 + column).to_string())).collect());
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    while host.advance() {}
+    let range = Area(at(1, 1), at(3, 4));
+    let insert = |number, cells, kind| {
+        let done = operator.commit(revised(number, stamp(), ModelChange::InsertSparklines { data: range, cells, kind }));
+        while host.advance() {}
+        done
+    };
+    let groups = || host.with_session(SelectionCause::Open, |session| {
+        session.host().model().definitions().sparklines(sheet.id()).iter().map(|group| {
+            (group.kind.clone(), group.sparklines.iter().map(|one| format!("{} {}", one.cell, one.data)).collect::<Vec<_>>())
+        }).collect::<Vec<_>>()
+    });
+    insert(2, Area(at(1, 6), at(3, 6)), SparklineKind::Line).unwrap();
+    assert_eq!(groups(), [(None, vec!["F1 Sheet1!A1:D1".into(), "F2 Sheet1!A2:D2".into(), "F3 Sheet1!A3:D3".into()])]);
+    // Four cells beside each other take the four columns; the cells' own drawing says what each shows.
+    insert(3, Area(at(5, 1), at(5, 4)), SparklineKind::Column).unwrap();
+    assert_eq!(groups()[1], (Some("column".into()), vec!["A5 Sheet1!A1:A3".into(), "B5 Sheet1!B1:B3".into(), "C5 Sheet1!C1:C3".into(), "D5 Sheet1!D1:D3".into()]));
+    let shown = ask(&operator, query::Cells { interest: Interest::Area(Area(at(5, 2), at(5, 2))) });
+    assert_eq!(shown.cells[0].mark.as_ref().unwrap().sparkline.as_ref().unwrap().values, [Some(12.0), Some(22.0), Some(32.0)]);
+    // A cell that has a sparkline gets the new one instead of a second.
+    insert(4, Area(at(1, 6), at(3, 6)), SparklineKind::WinLoss).unwrap();
+    assert_eq!(groups().iter().map(|(kind, lines)| (kind.as_deref(), lines.len())).collect::<Vec<_>>(), [(Some("column"), 4), (Some("stacked"), 3)]);
+    // Places that do not fit the data, and a block of cells, are refused.
+    assert!(matches!(insert(5, Area(at(6, 1), at(7, 1)), SparklineKind::Line), Err(Refusal::Excel { .. })));
+    assert!(matches!(insert(6, Area(at(6, 1), at(7, 2)), SparklineKind::Line), Err(Refusal::Excel { .. })));
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(groups().iter().map(|(kind, _)| kind.as_deref()).collect::<Vec<_>>(), [None, Some("column")]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_coi23__table_rows_and_columns_come_and_go_in_the_table_alone() {
     let (host, sheet) = workbook();
     let operator = port(&host);

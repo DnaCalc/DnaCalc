@@ -354,6 +354,8 @@ pub enum WorkbookQuery {
     TableStyles { at: Key },
     /// The cell styles that a cell can have. New in 1.27.
     CellStyles { at: Key },
+    /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
+    ReviewedCells,
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
@@ -933,6 +935,19 @@ impl WorkbookCell {
     }
 }
 
+/// The cells with a comment or a note, sheet by sheet in tab order and row by row.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewedCells {
+    pub cells: Vec<ReviewedCell>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewedCell {
+    pub at: Key,
+    /// A comment with replies; otherwise a note.
+    pub threaded: bool,
+}
+
 /// The root and replies in worksheet order. An oversized conversation retains its marker
 /// but no partial editable text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1367,6 +1382,27 @@ pub enum ModelChange {
         selected: Area,
         shift: TableShift,
     },
+    /// Insert > Charts: a new chart over the selected cells (the current region of a single cell), in the middle of
+    /// `shown`, the cells the window shows. New in 1.32.
+    InsertChart {
+        selected: Area,
+        chart: ChartChoice,
+        shown: Area,
+    },
+    /// Insert > Sparklines: a sparkline in each cell of `cells` (one row or one column) over its own row or column of
+    /// `data`. New in 1.32.
+    InsertSparklines {
+        data: Area,
+        cells: Area,
+        kind: SparklineKind,
+    },
+    /// Data > What-If Analysis > Goal Seek: `changing` gets the number with which the formula in `target` gives `goal`,
+    /// a number as a person types it. Refused when none is found. New in 1.32.
+    GoalSeek {
+        target: Key,
+        goal: String,
+        changing: Key,
+    },
     /// Cell Styles: the cells get the cell style `style`. New in 1.27.
     ApplyCellStyle {
         areas: Vec<Area>,
@@ -1658,6 +1694,29 @@ pub enum PasteArithmetic {
     Divide,
 }
 
+/// The charts Insert > Charts offers that a workbook can hold and save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChartChoice {
+    Column,
+    ColumnStacked,
+    ColumnPercent,
+    Bar,
+    BarStacked,
+    BarPercent,
+    Line,
+    LineStacked,
+    LinePercent,
+    Area,
+    AreaStacked,
+    AreaPercent,
+    Pie,
+    Doughnut,
+    Scatter,
+    /// Columns, with the last series as a line on a secondary axis.
+    Combo,
+}
+
 /// What happens to the rows or columns of a table. The rest of the table's cells move, not the whole worksheet's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TableShift {
@@ -1869,6 +1928,8 @@ pub enum ModelProperty {
     PivotCache,
     Charts,
     Shapes,
+    /// New in 1.32.
+    Sparklines,
     /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
     Worksheets,
 }

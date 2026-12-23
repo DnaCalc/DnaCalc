@@ -4826,6 +4826,10 @@ fn dc_piw0__excel_answers_q6_set_source_data_reads_ranges_as_excel_did() {
         assert!((got - printed).abs() < 1e-4, "{got} vs {printed}");
     }
     assert_eq!(int(invoke(&model, &made, "Type", vec![]).unwrap()), 3);
+    // A stacked type is made stacked (xlColumnStacked).
+    let stacked = obj(invoke_kind(&model, &shapes, "AddChart2", InvokeKind::Method, vec![AutoValue::I4(-1), AutoValue::I4(52)]).unwrap());
+    let stacked = obj(invoke(&model, &stacked, "Chart", vec![]).unwrap());
+    assert_eq!(int(invoke(&model, &stacked, "ChartType", vec![]).unwrap()), 52);
     // Saved, the empty chart and the others are charts of the drawing (one empty, one titled).
     let drawing = saved_part(&mut host.session.borrow_mut(), "xl/drawings/");
     assert!(drawing.contains(r#"name="Chart 1""#), "{drawing}");

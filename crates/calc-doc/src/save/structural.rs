@@ -49,8 +49,8 @@ use crate::xml::{XmlEvent, XmlPart};
 use calc_doc_model::value::ExcelText;
 use calc_doc_model::value::{CellKey, MAX_COLUMNS, MAX_ROWS, SheetId};
 use calc_doc_model::{
-    Axis, AxisChange, AxisEdit, FormulaRewriter, FormulaText, ModelRoot, NameScope,
-    StructuralChange, moved_position, moved_run,
+    Axis, AxisChange, AxisEdit, FormulaRewriter, FormulaText, ModelRoot, NameScope, OpBatch,
+    SheetEdit, SheetName, StructuralChange, WorkbookOp, moved_position, moved_run,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -1861,10 +1861,64 @@ pub(super) fn chart_pass(
     Ok(applied(xml.bytes(), pass.edits))
 }
 
+/// Leaves every formula as it is: for a root of which only the sheet names are read.
+struct KeepText;
+impl FormulaRewriter for KeepText {
+    fn relocate(&self, _: &ModelRoot, _: &FormulaText, _: CellKey, _: CellKey) -> Option<FormulaText> {
+        None
+    }
+    fn formula(&self, _: &ModelRoot, _: &FormulaText, _: CellKey, _: &StructuralChange) -> Option<FormulaText> {
+        None
+    }
+    fn name(&self, _: &ModelRoot, _: &str, _: NameScope, _: &StructuralChange) -> Option<String> {
+        None
+    }
+}
+
+/// The removals and renames that lead from the sheet names of `base` to those of `model`, each with the root its
+/// rewrite reads the old name from, or `None` for `base`. Sheets that pass their names round get another name first.
+fn name_changes(base: &ModelRoot, model: &ModelRoot) -> Result<Vec<(Option<Arc<ModelRoot>>, StructuralChange)>, SaveRefusal> {
+    let folded = |name: &SheetName| name.text().to_string_lossy().to_lowercase();
+    let mut changes = Vec::new();
+    let mut renames = Vec::new();
+    for before in base.sheets() {
+        match model.sheet_by_id(before.id()) {
+            None => changes.push((None, StructuralChange::RemoveSheet { sheet: before.id() })),
+            Some(after) if after.name() != before.name() => renames.push((None, before.id(), before.name(), after.name().clone())),
+            Some(_) => {}
+        }
+    }
+    while !renames.is_empty() {
+        let free = renames.iter().position(|(_, sheet, _, to)| {
+            !renames.iter().any(|(root, other, from, _)| other != sheet && root.is_none() && folded(from) == folded(to))
+        });
+        if let Some(at) = free {
+            let (root, sheet, _, name) = renames.remove(at);
+            changes.push((root, StructuralChange::RenameSheet { sheet, name }));
+            continue;
+        }
+        let taken = |name: &SheetName| base.sheets().iter().chain(model.sheets()).any(|sheet| folded(sheet.name()) == folded(name));
+        let aside = (1..)
+            .map(|index| SheetName::new(ExcelText::from_utf16_code_units(format!("Renamed{index}").encode_utf16().collect())).expect("a sheet name"))
+            .find(|name| !taken(name))
+            .expect("a free name");
+        let (root, sheet, ..) = &mut renames[0];
+        let batch = OpBatch {
+            base: base.revision(),
+            operations: vec![WorkbookOp::EditSheet(SheetEdit::Rename { sheet: *sheet, name: aside.clone() })],
+        };
+        let named = base
+            .apply_structural(&batch, &KeepText, &mut || unreachable!("a rename adds no sheet"))
+            .map_err(|error| not_moved("xl/workbook.xml", error.to_string()))?;
+        changes.push((None, StructuralChange::RenameSheet { sheet: *sheet, name: aside }));
+        *root = Some(named);
+    }
+    Ok(changes)
+}
+
 /// The chart parts whose series formulas (`c:f`) a sheet rename or removal since the load
 /// rewrites, with their new bytes. Removals go first, against the loaded sheet names, then
-/// renames; a rename whose new name is a loaded sheet's name (a swap) is refused, as its
-/// references could no longer tell the two sheets apart. `current` holds the parts other passes
+/// renames, a sheet before the one that takes its old name, so that a name always tells one sheet. `current` holds the parts other passes
 /// already rewrote.
 pub(super) fn sheet_charts(
     package: &Package,
@@ -1873,28 +1927,7 @@ pub(super) fn sheet_charts(
     rewriter: &dyn FormulaRewriter,
     current: &BTreeMap<String, Vec<u8>>,
 ) -> Result<BTreeMap<String, Vec<u8>>, SaveRefusal> {
-    let mut changes = Vec::new();
-    for before in base.sheets() {
-        if model.sheet_by_id(before.id()).is_none() {
-            changes.push(StructuralChange::RemoveSheet { sheet: before.id() });
-        }
-    }
-    for before in base.sheets() {
-        if let Some(after) = model.sheet_by_id(before.id())
-            && after.name() != before.name()
-        {
-            if base.sheets().iter().any(|other| other.name() == after.name()) {
-                return Err(not_moved(
-                    "xl/workbook.xml",
-                    "a sheet renamed to the name a loaded sheet had".to_owned(),
-                ));
-            }
-            changes.push(StructuralChange::RenameSheet {
-                sheet: before.id(),
-                name: after.name().clone(),
-            });
-        }
-    }
+    let changes = name_changes(base, model)?;
     let mut out = BTreeMap::new();
     for chart in package
         .parts()
@@ -1906,9 +1939,9 @@ pub(super) fn sheet_charts(
             None => read_part(package, chart.name())?,
         };
         let mut changed = false;
-        for change in &changes {
+        for (root, change) in &changes {
             let rewrite = Rewrite {
-                root: base,
+                root: root.as_deref().unwrap_or(base),
                 rewriter,
                 change: change.clone(),
             };

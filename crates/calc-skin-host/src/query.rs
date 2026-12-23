@@ -547,6 +547,7 @@ pub(crate) fn invalidated(
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
         WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
+        WorkbookQuery::ReviewedCells => authored,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
@@ -1620,6 +1621,23 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::CellStyles { at } => {
             meter.work(1, 0, 0)?;
             query::CellStylesAt::encode(&crate::style_gallery::cells(host, cell(*at)?))?
+        }
+        WorkbookQuery::ReviewedCells => {
+            let mut cells = Vec::new();
+            for sheet in host.sheets().iter().filter(|sheet| sheet.visibility() == calc_doc_model::SheetVisibility::Visible) {
+                let notes = host.model().definitions().review_notes(sheet.id());
+                meter.work(1 + notes.len() as u64, 0, 0)?;
+                let mut on_sheet: std::collections::BTreeMap<_, bool> = Default::default();
+                for note in notes.iter().filter(|note| !note.compatibility) {
+                    let threaded = note.source.as_ref().is_some_and(calc_doc_model::ReviewSource::threaded);
+                    *on_sheet.entry((note.at.row(), note.at.column())).or_default() |= threaded;
+                }
+                cells.extend(on_sheet.into_iter().filter_map(|((row, column), threaded)| {
+                    let at = calc_host::value::CellKey::new(sheet.id(), row, column).ok()?;
+                    Some(calc_skin::ReviewedCell { at: Key::of(at), threaded })
+                }));
+            }
+            query::AllReviewedCells::encode(&calc_skin::ReviewedCells { cells })?
         }
         WorkbookQuery::Properties => {
             meter.work(1, 0, 0)?;
