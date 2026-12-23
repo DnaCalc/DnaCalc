@@ -146,8 +146,9 @@ pub(super) fn run(session: Session, command: &'static str) {
 
 /// The file chooser, out of sight. A window mounts it once.
 pub fn chooser(session: Session) -> impl IntoView {
+    let input = session.local::<Held>().chooser;
     view! {
-        <input type="file" hidden=true accept=".exportedUI,.officeUI" data-dnacalc="import-customizations" node_ref=session.local::<Held>().chooser
+        <input type="file" hidden=true accept=".exportedUI,.officeUI" data-dnacalc="import-customizations" node_ref=input
             on:change=move |event| files::read(session, &event, move |files| match files {
                 Ok(files) => for (name, bytes) in files.into_iter().take(1) {
                     read(session, &name, bytes);
