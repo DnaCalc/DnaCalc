@@ -2629,7 +2629,7 @@ fn prepare_one(
                     edits.extend(held.prepare_workbook_command(calc_host::WorkbookCommand::PivotCreateLayout {
                         revision: held.host().revision().get(),
                         source,
-                        destination: format!("{}!{}", calc_skin::address::quoted_sheet(&name), calc_skin::address::cell_a1(to)),
+                        destination: format!("{}!{}", calc_skin::address::quoted_sheet(&name), calc_skin::address::address(to.row(), to.column())),
                         rows: Vec::new(),
                         columns: Vec::new(),
                         values: Vec::new(),
