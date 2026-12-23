@@ -12,8 +12,9 @@ mod message_link;
 
 use crate::dialog::{self, DialogQuestion, DialogReply, Served};
 use crate::events::{ModuleKind, ProjectModule};
-use crate::forms::{ControlDesign, ControlKind, DECLARED_LINE, FormDesign, FormView, FormWindow};
+use crate::forms::{ControlDesign, ControlKind, DECLARED_LINE, FormDesign, FormView, FormWindow, PictureFit};
 use calcforms_calcvba_adapter::office::{self, PersistedControl, PersistedPage, WorkbookForm};
+use calcforms_pal::accessibility::AccessibilitySnapshot;
 use calcforms_calcvba_adapter::surface::{SURFACE_PROG_ID, SurfaceFactory};
 use calcvba_com::platform::portable::{PortableDispatch, PortableObjectFactory};
 use calcvba_host_api::object::{DynamicMemberCall, DynamicMemberKind, HostObjectServices};
@@ -21,6 +22,7 @@ use calcvba_host_api::{HostObject, InterfaceId, TypedContext, TypedFault};
 use calcvba_runtime::Variant;
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeSet,
     rc::{Rc, Weak},
     sync::Arc,
 };
@@ -33,7 +35,8 @@ pub use message_link::{LETTERS_MARK, MessageLink};
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.
 pub(crate) const LIFETIME_MODULE: &str = "CalcFormsWorkbookLifetime";
-/// What one input to a form, or the work of its modeless windows between macros, may run.
+/// What one input to a form, or the work of its modeless windows between macros, may run. A macro that
+/// uses forms gets as much on top of its own budget, once: the library's work is not the person's code.
 const TURN_BLOCKS: u64 = 50_000_000;
 
 thread_local! {
@@ -45,6 +48,8 @@ thread_local! {
     static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
     /// Modeless forms wait for the host to serve them ([`take_due`]).
     static DUE: Cell<bool> = const { Cell::new(false) };
+    /// What this run may still take for the library's work.
+    static LIBRARY_BLOCKS: Cell<u64> = const { Cell::new(TURN_BLOCKS) };
     static FOR_ALL: Cell<bool> = const { Cell::new(false) };
     static ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
     static NEXT_WINDOW: Cell<i32> = const { Cell::new(1) };
@@ -85,6 +90,8 @@ struct Window {
     view: Rc<dyn FormView>,
     caption: String,
     frame: Option<u64>,
+    /// The pictures that its page has.
+    pictures: BTreeSet<u64>,
 }
 
 /// A form module on CalcForms, or why its design cannot run there.
@@ -94,6 +101,8 @@ pub fn compose(module: &ProjectModule, design: &FormDesign) -> Result<ProjectMod
     form.caption = caption.clone();
     form.start_up_position = design.start_up_position;
     form.back_color = (design.back_color != FormDesign::default().back_color).then_some(design.back_color);
+    form.picture = design.picture.clone();
+    form.properties = picture_fit(design.picture_fit);
     form.cells = true;
     form.original_source = module.source.clone();
     form.controls = design.controls.iter().map(control).collect();
@@ -113,20 +122,40 @@ pub fn compose(module: &ProjectModule, design: &FormDesign) -> Result<ProjectMod
     let (unit, generated) = form.module_and_generated_lines()?;
     let mut source = String::with_capacity(unit.source.len() * 2);
     for (at, line) in unit.source.lines().enumerate() {
-        source.push_str(line);
         if generated.contains(&at) {
-            source.push_str(DECLARED_LINE);
+            push_own_line(&mut source, line);
+        } else {
+            source.push_str(line);
+            source.push('\n');
         }
-        source.push('\n');
     }
     Ok(ProjectModule { name: module.name.clone(), source, kind: ModuleKind::CalcForm })
+}
+
+/// Add a line that the VBA editor does not show. The mark at its end is a comment, which can't
+/// follow a line continuation: a continued line is joined with its next one.
+fn push_own_line(source: &mut String, line: &str) {
+    match line.strip_suffix(" _") {
+        Some(part) => {
+            source.push_str(part);
+            source.push(' ');
+        }
+        None => {
+            source.push_str(line);
+            source.push_str(DECLARED_LINE);
+            source.push('\n');
+        }
+    }
 }
 
 /// The modules a project with CalcForms forms has beside them.
 pub fn support_modules() -> impl Iterator<Item = ProjectModule> {
     office::support_modules().into_iter().map(|unit| ProjectModule {
         name: unit.module_name,
-        source: unit.source.lines().map(|line| format!("{line}{DECLARED_LINE}\n")).collect(),
+        source: unit.source.lines().fold(String::new(), |mut source, line| {
+            push_own_line(&mut source, line);
+            source
+        }),
         kind: match unit.module_kind {
             calcvba_symbol::manifest::ModuleKind::Procedural => ModuleKind::Standard,
             _ => ModuleKind::Class,
@@ -205,10 +234,47 @@ fn control(design: &ControlDesign) -> PersistedControl {
         .iter()
         .map(|page| PersistedPage { name: page.name.clone(), caption: page.caption.clone() })
         .collect();
-    if design.password_char.is_some() {
-        control.omitted.push("PasswordChar");
+    if design.text_align != default.text_align {
+        control.set_text_align(design.text_align);
+    }
+    if let Some(bits) = design.various {
+        control.set_various(bits);
+    }
+    control.set_column_widths(&design.column_widths);
+    if let Some(saved) = design.picture_position {
+        control.set_picture_position(saved);
+    }
+    let is_combo = design.kind == ControlKind::ComboBox;
+    if design.kind == ControlKind::TextBox
+        && let Some(letter) = design.password_char
+    {
+        control.set_letter("PasswordChar", letter);
+    }
+    for (differs, property, value) in [
+        (design.max_length != 0 && (is_combo || design.kind == ControlKind::TextBox), "MaxLength", design.max_length.to_string()),
+        (is_combo && design.list_rows != default.list_rows, "ListRows", design.list_rows.to_string()),
+        (is_combo && design.list_width > 0.0, "ListWidth", format!("{:.2}", design.list_width)),
+        (is_combo && design.drop_list, "Style", "2".into()),
+        (design.kind == ControlKind::CommandButton && !design.take_focus_on_click, "TakeFocusOnClick", "False".into()),
+    ] {
+        if differs {
+            control.properties.push((property, value));
+        }
+    }
+    if matches!(design.kind, ControlKind::Image | ControlKind::Frame) {
+        control.properties.extend(picture_fit(design.picture_fit));
+    }
+    // The library shows these two kinds without their picture, as it does a MultiPage.
+    if matches!(design.kind, ControlKind::CheckBox | ControlKind::OptionButton) {
+        control.omitted.extend(design.picture.as_ref().map(|_| "Picture"));
+    } else {
+        control.picture = design.picture.clone();
     }
     control
+}
+
+fn picture_fit(fit: PictureFit) -> Vec<(&'static str, String)> {
+    office::picture_fit(fit.size_mode, fit.alignment, fit.tiled)
 }
 
 /// Whether `prog_id` is one of the two objects that [`create`] makes.
@@ -283,6 +349,10 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
     let whole = |at: usize| args.get(at).and_then(Variant::as_i32).unwrap_or(0);
     let nothing = || Ok(Variant::from_string(""));
     match member.to_ascii_lowercase().as_str() {
+        "loading" => {
+            context.remaining_blocks = context.remaining_blocks.saturating_add(LIBRARY_BLOCKS.replace(0));
+            Ok(Variant::empty())
+        }
         "opened" => {
             let presenter = crate::forms::presenter()
                 .ok_or("UserForm.Show requires a window")?;
@@ -305,6 +375,7 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
                     view,
                     caption: text(1),
                     frame: None,
+                    pictures: BTreeSet::new(),
                 })
             });
             Ok(Variant::from_i32(id))
@@ -314,7 +385,12 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
             None => nothing(),
         },
         "changed" => {
-            changed(whole(0), text(1), [number(2), number(3)])?;
+            changed(whole(0), text(1), [number(2), number(3)]).map(Variant::from_bool)
+        }
+        "described" => {
+            if let Some(view) = view(whole(0)) {
+                view.describe(&described(&text(1))?)?;
+            }
             Ok(Variant::empty())
         }
         "nextinput" => {
@@ -366,7 +442,8 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
     }
 }
 
-/// The input of a window that cannot hold the thread: the run is parked at this call until there is some.
+/// The input of a window that should not hold the thread: the run is parked at this call until there is some.
+/// A run that cannot be parked holds the thread after all, where the window can.
 fn input_after_pause(view: &dyn FormView) -> Result<Option<String>, String> {
     loop {
         let mut input = Ok(None);
@@ -379,6 +456,7 @@ fn input_after_pause(view: &dyn FormView) -> Result<Option<String>, String> {
             // It may have been another form's.
             Some(Served::Reply(DialogReply::FormInput)) => {}
             Some(Served::Later) => return Err("The form waits for the person".into()),
+            Some(Served::CannotWait) | None if view.can_hold_thread() => return view.next_input(),
             Some(Served::Reply(_) | Served::CannotWait) | None => {
                 return Err("A modal form cannot wait for the person here".into());
             }
@@ -392,10 +470,33 @@ fn view(id: i32) -> Option<Rc<dyn FormView>> {
     })
 }
 
-/// Tell a window its caption, its size and its drawing, each where it changed.
-fn changed(id: i32, caption: String, size: [f64; 2]) -> Result<(), String> {
+/// The visible controls of CalcForms' accessibility rows, as the page reads them. The form itself is
+/// the first, without a name, and has the focus when no control does.
+fn described(rows: &str) -> Result<String, String> {
+    let list = AccessibilitySnapshot::parse(rows).map_err(|error| format!("{error:?}"))?;
+    let controls: Vec<_> = list
+        .nodes
+        .iter()
+        .filter(|node| node.visible)
+        .map(|node| {
+            serde_json::json!({
+                "role": node.role, "name": if node.role == "form" { "" } else { &node.name },
+                "value": node.value, "caption": node.caption, "tip": node.tip,
+                "enabled": node.enabled, "focused": node.focused, "focusable": node.focusable,
+                "place": node.place, "tab": node.tab_index,
+                "start": node.selection_start, "length": node.selection_length, "chosen": node.selection_text,
+                "rows": node.row_count, "multiLine": node.patterns.iter().any(|pattern| pattern == "multiline"),
+            })
+        })
+        .collect();
+    Ok(serde_json::Value::from(controls).to_string())
+}
+
+/// Tell a window its caption, its size and its drawing, each where it changed. Gives whether the
+/// drawing did: what a screen reader hears of the form then differs too.
+fn changed(id: i32, caption: String, size: [f64; 2]) -> Result<bool, String> {
     let scene = if DRAWN.with(|drawn| drawn.replace(false)) { surface().snapshot()?.scene } else { None };
-    let (view, new_caption, post) = WINDOWS.with(|windows| {
+    let (view, new_caption, post, pictures) = WINDOWS.with(|windows| {
         let mut windows = windows.borrow_mut();
         let window = windows
             .iter_mut()
@@ -404,18 +505,27 @@ fn changed(id: i32, caption: String, size: [f64; 2]) -> Result<(), String> {
         let new_caption = window.caption != caption;
         window.caption.clone_from(&caption);
         let post = scene.filter(|scene| window.frame != Some(scene.frame_hash));
+        let mut pictures = serde_json::Map::new();
         if let Some(scene) = &post {
             window.frame = Some(scene.frame_hash);
+            for picture in drawing::pictures(scene) {
+                if window.pictures.insert(picture.handle.0) {
+                    pictures.insert(picture.handle.0.to_string(), drawing::data_url(&picture).into());
+                }
+            }
         }
-        Ok::<_, String>((window.view.clone(), new_caption, post))
+        Ok::<_, String>((window.view.clone(), new_caption, post, pictures))
     })?;
     if new_caption {
         view.set_caption(&caption)?;
     }
-    if let Some(scene) = post {
-        view.post(&serde_json::json!({ "width": size[0], "height": size[1], "steps": drawing::steps(&scene) }).to_string())?;
+    let Some(scene) = post else { return Ok(false) };
+    let mut state = serde_json::json!({ "width": size[0], "height": size[1], "steps": drawing::steps(&scene) });
+    if !pictures.is_empty() {
+        state["pictures"] = pictures.into();
     }
-    Ok(())
+    view.post(&state.to_string())?;
+    Ok(true)
 }
 
 /// The session of a project with CalcForms forms, for the calls between macros.
@@ -432,6 +542,7 @@ pub(crate) fn attach(session: Weak<calcvba_host::OwnedSession>) {
 /// answers come between two calls, the forms' code must be able to pause, so the host serves the
 /// forms by [`crate::events::EventProject::serve_forms`] when this has ended.
 pub(crate) fn settle(take_input: bool) -> Result<(), TypedFault> {
+    LIBRARY_BLOCKS.set(TURN_BLOCKS);
     if WINDOWS.with(|windows| windows.borrow().iter().any(|window| !window.view.holds_thread())) {
         DUE.set(true);
         return Ok(());
@@ -446,6 +557,7 @@ pub fn take_due() -> bool {
 
 /// The outermost run failed: the modeless forms it showed go away without their events.
 pub(crate) fn end_failed_run() {
+    LIBRARY_BLOCKS.set(TURN_BLOCKS);
     // The run's own error is the one to report.
     let _ = call_projects("CalcFormsHostEndUnactivated", &[]);
 }

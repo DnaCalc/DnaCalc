@@ -19,7 +19,7 @@ calc-skin = { path = "../calc-skin" }
 calc-vba = { path = "../calc-vba" }
 calc-macro-security = { path = "../calc-macro-security" }
 calc-value = { path = "../calc-value" }
-calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "47d35651235c213ae99bd281dbec3c374d8f87b6" }
+calcvba-ovba = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "15591120f3d1516e711b820f4ab7b03b2357fc91" }
 cfb = "=0.10.0"
 
 [dev-dependencies]
