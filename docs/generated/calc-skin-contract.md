@@ -2023,15 +2023,15 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `Kind` | `SparklineKind` | 1.33 |  |  |
 | `Show` | `point: SparklinePoint`, `on: bool` | 1.33 |  |  |
 | `Color` | `point?: Option<SparklinePoint>`, `color: FormatColor` | 1.33 |  | The color of the line or the columns (`None`), or of the points drawn apart. |
-| `Weight` | `f64` | 1.33 |  | The line's weight in points, 0.25 to 6. |
+| `Weight` | `f64` | 1.33 |  | The line's weight in points, 0 to 1584. |
 | `Axis` | `bool` | 1.33 |  | The horizontal axis is shown. |
 | `RightToLeft` | `bool` | 1.33 |  |  |
 | `Empty` | `EmptyPoints` | 1.33 |  |  |
 | `HiddenData` | `bool` | 1.33 |  | Values in hidden rows and columns are shown. |
 | `Lowest` | `SparklineEnd` | 1.33 |  |  |
 | `Highest` | `SparklineEnd` | 1.33 |  |  |
-| `Group` |  | 1.33 |  | All groups in the selection become one. |
-| `Ungroup` |  | 1.33 |  | Each sparkline becomes a group of its own. |
+| `Group` |  | 1.33 |  | The selected sparklines, two or more, become one group; the others stay in theirs. |
+| `Ungroup` |  | 1.33 |  | Each selected sparkline becomes a group of its own; the others stay in theirs. |
 | `Clear` |  | 1.33 |  | The selected sparklines are removed. |
 | `ClearGroups` |  | 1.33 |  | The groups of the selected sparklines are removed. |
 | `Data` | `String` | 1.34 |  | The data of the active cell's sparkline: one row or one column. |
