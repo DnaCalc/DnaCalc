@@ -3132,13 +3132,18 @@ impl HostSession {
     /// The anchors of the spills whose range a constant or formula set in `edits` lands in.
     /// Under Manual calculation Excel collapses such a spill the moment the cell is entered,
     /// without a calculation: the anchor shows #SPILL! and the other spilled cells are emptied
-    /// (Excel 16.0.20625.20108, engine case manual-spills; dc-sivbk).
+    /// (Excel 16.0.20625.20108, engine case manual-spills; dc-sivbk). A spill whose values are still
+    /// those of the file collapses too (Excel 16.0.20625; dc-v3ikr.39).
     fn spills_entered_into(&self, edits: &[CellEdit]) -> Vec<CellKey> {
         let mut anchors: Vec<CellKey> = Vec::new();
         if self.host.calc_mode() == CalcMode::Manual {
             for edit in edits {
                 if let CellEdit::Set { at, .. } = edit
-                    && let Some(anchor) = self.host.spill_owner(*at)
+                    && let Some(anchor) = self.host.spill_owner(*at).or_else(|| {
+                        self.host.engine.cached_array_covering(*at)
+                            .filter(|array| !array.is_fixed())
+                            .map(|array| array.anchor())
+                    })
                     && anchor != *at
                 {
                     anchors.push(anchor);

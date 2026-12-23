@@ -35066,6 +35066,32 @@ fn dc_v3ikr_37__undoing_a_deletion_under_manual_calculation_brings_the_values_ba
     assert_eq!(shown, Some(CalcValue::number(20.)));
 }
 
+/// Under Manual calculation an entry into a spill shows #SPILL! at once and empties its other cells, also where the
+/// values are still those of the file (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_39__an_entry_into_a_spill_of_an_opened_file_blocks_it_at_once() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    for (cell, text) in [("G1", "1"), ("G2", "2"), ("G3", "3"), ("C1", "=$G$1:G$3"), ("E1", "=C1*2")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    for calculated in [false, true] {
+        let mut book = session(&saved);
+        if calculated {
+            assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        }
+        enter(&mut book, at(s, "C3"), "1");
+        let shown = |cell| session_value(&book, at(s, cell)).shown().map(|value| value.into_owned());
+        assert_eq!(shown("C1"), Some(CalcValue::error(calc_value::WorksheetErrorCode::Spill)), "{calculated}");
+        assert_eq!(session_value(&book, at(s, "C2")), ProjectedValue::Empty, "{calculated}");
+        assert_eq!(shown("E1"), Some(CalcValue::number(2.)), "{calculated}");
+    }
+}
+
 /// The same for a macro, whose undo brings its checkpoint back: also where it moved cells before it deleted them,
 /// or calculated after.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
