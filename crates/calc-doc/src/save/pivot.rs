@@ -19,6 +19,7 @@ pub(crate) fn missing_output(detail: &str) -> SaveRefusal {
 }
 const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
 const X15: &str = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
+const SHOW_AS_URI: &str = "{E15A36E0-9728-4e99-A89B-3F7291B0FE68}";
 const FILL_DOWN_URI: &str = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
 fn bad(part: &str, detail: impl Into<String>) -> SaveRefusal {
     SaveRefusal::PivotNotModelled {
@@ -391,7 +392,14 @@ fn data_fields(table: &PivotTable) -> Vec<u8> {
         if let Some(name) = &data.name {
             string_attr("name", name, &mut out);
         }
-        out.extend_from_slice(b"/>");
+        match &data.extended_show {
+            Some(show) => {
+                out.extend_from_slice(format!("><extLst><ext uri=\"{SHOW_AS_URI}\" xmlns:x14=\"{X14}\"><x14:dataField").as_bytes());
+                attr("pivotShowAs", show, &mut out);
+                out.extend_from_slice(b"/></ext></extLst></dataField>");
+            }
+            None => out.extend_from_slice(b"/>"),
+        }
     }
     out.extend_from_slice(b"</dataFields>");
     out
@@ -650,7 +658,13 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                     && e.attributes
                         .iter()
                         .all(|a| a.name.local == "fillDownLabels");
-                if active && !in_field_ext {
+                // The calculation of a value field that came with Excel 2010, which the model holds.
+                let in_data_ext = active
+                    && path.ends_with(&["dataField".to_owned(), "extLst".to_owned(), "ext".to_owned()])
+                    && e.name.namespace.as_deref() == Some(X14)
+                    && e.name.local == "dataField"
+                    && e.attributes.iter().all(|a| a.name.local == "pivotShowAs");
+                if active && !in_field_ext && !in_data_ext {
                     let local = e.name.local.as_str();
                     let parent = path.last().map(String::as_str).unwrap_or("");
                     let allowed = match parent {
@@ -663,7 +677,9 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                                 || local == "colFields"
                                 || local == "pageFields"
                                 || local == "dataFields"
+                                || local == "pivotTableStyleInfo"
                         }
+                        "dataField" => local == "extLst",
                         "dataFields" => local == "dataField",
                         "pageFields" => local == "pageField",
                         "pivotFields" => local == "pivotField",
@@ -708,7 +724,7 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                             "worksheetSource" => matches!(a.name.local.as_str(), "ref" | "sheet"),
                             // The page field model holds these three; a name or caption would be lost.
                             "pageField" => matches!(a.name.local.as_str(), "fld" | "item" | "hier"),
-                            "dataField" => true,
+                            "dataField" | "pivotTableStyleInfo" => true,
                             "sharedItems" => matches!(
                                 a.name.local.as_str(),
                                 "count"
@@ -748,7 +764,7 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                                     | "endNum"
                             ),
                             "groupItems" | "discretePr" => a.name.local.as_str() == "count",
-                            "ext" => a.name.local.as_str() == "uri" && a.value == FILL_DOWN_URI,
+                            "ext" => a.name.local.as_str() == "uri" && (a.value == FILL_DOWN_URI || a.value == SHOW_AS_URI),
                             "extLst" => false,
                             "field" => a.name.local.as_str() == "x",
                             "item" => {
@@ -792,6 +808,11 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
     }
     Ok(())
 }
+/// The children of CT_pivotTableDefinition, in their order (ECMA-376 Part 1, 18.10.1.73).
+const TABLE_CHILDREN: [&str; 17] = [
+    "location", "pivotFields", "rowFields", "rowItems", "colFields", "colItems", "pageFields", "dataFields", "formats", "conditionalFormats",
+    "chartFormats", "pivotHierarchies", "pivotTableStyleInfo", "filters", "rowHierarchiesUsage", "colHierarchiesUsage", "extLst",
+];
 /// Replace named direct children and root attributes. Unknown siblings retain their exact bytes.
 fn rewrite(
     xml: &XmlPart,
@@ -816,38 +837,14 @@ fn rewrite(
             (XmlEvent::Start(e), span) => {
                 let end = reader.element_end()?;
                 if root_name == "pivotTableDefinition" && e.name.namespace.as_deref() == Some(M) {
-                    let local = e.name.local.as_str();
-                    for (missing, before) in [
-                        ("rowFields", local == "rowItems"),
-                        (
-                            "colFields",
-                            matches!(local, "colItems" | "pageFields" | "dataFields"),
-                        ),
-                        ("colItems", matches!(local, "pageFields" | "dataFields")),
-                        (
-                            "pageFields",
-                            matches!(
-                                local,
-                                "dataFields"
-                                    | "formats"
-                                    | "conditionalFormats"
-                                    | "chartFormats"
-                                    | "pivotHierarchies"
-                                    | "pivotTableStyleInfo"
-                                    | "filters"
-                                    | "rowHierarchiesUsage"
-                                    | "colHierarchiesUsage"
-                                    | "extLst"
-                            ),
-                        ),
-                        ("filters", matches!(local, "rowHierarchiesUsage" | "colHierarchiesUsage" | "extLst")),
-                    ] {
-                        if before
-                            && !seen.contains(missing)
+                    // What the part lacks goes to its place in the sequence of CT_pivotTableDefinition.
+                    let here = TABLE_CHILDREN.iter().position(|name| *name == e.name.local.as_str());
+                    for missing in &TABLE_CHILDREN[..here.unwrap_or(0)] {
+                        if !seen.contains(*missing)
                             && let Some(bytes) = children.get(missing)
                         {
                             splice.replace((span.0, span.0), bytes);
-                            seen.insert(missing.to_owned());
+                            seen.insert((*missing).to_owned());
                         }
                     }
                 }
@@ -874,12 +871,13 @@ fn rewrite(
                 }
             }
             (XmlEvent::End(_), span) => {
-                if root_name == "pivotTableDefinition"
-                    && !seen.contains("filters")
-                    && let Some(bytes) = children.get("filters")
-                {
-                    splice.replace((span.0, span.0), bytes);
-                    seen.insert("filters".to_owned());
+                for missing in TABLE_CHILDREN.iter().filter(|_| root_name == "pivotTableDefinition") {
+                    if !seen.contains(*missing)
+                        && let Some(bytes) = children.get(missing)
+                    {
+                        splice.replace((span.0, span.0), bytes);
+                        seen.insert((*missing).to_owned());
+                    }
                 }
                 if root_name == "pivotCacheDefinition"
                     && !seen.contains("calculatedItems")
@@ -1040,14 +1038,23 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
                 ));
             }
             let links=package.relationships_of(Some(&table.part)).into_iter().flat_map(|r|r.items()).filter(|r|r.kind=="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition").collect::<Vec<_>>();
+            // The cache that the file links; a change of the source can have given the table a new one.
+            let linked = before.tables().find(|old| old.part == table.part)
+                .filter(|old| old.cache_id != table.cache_id && !before.caches.caches.contains_key(&table.cache_id))
+                .map_or(Some(cache), |old| before.caches.caches.get(&old.cache_id));
             if links.len() != 1
                 || links[0].mode != crate::opc::TargetMode::Internal
-                || links[0].resolved.as_deref() != Some(cache.part.as_str())
+                || linked.is_none_or(|linked| links[0].resolved.as_deref() != Some(linked.part.as_str()))
             {
                 return Err(bad(
                     &table.part,
                     "The pivot cache ID and definition relationship disagree",
                 ));
+            }
+            if linked.is_some_and(|linked| linked.part != cache.part) {
+                let ids = BTreeSet::from([links[0].id.clone()]);
+                super::parts::remove_relationship_ids(package, out, &table.part, &ids)?;
+                super::parts::ensure_relationship(package, out, &table.part, &format!("{REL}/pivotCacheDefinition"), &cache.part)?;
             }
         }
 
@@ -1084,36 +1091,24 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         retained.row_fields = old.row_fields.clone();
         retained.column_fields = old.column_fields.clone();
         // A layout change moves fields to and from the report filter (dc-8wp.15), and a choice in a report filter's
-        // list selects an item (dc-5m6h8). What a field that leaves takes with it of its choice is not known.
+        // list selects an item (dc-5m6h8).
         let pages_changed = old.page_fields != table.page_fields;
-        if old.page_fields.iter().any(|page| {
-            page.selected_item.is_some() && !table.page_fields.iter().any(|now| now.field == page.field)
-        }) {
-            return Err(bad(
-                &table.part,
-                "Changing report filters that select an item is not modelled",
-            ));
-        }
         retained.page_fields = old.page_fields.clone();
         let filters_changed = old.filters != table.filters;
         retained.filters = old.filters.clone();
         let data_changed = old.data_fields != table.data_fields;
         if data_changed {
-            // A source column that went takes its value fields (dc-8wp.16); only plain ones are rewritten.
-            if old
-                .data_fields
-                .iter()
-                .chain(&table.data_fields)
-                .any(|d| d.extended_show.is_some())
-            {
-                return Err(bad(
-                    &table.part,
-                    "Changing value fields with a display calculation is not modelled",
-                ));
-            }
             retained.data_fields = old.data_fields.clone();
         }
-        if &retained != old {
+        // The name, the settings and the style (dc-2y7n7).
+        retained.name = old.name.clone();
+        retained.attributes = old.attributes.clone();
+        retained.style = old.style.clone();
+        let own_cache = !before.caches.caches.contains_key(&table.cache_id);
+        if own_cache {
+            retained.cache_id = old.cache_id;
+        }
+        if &retained != old || (!own_cache && old.attributes.get("cacheId") != table.attributes.get("cacheId")) {
             return Err(bad(
                 &table.part,
                 "Changing these pivot properties is not modelled",
@@ -1171,9 +1166,16 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         if filters_changed {
             replacements.insert("filters", filters(table));
         }
+        if old.style != table.style {
+            replacements.insert("pivotTableStyleInfo", style_info(table));
+        }
+        let settings: Vec<(&str, Option<&str>)> = old.attributes.keys().chain(table.attributes.keys()).collect::<BTreeSet<_>>().into_iter()
+            .filter(|name| old.attributes.get(*name) != table.attributes.get(*name))
+            .map(|name| (name.as_str(), table.attributes.get(name).map(String::as_str)))
+            .collect();
         out.rewritten.insert(
             table.part.clone(),
-            rewrite(&xml, "pivotTableDefinition", &[], &replacements)?,
+            rewrite(&xml, "pivotTableDefinition", &settings, &replacements)?,
         );
     }
     for (id, cache) in after
@@ -1428,10 +1430,15 @@ pub(crate) fn check(
     workbook: &str,
     sheets: &[crate::load::LoadedSheet],
 ) -> Result<(), SaveRefusal> {
+    // A worksheet added since the workbook was opened gets its part at Save, which checks its new pivots.
+    let mut known = after.clone();
+    known.sheets.retain(|sheet, tables| {
+        before.sheets.contains_key(sheet) || tables.tables.is_empty() || sheets.iter().any(|loaded| loaded.id() == *sheet)
+    });
     finish(
         package,
         before,
-        after,
+        &known,
         &mut Changes::default(),
         workbook,
         sheets,
@@ -1538,6 +1545,18 @@ pub(crate) fn legacy_cache_parts(cache: &PivotCache) -> Result<(Vec<u8>, Option<
     let empty = XmlPart::new(part.into(), format!("<pivotCacheRecords xmlns=\"{M}\" count=\"0\"/>").into_bytes(), crate::xml::XmlLimits::default());
     Ok((definition, Some(records(&empty, cache)?)))
 }
+fn style_info(table: &PivotTable) -> Vec<u8> {
+    let Some(style) = &table.style else { return Vec::new() };
+    let mut out = format!("<pivotTableStyleInfo xmlns=\"{M}\"").into_bytes();
+    let mut settings = style.attributes.clone();
+    let name = settings.remove("name");
+    attrs(&settings, &mut out);
+    if let Some(name) = name {
+        string_attr("name", &name, &mut out);
+    }
+    out.extend_from_slice(b"/>");
+    out
+}
 fn fresh_table(table: &PivotTable) -> Vec<u8> {
     let mut out = format!("<pivotTableDefinition xmlns=\"{M}\"").into_bytes();
     let mut a = table.attributes.clone();
@@ -1558,18 +1577,8 @@ fn fresh_table(table: &PivotTable) -> Vec<u8> {
         out.extend(col_items(table));
     }
     out.extend(page_fields(&table.page_fields));
-    out.extend(format!("<dataFields count=\"{}\">", table.data_fields.len()).as_bytes());
-    for data in &table.data_fields {
-        out.extend(b"<dataField");
-        let mut a = data.attributes.clone();
-        a.remove("name");
-        attrs(&a, &mut out);
-        if let Some(name) = &data.name {
-            string_attr("name", name, &mut out);
-        }
-        out.extend(b"/>");
-    }
-    out.extend(b"</dataFields><pivotTableStyleInfo name=\"PivotStyleLight16\" showRowHeaders=\"1\" showColHeaders=\"1\" showRowStripes=\"0\" showColStripes=\"0\" showLastColumn=\"1\"/>");
+    out.extend(data_fields(table));
+    out.extend(style_info(table));
     out.extend(filters(table));
     out.extend(b"</pivotTableDefinition>");
     out
@@ -1684,14 +1693,9 @@ fn add_new<S: Borrow<crate::load::LoadedSheet>>(
             .get(&table.cache_id)
             .ok_or_else(|| bad(&table.part, "The new pivot cache is unavailable"))?;
         // Use the engine's same layout validation; the codec only writes neutral definitions.
-        // Host/engine already validated the supported row/value layout and actual source snapshot.
-        // A report filter of a new pivot shows (All) (dc-8wp.15).
-        if table.row_fields.is_empty()
-            || table.page_fields.iter().any(|p| p.selected_item.is_some())
-            || table.data_fields.is_empty()
-            || cache.snapshot.is_none()
-        {
-            return Err(bad(&table.part, "The new pivot layout is not supported"));
+        // Host/engine already validated the layout and the actual source snapshot.
+        if cache.snapshot.is_none() {
+            return Err(bad(&table.part, "The new pivot cache has no records"));
         }
         parts::put_part(package, out, &table.part, fresh_table(table));
         parts::ensure_relationship(

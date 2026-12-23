@@ -25852,11 +25852,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-<<<<<<< HEAD
-const DIALOG_CASES: usize = 672;
-=======
-const DIALOG_CASES: usize = 676;
->>>>>>> 686f0711335837325470e78806f30957d1721a36
+const DIALOG_CASES: usize = 677;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30458,15 +30454,11 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-auto-outline", 667),
     dialog_single_case("classic-chart-elements", 668),
     dialog_single_case("classic-edit-ranges", 669),
-<<<<<<< HEAD
-    dialog_single_case("classic-refresh-all", 670),
-    dialog_single_case("classic-pivot-fields", 671),
-=======
     dialog_single_case("office-add-in", 670),
     dialog_single_case("wasm-add-in", 671),
     dialog_single_case("office-promise", 672),
     dialog_single_case("office-stream", 673),
     dialog_single_case("office-pane", 674),
     dialog_single_case("classic-refresh-all", 675),
->>>>>>> 686f0711335837325470e78806f30957d1721a36
+    dialog_single_case("classic-pivot-fields", 676),
 ];

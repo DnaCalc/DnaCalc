@@ -1129,7 +1129,7 @@ pub(crate) fn prepare(
             host,
             revision,
             source,
-            &destination,
+            crate::pivot::PivotPlace::At(&destination),
             &rows,
             &columns,
             &values,

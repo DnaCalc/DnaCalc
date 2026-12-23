@@ -380,6 +380,7 @@
     if (form.drawing) {
       if (state.steps) { form.drawing.draw(state); }
       if (state.controls) { form.drawing.describe(state.controls); }
+      if (state.pointer !== undefined) { form.drawing.point(state.pointer); }
       return;
     }
     css(form.client, { width: state.width + "px", height: state.height + "px", background: state.back, color: state.fore });
