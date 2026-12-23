@@ -445,27 +445,35 @@ fn snapshot(
     let mut records = Vec::new();
     // Whether the cells of a style show their number as a date. A 1904 workbook keeps its dates as numbers here.
     let mut dated = BTreeMap::new();
+    let mut date_formats = vec![BTreeMap::<u32, u32>::new(); source_count];
+    // One format for all dates of a field is the field's. Of several, each item keeps its own (Excel 16.0.20625,
+    // 23 December 2026, dc-2y7n7).
+    let mut mixed = vec![false; source_count];
     for row in area.first().row() + 1..=area.last().row() {
         let values = read_row(host, area, row)?;
         let mut record = Vec::new();
         for (field, value) in values.iter().enumerate() {
             let at = CellKey::new(area.sheet(), row, area.first().column() + field as u32).expect("source bounds");
             let mut value = item(value)?;
+            let mut format = None;
             if let PivotItem::Number(number) = &value
-                && *dated.entry(host.cell_style(at)).or_insert_with(|| shows_a_date(host, at))
+                && let Some(shown) = *dated.entry(host.cell_style(at))
+                    .or_insert_with(|| shows_a_date(host, at).then(|| host.number_format_id(at).unwrap_or(0)))
                 && let Some(date) = number.parse().ok().and_then(PivotItem::of_date_serial)
             {
                 value = date;
-                let attributes = &mut cache.fields[field].attributes;
-                if attributes.get("numFmtId").is_none_or(|id| id == "0") {
-                    attributes.insert("numFmtId".into(), host.number_format_id(at).unwrap_or(0).to_string());
-                }
+                format = Some(shown);
             }
             let next = cache.fields[field].items.len() as u32;
             let index = *indexes[field].entry(key(&value)?).or_insert_with(|| {
                 cache.fields[field].items.push(value);
                 next
             });
+            if let Some(format) = format {
+                let formats = &mut date_formats[field];
+                mixed[field] |= formats.first_key_value().is_some_and(|(_, first)| *first != format);
+                formats.entry(index).or_insert(format);
+            }
             record.push(PivotItem::Index(index));
         }
         for field in &cache.fields[source_count..] {
@@ -601,6 +609,20 @@ fn snapshot(
             ));
         }
         records.push(record);
+    }
+    for (field, (formats, mixed)) in date_formats.into_iter().zip(mixed).enumerate() {
+        let field = &mut cache.fields[field];
+        if mixed {
+            field.attributes.insert("numFmtId".into(), "0".into());
+            field.item_formats = formats;
+            continue;
+        }
+        field.item_formats.clear();
+        if let Some(format) = formats.into_values().next()
+            && field.attributes.get("numFmtId").is_none_or(|id| id == "0")
+        {
+            field.attributes.insert("numFmtId".into(), format.to_string());
+        }
     }
     if cache.fields.iter().map(|f| f.items.len()).sum::<usize>() > 100_000 {
         return Err(fail(
@@ -868,11 +890,18 @@ fn direct_data_fills_to_clear(
 }
 
 /// Take the number format of a date or number label from the cells that hold no such label any more.
-fn leave_label_formats(host: &HostState, before: &PivotState, cache: u32, formats: &mut BTreeMap<CellKey, u32>) {
+fn leave_label_formats(host: &HostState, before: &PivotState, after: &PivotState, cache: u32, formats: &mut BTreeMap<CellKey, u32>) {
+    // Only a layout learns the format of each item, so an opened workbook has them in its next state.
+    let next = after.caches.caches.get(&cache);
     let Some(source) = before.caches.caches.get(&cache) else { return };
     for table in before.tables().filter(|table| table.cache_id == cache) {
         let labels: BTreeSet<_> = table.row_fields.iter().chain(&table.column_fields)
-            .filter_map(|&field| calc_engine::pivot::label_format(table, source, usize::try_from(field).ok()?))
+            .filter_map(|&field| usize::try_from(field).ok())
+            .flat_map(|field| {
+                let own = [Some(source), next].into_iter().flatten().filter_map(move |cache| cache.fields.get(field))
+                    .flat_map(|field| field.item_formats.values().copied());
+                calc_engine::pivot::label_format(table, source, field).into_iter().chain(own)
+            })
             .collect();
         let size = |name: &str| table.location.get(name).and_then(|size| size.parse::<u32>().ok()).unwrap_or(0);
         let (header, width) = (size("firstDataRow"), size("firstDataCol"));
@@ -891,37 +920,107 @@ fn leave_label_formats(host: &HostState, before: &PivotState, cache: u32, format
     }
 }
 
-/// Apply the walk's explicit data-field number formats to the same styles the grid and save use.
-fn append_number_formats(
-    host: &HostState,
-    formats: &BTreeMap<CellKey, u32>,
-    edits: &mut Vec<CellEdit>,
-) -> Result<(), String> {
-    append_refresh_formats(host, formats, &BTreeSet::new(), edits)
+/// The row labels of a PivotTable in compact form, each with its indent. Excel aligns them all left, a grand total and an
+/// empty line too, and indents a label once for each field outside its own (all 343 tables of the Excel-saved workbooks
+/// in tests/fixtures). Labels in outline or tabular form, and the only row of a table without row fields, have none.
+fn label_indents(table: &PivotTable) -> impl Iterator<Item = (CellKey, u32)> + '_ {
+    let size = |name: &str| table.location.get(name).and_then(|size| size.parse::<u32>().ok()).unwrap_or(0);
+    let on = |attributes: &BTreeMap<String, String>, name: &str| {
+        attributes.get(name).is_none_or(|value| !matches!(value.as_str(), "0" | "false"))
+    };
+    let compact = !table.row_fields.is_empty()
+        && size("firstDataCol") == 1
+        && table.row_fields.iter().filter_map(|&field| table.fields.get(usize::try_from(field).ok()?))
+            .all(|field| on(&field.attributes, "compact") && on(&field.attributes, "outline"));
+    let first = table.area.first();
+    let top = first.row() + size("firstDataRow");
+    table.row_items.iter().zip(top..).filter(move |_| compact).filter_map(move |(item, row)| {
+        let indent = match item.kind.as_str() {
+            "grand" | "blank" => 0,
+            _ => (item.repeat + item.indexes.len() as u32).saturating_sub(1),
+        };
+        let at = CellKey::new(first.sheet(), row, first.column()).ok()?;
+        table.area.contains(at).then_some((at, indent))
+    })
 }
 
-fn append_refresh_formats(
+fn label_alignment(indent: u32) -> calc_doc_model::Alignment {
+    calc_doc_model::Alignment {
+        horizontal: Some("left".into()),
+        indent: (indent > 0).then(|| indent.to_string()),
+        ..Default::default()
+    }
+}
+
+/// The alignments that change when the tables of `cache` go from `before` to `after`: new labels get theirs, and cells
+/// that hold no label any more lose it. An alignment that somebody chose stays.
+fn label_alignments(
     host: &HostState,
-    formats: &BTreeMap<CellKey, u32>,
+    before: &PivotState,
+    after: &PivotState,
+    cache: u32,
+) -> BTreeMap<CellKey, Option<calc_doc_model::Alignment>> {
+    let labels = |state: &PivotState| -> BTreeMap<CellKey, u32> {
+        state.tables().filter(|table| table.cache_id == cache).flat_map(label_indents).collect()
+    };
+    let (old, new) = (labels(before), labels(after));
+    let styles = host.styles();
+    let own = |at: CellKey| {
+        styles.cell_formats.get(host.cell_style(at) as usize).and_then(|format| format.alignment.clone())
+            .filter(|alignment| *alignment != calc_doc_model::Alignment::default())
+    };
+    let given = |at: CellKey| {
+        let own = own(at);
+        old.get(&at).is_some_and(|&indent| own == Some(label_alignment(indent))) || own.is_none()
+    };
+    let mut changed: BTreeMap<_, _> = new.iter()
+        .filter(|&(&at, &indent)| given(at) && own(at) != Some(label_alignment(indent)))
+        .map(|(&at, &indent)| (at, Some(label_alignment(indent))))
+        .collect();
+    changed.extend(old.keys().filter(|&&at| !new.contains_key(&at) && given(at) && own(at).is_some()).map(|&at| (at, None)));
+    changed
+}
+
+/// Give the cells of a new layout their number formats and the alignment of its row labels, in the same styles the grid
+/// and save use.
+fn append_layout_formats(
+    host: &HostState,
+    before: &PivotState,
+    after: &PivotState,
+    cache: u32,
+    mut formats: BTreeMap<CellKey, u32>,
     clear_fills: &BTreeSet<CellKey>,
     edits: &mut Vec<CellEdit>,
 ) -> Result<(), String> {
-    if formats.is_empty() && clear_fills.is_empty() {
+    leave_label_formats(host, before, after, cache, &mut formats);
+    append_cell_formats(host, &formats, clear_fills, &label_alignments(host, before, after, cache), edits)
+}
+
+fn append_cell_formats(
+    host: &HostState,
+    formats: &BTreeMap<CellKey, u32>,
+    clear_fills: &BTreeSet<CellKey>,
+    alignments: &BTreeMap<CellKey, Option<calc_doc_model::Alignment>>,
+    edits: &mut Vec<CellEdit>,
+) -> Result<(), String> {
+    if formats.is_empty() && clear_fills.is_empty() && alignments.is_empty() {
         return Ok(());
     }
     let mut styles = (**host.styles()).clone();
     let mut assignments = Vec::new();
-    let mut derived = BTreeMap::new();
+    let mut derived = std::collections::HashMap::new();
     let points: BTreeSet<_> = formats
         .keys()
         .copied()
         .chain(clear_fills.iter().copied())
+        .chain(alignments.keys().copied())
         .collect();
     for at in points {
         let source = host.cell_style(at);
         let number_format = formats.get(&at).copied();
         let clear_fill = clear_fills.contains(&at);
-        let style = if let Some(&style) = derived.get(&(source, number_format, clear_fill)) {
+        let alignment = alignments.get(&at);
+        let style = if let Some(&style) = derived.get(&(source, number_format, clear_fill, alignment)) {
             style
         } else {
             let mut xf = styles
@@ -937,6 +1036,10 @@ fn append_refresh_formats(
                 xf.fill_id = Some(0);
                 xf.apply_fill = true;
             }
+            if let Some(alignment) = alignment {
+                xf.alignment = alignment.clone();
+                xf.apply_alignment = alignment.is_some();
+            }
             let style = if let Some(index) = styles.cell_formats.iter().position(|old| *old == xf) {
                 index as u32
             } else {
@@ -949,7 +1052,7 @@ fn append_refresh_formats(
             if number_format.is_some() && host.style_number_format(&styles, style).is_none() {
                 return Err(fail("The value-field number format is unavailable"));
             }
-            derived.insert((source, number_format, clear_fill), style);
+            derived.insert((source, number_format, clear_fill, alignment), style);
             style
         };
         assignments.push(CellEdit::SetFormat {
@@ -1024,7 +1127,45 @@ fn layout_cache(
         return Err(fail("This source cache cannot be used for a layout change"));
     }
     let area = source_area(host, cache, at)?;
-    Ok((area, cache_with_records(host, cache, revision, axis_fields)?))
+    let mut cache = cache_with_records(host, cache, revision, axis_fields)?;
+    for (field, formats) in source_date_formats(host, &cache, area) {
+        Arc::make_mut(&mut cache).fields[field].item_formats = formats;
+    }
+    Ok((area, cache))
+}
+
+/// The number format of each date item, from the source cells, for the fields that have dates and state no format of
+/// their own: the file of a source with several date formats does not hold them.
+pub(crate) fn source_date_formats(host: &HostState, cache: &PivotCache, area: GridArea) -> Vec<(usize, BTreeMap<u32, u32>)> {
+    let mut found = Vec::new();
+    for (field, source) in cache.fields.iter().enumerate() {
+        let column = area.first().column() + field as u32;
+        if source.group.is_some() || !source.item_formats.is_empty() || column > area.last().column()
+            || source.attributes.get("numFmtId").is_some_and(|id| id != "0")
+        {
+            continue;
+        }
+        let items: BTreeMap<u64, u32> = source.items.iter().zip(0..)
+            .filter_map(|(item, index)| Some((item.date_serial()?.to_bits(), index)))
+            .collect();
+        if items.is_empty() {
+            continue;
+        }
+        let mut formats = BTreeMap::new();
+        for row in area.first().row() + 1..=area.last().row() {
+            let Ok(at) = CellKey::new(area.sheet(), row, column) else { continue };
+            let Ok(values) = GridArea::new(at, at).map_err(|_| ()).and_then(|cell| read_row(host, cell, row).map_err(|_| ())) else { continue };
+            if let Some(CoreRef::Number(number)) = values.first().map(CalcValue::core_ref)
+                && let Some(serial) = PivotItem::of_date_serial(number).and_then(|item| item.date_serial())
+                && let Some(&index) = items.get(&serial.to_bits())
+                && shows_a_date(host, at)
+            {
+                formats.entry(index).or_insert_with(|| host.number_format_id(at).unwrap_or(0));
+            }
+        }
+        found.push((field, formats));
+    }
+    found
 }
 
 /// The cache with its records, read from the file where nothing refreshed it, and with shared items for `axis_fields`.
@@ -1355,8 +1496,7 @@ pub(crate) fn prepare_set_layout(
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
     edits.extend(page_edits);
-    leave_label_formats(host, before, cache.id, &mut formats);
-    append_number_formats(host, &formats, &mut edits)?;
+    append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
@@ -1487,8 +1627,7 @@ pub(crate) fn prepare_move(
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
-    leave_label_formats(host, before, cache.id, &mut formats);
-    append_number_formats(host, &formats, &mut edits)?;
+    append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
@@ -1923,8 +2062,7 @@ pub(crate) fn relayout_one(
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
-    leave_label_formats(host, before, cache.id, &mut formats);
-    append_number_formats(host, &formats, &mut edits)?;
+    append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
@@ -2241,6 +2379,7 @@ fn remap_fields(
             items: Vec::new(),
             unused_items: Vec::new(),
             formula_items: Vec::new(),
+            item_formats: BTreeMap::new(),
             attributes: BTreeMap::from([
                 ("name".into(), name.clone()),
                 ("numFmtId".into(), "0".into()),
@@ -2535,6 +2674,7 @@ pub(crate) fn prepare_refresh(
             selected.column_fields[0] as usize,
         )
     });
+    let old_formats: Vec<_> = cache.fields.iter().map(|field| field.attributes.get("numFmtId").cloned()).collect();
     let mut cache = snapshot(host, cache, area, axes)?;
     let mut after = before.clone();
     // The captured automatic and maximum policies retain an item removed from either axis.
@@ -2622,6 +2762,9 @@ pub(crate) fn prepare_refresh(
             field.items = items;
             field.shared_items = Some(field.items.len() as u32);
             field.unused_items.clear();
+            field.item_formats = std::mem::take(&mut field.item_formats).into_iter()
+                .filter_map(|(old, format)| Some((map[old as usize]?, format)))
+                .collect();
             for record in records.iter_mut() {
                 if let PivotItem::Index(index) = &mut record[field_index] {
                     *index =
@@ -2662,6 +2805,12 @@ pub(crate) fn prepare_refresh(
                 && table.page_fields.is_empty()
                 && table.data_fields.is_empty();
             if table.cache_id == cache.id && !empty {
+                // A field whose dates have come to differ in format gives up the one it had.
+                for ((field, now), was) in table.fields.iter_mut().zip(&cache.fields).zip(&old_formats) {
+                    if !now.item_formats.is_empty() && was.is_some() && field.attributes.get("numFmtId") == was.as_ref() {
+                        field.attributes.remove("numFmtId");
+                    }
+                }
                 crate::pivot_filter::move_periods(host, table)?;
                 let layout = calc_engine::pivot::layout(table, &cache)
                     .map_err(|issue| format!("{} ({})", issue.detail, issue.owner))?;
@@ -2682,8 +2831,7 @@ pub(crate) fn prepare_refresh(
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
     let clear_fills = direct_data_fills_to_clear(host, before, cache.id)?;
-    leave_label_formats(host, before, cache.id, &mut formats);
-    append_refresh_formats(host, &formats, &clear_fills, &mut edits)?;
+    append_layout_formats(host, before, &after, cache.id, formats, &clear_fills, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
 }
@@ -2993,6 +3141,7 @@ pub(crate) fn prepare_create_layout(
                 items: Vec::new(),
                 unused_items: Vec::new(),
                 formula_items: Vec::new(),
+                item_formats: BTreeMap::new(),
                 attributes: BTreeMap::from([
                     ("name".into(), name.clone()),
                     ("numFmtId".into(), first_format(column)),
@@ -3153,7 +3302,48 @@ pub(crate) fn prepare_create_layout(
     host.loaded()
         .check_pivot_state(&after)
         .map_err(|e| e.to_string())?;
-    append_number_formats(host, &number_formats, &mut edits)?;
+    append_layout_formats(host, before, &after, cache_id, number_formats, &BTreeSet::new(), &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    /// The rule of `label_indents` against each PivotTable that Excel saved in the fixture set.
+    #[test]
+    /// Native-only: reads the workbook files of the fixture set.
+    fn dc_2y7n7__row_labels_are_aligned_as_in_each_workbook_excel_saved() {
+        let mut folders = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pivot"))];
+        let (mut tables, mut labels) = (0, 0);
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                    continue;
+                }
+                if path.extension().is_none_or(|extension| extension != "xlsx") {
+                    continue;
+                }
+                let source: Arc<dyn crate::PackageRead> = Arc::new(crate::MemorySource::new(std::fs::read(&path).unwrap()));
+                let Ok(book) = crate::HostSession::open(source, &crate::OpenPolicy::default(), crate::HostOptions::default()) else { continue };
+                let host = book.host();
+                for table in host.model().definitions().pivots().tables() {
+                    let expected: BTreeMap<_, _> = label_indents(table).collect();
+                    let top = table.location.get("firstDataRow").and_then(|size| size.parse::<u32>().ok()).unwrap_or(0);
+                    tables += 1;
+                    for row in table.area.first().row() + top..=table.area.last().row() {
+                        let at = CellKey::new(table.area.sheet(), row, table.area.first().column()).unwrap();
+                        let alignment = host.styles().cell_formats[host.cell_style(at) as usize].alignment.clone()
+                            .filter(|alignment| alignment.horizontal.is_some());
+                        assert_eq!(alignment, expected.get(&at).map(|&indent| label_alignment(indent)), "{path:?} {} row {row}", table.name);
+                        labels += expected.contains_key(&at) as usize;
+                    }
+                }
+            }
+        }
+        assert!(tables > 200 && labels > 1000, "{tables} tables, {labels} labels");
+    }
 }

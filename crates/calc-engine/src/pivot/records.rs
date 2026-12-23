@@ -262,6 +262,13 @@ pub fn label_format(table: &PivotTable, cache: &PivotCache, field: usize) -> Opt
     })
 }
 
+/// The number format of one item's label: the field's, or where the source has several, that of the item.
+pub fn item_format(table: &PivotTable, cache: &PivotCache, field: usize, shared: u32) -> Option<u32> {
+    label_format(table, cache, field).or_else(|| {
+        cache.fields.get(field)?.item_formats.get(&shared).copied().filter(|&id| id != 0)
+    })
+}
+
 /// The distinct labels of one row field in their final order (hidden items included and
 /// flagged), each with the totals of its records. The order is the saved manual order, or the
 /// shared text comparator ascending or descending.
@@ -333,7 +340,6 @@ pub(super) fn field_groups(
     if undecided {
         return Err(bad("The shared comparator cannot order these pivot labels"));
     }
-    let format = label_format(table, cache, row);
     let mut groups = Vec::<Group>::new();
     for source in order {
         let record = &snapshot.records[source];
@@ -350,7 +356,7 @@ pub(super) fn field_groups(
                 old: usize::MAX,
                 hidden: false,
                 caption: None,
-                format,
+                format: item_format(table, cache, row, shared),
             });
         }
         let group = groups.last_mut().unwrap();
@@ -405,7 +411,7 @@ pub(super) fn field_groups(
                     old: usize::MAX,
                     hidden: false,
                     caption: None,
-                    format,
+                    format: item_format(table, cache, row, shared),
                 });
             }
         }

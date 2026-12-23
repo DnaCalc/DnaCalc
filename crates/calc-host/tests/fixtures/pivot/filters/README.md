@@ -3,3 +3,7 @@ Label, value and Top 10 filters of a PivotTable, saved by Excel 16.0.20625 (regi
 `plain.xlsx` has the PivotTable without a filter: Region and Product on the rows, Quarter on the columns, the sums of
 Units and Amount. `excel.tsv` has a line for each filter that Excel set on it: the shown cells, and the `filters`,
 `rowItems` and `pivotFields` elements it saved.
+
+`mixed-dates-rows.xlsx` and `mixed-dates-columns.xlsx`, saved by the same Excel on the same day, have the dates of one
+source on the rows and on the columns. One source cell shows a time as well and one is empty, so the file states no
+number format for the field: each label has the format of its own source cell.

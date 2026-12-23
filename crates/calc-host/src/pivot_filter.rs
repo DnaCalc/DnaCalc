@@ -308,6 +308,13 @@ pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) 
             .unwrap_or_default()
     };
     let saved = table.fields.get(field).ok_or("The PivotTable's field is unavailable")?;
+    let mut cache = std::borrow::Cow::Borrowed(cache);
+    if let Ok(area) = crate::pivot::source_area(host, &cache, table.area.first()) {
+        for (field, formats) in crate::pivot::source_date_formats(host, &cache, area) {
+            cache.to_mut().fields[field].item_formats = formats;
+        }
+    }
+    let cache = &*cache;
     let mut items = Vec::new();
     for (position, item) in saved.items.iter().enumerate().filter(|(_, item)| item.kind == "data") {
         let text = match date_text(host, table, cache, field, item) {
@@ -351,7 +358,7 @@ pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) 
 fn date_text(host: &HostState, table: &PivotTable, cache: &PivotCache, field: usize, item: &calc_doc_model::pivot::PivotFieldItem) -> Option<String> {
     let source = cache.fields.get(field).filter(|source| source.group.is_none())?;
     let serial = source.items.get(item.index? as usize)?.date_serial().filter(|_| item.caption.is_none())?;
-    let id = calc_engine::pivot::label_format(table, cache, field)?;
+    let id = calc_engine::pivot::item_format(table, cache, field, item.index?)?;
     let code = host.styles().number_formats.iter().find(|format| format.id == id).map(|format| format.code.as_str())
         .or_else(|| calc_doc_model::builtin_number_format(id))?;
     let value = calc_value::CalcValue::number(serial);

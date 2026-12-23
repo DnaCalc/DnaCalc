@@ -660,3 +660,72 @@ fn dc_2y7n7__date_filters_show_and_save_what_excel_does() {
 fn sort_labels(book: &mut HostSession) {
     on_arrow(book, 0, |host, at| calc_host::prepare_pivot_sort(host, at, 0, PivotSort::Sorted { descending: true, by: None }));
 }
+
+/// Each cell of the table with its value, number format and alignment.
+fn looks(book: &HostSession) -> Vec<String> {
+    let (host, area) = (book.host(), area(book));
+    let mut found = Vec::new();
+    for row in area.first().row()..=area.last().row() {
+        for column in area.first().column()..=area.last().column() {
+            let at = CellKey::new(area.first().sheet(), row, column).unwrap();
+            let alignment = host.styles().cell_formats[host.cell_style(at) as usize].alignment.clone().unwrap_or_default();
+            found.push(format!("{row},{column} {} {} {} {}", cell(book, at), host.number_format(at).unwrap_or("General"),
+                alignment.horizontal.unwrap_or_default(), alignment.indent.unwrap_or_default()));
+        }
+    }
+    found
+}
+
+/// Dates of one field in two number formats: each label has the one of its own source cell, dates on the rows stand on
+/// the left and those on the columns do not (Excel 16.0.20625, 23 December 2026, dc-2y7n7).
+#[test]
+/// Native-only: opens the Excel-saved workbook files of the fixture set.
+fn dc_2y7n7__each_date_label_has_the_format_of_its_source_cell() {
+    let rows = open(include_bytes!("fixtures/pivot/filters/mixed-dates-rows.xlsx"));
+    let columns = open(include_bytes!("fixtures/pivot/filters/mixed-dates-columns.xlsx"));
+    let (on_rows, on_columns) = (looks(&rows), looks(&columns));
+    assert!(on_rows.iter().any(|cell| cell.contains("46376.5 m/d/yyyy h:mm left")), "{on_rows:?}");
+    let listed = |book: &HostSession| calc_host::pivot_field_choices(book.host(), area(book).first(), Some(0)).unwrap().items
+        .into_iter().map(|item| item.1).collect::<Vec<_>>();
+    assert_eq!(listed(&rows), ["12/18/2026", "12/19/2026", "12/20/2026 12:00", "12/23/2026", "12/26/2026", "1/3/2027", "(blank)"]);
+
+    // From the file as it was opened, and after a refresh.
+    for refreshed in [false, true] {
+        let mut book = open(include_bytes!("fixtures/pivot/filters/mixed-dates-rows.xlsx"));
+        if refreshed {
+            refresh(&mut book).unwrap();
+            assert_eq!(looks(&book), on_rows);
+        }
+        set_layout(&mut book, vec![1], vec![0]).unwrap();
+        assert_eq!(looks(&book), on_columns, "refreshed {refreshed}");
+        set_layout(&mut book, vec![0], vec![]).unwrap();
+        assert_eq!(looks(&book), on_rows, "refreshed {refreshed}");
+        let file = saved(&mut book);
+        let mut again = open(&file);
+        assert_eq!((looks(&again), listed(&again)), (on_rows.clone(), listed(&rows)));
+        refresh(&mut again).unwrap();
+        assert_eq!(looks(&again), on_rows);
+    }
+}
+
+/// Row labels in compact form stand on the left, an inner field one step in; in another place nothing of it stays.
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__row_labels_stand_on_the_left_with_an_indent_for_an_inner_field() {
+    let mut book = made("A,B,N 1,7,1 2,7,2 2,8,3", &[0, 1], &[]);
+    let aligned = |book: &HostSession| looks(book).into_iter().filter(|cell| cell.contains(" left "))
+        .map(|cell| cell.split_once(' ').unwrap().1.trim_end().to_owned()).collect::<Vec<_>>().join(" / ");
+    let whole = "1 General left / 7 General left 1 / 2 General left / 7 General left 1 / 8 General left 1 / Grand Total General left";
+    assert_eq!(aligned(&book), whole);
+    let first = area(&book);
+    set_layout(&mut book, vec![1], vec![0]).unwrap();
+    assert_eq!(aligned(&book), "7 General left / 8 General left / Grand Total General left");
+    let host = book.host();
+    let left: usize = (first.first().row()..=first.last().row())
+        .filter(|&row| host.styles().cell_formats[host.cell_style(CellKey::new(first.sheet(), row, first.first().column()).unwrap()) as usize]
+            .alignment.as_ref().is_some_and(|alignment| alignment.horizontal.is_some()))
+        .count();
+    assert_eq!(left, 3);
+    set_layout(&mut book, vec![0, 1], vec![]).unwrap();
+    assert_eq!(aligned(&book), whole);
+}

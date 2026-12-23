@@ -76,6 +76,9 @@ pub struct PivotCacheField {
     pub unused_items: Vec<u32>,
     pub formula_items: Vec<u32>,
     pub attributes: BTreeMap<String, String>,
+    /// Where the source shows its dates in several number formats, the one of each shared item: that of its first
+    /// cell. The file does not hold them.
+    pub item_formats: BTreeMap<u32, u32>,
 }
 /// A calculated item and its saved source field and shared-item index.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

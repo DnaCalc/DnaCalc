@@ -279,6 +279,7 @@ fn read_cache(package: &Package, part: &str, id: u32) -> Result<PivotCache, Load
                                 items: Vec::new(),
                                 unused_items: Vec::new(),
                                 formula_items: Vec::new(),
+                                item_formats: BTreeMap::new(),
                                 attributes: attrs(&e),
                             });
                         }

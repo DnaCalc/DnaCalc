@@ -1727,6 +1727,7 @@ mod date_flags {
             group: None,
             unused_items: Vec::new(),
             formula_items: Vec::new(),
+            item_formats: BTreeMap::new(),
             items: vec![
                 PivotItem::Date("2024-02-15T00:00:00".into()),
                 PivotItem::Date("2024-01-15T00:00:00".into()),
