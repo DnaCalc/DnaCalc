@@ -63,7 +63,7 @@
       node.tabIndex = -1;
       node.setAttribute("data-control", control.name);
       if (kind !== "group") { node.style.opacity = "0"; }
-      if (kind === "group") { node.setAttribute("role", "group"); node.style.pointerEvents = "none"; }
+      if (kind === "group") { node.className = "dna-form-group"; node.setAttribute("role", "group"); node.style.pointerEvents = "none"; }
       if (kind === "text" && !control.lines) { node.type = control.secret ? "password" : "text"; }
       if (kind === "check") { node.type = "checkbox"; }
       if (kind === "choice") { node.type = "radio"; node.name = group + control.group; }

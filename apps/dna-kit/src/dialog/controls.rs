@@ -187,7 +187,7 @@ pub(super) fn form(state: &State, layout: &Layout, usable: &dyn Fn(FieldId) -> b
     let mut controls = Vec::new();
     if !layout.tabs.is_empty() {
         let first = layout.tabs[0].at;
-        let width = layout.tabs.iter().map(|tab| tab.at.width).sum();
+        let width = layout.width - 2. * first.x;
         let mut strip = Control::new(TABS, Drawn::Tabs, place(Rect { width, ..first }, Rect::default()));
         strip.items = layout.tabs.iter().map(|tab| tab.lines.clone()).collect();
         strip.names = spec.tabs.iter().map(|tab| tab.id.to_owned()).collect();

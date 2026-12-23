@@ -19,8 +19,8 @@ const APART: f32 = 7. * DOWN;
 /// Between a label and the control it names, beside or above it.
 const LABEL: (f32, f32) = (3. * ACROSS, 3. * DOWN);
 const BUTTON: (f32, f32) = (50. * ACROSS, 14. * DOWN);
-const BOX: f32 = 14. * DOWN;
-const CHECK: f32 = 10. * DOWN;
+const BOX: f32 = 12. * DOWN;
+const CHECK: f32 = 11. * DOWN;
 const LINE: f32 = 8. * DOWN;
 const TAB: f32 = 14. * DOWN;
 /// A check box or an option button with the space before its text.
@@ -201,12 +201,12 @@ fn natural(field: &Field, sizes: Sizes<'_>) -> f32 {
     match &field.kind {
         Kind::Check => MARK + text,
         Kind::Options(choices) => MARK + widest(choices, sizes),
-        Kind::DropDown(choices) => (widest(choices, sizes) + INSET + ARROW).clamp(60., 220.),
+        Kind::DropDown(choices) => (widest(choices, sizes) + 2. * INSET + ARROW).clamp(60., 220.),
         Kind::Color { automatic } => {
             STANDARD_COLORS.iter().map(|(_, name)| (sizes.text)(name)).fold((sizes.text)(automatic), f32::max) + INSET + ARROW + GAP.0 + BUTTON.0
         }
-        Kind::List(choices, _) => (widest(choices, sizes) + INSET + ARROW).clamp(120., 280.),
-        Kind::Combo(choices) => (widest(choices, sizes) + INSET + ARROW).clamp(80., 220.),
+        Kind::List(choices, _) => (widest(choices, sizes) + 2. * INSET + ARROW).clamp(120., 280.),
+        Kind::Combo(choices) => (widest(choices, sizes) + 2. * INSET + ARROW).clamp(80., 220.),
         Kind::Edit { max_length } | Kind::Password { max_length } if *max_length <= 6 => 40.,
         Kind::Edit { .. } | Kind::Password { .. } => 140.,
         Kind::Multiline { .. } | Kind::Custom => HOLE.0,
@@ -225,21 +225,31 @@ fn label_width(fields: &[&Field], sizes: Sizes<'_>) -> f32 {
 
 struct Group<'a> {
     caption: &'static str,
+    /// It starts a new column of groups.
+    beside: bool,
     /// Side by side; nearly always one.
     columns: Vec<Vec<&'a Field>>,
 }
 
 fn groups<'a>(fields: &'a [Field], shown: &dyn Fn(FieldId) -> bool) -> Vec<Group<'a>> {
     let mut groups: Vec<Group<'a>> = Vec::new();
-    for field in fields.iter().filter(|field| shown(field.id)) {
+    // A field that is not shown leaves its place at the top of a column to the next one of its group.
+    let mut left = None;
+    for field in fields {
+        if !shown(field.id) {
+            left = (field.flow == Flow::Beside).then_some(field.group).or(left);
+            continue;
+        }
+        let taken = left.take() == Some(field.group);
+        let beside = taken || field.flow == Flow::Beside;
         match groups.last_mut() {
             Some(group) if group.caption == field.group && field.flow != Flow::Below => {
-                if field.flow == Flow::Beside {
+                if beside {
                     group.columns.push(Vec::new());
                 }
                 group.columns.last_mut().expect("a group has a column").push(field);
             }
-            _ => groups.push(Group { caption: field.group, columns: vec![vec![field]] }),
+            _ => groups.push(Group { caption: field.group, beside, columns: vec![vec![field]] }),
         }
     }
     groups
@@ -263,7 +273,7 @@ fn natural_column(fields: &[&Field], sizes: Sizes<'_>) -> f32 {
 fn natural_group(group: &Group<'_>, sizes: Sizes<'_>) -> f32 {
     let edges = if group.caption.is_empty() { 0. } else { 2. * GROUP.1 };
     let columns = group.columns.iter().map(|column| natural_column(column, sizes) + GAP.0).sum::<f32>() - GAP.0;
-    columns.max((sizes.text)(group.caption)) + edges
+    columns.max((sizes.text)(group.caption) + INSET) + edges
 }
 
 /// Places one field across `width` from `(x, y)` down and returns where it ends.
@@ -433,7 +443,7 @@ fn panel(fields: &[Field], narrowest: f32, shown: &dyn Fn(FieldId) -> bool, size
     let mut columns: Vec<Vec<usize>> = vec![Vec::new()];
     let mut high = 0.;
     for (at, height) in heights.iter().enumerate() {
-        if high > 0. && high + APART + height > TALLEST {
+        if high > 0. && (groups[at].beside || high + APART + height > TALLEST) {
             columns.push(Vec::new());
             high = 0.;
         }
@@ -644,5 +654,17 @@ pub(crate) mod tests {
         assert!(first.y == second.y && at("add", Part::Button).x > first.right() && second.x > at("add", Part::Button).right());
         assert!(at("remove", Part::Button).y > at("add", Part::Button).y);
         assert!(at("show", Part::Check).y > second.bottom());
+    }
+
+    #[test]
+    fn dc_sei2d__a_group_can_stand_beside_the_one_before_it() {
+        let check = |id, group| Field::new(id, "Check it", Kind::Check).in_group(group);
+        let spec = one(vec![check("a", "One"), check("b", "Two").beside(), check("c", "Two"), check("d", "Three")]);
+        for hidden in ["", "b"] {
+            let shown = layout(&spec, &|id| id != hidden, SIZES);
+            sound("groups", &shown);
+            let boxes: Vec<_> = shown.panels[0].iter().filter(|one| one.part == Part::Group).map(|one| one.at).collect();
+            assert!(boxes[1].x > boxes[0].right() && boxes[1].y == boxes[0].y && boxes[2].y > boxes[1].bottom(), "{boxes:?}");
+        }
     }
 }

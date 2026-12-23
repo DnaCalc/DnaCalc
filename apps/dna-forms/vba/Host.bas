@@ -277,8 +277,30 @@ Public Sub Show()
     mForm.Render 96, 96
 End Sub
 
-Public Sub Focus(ByVal Name As String)
+' Gives a control the focus. In a text field Length letters from Start are then chosen, or all for -1.
+Public Sub Focus(ByVal Name As String, ByVal Start As Long, ByVal Length As Long)
+    Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Drop As MSForms.ComboBox
+    If Length < 0 And mReducer.FocusName = Name Then Exit Sub
     mReducer.EnterControl Name
+    If mReducer.FocusName <> Name Then Exit Sub
+    Set X = mForm.ControlByName(Name)
+    Select Case X.Core.Kind
+        Case oxControlTextBox
+            Set Box = X
+            If Length < 0 And Box.MultiLine Then Start = Len(Box.Text)
+            If Length < 0 Then If Box.MultiLine Then Length = 0 Else Length = Len(Box.Text)
+            Box.SelStart = Start
+            Box.SelLength = Length
+        Case oxControlComboBox
+            Set Drop = X
+            If Drop.Style = 2 Then Exit Sub
+            If Length < 0 Then Length = Len(Drop.Text)
+            Drop.SelStart = Start
+            Drop.SelLength = Length
+        Case Else
+            Exit Sub
+    End Select
+    mForm.Render 96, 96
 End Sub
 
 Public Sub Mouse(ByVal Kind As String, ByVal X As Long, ByVal Y As Long, ByVal Button As Integer, ByVal Shift As Integer)

@@ -378,11 +378,13 @@ impl Board {
             && self.form.controls.iter().zip(&form.controls).all(|(old, new)| old.is_same_control(new));
         if !same || self.runtime.look.get() != look {
             let focused = self.focused().ok().flatten();
+            let selection = self.selection().ok().flatten();
             self.build(form, look)?;
             if let Some(focused) = focused
                 && form.controls.iter().any(|control| control.id == focused && control.takes_focus())
             {
-                self.focus(&focused)?;
+                // The person goes on typing where they were.
+                self.focus_at(&focused, selection.unwrap_or((0, -1)))?;
             }
             return Ok(());
         }
@@ -435,12 +437,24 @@ impl Board {
         Ok(Some(self.runtime.ask("Focused")?).filter(|name| !name.is_empty()))
     }
 
+    /// A text field that gets the focus has its whole text chosen, so that typing replaces it.
     pub fn focus(&mut self, id: &str) -> Result<Vec<Event>> {
+        self.focus_at(id, (0, -1))
+    }
+
+    /// Where the insertion point of the text field with the focus is, and how much of the text is chosen.
+    fn selection(&self) -> Result<Option<(i32, i32)>> {
+        let listed = calc_form_drawing::controls(&self.runtime.ask("Described")?)?;
+        let focused = listed.as_array().and_then(|list| list.iter().find(|entry| entry["focused"] == true && entry["name"] != ""));
+        Ok(focused.and_then(|entry| Some((entry["start"].as_i64()? as i32, entry["length"].as_i64()? as i32))))
+    }
+
+    fn focus_at(&mut self, id: &str, (start, length): (i32, i32)) -> Result<Vec<Event>> {
         self.choose()?;
         if self.control(id).is_some_and(|control| control.kind == Kind::Hole) {
             return Ok(vec![Event::EnteredHole { id: id.into(), forwards: true }]);
         }
-        self.runtime.call("Focus", &[text(id)])?;
+        self.runtime.call("Focus", &[text(id), whole(start), whole(length)])?;
         self.take()
     }
 
@@ -763,8 +777,14 @@ mod tests {
         // Tab: from the options to the text field, past the label; then typing.
         assert_eq!(board.key("keydown", 9, 0).unwrap(), []);
         assert_eq!(board.focused().unwrap().as_deref(), Some("text"));
+        assert_eq!(board.selection().unwrap(), Some((0, 3)), "typing replaces the text");
         board.key("keydown", 35, 0).unwrap();
         assert_eq!(board.character("d").unwrap(), [Event::Changed { id: "text".into(), value: Value::Text("abcd".into()) }]);
+        // One control fewer, and the person types on.
+        let mut fewer = board.form.clone();
+        fewer.controls.retain(|control| control.id != "unseen");
+        board.update(&fewer, look).unwrap();
+        assert_eq!(board.selection().unwrap(), Some((4, 0)));
         // The spin arrows take no focus; after the list comes the hole.
         board.focus("list").unwrap();
         assert_eq!(board.key("keydown", 40, 0).unwrap(), [Event::Changed { id: "list".into(), value: Value::Rows(vec![2]) }]);
@@ -780,7 +800,6 @@ mod tests {
                 "text" => control.value = Value::Text("owner".into()),
                 "check" => control.enabled = false,
                 "list" => control.items.push(vec!["r4".into(), "w".into()]),
-                "unseen" => control.shown = true,
                 _ => {}
             }
         }

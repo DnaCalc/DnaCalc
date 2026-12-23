@@ -708,7 +708,8 @@ fn focus(host: Host, selector: String) {
     }
 }
 
-const DRAWN: bool = true;
+/// The dialogs that the page still draws itself.
+const IN_PAGE: &[&str] = &[];
 
 fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
     if family.modal {
@@ -807,7 +808,7 @@ fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
             }
         })
     };
-    if DRAWN {
+    if !IN_PAGE.contains(&family.id) {
         let body = super::canvas::body(session, host, family, waiting.into_any(), message.into_any());
         return view! {
             <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn" class:dna-dialog-docked=!family.modal node_ref=host.element
