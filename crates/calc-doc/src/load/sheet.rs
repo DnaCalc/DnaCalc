@@ -43,6 +43,7 @@ pub(super) struct SheetLoad {
     /// worksheet reader read it; `None` for a sheet whose part it did not read (dc-pun36).
     pub(super) code_name: Option<Option<String>>,
     pub(super) protection: Option<super::FileProtection>,
+    pub(super) edit_ranges: Vec<super::EditRange>,
     pub(super) merged_areas: Vec<GridArea>,
     pub(super) ignored_number_text: Vec<GridArea>,
     pub(super) part: Arc<SourcePart>,
@@ -1169,6 +1170,7 @@ fn empty_load(source: Arc<SourcePart>) -> SheetLoad {
         code_name: None,
         protection: None,
         merged_areas: Vec::new(),
+        edit_ranges: Vec::new(),
         ignored_number_text: Vec::new(),
         part: source,
         inputs: Vec::new(),
@@ -1246,6 +1248,7 @@ pub(super) fn load_sheet(
             code_name: Some(None),
             protection: None,
             merged_areas: Vec::new(),
+            edit_ranges: Vec::new(),
             ignored_number_text: Vec::new(),
             part: source,
             inputs: Vec::new(),
@@ -1327,13 +1330,7 @@ pub(super) fn load_sheet(
                     *slot = matches!(element.attribute(name), Some("0" | "false"));
                 }
                 sheet.load.protection = Some(super::FileProtection {
-                    password: crate::PasswordHash {
-                        algorithm: element.attribute("algorithmName").unwrap_or_default().to_owned(),
-                        hash: element.attribute("hashValue").unwrap_or_default().to_owned(),
-                        salt: element.attribute("saltValue").unwrap_or_default().to_owned(),
-                        spin_count: element.attribute("spinCount").and_then(|v| v.parse().ok()).unwrap_or(0),
-                        legacy: element.attribute("password").unwrap_or_default().to_owned(),
-                    },
+                    password: crate::PasswordHash::of(&element),
                     objects: on("objects"),
                     scenarios: on("scenarios"),
                     allow,
@@ -1341,6 +1338,27 @@ pub(super) fn load_sheet(
                 });
                 events.skip()?;
             }
+            Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "protectedRanges") => loop {
+                match events.next()? {
+                    Some(XmlEvent::Start(range)) => {
+                        if range.name.is(MAIN_NAMESPACE, "protectedRange") {
+                            let areas = super::conditional::areas(range.attribute("sqref").unwrap_or_default());
+                            sheet.load.edit_ranges.push(super::EditRange {
+                                name: range.attribute("name").unwrap_or_default().to_owned(),
+                                areas: areas.into_iter().filter_map(|(top, left, bottom, right)| {
+                                    GridArea::new(CellKey::new(id, top, left).ok()?, CellKey::new(id, bottom, right).ok()?).ok()
+                                }).collect(),
+                                password: crate::PasswordHash::of(&range),
+                                security: range.attribute("securityDescriptor").map(str::to_owned),
+                            });
+                        }
+                        events.skip()?;
+                    }
+                    Some(XmlEvent::Text(_)) => {}
+                    Some(XmlEvent::End(_)) => break,
+                    None => return Err(events.invalid("the part ends inside protectedRanges")),
+                }
+            },
             Some(XmlEvent::Start(element))
                 if element.name.is(MAIN_NAMESPACE, "conditionalFormatting") =>
             {

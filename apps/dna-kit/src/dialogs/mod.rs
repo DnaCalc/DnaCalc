@@ -26,6 +26,7 @@ mod data_table;
 mod goal_seek;
 mod remove_duplicates;
 mod error_checking;
+pub mod edit_ranges;
 mod new_cell_style;
 mod consolidate;
 mod subtotal;
@@ -169,6 +170,7 @@ pub const FAMILIES: &[&Family] = &[
     &column_filter::FAMILIES[1],
     &convert_notes::FAMILY,
     &alt_text::FAMILY,
+    &edit_ranges::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands

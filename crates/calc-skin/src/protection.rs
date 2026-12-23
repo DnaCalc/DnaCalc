@@ -60,6 +60,29 @@ pub struct SheetProtection {
     pub allowed: SheetAllowance,
 }
 
+/// Cells of a sheet that may be changed while it is protected, although they are locked: a line of Excel's Allow Users
+/// to Edit Ranges.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditRange {
+    /// Its title, unique on its sheet.
+    pub name: String,
+    pub areas: Vec<crate::grid::Area>,
+    /// Changing its cells needs a password.
+    pub password: bool,
+    /// Its cells can be changed now: it has no password, or [`crate::Operation::UnlockRange`] gave it.
+    pub open: bool,
+}
+
+/// What [`crate::Operation::ChangeEditRange`] makes of a range.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditRangeChange {
+    pub name: String,
+    pub areas: Vec<crate::grid::Area>,
+    /// Keep the password it has. Otherwise the operation's credential is its password, and without one it has none.
+    #[serde(default)]
+    pub keep_password: bool,
+}
+
 /// How the workbook's structure is protected: no sheet can be added, removed, moved, renamed, hidden or shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StructureProtection {

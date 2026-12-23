@@ -1751,6 +1751,24 @@ impl WorkbookPort for Connection {
                 }
                 return Ok(state.stamp());
             }
+            Operation::ChangeEditRange { workbook, sheet, range, to, credential } => {
+                let secret = self.take_secret(credential)?;
+                self.check_write(&state)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                protection::change_edit_range(&mut state, sheet, range, to, secret)?;
+                return Ok(state.stamp());
+            }
+            Operation::UnlockRange { workbook, sheet, range, credential } => {
+                let secret = self.take_secret(Some(credential))?.ok_or_else(|| invalid("Enter the password."))?;
+                self.check_write(&state)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                protection::unlock_range(&mut state, sheet, &range, &secret)?;
+                return Ok(state.stamp());
+            }
             Operation::Unprotect { workbook, target, credential } => {
                 let secret = self.take_secret(credential)?;
                 self.check_write(&state)?;

@@ -89,6 +89,7 @@
   "classic.delete-rows": "Deletes the whole rows of the one selected range.",
   "classic.delete-scenario": "In the Scenario Manager, deletes the chosen scenario.",
   "classic.delete-sheet": "Asks the workbook to delete the active sheet. A sheet that holds something is deleted only after a yes.",
+  "classic.edit-ranges": "Lists the ranges of the sheet that may be changed while it is protected, with a password or without one, and adds, changes or deletes one.",
   "classic.enter-function": "Enters the function named in the argument in the cell being typed, or starts a formula with it in the active cell. With a category it opens Insert Function there.",
   "classic.error-checking": "Opens Error Checking, which goes from one cell with an error value to the next on the worksheet and says what the error means.",
   "classic.fill-across": "Opens Fill Across Worksheets: copies the selected cells, their contents or their formats to the same place on the other selected worksheets.",

@@ -3,9 +3,9 @@
 
 use crate::{Connection, State, invalid};
 use calc_host::value::{CellKey, GridArea, SheetId};
-use calc_host::{HostState, ProtectSheet, ProtectionRefusal};
+use calc_host::{HostState, ProtectSheet, ProtectionRefusal, RangePassword};
 use calc_skin::{
-    LimitedKey, Origin, PASSWORD_LIMIT, ProtectionTarget, Refusal, SecretHandle, SheetAllowance, SheetProtection, SourceRef, StructureProtection,
+    EditRange, EditRangeChange, LimitedKey, Origin, PASSWORD_LIMIT, ProtectionTarget, Refusal, SecretHandle, SheetAllowance, SheetProtection, SourceRef, StructureProtection,
 };
 
 /// A password on its way to the operation that names it. It is never printed.
@@ -152,6 +152,42 @@ fn to_page(held: ProtectSheet) -> SheetAllowance {
 pub(crate) fn sheet(host: &HostState, sheet: SheetId) -> Option<SheetProtection> {
     let held = host.sheet_limits(sheet)?;
     Some(SheetProtection { password: host.sheet_password(sheet), allowed: to_page(held) })
+}
+
+/// The ranges of `sheet` that may be changed while it is protected.
+pub(crate) fn edit_ranges(host: &HostState, sheet: SheetId) -> Vec<EditRange> {
+    host.edit_ranges(sheet).into_iter().map(|range| EditRange {
+        areas: range.areas.iter().map(|area| calc_skin::grid::Area::of(*area)).collect(),
+        password: !range.password.is_empty(),
+        open: host.range_is_open(sheet, &range),
+        name: range.name,
+    }).collect()
+}
+
+/// Adds, changes or removes a range that may be changed while its sheet is protected.
+pub(crate) fn change_edit_range(
+    state: &mut State,
+    at: calc_skin::grid::Sheet,
+    range: Option<String>,
+    to: Option<EditRangeChange>,
+    secret: Option<Secret>,
+) -> Result<(), Refusal> {
+    let id = crate::query::checked_sheet(state.session().host(), at)?;
+    let to = match to {
+        Some(to) => Some(calc_host::EditRangeTo {
+            areas: to.areas.iter().map(|area| crate::grid_area(*area)).collect::<Result<_, _>>()?,
+            password: if to.keep_password { RangePassword::Kept } else { RangePassword::Set(secret.map(|secret| secret.0)) },
+            name: to.name,
+        }),
+        None => None,
+    };
+    state.session_mut().change_edit_range(id, range.as_deref(), to).map_err(invalid)
+}
+
+/// Gives the password of a range.
+pub(crate) fn unlock_range(state: &mut State, at: calc_skin::grid::Sheet, range: &str, secret: &Secret) -> Result<(), Refusal> {
+    let id = crate::query::checked_sheet(state.session().host(), at)?;
+    state.session_mut().unlock_range(id, range, &secret.0).map_err(refusal)
 }
 
 /// How the workbook's structure is protected now.

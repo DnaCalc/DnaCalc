@@ -116,7 +116,7 @@ fn editability(session: &HostSession, area: GridArea, entry: bool) -> Result<(),
     let at = area.first();
     let protected = if entry {
         host.loaded().sheet(at.sheet()).is_some_and(|sheet| sheet.is_macro_sheet())
-            || (host.sheet_contents_protected(at.sheet()) && host.style_is_locked(host.cell_style(at)))
+            || (host.sheet_contents_protected(at.sheet()) && host.cell_is_locked(at))
     } else {
         host.loaded().sheet(at.sheet()).is_some_and(|sheet| sheet.is_macro_sheet())
             || host.protection_refuses(at.sheet(), calc_host::ProtectedEdit::Cells(&[area])).unwrap_or(true)
