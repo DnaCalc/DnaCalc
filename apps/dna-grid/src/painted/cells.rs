@@ -1,9 +1,8 @@
 //! Turns rows of cells into a drawing list, with Excel's measures. No part of it knows a browser.
 //!
-//! A cell that this does not draw yet (turned or filled text, icons, bars, sparklines, patterns, scripts that
-//! need shaping) stays a gap in the list, where the table under the picture shows it.
+//! A cell that this does not draw yet (turned text, patterns and gradients, scripts that need shaping) stays a gap in the list, where the table under the picture shows it.
 
-use super::list::{Bounds, Fill, Font, List, Text};
+use super::list::{Bounds, Drawing, Fill, Font, List, Picture, Text};
 use crate::{alignment, borders, merged, rows::RowContent};
 use calc_glyphs::{Line, draws_alone};
 use calc_skin::grid::{Area, Key, Sheet as SheetId};
@@ -202,7 +201,7 @@ impl Sheet<'_> {
                 (start(self.layout.header_w) + f64::from(self.x(column)), start(self.layout.header_h) + f64::from(self.y(row)))
             },
             shown: &|at| shown_row(at.2) && self.height(at.2) > 0 && columns.binary_search(&at.3).is_ok(),
-            color: &|_| String::new(),
+            color: &|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"),
             scale: self.scale(),
             normal: self.normal,
         };
@@ -222,6 +221,7 @@ impl Sheet<'_> {
                 None => cells.get(&key(column)).copied(),
             };
             let at = Bounds(self.x(column) - origin.0, self.y(row) - origin.1, self.x(area.1.3 + 1) - origin.0, self.y(area.1.2 + 1) - origin.1);
+            let pictures = list.pictures.len();
             if content.decorated || piece.is_some() {
                 self.ground(list, &lines, area, cell, at, piece.is_some());
             }
@@ -242,6 +242,7 @@ impl Sheet<'_> {
             if self.text(list, cell, at, piece.is_some(), room.as_ref()).is_none() {
                 let (before, after) = room.map_or((0, 0), |room| (room.left as i32, room.right as i32));
                 list.fills.push(Fill { at: Bounds(at.0 - before, at.1, at.2 + after, at.3), colour: None });
+                list.pictures.truncate(pictures);
             } else if (self.arrow)(row, column) {
                 self.button(list, at);
             }
@@ -320,8 +321,26 @@ impl Sheet<'_> {
                         from = to;
                     }
                 }
-                // The text pass leaves the whole cell to the page.
-                Filling::Image(_) => {}
+                Filling::Fade { left, right: end } => {
+                    let wide = f64::from(right - x);
+                    for column in x..right {
+                        let share = (f64::from(column - x) + 0.5) / wide;
+                        let mixed = std::array::from_fn(|part| {
+                            (f64::from(left[part]) + (f64::from(end[part]) - f64::from(left[part])) * share).round() as u8
+                        });
+                        match list.fills.last_mut().filter(|last| column > x && last.colour == Some(mixed)) {
+                            Some(last) => last.at.2 = column + 1,
+                            None => list.fills.push(Fill { at: Bounds(column, y, column + 1, bottom), colour: Some(mixed) }),
+                        }
+                    }
+                }
+                Filling::Image(image) => {
+                    let source = image.strip_prefix("url(\"").and_then(|image| image.strip_suffix("\")"));
+                    if let Some(source) = source.filter(|_| x < right && y < bottom) {
+                        list.pictures.push(Picture { at: Bounds(x, y, right, bottom), clip: at,
+                            drawing: Drawing { source: source.into(), width: right - x, height: bottom - y } });
+                    }
+                }
             }
         }
     }
@@ -364,12 +383,19 @@ impl Sheet<'_> {
 
     /// Where text `wide` pixels wide starts in a cell `own` pixels wide at `start`.
     fn pen(&self, cell: &WorkbookCell, align: H, font: &Measured<'_>, start: i32, own: i32, wide: i32) -> i32 {
-        let (pad, indent) = (Self::pad(font), (9. * f64::from(cell.alignment.indent) * self.scale()).round() as i32);
+        let pad = Self::pad(font);
+        let icon = if align == H::Left { self.icon(cell) as i32 } else { 0 };
+        let indent = (9. * f64::from(cell.alignment.indent) * self.scale()).round() as i32 + icon;
         match align {
             H::Right => start + own - 1 - pad - indent - wide,
             H::Center => start + (own - wide).div_euclid(2),
             _ => start + pad + indent,
         }
+    }
+
+    /// What a conditional format's icon takes of the cell's width.
+    fn icon(&self, cell: &WorkbookCell) -> f64 {
+        alignment::icon_room(Some(cell), self.normal, self.scale())
     }
 
     /// The width that a cell `own` pixels wide leaves its text.
@@ -380,7 +406,7 @@ impl Sheet<'_> {
     /// Makes the font smaller until the cell's text fits in its cell.
     fn shrink(&self, cell: &WorkbookCell, font: &mut Measured<'_>, own: i32) -> Option<()> {
         loop {
-            let (wide, space) = (self.text_width(&font.font, &cell.text)?, self.space(cell, font, own).max(1));
+            let (wide, space) = (self.text_width(&font.font, &cell.text)?, (self.space(cell, font, own) - self.icon(cell) as i32).max(1));
             if wide <= space || font.font.pixels <= 1 {
                 return Some(());
             }
@@ -402,7 +428,8 @@ impl Sheet<'_> {
         self.text_width(&font.font, &cell.text.replace(['\n', '\r'], ""))?;
         let width = |c| self.widths.width(&font.font, c).unwrap_or(0);
         let own = at.2 - at.0;
-        let lines = lines(&cell.text, self.space(cell, font, own), &width);
+        let icon = if align == H::Left { self.icon(cell) as i32 } else { 0 };
+        let lines = lines(&cell.text, self.space(cell, font, own) - icon, &width);
         let step = (font.face.line() * self.scale()).round() as i32;
         let after = lines.len() as i32 - 1;
         let first = self.baseline(cell, font, at.1, at.3) - match cell.alignment.vertical {
@@ -424,12 +451,12 @@ impl Sheet<'_> {
 
     /// Writes the cell's text. `None` leaves the cell to the page.
     fn text(&self, list: &mut List, cell: &WorkbookCell, at: Bounds, merged: bool, room: Option<&alignment::Overflow>) -> Option<()> {
-        if cell.mark.is_some() || cell.fill_art.is_some() && cell.conditional_fill.is_none()
+        if cell.fill_art.is_some() && cell.conditional_fill.is_none()
             || matches!(cell.shown.provenance, Provenance::Refused { .. })
         {
             return None;
         }
-        if cell.text.is_empty() {
+        if cell.text.is_empty() || !cell.draws_text() {
             return Some(());
         }
         let align = alignment::horizontal(cell.alignment.horizontal, Some(&cell.shown.value));
@@ -451,8 +478,8 @@ impl Sheet<'_> {
         let mut wide = self.text_width(&font.font, &text);
         if matches!(cell.shown.value, RawValue::Number { .. }) {
             let fit = alignment::NumberFit { general: cell.general_number, digit: self.digit, zoom: self.scale(),
-                slack: font.face.number_slack(), icon: 0. };
-            let content = f64::from(self.space(cell, &font, own)).max(1.);
+                slack: font.face.number_slack(), icon: self.icon(cell) };
+            let content = (f64::from(self.space(cell, &font, own)) - fit.icon).max(1.);
             let known = wide?;
             if f64::from(known) > content + fit.slack || fit.minimum(&text) > fit.available(content) || text == "#####" {
                 // Narrower forms use the same characters, and these.
@@ -625,6 +652,26 @@ mod tests {
         assert_eq!([(127, 5), (100, 19), (191, 5), (100, 39)].map(|(x, y)| seen(&list, x, y)),
             [Some([255; 3]), Some([255; 3]), Some(GRID), Some(GRID)]);
         assert_eq!(list.texts[0].y, 35);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_bars_icons_and_checkboxes_stand_under_the_text() {
+        let marked = |row, mark| WorkbookCell { mark: Some(Box::new(mark)), ..text(row, 1, "ab") };
+        let bar = calc_skin::DataBar { fraction: 1., rgb: [100, 100, 200], gradient: true, ..Default::default() };
+        let icon = calc_skin::CellIcon { set: "3Flags".into(), index: 1 };
+        let list = draw(&[
+            vec![marked(1, calc_skin::CellMark { bar: Some(bar), ..Default::default() })],
+            vec![marked(2, calc_skin::CellMark { icon: Some(icon.clone()), ..Default::default() })],
+            vec![marked(3, calc_skin::CellMark { icon: Some(icon), hides_text: true, ..Default::default() })],
+        ], &[]);
+        let bar = [1, 30, 61].map(|x| seen(&list, x, 8).unwrap()[0]);
+        assert!(bar[0] < 105 && (150..190).contains(&bar[1]) && bar[2] > 225, "{bar:?}");
+        // The text beside an icon starts after it, and there is none where the rule hides it.
+        assert_eq!(list.texts.iter().map(|text| (text.x, text.y)).collect::<Vec<_>>(), [(2, 15), (18, 35)]);
+        assert_eq!(list.pictures.iter().map(|picture| (picture.at, picture.drawing.width)).collect::<Vec<_>>(),
+            [(Bounds(1, 22, 17, 38), 16), (Bounds(1, 42, 17, 58), 16)]);
+        assert!(list.pictures[0].drawing.source.starts_with("data:image/svg+xml,"));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

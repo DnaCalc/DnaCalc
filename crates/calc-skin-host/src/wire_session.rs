@@ -165,12 +165,13 @@ impl WireSession {
         self.port.has_pending_frame()
     }
 
-    /// Drives the model clock and one calculation slice and publishes ready frame or tile packets.
-    pub fn tick(&self, elapsed: Duration) -> Vec<(String, Option<Vec<u8>>)> {
+    /// Drives the model clock and one step of the calculation, of at most `formulas` evaluations ([`crate::Pace`]), and
+    /// publishes ready frame or tile packets.
+    pub fn tick(&self, elapsed: Duration, formulas: usize) -> Vec<(String, Option<Vec<u8>>)> {
         let ticked = self.host.advance_model_clock(elapsed);
         let calculating = ticked || self.host.has_pending_calculation();
         if calculating {
-            self.host.advance();
+            self.host.advance_at_most(formulas);
         }
         if calculating || self.has_pending_frame() {
             self.drain_packets()
@@ -267,7 +268,7 @@ mod tests {
             selection: Selection::cell(target),
         }).unwrap();
         assert!(!wire.host().has_pending_calculation());
-        let frames: Vec<_> = wire.tick(Duration::ZERO).into_iter().filter_map(|(control, bytes)| {
+        let frames: Vec<_> = wire.tick(Duration::ZERO, 64).into_iter().filter_map(|(control, bytes)| {
             match decode(control.as_bytes(), bytes).unwrap().envelope.message {
                 Message::Frame(frame) => Some(frame),
                 _ => None,
@@ -278,7 +279,7 @@ mod tests {
             Event::StatusBar { text: Some(text) } if text == "Waiting for a selection")));
         assert!(frames[0].events.iter().any(|event| matches!(event,
             Event::Selection { selection, .. } if selection.active == Some(Key::of(target)))));
-        assert!(wire.tick(Duration::ZERO).is_empty());
+        assert!(wire.tick(Duration::ZERO, 64).is_empty());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

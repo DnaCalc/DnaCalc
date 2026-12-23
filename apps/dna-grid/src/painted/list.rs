@@ -1,5 +1,7 @@
 //! What one block of the worksheet looks like, as plain data in whole screen pixels. A painter needs nothing else.
 
+pub(crate) use super::pictures::Drawing;
+
 /// A face at one height in screen pixels.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Font {
@@ -39,12 +41,21 @@ pub(crate) struct Text {
     pub text: String,
 }
 
-/// A block, in the order it is painted: the boxes, then the text over them, then the buttons over both.
+/// A drawing in its place.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Picture {
+    pub at: Bounds,
+    pub clip: Bounds,
+    pub drawing: Drawing,
+}
+
+/// A block, in the order it is painted: the boxes, the pictures and the text over them, then the buttons over all.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct List {
     pub width: i32,
     pub height: i32,
     pub fills: Vec<Fill>,
+    pub pictures: Vec<Picture>,
     pub texts: Vec<Text>,
     pub buttons: Vec<Fill>,
 }

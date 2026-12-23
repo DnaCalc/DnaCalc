@@ -127,7 +127,9 @@ pub(crate) enum Filling {
     Plain(Colour),
     /// Drawn and blank pixels in turn, `down` the box or along it, `phase` pixels into the first of them.
     Dashes { colour: Colour, down: bool, dashes: &'static [u8], phase: f64 },
-    /// A bar, an icon, a sparkline or a checkbox, as a CSS image.
+    /// From one colour at the left to another at the right.
+    Fade { left: [u8; 3], right: [u8; 3] },
+    /// An icon, a sparkline or a checkbox, as a CSS image.
     Image(String),
 }
 
@@ -352,12 +354,12 @@ impl Sheet<'_> {
             let bar = mark
                 .bar
                 .as_ref()
-                .map(|bar| cell_icons::bar(bar, size, self.color));
-            for ((x, y, w, h), paint) in bar.into_iter().flatten() {
+                .map(|bar| cell_icons::bar(bar, size));
+            for ((x, y, w, h), filling) in bar.into_iter().flatten() {
                 layers.push(Layer {
                     rank: 0,
                     rect: Rect { x, y, w, h },
-                    filling: Filling::Image(paint),
+                    filling,
                 });
             }
             if let Some(paint) = mark.sparkline.as_deref()
@@ -471,6 +473,7 @@ fn image(filling: &Filling, color: &dyn Fn(Colour) -> String) -> String {
             }
             format!("repeating-linear-gradient({},{})", if *down { "180deg" } else { "90deg" }, stops.join(","))
         }
+        Filling::Fade { left, right } => format!("linear-gradient(90deg,{},{})", color(Colour::Rgb(*left)), color(Colour::Rgb(*right))),
         Filling::Image(image) => image.clone(),
     }
 }
