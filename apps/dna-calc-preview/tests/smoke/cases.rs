@@ -19721,7 +19721,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Focused("[data-cell=A3] [data-dna-editor] textarea")),
             Action::Wait(Check::Text("mode", "Edit")),
             Action::Keys("[data-cell=A3] [data-dna-editor] textarea", "\u{e012}\u{e012}5"),
-            Action::Wait(Check::Value("[data-cell=A3] [data-dna-editor] textarea", "=a1+5a2")),
+            Action::Wait(Check::Value("[data-cell=A3] [data-dna-editor] textarea", "=A1+5A2")),
         ],
         checks: &[
             Check::Js("the text, the field and the caret start at the cell's left edge", r#"
@@ -24111,7 +24111,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::DoubleClick("[data-cell=B4]"),
             Action::Wait(Check::Rendered("[data-dialog='pivot-show-detail'][data-dialog-ready='true']", true)),
             Action::Wait(Check::Js("OK is grey with nothing chosen", "document.querySelector('[data-dnacalc=dialog-ok]').disabled")),
-            Action::Choose("[data-field='pivot-detail.field']", "Quarter"),
+            Action::Click("[data-field='pivot-detail.field'] option:nth-child(1)"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::Absent("dialog")),
             Action::WaitWorkbook(Check::Text("[data-cell=B2]", "Row Labels")),
