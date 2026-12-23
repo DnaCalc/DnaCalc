@@ -245,6 +245,84 @@ pub fn stored_table_references(
     })
 }
 
+/// `text` with the table `old` called `new`, as its formulas say after a rename. Text in quotes stays, as does a LET or
+/// LAMBDA parameter with the table's name. `None` when nothing changes; a selector with a workbook or sheet before the
+/// table's name is refused.
+pub fn rename_table(text: &str, old: &str, new: &str) -> Result<Option<String>, &'static str> {
+    let named = |token: &str| {
+        let end = token.find('[').unwrap_or(token.len());
+        same_name(&token[..end], old).then(|| format!("{new}{}", &token[end..]))
+    };
+    qualified_table(text, &|token| named(token).is_some())?;
+    Ok(respell(text, &mut |token| named(token)))
+}
+
+/// `text` with each reference to `table` written as the absolute cells it stands for, as its formulas say after Convert
+/// to Range. `at` is the formula's own cell: the row of `#This Row`, and the cell that may leave the table's name out.
+/// Another worksheet's formula, or one without a cell, gets `sheet` in front, which ends in `!`.
+pub fn table_as_range(text: &str, table: &TableInfo, at: Option<CellKey>, sheet: &str) -> Result<Option<String>, &'static str> {
+    let inside = at.is_some_and(|at| table.area.contains(at));
+    let ours = |token: &str| {
+        if !token.contains('[') {
+            return same_name(token, &table.name).then(|| Parsed { table: None, sections: Vec::new(), columns: Vec::new() });
+        }
+        let parsed = parse(token)?;
+        parsed.table.as_deref().map_or(inside, |name| same_name(name, &table.name)).then_some(parsed)
+    };
+    qualified_table(text, &|token| ours(token).is_some())?;
+    let mut refused = None;
+    let next = respell(text, &mut |token| {
+        let parsed = ours(token)?;
+        let written = cells(&parsed, table, at).map(|cells| match at {
+            Some(at) if at.sheet() == table.sheet => cells,
+            _ => format!("{sheet}{cells}"),
+        });
+        written.map_err(|reason| refused = Some(reason)).ok()
+    });
+    refused.map_or(Ok(next), Err)
+}
+
+/// The cells `parsed` stands for, such as `$B$2:$B$9`.
+fn cells(parsed: &Parsed, table: &TableInfo, at: Option<CellKey>) -> Result<String, &'static str> {
+    let bound = resolve(parsed, table).map_err(|_| "A formula names a part that the table does not have")?;
+    let cell = |at: CellRef| match (at.row, at.column) {
+        (AxisRef::Absolute(row), AxisRef::Absolute(column)) => Some((row, column)),
+        _ => None,
+    };
+    let ends = match bound.operand.shape {
+        ReferenceShape::Cell(one) => cell(one).map(|one| (one, one)),
+        ReferenceShape::Area { first, last } => cell(first).zip(cell(last)),
+        _ => None,
+    };
+    let ((mut top, left), (mut bottom, right)) = ends.ok_or("A formula names a part that the table does not show")?;
+    if bound.this_row {
+        let row = at.map(|at| at.row()).filter(|row| (top..=bottom).contains(row));
+        top = row.ok_or("A formula outside the table's rows asks for its own row of the table")?;
+        bottom = top;
+    }
+    let name = |row, column| format!("${}${row}", super::column_letters(column));
+    Ok(match (top, left) == (bottom, right) {
+        true => name(top, left),
+        false => format!("{}:{}", name(top, left), name(bottom, right)),
+    })
+}
+
+/// Refuses a formula with a workbook or worksheet before a selector that `ours` knows.
+fn qualified_table(text: &str, ours: &dyn Fn(&str) -> bool) -> Result<(), &'static str> {
+    use crate::syntax::SyntaxKind;
+    let tree = crate::parse_formula(text);
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        if matches!(node.kind(), SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr)
+            && node.tokens().iter().any(|token| ours(token.text()))
+        {
+            return Err("A reference names the table with a workbook or worksheet before it");
+        }
+        pending.extend(node.child_nodes());
+    }
+    Ok(())
+}
+
 /// Whether `text` is a table selector for one cell of the formula's own row
 /// (`Sales[[#This Row],[Qty]]`). A formula of such cells is stored as an ordinary formula, not a
 /// dynamic array (Excel 16.0.20625, engine case tables).
@@ -793,6 +871,57 @@ fn section(text: &str) -> Option<Section> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Table Design's Table Name: the formulas of the workbook follow (dc-sei2d).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dc_sei2d__formulas_follow_the_name_of_a_table() {
+        for (before, after) in [
+            ("=SUM(Table1[Qty])+Table10[Qty]", Some("=SUM(Orders[Qty])+Table10[Qty]")),
+            ("=ROWS(table1[])*COUNTA(Table1[[#Headers],[Unit price]])", Some("=ROWS(Orders[])*COUNTA(Orders[[#Headers],[Unit price]])")),
+            ("=ROWS(Table1)", Some("=ROWS(Orders)")),
+            ("=INDIRECT(\"Table1[Qty]\")", None),
+            ("=LET(Table1,2,Table1*3)", None),
+            ("=[Qty]*2", None),
+        ] {
+            assert_eq!(rename_table(before, "Table1", "Orders").unwrap().as_deref(), after, "{before}");
+        }
+        assert!(rename_table("=SUM(Sheet1!Table1[Qty])", "Table1", "Orders").is_err());
+    }
+
+    /// Convert to Range: "all cell references change to their equivalent absolute A1 style references" (Microsoft,
+    /// "Using structured references with Excel tables").
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dc_sei2d__references_to_a_table_become_its_cells() {
+        let sheet = SheetId::from_parts(0, 1);
+        let at = |row, column| CellKey::new(sheet, row, column).unwrap();
+        let table = TableInfo {
+            name: "Orders".into(),
+            sheet,
+            area: GridArea::new(at(1, 1), at(5, 3)).unwrap(),
+            header_rows: 1,
+            totals_rows: 1,
+            columns: ["Area", "Qty", "Price"].map(str::to_owned).to_vec(),
+        };
+        let inside = Some(at(3, 3));
+        let outside = Some(at(9, 9));
+        let elsewhere = Some(CellKey::new(SheetId::from_parts(1, 1), 3, 3).unwrap());
+        for (before, cell, after) in [
+            ("=SUM(orders[Qty])", outside, "=SUM($B$2:$B$4)"),
+            ("=SUM(Orders[Qty])", elsewhere, "=SUM(Data!$B$2:$B$4)"),
+            ("=ROWS(Orders[])+ROWS(Orders)", outside, "=ROWS($A$2:$C$4)+ROWS($A$2:$C$4)"),
+            ("=Orders[[#This Row],[Qty]]*[Price]", inside, "=$B$3*$C$2:$C$4"),
+            ("=COUNTA(Orders[[#Headers],[Qty]:[Price]])", outside, "=COUNTA($B$1:$C$1)"),
+            ("=Orders[[#Totals],[Qty]]", None, "=Data!$B$5"),
+        ] {
+            assert_eq!(table_as_range(before, &table, cell, "Data!").unwrap().as_deref(), Some(after), "{before}");
+        }
+        assert_eq!(table_as_range("=SUM(Other[Qty])+[Qty]", &table, outside, "Data!"), Ok(None));
+        assert!(table_as_range("=Orders[[#This Row],[Qty]]", &table, outside, "Data!").is_err());
+    }
 
     /// dc-cpr: table and column names compare as workbook names do (Excel 16.0, 2026-09-15:
     /// `UMSÄTZE[GRÖSSE]`, `UMSÄTZE[GRÖßE]` and `umsätze[größe]` name `Umsätze[Größe]`, and

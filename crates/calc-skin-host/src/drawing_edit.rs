@@ -1,0 +1,72 @@
+//! New drawing objects and changes of selected ones, from the page's words into the host's.
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use calc_doc_model::ShapeColour;
+use calc_host::{DrawingChange, NewObject, ShapeOrder};
+use calc_skin::{DrawingEdit, FormatColor, NewDrawing, Refusal};
+
+/// The largest picture file taken, in bytes.
+const LARGEST: usize = 32 << 20;
+
+
+fn excel(reason: &str) -> Refusal {
+    Refusal::Excel { reason: reason.into() }
+}
+
+pub(crate) fn object(drawing: &NewDrawing) -> Result<NewObject, Refusal> {
+    Ok(match drawing {
+        NewDrawing::Shape { geometry, caption } => NewObject::Shape { outline: geometry.clone(), caption: caption.clone() },
+        NewDrawing::TextBox => NewObject::TextBox,
+        NewDrawing::Line { start_arrow, end_arrow, flip_horizontal, flip_vertical } => {
+            NewObject::Line { arrows: (*start_arrow, *end_arrow), flips: (*flip_horizontal, *flip_vertical) }
+        }
+        NewDrawing::Picture { data_url, description } => {
+            let (content_type, data) = data_url.strip_prefix("data:").and_then(|rest| rest.split_once(";base64,"))
+                .ok_or_else(|| excel("The file is not a picture."))?;
+            if data.len() / 4 * 3 > LARGEST {
+                return Err(excel("The picture is larger than 32 MB."));
+            }
+            let bytes = STANDARD.decode(data).map_err(|_| excel("The file is not a picture."))?;
+            NewObject::Picture { content_type: content_type.into(), bytes: bytes.into(), description: description.clone() }
+        }
+    })
+}
+
+/// A color of the workbook's theme by its DrawingML name. A lighter or darker one is stated as Excel's palette does,
+/// by its luminance.
+fn color(color: FormatColor) -> Result<ShapeColour, Refusal> {
+    const NAMES: [&str; 12] = ["bg1", "tx1", "bg2", "tx2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
+    Ok(match color {
+        FormatColor::Automatic => return Err(excel("Choose a color.")),
+        FormatColor::Rgb([red, green, blue]) => ShapeColour::Rgb(u32::from_be_bytes([0, red, green, blue])),
+        FormatColor::Theme { index, tint } => {
+            let base = ShapeColour::Scheme((*NAMES.get(usize::from(index)).ok_or_else(|| excel("Choose a color."))?).into());
+            // Whole percents, as the palette has them.
+            let tint = (f64::from(tint) * 100.0 / 32_767.0).round() as i64 * 1_000;
+            match tint {
+                0 => base,
+                1.. => ShapeColour::Modified(Box::new(base), vec![("lumMod".into(), 100_000 - tint), ("lumOff".into(), tint)]),
+                _ => ShapeColour::Modified(Box::new(base), vec![("lumMod".into(), 100_000 + tint)]),
+            }
+        }
+    })
+}
+
+pub(crate) fn change(edit: &DrawingEdit) -> Result<DrawingChange, Refusal> {
+    let shown = |wanted: &Option<FormatColor>| wanted.map(color).transpose();
+    Ok(match edit {
+        DrawingEdit::BringForward => DrawingChange::Order(ShapeOrder::Forward),
+        DrawingEdit::BringToFront => DrawingChange::Order(ShapeOrder::Front),
+        DrawingEdit::SendBackward => DrawingChange::Order(ShapeOrder::Backward),
+        DrawingEdit::SendToBack => DrawingChange::Order(ShapeOrder::Back),
+        DrawingEdit::Turn(degrees) => DrawingChange::Turn((*degrees).into()),
+        DrawingEdit::FlipHorizontal => DrawingChange::Flip { horizontal: true },
+        DrawingEdit::FlipVertical => DrawingChange::Flip { horizontal: false },
+        DrawingEdit::Group => DrawingChange::Group,
+        DrawingEdit::Ungroup => DrawingChange::Ungroup,
+        DrawingEdit::Text(text) => DrawingChange::Text(text.clone()),
+        DrawingEdit::Fill(wanted) => DrawingChange::Fill(shown(wanted)?),
+        DrawingEdit::Outline(wanted) => DrawingChange::Outline(shown(wanted)?),
+        DrawingEdit::OutlineWidth(quarters) => DrawingChange::OutlineWidth(f64::from(*quarters) / 4.0),
+    })
+}

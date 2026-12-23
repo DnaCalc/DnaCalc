@@ -403,6 +403,15 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             Ok(())
         });
     }
+    let stale = CommandSpec {
+        state: Some(StateBinding::StaleValues),
+        ..spec("calc.format-stale-values", "Format Stale Values", "!editing")
+    };
+    session.register(stale, move |_| {
+        use dna_kit::stale_values::{format_stale_values, set_format_stale_values};
+        set_format_stale_values(!untrack(format_stale_values));
+        Ok(())
+    });
     session.register(spec("edit.commit", "Enter", "editing"), move |_| {
         session.commit_edit();
         Ok(())

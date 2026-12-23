@@ -16,6 +16,10 @@ pub mod format_cells;
 pub mod go_to;
 mod goal_seek;
 mod remove_duplicates;
+mod error_checking;
+mod new_cell_style;
+mod consolidate;
+mod subtotal;
 mod symbol;
 mod text_to_columns;
 mod workbook_statistics;
@@ -25,6 +29,8 @@ pub mod insert_delete;
 pub(crate) mod insert_function;
 pub mod merge;
 pub mod create_table;
+pub mod table_design;
+pub mod chart_design;
 pub mod outline_group;
 pub mod pivot_detail;
 pub mod number_format;
@@ -39,6 +45,7 @@ pub mod zoom;
 use crate::dialog::Family;
 use crate::{Session, ViewCommand, name_manager, paste_special, scenario_manager, sort_dialog};
 use calc_skin::{address::parse_address, grid::{Area, Key}};
+use leptos::prelude::*;
 
 /// Every family, in the order their commands register.
 pub const FAMILIES: &[&Family] = &[
@@ -49,6 +56,11 @@ pub const FAMILIES: &[&Family] = &[
     &insert_delete::INSERT_FAMILY,
     &insert_delete::DELETE_FAMILY,
     &create_table::FAMILY,
+    &table_design::RESIZE,
+    &table_design::CONVERT,
+    &chart_design::FAMILIES[0],
+    &chart_design::FAMILIES[1],
+    &chart_design::FAMILIES[2],
     &outline_group::GROUP_FAMILY,
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,
@@ -106,6 +118,10 @@ pub const FAMILIES: &[&Family] = &[
     &goal_seek::FAMILY,
     &remove_duplicates::FAMILY,
     &advanced_filter::FAMILY,
+    &subtotal::FAMILY,
+    &error_checking::FAMILY,
+    &new_cell_style::FAMILY,
+    &consolidate::FAMILY,
     &symbol::FAMILY,
     &text_to_columns::FAMILY,
     &workbook_statistics::FAMILY,
@@ -126,7 +142,7 @@ pub const FAMILIES: &[&Family] = &[
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
 /// that reach a dialog another way (a named tab, or at once when no question is needed).
 pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
-    let mut commands: Vec<_> = crate::dialog::commands(view, session, FAMILIES).into_iter().map(sparklines::stated).collect();
+    let mut commands: Vec<_> = crate::dialog::commands(view, session, FAMILIES).into_iter().map(sparklines::stated).map(chart_design::stated).collect();
     commands.extend(format_cells::commands(view, session));
     commands.extend(insert_delete::commands(view, session));
     commands.extend(merge::commands(view, session));
@@ -135,11 +151,32 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.push(find_replace::repeat_command(view, session));
     commands.push(crate::functions::command(view, session));
     commands.push(paste_name::command(view, session));
+    commands.push(crate::circular::command(view, session));
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));
     commands.extend(sheet_tabs::commands(view, session));
     commands.extend(protection::commands(view, session));
     commands
+}
+
+/// A box for each column of a list. `chosen` says which are ticked.
+fn column_boxes(legend: &'static str, name: &'static str, names: Memo<Vec<String>>, chosen: RwSignal<Vec<bool>>) -> AnyView {
+    view! {
+        <fieldset class="dna-column-choices">
+            <legend>{legend}</legend>
+            {move || names.get().into_iter().enumerate().map(|(index, label)| view! {
+                <label>
+                    <input type="checkbox" data-dnacalc=name
+                        prop:checked=move || chosen.with(|chosen| chosen.get(index).copied().unwrap_or(false))
+                        on:change=move |event| {
+                            let on = event_target_checked(&event);
+                            chosen.update(|chosen| if let Some(one) = chosen.get_mut(index) { *one = on; });
+                        }/>
+                    {label}
+                </label>
+            }).collect_view()}
+        </fieldset>
+    }.into_any()
 }
 
 /// A range typed in the dialog: `A1`, `$A$1:$B$3`, with or without a leading `=`, on the sheet the dialog opened over.
