@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "e4bde48d8493f680",
+      "revision": "d74ca5d138e9893f",
       "tabs": [
         {
           "command": "file.page",
@@ -6419,16 +6419,13 @@
             },
             {
               "captioned": true,
+              "command": "grid.show-comments",
               "icon": "comments",
               "id": "TabReview.GroupThreadedComments.ShowThreadedComments",
               "keytip": "H 1",
               "kind": "toggle",
               "label": "Show Comments",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "id": "TabReview.GroupCommentsLegacy",
