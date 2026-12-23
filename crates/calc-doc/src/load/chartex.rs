@@ -199,7 +199,11 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         Some((categories, values, outer))
     };
     let chart_node = root.child("chart")?;
-    let title = chart_node.child("title").map(text_of).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+    // The text stands in cx:tx, and again in cx:txPr where that states a look. A title without either is Excel's own.
+    let title = chart_node.child("title").map(|title| {
+        let text = |child: &str| title.child(child).map(text_of).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+        text("tx").or_else(|| text("txPr")).unwrap_or_else(|| "Chart Title".into())
+    });
     let properties = chart_node
         .child("title")
         .and_then(|t| t.child("txPr")?.child("p")?.child("pPr")?.child("defRPr"));

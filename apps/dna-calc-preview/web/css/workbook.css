@@ -787,6 +787,28 @@
 .dna-filter-menu [role="group"][aria-label$="Color"] { display: grid; }
 .dna-filter-title { margin: 0; padding: 0.3rem 0.55rem; background: var(--dna-paper-2); font-weight: 600; }
 .dna-filter-swatch { display: block; inline-size: 100%; min-inline-size: 6rem; block-size: 1rem; border: 1px solid var(--dna-line); }
+.dna-filter-icon { display: block; inline-size: 1.1rem; block-size: 1.1rem; background-size: contain; background-repeat: no-repeat; }
+.dna-filter-search { display: flex; gap: 0.25rem; }
+.dna-filter-search input { flex: 1; min-inline-size: 0; }
+.dna-filter-search select { inline-size: 4.5rem; }
+.dna-filter-nothing { margin: 0; padding: 0.5rem; color: var(--dna-ink-3); text-align: center; }
+.dna-filter-dates[hidden], .dna-filter-nothing[hidden] { display: none; }
+.dna-filter-dates .dna-filter-dates, .dna-filter-date { padding-inline-start: 1.1rem; }
+.dna-filter-date { position: relative; }
+.dna-filter-menu .dna-filter-date button {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: 0.2rem;
+    display: grid;
+    place-content: center;
+    inline-size: 0.85rem;
+    block-size: 0.85rem;
+    min-block-size: 0;
+    padding: 0;
+    border: 1px solid var(--dna-line);
+    font-size: 0.7rem;
+    line-height: 1;
+}
 .dna-filter-choices { display: grid; gap: 0.25rem; padding: 0.25rem 0.55rem; }
 .dna-filter-value-list {
     max-block-size: 12rem;

@@ -23988,9 +23988,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
             Action::ClickArrow("[data-cell=B3]"),
             Action::Wait(Check::Rendered("[role=dialog][aria-label='Filter Region']", true)),
-            Action::SetChecked("[aria-label='Filter values'] input[value='(Select All)']", false),
+            Action::SetChecked("[data-filter-entry=select-all]", false),
             Action::Wait(Check::Js("OK is grey with nothing ticked", "document.querySelector('.dna-filter-list-buttons button').disabled")),
-            Action::SetChecked("[aria-label='Filter values'] input[value=East]", true),
+            // The search ticks what it finds.
+            Action::Into("[role=dialog] input[type=search]", "e?st"),
+            Action::Wait(Check::Js("East is found", "[...document.querySelectorAll('[aria-label=\"Filter values\"] label:not([hidden])')].map(value => value.textContent).join() === 'East'")),
             Action::Click("[role=dialog] .dna-filter-list-buttons button:first-child"),
             Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Grand Total")),
             Action::Click("[data-cell=B4]"),
@@ -24136,10 +24138,59 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-2y7n7: dates by year, month and day, and the icons of a conditional format.
+    Case {
+        name: "A filter arrow lists dates by year, month and day, and filters by a cell's icon",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Day\u{e007}2025-02-11\u{e007}2026-01-05\u{e007}2026-01-06\u{e007}2026-02-05\u{e007}2027-04-20\u{e007}"),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "Count\u{e007}1\u{e007}2\u{e007}3\u{e007}4\u{e007}5\u{e007}"),
+            Action::Into("name-box", "B2:B5"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B5]", "aria-selected", "true")),
+            Action::Ribbon("h", &["h-l", "h-l-i", "h-l-i-3flags"]),
+            Action::Into("name-box", "A1:B6"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B6]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
+            Action::Wait(Check::Attr("[data-cell=B1]", "data-filter-header", "true")),
+            Action::Wait(Check::Js("this case reads the counts and the dates listed", "(() => { \
+                window.shownCounts = () => [2, 3, 4, 5, 6].map(row => document.querySelector(`[data-cell=B${row}]`)?.textContent ?? '').filter(Boolean).join(); \
+                window.listed = () => [...document.querySelectorAll('[aria-label=\"Filter values\"] label')].filter(entry => entry.getClientRects().length).map(entry => entry.textContent).join(); \
+                return window.shownCounts() === '1,2,3,4,5'; })()")),
+            Action::ClickArrow("[data-cell=A1]"),
+            Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+            Action::Wait(Check::Js("the years stand closed, newest first", "window.listed() === '2027,2026,2025'")),
+            Action::Into("[aria-label=AutoFilter] input[type=search]", "feb"),
+            Action::Wait(Check::Js("February is found in two years", "window.listed() === '2026,February,2025,February'")),
+            Action::Into("[aria-label=AutoFilter] input[type=search]", ""),
+            Action::Wait(Check::Js("all years are back", "window.listed() === '2027,2026,2025'")),
+            Action::Click("[aria-label='Dates in 2026']"),
+            Action::Click("[aria-label='Dates in January']"),
+            Action::Wait(Check::Js("2026 and January are open", "window.listed() === '2027,2026,January,05,06,February,2025'")),
+            Action::SetChecked("[aria-label='Filter values'] input[value='06']", false),
+            Action::Wait(Check::Js("the year is ticked in part", "document.querySelector('[aria-label=\"Filter values\"] input[value=\"2026\"]').indeterminate")),
+            Action::Click("[data-command='grid.apply-column-filter']"),
+            Action::Wait(Check::Js("one day is filtered out", "window.shownCounts() === '1,2,4,5'")),
+            Action::ClickArrow("[data-cell=A1]"),
+            Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+            Action::Wait(Check::Js("the list knows what is filtered out", "document.querySelector('[aria-label=\"Filter values\"] input[value=\"2026\"]').indeterminate")),
+            Action::Click("[data-filter-entry=clear]"),
+            Action::Wait(Check::Js("every row is back", "window.shownCounts() === '1,2,3,4,5'")),
+            Action::ClickArrow("[data-cell=B1]"),
+            Action::Wait(Check::Rendered("[role=dialog][aria-label=AutoFilter]", true)),
+            Action::Click("[data-branch=FilterColor]"),
+            Action::Wait(Check::Js("three icons and No Cell Icon are offered", "[...document.querySelectorAll('[aria-label=\"Filter by Cell Icon\"] button')].length === 4")),
+            Action::Click("[aria-label='Filter by Cell Icon'] button:last-of-type"),
+            Action::Wait(Check::Js("the row without an icon stays", "window.shownCounts() === '5'")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 634;
+const DIALOG_CASES: usize = 635;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28705,4 +28756,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-filter-menu", 631),
     dialog_single_case("pivot-detail", 632),
     dialog_single_case("pivot-label", 633),
+    dialog_single_case("classic-filter-dates", 634),
 ];
