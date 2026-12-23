@@ -1108,7 +1108,7 @@ mod tests {
     /// A body of 10 columns and 20 rows of the default size, over the drawn window, scrolled to `offset`.
     fn position(shown: Area, offset: (f64, f64)) -> Position {
         let measures = GridMetrics::default();
-        let span = |first, last, offset, available| Span { first, last, first_scrolling: 1, offset, available };
+        let span = |first, last, offset, available| Span { first, last, first_scrolling: 1, offset, available, before: 0.0 };
         Position {
             at: Key(1, 1, 1, 1),
             workbook: WorkbookId::default(),
