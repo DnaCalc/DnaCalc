@@ -2165,6 +2165,24 @@ pub enum DrawingEdit {
     Outline(Option<crate::FormatColor>),
     /// The width of the outline or the line, in quarters of a point.
     OutlineWidth(u16),
+    /// How the outline or the line is broken into dashes. New in 1.49.
+    OutlineDash(LineDash),
+    /// Whether lines and connectors have an arrowhead at their start and at their end. New in 1.49.
+    Arrows { start: bool, end: bool },
+}
+
+/// The preset dashes of a drawn line, by the names DrawingML gives them. New in 1.49.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LineDash {
+    Solid,
+    SysDot,
+    SysDash,
+    Dash,
+    DashDot,
+    LgDash,
+    LgDashDot,
+    LgDashDotDot,
 }
 
 /// What the Chart Design tab does to a chart.

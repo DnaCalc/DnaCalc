@@ -225,6 +225,26 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     })
     .when(object)
     .args(Args::Schema(json!({ "type": "number", "minimum": 0.25, "maximum": 1584 }))));
+    commands.push(ViewCommand::new(view, "grid.shape-outline-dash", "Dashes", &[], move |invocation| {
+        let dash = serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a dash from the list.")?;
+        change(session, "Dashes", DrawingEdit::OutlineDash(dash))
+    })
+    .when(object)
+    .args(Args::Schema(json!({
+        "enum": ["solid", "sysDot", "sysDash", "dash", "dashDot", "lgDash", "lgDashDot", "lgDashDotDot"],
+    }))));
+    commands.push(ViewCommand::new(view, "grid.line-arrows", "Arrows", &[], move |invocation| {
+        let (start, end) = match invocation.args.as_str() {
+            Some("none") => (false, false),
+            Some("start") => (true, false),
+            Some("end") => (false, true),
+            Some("both") => (true, true),
+            _ => return Err("Choose arrows from the list.".into()),
+        };
+        change(session, "Arrows", DrawingEdit::Arrows { start, end })
+    })
+    .when(object)
+    .args(Args::Schema(json!({ "enum": ["none", "start", "end", "both"] }))));
     for (id, label, height) in [("grid.object-height", "Shape Height", true), ("grid.object-width", "Shape Width", false)] {
         let state = if height { StateBinding::ObjectHeight } else { StateBinding::ObjectWidth };
         commands.push(ViewCommand::new(view, id, label, &[], move |invocation| {

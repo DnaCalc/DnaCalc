@@ -6988,6 +6988,16 @@ fn dc_sei2d__shapes_text_boxes_lines_and_pictures_are_inserted_and_changed() {
     assert_ne!(find(oval).appearance, before);
     assert!(change(&[oval, "Nothing"], DrawingEdit::Fill(None)).is_err());
 
+    // Dashes for every object, arrowheads for lines alone.
+    change(&[oval, arrow, picture], DrawingEdit::OutlineDash(calc_skin::LineDash::LgDashDot)).unwrap();
+    change(&[oval, arrow], DrawingEdit::Arrows { start: true, end: false }).unwrap();
+    host.with_session(SelectionCause::Open, |session| {
+        let shapes = session.host().shapes(session.host().sheets()[0].id());
+        let line = |name: &str| &shapes.iter().find(|shape| shape.name == name).unwrap().line;
+        assert!([oval, arrow, picture].iter().all(|name| line(name).dash.as_deref() == Some("lgDashDot")));
+        assert_eq!((line(arrow).head.is_some(), line(arrow).tail.is_some(), line(oval).head.is_some()), (true, false, false));
+    });
+
     change(&[oval, text], DrawingEdit::Group).unwrap();
     let group = drawings().pop().unwrap();
     assert_eq!((group.kind, group.children.len()), (DrawingKind::Group, 2));

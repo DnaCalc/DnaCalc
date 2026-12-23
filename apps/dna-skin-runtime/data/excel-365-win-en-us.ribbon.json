@@ -4260,6 +4260,84 @@
    "label": "No Circular References",
    "command": "classic.circular-reference",
    "args": ""
+  },
+  "dna:outline-dash.solid": {
+   "kind": "button",
+   "label": "Solid",
+   "command": "grid.shape-outline-dash",
+   "args": "solid"
+  },
+  "dna:outline-dash.sys-dot": {
+   "kind": "button",
+   "label": "Dots",
+   "command": "grid.shape-outline-dash",
+   "args": "sysDot"
+  },
+  "dna:outline-dash.sys-dash": {
+   "kind": "button",
+   "label": "Short Dashes",
+   "command": "grid.shape-outline-dash",
+   "args": "sysDash"
+  },
+  "dna:outline-dash.dash": {
+   "kind": "button",
+   "label": "Dashes",
+   "command": "grid.shape-outline-dash",
+   "args": "dash"
+  },
+  "dna:outline-dash.dash-dot": {
+   "kind": "button",
+   "label": "Dash Dot",
+   "command": "grid.shape-outline-dash",
+   "args": "dashDot"
+  },
+  "dna:outline-dash.lg-dash": {
+   "kind": "button",
+   "label": "Long Dashes",
+   "command": "grid.shape-outline-dash",
+   "args": "lgDash"
+  },
+  "dna:outline-dash.lg-dash-dot": {
+   "kind": "button",
+   "label": "Long Dash Dot",
+   "command": "grid.shape-outline-dash",
+   "args": "lgDashDot"
+  },
+  "dna:outline-dash.lg-dash-dot-dot": {
+   "kind": "button",
+   "label": "Long Dash Dot Dot",
+   "command": "grid.shape-outline-dash",
+   "args": "lgDashDotDot"
+  },
+  "dna:line-arrows.none": {
+   "kind": "button",
+   "label": "No Arrows",
+   "command": "grid.line-arrows",
+   "args": "none"
+  },
+  "dna:line-arrows.end": {
+   "kind": "button",
+   "label": "Arrow at the End",
+   "command": "grid.line-arrows",
+   "args": "end"
+  },
+  "dna:line-arrows.start": {
+   "kind": "button",
+   "label": "Arrow at the Start",
+   "command": "grid.line-arrows",
+   "args": "start"
+  },
+  "dna:line-arrows.both": {
+   "kind": "button",
+   "label": "Arrows at Both Ends",
+   "command": "grid.line-arrows",
+   "args": "both"
+  },
+  "OutlineDashesGallery": {
+   "kind": "menu"
+  },
+  "ArrowStyleGallery": {
+   "kind": "menu"
   }
  },
  "images": {
@@ -6772,11 +6850,63 @@
           },
           {
            "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery",
-           "ref": "OutlineDashesGallery"
+           "ref": "OutlineDashesGallery",
+           "children": [
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery.solid",
+             "ref": "dna:outline-dash.solid"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery.sys-dot",
+             "ref": "dna:outline-dash.sys-dot"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery.sys-dash",
+             "ref": "dna:outline-dash.sys-dash"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery.dash",
+             "ref": "dna:outline-dash.dash"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery.dash-dot",
+             "ref": "dna:outline-dash.dash-dot"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery.lg-dash",
+             "ref": "dna:outline-dash.lg-dash"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery.lg-dash-dot",
+             "ref": "dna:outline-dash.lg-dash-dot"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.OutlineDashesGallery.lg-dash-dot-dot",
+             "ref": "dna:outline-dash.lg-dash-dot-dot"
+            }
+           ]
           },
           {
            "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.ArrowStyleGallery",
-           "ref": "ArrowStyleGallery"
+           "ref": "ArrowStyleGallery",
+           "children": [
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.ArrowStyleGallery.none",
+             "ref": "dna:line-arrows.none"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.ArrowStyleGallery.end",
+             "ref": "dna:line-arrows.end"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.ArrowStyleGallery.start",
+             "ref": "dna:line-arrows.start"
+            },
+            {
+             "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupShapeStyles.ShapeOutlineColorPicker.ArrowStyleGallery.both",
+             "ref": "dna:line-arrows.both"
+            }
+           ]
           }
          ],
          "label": "Shape Outline",
@@ -6973,7 +7103,41 @@
           },
           {
            "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineDashesGallery",
-           "ref": "OutlineDashesGallery"
+           "ref": "OutlineDashesGallery",
+           "children": [
+            {
+             "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineDashesGallery.solid",
+             "ref": "dna:outline-dash.solid"
+            },
+            {
+             "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineDashesGallery.sys-dot",
+             "ref": "dna:outline-dash.sys-dot"
+            },
+            {
+             "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineDashesGallery.sys-dash",
+             "ref": "dna:outline-dash.sys-dash"
+            },
+            {
+             "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineDashesGallery.dash",
+             "ref": "dna:outline-dash.dash"
+            },
+            {
+             "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineDashesGallery.dash-dot",
+             "ref": "dna:outline-dash.dash-dot"
+            },
+            {
+             "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineDashesGallery.lg-dash",
+             "ref": "dna:outline-dash.lg-dash"
+            },
+            {
+             "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineDashesGallery.lg-dash-dot",
+             "ref": "dna:outline-dash.lg-dash-dot"
+            },
+            {
+             "key": "TabSetPictureTools.TabPictureToolsFormat.GroupPictureStyles.OutlineColorPicker.OutlineDashesGallery.lg-dash-dot-dot",
+             "ref": "dna:outline-dash.lg-dash-dot-dot"
+            }
+           ]
           }
          ]
         }

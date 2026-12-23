@@ -3,7 +3,7 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use calc_doc_model::ShapeColour;
 use calc_host::{DrawingChange, NewObject, ShapeOrder};
-use calc_skin::{DrawingEdit, FormatColor, NewDrawing, Refusal};
+use calc_skin::{DrawingEdit, FormatColor, LineDash, NewDrawing, Refusal};
 
 /// The largest picture file taken, in bytes.
 const LARGEST: usize = 32 << 20;
@@ -68,5 +68,16 @@ pub(crate) fn change(edit: &DrawingEdit) -> Result<DrawingChange, Refusal> {
         DrawingEdit::Fill(wanted) => DrawingChange::Fill(shown(wanted)?),
         DrawingEdit::Outline(wanted) => DrawingChange::Outline(shown(wanted)?),
         DrawingEdit::OutlineWidth(quarters) => DrawingChange::OutlineWidth(f64::from(*quarters) / 4.0),
+        DrawingEdit::OutlineDash(dash) => DrawingChange::OutlineDash(match dash {
+            LineDash::Solid => "solid",
+            LineDash::SysDot => "sysDot",
+            LineDash::SysDash => "sysDash",
+            LineDash::Dash => "dash",
+            LineDash::DashDot => "dashDot",
+            LineDash::LgDash => "lgDash",
+            LineDash::LgDashDot => "lgDashDot",
+            LineDash::LgDashDotDot => "lgDashDotDot",
+        }),
+        DrawingEdit::Arrows { start, end } => DrawingChange::Arrows { start: *start, end: *end },
     })
 }

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use calc_doc_model::{LineEnd, Shape, ShapeColour, ShapeFill, ShapeKind};
+use calc_doc_model::{LineEnd, Shape, ShapeColour, ShapeFill, ShapeKind, ShapeLine};
 use calc_value::SheetId;
 
 use crate::shapes::{self, Points, ShapeChange, ShapeOrder};
@@ -65,6 +65,15 @@ pub enum DrawingChange {
     Outline(Option<ShapeColour>),
     /// The width of the outline in points.
     OutlineWidth(f64),
+    /// The preset dash of the outline, by its DrawingML name.
+    OutlineDash(&'static str),
+    /// The arrowheads of lines and connectors. Other objects have none and stay as they are.
+    Arrows {
+        /// One at the line's start.
+        start: bool,
+        /// One at the line's end.
+        end: bool,
+    },
 }
 
 /// The one shape or picture of that name.
@@ -72,6 +81,11 @@ pub(crate) fn shape_named<'a>(host: &'a HostState, sheet: SheetId, name: &str) -
     let mut held = host.shapes(sheet).iter().filter(|shape| shape.name == name);
     held.next().filter(|_| held.next().is_none())
         .ok_or_else(|| "Select one object: its name is not on the sheet or is there twice.".into())
+}
+
+/// The arrowhead a line gets.
+fn arrowhead() -> LineEnd {
+    LineEnd { kind: "triangle".into(), width: None, length: None }
 }
 
 fn one(host: &HostState, sheet: SheetId, id: u32, chosen: &[u32], change: &DrawingChange) -> Result<Vec<CellEdit>, String> {
@@ -113,6 +127,20 @@ fn one(host: &HostState, sheet: SheetId, id: u32, chosen: &[u32], change: &Drawi
             line.hidden = false;
             ShapeChange::Line { id, line }
         }
+        DrawingChange::OutlineDash(dash) => {
+            let line = ShapeLine { dash: Some((*dash).into()), hidden: false, ..shape.line.clone() };
+            ShapeChange::Line { id, line }
+        }
+        DrawingChange::Arrows { .. } if shape.kind != ShapeKind::Connector => return Ok(Vec::new()),
+        DrawingChange::Arrows { start, end } => {
+            // An arrowhead that is there keeps its form.
+            let end_of = |wanted: bool, held: &Option<LineEnd>| {
+                let held = held.clone().filter(|held| held.kind != "none");
+                wanted.then(|| held.unwrap_or_else(arrowhead))
+            };
+            let line = ShapeLine { head: end_of(*start, &shape.line.head), tail: end_of(*end, &shape.line.tail), ..shape.line.clone() };
+            ShapeChange::Line { id, line }
+        }
         DrawingChange::Group => unreachable!("a group is one step"),
     };
     shapes::prepare(host, sheet, host.revision().get(), change)
@@ -143,8 +171,8 @@ impl HostSession {
         };
         let mut steps = vec![change];
         if let NewObject::Line { arrows, .. } = object && *arrows != (false, false) {
-            let end = |on: bool| on.then(|| LineEnd { kind: "triangle".into(), width: None, length: None });
-            let line = calc_doc_model::ShapeLine { head: end(arrows.0), tail: end(arrows.1), ..Default::default() };
+            let end = |on: bool| on.then(arrowhead);
+            let line = ShapeLine { head: end(arrows.0), tail: end(arrows.1), ..Default::default() };
             steps.push(ShapeChange::Line { id, line });
         }
         if *object == NewObject::TextBox {
