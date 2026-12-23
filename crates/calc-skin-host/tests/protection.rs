@@ -707,3 +707,84 @@ fn dc_b4k8c__a_double_click_on_a_label_offers_the_other_fields_and_then_opens_an
     });
     assert_eq!(texts(), ["East", "West", "Grand Total", "", ""]);
 }
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_x8cb5__ranges_of_a_protected_sheet_open_to_everyone_or_with_their_password() {
+    let page = Page::with_cells();
+    let sheet = page.sheet();
+    let workbook = page.book().stamp.workbook;
+    let area = |row: u32, column: u32, last_row: u32| Area(key(sheet, row, column), key(sheet, last_row, column));
+    let change = |range: Option<&str>, to: Option<(&str, Vec<Area>, bool)>, password: Option<&str>| {
+        let credential = password.map(|password| page.hold(password));
+        let to = to.map(|(name, areas, keep_password)| EditRangeChange { name: name.into(), areas, keep_password });
+        page.port.run(Operation::ChangeEditRange { workbook, sheet, range: range.map(Into::into), to, credential })
+    };
+    let ranges = |page: &Page| page.book().body.sheets[0].edit_ranges.clone();
+    let enter = |page: &Page, row: u32, column: u32, text: &str| {
+        page.commit(ModelChange::Enter { at: key(page.sheet(), row, column), text: text.into(), over: false })
+    };
+    let protect = |page: &Page| page.protect(ProtectionTarget::Sheet(page.sheet()), SheetAllowance::default(), None).unwrap();
+
+    change(None, Some(("Totals", vec![area(5, 1, 8)], false)), None).unwrap();
+    change(None, Some(("Prices", vec![area(5, 2, 8), area(5, 4, 6)], false)), Some("Sesame")).unwrap();
+    for (name, areas) in [("prices", vec![area(1, 6, 1)]), ("1st", vec![area(1, 6, 1)]), ("", vec![area(1, 6, 1)]), ("None", vec![])] {
+        assert!(change(None, Some((name, areas, false)), None).is_err(), "{name}");
+    }
+    assert!(change(Some("Nothing"), None, None).is_err());
+    let expected = [
+        EditRange { name: "Totals".into(), areas: vec![area(5, 1, 8)], password: false, open: true },
+        EditRange { name: "Prices".into(), areas: vec![area(5, 2, 8), area(5, 4, 6)], password: true, open: false },
+    ];
+    assert_eq!(ranges(&page), expected);
+
+    // The ranges follow rows put in above them and inside them.
+    page.commit(ModelChange::InsertCells { selected: area(2, 1, 2), shift: InsertShift::EntireRow }).unwrap();
+    assert_eq!(ranges(&page)[0].areas, [area(6, 1, 9)]);
+    page.port.run(Operation::Undo).unwrap();
+    assert_eq!(ranges(&page), expected);
+
+    protect(&page);
+    assert!(change(Some("Totals"), None, None).is_err(), "a protected sheet keeps its ranges");
+    enter(&page, 5, 1, "11").unwrap();
+    assert!(matches!(enter(&page, 5, 2, "12"), Err(Refusal::Protected(_))));
+    assert!(matches!(enter(&page, 9, 1, "13"), Err(Refusal::Protected(_))));
+    let unlock = |page: &Page, name: &str, password: &str| {
+        let (workbook, sheet, credential) = (page.book().stamp.workbook, page.sheet(), page.hold(password));
+        page.port.run(Operation::UnlockRange { workbook, sheet, range: name.into(), credential })
+    };
+    assert_eq!(unlock(&page, "Prices", "sesame"), Err(WRONG));
+    assert!(unlock(&page, "Nothing", "Sesame").is_err());
+    unlock(&page, "Prices", "Sesame").unwrap();
+    assert!(ranges(&page)[1].open);
+    enter(&page, 5, 2, "12").unwrap();
+    // An edit over an open range and other locked cells is refused.
+    let clear = |areas| page.commit(ModelChange::ClearContents { areas });
+    assert!(clear(vec![area(5, 1, 9)]).is_err());
+    clear(vec![area(5, 1, 6), area(5, 2, 6)]).unwrap();
+
+    // The file keeps them, and asks for the password again.
+    let again = page.reopened();
+    assert_eq!(ranges(&again), ranges(&page).into_iter().map(|range| EditRange { open: !range.password, ..range }).map(|mut range| {
+        let sheet = again.sheet();
+        for Area(first, last) in &mut range.areas {
+            (*first, *last) = (key(sheet, first.2, first.3), key(sheet, last.2, last.3));
+        }
+        range
+    }).collect::<Vec<_>>());
+    enter(&again, 5, 1, "14").unwrap();
+    assert!(enter(&again, 5, 2, "15").is_err());
+    unlock(&again, "prices", "Sesame").unwrap();
+    enter(&again, 5, 2, "15").unwrap();
+
+    // Protecting again closes them; a change can keep the password or take it away.
+    let target = ProtectionTarget::Sheet(sheet);
+    page.unprotect(target, None).unwrap();
+    change(Some("Prices"), Some(("Costs", vec![area(5, 2, 5)], true)), None).unwrap();
+    protect(&page);
+    assert_eq!(ranges(&page)[1], EditRange { name: "Costs".into(), areas: vec![area(5, 2, 5)], password: true, open: false });
+    page.unprotect(target, None).unwrap();
+    change(Some("Costs"), Some(("Costs", vec![area(5, 2, 5)], false)), None).unwrap();
+    change(Some("Totals"), None, None).unwrap();
+    assert_eq!(ranges(&page), [EditRange { name: "Costs".into(), areas: vec![area(5, 2, 5)], password: false, open: true }]);
+}

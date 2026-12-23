@@ -32,6 +32,8 @@
 //!   file it lists (with curl, so a live https site is checked the same way), and checks each
 //!   file's sha256, the content type of the page, scripts and wasm, and every header the snippet
 //!   sets for its path; with `--release`, the served build.json must be the release's own.
+//!   `--direct` asks the web server of the machine it runs on, under the site's name, so nothing
+//!   between a visitor and that server (such as Cloudflare's proxy) has a part in the answer.
 //! - `site publish <site> --release <dir> --dry-run [--live <url|build.json>]` shows what a
 //!   publish would send (the tar, its size and sha256, the command) and how the release differs
 //!   from the live build.json. Without `--dry-run` it needs `--local`: it runs on the site host
@@ -42,8 +44,8 @@
 //!   (`deploy/host/dnacalc-site-receive`), recording the release in `deploy/site/published.json`.
 //!   `--checked <nights.tsv>` (only for `content`) takes the terminal's place: the release's commit
 //!   must be the newest night of that record and that night green, and its quick smoke must have
-//!   passed. It then verifies the live site and switches back to the release before when they
-//!   differ.
+//!   passed. It then verifies the live site, asked directly (`--direct`), and switches back to
+//!   the release before when they differ.
 //! - `site status <site>` and `site rollback <site> --local --release <release>` ask the installed
 //!   receiver on this machine; rollback passes the current release it read (`--if-current`) and
 //!   needs a terminal too. Publish and rollback refuse an installed receiver that is not this
@@ -69,7 +71,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 
-pub const USAGE: &str = "usage: cargo xtask site blog calc --out <dir> [--include-drafts]\n       cargo xtask site pack onecalc|calc|content [--allow-dirty] [--include-drafts]\n       cargo xtask site serve onecalc|calc|content [--release <dir>] [--port <n>]\n       cargo xtask site smoke onecalc|calc|content [--release <dir>] [--browser chromium|firefox | --quick]\n       cargo xtask site verify onecalc|calc|content --url <base> [--release <dir>]\n       cargo xtask site publish onecalc|calc|content --release <dir> (--dry-run [--live <url|build.json>] | --local [--before-smoke | --checked <nights.tsv>])\n       cargo xtask site status onecalc|calc|content\n       cargo xtask site rollback onecalc|calc|content --local --release <release>\n       (publish without --dry-run, status and rollback run on the site host, dna-koderbot)";
+pub const USAGE: &str = "usage: cargo xtask site blog calc --out <dir> [--include-drafts]\n       cargo xtask site pack onecalc|calc|content [--allow-dirty] [--include-drafts]\n       cargo xtask site serve onecalc|calc|content [--release <dir>] [--port <n>]\n       cargo xtask site smoke onecalc|calc|content [--release <dir>] [--browser chromium|firefox | --quick]\n       cargo xtask site verify onecalc|calc|content --url <base> [--release <dir>] [--direct]\n       cargo xtask site publish onecalc|calc|content --release <dir> (--dry-run [--live <url|build.json>] | --local [--before-smoke | --checked <nights.tsv>])\n       cargo xtask site status onecalc|calc|content\n       cargo xtask site rollback onecalc|calc|content --local --release <release>\n       (publish without --dry-run, status and rollback run on the site host, dna-koderbot)";
 
 /// The site snippet every host imports and the local serve reads.
 pub const HEADERS_FILE: &str = "deploy/caddy/headers.caddy";
@@ -149,9 +151,27 @@ fn site(key: &str) -> Option<Site> {
 #[derive(Debug, Default, PartialEq)]
 pub struct SiteHeaders {
     all: Vec<(String, String)>,
-    rules: Vec<(Vec<String>, String, String)>,
+    rules: Vec<(Matcher, String, String)>,
     #[cfg_attr(not(test), allow(dead_code))]
     encode: Vec<String>,
+}
+
+/// `@name path ...` or `@name not path ...`.
+#[derive(Clone, Debug, PartialEq)]
+struct Matcher {
+    outside: bool,
+    paths: Vec<String>,
+}
+
+impl Matcher {
+    fn matches(&self, path: &str) -> bool {
+        let named = self.paths.iter().any(|pattern| match (pattern.strip_prefix('*'), pattern.strip_suffix('*')) {
+            (Some(end), _) => path.ends_with(end),
+            (None, Some(start)) => path.starts_with(start),
+            (None, None) => path == pattern,
+        });
+        named != self.outside
+    }
 }
 
 /// A header line's name and its quoted value.
@@ -173,7 +193,7 @@ impl SiteHeaders {
     /// host would.
     pub fn parse(text: &str) -> Result<SiteHeaders, String> {
         let mut headers = SiteHeaders::default();
-        let mut matchers: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut matchers: BTreeMap<String, Matcher> = BTreeMap::new();
         let mut in_block = false;
         // Inside `encode ... {`: 1, and 2 inside its `match {`.
         let mut encode_depth = 0;
@@ -225,22 +245,27 @@ impl SiteHeaders {
             } else if let Some(rest) = line.strip_prefix('@') {
                 let mut words = rest.split_whitespace();
                 let name = words.next().unwrap_or_default().to_owned();
-                if words.next() != Some("path") {
+                let outside = words.clone().next() == Some("not");
+                if words.nth(usize::from(outside)) != Some("path") {
                     return Err(format!("a matcher other than path: {line:?}"));
                 }
-                matchers.insert(name, words.map(str::to_owned).collect());
+                let paths: Vec<String> = words.map(str::to_owned).collect();
+                if paths.iter().any(|path| path.matches('*').count() > 1) {
+                    return Err(format!("a path with more than one asterisk: {line:?}"));
+                }
+                matchers.insert(name, Matcher { outside, paths });
             } else if let Some(rest) = line.strip_prefix("header @") {
                 let (name, header) = rest
                     .split_once(char::is_whitespace)
                     .ok_or_else(|| format!("a matched header line without a header: {line:?}"))?;
-                let paths = matchers
+                let matcher = matchers
                     .get(name)
                     .ok_or_else(|| {
                         format!("a header line naming no matcher defined above: {line:?}")
                     })?
                     .clone();
                 let (header, value) = header_line(header.trim())?;
-                headers.rules.push((paths, header, value));
+                headers.rules.push((matcher, header, value));
             } else if line.starts_with("header") {
                 return Err(format!(
                     "a header line of a form the local serve does not read: {line:?}"
@@ -281,12 +306,8 @@ impl SiteHeaders {
     /// The headers a response for `path` carries.
     pub fn for_path(&self, path: &str) -> Vec<(String, String)> {
         let mut out = self.all.clone();
-        for (paths, header, value) in &self.rules {
-            let matched = paths.iter().any(|pattern| match pattern.strip_suffix('*') {
-                Some(prefix) => path.starts_with(prefix),
-                None => path == pattern,
-            });
-            if matched {
+        for (matcher, header, value) in &self.rules {
+            if matcher.matches(path) {
                 out.push((header.clone(), value.clone()));
             }
         }
@@ -321,7 +342,7 @@ pub fn run(raw: &[String]) -> ExitCode {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--allow-dirty" | "--dry-run" | "--local" | "--include-drafts" | "--before-smoke"
-            | "--quick" => {
+            | "--quick" | "--direct" => {
                 flags.insert(arg.clone());
             }
             "--release" | "--port" | "--browser" | "--url" | "--live" | "--out" | "--checked" => {
@@ -385,7 +406,7 @@ pub fn run(raw: &[String]) -> ExitCode {
         "verify" => match option("--url") {
             Some(url) => {
                 let release = option("--release").map(PathBuf::from);
-                verify(&ws, &key, &url, release.as_deref()).and_then(|failures| {
+                verify(&ws, &key, &url, release.as_deref(), flags.contains("--direct")).and_then(|failures| {
                     if failures.is_empty() {
                         Ok(())
                     } else {
@@ -544,6 +565,8 @@ fn pack(
             (false, false) => "",
         }
     );
+    // Before the long builds: a crate without a notice stops the pack here.
+    let mut notices = notices(ws, &site_apps(site))?;
     let base = site_dir(ws, site);
     let staging = base.join(".staging");
     let _ = fs::remove_dir_all(&staging);
@@ -563,13 +586,6 @@ fn pack(
     let id = copy_assets(&staged_assets, &dir)?;
     let prefix = format!("/assets/{id}");
     let version = workspace_version(ws)?;
-
-    let apps: &[&App] = if site.key == "content" {
-        &[site.app, &APPS[0]]
-    } else {
-        &[site.app]
-    };
-    let mut notices = notices(ws, apps)?;
     if let (calc, Some(explorer)) = entries {
         marketing::build(
             ws,
@@ -851,6 +867,15 @@ fn notice_packages(
     Ok(seen)
 }
 
+/// The apps whose WebAssembly a site carries.
+fn site_apps(site: &Site) -> Vec<&'static App> {
+    if site.key == "content" {
+        vec![site.app, &APPS[0]]
+    } else {
+        vec![site.app]
+    }
+}
+
 /// THIRD-PARTY-NOTICES.txt: the ported-code notices, then the licence texts of every
 /// crate compiled into the apps' wasm (cargo metadata for wasm32: the app's normal dependencies, not
 /// build scripts or procedural macros, which run at build time), each text once with the crates
@@ -1078,7 +1103,7 @@ fn site_smoke(
     };
     let base = format!("http://127.0.0.1:{port}/");
     println!("SITE serving {} at {base}", dir.display());
-    let verified = match verify(ws, site, &base, Some(dir)) {
+    let verified = match verify(ws, site, &base, Some(dir), false) {
         Ok(failures) => failures,
         Err(e) => vec![e],
     };
@@ -1154,13 +1179,29 @@ impl Fetched {
     }
 }
 
-/// GETs `url` with curl (no compression asked for, so the bytes are the file's).
-fn fetch(url: &str) -> Result<Fetched, String> {
-    let out = cargo::output(
-        Command::new("curl")
-            .args(["-sS", "-i", "--http1.1", "--max-time", "60", url])
-            .stdin(Stdio::null()),
-    )?;
+/// curl's `--resolve` value that sends a request for `url` to this machine. The name, and so the
+/// certificate and the site Caddy picks, stay the ones in `url`.
+fn to_this_machine(url: &str) -> Result<String, String> {
+    let (scheme, rest) = url
+        .split_once("://")
+        .ok_or_else(|| format!("{url} is not a web address"))?;
+    let host = rest.split('/').next().unwrap_or_default();
+    let (name, port) = match host.split_once(':') {
+        Some((name, port)) => (name, port),
+        None => (host, if scheme == "https" { "443" } else { "80" }),
+    };
+    Ok(format!("{name}:{port}:127.0.0.1"))
+}
+
+/// GETs `url` with curl (no compression asked for, so the bytes are the file's). `direct` asks
+/// the web server of this machine.
+fn fetch(url: &str, direct: bool) -> Result<Fetched, String> {
+    let mut curl = Command::new("curl");
+    curl.args(["-sS", "-i", "--http1.1", "--max-time", "60"]);
+    if direct {
+        curl.args(["--noproxy", "*", "--resolve", &to_this_machine(url)?]);
+    }
+    let out = cargo::output(curl.arg(url).stdin(Stdio::null()))?;
     if !out.status.success() {
         return Err(format!("curl {url}: {}", cargo::text(&out.stderr).trim()));
     }
@@ -1195,11 +1236,12 @@ fn verify(
     site: &Site,
     base: &str,
     release: Option<&Path>,
+    direct: bool,
 ) -> Result<Vec<String>, String> {
     let headers = SiteHeaders::load(ws)?;
     let base = base.trim_end_matches('/');
     let mut failures = Vec::new();
-    let build = fetch(&format!("{base}/build.json"))?;
+    let build = fetch(&format!("{base}/build.json"), direct)?;
     if build.status != 200 {
         return Err(format!("{base}/build.json answered {}", build.status));
     }
@@ -1243,7 +1285,7 @@ fn verify(
     }
     paths.push(("/build.json".to_owned(), "build.json".to_owned()));
     for (path, name) in paths {
-        let got = match fetch(&format!("{base}{path}")) {
+        let got = match fetch(&format!("{base}{path}"), direct) {
             Ok(got) => got,
             Err(e) => {
                 failures.push(e);
@@ -1290,7 +1332,8 @@ fn verify(
     }
     if failures.is_empty() {
         println!(
-            "SITE verify passed: {base}: release {}, {checked} paths, bytes, types and headers as {HEADERS_FILE} sets them",
+            "SITE verify passed: {base}{}: release {}, {checked} paths, bytes, types and headers as {HEADERS_FILE} sets them",
+            if direct { " (this machine's web server)" } else { "" },
             record["release"].as_str().unwrap_or("?")
         );
     }
@@ -1328,7 +1371,7 @@ fn dry_run(ws: &Workspace, site: &Site, dir: &Path, live: Option<&str>) -> Resul
         return Ok(());
     };
     let live: Value = if live.starts_with("http://") || live.starts_with("https://") {
-        let got = fetch(&format!("{}/build.json", live.trim_end_matches('/')))?;
+        let got = fetch(&format!("{}/build.json", live.trim_end_matches('/')), false)?;
         if got.status != 200 {
             println!(
                 "SITE the live site serves no build.json (status {}): it is not a packed release, and every file is new",
@@ -1475,7 +1518,8 @@ fn checked_refusals(pack: &Value, night: Option<&xtask::nightly::Night>) -> Vec<
 }
 
 /// The nightly build's publish (owner, 2026-12-22: publish dnacalc.com after every full compile
-/// and check). A live site that is not the release goes back to the one before.
+/// and check). A live site that is not the release goes back to the one before. Only this
+/// machine's own web server is asked: what a proxy in front of it does cannot undo a good publish.
 fn publish_checked(ws: &Workspace, site: &Site, dir: &Path, nights: &Path) -> Result<(), String> {
     if site.key != "content" {
         return Err("--checked publishes only content".to_owned());
@@ -1490,7 +1534,7 @@ fn publish_checked(ws: &Workspace, site: &Site, dir: &Path, nights: &Path) -> Re
     let before = status["current"].as_str().map(str::to_owned);
     let record = read(&ws.root.join(PUBLISHED_FILE))?;
     publish(ws, site, dir, true)?;
-    let failures = match verify(ws, site, &format!("https://{}/", site.host), Some(dir)) {
+    let failures = match verify(ws, site, &format!("https://{}/", site.host), Some(dir), true) {
         Ok(failures) => failures,
         Err(e) => vec![e],
     };
@@ -1609,6 +1653,15 @@ mod tests {
     }
 
     #[test]
+    fn a_direct_request_goes_to_this_machine_under_the_sites_name() {
+        let to = |url: &str| to_this_machine(url).unwrap();
+        assert_eq!(to("https://dnacalc.com/build.json"), "dnacalc.com:443:127.0.0.1");
+        assert_eq!(to("http://dnacalc.com"), "dnacalc.com:80:127.0.0.1");
+        assert_eq!(to("http://dnacalc.com:8080/a"), "dnacalc.com:8080:127.0.0.1");
+        assert!(to_this_machine("dnacalc.com").is_err());
+    }
+
+    #[test]
     fn before_smoke_waives_only_the_smoke_refusal() {
         let pack = json!({ "dirty": true, "include_drafts": false, "smoke": { "passed": false } });
         assert_eq!(refusals(&pack, false).len(), 2);
@@ -1705,6 +1758,16 @@ mod tests {
         assert!(notice_packages(&ambiguous, "normal v2.0.0").is_err());
     }
 
+    /// Native-only: runs cargo on this workspace. The publish of 2026-12-23 stopped after its
+    /// builds on a crate without a licence; the ordinary check finds that here.
+    #[test]
+    fn every_crate_in_the_site_has_a_notice() {
+        let ws = Workspace::load(&crate::corpus::repository_root()).unwrap();
+        let text = notices(&ws, &site_apps(&site("content").unwrap())).unwrap();
+        assert!(text.contains("Part 2. Crates compiled into the modules"));
+        assert!(!text.contains("no licence expression"));
+    }
+
     /// Native-only: reads the repository's own snippet from the file system.
     #[test]
     fn the_snippet_gives_each_path_its_headers() {
@@ -1725,6 +1788,23 @@ mod tests {
         let asset = names("/assets/0123456789abcdef/boot.js");
         assert!(asset.contains(&"Cache-Control: public, max-age=31536000, immutable".to_owned()));
         assert!(asset.contains(&"X-Content-Type-Options: nosniff".to_owned()));
+        // The page is isolated, and an add-in's Worker has a policy of its own instead of the pages'.
+        for path in [&page, &asset] {
+            assert!(path.contains(&"Cross-Origin-Opener-Policy: same-origin".to_owned()));
+            assert!(path.contains(&"Cross-Origin-Embedder-Policy: require-corp".to_owned()));
+            assert_eq!(path.iter().filter(|h| h.starts_with("Content-Security-Policy:")).count(), 1);
+        }
+        let addin = names("/assets/0123456789abcdef/browser_worker.js");
+        let policies: Vec<_> = addin.iter().filter(|h| h.starts_with("Content-Security-Policy:")).collect();
+        assert_eq!(policies, ["Content-Security-Policy: default-src 'none'; script-src 'unsafe-eval' blob:"]);
+        assert!(addin.contains(&"Cross-Origin-Embedder-Policy: require-corp".to_owned()));
+        // A task pane's frame is cut off from the page that shows it, and only that page can show it.
+        let pane = names("/assets/0123456789abcdef/office-frame.html");
+        let policies: Vec<_> = pane.iter().filter(|h| h.starts_with("Content-Security-Policy:")).collect();
+        assert_eq!(policies.len(), 1);
+        for part in ["sandbox allow-scripts;", "default-src 'none';", "frame-ancestors 'self'"] {
+            assert!(policies[0].contains(part), "{part}");
+        }
         assert!(
             !names("/other")
                 .iter()
@@ -1740,6 +1820,8 @@ mod tests {
         assert!(SiteHeaders::parse("header {\n  X-A \"1\"\n").is_err());
         assert!(SiteHeaders::parse("header X-A \"1\"").is_err());
         assert!(SiteHeaders::parse("header {\n X-A 1\n}").is_err());
+        assert!(SiteHeaders::parse("@a path /x*y*\nheader {\n X-A \"1\"\n}").is_err());
+        assert!(SiteHeaders::parse("@a host x\nheader {\n X-A \"1\"\n}").is_err());
     }
 
     /// Native-only: writes a home and a checkout under the temporary folder.

@@ -510,6 +510,22 @@ fn dc_e0v7r_1__a_note_and_a_chart_made_in_the_session_are_copied_and_the_chart_r
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_x8cb5__a_copy_has_the_ranges_that_may_be_changed_while_its_sheet_is_protected() {
+    let ranges = r#"<protectedRanges><protectedRange password="CC1A" sqref="A1 B2:C3" name="Open" securityDescriptor="O:WDG:WD"/></protectedRanges><autoFilter"#;
+    let mut book = open(package(&SHEET.replace("<autoFilter", ranges)));
+    let added = copy(&mut book, "Sheet1", None);
+    let held = |book: &HostSession, of| book.host().edit_ranges(of).into_iter()
+        .map(|range| (range.name, range.areas.len(), range.password.legacy, range.security)).collect::<Vec<_>>();
+    let expected = [("Open".to_owned(), 2, "CC1A".to_owned(), Some("O:WDG:WD".to_owned()))];
+    assert_eq!(held(&book, added), expected);
+    assert!(book.host().edit_ranges(added).iter().flat_map(|range| &range.areas).all(|area| area.sheet() == added));
+    let again = reopened(&mut book);
+    let kept: Vec<_> = again.host().model().sheets().iter().map(|tab| held(&again, tab.id()).len()).collect();
+    assert_eq!((kept.len(), kept.iter().sum::<usize>()), (3, 2));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_e0v7r_1__content_a_copy_cannot_hold_refuses_it_and_changes_nothing() {
     let refused = |xml: String, what: &str| {
         let book = open(package(&xml));
@@ -521,10 +537,6 @@ fn dc_e0v7r_1__content_a_copy_cannot_hold_refuses_it_and_changes_nothing() {
         );
         assert_eq!((book.host().revision(), book.history_depth(), tabs(&book).as_str()), (revision, (0, 0), "Sheet1|Sheet2"));
     };
-    refused(
-        SHEET.replace("<autoFilter", r#"<protectedRanges><protectedRange sqref="A1" name="Open"/></protectedRanges><autoFilter"#),
-        "ranges that a password unlocks",
-    );
     let scenarios = r#"<scenarios current="0"><scenario name="Low" count="1"><inputCells r="A1" val="1"/></scenario></scenarios><autoFilter"#;
     refused(SHEET.replace("<autoFilter", scenarios), "scenarios");
 

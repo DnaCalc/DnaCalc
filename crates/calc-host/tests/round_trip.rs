@@ -18445,6 +18445,7 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
             sheets: [(s, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -18472,6 +18473,7 @@ fn dc_971p_43_2__stored_range_selection_is_read_kept_and_saved() {
             sheets: [(s, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -18591,6 +18593,7 @@ fn dc_971p_16__save_window_is_pinned_without_an_undo_entry_and_preserves_other_v
             sheets: [(sheet, v), (second, v2)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -18659,6 +18662,7 @@ fn dc_971p_16__empty_view_elements_and_frozen_split_state_survive_window_save() 
                 sheets: [(sheet, state)].into(),
                 display_objects: None,
                 protections: Default::default(),
+                edit_ranges: Default::default(),
                 book_protection: None,
             })),
             ..Default::default()
@@ -18721,6 +18725,7 @@ fn excel_offset_freeze_and_inactive_selection_survive_save() {
             sheets: [(frozen_sheet, frozen_view), (other_sheet, other_view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..Default::default()
@@ -29776,6 +29781,7 @@ fn dc_971p_65__printing_view_and_partial_pivot_breaks_round_trip() {
             sheets: [(sheet, view)].into(),
             display_objects: None,
             protections: Default::default(),
+            edit_ranges: Default::default(),
             book_protection: None,
         })),
         ..SavePolicy::default()
@@ -32540,44 +32546,47 @@ fn dc_8wp__unsupported_date_group_and_out_of_range_source_refuse() {
     }
 }
 
-/// An unmeasured relative percentage must refuse without replacing the saved output.
+/// A percentage of the next item, as the sample `P_aspercentnext` of Excel 16.0.20625 shows it (dc-2y7n7): the inverse of
+/// the next item as a percentage of the one before it, and the last item is all of itself.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_8wp_10__percent_of_next_item_refuses() {
-    let bytes = package_with_part_from(
-        include_bytes!("fixtures/pivot/m1-calculation/built.xlsx"),
-        "xl/pivotTables/pivotTable15.xml",
-        |xml| {
-            assert!(xml.contains("baseItem=\"1048828\""));
-            xml.replacen("baseItem=\"1048828\"", "baseItem=\"1048829\"", 1)
-        },
-    );
-    let mut book = session(&bytes);
-    let (s, part) = book
-        .host()
-        .model()
-        .definitions()
-        .pivots()
-        .sheets
-        .iter()
-        .find_map(|(s, pivots)| {
-            pivots
-                .tables
-                .iter()
-                .find(|table| table.name == "pvt_show_percentof_previous")
-                .map(|table| (*s, table.part.clone()))
-        })
-        .unwrap();
-    let before = book.host().revision();
-    let receipt = book.dispatch(SkinIntent::Command(
-        calc_host::WorkbookCommand::PivotRefresh {
-            sheet: s,
-            revision: before.get(),
+fn dc_8wp_10__percent_of_next_item_is_the_inverse_of_percent_of_previous() {
+    let shown = |base_item: &str| -> Vec<Vec<Option<f64>>> {
+        let bytes = package_with_part_from(
+            include_bytes!("fixtures/pivot/m1-calculation/built.xlsx"),
+            "xl/pivotTables/pivotTable15.xml",
+            |xml| {
+                assert!(xml.contains("baseItem=\"1048828\""));
+                xml.replacen("baseItem=\"1048828\"", &format!("baseItem=\"{base_item}\""), 1)
+            },
+        );
+        let mut book = session(&bytes);
+        let (sheet, part) = book.host().model().definitions().pivots().sheets.iter()
+            .find_map(|(sheet, pivots)| {
+                pivots.tables.iter().find(|table| table.name == "pvt_show_percentof_previous").map(|table| (*sheet, table.part.clone()))
+            })
+            .unwrap();
+        let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotRefresh {
+            sheet,
+            revision: book.host().revision().get(),
             part,
-        },
-    ));
-    assert!(!receipt.accepted(), "{receipt:?}");
-    assert_eq!(book.host().revision(), before);
+        }));
+        assert!(receipt.accepted(), "{:?}", receipt.error);
+        let number = |row, column| super::pivot_filters::cell(&book, CellKey::new(sheet, row, column).unwrap()).parse().ok();
+        (5..=9).map(|row| (2..=5).map(|column| number(row, column)).collect()).collect()
+    };
+    let (previous, next) = (shown("1048828"), shown("1048829"));
+    let mut compared = 0;
+    for item in 0..5 {
+        for column in 0..4 {
+            let expected = if item == 4 { previous[4][column].map(|_| 1.0) } else { previous[item + 1][column].map(|share| 1.0 / share) };
+            let Some(expected) = expected else { continue };
+            let shown = next[item][column].unwrap_or_else(|| panic!("item {item}, column {column} is empty"));
+            assert!((shown / expected - 1.0).abs() < 1e-12, "item {item}, column {column}: {shown}, not {expected}");
+            compared += 1;
+        }
+    }
+    assert!(compared >= 12, "{compared} compared");
 }
 
 /// dc-0f1k.11.3: a reopened workbook holds a formatted rectangle as one record per cell. The
@@ -34641,6 +34650,7 @@ fn dc_s2xup__view_modes_save_the_zoom_attributes_excel_writes() {
                 sheets: [(sheet, view)].into(),
                 display_objects: None,
                 protections: Default::default(),
+                edit_ranges: Default::default(),
                 book_protection: None,
             })),
             ..SavePolicy::default()

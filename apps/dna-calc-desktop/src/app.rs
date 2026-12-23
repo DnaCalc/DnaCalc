@@ -84,7 +84,8 @@ struct Options {
     /// `--macros off|guarded|unguarded`: pins the macro security level for this run (`safe` is
     /// accepted as an alias for `guarded`).
     macros: Option<calc_macro_security::MacroSecurity>,
-    /// `--forms calcforms`: UserForms run on the CalcForms library and the page draws them.
+    /// UserForms run on the CalcForms library and the page draws them; `--forms dnacalc` brings the
+    /// older windows back until those have gone.
     calcforms: bool,
     /// `--debug-vba`: once the person enables a workbook's macros, its project runs under the VBA
     /// debugger and an IDE attaches to this process by its id (dc-21icn).
@@ -110,7 +111,7 @@ fn options(args: &[String]) -> Result<Options, String> {
         headless: false,
         trust_macros: false,
         macros: None,
-        calcforms: false,
+        calcforms: true,
         debug_vba: false,
     };
     let mut args = args.iter().enumerate();
@@ -260,7 +261,7 @@ struct App {
     /// in order, and whether they are being delivered now.
     break_held: RefCell<VecDeque<String>>,
     replaying: Cell<bool>,
-    /// `--forms calcforms`: what the page and the workbooks' forms tell each other.
+    /// What the page and the workbooks' forms tell each other.
     forms: RefCell<Option<Rc<calc_vba::calcforms::MessageLink>>>,
 }
 
@@ -336,13 +337,9 @@ impl App {
         self.post_to(0, text, bytes);
     }
 
+    /// Posts one message. Its bytes go inside the string (`text U+0001 base64`), so the page gets every message in the
+    /// order it was posted. A WebView2 shared buffer would not do: it can arrive after a string posted later.
     fn post_to(&self, channel: u32, text: &str, bytes: Option<&[u8]>) {
-        self.post_in_order(channel, text, bytes, false);
-    }
-
-    /// Posts one message. `ordered` sends its bytes inside the string (`text U+0001 base64`), in order
-    /// with every other string; otherwise they go in a shared buffer, which may arrive later.
-    fn post_in_order(&self, channel: u32, text: &str, bytes: Option<&[u8]>, ordered: bool) {
         let channel_text;
         let text = if channel == 0 {
             text
@@ -353,11 +350,7 @@ impl App {
         let Some(web) = &self.web else {
             return;
         };
-        let result = match bytes {
-            Some(bytes) if !ordered => web.post_shared(text, bytes),
-            _ => web.post(text, bytes),
-        };
-        if let Err(why) = result {
+        if let Err(why) = web.post(text, bytes) {
             eprintln!("dna-calc-desktop: {why}");
         }
     }
@@ -419,13 +412,11 @@ impl App {
         Ok(wire)
     }
 
-    /// A level-1 frame's tile fragments must reach the page before the frame that names them: the
-    /// page refuses a frame whose tiles have not all arrived ("Worksheet window is incomplete"), and
-    /// WebView2 may deliver a string before a shared buffer posted earlier. Every level-1 packet
-    /// therefore travels as one ordered string, as on the loopback carrier.
+    /// A frame's tile fragments must reach the page before the frame that names them ("Worksheet window is incomplete"
+    /// otherwise), which [`Self::post_to`]'s order gives.
     fn post_skin_packets(&self, channel: u32, packets: Vec<(String, Option<Vec<u8>>)>) {
         for (control, bytes) in packets {
-            self.post_in_order(channel, &control, bytes.as_deref(), true);
+            self.post_to(channel, &control, bytes.as_deref());
         }
     }
 

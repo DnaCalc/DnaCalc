@@ -16,22 +16,24 @@ const SHOW_PANE: &str = "grid.object-menu.selection-pane";
 const CLIPBOARD: [(&str, &str); 3] = [("classic.cut-cells", "Cut"), ("classic.copy-cells", "Copy"), (paste_special::PASTE, "Paste")];
 
 /// The entries for one selected chart, in Excel's order.
-const CHART: [(&str, &str); 5] = [
+const CHART: [(&str, &str); 6] = [
     ("grid.delete-objects", "Delete"),
     ("classic.chart-kind", "Change Chart Type..."),
     ("classic.chart-data", "Select Data..."),
     ("classic.chart-titles", "Edit Titles..."),
     ("classic.move-chart", "Move Chart..."),
+    ("classic.alt-text", "View Alt Text..."),
 ];
 
 /// The entries for shapes and pictures, in Excel's order.
-const DRAWING: [(&str, &str); 6] = [
+const DRAWING: [(&str, &str); 7] = [
     ("grid.edit-shape-text", "Edit Text"),
     ("grid.delete-objects", "Delete"),
     ("grid.group-objects", "Group"),
     ("grid.ungroup-objects", "Ungroup"),
     ("grid.bring-to-front", "Bring to Front"),
     ("grid.send-to-back", "Send to Back"),
+    ("classic.alt-text", "View Alt Text..."),
 ];
 
 fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
@@ -44,6 +46,7 @@ fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     let fits = move |command: &str| match command {
         "grid.edit-shape-text" => alone.as_deref().is_some_and(takes_text),
         "grid.group-objects" => count > 1,
+        "classic.alt-text" => count == 1,
         "grid.ungroup-objects" => alone.as_deref().is_some_and(|object| object.kind == DrawingKind::Group),
         _ => true,
     };

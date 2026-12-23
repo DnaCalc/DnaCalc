@@ -846,13 +846,28 @@ impl SkinHost {
 
     /// Drive one host calculation slice. A carrier calls this while work remains.
     pub fn advance(&self) -> bool {
+        self.advance_within(None)
+    }
+
+    /// [`Self::advance`] with at most `formulas` evaluated, for a carrier that measures how long they take.
+    pub fn advance_at_most(&self, formulas: usize) -> bool {
+        self.advance_within(Some(calc_host::WorkBudget::evaluations(formulas)))
+    }
+
+    fn advance_within(&self, budget: Option<calc_host::WorkBudget>) -> bool {
         let mut state = self.state.borrow_mut();
         if state.runtime.macro_waits() {
             return false;
         }
         if state.session().has_pending_calculation() {
             let before = state.stamp();
-            let progress = state.session_mut().advance_calculation();
+            let progress = {
+                let mut session = state.session_mut();
+                match budget {
+                    Some(budget) => session.advance_calculation_within(budget),
+                    None => session.advance_calculation(),
+                }
+            };
             state.record_calculation(before, Some(&progress));
         }
         let pending = state.session().has_pending_calculation();
@@ -1756,6 +1771,24 @@ impl WorkbookPort for Connection {
                 if let Some(at) = protection::protect(&mut state, target, allowed, secret)? {
                     self.select_source(&mut state, batch::source_area(GridArea::cell(at)), None, SelectionCause::Open)?;
                 }
+                return Ok(state.stamp());
+            }
+            Operation::ChangeEditRange { workbook, sheet, range, to, credential } => {
+                let secret = self.take_secret(credential)?;
+                self.check_write(&state)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                protection::change_edit_range(&mut state, sheet, range, to, secret)?;
+                return Ok(state.stamp());
+            }
+            Operation::UnlockRange { workbook, sheet, range, credential } => {
+                let secret = self.take_secret(Some(credential))?.ok_or_else(|| invalid("Enter the password."))?;
+                self.check_write(&state)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                protection::unlock_range(&mut state, sheet, &range, &secret)?;
                 return Ok(state.stamp());
             }
             Operation::Unprotect { workbook, target, credential } => {

@@ -167,7 +167,7 @@ impl HeldProtection {
     }
 }
 
-fn check_password(held: &PasswordHash, given: Option<&str>) -> Result<(), ProtectionRefusal> {
+pub(crate) fn check_password(held: &PasswordHash, given: Option<&str>) -> Result<(), ProtectionRefusal> {
     if held.is_empty() {
         return Ok(());
     }
@@ -205,6 +205,7 @@ impl HostSession {
             user_interface_only: protect.user_interface_only,
         };
         self.host.sheet_protection_saves.insert(sheet, Some(held));
+        self.host.unlocked_ranges.retain(|(of, _)| *of != sheet);
         self.host.skin_view += 1;
         self.discard_undo_history();
         Ok(())
@@ -308,7 +309,7 @@ impl HostState {
 
     /// The hash to keep of a new password. A salt is no secret, but it must differ from one file to the next: the
     /// system's random numbers where there are any, with the clock and a counter for the browser.
-    fn hash_password(&self, password: Option<&str>) -> PasswordHash {
+    pub(crate) fn hash_password(&self, password: Option<&str>) -> PasswordHash {
         use std::hash::{BuildHasher, RandomState};
         static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let Some(password) = password.filter(|password| !password.is_empty()) else {
@@ -386,12 +387,17 @@ impl HostState {
         }
     }
 
+    /// Whether protection keeps `at` from being changed: it is locked, and in no range that is open for changes.
+    pub fn cell_is_locked(&self, at: CellKey) -> bool {
+        crate::automation::style_locked(self, self.cell_style(at)) && !self.outside_open_ranges(&[GridArea::cell(at)]).is_empty()
+    }
+
     /// Whether a person may not select `areas` of `sheet`: it is protected without Select locked cells and one of them
     /// is locked, or without either Select item.
     pub fn selecting_refused(&self, sheet: SheetId, areas: &[GridArea]) -> bool {
         match self.sheet_limits(sheet).map(|limits| limits.no_select) {
             Some([_, true]) => true,
-            Some([true, false]) => self.any_locked(areas).unwrap_or(true),
+            Some([true, false]) => self.any_style_locked(areas).unwrap_or(true),
             _ => false,
         }
     }
@@ -455,8 +461,12 @@ impl HostState {
         }
     }
 
-    /// Whether a cell of `areas` is locked.
-    fn any_locked(&self, areas: &[GridArea]) -> Result<bool, String> {
+    /// Whether a cell of `areas` is locked and in no range that is open for changes.
+    pub(crate) fn any_locked(&self, areas: &[GridArea]) -> Result<bool, String> {
+        self.any_style_locked(&self.outside_open_ranges(areas))
+    }
+
+    fn any_style_locked(&self, areas: &[GridArea]) -> Result<bool, String> {
         if areas.is_empty() {
             return Ok(false);
         }

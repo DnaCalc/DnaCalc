@@ -1,11 +1,11 @@
 //! The dialogs of the Chart Design tab: Change Chart Type, Select Data Source, the titles and Move Chart.
 
-use crate::charts::ActiveChart;
+use crate::charts::{ActiveChart, AskedTrendline};
 use crate::commands::{ChartState, StateBinding};
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session, ViewCommand};
-use calc_skin::{ChartChoice, ChartDestination, ChartEdit, ChartFacts, ModelChange, SeriesKind, SeriesLook};
-use leptos::prelude::GetUntracked;
+use calc_skin::{ChartChoice, ChartDestination, ChartEdit, ChartFacts, ModelChange, SeriesKind, SeriesLook, Trendline, TrendlineKind};
+use leptos::prelude::{GetUntracked, Set};
 
 /// The chart the dialog opened on. The dialog does not show it.
 const NAME: FieldId = "chart.name";
@@ -22,6 +22,13 @@ const VERTICAL: FieldId = "chart.vertical-title";
 const PLACE: FieldId = "move-chart.place";
 const NEW_SHEET: FieldId = "move-chart.new-sheet";
 const WORKSHEET: FieldId = "move-chart.worksheet";
+const TREND_SERIES: FieldId = "chart-trendline.series";
+const TREND_KIND: FieldId = "chart-trendline.kind";
+const ORDER: FieldId = "chart-trendline.order";
+const PERIOD: FieldId = "chart-trendline.period";
+const FORWARD: FieldId = "chart-trendline.forward";
+const BACKWARD: FieldId = "chart-trendline.backward";
+const INTERCEPT: FieldId = "chart-trendline.intercept";
 
 /// The kinds a chart can change to, by the names that Insert > Charts gives them.
 pub const KINDS: [(ChartChoice, &str); 28] = [
@@ -186,7 +193,7 @@ fn show_series(state: &mut State, looks: &[(String, SeriesLook)], at: usize) {
     }
 }
 
-pub static FAMILIES: [Family; 4] = [
+pub static FAMILIES: [Family; 5] = [
     Family {
         commit: |state, target| {
             let kind = KINDS.iter().find(|(_, label)| state.choice(KIND) == Some(*label)).map(|(kind, _)| *kind).ok_or("Choose a chart type.");
@@ -282,7 +289,108 @@ pub static FAMILIES: [Family; 4] = [
             Field::new(WORKSHEET, "&Worksheet:", Kind::DropDown(Vec::new())),
         ]))
     },
+    Family {
+        target: |session| {
+            let some = facts(session)?.series.iter().any(|series| series.trendlines.is_some());
+            if !some {
+                return Err("This kind of chart has no trendlines.".into());
+            }
+            Target::sheet(session)
+        },
+        poll: poll_trendline,
+        enabled: |state, field| match field {
+            ORDER => state.choice(TREND_KIND) == Some("polynomial"),
+            PERIOD => state.choice(TREND_KIND) == Some("moving-average"),
+            FORWARD | BACKWARD => state.choice(TREND_KIND) != Some("moving-average"),
+            INTERCEPT => matches!(state.choice(TREND_KIND), Some("exponential" | "linear" | "polynomial")),
+            _ => true,
+        },
+        commit: |state, target| Ok(edit(state, target, "Trendline", ChartEdit::Trendline(Some(trendline(state)?)))),
+        ..family("chart-trendline", "classic.chart-trendline", "Add Trendline", |_| one_tab("chart-trendline", "Add Trendline", vec![
+            Field::new(TREND_SERIES, "Add a trendline based on &series:", Kind::List(Vec::new(), 5)),
+            Field::new(TREND_KIND, "&Type:", Kind::DropDown(TRENDLINES.iter().map(|(value, label, _)| Choice::new(*value, *label)).collect())),
+            Field::new(ORDER, "&Order:", Kind::Edit { max_length: 1 }),
+            Field::new(PERIOD, "&Period:", Kind::Edit { max_length: 3 }),
+            Field::new(FORWARD, "Forecast &forward:", Kind::Edit { max_length: 15 }),
+            Field::new(BACKWARD, "Forecast &backward:", Kind::Edit { max_length: 15 }),
+            Field::new(INTERCEPT, "Set &intercept:", Kind::Edit { max_length: 24 }),
+        ]))
+    },
 ];
+
+/// The kinds of trendline in Excel's order.
+const TRENDLINES: [(&str, &str, TrendlineKind); 6] = [
+    ("exponential", "Exponential", TrendlineKind::Exponential),
+    ("linear", "Linear", TrendlineKind::Linear),
+    ("logarithmic", "Logarithmic", TrendlineKind::Logarithmic),
+    ("polynomial", "Polynomial", TrendlineKind::Polynomial(2)),
+    ("power", "Power", TrendlineKind::Power),
+    ("moving-average", "Moving Average", TrendlineKind::MovingAverage(2)),
+];
+
+fn trendline(state: &State) -> Result<Trendline, String> {
+    let whole = |field, message: &str| state.text(field).trim().parse::<u32>().map_err(|_| message.to_owned());
+    let kind = match state.choice(TREND_KIND) {
+        Some("polynomial") => {
+            let message = "The order must be a whole number between 2 and 6.";
+            let order = whole(ORDER, message)?;
+            if !(2..=6).contains(&order) {
+                return Err(message.into());
+            }
+            TrendlineKind::Polynomial(order)
+        }
+        Some("moving-average") => {
+            let message = "The period must be a whole number of 2 or more.";
+            TrendlineKind::MovingAverage(whole(PERIOD, message).and_then(|period| if period < 2 { Err(message.into()) } else { Ok(period) })?)
+        }
+        chosen => TRENDLINES.iter().find(|(value, ..)| Some(*value) == chosen).map(|(.., kind)| *kind).ok_or("Choose a type of trendline.")?,
+    };
+    let family = FAMILIES.iter().find(|family| family.id == "chart-trendline").expect("the dialog is listed");
+    let number = |field, what: &str| -> Result<Option<String>, String> {
+        let text = state.text(field).trim();
+        if text.is_empty() || !(family.enabled)(state, field) {
+            return Ok(None);
+        }
+        match text.parse::<f64>() {
+            Ok(value) if value.is_finite() && (value >= 0.0 || field == INTERCEPT) => Ok(Some(value.to_string())),
+            _ => Err(format!("{what} must be a number{}.", if field == INTERCEPT { "" } else { " that is not negative" })),
+        }
+    };
+    // No forecast is what the file leaves out.
+    let ahead = |text: Option<String>| text.filter(|text| text != "0");
+    Ok(Trendline {
+        series: state.choice(TREND_SERIES).and_then(|at| at.parse().ok()).ok_or("Choose a series.")?,
+        kind,
+        forward: ahead(number(FORWARD, "The forecast")?),
+        backward: ahead(number(BACKWARD, "The forecast")?),
+        intercept: number(INTERCEPT, "The intercept")?,
+    })
+}
+
+fn poll_trendline(session: Session, _: &Target, state: &mut State) -> Live<()> {
+    let Some(chart) = session.local::<ActiveChart>().0.get_untracked() else { return Live::Loading };
+    state.set_text(NAME, chart.name.clone());
+    let can: Vec<Choice> = chart.facts.series.iter().enumerate().filter(|(_, series)| series.trendlines.is_some())
+        .map(|(at, series)| Choice::new(at.to_string(), series.name.replace('&', "&&"))).collect();
+    let first = can.first().map(|choice| choice.value.to_string());
+    state.set_choices(TREND_SERIES, can);
+    if let Some(first) = first {
+        state.set_choice(TREND_SERIES, first);
+    }
+    let asked = session.local::<AskedTrendline>().0;
+    let (kind, forward) = asked.get_untracked().unwrap_or((TrendlineKind::Linear, None));
+    asked.set(None);
+    let same = |own: &TrendlineKind| std::mem::discriminant(own) == std::mem::discriminant(&kind);
+    if let Some((value, ..)) = TRENDLINES.iter().find(|(.., own)| same(own)) {
+        state.set_choice(TREND_KIND, *value);
+    }
+    state.set_text(ORDER, "2");
+    state.set_text(PERIOD, "2");
+    state.set_text(FORWARD, forward.unwrap_or_else(|| "0".into()));
+    state.set_text(BACKWARD, "0");
+    state.settle();
+    Live::Ready(())
+}
 
 fn poll_place(session: Session, target: &Target, state: &mut State) -> Live<()> {
     let Some(chart) = session.local::<ActiveChart>().0.get_untracked() else { return Live::Loading };
@@ -305,7 +413,9 @@ fn poll_place(session: Session, target: &Target, state: &mut State) -> Live<()> 
 
 /// These commands are for one chart.
 pub(super) fn stated(command: ViewCommand) -> ViewCommand {
-    if FAMILIES.iter().any(|family| family.command == command.spec.id.as_str()) {
+    if command.spec.id.as_str() == "classic.chart-trendline" {
+        command.state(StateBinding::Chart(ChartState::Trendline))
+    } else if FAMILIES.iter().any(|family| family.command == command.spec.id.as_str()) {
         command.state(StateBinding::Chart(ChartState::Any))
     } else {
         command

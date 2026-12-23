@@ -1542,6 +1542,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                     tab_color: host.model().definitions().tab_color(sheet.id())
                         .and_then(|color| crate::palette::tab_color(host, color)),
                     protection: crate::protection::sheet(host, sheet.id()),
+                    edit_ranges: crate::protection::edit_ranges(host, sheet.id()),
                 }).collect(),
                 chart_sheet: held.active_chart().map(Sheet::of),
                 structure: crate::protection::structure(host),
@@ -2031,6 +2032,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 query::CalcActivity::Pending
             },
             circular: host.circular_reported().map(Key::of),
+            running: host.calculation_percent(),
         })?,
         WorkbookQuery::CalcChanges => {
             let evidence = match &state.calculation_changes {

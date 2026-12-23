@@ -36,7 +36,7 @@ fn cases() -> Vec<Case> {
     }).collect()
 }
 
-fn open(bytes: &[u8]) -> HostSession {
+pub(super) fn open(bytes: &[u8]) -> HostSession {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
     HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap()
 }
@@ -45,7 +45,7 @@ fn area(book: &HostSession) -> GridArea {
     book.host().model().definitions().pivots().tables().next().unwrap().area
 }
 
-fn cell(book: &HostSession, at: CellKey) -> String {
+pub(super) fn cell(book: &HostSession, at: CellKey) -> String {
     let page = project(book.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
     let value = match page.cells()[0].value() {
         ProjectedValue::Literal(value) => value.clone(),

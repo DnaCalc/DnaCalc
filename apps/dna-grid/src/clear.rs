@@ -1,7 +1,7 @@
 //! The Clear menu's commands besides Clear Contents, Clear Rules and Clear in Sort & Filter.
 
 use calc_skin::grid::Sheet;
-use calc_skin::{ClearWhat, ModelChange};
+use calc_skin::{ClearWhat, ModelChange, SourceRef};
 use dna_kit::dialogs::advanced_filter::FilteredLists;
 use dna_kit::{Session, ViewCommand};
 
@@ -38,6 +38,18 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         ViewCommand::new(view, "grid.clear-outline", "Clear Outline", &[], move |_| {
             let (stamp, at) = session.stamp().zip(session.active()).ok_or("Open a worksheet first.")?;
             session.submit(model_batch(stamp, "Clear Outline", ModelChange::ClearOutline { sheet: Sheet(at.0, at.1) }));
+            Ok(())
+        })
+        .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.auto-outline", "Auto Outline", &[], move |_| {
+            let selection = session.selection().ok_or("Open a worksheet first.")?;
+            let (stamp, at) = session.stamp().zip(session.active()).ok_or("Open a worksheet first.")?;
+            // One cell stands for the whole worksheet.
+            let area = match &selection.target {
+                SourceRef::Cells { areas, .. } => areas.first().copied().filter(|area| area.0 != area.1),
+                _ => None,
+            };
+            session.submit(model_batch(stamp, "Auto Outline", ModelChange::AutoOutline { sheet: Sheet(at.0, at.1), area }));
             Ok(())
         })
         .when("mode:ready && writable"),

@@ -98,6 +98,10 @@ fn define(nodes: &mut BTreeMap<String, ControlDef>, row: &Row<'_>, owner: &str) 
             reason: "No command is bound to it yet".to_owned(),
         }),
     });
+    // The profile states what a check box does; that it is one comes from the list.
+    if kind == ControlKind::CheckBox && known.kind == ControlKind::Toggle {
+        known.kind = kind;
+    }
     known.number = known.number.or(row.number);
     if known.label.is_empty() || known.uncaptioned {
         known.uncaptioned = row.caption.is_none();

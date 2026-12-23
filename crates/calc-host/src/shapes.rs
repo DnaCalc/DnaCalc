@@ -102,6 +102,13 @@ pub enum ShapeChange {
         /// Whether the drawing object is visible.
         visible: bool,
     },
+    /// Set the alternative text, or take it away.
+    Description {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The new text.
+        text: Option<String>,
+    },
     /// Set any of the rectangle’s coordinates or dimensions in points. Each `None` keeps its value.
     Place {
         /// The drawing object ID on this sheet.
@@ -1418,6 +1425,7 @@ pub(crate) fn prepare(
             shape.geometry = Some("rect".into());
             shape.offset = (emu_of(left), emu_of(top));
             shape.extent = (emu_of(width), emu_of(height));
+            shape.description = description;
             shape.media = Some(calc_doc_model::ShapePicture {
                 image: Some(calc_doc_model::PictureMedia {
                     part: String::new(),
@@ -1427,7 +1435,6 @@ pub(crate) fn prepare(
                 }),
                 svg: None,
                 crop: [0; 4],
-                description,
             });
             shapes.push(shape);
         }
@@ -1453,6 +1460,10 @@ pub(crate) fn prepare(
         ShapeChange::Visibility { id, visible } => {
             let index = find_editable(&shapes, id, true)?;
             shapes[index].hidden = !visible;
+        }
+        ShapeChange::Description { id, text } => {
+            let index = find_editable(&shapes, id, true)?;
+            shapes[index].description = text;
         }
         ShapeChange::Place {
             id,

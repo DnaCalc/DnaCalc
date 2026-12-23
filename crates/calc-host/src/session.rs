@@ -1044,6 +1044,15 @@ impl HostSession {
         receipt.recalc.expect("one step always reports progress")
     }
 
+    /// [`Self::advance_calculation`] under `budget` instead of the session's own.
+    pub fn advance_calculation_within(&mut self, budget: WorkBudget) -> HostProgress {
+        let own = self.recalc_budget;
+        self.set_calculation_budget(budget);
+        let progress = self.advance_calculation();
+        self.recalc_budget = own;
+        progress
+    }
+
     /// Optional bounded physical compaction. No user code runs and no result certificate changes.
     pub fn compact_result_storage(
         &mut self,
@@ -1512,6 +1521,7 @@ impl HostSession {
                 display_objects: None,
                 sheets: BTreeMap::new(),
                 protections: BTreeMap::new(),
+                edit_ranges: BTreeMap::new(),
                 book_protection: None,
             }));
             Arc::make_mut(views).active_sheet.get_or_insert(active);

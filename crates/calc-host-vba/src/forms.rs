@@ -1386,6 +1386,7 @@ pub fn design_of(project: &[u8], module: &str, code_page: u16) -> Result<calc_vb
     let mut design = calc_vba::forms::FormDesign {
         caption: props.caption,
         controls,
+        saved: Some(calc_vba::calcforms::read_saved(project, module)),
         ..Default::default()
     };
     if let Some((width, height)) = props.displayed {
@@ -1534,8 +1535,9 @@ mod tests {
     /// (MS-OFORMS 2.2.10, 2.2.10.12). Authored, not observed.
     fn designed_form(name: &str, class: u16, left: i32, top: i32, size: u32) -> Vec<u8> {
         let mut form = Vec::new();
-        // FormPropMask: fDisplayedSize (10), fCaption (19).
-        form.extend(((1u32 << 10) | (1 << 19)).to_le_bytes());
+        // FormPropMask: fScrollBars (9), fDisplayedSize (10), fCaption (19).
+        form.extend(((1u32 << 9) | (1 << 10) | (1 << 19)).to_le_bytes());
+        form.extend([2u8, 0, 0, 0]); // a vertical scroll bar
         form.extend((5u32 | 0x8000_0000).to_le_bytes()); // Caption "Order", compressed
         form.extend(9525i32.to_le_bytes()); // DisplayedSize: 270 x 180 pt
         form.extend(6350i32.to_le_bytes());
@@ -1584,6 +1586,7 @@ mod tests {
         let mut out = vec![0, 2];
         out.extend((block.len() as u16).to_le_bytes());
         out.extend(block);
+        out.extend([0, 2, 4, 0, 0, 0, 0, 0]); // TextProps with nothing but defaults
         out
     }
 
@@ -1623,6 +1626,10 @@ mod tests {
         assert_eq!(control.accelerator, Some('O'));
         assert_eq!(control.tab_index, 3);
         assert!(control.visible && control.enabled && control.tab_stop);
+        // CalcForms' reader finds the same form in the project's storage.
+        let saved = design.saved.as_ref().unwrap().as_ref().unwrap();
+        assert!(saved.properties.contains(&("ScrollBars", "2".into())), "{:?}", saved.properties);
+        assert_eq!((saved.controls.len(), &*saved.controls[0].caption), (1, "OK"));
         // The form's code gains a property per control, and loses it again for the VBE.
         let code = "Option Explicit\r\nPrivate Sub OkButton_Click()\r\nEnd Sub\r\n\
                     Private Sub UserForm_QueryClose(Cancel As Integer, _\r\n CloseMode As Integer)\r\nEnd Sub\r\n\

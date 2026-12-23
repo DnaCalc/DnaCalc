@@ -1333,7 +1333,7 @@ fn dc_zjsg_4__an_inserted_picture_saves_and_reopens() {
     assert_eq!(
         (
             &*media.image.as_ref().unwrap().bytes,
-            media.description.as_deref()
+            picture.description.as_deref()
         ),
         (&png[..], Some("card.png"))
     );

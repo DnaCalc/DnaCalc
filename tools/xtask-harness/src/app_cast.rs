@@ -196,7 +196,7 @@ impl Fixture {
                 active_sheet: Some(sheet),
                 display_objects: None,
                 sheets: BTreeMap::new(),
-                protections: BTreeMap::new(),
+                protections: BTreeMap::new(), edit_ranges: Default::default(),
                 // The cast states no workbook protection: what the file has stays.
                 book_protection: None,
             })),
@@ -802,6 +802,7 @@ fn cast_chart(
     Chart {
         part,
         name: name.into(),
+        description: None,
         hidden: false,
         prints: true,
         anchor: ChartAnchor::TwoCell {
