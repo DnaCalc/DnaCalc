@@ -137,11 +137,10 @@ impl Control {
         }
         let folded = event.to_ascii_lowercase();
         let callbacks: Vec<EventCallback> = {
-            let mut handlers = self.handlers.borrow_mut();
-            handlers.retain(|(_, token, _)| token.strong_count() > 0);
+            let handlers = self.handlers.borrow();
             handlers
                 .iter()
-                .filter(|(name, _, _)| *name == folded)
+                .filter(|(name, token, _)| *name == folded && token.strong_count() > 0)
                 .map(|(_, _, callback)| callback.clone())
                 .collect()
         };
@@ -1211,9 +1210,21 @@ impl HostObjectServices for Control {
             return Err(459);
         }
         let token = Rc::new(());
-        self.handlers
-            .borrow_mut()
-            .push((event.name.to_ascii_lowercase(), Rc::downgrade(&token), callback));
+        // A new handler takes the place a cleared one left. So a variable set again keeps its place among the
+        // others (Excel 16.0.20625, dc-2b973), where on a sheet it would come first.
+        let handler = (event.name.to_ascii_lowercase(), Rc::downgrade(&token), callback);
+        let mut handlers = self.handlers.borrow_mut();
+        let left = handlers.iter().position(|(name, token, _)| *name == handler.0 && token.strong_count() == 0);
+        // The cleared one is dropped after the borrow ends: it holds the session's callback.
+        let cleared = match left {
+            Some(place) => Some(std::mem::replace(&mut handlers[place], handler)),
+            None => {
+                handlers.push(handler);
+                None
+            }
+        };
+        drop(handlers);
+        drop(cleared);
         Ok(EventSubscription::new(token))
     }
 

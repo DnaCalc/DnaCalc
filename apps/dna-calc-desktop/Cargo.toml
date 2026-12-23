@@ -52,6 +52,6 @@ serde_json = "=1.0.154"
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 calc-doc = { path = "../../crates/calc-doc" }
 calc-vba = { path = "../../crates/calc-vba" }
-calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "128c841639924674e5d2280af89010043fdf9fee" }
+calcvba-dap = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "038339c80a7af5ce27c4f8407f270b7100f159fb" }
 cfb = "=0.10.0"
 miniz_oxide = "=0.8.9"
