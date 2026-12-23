@@ -59,7 +59,7 @@ pub struct ChartObject {
     /// Its place among the sheet's charts and drawings, from the bottom to the top.
     #[serde(default)]
     pub layer: u32,
-    /// Its alternative text. New in 1.54.
+    /// Its alternative text. New in 1.56.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// What the Chart Design tab shows of it. New in 1.41.
@@ -162,7 +162,7 @@ pub enum DrawingKind {
 pub struct DrawingObject {
     pub id: u32,
     pub name: String,
-    /// Its alternative text. New in 1.54.
+    /// Its alternative text. New in 1.56.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub kind: DrawingKind,

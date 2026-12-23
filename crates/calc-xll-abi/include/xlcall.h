@@ -193,6 +193,11 @@ typedef struct xloper12 {
 #define xlRunningOnCluster (18 | xlSpecial)
 #define xlGetInstPtr (19 | xlSpecial)
 
+/* DNA Calc's own: one call on Excel's object model, for a command of an add-in that has no COM.
+ * crates/calc-object-model/src/addin_calls.rs describes its operands and its answer. Excel has no
+ * such function and answers xlretInvXlfn. */
+#define xlDnaObject (0x0D4E | xlSpecial)
+
 /*
  * Worksheet and macro-sheet function numbers: every name of MS-XLSB 2.5.98.10 (Ftab, the same
  * numbers the C API takes), as xlf + the name with each dot-separated part capitalised

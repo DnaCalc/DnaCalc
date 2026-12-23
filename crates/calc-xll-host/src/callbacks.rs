@@ -395,6 +395,11 @@ pub(crate) fn take_macro_posts(owns: impl Fn(&str) -> bool) -> Vec<String> {
     mine
 }
 
+/// Whether a posted macro name that `owns` accepts waits.
+pub(crate) fn has_macro_post(owns: impl Fn(&str) -> bool) -> bool {
+    MACRO_POSTS.lock().unwrap().iter().any(|name| owns(name))
+}
+
 pub(crate) fn refuse_frame(frame: &mut Frame<'_>, why: &str) {
     refuse(frame, why)
 }
@@ -432,7 +437,13 @@ unsafe fn sheet_callback(
     if args.len() > 1 || (function == XL_SHEET_NM && args.len() != 1) {
         return CallbackReply::status(INVALID_COUNT);
     }
-    let selected = current_sheet(&frame.context).or(frame.state.borrow().active_sheet);
+    let workbook = match frame.kind {
+        FrameKind::Macro => frame.state.borrow().workbook.clone(),
+        _ => None,
+    };
+    let selected = current_sheet(&frame.context)
+        .or_else(|| workbook.as_ref().and_then(|workbook| workbook.active_sheet()))
+        .or(frame.state.borrow().active_sheet);
     let sheet = if let Some(arg) = args.first() {
         let oper = unsafe { (*arg).read_unaligned() };
         match oper.xltype & TYPE_MASK {
@@ -447,8 +458,8 @@ unsafe fn sheet_callback(
                 let Ok(name) = value.and_then(|v| text(&v).map_err(|(_, why)| why)) else {
                     return CallbackReply::status(INVALID_OPER);
                 };
-                let state = frame.state.borrow();
-                sheet_by_name(&state.sheet_names, selected, &name)
+                let named = workbook.as_ref().and_then(|workbook| workbook.sheet_named(&name));
+                named.or_else(|| sheet_by_name(&frame.state.borrow().sheet_names, selected, &name))
             }
             _ => return CallbackReply::status(INVALID_OPER),
         }
@@ -470,7 +481,9 @@ unsafe fn sheet_callback(
             xltype: XL_REF,
         })
     } else {
-        let name = frame.state.borrow().sheet_names.get(&sheet).cloned();
+        let name = workbook
+            .and_then(|workbook| workbook.sheet_name(sheet).ok())
+            .or_else(|| frame.state.borrow().sheet_names.get(&sheet).cloned());
         let Some(name) = name else {
             return CallbackReply::status(FAILED);
         };
@@ -744,7 +757,7 @@ fn run(
     let values = {
         let state = frame.state.borrow();
         let sheet = if function == XL_SET && frame.kind == FrameKind::Macro {
-            state.active_sheet
+            state.workbook.as_ref().and_then(|workbook| workbook.active_sheet()).or(state.active_sheet)
         } else {
             current_sheet(&frame.context)
         };
@@ -772,10 +785,18 @@ fn run(
             let Some(destination) = values[0].as_reference() else {
                 return Err((INVALID_OPER, "xlSet requires a reference destination".into()));
             };
-            let handler = frame.state.borrow().xl_set.clone().ok_or_else(|| {
-                (INVALID_FUNCTION, "dc-17spk.17: xlSet has no workbook binding".into())
-            })?;
-            handler(destination, values.get(1)).map_err(|message| (FAILED, message))?;
+            let (workbook, handler) = {
+                let state = frame.state.borrow();
+                (state.workbook.clone(), state.xl_set.clone())
+            };
+            match (workbook, handler) {
+                (Some(workbook), _) => workbook.set(destination, values.get(1)),
+                (None, Some(handler)) => handler(destination, values.get(1)),
+                (None, None) => {
+                    return Err((INVALID_FUNCTION, "dc-17spk.17: xlSet has no workbook binding".into()));
+                }
+            }
+            .map_err(|message| (FAILED, message))?;
             CalcValue::logical(true)
         }
         XLC_MESSAGE => {
@@ -794,7 +815,20 @@ fn run(
             // during xlw's xlAutoOpen (X3).
             CalcValue::logical(frame.kind == FrameKind::Lifecycle)
         }
+        XL_DNA_OBJECT => {
+            if frame.kind != FrameKind::Macro {
+                return Err((INVALID_FUNCTION, "dc-4oxcr: an add-in's object model is there in its macros".into()));
+            }
+            let workbook = frame.state.borrow().workbook.clone().ok_or_else(|| {
+                (INVALID_FUNCTION, "dc-4oxcr: xlDnaObject has no workbook binding".into())
+            })?;
+            workbook.object(&values)
+        }
         command if command & XL_COMMAND != 0 && frame.kind == FrameKind::Macro => {
+            let workbook = frame.state.borrow().workbook.clone();
+            if let Some(workbook) = workbook {
+                return workbook.command(command, &values);
+            }
             let handler = frame.state.borrow().xlc.clone().ok_or_else(|| {
                 (INVALID_FUNCTION, "dc-17spk.17: xlc has no workbook binding".into())
             })?;
@@ -1159,9 +1193,14 @@ unsafe fn coerce_callback(
         value = if reference.areas().len() > 1 {
             CalcValue::error(WorksheetErrorCode::Value)
         } else {
-            let read = match frame.context.as_mut() {
-                Some(context) => context.read_reference(reference),
-                None => {
+            let workbook = match frame.kind {
+                FrameKind::Macro => frame.state.borrow().workbook.clone(),
+                _ => None,
+            };
+            let read = match (frame.context.as_mut(), workbook) {
+                (Some(context), _) => context.read_reference(reference),
+                (None, Some(workbook)) => workbook.read(reference).map(calc_func::ReferenceRead::Value),
+                (None, None) => {
                     return CallbackReply::refused(
                         FAILED,
                         "dc-snz.2: xlCoerce reference outside formula".into(),

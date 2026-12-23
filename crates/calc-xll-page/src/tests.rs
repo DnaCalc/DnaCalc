@@ -2,7 +2,7 @@
 //! the page's browser smoke (`page_xll.c`).
 
 use crate::wire::{In, Out};
-use crate::{AddinLink, PageXll, Serve};
+use crate::{AddinLink, MacroWorkbook, PageXll, Serve};
 use calc_fml::CallableTable;
 use calc_func::{ReferenceRead, UserFunctionContext, UserFunctionStep, UserInvocationFrame};
 use calc_value::{CalcValue, CellKey, ExcelText, GridArea, IdAllocator, ReferenceLike, SheetId, WorksheetErrorCode};
@@ -81,7 +81,10 @@ impl AddinLink for StandIn {
                 let (_, file) = excel12(serve, XL_GET_NAME, &[]);
                 for (own, types) in self.functions {
                     let worksheet = own.to_uppercase();
-                    let args = [file.clone(), plain(&text(own)), plain(&text(types)), plain(&text(&worksheet))];
+                    // Without argument names; the sixth says that it is a command.
+                    let kind = CalcValue::number(if *own == "Edit" { 2. } else { 1. });
+                    let args = [text(own), text(types), text(&worksheet), CalcValue::missing(), kind];
+                    let args: Vec<_> = std::iter::once(file.clone()).chain(args.iter().map(plain)).collect();
                     ok &= i32::from(excel12(serve, XLF_REGISTER, &args).0 == SUCCESS);
                 }
             }
@@ -109,6 +112,15 @@ impl AddinLink for StandIn {
                 // An xltypeSRef that names no cells, as Excel-DNA asks for the current sheet.
                 answer(excel12(serve, XL_SHEET_ID, &[vec![11]]));
                 args
+            }
+            "Edit" => {
+                // The active sheet's B2 gets one more than it shows, then an object call and a command of Excel's.
+                answer(excel12(serve, XL_SHEET_ID, &[]));
+                let here = vec![[10u8].to_vec(), [1u32, 1, 1, 1].iter().flat_map(|n| n.to_le_bytes()).collect()].concat();
+                answer(excel12(serve, XL_COERCE, std::slice::from_ref(&here)));
+                answer(excel12(serve, XL_SET, &[here, plain(&CalcValue::number(8.))]));
+                answer(excel12(serve, XL_DNA_OBJECT, &[plain(&CalcValue::number(0.))]));
+                answer(excel12(serve, XL_COMMAND | 141, &[]))
             }
             "Alert" => answer(excel12(serve, XL_COMMAND | 118, &[])),
             "Nested" => answer(excel12(serve, XL_UDF, &[plain(&text("echo")), args])),
@@ -329,4 +341,56 @@ fn an_asynchronous_function_answers_when_the_add_in_returns_its_value() {
     let (_third, step) = start(&mut formula, CalcValue::number(5.));
     addin.ended.set(true);
     assert_eq!(xll.take_settled(), [(waits(step), CalcValue::error(WorksheetErrorCode::Value))]);
+}
+
+/// A workbook of one sheet whose cells are all 7.
+struct Desk {
+    sheet: SheetId,
+    done: RefCell<Vec<String>>,
+}
+
+impl MacroWorkbook for Desk {
+    fn active_sheet(&self) -> Option<SheetId> {
+        Some(self.sheet)
+    }
+    fn sheet_name(&self, _: SheetId) -> Result<String, String> {
+        Ok("[Book1]Sheet1".into())
+    }
+    fn sheet_named(&self, name: &str) -> Option<SheetId> {
+        (name == "Sheet1").then_some(self.sheet)
+    }
+    fn read(&self, _: &ReferenceLike) -> Result<CalcValue, String> {
+        Ok(CalcValue::number(7.))
+    }
+    fn set(&self, destination: &ReferenceLike, value: Option<&CalcValue>) -> Result<(), String> {
+        let at = destination.areas()[0].first();
+        assert_eq!(at.sheet(), self.sheet);
+        let value = value.and_then(CalcValue::as_number);
+        self.done.borrow_mut().push(format!("R{}C{} = {value:?}", at.row(), at.column()));
+        Ok(())
+    }
+    fn command(&self, function: i32, _: &[CalcValue]) -> Result<Option<CalcValue>, (i32, String)> {
+        self.done.borrow_mut().push(format!("command {}", function & !XL_COMMAND));
+        Ok(Some(CalcValue::logical(true)))
+    }
+    fn object(&self, operands: &[CalcValue]) -> CalcValue {
+        self.done.borrow_mut().push(format!("object call of {}", operands.len()));
+        CalcValue::number(1.)
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_command_works_on_the_workbook_it_is_run_on() {
+    let addin = StandIn::new(&[("Edit", "J"), ("Echo", "QQ")]);
+    let (xll, functions) = open(&addin);
+    assert_eq!((xll.commands(), xll.names()), (vec!["EDIT".to_owned()], vec!["ECHO".to_owned()]));
+    assert!(functions.bind(None, "EDIT").is_none());
+    let desk = Desk { sheet: Formula::new().cell.sheet(), done: RefCell::default() };
+    xll.run("Edit", &desk).unwrap();
+    assert_eq!(*desk.done.borrow(), ["R2C2 = Some(8.0)", "object call of 1", "command 141"]);
+    let answers = addin.answers.take();
+    assert!(answers.iter().all(|(status, _)| *status == SUCCESS), "{answers:?}");
+    assert_eq!(answers[1].1, plain(&CalcValue::number(7.)));
+    assert!(xll.run("Echo", &desk).unwrap_err().contains("no command Echo"));
 }

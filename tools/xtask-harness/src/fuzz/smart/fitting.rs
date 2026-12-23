@@ -128,6 +128,76 @@ fn bond(spec: &MergedSpec, out: &mut [Value], settlement: usize, rng: &mut Rng) 
     }
 }
 
+/// The first day of a month, counted from January 1900.
+fn month_start(month: i64) -> f64 {
+    let (years, month) = (month.div_euclid(12), month.rem_euclid(12));
+    let days = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334][month as usize];
+    // 1900 is a leap year to Excel, so every fourth year from 1900 on has a day more until 2099.
+    let leaps = years / 4 + i64::from(years % 4 != 0 || month > 1);
+    (years * 365 + days + leaps + 1) as f64
+}
+
+/// A history with a season, as shops, sites and meters have them: its values and its dates. The season is a wave, a
+/// sharp peak in each period, or a level for each part of it.
+fn history(rng: &mut Rng) -> (Value, Value) {
+    let period = *rng.pick(&[4, 6, 7, 12, 12, 12, 24]);
+    let count = (period * (2 + rng.gen_range(5)) + rng.gen_range(period)).min(60);
+    let (level, trend) = (whole(rng, 20, 5000), rng.uniform(-0.01, 0.03));
+    let (swing, noise) = (rng.uniform(0.1, 1.5), *rng.pick(&[0.0, 0.01, 0.05, 0.2]));
+    let (way, peak) = (rng.gen_range(3), rng.gen_range(period));
+    let parts: Vec<f64> = (0..period).map(|_| rng.uniform(-0.5, 0.5)).collect();
+    let digits = *rng.pick(&[1.0, 1.0, 100.0]);
+    let value = |i: usize, rng: &mut Rng| {
+        let season = match way {
+            0 => (std::f64::consts::TAU * (i % period) as f64 / period as f64).sin() * 0.5,
+            1 => f64::from(u8::from(i % period == peak)) * 2.0,
+            _ => parts[i % period],
+        };
+        let value = level * (1.0 + trend * i as f64 + swing * season + noise * rng.uniform(-1.0, 1.0));
+        hex_f64((value * digits).round() / digits)
+    };
+    let start = rng.gen_i64_inclusive(1440, 1500);
+    let (step, first) = (rng.gen_range(5), whole(rng, 43_800, 45_600));
+    let date = |i: i64| match step {
+        0 | 1 => month_start(start + i),
+        2 => first + i as f64,
+        3 => first + 7.0 * i as f64,
+        _ => i as f64 + 1.0,
+    };
+    let column = |cells: Vec<Value>| json!({"range": cells.into_iter().map(|cell| [cell]).collect::<Vec<_>>()});
+    (column((0..count).map(|i| value(i, rng)).collect()), column((0..count as i64).map(|i| hex_f64(date(i))).collect()))
+}
+
+/// Counts near the one expected, among tens to a thousand million trials: far from it every chance is 0 or 1.
+fn counts(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
+    let given = out.len();
+    let named = |name: &str| spec.args.iter().take(given).position(|arg| arg.name.eq_ignore_ascii_case(name));
+    if rng.chance(0.5) {
+        return;
+    }
+    let near = |mean: f64, spread: f64, rng: &mut Rng| (mean + spread * rng.uniform(-6.0, 6.0)).round().max(0.0);
+    if let (Some(trials), Some(chance)) = (named("trials"), named("probability_s"))
+        && let Some(p) = number(&out[chance]).filter(|p| *p > 0.0 && *p < 1.0)
+    {
+        let n = (10.0_f64).powf(rng.uniform(1.0, 9.0)).round();
+        out[trials] = hex_f64(n);
+        let spread = (n * p * (1.0 - p)).sqrt();
+        if let Some(low) = named("number_s") {
+            let from = near(n * p, spread, rng).min(n);
+            out[low] = hex_f64(from);
+            if let Some(high) = named("number_s2") {
+                let wide = if rng.chance(0.5) { whole(rng, 0, 20) } else { (spread * rng.uniform(0.0, 3.0)).round() };
+                out[high] = hex_f64((from + wide).min(n));
+            }
+        }
+    }
+    if let (Some(x), Some(mean), true) = (named("x"), named("mean"), spec.function.starts_with("POISSON")) {
+        let expected = ((10.0_f64).powf(rng.uniform(0.0, 5.0)) * 10.0).round() / 10.0;
+        out[mean] = hex_f64(expected);
+        out[x] = hex_f64(near(expected, expected.sqrt(), rng));
+    }
+}
+
 /// A part of `text`, by whole characters.
 fn part(text: &str, rng: &mut Rng) -> String {
     let letters: Vec<char> = text.chars().collect();
@@ -248,6 +318,13 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
             out[rate] = hex_f64(*rng.pick(&[0.1, 0.15, 0.2, 0.25, 0.3]));
         }
     }
+    if let Some(at) = named("timeline").filter(|_| rng.chance(0.8)) {
+        let (values, timeline) = history(rng);
+        out[at] = timeline;
+        if let Some(at) = named("values") {
+            out[at] = values;
+        }
+    }
     if let Some((target, timeline)) = pair("target_date", "timeline")
         && let Some(last) = rows(&out[timeline]).and_then(|rows| rows.concat().iter().filter_map(number).next_back())
     {
@@ -261,6 +338,7 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
             out[part] = hex_f64(whole(rng, 0, count as i64));
         }
     }
+    counts(spec, out, rng);
     if let (Some((low, high)), "BINOM.DIST.RANGE") = (pair("number_s", "number_s2"), function)
         && number(&out[low]) > number(&out[high])
     {
@@ -307,6 +385,7 @@ pub fn fit(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
 
 #[cfg(test)]
 mod tests {
+    use super::month_start;
     use crate::fuzz::domain::DomainSpec;
     use crate::fuzz::rng::Rng;
     use crate::fuzz::smart::case::Case;
@@ -314,6 +393,12 @@ mod tests {
     use crate::fuzz::steer::touchstone_bulk_context;
 
     /// Before the arguments were fitted to each other, nine in ten of these calls only gave an error.
+    #[test]
+    fn months_begin_where_the_calendar_has_them() {
+        // January 1900, March 1900, January 2024, February 2024, March 2024, December 2025.
+        assert_eq!([0, 2, 1488, 1489, 1490, 1511].map(month_start), [1.0, 61.0, 45_292.0, 45_323.0, 45_352.0, 45_992.0]);
+    }
+
     #[test]
     fn most_everyday_calls_have_a_value() {
         let hints = crate::fuzz::hints::load_default_hints().unwrap();
@@ -325,7 +410,7 @@ mod tests {
         ] {
             let spec = DomainSpec::for_function_with_hints(function, &hints).unwrap();
             let errors = (0..200)
-                .map(|_| Case { function: function.to_owned(), args: ordinary::arguments(&spec.merged, &mut rng), typed: 0 })
+                .map(|_| Case { function: function.to_owned(), args: ordinary::arguments(&spec.merged, &mut rng), typed: 0, edge: false })
                 .filter(|case| explore::look(case, &context).answer.starts_with("error:"))
                 .count();
             assert!(errors < 110, "{function}: {errors} of 200 calls give an error");

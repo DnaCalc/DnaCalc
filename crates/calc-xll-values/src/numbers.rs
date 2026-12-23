@@ -64,3 +64,5 @@ pub const XL_ASYNC_RETURN: i32 = 16400;
 pub const XL_EVENT_REGISTER: i32 = 16401;
 pub const XL_RUNNING_ON_CLUSTER: i32 = 16402;
 pub const XL_GET_INST_PTR: i32 = 16403;
+/// DNA Calc's own: one call on the object model. Excel answers it as it does every unknown function.
+pub const XL_DNA_OBJECT: i32 = 16384 | 0x0d4e;

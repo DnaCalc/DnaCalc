@@ -10,6 +10,8 @@ use serde_json::{Map, Value};
 /// The service reads back at most 64 rows of a spill.
 pub const BAND: usize = 70;
 
+const LAST_COLUMN: u32 = 16_384;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Case {
     pub function: String,
@@ -19,6 +21,9 @@ pub struct Case {
     /// One bit for each argument written in the formula. Null there is an argument left out.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub typed: u32,
+    /// The last range ends at the sheet's last column. What a function reads beyond it is then off the sheet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub edge: bool,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -87,7 +92,7 @@ fn typed_argument(arg: &Value) -> Option<String> {
 
 impl Case {
     pub fn key(&self) -> u64 {
-        smart_fuzz::hash64(format!("{}|{}|{}", self.function, Value::from(self.args.clone()), self.typed).as_bytes())
+        smart_fuzz::hash64(format!("{}|{}|{}{}", self.function, Value::from(self.args.clone()), self.typed, if self.edge { "|edge" } else { "" }).as_bytes())
     }
 
     /// The cells its arguments take at most.
@@ -100,6 +105,7 @@ impl Case {
     pub fn place(&self, sheet: &str, top: usize, cells: &mut Map<String, Value>) -> Result<String, String> {
         let mut column = 2;
         let mut parts = Vec::with_capacity(self.args.len());
+        let last_range = self.args.iter().rposition(|arg| arg.get("range").is_some()).filter(|_| self.edge);
         for (i, arg) in self.args.iter().enumerate() {
             // An array has no other form than typed, unless it holds what a formula cannot spell.
             let in_formula = self.typed >> i & 1 == 1 || arg.is_array();
@@ -111,6 +117,10 @@ impl Case {
             let width = rows.first().map_or(0, Vec::len);
             if width == 0 || rows.iter().any(|row| row.len() != width) {
                 return Err("an argument is not a rectangle".to_owned());
+            }
+            let next = column;
+            if last_range == Some(i) {
+                column = LAST_COLUMN + 1 - width as u32;
             }
             for (r, row) in rows.iter().enumerate() {
                 for (c, value) in row.iter().enumerate() {
@@ -125,7 +135,7 @@ impl Case {
                 text += &format!(":{}{}", column_letters(last), top + rows.len() - 1);
             }
             parts.push(text);
-            column = last + 1;
+            column = if last_range == Some(i) { next } else { last + 1 };
         }
         Ok(format!("={}({})", self.function, parts.join(",")))
     }
@@ -171,7 +181,7 @@ impl Case {
                 _ => true,
             }
         }
-        self.args.iter().all(plain)
+        !self.edge && self.args.iter().all(plain)
     }
 }
 
@@ -182,11 +192,22 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn at_the_edge_the_last_range_ends_at_the_last_column() {
+        let line = json!({"range": [[hex_f64(1.0), hex_f64(2.0), hex_f64(3.0)]]});
+        let case = Case { function: "SUMIF".to_owned(), args: vec![line, json!(">1"), json!({"range": [[hex_f64(4.0)]]})], typed: 0b10, edge: true };
+        let (cells, formula) = case.alone().unwrap();
+        assert_eq!(formula, "=SUMIF(B1:D1,\">1\",XFD1)");
+        assert_eq!((cells.len(), cells.contains_key("XFD1")), (4, true));
+        assert!(!case.ordinary());
+    }
+
+    #[test]
     fn a_case_reads_as_a_person_would_type_it() {
         let mut case = Case {
             function: "SUM".to_owned(),
             args: vec![hex_f64(0.1), json!({"range": [[hex_f64(2.0)], [null], ["a"]]}), json!(null), json!("x\"y")],
             typed: 0b1101,
+            edge: false,
         };
         let (cells, formula) = case.alone().unwrap();
         assert_eq!(formula, "=SUM(0.1,B1:B3,,\"x\"\"y\")");

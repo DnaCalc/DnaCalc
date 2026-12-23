@@ -146,7 +146,7 @@ fn predicate(host: &HostState, condition: &FilterCondition) -> FilterPredicate {
 }
 
 /// Every date period with its name in a file.
-fn periods() -> impl Iterator<Item = (FilterPeriod, String)> {
+pub(crate) fn periods() -> impl Iterator<Item = (FilterPeriod, String)> {
     use FilterPeriod::{Day, InMonth, InQuarter, Month, Quarter, Week, Year, YearToDate};
     [(Day(-1), "yesterday"), (Day(0), "today"), (Day(1), "tomorrow"), (YearToDate, "yearToDate")]
         .into_iter()

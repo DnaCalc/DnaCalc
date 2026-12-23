@@ -56,7 +56,16 @@ pub fn look(case: &Case, context: &WitnessInvocation) -> Seen {
     let seconds = started.elapsed().as_secs_f64();
     let mut behaviours = cover::reached();
     at(None);
-    behaviours.push(1 << 63 | hash64(classify_outcome(&answer).as_bytes()) >> 1);
+    let mut mark = |what: &str| behaviours.push(1 << 63 | hash64(what.as_bytes()) >> 1);
+    mark(classify_outcome(&answer).as_ref());
+    // Two things our own code sees only on a sheet: that nothing stands between two commas, and where a range ends.
+    for (i, _) in case.args.iter().enumerate().filter(|(i, arg)| arg.is_null() && case.typed >> i & 1 == 1) {
+        mark(&format!("argument {i} is left out"));
+    }
+    if case.edge {
+        let shape = |arg: &serde_json::Value| super::case::rows(arg).map(|rows| (rows.len() > 1, rows.first().is_some_and(|row| row.len() > 1)));
+        mark(&format!("at the edge {:?}", case.args.iter().map(shape).collect::<Vec<_>>()));
+    }
     Seen { answer, behaviours, seconds }
 }
 
@@ -136,8 +145,9 @@ impl<'a> Explorer<'a> {
         // A call that is never sent is not looked at either: VDB over 1E+16 periods keeps our own code busy too.
         !crate::fuzz::known::excel_hang_risk(&case.function, &case.args)
             && validate_generated_args(&case.args, spec.min_arity, spec.max_arity, spec.groups).is_ok()
-            && case.args.iter().zip(&spec.args).all(|(value, arg)| {
-                !arg.is_reference_only() || value.get("range").is_some() || value.is_null() && arg.optional
+            && case.args.iter().zip(&spec.args).enumerate().all(|(i, (value, arg))| {
+                let left_out = value.is_null() && case.typed >> i & 1 == 1;
+                left_out || !arg.is_reference_only() || value.get("range").is_some() || value.is_null() && arg.optional
             })
     }
 

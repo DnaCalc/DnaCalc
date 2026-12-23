@@ -940,7 +940,7 @@ pub struct CellMark {
     /// The small chart in the cell, drawn under its text. New in 1.28.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sparkline: Option<Box<Sparkline>>,
-    /// The cell shows its logical value as a checkbox, ticked or not. New in 1.53.
+    /// The cell shows its logical value as a checkbox, ticked or not. New in 1.55.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checkbox: Option<bool>,
 }
@@ -1770,7 +1770,7 @@ pub enum ModelChange {
     /// Removes every outline group of the worksheet's rows and columns. Hidden rows and columns stay hidden.
     ClearOutline { sheet: Sheet },
     /// Groups the rows and columns that the worksheet's summary formulas are about, in place of the groups there are:
-    /// those of the formulas in `area`, or of the whole worksheet. New in 1.54.
+    /// those of the formulas in `area`, or of the whole worksheet. New in 1.56.
     AutoOutline { sheet: Sheet, area: Option<Area> },
     /// Puts the summary rows of the worksheet's outline below or above their detail, and the summary columns
     /// right or left of it.
@@ -2022,9 +2022,9 @@ pub enum ModelChange {
     /// Home's Clear menu, except Clear Contents, and Clear Rules from Selected Cells. The areas
     /// are of one worksheet. New in 1.16.
     Clear { areas: Vec<Area>, what: ClearWhat },
-    /// Insert > Checkbox, and what Space and a click do to the checkboxes of a range. New in 1.53.
+    /// Insert > Checkbox, and what Space and a click do to the checkboxes of a range. New in 1.55.
     Checkboxes { areas: Vec<Area>, change: CheckboxChange },
-    /// Convert to Comments: every note of the worksheet becomes a comment. New in 1.53.
+    /// Convert to Comments: every note of the worksheet becomes a comment. New in 1.55.
     ConvertNotes { sheet: Sheet },
     /// Merge Across: each row of each area becomes one merged cell holding its first value.
     MergeAcross {
@@ -2289,7 +2289,7 @@ pub enum DrawingEdit {
     Ungroup,
     /// The text of one shape or text box, one line for each paragraph.
     Text(String),
-    /// The alternative text of one object, a chart too. Empty text takes it away. New in 1.54.
+    /// The alternative text of one object, a chart too. Empty text takes it away. New in 1.56.
     AltText(String),
     /// The color inside, or none.
     Fill(Option<crate::FormatColor>),

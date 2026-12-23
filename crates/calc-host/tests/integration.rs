@@ -120,3 +120,6 @@ mod threads;
 
 #[path = "validation.rs"]
 mod validation;
+
+#[path = "addin_object_calls.rs"]
+mod addin_object_calls;

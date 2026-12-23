@@ -17,11 +17,13 @@ use crate::descriptor::{USERFORM_VBE_BASE, interface_iid_bytes};
 mod controls;
 mod design;
 mod focus;
+mod page;
 mod pages;
 mod returns;
 mod view;
 
 pub(crate) use controls::Control;
+pub use page::{PageForms, PageLink, PagePresenter};
 pub use design::{
     ControlDesign, ControlKind, FontDesign, FormDesign, PageDesign, css_color, himetric_to_points,
 };
@@ -86,10 +88,19 @@ pub trait FormView {
     fn post(&self, _state: &str) -> Result<(), String> {
         Ok(())
     }
+    /// Put text that the person copied in the form on the clipboard.
+    fn copy(&self, _text: &str) -> Result<(), String> {
+        Ok(())
+    }
     /// Wait for the person's next input on the form (JSON, see `view`); `None` when the window
     /// closed. A window without controls only waits until it closes.
     fn next_input(&self) -> Result<Option<String>, String> {
         self.wait_until_closed().map(|()| None)
+    }
+    /// Whether [`FormView::next_input`] can hold this thread until the person acts. Where it
+    /// cannot, as in a browser's worker, the macro pauses until its host has input for the form.
+    fn holds_thread(&self) -> bool {
+        true
     }
     /// The next input already waiting, without blocking (a modeless form).
     fn try_input(&self) -> Result<Option<String>, String> {

@@ -1,6 +1,7 @@
 //! Add-ins written against the Excel C API and rebuilt as one `.wasm` file.
 
 use calc_host::{CallableTable, value::CalcValue};
+use calc_skin::AddinFeatures;
 use calc_xll_page::{AddinLink, PageXll};
 use std::rc::Rc;
 
@@ -27,15 +28,15 @@ impl XllAddins {
         }
     }
 
-    /// Start the add-in beside the functions of the add-ins already loaded. Returns its functions' names, and
-    /// what of it a page does not have.
+    /// Start the add-in beside the functions of the add-ins already loaded. Returns what it gives the
+    /// workbook, and what of it a page does not have.
     pub(crate) fn load(
         &mut self,
         id: &str,
         name: &str,
         bytes: &[u8],
         mut functions: CallableTable,
-    ) -> Result<(Vec<String>, Vec<String>), String> {
+    ) -> Result<(AddinFeatures, Vec<String>), String> {
         if !bytes.starts_with(b"\0asm") {
             return Err("An XLL is a Windows program file, and a page cannot run one. Load it in DNA Calc for Windows, \
                         or rebuild it from its source as a .wasm file."
@@ -48,9 +49,13 @@ impl XllAddins {
             addin.close();
             return Err(why);
         }
-        let told = (addin.names(), addin.notes());
+        let told = (AddinFeatures::of(addin.names(), false).with_commands(addin.commands()), addin.notes());
         self.loaded.push(Loaded { id: id.into(), addin, functions: own });
         Ok(told)
+    }
+
+    pub(crate) fn get(&self, id: &str) -> Option<&PageXll> {
+        self.loaded.iter().find(|loaded| loaded.id == id).map(|loaded| &loaded.addin)
     }
 
     /// The results of asynchronous functions, by the request that waits for each.

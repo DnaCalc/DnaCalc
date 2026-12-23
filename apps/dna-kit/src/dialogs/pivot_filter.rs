@@ -1,4 +1,4 @@
-//! Label Filter, Value Filter and Top 10 Filter of a PivotTable's filter arrow.
+//! Label Filter, Date Filter, Value Filter and Top 10 Filter of a PivotTable's filter arrow.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session};
@@ -6,6 +6,7 @@ use calc_skin::{ModelChange, PivotRule, PivotTest, PivotTop, query::PivotFilterC
 use leptos::prelude::*;
 
 pub const LABELS: &str = "classic.pivot-label-filter";
+pub const DATES: &str = "classic.pivot-date-filter";
 pub const VALUES: &str = "classic.pivot-value-filter";
 pub const TOP_TEN: &str = "classic.pivot-top-filter";
 /// The entry in the Undo list.
@@ -50,6 +51,18 @@ pub const TESTS: [(PivotTest, &str, &str, &str); 14] = [
     (PivotTest::NotBetween, "not-between", "is not between", "Not Between…"),
 ];
 
+/// Every test of dates, as in `TESTS`: its name in the dialog and what the dialog says.
+const DATE_TESTS: [(PivotTest, &str, &str); 8] = [
+    (PivotTest::Equal, "equal", "equals"),
+    (PivotTest::NotEqual, "not-equal", "does not equal"),
+    (PivotTest::LessThan, "less", "is before"),
+    (PivotTest::LessThanOrEqual, "less-or-equal", "is before or equal to"),
+    (PivotTest::GreaterThan, "greater", "is after"),
+    (PivotTest::GreaterThanOrEqual, "greater-or-equal", "is after or equal to"),
+    (PivotTest::Between, "between", "is between"),
+    (PivotTest::NotBetween, "not-between", "is not between"),
+];
+
 /// The tests of parts of a text, which totals have no use for.
 pub fn is_pattern(test: PivotTest) -> bool {
     use PivotTest::*;
@@ -88,7 +101,7 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, sp
     }
 }
 
-pub static FAMILIES: [Family; 3] = [
+pub static FAMILIES: [Family; 4] = [
     family("pivot-label-filter", LABELS, "Label Filter", |_| {
         spec("pivot-label-filter", "Label Filter", vec![
             Field::new(NAME, "", Kind::Custom),
@@ -98,6 +111,17 @@ pub static FAMILIES: [Family; 3] = [
             Field::new(HINT, "Use ? to represent any single character. Use * to represent any series of characters.", Kind::Note),
         ])
     }),
+    Family {
+        commit: filter_dates,
+        ..family("pivot-date-filter", DATES, "Date Filter", |_| {
+            spec("pivot-date-filter", "Date Filter", vec![
+                Field::new(NAME, "", Kind::Custom),
+                Field::new(TEST, "&Condition", Kind::DropDown(vec![Choice::new("", "")])),
+                Field::new(FIRST, "&Date", Kind::Edit { max_length: 255 }),
+                Field::new(UPPER, "&And", Kind::Edit { max_length: 255 }),
+            ])
+        })
+    },
     family("pivot-value-filter", VALUES, "Value Filter", |_| {
         spec("pivot-value-filter", "Value Filter", vec![
             Field::new(NAME, "", Kind::Custom),
@@ -142,6 +166,9 @@ fn start(session: Session, _: &Target, state: &mut State) -> Live<()> {
         // The value of a choice starts with the field that is filtered.
         let named = |name: &str| format!("{}:{name}", choices.field);
         let tests = || {
+            if matches!(start, PivotRule::Date { .. }) {
+                return DATE_TESTS.iter().map(|(_, id, text)| Choice::new(named(id), *text)).collect();
+            }
             TESTS.iter().filter(|(test, ..)| by_label || !is_pattern(*test))
                 .map(|(_, id, text, _)| Choice::new(named(id), *text))
                 .collect()
@@ -150,7 +177,11 @@ fn start(session: Session, _: &Target, state: &mut State) -> Live<()> {
         let measures = || (0..).zip(&choices.measures).map(|(index, name)| Choice::new(value(index), name.clone())).collect();
         let name = |test: PivotTest| TESTS.iter().find(|entry| entry.0 == test).map_or("equal", |entry| entry.1);
         match start {
-            PivotRule::Label { test, text: operand, upper } | PivotRule::Value { test, number: operand, upper, .. } => {
+            // The menu sets a period without a dialog.
+            PivotRule::Period(_) => return Live::Loading,
+            PivotRule::Label { test, text: operand, upper }
+            | PivotRule::Date { test, date: operand, upper }
+            | PivotRule::Value { test, number: operand, upper, .. } => {
                 state.set_choices(TEST, tests());
                 state.set_choice(TEST, named(name(*test)));
                 state.set_text(FIRST, operand.clone());
@@ -175,6 +206,14 @@ fn start(session: Session, _: &Target, state: &mut State) -> Live<()> {
 }
 
 fn filter(state: &State, target: &Target) -> Result<Commit, String> {
+    filter_by(state, target, false)
+}
+
+fn filter_dates(state: &State, target: &Target) -> Result<Commit, String> {
+    filter_by(state, target, true)
+}
+
+fn filter_by(state: &State, target: &Target, dates: bool) -> Result<Commit, String> {
     const AGAIN: &str = "Open the filter arrow again.";
     // The field stands before the choice of the test or of the value field.
     let held = |id| state.choice(id).and_then(|choice| choice.split_once(':'));
@@ -191,10 +230,11 @@ fn filter(state: &State, target: &Target) -> Result<Commit, String> {
             let first = state.text(FIRST).to_owned();
             let upper = is_range(state).then(|| state.text(UPPER).to_owned());
             if first.is_empty() || upper.as_ref().is_some_and(String::is_empty) {
-                return Err(if measure.is_some() { "Enter a number." } else { "Enter a text to compare the labels with." }.into());
+                return Err(if dates { "Enter a date." } else if measure.is_some() { "Enter a number." } else { "Enter a text to compare the labels with." }.into());
             }
             match measure {
                 Some(measure) => PivotRule::Value { measure, test, number: first, upper },
+                None if dates => PivotRule::Date { test, date: first, upper },
                 None => PivotRule::Label { test, text: first, upper },
             }
         }

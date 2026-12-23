@@ -6,8 +6,10 @@ mod numbers;
 mod registration;
 mod signature;
 mod values;
+mod workbook;
 
 pub use numbers::*;
 pub use registration::{RegistrationDocs, registration_docs};
 pub use signature::{XllSignature, XllType};
 pub use values::*;
+pub use workbook::MacroWorkbook;

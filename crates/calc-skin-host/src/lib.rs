@@ -1,5 +1,6 @@
 //! Level-one serving of the authoritative CalcHost workbook through the skin contract.
 
+mod addin_macros;
 mod addins;
 mod agent;
 mod application_input;
@@ -55,6 +56,7 @@ mod waiting_macro;
 mod watched;
 mod wire_session;
 
+pub use addin_macros::AddinMacros;
 pub use addins::{
     AddinDesk, AddinLoad, AddinLoaded, AddinProvider, AddinUnloaded, PageAddins, addin_kind, page_addin_routes,
     vba_addin_features, vba_addin_grant,
@@ -858,6 +860,27 @@ impl SkinHost {
         waiting_macro::show_started(&self.state, None);
     }
 
+    /// A UserForm's window has input for its form. The macro of a modal form that waits for it goes on; otherwise
+    /// the modeless forms take theirs. Whether the page may have news of it.
+    pub fn form_input_came(&self) -> Result<bool, String> {
+        if waiting_macro::resume_form(&self.state) {
+            self.show_waiting_prompt();
+            return Ok(true);
+        }
+        // The project of a macro that waits for something else runs nothing meanwhile, and neither do its forms.
+        let before = {
+            let state = self.state.borrow();
+            if state.runtime.macro_waits() {
+                return Ok(false);
+            }
+            state.stamp()
+        };
+        let taken = calc_host_vba::userforms::pump_modeless();
+        self.state.borrow_mut().record_macro_changes(before, "UserForm");
+        self.show_waiting_prompt();
+        taken.map(|_| true)
+    }
+
     /// The program's keyboard formats apply to each workbook opened on this connection.
     pub fn set_number_shortcuts(&self, shortcuts: NumberShortcuts) {
         self.state.borrow_mut().number_shortcuts = shortcuts;
@@ -1560,7 +1583,12 @@ impl WorkbookPort for Connection {
                 return Ok(before);
             }
             Operation::Addin(command) => {
-                self.ask_addins(&state, |desk, mode| desk.ask(command, mode))?;
+                if let AddinCommand::Run { id, command } = command {
+                    self.check_write(&state)?;
+                    self.ask_addins(&state, |desk, _| desk.ask_run(id, command, before.workbook))?;
+                } else {
+                    self.ask_addins(&state, |desk, mode| desk.ask(command, mode))?;
+                }
                 return Ok(before);
             }
             Operation::RunMacro { approval } => {

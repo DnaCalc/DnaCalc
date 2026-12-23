@@ -1,3 +1,7 @@
+import "./form-carrier.js";
+import "./calcforms.js";
+import "./userform.js";
+
 window.__dnacalcPreviewFaults = [];
 window.addEventListener("error", event => window.__dnacalcPreviewFaults.push(event.message));
 window.addEventListener("unhandledrejection", event => window.__dnacalcPreviewFaults.push(String(event.reason)));

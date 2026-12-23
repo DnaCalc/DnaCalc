@@ -221,6 +221,15 @@ impl AddinHost {
     /// The XLLs loaded, in load order, each with the worksheet functions it registered (active,
     /// named, macro type 1), in registration order.
     pub fn xll_functions(&self) -> Vec<(PathBuf, Vec<String>)> {
+        self.xll_names(1)
+    }
+
+    /// The XLLs loaded, in load order, each with the commands it registered (macro type 2).
+    pub fn xll_commands(&self) -> Vec<(PathBuf, Vec<String>)> {
+        self.xll_names(2)
+    }
+
+    fn xll_names(&self, macro_type: i32) -> Vec<(PathBuf, Vec<String>)> {
         let registrations = self.registrations();
         // A registration belongs to the add-in that made it (`origin`), whenever it was made.
         let same_file = |a: &Path, b: &Path| {
@@ -233,7 +242,7 @@ impl AddinHost {
                 let mut own: Vec<_> = registrations
                     .iter()
                     .filter(|r| {
-                        r.macro_type == 1
+                        r.macro_type == macro_type
                             && r.use_count > 0
                             && !r.name.is_empty()
                             && (same_file(&r.origin, path) || same_file(&r.module, path))

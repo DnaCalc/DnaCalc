@@ -2,6 +2,7 @@
 
 use crate::office_addins::OfficeAddins;
 use calc_addin_host::{CallableTable, Document};
+use calc_host::c_api_macros::MacroWorkbook;
 use calc_macro_security::MacroSecurity;
 use calc_host_vba::{VbaAddinFile, VbaAddins};
 use std::path::Path;
@@ -18,9 +19,6 @@ pub(crate) struct LoadedAddin {
     /// What its load reported: workbook events that failed or are not delivered.
     pub(crate) notes: Vec<String>,
 }
-
-/// One xlSet: the cells and the value (none clears them).
-pub(crate) type CellSet = (calc_host::value::ReferenceLike, Option<calc_host::value::CalcValue>);
 
 /// What [`ApplicationAddins::poll`] took.
 #[derive(Default)]
@@ -43,9 +41,6 @@ pub(crate) struct ApplicationAddins {
     /// xlfRtd), started with the first native add-in.
     #[cfg(target_os = "linux")]
     rtd: Option<std::rc::Rc<calc_addin_host::RtdClient>>,
-    /// The cells a native add-in's macro set with xlSet, in order, for the owner to enter (dc-gn3uh).
-    #[cfg(target_os = "linux")]
-    sets: std::rc::Rc<std::cell::RefCell<Vec<CellSet>>>,
     functions: CallableTable,
     level: MacroSecurity,
 }
@@ -148,8 +143,6 @@ impl ApplicationAddins {
             native: None,
             #[cfg(target_os = "linux")]
             rtd: None,
-            #[cfg(target_os = "linux")]
-            sets: Default::default(),
             functions,
             level,
         };
@@ -163,18 +156,22 @@ impl ApplicationAddins {
         &self.functions
     }
 
-    /// The native and Office add-ins: the kind, the file and the names of its worksheet functions. Two or more
-    /// Office add-ins share one table, which does not say whose a function is.
-    pub(crate) fn others(&self) -> Vec<(calc_skin::AddinKind, String, Vec<String>)> {
+    /// The native and Office add-ins: the kind, the file and what it gives a workbook. Two or more Office add-ins
+    /// share one table, which does not say whose a function is.
+    pub(crate) fn others(&self) -> Vec<(calc_skin::AddinKind, String, calc_skin::AddinFeatures)> {
+        let features = |functions| calc_skin::AddinFeatures::of(functions, false);
         let single = self.office.loaded.len() == 1;
         let names = || self.office.functions().registrations().map(|(_, name)| name.to_owned()).collect();
         let mut all: Vec<_> = self.office.loaded.iter()
-            .map(|addin| (calc_skin::AddinKind::Office, addin.path.clone(), if single { names() } else { Vec::new() }))
+            .map(|addin| (calc_skin::AddinKind::Office, addin.path.clone(), features(if single { names() } else { Vec::new() })))
             .collect();
         #[cfg(target_os = "linux")]
         if let Some(host) = &self.native {
-            all.extend(host.xll_functions().into_iter()
-                .map(|(path, names)| (calc_skin::AddinKind::Xll, path.to_string_lossy().into_owned(), names)));
+            let commands = host.xll_commands().into_iter().map(|(_, commands)| commands);
+            all.extend(host.xll_functions().into_iter().zip(commands).map(|((path, names), commands)| {
+                let place = path.to_string_lossy().into_owned();
+                (calc_skin::AddinKind::Xll, place, features(names).with_commands(commands))
+            }));
         }
         all
     }
@@ -221,15 +218,6 @@ impl ApplicationAddins {
                     // owner thread, as in the desktop application: `poll` takes them.
                     host.enable_async_continuations()?;
                     self.rtd = Some(host.enable_rtd()?);
-                    // xlSet from a macro (a command, or a QueueAsMacro callback): taken now, entered
-                    // into the workbook by the owner after the macros ran.
-                    let sets = self.sets.clone();
-                    host.native().set_xl_set_handler(std::rc::Rc::new(
-                        move |destination: &calc_host::value::ReferenceLike, value: Option<&calc_host::value::CalcValue>| {
-                            sets.borrow_mut().push((destination.clone(), value.cloned()));
-                            Ok(())
-                        },
-                    ))?;
                     slot.insert(host)
                 }
             };
@@ -287,15 +275,42 @@ impl ApplicationAddins {
         let _ = sheets;
     }
 
-    /// Runs the macros the native add-ins' threads queued (Excel-DNA's QueueAsMacro), as Excel runs
-    /// them when it is idle, and returns the cells they set with xlSet.
-    pub(crate) fn run_queued_macros(&self) -> Result<Vec<CellSet>, String> {
+    /// Whether the native add-ins' threads queued macros (Excel-DNA's QueueAsMacro).
+    pub(crate) fn has_queued_macros(&self) -> bool {
         #[cfg(target_os = "linux")]
         if let Some(host) = &self.native {
-            host.native().run_queued_macros()?;
-            return Ok(self.sets.borrow_mut().drain(..).collect());
+            return host.native().has_queued_macros();
         }
-        Ok(Vec::new())
+        false
+    }
+
+    /// Runs the queued macros on `workbook`, as Excel runs them when it is idle.
+    pub(crate) fn run_queued_macros(&self, workbook: std::rc::Rc<dyn MacroWorkbook>) -> Result<(), String> {
+        self.with_macro_workbook(workbook, |addins| {
+            #[cfg(target_os = "linux")]
+            if let Some(host) = &addins.native {
+                host.native().run_queued_macros()?;
+            }
+            let _ = addins;
+            Ok(())
+        })
+    }
+
+    /// Runs a command a person chose, on the workbook of their page.
+    pub(crate) fn run_command_on(&self, name: &str, workbook: std::rc::Rc<dyn MacroWorkbook>) -> Result<(), String> {
+        self.with_macro_workbook(workbook, |addins| addins.run_command(name).map(drop))
+    }
+
+    fn with_macro_workbook<T>(&self, workbook: std::rc::Rc<dyn MacroWorkbook>, run: impl FnOnce(&Self) -> T) -> T {
+        #[cfg(target_os = "linux")]
+        if let Some(host) = &self.native {
+            let before = host.native().set_macro_workbook(Some(workbook));
+            let ran = run(self);
+            host.native().set_macro_workbook(before);
+            return ran;
+        }
+        let _ = workbook;
+        run(self)
     }
 
     /// Runs a native add-in's registered command by name (xlcRun), as the person runs a macro.

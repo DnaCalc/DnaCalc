@@ -376,6 +376,16 @@ impl WorkbookAutomation {
         at: CellKey,
         fits: Option<usize>,
     ) -> Result<String, AutoError> {
+        Self::value_in_format(host, value, host.number_format(at), fits)
+    }
+
+    /// The same in the number format `code`.
+    pub(crate) fn value_in_format(
+        host: &crate::HostState,
+        value: &CalcValue,
+        code: Option<&str>,
+        fits: Option<usize>,
+    ) -> Result<String, AutoError> {
         let environment = host.entry_environment();
         // A session without a regional profile shows numbers as en-US does.
         let fallback;
@@ -403,7 +413,6 @@ impl WorkbookAutomation {
                 _ => return Err(AutoError::not_modelled("Range.Text cell kind", OWNER)),
             })
         };
-        let code = host.number_format(at);
         Ok(match code {
             Some(code)
                 if !code.eq_ignore_ascii_case("general")

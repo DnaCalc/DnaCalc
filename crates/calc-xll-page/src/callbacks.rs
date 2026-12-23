@@ -23,6 +23,8 @@ pub(crate) struct Frame<'a> {
     /// The function or command entered; `None` in xlAutoOpen and xlAutoClose.
     registration: Option<Rc<Registration>>,
     context: Option<&'a mut dyn UserFunctionContext>,
+    /// What a command works on. A function has none, also one that a command's own change calculates.
+    workbook: Option<&'a dyn MacroWorkbook>,
     /// The add-in has been told that a cell it read is not calculated yet.
     pub uncalced: bool,
 }
@@ -86,7 +88,7 @@ fn is_set(value: &CalcValue) -> bool {
 
 impl<'a> Frame<'a> {
     pub fn lifecycle(addin: &Rc<Addin>) -> Self {
-        Self { addin: addin.clone(), registration: None, context: None, uncalced: false }
+        Self { addin: addin.clone(), registration: None, context: None, workbook: None, uncalced: false }
     }
 
     pub fn entry(
@@ -94,7 +96,11 @@ impl<'a> Frame<'a> {
         registration: &Rc<Registration>,
         context: Option<&'a mut dyn UserFunctionContext>,
     ) -> Self {
-        Self { addin: addin.clone(), registration: Some(registration.clone()), context, uncalced: false }
+        Self { addin: addin.clone(), registration: Some(registration.clone()), context, workbook: None, uncalced: false }
+    }
+
+    pub fn command(addin: &Rc<Addin>, registration: &Rc<Registration>, workbook: &'a dyn MacroWorkbook) -> Self {
+        Self { workbook: Some(workbook), ..Self::entry(addin, registration, None) }
     }
 
     /// Answer one call, from its bytes to its bytes.
@@ -155,7 +161,10 @@ impl<'a> Frame<'a> {
     }
 
     fn here(&self) -> Option<SheetId> {
-        self.context.as_ref().and_then(|context| context.caller()).map(|cell| cell.sheet())
+        match self.workbook {
+            Some(workbook) => workbook.active_sheet(),
+            None => self.context.as_ref().and_then(|context| context.caller()).map(|cell| cell.sheet()),
+        }
     }
 
     /// A worksheet function's own signature; a command and the lifecycle exports have none.
@@ -217,7 +226,11 @@ impl<'a> Frame<'a> {
             [Operand { kind: XL_SREF, .. }] => here,
             [Operand { kind: XL_REF, sheet, .. }] => *sheet,
             [Operand { kind: XL_STR, value: Ok(name), .. }] => {
-                let wanted = fold_workbook_name(&text(name)?);
+                let name = text(name)?;
+                if let Some(workbook) = self.workbook {
+                    return Ok(workbook.sheet_named(&name).map_or(Reply::status(FAILED), |sheet| Write::Sheet(sheet).into()));
+                }
+                let wanted = fold_workbook_name(&name);
                 let Some(sheet) = here else { return Ok(Reply::status(FAILED)) };
                 let full = self.full_name(sheet)?;
                 let bare = full.split_once(']').map_or(full.as_str(), |(_, sheet)| sheet);
@@ -240,13 +253,16 @@ impl<'a> Frame<'a> {
             _ => return Ok(Reply::status(INVALID_COUNT)),
         };
         match sheet {
-            Some(sheet) if self.context.is_some() => Ok(worded(&self.full_name(sheet)?).into()),
+            Some(sheet) if self.context.is_some() || self.workbook.is_some() => Ok(worded(&self.full_name(sheet)?).into()),
             _ => Ok(Reply::status(FAILED)),
         }
     }
 
     /// `[Book]Sheet`, as `xlSheetNm` spells it: a qualifier without the quotes a formula needs.
     fn full_name(&mut self, sheet: SheetId) -> Result<String, Failure> {
+        if let Some(workbook) = self.workbook {
+            return workbook.sheet_name(sheet).map_err(failed);
+        }
         let context = self.context.as_mut().ok_or_else(|| failed("a sheet's name needs a calling formula"))?;
         let qualifier = context.reference_qualifier(sheet).map_err(failed)?;
         Ok(match qualifier.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\'')) {
@@ -278,14 +294,16 @@ impl<'a> Frame<'a> {
             value = if reference.areas().len() > 1 {
                 CalcValue::error(WorksheetErrorCode::Value)
             } else {
-                let context =
-                    self.context.as_mut().ok_or_else(|| failed("dc-snz.2: xlCoerce reference outside formula"))?;
-                match context.read_reference(reference).map_err(failed)? {
-                    ReferenceRead::Value(value) => value,
-                    ReferenceRead::Pending => {
-                        self.uncalced = true;
-                        return Ok(Reply::uncalced());
-                    }
+                match (self.workbook, self.context.as_mut()) {
+                    (Some(workbook), _) => workbook.read(reference).map_err(failed)?,
+                    (None, Some(context)) => match context.read_reference(reference).map_err(failed)? {
+                        ReferenceRead::Value(value) => value,
+                        ReferenceRead::Pending => {
+                            self.uncalced = true;
+                            return Ok(Reply::uncalced());
+                        }
+                    },
+                    (None, None) => return Err(failed("dc-snz.2: xlCoerce reference outside formula")),
                 }
             };
         }
@@ -390,8 +408,29 @@ impl<'a> Frame<'a> {
                 Ok(Write::Value(value).into())
             }
             XL_UDF => self.udf(values),
+            XL_SET => {
+                let workbook = self.workbook.ok_or((INVALID_FUNCTION, "dc-17spk.17: xlSet is for a command".into()))?;
+                if !(1..=2).contains(&values.len()) {
+                    return Err((INVALID_COUNT, "xlSet expects a destination and optional value".into()));
+                }
+                let Some(destination) = values[0].as_reference() else {
+                    return Err((INVALID_OPER, "xlSet requires a reference destination".into()));
+                };
+                workbook.set(destination, values.get(1)).map_err(failed)?;
+                logical(true)
+            }
+            XL_DNA_OBJECT => {
+                let workbook = self.workbook.ok_or_else(|| {
+                    (INVALID_FUNCTION, "dc-4oxcr: an add-in's object model is there in its macros".into())
+                })?;
+                Ok(Write::Value(workbook.object(values)).into())
+            }
             // A page has no status bar for an add-in's progress. The add-in is told so, and nobody else needs it.
             XLC_MESSAGE => Ok(Reply::status(INVALID_FUNCTION)),
+            f if f & XL_COMMAND != 0 && self.workbook.is_some() => {
+                let workbook = self.workbook.expect("it was just seen");
+                Ok(workbook.command(f, values)?.map_or(Reply::status(SUCCESS), |value| Write::Value(value).into()))
+            }
             f if f & XL_COMMAND != 0 => {
                 Err((INVALID_FUNCTION, format!("dc-17spk.17: the command {f:#x} is not available in a page")))
             }

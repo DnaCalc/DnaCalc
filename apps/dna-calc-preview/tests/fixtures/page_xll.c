@@ -79,21 +79,92 @@ EXPORT void __stdcall Twice(double value, LPXLOPER12 handle) {
     Excel12(xlAsyncReturn, 0, 2, handle, result);
 }
 
+/* One call on Excel's object model (xlDnaObject). `kinds` names the type of each argument, or is empty. The answer
+ * is an array whose first row has its type and its value. */
+static int object_call(double target, const wchar_t *member, const wchar_t *how, const wchar_t *kinds,
+                       LPXLOPER12 first, LPXLOPER12 second, LPXLOPER12 answer) {
+    XCHAR buffers[3][32];
+    XLOPER12 parts[4];
+    LPXLOPER12 all[6] = {&parts[0], &parts[1], &parts[2], &parts[3], first, second};
+    parts[0] = number(target);
+    parts[1] = text(member, buffers[0]);
+    parts[2] = text(how, buffers[1]);
+    parts[3] = text(kinds, buffers[2]);
+    if (Excel12v(xlDnaObject, answer, 4 + (first != 0) + (second != 0), all) != xlretSuccess) return 0;
+    return answer->xltype != 0 && answer->val.array.lparray[0].val.str[1] != 'x';
+}
+
+/* The number an object answer holds, after which the answer is freed. */
+static double held(LPXLOPER12 answer) {
+    double object = answer->val.array.lparray[1].val.num;
+    Excel12(xlFree, 0, 1, answer);
+    return object;
+}
+
+/* A command: G1:G3 becomes 1, 4, 9 and H1 the sum of their squares, by a function of this add-in that calculates
+ * while the command runs. What H1 shows then goes one higher into H2 with xlSet. */
+EXPORT int __stdcall FillSquares(void) {
+    XCHAR buffers[2][32];
+    XLOPER12 answer, cells[3], squares, where, formula, sheet, target, value;
+    double app, range;
+    int index;
+    where = text(L"G1:G3", buffers[0]);
+    if (!object_call(0, L"ActiveSheet", L"get", L"", 0, 0, &answer)) return 0;
+    app = held(&answer);
+    if (!object_call(app, L"Range", L"get", L"", &where, 0, &answer)) return 0;
+    range = held(&answer);
+    for (index = 0; index < 3; index++) cells[index] = number((index + 1.) * (index + 1.));
+    squares.xltype = xltypeMulti;
+    squares.val.array.lparray = cells;
+    squares.val.array.rows = 3;
+    squares.val.array.columns = 1;
+    if (!object_call(range, L"Value2", L"put", L"a1,1", &squares, 0, &answer)) return 0;
+    Excel12(xlFree, 0, 1, &answer);
+    value = number(range);
+    object_call(0, L"", L"release", L"", &value, 0, &answer);
+    Excel12(xlFree, 0, 1, &answer);
+
+    where = text(L"H1", buffers[0]);
+    if (!object_call(app, L"Range", L"get", L"", &where, 0, &answer)) return 0;
+    range = held(&answer);
+    formula = text(L"=PAGE.SUMOFSQUARES(G1:G3)", buffers[1]);
+    if (!object_call(range, L"Formula", L"put", L"", &formula, 0, &answer)) return 0;
+    Excel12(xlFree, 0, 1, &answer);
+    if (!object_call(range, L"Value2", L"get", L"", 0, 0, &answer)) return 0;
+    value = number(answer.val.array.lparray[1].val.num + 1);
+    Excel12(xlFree, 0, 1, &answer);
+
+    if (Excel12(xlSheetId, &sheet, 0) != xlretSuccess) return 0;
+    {
+        XLMREF12 area = {1, {{1, 1, 7, 7}}};
+        target.xltype = xltypeRef;
+        target.val.mref.lpmref = &area;
+        target.val.mref.idSheet = sheet.val.mref.idSheet;
+        return Excel12(xlSet, 0, 2, &target, &value) == xlretSuccess;
+    }
+}
+
 EXPORT void __stdcall xlAutoFree12(LPXLOPER12 oper) {
     if ((oper->xltype & 0x0fff) == xltypeStr) free(oper->val.str);
     free(oper);
 }
 
-static int register_function(LPXLOPER12 file, const wchar_t *procedure, const wchar_t *types, const wchar_t *name,
-                             const wchar_t *arguments) {
+static int register_kind(LPXLOPER12 file, const wchar_t *procedure, const wchar_t *types, const wchar_t *name,
+                         const wchar_t *arguments, double kind) {
     XCHAR buffers[4][64];
-    XLOPER12 parts[4], id;
-    LPXLOPER12 all[5] = {file, &parts[0], &parts[1], &parts[2], &parts[3]};
+    XLOPER12 parts[5], id;
+    LPXLOPER12 all[6] = {file, &parts[0], &parts[1], &parts[2], &parts[3], &parts[4]};
     parts[0] = text(procedure, buffers[0]);
     parts[1] = text(types, buffers[1]);
     parts[2] = text(name, buffers[2]);
     parts[3] = text(arguments, buffers[3]);
-    return Excel12v(xlfRegister, &id, 5, all) == xlretSuccess && id.xltype == xltypeNum;
+    parts[4] = number(kind);
+    return Excel12v(xlfRegister, &id, 6, all) == xlretSuccess && id.xltype == xltypeNum;
+}
+
+static int register_function(LPXLOPER12 file, const wchar_t *procedure, const wchar_t *types, const wchar_t *name,
+                             const wchar_t *arguments) {
+    return register_kind(file, procedure, types, name, arguments, 1);
 }
 
 EXPORT int __stdcall xlAutoOpen(void) {
@@ -104,7 +175,8 @@ EXPORT int __stdcall xlAutoOpen(void) {
          register_function(&file, L"SumOfSquares", L"QU", L"PAGE.SUMOFSQUARES", L"cells") &&
          register_function(&file, L"CallerSheet", L"Q", L"PAGE.CALLERSHEET", L"") &&
          register_function(&file, L"Diagonal", L"BB", L"PAGE.DIAGONAL", L"side") &&
-         register_function(&file, L"Twice", L">BX", L"PAGE.TWICE", L"value");
+         register_function(&file, L"Twice", L">BX", L"PAGE.TWICE", L"value") &&
+         register_kind(&file, L"FillSquares", L"J", L"FillSquares", L"", 2);
     Excel12(xlFree, 0, 1, &file);
     return ok;
 }

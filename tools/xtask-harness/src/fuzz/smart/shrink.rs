@@ -19,6 +19,8 @@ pub enum Cut {
     Lines { first: usize, count: usize },
     /// Columns out of one argument.
     Columns { arg: usize, first: usize, count: usize },
+    /// Every range near the sheet's start.
+    Inward,
     /// Every single argument in the formula.
     Typed,
     Value(usize, Option<(usize, usize)>, Value),
@@ -51,7 +53,8 @@ fn weight(case: &Case) -> u64 {
         .iter()
         .enumerate()
         .map(|(i, arg)| 5 + weight_of(arg) + if case.typed >> i & 1 == 1 { 0 } else { 1 })
-        .sum()
+        .sum::<u64>()
+        + if case.edge { 10 } else { 0 }
 }
 
 fn plainer(value: &Value) -> Vec<Value> {
@@ -77,6 +80,9 @@ impl Reduce for Simpler<'_> {
 
     fn cuts(&self, case: &Case) -> Vec<Cut> {
         let mut out: Vec<Cut> = (self.spec.min_arity..case.args.len()).map(Cut::Arguments).collect();
+        if case.edge {
+            out.push(Cut::Inward);
+        }
         out.push(Cut::Typed);
         let longest = |case: &Case| case.args.iter().filter_map(rows).map(|r| r.len().max(if r.len() == 1 { r[0].len() } else { 0 })).max();
         let lines = longest(case).unwrap_or(0);
@@ -107,6 +113,7 @@ impl Reduce for Simpler<'_> {
         let mut new = case.clone();
         match cut {
             Cut::Arguments(count) => new.args.truncate(*count),
+            Cut::Inward => new.edge = false,
             Cut::Typed => new.typed = (1 << new.args.len().min(31)) - 1,
             Cut::Lines { first, count } => {
                 let length = |arg: &Value| rows(arg).map(|r| if r.len() == 1 { r[0].len() } else { r.len() });
@@ -174,6 +181,7 @@ mod tests {
             function: "SUMIF".to_owned(),
             args: vec![column(|i| i as f64), json!(">12.25"), column(|i| i as f64 * 1.37)],
             typed: 0,
+            edge: false,
         };
         // It fails while a cell holds 17 times 1.37 or some other number above 23, and the criterion is a text.
         let fails = |case: &Case| {
