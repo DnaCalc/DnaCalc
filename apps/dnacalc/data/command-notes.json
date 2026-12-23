@@ -46,6 +46,7 @@
   "calc.format-stale-values": "Strikes values through that are out of date in Manual or Partial calculation, or stops doing so. This browser keeps the choice.",
   "calc.manual": "Calculates the workbook only when asked.",
   "calc.partial": "Calculates the workbook after every change, except its data tables.",
+  "calc.refresh-all": "Has every PivotTable of the workbook read its source again.",
   "classic.add-ins": "Opens the Add-ins dialog, which lists the program's add-ins, loads and unloads them, and adds one from a file.",
   "classic.add-print-area": "Adds the selection to the print area of the active sheet.",
   "classic.add-watch": "Opens Add Watch, which gives cells to Watch Window to follow.",

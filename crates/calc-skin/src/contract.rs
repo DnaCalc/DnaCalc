@@ -279,6 +279,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "TrendlineKind", variant: "*", minor: 58, feature: None },
     Added { family: "Operation", variant: "ChangeEditRange", minor: 59, feature: None },
     Added { family: "Operation", variant: "UnlockRange", minor: 59, feature: None },
+    Added { family: "Operation", variant: "RefreshAll", minor: 59, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),

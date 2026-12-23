@@ -3216,6 +3216,48 @@ fn pivot_cache_freshness_tracks_source_changes_and_refresh() {
     assert_eq!(compare(), refreshed);
 }
 
+/// Data > Refresh All: two PivotTables with a cache each read their sources again, and Undo takes them back one by one.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__refresh_all_has_every_pivot_table_read_its_source() {
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut entries = Vec::new();
+    for column in [1, 4] {
+        entries.extend([
+            enter(at(1, column), "Region"), enter(at(1, column + 1), "Amount"),
+            enter(at(2, column), "West"), enter(at(2, column + 1), "2"),
+            enter(at(3, column), "East"), enter(at(3, column + 1), "5"),
+        ]);
+    }
+    connection.commit(batch(1, entries)).unwrap();
+    while host.advance() {}
+    host.with_session(SelectionCause::Open, |session| {
+        for (column, destination) in [(1, "M3"), (4, "R3")] {
+            let revision = session.host().revision().get();
+            let source = Area(at(1, column), at(3, column + 1)).area().unwrap();
+            let receipt = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::PivotCreate {
+                revision, source, destination: destination.into(), row: 0, value: 1, subtotal: "sum".into(),
+            }));
+            assert!(receipt.accepted(), "{receipt:?}");
+        }
+    });
+    let compare = |column| {
+        let request = query::PivotFreshnessAt { at: at(3, column) };
+        query::PivotFreshnessAt::decode(connection.ask(request.request(), BUDGET).unwrap()).unwrap().body.freshness
+    };
+    connection.commit(batch(2, vec![enter(at(2, 2), "3"), enter(at(2, 5), "4")])).unwrap();
+    while host.advance() {}
+    assert_eq!([compare(13), compare(18)], [PivotFreshness::Stale; 2]);
+    let workbook = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.workbook;
+    connection.run(Operation::RefreshAll { workbook }).unwrap();
+    while host.advance() {}
+    assert_eq!([compare(13), compare(18)], [PivotFreshness::Current; 2]);
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!([compare(13), compare(18)], [PivotFreshness::Current, PivotFreshness::Stale]);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn close_summary_counts_distinct_inputs_and_added_native_scenarios() {

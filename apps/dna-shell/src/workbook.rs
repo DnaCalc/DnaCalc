@@ -391,6 +391,11 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             Ok(())
         });
     }
+    session.register(spec("calc.refresh-all", "Refresh All", "writable && !editing"), move |_| {
+        let workbook = session.stamp().ok_or("Open the workbook first.")?.workbook;
+        session.operate(Operation::RefreshAll { workbook }, None);
+        Ok(())
+    });
     for (id, label, mode) in [
         ("calc.automatic", "Automatic", CalculationMode::Automatic),
         ("calc.partial", "Partial", CalculationMode::ExceptTables),
@@ -504,6 +509,7 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         session.bind(Layer::Safety, when, chord, CommandId::new(command));
     }
     session.bind(Layer::Shell, When::ALWAYS, "F9", CommandId::new("calc.calculate"));
+    session.bind(Layer::Shell, When::ALWAYS, "Ctrl+Alt+F5", CommandId::new("calc.refresh-all"));
     for (chord, command) in [
         ("Shift+F9", "calc.calculate-sheet"),
         ("Ctrl+Alt+F9", "calc.calculate-full"),
