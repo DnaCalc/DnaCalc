@@ -31,6 +31,7 @@ mod workbook_statistics;
 pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
+mod insert_chart;
 pub(crate) mod insert_function;
 pub mod merge;
 pub mod create_table;
@@ -169,6 +170,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.extend(page_setup::page_commands(view, session));
     commands.push(find_replace::repeat_command(view, session));
     commands.push(crate::functions::command(view, session));
+    commands.push(insert_chart::command(view, session));
     commands.push(paste_name::command(view, session));
     commands.push(crate::circular::command(view, session));
     commands.extend(name_manager::commands(view, session));

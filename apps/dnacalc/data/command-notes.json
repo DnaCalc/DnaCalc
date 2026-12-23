@@ -122,6 +122,7 @@
   "classic.hyperlink": "Opens Insert or Edit Hyperlink for the active cell.",
   "classic.insert": "Inserts rows or columns at once when whole rows or whole columns are selected, and opens Insert Cells for any other range.",
   "classic.insert-cells": "Opens the Insert dialog for the one selected range: shift cells right or down, or insert whole rows or columns.",
+  "classic.insert-chart": "Lists every kind of chart and inserts the chosen one over the selected cells.",
   "classic.insert-columns": "Inserts whole columns at the columns of the one selected range.",
   "classic.insert-function": "Opens Insert Function: finds a worksheet function by a word, a category or its name, and enters it in the cell being typed or the active cell.",
   "classic.insert-page-break": "Inserts a page break at the one selected cell, row or column.",

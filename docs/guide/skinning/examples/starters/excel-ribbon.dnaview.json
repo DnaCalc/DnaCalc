@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "b6cc846850a5f6f3",
+      "revision": "1c37674e307136fb",
       "tabs": [
         {
           "command": "file.page",
@@ -3043,14 +3043,12 @@
                   "label": "100% Stacked Bar"
                 },
                 {
+                  "args": "column",
+                  "command": "classic.insert-chart",
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.more",
                   "keytip": "M",
                   "kind": "button",
-                  "label": "More Column Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "Not modelled yet"
-                  }
+                  "label": "More Column Charts..."
                 }
               ],
               "icon": "chart-column",
@@ -3111,14 +3109,12 @@
                   "label": "100% Stacked Area"
                 },
                 {
+                  "args": "line",
+                  "command": "classic.insert-chart",
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.more",
                   "keytip": "M",
                   "kind": "button",
-                  "label": "More Line Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "Not modelled yet"
-                  }
+                  "label": "More Line Charts..."
                 }
               ],
               "icon": "chart-line",
@@ -3147,14 +3143,12 @@
                   "label": "Doughnut"
                 },
                 {
+                  "args": "pie",
+                  "command": "classic.insert-chart",
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.more",
                   "keytip": "M",
                   "kind": "button",
-                  "label": "More Pie Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "Not modelled yet"
-                  }
+                  "label": "More Pie Charts..."
                 }
               ],
               "icon": "chart-pie",
@@ -3183,14 +3177,12 @@
                   "label": "Sunburst"
                 },
                 {
+                  "args": "treemap",
+                  "command": "classic.insert-chart",
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeHierarchyInsertGallery.more",
                   "keytip": "M",
                   "kind": "button",
-                  "label": "More Hierarchy Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "More Hierarchy Charts..."
                 }
               ],
               "icon": "chart-hierarchy",
@@ -3227,14 +3219,12 @@
                   "label": "Box and Whisker"
                 },
                 {
+                  "args": "histogram",
+                  "command": "classic.insert-chart",
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeStatisticalInsertGallery.more",
                   "keytip": "M",
                   "kind": "button",
-                  "label": "More Statistical Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "More Statistical Charts..."
                 }
               ],
               "icon": "chart-statistic",
@@ -3263,14 +3253,12 @@
                   "label": "Bubble"
                 },
                 {
+                  "args": "scatter",
+                  "command": "classic.insert-chart",
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.more",
                   "keytip": "M",
                   "kind": "button",
-                  "label": "More Scatter Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "Not modelled yet"
-                  }
+                  "label": "More Scatter Charts..."
                 }
               ],
               "icon": "chart-scatter",
@@ -3331,14 +3319,12 @@
                   "label": "Filled Radar"
                 },
                 {
+                  "args": "stock",
+                  "command": "classic.insert-chart",
                   "id": "TabInsert.GroupInsertChartsExcel.ChartTypeWaterfallInsertChartGallery.more",
                   "keytip": "M",
                   "kind": "button",
-                  "label": "More Stock Charts...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "More Stock Charts..."
                 }
               ],
               "icon": "chart-waterfall",
@@ -3428,15 +3414,12 @@
               "line": "tall"
             },
             {
+              "command": "classic.insert-chart",
               "id": "TabInsert.GroupInsertChartsExcel.ChartDialogLauncherAll",
               "keytip": "K",
               "kind": "button",
-              "label": "Recommended Charts",
-              "line": "corner",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "label": "Insert Chart",
+              "line": "corner"
             },
             {
               "id": "TabInsert.GroupSparklinesInsert",

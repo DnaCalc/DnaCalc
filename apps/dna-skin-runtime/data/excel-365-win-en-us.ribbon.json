@@ -2719,31 +2719,23 @@
   },
   "ChartTypeColumnInsertDialog": {
    "kind": "button",
-   "missing": {
-    "owner": "dc-sei2d",
-    "reason": "Not modelled yet"
-   }
+   "command": "classic.insert-chart",
+   "args": "column"
   },
   "ChartTypeLineInsertDialog": {
    "kind": "button",
-   "missing": {
-    "owner": "dc-sei2d",
-    "reason": "Not modelled yet"
-   }
+   "command": "classic.insert-chart",
+   "args": "line"
   },
   "ChartTypePieInsertDialog": {
    "kind": "button",
-   "missing": {
-    "owner": "dc-sei2d",
-    "reason": "Not modelled yet"
-   }
+   "command": "classic.insert-chart",
+   "args": "pie"
   },
   "ChartTypeScatterInsertDialog": {
    "kind": "button",
-   "missing": {
-    "owner": "dc-sei2d",
-    "reason": "Not modelled yet"
-   }
+   "command": "classic.insert-chart",
+   "args": "scatter"
   },
   "ChartTypeComboInsertDialog": {
    "kind": "button",
@@ -4346,6 +4338,25 @@
   "ObjectBorderOutlineColorMoreColorsDialog": {
    "kind": "button",
    "command": "classic.shape-outline-colors"
+  },
+  "ChartTypeHierarchyInsertDialog": {
+   "kind": "button",
+   "command": "classic.insert-chart",
+   "args": "treemap"
+  },
+  "ChartTypeStatisticalInsertDialog": {
+   "kind": "button",
+   "command": "classic.insert-chart",
+   "args": "histogram"
+  },
+  "ChartTypeStockInsertDialog": {
+   "kind": "button",
+   "command": "classic.insert-chart",
+   "args": "stock"
+  },
+  "ChartDialogLauncherAll": {
+   "kind": "button",
+   "command": "classic.insert-chart"
   }
  },
  "images": {
@@ -5715,6 +5726,11 @@
          "ref": "ChartTypeStockInsertDialog"
         }
        ]
+      },
+      {
+       "key": "TabInsert.GroupInsertChartsExcel.ChartDialogLauncherAll",
+       "ref": "ChartDialogLauncherAll",
+       "label": "Insert Chart"
       }
      ]
     },
