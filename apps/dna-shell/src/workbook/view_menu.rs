@@ -13,6 +13,7 @@ use super::{arrangement, arranging, studio};
 const MENU: &str = "views";
 const TOOL: &str = "views.tool.";
 const BESIDE: &str = "views.beside.";
+const PANEL: &str = "views.panel.";
 
 fn view_node(prefix: &str, session: Session, view: &ViewId) -> CommandNode {
     let command = session::show_command(session, view);
@@ -47,7 +48,9 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
             beside.push(CommandNode::separator("views.beside-end"));
             beside.push(CommandNode::button("views.close-beside", "Close", session::CLOSE_COMPANION));
         }
-        groups.push(vec![CommandNode::menu("views.beside", "Beside this view", beside)]);
+        // The one on the stage stays; the choice stands beside it.
+        let stage = session.staged(Slot::Stage).map_or_else(|| "this view".into(), |id| session.view_title(&id));
+        groups.push(vec![CommandNode::menu("views.beside", &format!("Open beside {stage}"), beside)]);
     }
     let docks = session.docks();
     let commands = session.command_descriptors();
@@ -61,18 +64,30 @@ fn groups(session: Session) -> Vec<Vec<CommandNode>> {
         .filter_map(|command| docks.iter().find(|dock| dock.command == *command))
         .map(|dock| CommandNode::toggle(&format!("{TOOL}{}", dock.id), &label(dock), &dock.command))
         .collect();
-    if !tools.is_empty() {
-        groups.push(tools);
+    // A panel that stands beside any view. One that belongs to a work area, as the Selection Pane does, is on
+    // that view's own bars.
+    let panels = docks.iter()
+        .filter(|dock| dock.panel.is_some() && dock.movable && session.offers_command(&dock.command))
+        .map(|dock| CommandNode::toggle(&format!("{PANEL}{}", dock.id), &dock.label, &dock.command));
+    let mut open: Vec<_> = tools.into_iter().chain(panels).collect();
+    if !session.skin_pages().is_empty() {
+        open.push(CommandNode::button("views.pages", "Workbook pages", studio::PAGES));
+    }
+    if !open.is_empty() {
+        groups.push(open);
     }
     if now.can_amend() {
-        let mut change = vec![CommandNode::button("views.new", "New Custom view…", studio::NEW_VIEW)];
+        let mut change = vec![
+            CommandNode::button("views.look", "Colors and spacing…", studio::OPEN),
+            CommandNode::button("views.new", "New Custom view…", studio::NEW_VIEW),
+        ];
         if let Some(document) = session.document() {
             change.push(CommandNode::button("views.edit", "Edit this view…", studio::EDIT_VIEW));
             if document.source.chrome.ribbon.as_ref().and_then(dna_kit::ribbon::renewal).is_some() {
                 change.push(CommandNode::button("views.renew-ribbon", "Take the new Excel ribbon…", studio::RENEW_RIBBON));
             }
         }
-        change.push(CommandNode::button("views.arrange", "Arrange views…", arranging::OPEN));
+        change.push(CommandNode::button("views.arrange", "Manage views…", arranging::OPEN));
         groups.push(change);
     }
     groups
@@ -94,7 +109,7 @@ fn marked(session: Session, node: &CommandNode) -> Option<bool> {
     if node.kind != NodeKind::Toggle {
         return None;
     }
-    if let Some(id) = node.id.strip_prefix(TOOL) {
+    if let Some(id) = node.id.strip_prefix(TOOL).or_else(|| node.id.strip_prefix(PANEL)) {
         let docks = session.docks();
         let dock = docks.iter().find(|dock| dock.id == id)?;
         return match dock.panel {
