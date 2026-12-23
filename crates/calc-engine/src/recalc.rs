@@ -4097,7 +4097,7 @@ type ReachFilter<'a> = Option<&'a dyn Fn(NodeId, NodeId) -> bool>;
 
 /// The volatile cone of `roots`: they and what their recalculation reaches, which is not a reader
 /// that receives a member unread ([`reads_unread_only`]).
-fn cone_closure(state: &EngineState, inputs: &ModelRoot, roots: &BTreeSet<NodeId>) -> Closure {
+pub(crate) fn cone_closure(state: &EngineState, inputs: &ModelRoot, roots: &BTreeSet<NodeId>) -> Closure {
     let unread_only =
         |node: NodeId, reader: NodeId| !reads_unread_only(state, inputs, node, reader);
     closure_with(

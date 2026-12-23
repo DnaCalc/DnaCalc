@@ -20230,12 +20230,10 @@ fn list_column_delete_moves_cells_left_and_drops_the_deleted_columns_filter() {
 
     fill(&host, (8, 8), &[&["=SUM(Table1[Units])"]]);
     let remaining = obj(invoke(&model, &columns, "Item", vec![AutoValue::I4(2)]).unwrap());
-    let revision = host.session.borrow().host().revision();
-    let refused = invoke_kind(&model, &remaining, "Delete", InvokeKind::Method, vec![]);
-    assert!(matches!(refused, Err(AutoError::NotModelled { what, .. })
-        if what.contains("structured reference uses the deleted table column")));
-    assert_eq!(host.session.borrow().host().revision(), revision);
-    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 2);
+    invoke_kind(&model, &remaining, "Delete", InvokeKind::Method, vec![]).unwrap();
+    // As Excel does (2026-12-23), a reference that names the deleted column is lost.
+    assert_eq!(text(&model, &range(&model, "H8"), "Formula"), "=SUM(#REF!)");
+    assert_eq!(int(invoke(&model, &columns, "Count", vec![]).unwrap()), 1);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

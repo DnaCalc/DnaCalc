@@ -126,13 +126,15 @@ pub enum ProjectedValue {
 }
 
 impl ProjectedValue {
-    /// The value a person sees and a command takes from the cell while nothing it reads has changed: a literal, a
-    /// calculated value, or the value the file holds. `None` for an empty cell and where no value stands.
-    pub fn current(&self) -> Option<Cow<'_, CalcValue>> {
+    /// The value the cell shows, which sort, filter and copy take without calculating, as Excel does (dc-utpc6): a
+    /// literal, a calculated value or one from the file, also while it waits for a calculation. `None` for an empty
+    /// cell and where no value stands.
+    pub fn shown(&self) -> Option<Cow<'_, CalcValue>> {
         match self {
             Self::Literal(value) | Self::Calculated { value, .. } => Some(Cow::Borrowed(value)),
             Self::FileCached(cache) => Some(Cow::Owned(cache.value().to_value())),
-            Self::Empty | Self::NotModeled { .. } | Self::Stale(_) => None,
+            Self::Stale(stale) => stale.displayed_value().map(Cow::Owned),
+            Self::Empty | Self::NotModeled { .. } => None,
         }
     }
 }

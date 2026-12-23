@@ -399,34 +399,6 @@ fn mentions(host: &HostState, tables: &[Table], needle: &str) -> bool {
             .flat_map(|t| t.column_formulas.iter().flatten())
             .any(|f| has(f))
 }
-fn guard_deleted_column_references(
-    host: &HostState,
-    table: &Table,
-    removed: GridArea,
-    index: usize,
-) -> Result<(), String> {
-    let column = &table.columns[index];
-    let replacement = calc_doc_model::free_column_name(&table.columns);
-    let check = |at, source: &str| {
-        let renamed = renamed(host, at, source, &table.display_name, column, &replacement)?;
-        if renamed != source {
-            return Err(refusal("A structured reference uses the deleted table column"));
-        }
-        Ok(())
-    };
-    for sheet in host.sheets() {
-        for (at, input) in host.model().sheet_cells(sheet.id()).into_iter().flatten() {
-            if !removed.contains(at) && let CellInput::Formula(formula) = input {
-                check(Some(at), &formula.text().to_string_lossy())?;
-            }
-        }
-    }
-    for name in host.model().definitions().names() {
-        check(None, &name.formula)?;
-    }
-    Ok(())
-}
-
 fn rename_references(
     host: &HostState,
     tables: &mut [Table],
@@ -908,11 +880,6 @@ pub(crate) fn prepare(
                     bounds(host, table.area, Some(&old.part))?;
                     let start = (column - first.column()) as usize;
                     let gone = start..start + count as usize;
-                    if !inserting_column {
-                        for index in gone.clone() {
-                            guard_deleted_column_references(host, &old, cells, index)?;
-                        }
-                    }
                     edits.extend(crate::shift::shift_table_cells(host, cells, &old, false, inserting_column)?);
                     if inserting_column {
                         // Each new column stands before the last one added, so that it is named after it.
@@ -943,7 +910,7 @@ pub(crate) fn prepare(
                         if filter.columns.len() != kept {
                             // Run the remaining criteria on their old columns before moving them.
                             filter.filtered_rows = crate::filter::apply(
-                                host, filter, host.styles(), calc_engine::DetachedReadPolicy::CurrentValues,
+                                host, filter, host.styles(), calc_engine::DetachedReadPolicy::DisplayedValues,
                             )?;
                         }
                         filter.columns = std::mem::take(&mut filter.columns)
@@ -1360,7 +1327,7 @@ pub(crate) fn prepare(
                         host,
                         &filter,
                         host.styles(),
-                        calc_engine::DetachedReadPolicy::CurrentValues,
+                        calc_engine::DetachedReadPolicy::DisplayedValues,
                     )?;
                 }
                 table.filter = Some(filter);

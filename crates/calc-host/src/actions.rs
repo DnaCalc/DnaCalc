@@ -2986,7 +2986,7 @@ fn sort_rows(
     let page =
         crate::project(host, &crate::ProjectionRequest { cells }).map_err(|e| e.to_string())?;
     if page.cells().iter().any(|cell| {
-        !matches!(cell.value(), crate::ProjectedValue::Empty) && cell.value().current().is_none()
+        !matches!(cell.value(), crate::ProjectedValue::Empty) && cell.value().shown().is_none()
     }) {
         return Err(unavailable(
             "keys without current calculated values; calculate the range first",
@@ -3180,7 +3180,7 @@ fn value_order(
     if !fixed_rows.is_empty() && sort_arguments + 2 <= 255 {
         let hidden_labels: BTreeSet<_> = page.cells().iter().filter_map(|cell| {
             let row = cell.at().row();
-            let text = fixed_rows.contains(&row) && cell.value().current().is_some_and(|value| value.as_text().is_some());
+            let text = fixed_rows.contains(&row) && cell.value().shown().is_some_and(|value| value.as_text().is_some());
             text.then_some(row - first + 1)
         }).collect();
         let encode = |positions: &BTreeSet<u32>| {
@@ -3507,7 +3507,7 @@ fn sort_option_keys(
     let mut widths = vec![0; keys.len()];
     if options.case_sensitive {
         for cell in compared() {
-            let value = cell.value().current();
+            let value = cell.value().shown();
             if let Some(text) = value.as_deref().and_then(|v| v.as_text()) {
                 let units = text.utf16_code_units();
                 if units.len() > 52
@@ -3612,7 +3612,7 @@ fn custom_order_list(
         if matches!(cell.value(), crate::ProjectedValue::Empty) {
             continue;
         }
-        let value = cell.value().current().ok_or_else(|| unavailable("custom keys without current values"))?;
+        let value = cell.value().shown().ok_or_else(|| unavailable("custom keys without current values"))?;
         let rank = ranks.get((cell.at().row() - data.first().row()) as usize, 0);
         if value.as_text().is_none()
             || !rank.is_some_and(|v| {

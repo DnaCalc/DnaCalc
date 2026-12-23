@@ -269,7 +269,7 @@ fn shown_icon(
 fn filter_value_text(value: &ProjectedValue) -> Result<String, String> {
     let value = match value {
         ProjectedValue::Empty => return Ok(String::new()),
-        value => value.current()
+        value => value.shown()
             .ok_or_else(|| refusal("needs calculated values; calculate the range before opening its list"))?,
     };
     Ok(match value.core_ref() {
@@ -548,11 +548,6 @@ pub(crate) fn prepare_for(
     }
 
     let edit = filter_edit(old, matches!(change, FilterChange::Enable { .. } | FilterChange::Remove));
-    let value_policy = if matches!(change, FilterChange::EnableColumn { .. }) {
-        DetachedReadPolicy::DisplayedValues
-    } else {
-        DetachedReadPolicy::CurrentValues
-    };
     let mut seed = None;
     let change = match change {
         FilterChange::EnableColumn {
@@ -631,7 +626,7 @@ pub(crate) fn prepare_for(
                 host,
                 &f,
                 staged_styles.as_ref().unwrap_or(host.styles()),
-                value_policy,
+                DetachedReadPolicy::DisplayedValues,
             )?;
             Some(f)
         }
@@ -1124,8 +1119,8 @@ pub fn prepare_filter_header(
     )
 }
 
-/// Distinct raw values from the range, including rows excluded by other columns. File caches,
-/// stale values and refusals cannot become filter choices described as calculated.
+/// Distinct values the cells show, including rows excluded by other columns. A cell without a
+/// value refuses.
 pub fn filter_values(
     host: &HostState,
     sheet: SheetId,
@@ -1188,7 +1183,7 @@ fn collect_filter_values(
     let excluded = if let Some(criteria) = f.columns.get(&column) {
         let mut single = AutoFilter::new(f.area);
         single.columns.insert(column, criteria.clone());
-        apply(host, &single, host.styles(), DetachedReadPolicy::CurrentValues)?
+        apply(host, &single, host.styles(), DetachedReadPolicy::DisplayedValues)?
     } else {
         BTreeSet::new()
     };

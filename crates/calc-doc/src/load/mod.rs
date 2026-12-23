@@ -1383,7 +1383,7 @@ impl LoadedWorkbook {
                                         parent == Some("c")
                                             && e.attributes.iter().all(|a| {
                                                 a.name.namespace.is_none()
-                                                    && matches!(a.name.local.as_str(), "t" | "ref")
+                                                    && matches!(a.name.local.as_str(), "t" | "ref" | "ca" | "aca")
                                             })
                                             && array.is_some_and(|owner| {
                                                 let first = owner.anchor();
@@ -1409,6 +1409,9 @@ impl LoadedWorkbook {
                                                             address::area(&a.value).is_some()
                                                         }
                                                         (Some("normal"), "t") => true,
+                                                        // Every calculation takes the cell again. The
+                                                        // save says so afresh for each cell.
+                                                        (_, "ca") => true,
                                                         _ => false,
                                                     }
                                             })

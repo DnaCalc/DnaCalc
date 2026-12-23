@@ -90,7 +90,6 @@ pub struct DocumentSnapshot {
 /// Cache metadata and the selected save-calculation policy. Reopen imports caches unverified.
 #[derive(Clone)]
 pub(crate) struct CalculationCacheState {
-    pub(crate) dirty: BTreeSet<CellKey>,
     pub(crate) completed: bool,
     pub(crate) mode: crate::CalcMode,
     pub(crate) calculate_before_save: bool,
@@ -120,6 +119,9 @@ pub(crate) struct Edited {
     /// since the load; set by [`DocumentSnapshot::with_structural_edits`] even with no axis edit.
     sheet_rewriter: Option<Arc<dyn calc_doc_model::FormulaRewriter + Send + Sync>>,
     cache_state: Option<CalculationCacheState>,
+    /// The formula cells the next calculation takes ([`DocumentSnapshot::with_calculated_again`]); `None` keeps the
+    /// marks the file has.
+    again: Option<BTreeSet<CellKey>>,
     /// `calcPr` settings an edit changed: (calcOnSave, fullPrecision), each `None` where the file's stands.
     calc_overrides: (Option<bool>, Option<bool>),
     pivot_outputs: Arc<BTreeMap<CellKey, calc_doc_model::value::CalcValue>>,
@@ -175,6 +177,7 @@ impl DocumentSnapshot {
                 structural: None,
                 sheet_rewriter: None,
                 cache_state: None,
+                again: None,
                 calc_overrides: (None, None),
                 pivot_outputs: Default::default(),
                 custom_xml: Vec::new(),
@@ -227,17 +230,6 @@ impl DocumentSnapshot {
         self
     }
 
-    /// Marks retained scalar caches and the calculation settings of a Save(false) profile.
-    /// This does not calculate values or assert that imported values are current.
-    pub fn with_calculation_cache_state(
-        self,
-        dirty: BTreeSet<CellKey>,
-        completed: bool,
-        mode: crate::CalcMode,
-    ) -> Self {
-        self.with_calculation_save_state(dirty, completed, mode, false)
-    }
-
     /// The workbook's `calcPr` settings a host changed since the load, written whatever the cache policy:
     /// `calc_on_save` (CalculateBeforeSave) and `full_precision` (`false` is PrecisionAsDisplayed True);
     /// `None` leaves the file's own.
@@ -248,17 +240,24 @@ impl DocumentSnapshot {
         self
     }
 
+    /// The formula cells the next calculation takes: those that wait for one, and the volatile ones with all that
+    /// read them. Each formula written with a value is marked (`ca`) when it is among them, and not when it isn't.
+    pub fn with_calculated_again(mut self, cells: BTreeSet<CellKey>) -> Self {
+        if let Some(edit) = self.edit.as_mut() {
+            edit.again = Some(cells);
+        }
+        self
+    }
+
     /// Attach calculation properties derived from the save's result state.
     pub fn with_calculation_save_state(
         mut self,
-        dirty: BTreeSet<CellKey>,
         completed: bool,
         mode: crate::CalcMode,
         calculate_before_save: bool,
     ) -> Self {
         if let Some(edit) = self.edit.as_mut() {
             edit.cache_state = Some(CalculationCacheState {
-                dirty,
                 completed,
                 mode,
                 calculate_before_save,

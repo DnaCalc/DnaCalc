@@ -382,6 +382,7 @@ pub(super) fn plan(
         structural,
         sheet_rewriter,
         cache_state,
+        again,
         calc_overrides,
         repairs,
         ..
@@ -940,12 +941,12 @@ pub(super) fn plan(
             strings.removed += moved.strings_removed;
         }
         let no_groups = BTreeSet::new();
-        let dirty_caches: Vec<BTreeSet<(u32, u32)>> = sheets
+        let calculated_again: Vec<BTreeSet<(u32, u32)>> = sheets
             .iter()
             .map(|sheet| {
-                cache_state
+                again
                     .iter()
-                    .flat_map(|state| state.dirty.iter())
+                    .flatten()
                     .filter(|at| at.sheet() == sheet.id())
                     .map(|at| (at.row(), at.column()))
                     .collect()
@@ -982,8 +983,8 @@ pub(super) fn plan(
                 forms,
                 dynamic_cm,
                 values: sheet_values.as_ref(),
-                dirty_caches: &dirty_caches[index],
-                cache_state: cache_state.is_some(),
+                calculated_again: &calculated_again[index],
+                marks_calculation: again.is_some(),
                 spills,
                 error_vm: &metadata.vm,
                 image_vm: &metadata.image_vm,

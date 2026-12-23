@@ -520,6 +520,14 @@ pub(crate) fn prepare_image(
                     !matches!(input, CellInput::Formula(_)) || values.contains_key(&at)
                 })
         });
+    // As Excel does, the file says which cells every calculation takes again, so that a volatile formula goes on
+    // following after the workbook is opened (dc-cuds1).
+    let mut calculated_again = dirty_caches;
+    calculated_again.extend(
+        engine
+            .volatile_cone(model)
+            .expect("the host keeps its authored revision and its engine state at one revision"),
+    );
     if let Some(issue) = engine.pivot_results().issues.first() {
         return Err(SaveFailed::Operation {
             owner: issue.owner,
@@ -538,6 +546,7 @@ pub(crate) fn prepare_image(
         .snapshot_with_results(model, values, spills)
         .with_pivot_outputs(pivot_outputs)
         .with_vba_project(vba_project)
+        .with_calculated_again(calculated_again)
         .with_structural_edits(StructuralEdits::new(
             axis_edits.to_vec(),
             Arc::new(calc_engine::ReferenceRewriter),
@@ -545,7 +554,6 @@ pub(crate) fn prepare_image(
     let snapshot =
         if cache_policy == SaveCachePolicy::PreservePermittedCaches || calculation.is_some() {
             snapshot.with_calculation_save_state(
-                dirty_caches,
                 cache_complete,
                 mode,
                 calculate_before_save,
