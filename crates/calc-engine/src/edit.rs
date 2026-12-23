@@ -434,6 +434,7 @@ pub fn prepare_edit<'s, 'r>(
             WorkbookOp::SetIteration(_) => {}
             WorkbookOp::SetAxisFormat(edit) => require_sheet(inputs, operation, edit.sheet())?,
             WorkbookOp::SetDefaultRowHeight { sheet, .. }
+            | WorkbookOp::SetRowsHiddenByDefault { sheet, .. }
             | WorkbookOp::SetDefaultColumnWidth { sheet, .. }
             | WorkbookOp::SetAutoFilter { sheet, .. }
             | WorkbookOp::SetPageSetup { sheet, .. }
@@ -641,6 +642,7 @@ pub fn prepare_edit<'s, 'r>(
                 op,
                 WorkbookOp::SetAxisFormat(_)
                     | WorkbookOp::SetDefaultRowHeight { .. }
+                    | WorkbookOp::SetRowsHiddenByDefault { .. }
                     | WorkbookOp::SetDefaultColumnWidth { .. }
                     | WorkbookOp::SetAutoFilter { .. }
                     | WorkbookOp::SetDataModel(_)
@@ -933,6 +935,7 @@ fn structural_moves(
                 | WorkbookOp::SetIteration(_)
                 | WorkbookOp::SetAxisFormat(_)
                 | WorkbookOp::SetDefaultRowHeight { .. }
+                | WorkbookOp::SetRowsHiddenByDefault { .. }
                 | WorkbookOp::SetDefaultColumnWidth { .. }
                 | WorkbookOp::SetPageSetup { .. }
                 | WorkbookOp::SetTabColor { .. }
@@ -979,6 +982,7 @@ fn structural_moves(
             | WorkbookOp::SetIteration(_)
             | WorkbookOp::SetAxisFormat(_)
             | WorkbookOp::SetDefaultRowHeight { .. }
+            | WorkbookOp::SetRowsHiddenByDefault { .. }
             | WorkbookOp::SetDefaultColumnWidth { .. }
             | WorkbookOp::SetPageSetup { .. }
             | WorkbookOp::SetTabColor { .. }

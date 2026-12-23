@@ -81,6 +81,9 @@ pub struct AxisLayouts {
     default_row_heights: BTreeMap<SheetId, FiniteNumber>,
     default_column_widths: BTreeMap<SheetId, FiniteNumber>,
     summary_before: std::collections::BTreeSet<(SheetId, bool)>,
+    /// The sheets whose rows without an entry in `rows` are hidden (`sheetFormatPr zeroHeight`). There every
+    /// row that is visible or holds a cell has an entry, also one that says nothing else.
+    rows_hidden: std::collections::BTreeSet<SheetId>,
 }
 impl AxisLayouts {
     fn map(&self, axis: Axis) -> &BTreeMap<(SheetId, u32), AxisFormat> {
@@ -99,7 +102,27 @@ impl AxisLayouts {
         self.map(axis)
             .get(&(sheet, index))
             .copied()
-            .unwrap_or_default()
+            .unwrap_or_else(|| self.unlisted(sheet, axis))
+    }
+    /// The format of a band that has no entry.
+    fn unlisted(&self, sheet: SheetId, axis: Axis) -> AxisFormat {
+        AxisFormat::default().with_hidden(axis == Axis::Rows && self.rows_hidden.contains(&sheet))
+    }
+    /// Whether the rows of `sheet` that [`Self::bands`] doesn't list are hidden.
+    pub fn rows_hidden_by_default(&self, sheet: SheetId) -> bool {
+        self.rows_hidden.contains(&sheet)
+    }
+    /// Whether `row` of `sheet` has an entry.
+    pub fn lists_row(&self, sheet: SheetId, row: u32) -> bool {
+        self.rows.contains_key(&(sheet, row))
+    }
+    /// Hides or shows the rows of `sheet` that have no entry. The listed ones keep what they say.
+    pub fn set_rows_hidden_by_default(&mut self, sheet: SheetId, hidden: bool) {
+        if hidden {
+            self.rows_hidden.insert(sheet);
+        } else if self.rows_hidden.remove(&sheet) {
+            self.rows.retain(|(held, _), format| *held != sheet || *format != AxisFormat::default());
+        }
     }
     /// Whether both bands containing a cell are visible.
     pub fn cell_visible(&self, cell: crate::value::CellKey) -> bool {
@@ -109,7 +132,8 @@ impl AxisLayouts {
 
     /// Whether any row or column in this physical layout is hidden.
     pub fn has_hidden_bands(&self) -> bool {
-        self.rows.values().chain(self.columns.values()).any(|format| format.hidden())
+        !self.rows_hidden.is_empty()
+            || self.rows.values().chain(self.columns.values()).any(|format| format.hidden())
     }
     pub fn bands(
         &self,
@@ -130,7 +154,8 @@ impl AxisLayouts {
                 self.summary_before.insert(key);
             }
         }
-        if format == AxisFormat::default() {
+        let listed = axis == Axis::Rows && self.rows_hidden.contains(&sheet);
+        if format == AxisFormat::default() && !listed {
             self.map_mut(axis).remove(&(sheet, index));
         } else {
             self.map_mut(axis).insert((sheet, index), format);
@@ -143,6 +168,7 @@ impl AxisLayouts {
             .map(|(s, _)| *s)
             .chain(self.default_row_heights.keys().copied())
             .chain(self.default_column_widths.keys().copied())
+            .chain(self.rows_hidden.iter().copied())
     }
     /// An authored change to the default row height, in points.
     pub fn default_row_height(&self, sheet: SheetId) -> Option<FiniteNumber> {
@@ -172,9 +198,11 @@ impl AxisLayouts {
         self.default_row_heights.remove(&sheet);
         self.default_column_widths.remove(&sheet);
         self.summary_before.retain(|(s, _)| *s != sheet);
+        self.rows_hidden.remove(&sheet);
     }
     pub fn moved(&self, edit: AxisEdit) -> Self {
         let mut next = self.clone();
+        let listed = edit.axis() == Axis::Rows && self.rows_hidden.contains(&edit.sheet());
         let target = next.map_mut(edit.axis());
         target.retain(|(s, _), _| *s != edit.sheet());
         for (index, format) in self.bands(edit.sheet(), edit.axis()) {
@@ -182,14 +210,15 @@ impl AxisLayouts {
                 target.insert((edit.sheet(), index), format);
             }
         }
-        if edit.change() == AxisChange::Insert && edit.first() > 1 {
-            let format = self
-                .get(edit.sheet(), edit.axis(), edit.first() - 1)
-                .with_hidden(false);
+        if edit.change() == AxisChange::Insert && (edit.first() > 1 || listed) {
+            let format = match edit.first() {
+                1 => AxisFormat::default(),
+                first => self.get(edit.sheet(), edit.axis(), first - 1).with_hidden(false),
+            };
             let format = format
                 .with_outline(format.outline_level(), 0)
                 .expect("inherited outline level");
-            if format != AxisFormat::default() {
+            if format != AxisFormat::default() || listed {
                 for index in edit.first()..=edit.last() {
                     target.insert((edit.sheet(), index), format);
                 }
@@ -338,6 +367,7 @@ impl AxisLayouts {
                 .range((sheet, false)..=(sheet, true))
                 .copied()
                 .collect(),
+            rows_hidden: self.rows_hidden.get(&sheet).copied().into_iter().collect(),
         };
         self.hide_collapsed_groups(sheet, &mut visible);
         visible
@@ -404,6 +434,30 @@ impl AxisFormatEdit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_pybuk__rows_without_an_entry_are_hidden_where_the_sheet_says_so() {
+        let mut ids = crate::value::IdAllocator::<SheetId>::new();
+        let sheet = ids.issue().unwrap();
+        let mut layouts = AxisLayouts::default();
+        layouts.set_rows_hidden_by_default(sheet, true);
+        for row in 1..=2 {
+            layouts.set(AxisFormatEdit::new(sheet, Axis::Rows, row, AxisFormat::default()).unwrap());
+        }
+        let hidden = |layouts: &AxisLayouts| {
+            (1..=5).filter(|row| layouts.get(sheet, Axis::Rows, *row).hidden()).collect::<Vec<_>>()
+        };
+        assert_eq!(hidden(&layouts), [3, 4, 5]);
+        assert!(!layouts.get(sheet, Axis::Columns, 9).hidden());
+        for (change, first, expected) in
+            [(AxisChange::Insert, 2, vec![4, 5]), (AxisChange::Insert, 1, vec![4, 5]), (AxisChange::Delete, 1, vec![2, 3, 4, 5])]
+        {
+            assert_eq!(hidden(&layouts.moved(AxisEdit::new(sheet, Axis::Rows, change, first, 1).unwrap())), expected);
+        }
+        assert_eq!(hidden(&layouts.outlined_sheet(sheet)), [3, 4, 5]);
+        layouts.set_rows_hidden_by_default(sheet, false);
+        assert_eq!(layouts, AxisLayouts::default());
+    }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn inserted_bands_inherit_size_but_not_hiding_and_deleted_bands_disappear() {

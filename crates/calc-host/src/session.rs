@@ -2678,6 +2678,7 @@ impl HostSession {
                     | CellEdit::RestoreNames(_)
                     | CellEdit::AxisFormat(_)
                     | CellEdit::DefaultRowHeight { .. }
+                    | CellEdit::RowsHiddenByDefault { .. }
                     | CellEdit::DefaultColumnWidth { .. }
                     | CellEdit::Axis(_)
                     | CellEdit::PageSetup { .. }
@@ -3138,7 +3139,7 @@ impl HostSession {
     /// spilled cell, entered or copied there, or a merge over any cell of the spill. Under Manual
     /// calculation Excel collapses such a spill at once, without a calculation: the anchor shows #SPILL!
     /// and the other spilled cells are emptied, also when the file's values are still shown (Excel
-    /// 16.0.20625.20108, engine case manual-spills, dc-sivbk; dc-p9ila). An unmerge waits for Calculate.
+    /// 16.0.20625.20108, engine case manual-spills, dc-sivbk; dc-p9ila, dc-v3ikr.39). An unmerge waits for Calculate.
     fn spills_entered_into(&self, edits: &[CellEdit]) -> Vec<CellKey> {
         if self.host.calc_mode() != CalcMode::Manual {
             return Vec::new();

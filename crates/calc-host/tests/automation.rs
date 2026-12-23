@@ -26461,3 +26461,28 @@ fn dc_5m6h8__goto_a_locked_cell_fails_where_only_unlocked_cells_are_selected() {
     let selection = obj(invoke(&model, &app, "Selection", vec![]).unwrap());
     assert_eq!(text(&model, &selection, "Address"), "$H$20");
 }
+
+/// `Rows("20:1048576").Hidden = True`, the line that ends a dashboard sheet (dc-pybuk).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_pybuk__a_macro_hides_the_rows_to_the_end_and_shows_them_again() {
+    let (host, model, _) = blank_report();
+    let hidden = |model: &WorkbookAutomation, row: &str| {
+        matches!(invoke(model, &range(model, row), "Hidden", vec![]), Ok(AutoValue::Bool(true)))
+    };
+    let shown = |model: &WorkbookAutomation| ["19:19", "20:20", "1048576:1048576"].map(|row| !hidden(model, row));
+    put_font(&model, &range(&model, "20:1048576"), "Hidden", AutoValue::Bool(true)).unwrap();
+    assert_eq!(shown(&model), [true, false, false]);
+    let reopened = reopen_formatting(&host);
+    assert_eq!(shown(&reopened), [true, false, false]);
+    put_font(&model, &range(&model, "30:30"), "Hidden", AutoValue::Bool(false)).unwrap();
+    assert!(!hidden(&model, "30:30") && hidden(&model, "29:29"));
+    put_font(&model, &range(&model, "25:1048576"), "Hidden", AutoValue::Bool(false)).unwrap();
+    assert_eq!(shown(&model), [true, false, true]);
+    assert!(hidden(&model, "24:24") && !hidden(&model, "25:25"));
+    // More rows before it than a command may list.
+    assert!(put_font(&model, &range(&model, "40000:1048576"), "Hidden", AutoValue::Bool(true)).is_err());
+    let all = obj(invoke(&model, &range(&model, "1:1048576"), "Rows", vec![]).unwrap());
+    put_font(&model, &all, "Hidden", AutoValue::Bool(false)).unwrap();
+    assert_eq!(shown(&model), [true; 3]);
+}
