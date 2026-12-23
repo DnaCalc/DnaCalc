@@ -1,0 +1,7 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"sweep-DB-20261223T0449-1":{"names":{},"sheets":[{"cells":{},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=IF(ROUND(8E+307*2,-308),1,2)*0+IFERROR((DB(1000,100,5,1,12)=\"\")*0,10)+IFERROR(ROUND(5,0)*0,1)","function":"IF","id":"sweep-DB-20261223T0449-1 0000","layout":"sweep-DB-20261223T0449-1","layout_sha":"ad82847704d7df424e7a3bb69a19ceac90938e35e0e2593a5076d29bc0e57072"},
+{"at":"D!AC1","formula":"=IF(ROUND(8E+307*2,-308),1,2)*0+IFERROR((DB(1000,100,5,6,12)=\"\")*0,10)+IFERROR(ROUND(5,0)*0,1)","function":"IF","id":"sweep-DB-20261223T0449-1 0001","layout":"sweep-DB-20261223T0449-1","layout_sha":"4d9862fea4de1f245a5ee946052292a2a381f6499ea779a6a91599c080849931"},
+{"at":"D!AC1","formula":"=DB(1,10,1/512,0.5,12)","function":"DB","id":"sweep-DB-20261223T0449-1 0002","layout":"sweep-DB-20261223T0449-1","layout_sha":"211ea9ed065f3bb7842b3ff55cbdffc46e3145a0ef801793d2a1f4a2ef488ff9"},
+{"at":"D!AC1","formula":"=DB(1,2,1/1024,0.5,12)","function":"DB","id":"sweep-DB-20261223T0449-1 0003","layout":"sweep-DB-20261223T0449-1","layout_sha":"ce1155f6be9356204f3a87d446a352ef11ef9ac36fe100253314f5c55db2d7bc"},
+{"at":"D!AC1","formula":"=DB(1,2,1/1024.5,0.5,12)","function":"DB","id":"sweep-DB-20261223T0449-1 0004","layout":"sweep-DB-20261223T0449-1","layout_sha":"e41a36b8de0bacb42b542f2773e76de913a4d9e46f8303fc4298cfd8d0bf8112"}
+]}
