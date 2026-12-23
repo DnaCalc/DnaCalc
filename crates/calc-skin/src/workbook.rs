@@ -363,7 +363,7 @@ pub enum WorkbookQuery {
     InvalidCells { sheet: Sheet },
     /// How much a worksheet and the workbook hold. New in 1.35.
     Statistics { sheet: Sheet },
-    /// Where the sparkline at `at` and its group take their data; nothing for another cell. New in 1.36.
+    /// Where the sparkline at `at` and its group take their data; nothing for another cell. New in 1.37.
     SparklineSources { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
@@ -960,7 +960,7 @@ pub enum SparklineEdit {
     Clear,
     /// The groups of the selected sparklines are removed.
     ClearGroups,
-    /// The data of the active cell's sparkline: one row or one column. New in 1.36, as are the ones after it.
+    /// The data of the active cell's sparkline: one row or one column. New in 1.37, as are the ones after it.
     Data(String),
     /// The data and the cells of the active cell's group.
     Place { data: String, cells: String },
@@ -1888,6 +1888,8 @@ pub enum PastePart {
     FormulasAndNumberFormats,
     ValuesAndNumberFormats,
     AllMergingConditionalFormats,
+    /// Format Painter: the formats, and on a protected sheet the source's lock with them.
+    Painted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

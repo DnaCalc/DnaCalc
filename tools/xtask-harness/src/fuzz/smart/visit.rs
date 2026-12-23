@@ -193,11 +193,16 @@ impl Visitor<'_, '_> {
     fn find_costly(&mut self, part: &[Candidate]) {
         let mut order: Vec<&Candidate> = part.iter().collect();
         order.sort_by(|a, b| b.seconds.total_cmp(&a.seconds));
+        self.stop = Some(Stop::Costly);
+        // Finding the question takes two more misses, which the hour may not have left.
+        if self.excel.misses() + 2 > super::MISSES {
+            self.visit.note = "a sheet kept Excel busy; which case did is for a later run".to_owned();
+            return;
+        }
         if !self.excel.quick() {
             self.stop = Some(Stop::Service(Failure::Timeout));
             return;
         }
-        self.stop = Some(Stop::Costly);
         for candidate in order {
             let Ok((cells, formula)) = candidate.case.alone() else { continue };
             let property = match self.excel.alone(&cells, &formula) {
@@ -675,6 +680,12 @@ mod tests {
         assert_eq!(findings[0].finding.property, "Excel answers in time");
         // The sheet, the question alone, and once more.
         assert_eq!(excel.misses, 3);
+
+        // Within the same hour a second hang costs one miss: it is left for a later run.
+        excel.hangs = |n| n.first().is_some_and(|x| *x > 0.0);
+        let (visit, stop) = go("EXP", &store, &mut excel, 1);
+        assert!(matches!(stop, Some(Stop::Costly)) && visit.note.contains("later run"), "{visit:?}");
+        assert_eq!((excel.misses, store.findings().len()), (super::super::MISSES, 1));
         std::fs::remove_dir_all(&store.folder).unwrap();
     }
 }

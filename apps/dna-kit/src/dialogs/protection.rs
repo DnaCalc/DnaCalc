@@ -341,16 +341,19 @@ fn entry(book: &WorkbookSummary, sheet: Sheet) -> Option<&SheetSummary> {
 
 /// Whether the active sheet is protected.
 pub fn sheet_protected(session: Session) -> bool {
-    session.active_sheet().is_some_and(|sheet| {
-        session.summary().and_then(|book| entry(&book, sheet)?.protection).is_some()
-    })
+    sheet_allowance(session).is_some()
+}
+
+/// What the active sheet's protection allows; `None` while it is not protected.
+pub fn sheet_allowance(session: Session) -> Option<SheetAllowance> {
+    let sheet = session.active_sheet()?;
+    Some(entry(&session.summary()?, sheet)?.protection?.allowed)
 }
 
 /// Whether the active sheet's protection keeps cells from being selected, so that the host decides where a key leads.
 pub fn selecting_limited(session: Session) -> bool {
     untrack(|| {
-        let sheet = session.active_sheet()?;
-        let allowed = entry(&session.summary()?, sheet)?.protection?.allowed;
+        let allowed = sheet_allowance(session)?;
         Some(!allowed.select_locked || !allowed.select_unlocked)
     }).unwrap_or(false)
 }

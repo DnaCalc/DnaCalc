@@ -465,41 +465,28 @@ pub(crate) fn bind_structured(
     Some(resolve(&parsed, &table))
 }
 
-/// `text`, the selector of a run of columns (`Sales[[Qty]:[Price]]`) in a cell at `at`, with each end whose column
-/// an edit deletes moved to the nearest column inside the run that stays, as the ends of a range move. `None` when
-/// both ends stay, or when no column of the run does. Assumed from Excel's rule for ranges, not measured.
-pub(super) fn without_columns(
+/// Whether an edit deletes a column that `text`, a selector in a cell at `at`, names: `Sales[Qty]`, or either end of
+/// `Sales[[Qty]:[Price]]`. Excel then writes `#REF!`; a column between the ends may go (dc-v3ikr.7, Excel 16.0).
+pub(super) fn loses_a_column(
     text: &str,
     at: CellKey,
     catalog: &dyn ReferenceCatalog,
     is_deleted: &dyn Fn(GridArea) -> bool,
-) -> Option<String> {
-    let mut parsed = parse(text)?;
-    let [first, last] = &parsed.columns[..] else { return None };
+) -> bool {
+    let Some(parsed) = parse(text) else { return false };
     let found = match &parsed.table {
         Some(name) => catalog.table(name),
         None => catalog.table_containing(at),
     };
-    let TableLookup::Found(table) = found else { return None };
-    let (first, last) = (table.column_index(first)?, table.column_index(last)?);
+    let TableLookup::Found(table) = found else { return false };
     let area = table.area;
-    let stays = |index: &u32| {
-        let column = area.first().column() + index;
-        let cell = |row| CellKey::new(area.sheet(), row, column);
+    parsed.columns.iter().filter_map(|name| table.column_index(name)).any(|index| {
+        let cell = |row| CellKey::new(area.sheet(), row, area.first().column() + index);
         match (cell(area.first().row()), cell(area.last().row())) {
-            (Ok(top), Ok(bottom)) => GridArea::new(top, bottom).is_ok_and(|strip| !is_deleted(strip)),
+            (Ok(top), Ok(bottom)) => GridArea::new(top, bottom).is_ok_and(is_deleted),
             _ => false,
         }
-    };
-    let mut run = first.min(last)..=first.max(last);
-    let left = run.clone().find(stays)?;
-    let right = run.rfind(stays)?;
-    if (left, right) == (first.min(last), first.max(last)) {
-        return None;
-    }
-    let ends = if left == right { vec![left] } else { vec![left, right] };
-    parsed.columns = ends.into_iter().map(|index| table.columns[index as usize].clone()).collect();
-    Some(spelling(&parsed))
+    })
 }
 
 fn resolve(parsed: &Parsed, table: &TableInfo) -> Result<Bound, BindError> {
