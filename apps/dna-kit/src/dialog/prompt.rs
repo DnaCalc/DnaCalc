@@ -140,6 +140,45 @@ pub fn mount_prompts(session: Session) -> impl IntoView {
     }
 }
 
+/// The question before a sheet that holds something is deleted, in every view. The change waits for the answer, and
+/// until then the window takes no other change, so the question stands in front of it.
+pub fn mount_deletion(session: Session) -> impl IntoView {
+    let asked = Memo::new(move |_| session.reviewed_deletion());
+    move || asked.get().map(|text| deletion_box(session, text))
+}
+
+fn deletion_box(session: Session, text: String) -> impl IntoView {
+    let element = NodeRef::<leptos::html::Dialog>::new();
+    super::show_modal(element);
+    // Closing before the element goes returns the focus to what had it.
+    on_cleanup(move || {
+        if let Some(dialog) = element.try_get_untracked().flatten() {
+            dialog.close();
+        }
+    });
+    view! {
+        <dialog class="dna-workbook-dialog dna-dialog dna-prompt" node_ref=element role="alertdialog" data-dnacalc="delete-sheet"
+            aria-labelledby="dna-delete-title" aria-describedby="dna-delete-text"
+            on:cancel=move |event: leptos::ev::Event| { event.prevent_default(); session.cancel(); }
+            on:keydown=move |event: leptos::ev::KeyboardEvent| {
+                event.stop_propagation();
+                if event.key() == "Escape" {
+                    event.prevent_default();
+                    session.cancel();
+                }
+            }
+            on:keyup=move |event: leptos::ev::KeyboardEvent| event.stop_propagation()>
+            <h2 id="dna-delete-title">{APPLICATION}</h2>
+            <p id="dna-delete-text">{text}</p>
+            <footer>
+                <button type="button" autofocus data-default="" data-dnacalc="delete-sheet-yes"
+                    on:click=move |_| session.apply_review()>"Delete"</button>
+                <button type="button" data-dnacalc="delete-sheet-no" on:click=move |_| session.cancel()>"Cancel"</button>
+            </footer>
+        </dialog>
+    }
+}
+
 /// The modal element both prompts share.
 pub(super) fn frame(
     asked: Asked,

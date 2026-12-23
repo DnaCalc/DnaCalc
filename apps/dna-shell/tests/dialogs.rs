@@ -5303,8 +5303,15 @@ fn dc_qwlhk__sheet_commands_follow_the_host_and_unhide_never_lists_a_very_hidden
     enter(&page, 1, 1, "7");
     session.command(sheet_tabs::DELETE).unwrap();
     page.settle();
-    assert!(matches!(session.seam(), dna_kit::Seam::Review(_)), "{:?}", session.seam());
+    let question = Some("This sheet will be permanently deleted. Do you want to continue?".to_owned());
+    assert_eq!(session.reviewed_deletion(), question);
     assert_eq!(tabs(), "Sheet1|Sheet5|Chart1~|Away|Secret~");
+    session.cancel();
+    page.settle();
+    assert_eq!((session.reviewed_deletion(), tabs().as_str()), (None, "Sheet1|Sheet5|Chart1~|Away|Secret~"));
+    session.command(sheet_tabs::DELETE).unwrap();
+    page.settle();
+    assert_eq!(session.reviewed_deletion(), question);
     session.apply_review();
     page.settle();
     assert_eq!((tabs().as_str(), active().as_str()), ("Sheet5|Chart1~|Away|Secret~", "Sheet5"));
