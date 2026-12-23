@@ -42,10 +42,15 @@ pub fn name_box(session: Session) -> impl IntoView {
             prop:value=move || typed.get().unwrap_or_else(shown)
             on:input=move |event| typed.set(Some(event_target_value(&event)))
             on:blur=move |_| typed.set(None)
+            // A click selects the whole address, so that typing replaces it; a click in typed text places the caret.
+            on:click=move |event| if typed.with_untracked(Option::is_none) {
+                event_target::<leptos::web_sys::HtmlInputElement>(&event).select();
+            }
             on:keydown=move |event: leptos::ev::KeyboardEvent| match event.key().as_str() {
                 "Enter" => {
+                    let text = event_target_value(&event);
                     typed.set(None);
-                    dna_kit::dialogs::define_name::enter_name_box(session, event_target_value(&event));
+                    dna_kit::dialogs::define_name::enter_name_box(session, text);
                     to_cells();
                 }
                 "Escape" => typed.set(None),

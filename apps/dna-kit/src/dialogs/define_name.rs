@@ -143,8 +143,12 @@ fn refers_to(sheet: &str, areas: &[Area]) -> String {
 }
 
 /// What Enter in the Name Box does: it goes to the address or name, and text that is neither names the selected cells.
-/// The workbook gets the name, as from New Name.
+/// The workbook gets the name, as from New Name. After an entry it waits until that entry has moved the active cell.
 pub fn enter_name_box(session: Session, text: String) {
+    session.after_input(move || go_or_name(session, text));
+}
+
+fn go_or_name(session: Session, text: String) {
     let text = text.trim().to_owned();
     let mut characters = text.chars();
     let names = characters.next().is_some_and(|c| c.is_alphabetic() || matches!(c, '_' | '\\'))
