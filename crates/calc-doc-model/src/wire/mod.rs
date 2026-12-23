@@ -449,6 +449,7 @@ pub fn encode_batch(batch: &OpBatch, root: &ModelRoot) -> Result<Vec<u8>, Encode
             WorkbookOp::SetReviewLinks { .. }
                 | WorkbookOp::SetReviewNotes { .. }
                 | WorkbookOp::SetMerges { .. }
+                | WorkbookOp::SetWatches { .. }
                 | WorkbookOp::SetValidations { .. }
                 | WorkbookOp::SetScenarios { .. }
         ) {

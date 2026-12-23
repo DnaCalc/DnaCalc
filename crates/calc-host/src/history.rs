@@ -267,6 +267,7 @@ fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             | CellEdit::Validations { .. }
             | CellEdit::Scenarios { .. }
             | CellEdit::Merges { .. }
+            | CellEdit::Watches { .. }
             | CellEdit::ConditionalRules { .. }
             | CellEdit::Axis(_)
             | CellEdit::Sheet(_)
@@ -439,6 +440,11 @@ pub(crate) fn inverse(
                 sheet: *sheet,
                 rules: definitions.validations(*sheet).to_vec(),
             });
+        }
+    }
+    for edit in edits {
+        if let CellEdit::Watches { sheet, .. } = edit {
+            inverse.push(CellEdit::Watches { sheet: *sheet, cells: definitions.watches(*sheet).to_vec() });
         }
     }
     let mut page_sheets = BTreeSet::new();

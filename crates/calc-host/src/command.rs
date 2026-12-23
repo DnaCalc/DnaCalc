@@ -93,6 +93,13 @@ pub enum CellEdit {
         /// The restored or edited catalog, or no catalog.
         records: Option<calc_doc_model::WorksheetScenarios>,
     },
+    /// Replace the cells of a sheet that Watch Window follows.
+    Watches {
+        /// Worksheet of the cells.
+        sheet: calc_value::SheetId,
+        /// Complete replacement set, in the order of the window.
+        cells: Vec<CellKey>,
+    },
     /// Replace the worksheet’s merged areas.
     Merges {
         /// The worksheet to edit.
@@ -266,6 +273,7 @@ impl CellEdit {
             },
             CellEdit::Layout(edit) => WorkbookOp::EditSkinLayout(edit.clone()),
             CellEdit::View(part) => WorkbookOp::EditView(part.clone()),
+            CellEdit::Watches { sheet, cells } => WorkbookOp::SetWatches { sheet: *sheet, cells: cells.clone() },
             CellEdit::Merges { sheet, areas } => WorkbookOp::SetMerges {
                 sheet: *sheet,
                 areas: areas.clone(),

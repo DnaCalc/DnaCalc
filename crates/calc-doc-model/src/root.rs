@@ -912,6 +912,7 @@ impl ModelRoot {
         let mut validations = Vec::new();
         let mut scenarios = Vec::new();
         let mut merges = Vec::new();
+        let mut watches = Vec::new();
         let mut panes = Vec::new();
         let mut axis_formats = Vec::new();
         let mut default_row_heights = Vec::new();
@@ -1007,6 +1008,10 @@ impl ModelRoot {
                         return Err(ApplyError::SheetEdit { operation });
                     }
                     scenarios.push((*sheet, records.clone()));
+                }
+                WorkbookOp::SetWatches { sheet, cells } => {
+                    self.position_of(operation, *sheet)?;
+                    watches.push((*sheet, cells.clone()));
                 }
                 WorkbookOp::SetMerges { sheet, areas } => {
                     self.position_of(operation, *sheet)?;
@@ -1254,6 +1259,7 @@ impl ModelRoot {
             || !validations.is_empty()
             || !scenarios.is_empty()
             || !merges.is_empty()
+            || !watches.is_empty()
             || !filters.is_empty()
             || !formats.is_empty()
             || !panes.is_empty()
@@ -1287,6 +1293,9 @@ impl ModelRoot {
             }
             for (sheet, records) in scenarios {
                 next = next.with_scenarios(sheet, records);
+            }
+            for (sheet, cells) in watches {
+                next = next.with_watches(sheet, cells);
             }
             for (sheet, areas) in merges {
                 next = next.with_merges(sheet, areas);

@@ -76,6 +76,8 @@ pub(super) struct SheetLoad {
     /// The sheet's data validations (dc-6yw).
     pub(super) validations: Vec<super::validation::Validation>,
     pub(super) scenarios: Option<calc_doc_model::WorksheetScenarios>,
+    /// The cells of `cellWatches`.
+    pub(super) watches: Vec<CellKey>,
     /// The sheet's sparkline groups (dc-zjsg.7).
     pub(super) sparklines: Vec<calc_doc_model::SparklineGroup>,
     pub(super) repairs: Vec<super::LoadRepair>,
@@ -1188,6 +1190,7 @@ fn empty_load(source: Arc<SourcePart>) -> SheetLoad {
         conditional_formats: Vec::new(),
         validations: Vec::new(),
         scenarios: None,
+        watches: Vec::new(),
         sparklines: Vec::new(),
         repairs: Vec::new(),
         text_cell_markup: false,
@@ -1264,6 +1267,7 @@ pub(super) fn load_sheet(
             conditional_formats: Vec::new(),
             validations: Vec::new(),
             scenarios: None,
+        watches: Vec::new(),
             sparklines: Vec::new(),
             repairs: Vec::new(),
             text_cell_markup: false,
@@ -1429,6 +1433,22 @@ pub(super) fn load_sheet(
                 sheet.load.geometry.read_format(&element);
                 events.skip()?;
             }
+            Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "cellWatches") => loop {
+                match events.next()? {
+                    Some(XmlEvent::Start(child)) => {
+                        let at = child.attribute("r").and_then(|text| address::cell(collapsed(text)));
+                        if let Some(at) = at.and_then(|(row, column)| CellKey::new(id, row, column).ok())
+                            && !sheet.load.watches.contains(&at)
+                        {
+                            sheet.load.watches.push(at);
+                        }
+                        events.skip()?;
+                    }
+                    Some(XmlEvent::Text(_)) => {}
+                    Some(XmlEvent::End(_)) => break,
+                    None => return Err(events.invalid("the part ends inside cellWatches")),
+                }
+            },
             Some(XmlEvent::Start(element)) if element.name.is(MAIN_NAMESPACE, "mergeCells") => {
                 loop {
                     match events.next()? {

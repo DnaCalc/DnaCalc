@@ -1,6 +1,7 @@
 //! Classic's dialog families, each a fill of the one dialog frame.
 
 pub mod advanced_filter;
+mod add_watch;
 pub mod apply_names;
 mod axis_size;
 pub mod colors;
@@ -120,6 +121,7 @@ pub const FAMILIES: &[&Family] = &[
     &insert_function::FAMILY,
     &goal_seek::FAMILY,
     &data_table::FAMILY,
+    &add_watch::FAMILY,
     &remove_duplicates::FAMILY,
     &advanced_filter::FAMILY,
     &subtotal::FAMILY,

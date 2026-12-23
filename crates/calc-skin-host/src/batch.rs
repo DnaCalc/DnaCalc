@@ -228,6 +228,7 @@ fn range_properties(
                 before.conditional_rules(sheet) != after.conditional_rules(sheet),
             ),
             (ModelProperty::DataValidation, before.validations(sheet) != after.validations(sheet)),
+            (ModelProperty::WatchedCells, before.watches(sheet) != after.watches(sheet)),
             (ModelProperty::Notes, before.review_notes(sheet) != after.review_notes(sheet)),
             (ModelProperty::Hyperlinks, before.review_links(sheet) != after.review_links(sheet)),
         ];
@@ -1510,6 +1511,17 @@ fn prepare_one(
                     let painted = matches!(contents, PasteContents::Special { part: PastePart::Painted, .. });
                     let keep = !painted && host.sheet_contents_protected(to.sheet());
                     edits.extend(if keep { calc_host::keep_locks(host, pasted) } else { pasted });
+                }
+                ModelChange::Watch { add, remove } => {
+                    require_current_model(request, base.model)?;
+                    let add = add.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
+                    let remove = remove.iter().copied().map(cell).collect::<Result<Vec<_>, _>>()?;
+                    let changed = crate::watched::change(state.session().host(), &add, &remove)?;
+                    if changed.is_empty() {
+                        return Err(invalid("The cells are watched already"));
+                    }
+                    ranges_with_metadata.extend(add.iter().copied().chain(remove.iter().copied().map(GridArea::cell)));
+                    edits.extend(changed);
                 }
                 ModelChange::DataTable { area, row_input, column_input } => {
                     require_current_model(request, base.model)?;

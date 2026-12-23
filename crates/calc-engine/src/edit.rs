@@ -464,6 +464,7 @@ pub fn prepare_edit<'s, 'r>(
             | WorkbookOp::SetValidations { sheet, .. }
             | WorkbookOp::SetScenarios { sheet, .. }
             | WorkbookOp::SetMerges { sheet, .. }
+            | WorkbookOp::SetWatches { sheet, .. }
             | WorkbookOp::SetCharts { sheet, .. }
             | WorkbookOp::SetShapes { sheet, .. }
             | WorkbookOp::SetControls { sheet, .. }
@@ -965,6 +966,7 @@ fn structural_moves(
                 | WorkbookOp::SetValidations { .. }
                 | WorkbookOp::SetScenarios { .. }
                 | WorkbookOp::SetMerges { .. }
+                | WorkbookOp::SetWatches { .. }
                 | WorkbookOp::SetCharts {
                     sheet: _,
                     charts: _
@@ -1012,6 +1014,7 @@ fn structural_moves(
             | WorkbookOp::SetValidations { .. }
             | WorkbookOp::SetScenarios { .. }
             | WorkbookOp::SetMerges { .. }
+            | WorkbookOp::SetWatches { .. }
             | WorkbookOp::SetCharts {
                 sheet: _,
                 charts: _,

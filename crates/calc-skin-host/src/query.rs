@@ -620,6 +620,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::ReviewedCells | WorkbookQuery::Comments { .. } | WorkbookQuery::SparklineSources { .. } => authored,
         WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
         WorkbookQuery::Statistics { .. } => authored,
+        WorkbookQuery::WatchedCells => authored || recalculated || rtd_changed,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
@@ -1743,6 +1744,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 }));
             }
             query::AllReviewedCells::encode(&calc_skin::ReviewedCells { cells })?
+        }
+        WorkbookQuery::WatchedCells => {
+            let answer = crate::watched::watched(host)?;
+            meter.work(1 + answer.cells.len() as u64, 0, 0)?;
+            meter.charge_bytes(&answer)?;
+            query::WatchedCellsOf::encode(&answer)?
         }
         WorkbookQuery::Comments { sheet } => {
             let id = checked_sheet(host, *sheet)?;

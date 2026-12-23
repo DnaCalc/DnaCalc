@@ -157,6 +157,7 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
                 ModelProperty::StyleTable => "Workbook formats",
                 ModelProperty::ArrayFormulas => "Array formulas",
                 ModelProperty::DataTables => "Data tables",
+                ModelProperty::WatchedCells => "Watched cells",
                 ModelProperty::MergedCells => "Merged cells",
                 ModelProperty::ConditionalFormatting => "Conditional formatting",
                 ModelProperty::DataValidation => "Data validation",

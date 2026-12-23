@@ -6,6 +6,23 @@ use calc_doc_model::{CellInput, FormulaText};
 use calc_fml::reference::{FormulaAnchor, apply_names, named_area};
 use calc_value::{CellKey, GridArea, SheetId};
 
+fn same(one: &str, other: &str) -> bool {
+    calc_doc_model::value::workbook_names_equal(one, other)
+}
+
+fn sheet_named(host: &HostState, name: &str) -> Option<SheetId> {
+    host.model().sheets().iter().find(|sheet| same(&sheet.name().text().to_string_lossy(), name)).map(|sheet| sheet.id())
+}
+
+/// The defined name that stands for exactly the cell `at`, if there is one: one of its worksheet before one of the workbook.
+pub fn name_of_cell(host: &HostState, at: CellKey) -> Option<String> {
+    let home = FormulaAnchor::new(CellKey::new(at.sheet(), 1, 1).ok()?);
+    let names = host.model().definitions().names().iter()
+        .filter(|name| name.scope == NameScope::Sheet(at.sheet()) || name.scope == NameScope::Workbook)
+        .filter(|name| named_area(&name.formula, home, &|name: &str| sheet_named(host, name)) == Some(GridArea::cell(at)));
+    names.min_by_key(|name| name.scope == NameScope::Workbook).map(|name| name.name.clone())
+}
+
 /// The edits that write `names` in the formulas of `areas`, all on one worksheet, for the references that stand for
 /// exactly their cells. With `absolute_only` the relative references stay. A name counts when it always refers to the
 /// same cells: one absolute reference with its worksheet.
@@ -16,10 +33,7 @@ pub fn prepare_apply_names(
     absolute_only: bool,
 ) -> Result<Vec<CellEdit>, String> {
     let sheet = areas.first().ok_or("Select the cells to apply names to")?.sheet();
-    let same = |one: &str, other: &str| calc_doc_model::value::workbook_names_equal(one, other);
-    let sheet_named = |name: &str| -> Option<SheetId> {
-        host.model().sheets().iter().find(|sheet| same(&sheet.name().text().to_string_lossy(), name)).map(|sheet| sheet.id())
-    };
+    let sheet_named = |name: &str| sheet_named(host, name);
     let home = FormulaAnchor::new(CellKey::new(sheet, 1, 1).map_err(|_| "The worksheet is unavailable")?);
     // A name of the worksheet hides the workbook's name with the same spelling there.
     let seen: Vec<_> = host.model().definitions().names().iter()

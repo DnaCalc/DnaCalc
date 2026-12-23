@@ -35104,8 +35104,8 @@ fn dc_1u7pt__a_data_table_is_made_saved_and_cleared() {
 
     // A copy of the worksheet has its own table, which reads the copy's cells.
     let plan = book.prepare_sheet_copy(s, None).unwrap();
-    let copy = plan.added;
-    assert!(book.dispatch(SkinIntent::Edit { edits: plan.edits.clone() }).accepted());
+    let copy = plan.sheet();
+    assert!(book.dispatch(SkinIntent::Edit { edits: plan.edits().to_vec() }).accepted());
     book.finish_sheet_copy(&plan);
     settled(&mut book);
     enter(&mut book, at(copy, "D1"), "0");
@@ -35121,4 +35121,38 @@ fn dc_1u7pt__a_data_table_is_made_saved_and_cleared() {
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let part = part_text(&saved, "xl/worksheets/sheet1.xml");
     assert!(part.contains(r#"ref="D4:E5" dt2D="1" dtr="1" r1="A4" r2="A3"/>"#), "{part}");
+}
+
+/// dc-sei2d: the cells that Watch Window follows stay in the workbook, and move with the rows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__watched_cells_are_saved_and_move_with_the_rows() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    enter(&mut book, at(s, "B2"), "=1+1");
+    let watch = |cells: &[&str], sheet| vec![CellEdit::Watches { sheet, cells: cells.iter().map(|cell| at(sheet, cell)).collect() }];
+    assert!(book.dispatch(SkinIntent::Edit { edits: watch(&["B2", "A9"], s) }).accepted());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert!(book.host().model().definitions().watches(s).is_empty());
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(part.contains(r#"<cellWatches><cellWatch r="B2"/><cellWatch r="A9"/></cellWatches>"#), "{part}");
+    assert!(part.find("<pageMargins").unwrap_or(0) < part.find("<cellWatches").unwrap(), "{part}");
+
+    let mut again = session(&saved);
+    let r = again.host().sheets()[0].id();
+    assert_eq!(again.host().model().definitions().watches(r), [at(r, "B2"), at(r, "A9")]);
+    for edit in [AxisEdit::new(r, Axis::Rows, AxisChange::Delete, 9, 1).unwrap(), AxisEdit::new(r, Axis::Rows, AxisChange::Insert, 1, 3).unwrap()] {
+        assert!(again.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Axis(edit)] }).accepted());
+    }
+    assert_eq!(again.host().model().definitions().watches(r), [at(r, "B5")]);
+    let mut saved = Vec::new();
+    again.save(&SavePolicy::default(), &mut saved).unwrap();
+    assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains(r#"<cellWatches><cellWatch r="B5"/></cellWatches>"#));
+    assert!(again.dispatch(SkinIntent::Edit { edits: watch(&[], r) }).accepted());
+    let mut saved = Vec::new();
+    again.save(&SavePolicy::default(), &mut saved).unwrap();
+    assert!(!part_text(&saved, "xl/worksheets/sheet1.xml").contains("cellWatch"));
 }

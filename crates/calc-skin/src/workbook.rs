@@ -364,6 +364,8 @@ pub enum WorkbookQuery {
     ReviewedCells,
     /// The comments of one worksheet with their replies, row by row. New in 1.43.
     Comments { sheet: Sheet },
+    /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.44.
+    WatchedCells,
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
     DuplicateRows { selected: Area, columns: Vec<u32>, header: Option<bool> },
@@ -1154,6 +1156,21 @@ pub struct ReviewedCell {
     pub threaded: bool,
 }
 
+/// The cells that the workbook watches.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedCells {
+    pub cells: Vec<WatchedCell>,
+}
+
+/// One cell of Watch Window: its name when a defined name stands for it, its value as the cell shows it, and its formula.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedCell {
+    pub at: Key,
+    pub name: Option<String>,
+    pub value: String,
+    pub formula: Option<String>,
+}
+
 /// The comments of one worksheet, row by row. Notes are not among them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SheetComments {
@@ -1534,6 +1551,8 @@ pub enum ModelChange {
     /// the table fills the rest. The values of the first row go into `row_input`, those of the first column into
     /// `column_input`; at least one is given. New in 1.44.
     DataTable { area: Area, row_input: Option<Key>, column_input: Option<Key> },
+    /// Watch Window: the cells of `add` are watched too, those of `remove` no longer. New in 1.44.
+    Watch { add: Vec<Area>, remove: Vec<Key> },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
     /// New in 1.43.
     FillAcross {
@@ -2411,6 +2430,8 @@ pub enum ModelProperty {
     Sparklines,
     /// What-if data tables. New in 1.44.
     DataTables,
+    /// The cells that Watch Window follows. New in 1.44.
+    WatchedCells,
     /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
     Worksheets,
 }

@@ -658,6 +658,10 @@ impl ModelRoot {
                 .collect();
             next = next.with_validations(sheet, rules);
         }
+        let watched = definitions.watches(edit.sheet());
+        if !watched.is_empty() {
+            next = next.with_watches(edit.sheet(), watched.iter().filter_map(|at| moved_cell(edit, *at)).collect());
+        }
         for (sheet, areas) in definitions.all_merges() {
             next = next.with_merges(
                 sheet,

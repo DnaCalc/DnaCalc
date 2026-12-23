@@ -10204,6 +10204,35 @@ fn dc_1u7pt__a_page_makes_a_data_table() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__watched_cells_tell_what_they_hold() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let title = ask(&operator, query::Summary).sheets[0].name.clone();
+    let mut data = batch(1, vec![enter(at(20, 1), "3"), enter(at(21, 1), "=A20*2")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::Name {
+        scope: NameScope::Workbook,
+        change: NameChange::Define { name: "Double".into(), formula: format!("='{title}'!$A$21"), comment: None },
+    })).unwrap();
+    let watch = |id, add: Vec<Area>, remove: Vec<Key>| operator.commit(revised(id, stamp(), ModelChange::Watch { add, remove }));
+    watch(3, vec![Area(at(20, 1), at(21, 1))], vec![]).unwrap();
+    let held = || -> Vec<_> {
+        ask(&operator, query::WatchedCellsOf {}).cells.into_iter().map(|cell| (cell.at, cell.name, cell.value, cell.formula)).collect()
+    };
+    let double = (at(21, 1), Some("Double".to_owned()), "6".to_owned(), Some("=A20*2".to_owned()));
+    assert_eq!(held(), [(at(20, 1), None, "3".to_owned(), None), double.clone()]);
+    assert!(watch(4, vec![Area(at(20, 1), at(20, 1))], vec![]).is_err(), "each cell once");
+    watch(5, vec![], vec![at(20, 1)]).unwrap();
+    assert_eq!(held(), [double]);
+    assert!(watch(6, vec![Area(at(1, 1), at(1001, 1))], vec![]).is_err());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__apply_names_writes_the_chosen_names_in_the_formulas() {
     let (host, sheet) = workbook();
     let operator = port(&host);

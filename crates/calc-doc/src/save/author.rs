@@ -626,6 +626,9 @@ pub(super) fn plan(
         .all_validations()
         .ne(model.definitions().all_validations());
     let scenarios_changed = base.definitions().all_scenarios().ne(model.definitions().all_scenarios());
+    let watches_changed = sheets
+        .iter()
+        .any(|sheet| base.definitions().watches(sheet.id()) != model.definitions().watches(sheet.id()));
     let merges_changed = base
         .definitions()
         .all_merges()
@@ -700,6 +703,7 @@ pub(super) fn plan(
         && !validation_changed
         && !scenarios_changed
         && !merges_changed
+        && !watches_changed
         && views.is_none()
         && edit.custom_xml.is_empty()
         && view_item.is_none()
@@ -1668,6 +1672,22 @@ pub(super) fn plan(
                 .map(|b| original.with_bytes(b));
             let bytes =
                 super::merges::rewrite(current.as_ref().unwrap_or(&original), areas)?;
+            out.rewritten.insert(sheet.part().name().to_owned(), bytes);
+        }
+    }
+    if watches_changed {
+        for sheet in sheets.iter().filter(|s| {
+            base.definitions().watches(s.id()) != model.definitions().watches(s.id())
+        }) {
+            let original = super::sheets::read_sheet(package, sheet.part().name())?;
+            let current = out
+                .rewritten
+                .remove(sheet.part().name())
+                .map(|b| original.with_bytes(b));
+            let bytes = super::merges::rewrite_watches(
+                current.as_ref().unwrap_or(&original),
+                model.definitions().watches(sheet.id()),
+            )?;
             out.rewritten.insert(sheet.part().name().to_owned(), bytes);
         }
     }

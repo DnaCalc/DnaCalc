@@ -426,6 +426,8 @@ pub struct Definitions {
     scenarios: BTreeMap<SheetId, std::sync::Arc<crate::WorksheetScenarios>>,
     /// Authored merged areas per sheet; a sheet's entry (possibly empty) replaces the imported set.
     merges: BTreeMap<SheetId, Vec<GridArea>>,
+    /// The cells that Watch Window follows (`cellWatches`), by sheet, in the order they were added.
+    watches: BTreeMap<SheetId, Vec<CellKey>>,
     review: BTreeMap<SheetId, Vec<crate::ReviewNote>>,
     links: BTreeMap<SheetId, Vec<crate::ReviewLink>>,
     page_setups: BTreeMap<SheetId, crate::PageSetup>,
@@ -641,6 +643,20 @@ impl Definitions {
             self.validations.remove(&sheet);
         } else {
             self.validations.insert(sheet, rules);
+        }
+        self
+    }
+
+    /// The cells of the sheet that Watch Window follows.
+    pub fn watches(&self, sheet: SheetId) -> &[CellKey] {
+        self.watches.get(&sheet).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    pub fn with_watches(mut self, sheet: SheetId, cells: Vec<CellKey>) -> Self {
+        if cells.is_empty() {
+            self.watches.remove(&sheet);
+        } else {
+            self.watches.insert(sheet, cells);
         }
         self
     }
@@ -926,6 +942,7 @@ impl Definitions {
             validations: BTreeMap::new(),
             scenarios: BTreeMap::new(),
             merges: BTreeMap::new(),
+            watches: BTreeMap::new(),
             axis_layouts: crate::AxisLayouts::default(),
             panes: BTreeMap::new(),
             filters: BTreeMap::new(),
@@ -1150,6 +1167,7 @@ impl Definitions {
         self.validations.remove(&sheet);
         self.scenarios.remove(&sheet);
         self.merges.remove(&sheet);
+        self.watches.remove(&sheet);
         self.conditional.remove(&sheet);
         self.review.remove(&sheet);
         self.links.remove(&sheet);
@@ -1205,6 +1223,7 @@ impl Definitions {
             && self.tab_colors.is_empty()
             && self.validations.is_empty()
             && self.merges.is_empty()
+            && self.watches.is_empty()
             && self.conditional.is_empty()
             && self.axis_layouts.sheets().next().is_none()
             && self.panes.is_empty()

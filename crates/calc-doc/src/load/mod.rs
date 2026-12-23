@@ -2684,6 +2684,7 @@ pub fn load_preserving_sheet_ids(
     let mut table_visibility = Vec::new();
     let mut conditional_sources = Vec::new();
     let mut scenarios = Vec::new();
+    let mut watches = Vec::new();
     let mut data_tables = Vec::new();
     let mut hidden_rows: Vec<(SheetId, u32, Option<(u32, u32, u32, u32)>)> = Vec::new();
     let mut repairs = Vec::new();
@@ -2720,6 +2721,7 @@ pub fn load_preserving_sheet_ids(
                 if !loaded.conditional_sources.is_empty() {
                     conditional_sources.push((id, loaded.conditional_sources));
                 }
+                watches.push((id, loaded.watches));
                 if let Some(records) = loaded.scenarios {
                     scenarios.push((id, records));
                 }
@@ -3022,6 +3024,9 @@ pub fn load_preserving_sheet_ids(
     }
     for (sheet, rules) in conditional_sources {
         definitions = definitions.with_conditional_rules(sheet, rules);
+    }
+    for (sheet, cells) in watches {
+        definitions = definitions.with_watches(sheet, cells);
     }
     for (sheet, records) in scenarios {
         definitions = definitions.with_scenarios(sheet, Some(records));

@@ -151,7 +151,7 @@ mod split_text;
 pub use split_text::SplitField;
 mod subtotals;
 mod apply_names;
-pub use apply_names::prepare_apply_names;
+pub use apply_names::{name_of_cell, prepare_apply_names};
 mod data_table;
 pub use data_table::prepare_data_table;
 mod fill_across;

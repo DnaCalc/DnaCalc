@@ -604,6 +604,7 @@ impl WireOp {
             | WorkbookOp::SetReviewLinks { .. }
             | WorkbookOp::SetReviewNotes { .. }
             | WorkbookOp::SetMerges { .. }
+            | WorkbookOp::SetWatches { .. }
             | WorkbookOp::SetValidations { .. } => {
                 unreachable!("review notes are refused before encoding")
             }

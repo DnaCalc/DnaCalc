@@ -24657,10 +24657,42 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=I13]", "30"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Formulas > Watch Window follows a cell from another worksheet",
+        actions: &[
+            Action::Into("name-box", "H12"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=H12]", "aria-selected", "true")),
+            Action::Keys("grid", "3\u{e007}=H12*10\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=H13]", "30")),
+            Action::Click("[data-cell=H13]"),
+            Action::Ribbon("m", &["TabFormulas.GroupFormulaAuditing.WatchWindow"]),
+            Action::Wait(Check::Text("[data-dnacalc=watch-window] p", "No cell is watched.")),
+            Action::Click("watch-add"),
+            Action::Wait(Check::Rendered("[data-dialog='add-watch'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='add-watch.cells']", "$H$13")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='add-watch']")),
+            Action::Wait(Check::Text("[data-watch=H13] td:nth-child(5)", "30")),
+            Action::Wait(Check::Text("[data-watch=H13] td:nth-child(6)", "=H12*10")),
+            Action::Click("[data-cell=H12]"),
+            Action::Keys("grid", "4\u{e007}"),
+            Action::Wait(Check::Text("[data-watch=H13] td:nth-child(5)", "40")),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Js("another sheet is active", "document.querySelectorAll('.dna-book-sheets [aria-label=Worksheets] button').length === 2")),
+            Action::Wait(Check::Text("[data-watch=H13] td:nth-child(5)", "40")),
+            Action::Click("[data-watch=H13]"),
+            Action::Wait(Check::Attr("[data-watch=H13]", "aria-selected", "true")),
+            Action::Click("watch-delete"),
+            Action::Wait(Check::Text("[data-dnacalc=watch-window] p", "No cell is watched.")),
+            Action::Click("watch-window-close"),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=watch-window]"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 651;
+const DIALOG_CASES: usize = 652;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29243,4 +29275,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-comments-pane", 648),
     dialog_single_case("classic-apply-names", 649),
     dialog_single_case("classic-data-table", 650),
+    dialog_single_case("classic-watch-window", 651),
 ];
