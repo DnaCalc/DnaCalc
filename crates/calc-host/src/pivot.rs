@@ -1093,11 +1093,6 @@ pub(crate) fn prepare_set_layout(
         .sheet(sheet)
         .and_then(|s| s.tables.iter().find(|t| t.part == part))
         .ok_or_else(|| fail("The selected pivot is unavailable"))?;
-    if !selected.filters.is_empty() {
-        return Err(fail(
-            "Clear the filters of the PivotTable's fields before you move its fields (dc-2y7n7)",
-        ));
-    }
     if !selected.unsupported.is_empty() {
         return Err(fail(
             "Changing this pivot's unsupported metadata is not modelled",
@@ -1108,14 +1103,11 @@ pub(crate) fn prepare_set_layout(
     let unmeasured = |detail: &str| format!("{detail} (dc-8wp.15)");
     let old_pages: Vec<u32> = selected.page_fields.iter().map(|p| p.field).collect();
     if selected.page_fields.iter().any(|p| {
-        p.selected_item.is_some()
-            || selected
-                .fields
-                .get(p.field as usize)
-                .is_none_or(|f| f.items.iter().any(|i| i.hidden))
+        // Several chosen items are the ticks of the field, which it takes along wherever it goes.
+        p.selected_item.is_some() || selected.fields.get(p.field as usize).is_none()
     }) {
         return Err(unmeasured(
-            "Changing a pivot whose report filter selects items is not modelled",
+            "Changing a pivot whose report filter selects one item is not modelled",
         ));
     }
     if !old_pages.is_empty()
@@ -1187,6 +1179,30 @@ pub(crate) fn prepare_set_layout(
             }
         }
         changed.data_fields = data_fields;
+        // Sorts and filters by a value field name it by its place.
+        let place = |measure: u32| {
+            values.iter().flatten().position(|value| value.existing == Some(measure))
+                .and_then(|place| u32::try_from(place).ok())
+                .ok_or_else(|| fail("Clear the sorts and filters by a value field before you take it off the PivotTable (dc-2y7n7)"))
+        };
+        for measure in changed.fields.iter_mut().filter_map(|field| field.sort_measure.as_mut())
+            .chain(changed.filters.iter_mut().filter_map(|filter| filter.measure.as_mut()))
+        {
+            *measure = place(*measure)?;
+        }
+    }
+    // A filter goes along to the other axis and waits while its field is off the table; the page area removes it, but
+    // keeps the ticks (Excel 16.0.20625, dc-2y7n7).
+    for &page in &pages {
+        changed.filters.retain(|filter| filter.field != page);
+        let field = &mut changed.fields[page as usize];
+        field.attributes.remove("measureFilter");
+        if field.items.iter().any(|item| item.hidden) {
+            field.attributes.insert("multipleItemSelectionAllowed".into(), "1".into());
+        }
+    }
+    for page in old_pages.iter().filter(|page| !pages.contains(page)) {
+        changed.fields[*page as usize].attributes.remove("multipleItemSelectionAllowed");
     }
     changed.row_fields = rows;
     changed.column_fields = columns;
@@ -1970,7 +1986,10 @@ fn page_block_edits(
         });
         edits.push(CellEdit::Set {
             at: item,
-            input: text("(All)")?,
+            input: text(match after.tables().find(|table| table.part == before.part) {
+                Some(table) if table.fields[field as usize].items.iter().any(|item| item.hidden) => "(Multiple Items)",
+                _ => "(All)",
+            })?,
         });
     }
     Ok(edits)
