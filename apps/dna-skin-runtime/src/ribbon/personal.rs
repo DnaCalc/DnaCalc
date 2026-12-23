@@ -267,6 +267,10 @@ mod tests {
         assert!(shown.contains(&"Developer") && !shown.contains(&"Automate"));
         assert!(resolved.controls.iter().any(|control| control.command.as_deref() == Some("edit.undo") && own_control(&control.def)));
         assert_ne!(profile.id, base.id);
+        // The window draws the tab too, with its commands.
+        let drawn = profile.snapshot().tabs;
+        let mine = drawn.iter().find(|tab| tab.label == "Mine").expect("the own tab is drawn");
+        assert_eq!(mine.items.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), ["New Group", "Bold", "Undo"]);
     }
 
     fn own_control(id: &str) -> bool {

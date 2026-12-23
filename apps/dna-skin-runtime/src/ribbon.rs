@@ -681,10 +681,12 @@ impl Resolved {
         places.into_iter().flat_map(|(control, nodes)| nodes.into_iter().filter(|node| shown(control, node)).collect::<Vec<_>>()).collect()
     }
 
-    /// What is drawn for one place: nothing for a place that is hidden or that a provider owns, and what it
-    /// holds for one whose caption is not captured.
+    /// What is drawn for one place: nothing for a place that is hidden or that a provider other than the person
+    /// owns, and what it holds for one whose caption is not captured.
     fn drawn(&self, control: &Control) -> Vec<CommandNode> {
-        if control.hidden || matches!(control.kind, ControlKind::QuickAccess) || matches!(source(&control.def), Source::Provider(_)) {
+        if control.hidden || matches!(control.kind, ControlKind::QuickAccess)
+            || matches!(source(&control.def), Source::Provider(provider) if provider != settings::PERSON)
+        {
             return Vec::new();
         }
         if control.kind == ControlKind::Label {
