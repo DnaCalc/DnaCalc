@@ -533,8 +533,8 @@
 }
 /* The filter's arrow stands over the end of the header, on its own paper, whatever fill the table's style gives the
    cell. It takes no room from the text, so a narrow header stays one line high. */
-.dna-sheet td[data-filter-header="true"] { position: relative; }
-.dna-sheet td[data-filter-header="true"]::after {
+.dna-sheet td:is([data-filter-header="true"], [data-filter-header="pivot"]) { position: relative; }
+.dna-sheet td:is([data-filter-header="true"], [data-filter-header="pivot"])::after {
     content: "▾";
     position: absolute;
     inset-inline-end: 1px;

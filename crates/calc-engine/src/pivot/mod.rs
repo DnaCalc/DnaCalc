@@ -46,6 +46,7 @@ use axis::render_axes;
 pub(crate) use model::data_cell as model_data_cell;
 pub use model::{cube_model, valid_model_snapshot};
 pub use records::item_value;
+pub use render::item_label;
 use records::{compare, field_groups, page_allows, page_field_items, resolve};
 use render::{Form, label_text, truthy};
 

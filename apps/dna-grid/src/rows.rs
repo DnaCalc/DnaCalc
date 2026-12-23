@@ -289,7 +289,8 @@ pub(super) struct Written<'a> {
     pub classes: &'a str,
     pub location: &'a str,
     pub provenance: &'a str,
-    pub filter_header: bool,
+    /// "true" on a filter's header, "pivot" on a cell with a PivotTable's filter arrow, else "false".
+    pub filter_header: &'static str,
     pub text: &'a str,
 }
 
@@ -633,7 +634,7 @@ mod tests {
     fn plain_cells_are_written_with_their_text_escaped() {
         let mut plain = Plain::default();
         plain.cell(&Written { column: 2, selected: "false", classes: "x", location: "B1", provenance: "literal",
-            filter_header: false, text: "<b> & \"q\"" });
+            filter_header: "false", text: "<b> & \"q\"" });
         assert!(plain.0.contains(">&lt;b&gt; &amp; \"q\"</td>"), "{}", plain.0);
     }
 

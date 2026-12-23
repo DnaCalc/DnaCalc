@@ -23965,10 +23965,49 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Js("centring from the file's own group was one edit", "__dnaProbe().stamp.model === 1"),
         ],
     },
+    // dc-5m6h8: a PivotTable's arrows filter it, on a protected sheet with "Use PivotTable" ticked too.
+    Case {
+        name: "A PivotTable's arrows list its items and filter it, also on a sheet protected with Use PivotTable",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Wait(Check::Rendered("[role=dialog][aria-label='Filter Region']", true)),
+            Action::SetChecked("[aria-label='Filter values'] input[value='(Select All)']", false),
+            Action::Wait(Check::Js("OK is grey with nothing ticked", "document.querySelector('.dna-filter-list-buttons button').disabled")),
+            Action::SetChecked("[aria-label='Filter values'] input[value=East]", true),
+            Action::Click("[role=dialog] .dna-filter-list-buttons button:first-child"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Grand Total")),
+            Action::Click("[data-cell=B4]"),
+            Action::Wait(Check::Value("name-box", "B4")),
+            Action::Wait(Check::Value("formula-bar", "East")),
+            Action::Ribbon("r", &["r-p-s"]),
+            Action::Wait(Check::Rendered("[data-dialog='protect-sheet'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='allow.pivot']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Click("[data-cell=C2]"),
+            Action::KeyChord("\u{e00a}", "\u{e015}"),
+            Action::Wait(Check::Rendered("[role=dialog][aria-label='Filter Quarter']", true)),
+            Action::SetChecked("[aria-label='Filter values'] input[value=Q1]", false),
+            Action::Click("[role=dialog] .dna-filter-list-buttons button:first-child"),
+            Action::WaitWorkbook(Check::Text("[data-cell=C3]", "Q2")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C4]", "8"),
+            Check::Text("[data-cell=C5]", "8"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 630;
+const DIALOG_CASES: usize = 631;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28530,4 +28569,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("protected-cell-menu", 627),
     dialog_single_case("classic-sparkline-dialogs", 628),
     dialog_single_case("excel-own-export", 629),
+    dialog_single_case("pivot-filter", 630),
 ];

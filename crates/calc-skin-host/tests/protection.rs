@@ -531,3 +531,71 @@ fn dc_5m6h8__a_paste_with_format_cells_ticked_keeps_the_cell_unlocked_and_a_clea
     clear(4, 4, ClearWhat::LinksAndFormats);
     assert_eq!(state(4, 4), (true, false));
 }
+
+/// A PivotTable at M3 of the units by region, over A1:B4.
+fn with_pivot() -> Page {
+    let page = Page::open(blank_package());
+    let sheet = page.sheet();
+    for (row, region, units) in [(1, "Region", "Units"), (2, "West", "2"), (3, "East", "5"), (4, "West", "7")] {
+        page.commit(ModelChange::Enter { at: key(sheet, row, 1), text: region.into(), over: false }).unwrap();
+        page.commit(ModelChange::Enter { at: key(sheet, row, 2), text: units.into(), over: false }).unwrap();
+    }
+    page.host.with_session(SelectionCause::Open, |book| {
+        let revision = book.host().revision().get();
+        let source = Area(key(sheet, 1, 1), key(sheet, 4, 2)).area().unwrap();
+        let receipt = book.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::PivotCreate {
+            revision, source, destination: "M3".into(), row: 0, value: 1, subtotal: "sum".into(),
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    page
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_5m6h8__a_pivot_tables_arrow_works_on_a_protected_sheet_with_use_pivottable() {
+    let page = with_pivot();
+    let sheet = page.sheet();
+    let geometry = query::Geometry { sheet };
+    let arrows = query::Geometry::decode(page.port.ask(geometry.request(), BUDGET).unwrap()).unwrap().body.pivot_arrows;
+    let [at] = arrows[..] else { panic!("{arrows:?}") };
+    let list = || {
+        let items = query::PivotItemsAt { at, field: None };
+        page.port.ask(items.request(), BUDGET)
+            .map(|answer| query::PivotItemsAt::decode(answer).unwrap().body)
+    };
+    let filter = |shown: &[u32]| page.commit(ModelChange::FilterPivot { at, field: 0, shown: shown.to_vec() });
+    let items = list().unwrap();
+    assert_eq!(items.fields, [(0, "Region".to_owned())]);
+    assert_eq!(items.items.iter().map(|item| (item.1.as_str(), item.2)).collect::<Vec<_>>(), [("East", true), ("West", true)]);
+    let (east, west) = (items.items[0].0, items.items[1].0);
+    assert!(filter(&[]).is_err());
+
+    // Without the option neither the list nor the choice; with it both, over locked cells.
+    page.protect(ProtectionTarget::Sheet(sheet), SheetAllowance::default(), None).unwrap();
+    assert!(matches!(list(), Err(Refusal::Protected(_))));
+    assert!(matches!(filter(&[east]), Err(Refusal::Protected(_))));
+    page.unprotect(ProtectionTarget::Sheet(sheet), None).unwrap();
+    page.protect(ProtectionTarget::Sheet(sheet), SheetAllowance { pivot: true, ..Default::default() }, None).unwrap();
+    filter(&[east]).unwrap();
+    assert_eq!(list().unwrap().items.iter().map(|item| item.2).collect::<Vec<_>>(), [true, false]);
+    let labels_of = |page: &Page| {
+        let at = |row| Key(page.sheet().0, page.sheet().1, row, at.3);
+        let cells = query::Cells { interest: Interest::Area(Area(at(4), at(9))) };
+        let cells = query::Cells::decode(page.port.ask(cells.request(), BUDGET).unwrap()).unwrap().body.cells;
+        cells.into_iter().map(|cell| cell.text).filter(|text| !text.is_empty()).collect::<Vec<_>>()
+    };
+    let labels = || labels_of(&page);
+    assert_eq!(labels(), ["East", "Grand Total"]);
+    assert_eq!((page.input(at.2 + 1, at.3), page.input(at.2 + 1, at.3 + 1)), ("East".into(), "5".into()), "the formula bar");
+    // Refresh is grey in Excel with the option too.
+    let refresh = ModelChange::RefreshPivot { at, expected: page.book().stamp };
+    assert!(matches!(page.commit(refresh), Err(Refusal::Protected(_))));
+
+    page.host.with_session(SelectionCause::History, |book| {
+        assert!(book.dispatch(calc_host::SkinIntent::Undo).accepted());
+    });
+    assert_eq!(labels(), ["East", "West", "Grand Total"]);
+    filter(&[west]).unwrap();
+    assert_eq!(labels_of(&page.reopened()), ["West", "Grand Total"]);
+}
