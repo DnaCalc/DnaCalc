@@ -25274,10 +25274,31 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Alt Text of a shape is written in its window, read back there and told to a screen reader",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertIllustrations.ShapesInsertGallery", "TabInsert.GroupInsertIllustrations.ShapesInsertGallery.ellipse"]),
+            Action::Wait(Check::Rendered("[data-dnacalc=draw-surface]", true)),
+            Action::Drag("[data-cell=B3]", "[data-cell=D8]"),
+            Action::Wait(Check::Rendered("[data-worksheet-shape^='Oval'][data-object-selected=true]", true)),
+            Action::Ribbon("shape-format", &["TabSetDrawingTools.TabDrawingToolsFormat.GroupAltText.AltTextPaneRibbon"]),
+            Action::Wait(Check::Rendered("[data-dialog='alt-text'][data-dialog-ready=true]", true)),
+            Action::Keys("[data-field='alt-text.text']", "The goal"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-worksheet-shape^='Oval'][aria-label='The goal']", true)),
+            Action::ContextClick("[data-worksheet-shape^='Oval']", false),
+            Action::Click("[data-dnacalc=worksheet-object-menu] [data-command='classic.alt-text']"),
+            Action::Wait(Check::Rendered("[data-dialog='alt-text'][data-dialog-ready=true]", true)),
+            Action::Wait(Check::Value("[data-field='alt-text.text']", "The goal")),
+            Action::Click("dialog-cancel"),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 665;
+const DIALOG_CASES: usize = 666;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29874,4 +29895,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-navigation-pane", 662),
     dialog_single_case("classic-cell-checkbox", 663),
     dialog_single_case("classic-convert-notes", 664),
+    dialog_single_case("classic-alt-text", 665),
 ];
