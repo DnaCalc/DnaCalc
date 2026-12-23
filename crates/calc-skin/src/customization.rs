@@ -10,8 +10,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-/// Which of Excel's two settings files the bytes are. The grammar is the same; the name of the file
-/// written back differs.
+/// Which of Excel's two settings files the bytes are. The grammar is the same. An export begins with one
+/// command element before the document element, which the settings file does not have, and the name of the
+/// file written back differs. A file is read in either form whatever format is named; the format decides
+/// the form that is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CustomizationFormat {
     /// `Excel.officeUI`, the file Excel keeps for a person.
