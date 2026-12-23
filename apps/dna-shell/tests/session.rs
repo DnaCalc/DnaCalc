@@ -175,6 +175,32 @@ fn run_macro_is_available_in_the_workbook_command_table() {
     assert!(page.session.command("macro.run").is_err());
 }
 
+/// Native-only: links the workbook service to exercise the shell's command table.
+#[test]
+fn dc_sei2d__go_to_finds_every_ribbon_command_by_its_caption_and_says_where_it_is() {
+    let page = Page::open();
+    let ribbon = dna_kit::ribbon::RibbonProfile::excel().resolve();
+    let leaves = ribbon.leaves();
+    let find = |text: &str| dna_kit::search::found(page.session, &leaves, text);
+    let ready: Vec<String> = page.session.search("").iter().map(|spec| spec.id.to_string()).collect();
+    let mut live = 0;
+    for leaf in leaves.iter().filter(|leaf| ready.contains(&leaf.command)) {
+        live += 1;
+        let run = find(&leaf.label).into_iter().map(|found| found.run).find(|run| run.command.as_str() == leaf.command && run.args == leaf.args);
+        assert!(run.is_some(), "{leaf:?}");
+    }
+    assert!(live > 900, "{live} of {}", leaves.len());
+    // Its own caption is enough for Enter; the words of its tab narrow the list.
+    let bold = find("bold");
+    assert_eq!((bold[0].label.as_str(), bold[0].location.as_deref(), bold[0].keys.contains("Ctrl+B")), ("Bold", Some("Home > Font"), true));
+    assert_eq!(dna_kit::search::exact(&bold, " Bold ").unwrap().command.as_str(), "grid.bold");
+    let landscape = find("page landscape");
+    assert_eq!(landscape[0].location.as_deref(), Some("Page Layout > Page Setup > Orientation"));
+    // A command without a place on the ribbon is found too, and nothing is found for no words.
+    assert!(find("open the selected").iter().all(|found| found.location.is_none()));
+    assert!(find(" ").is_empty());
+}
+
 const MACRO_FIXTURE: &[u8] =
     include_bytes!("../../../crates/calc-doc/tests/fixtures/vba_udf_names/local.xlsm");
 

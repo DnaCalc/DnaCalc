@@ -258,6 +258,16 @@ pub struct Tip {
     pub hidden: bool,
 }
 
+/// A place of the ribbon that runs a command, as a search lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Leaf {
+    pub label: String,
+    /// The captions of what holds it, from its tab: `Data > Outline > Group`.
+    pub location: String,
+    pub command: String,
+    pub args: Value,
+}
+
 /// The profile as one ordered list, in reading order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Resolved {
@@ -615,6 +625,33 @@ impl Resolved {
                 Some(Tip { path, label: control.label.clone(), action, args: control.args.clone(), hidden: control.hidden })
             })
             .collect()
+    }
+
+    /// The places of the tabs that a press runs, contextual tabs last. A command with a place on two tabs is there
+    /// twice.
+    pub fn leaves(&self) -> Vec<Leaf> {
+        let mut leaves = Vec::new();
+        for control in &self.controls {
+            let on_tab = matches!(control.section, Section::Tabs | Section::Contextual(_));
+            let Some(command) = control.command.as_ref().filter(|_| on_tab && control.kind != ControlKind::Combo) else { continue };
+            let mut holders = Vec::new();
+            let mut hidden = control.hidden || control.uncaptioned;
+            let mut at = control;
+            while let Some(holder) = at.parent.as_deref().and_then(|parent| self.control(parent)) {
+                hidden |= holder.hidden;
+                if !holder.uncaptioned && !holder.label.is_empty() {
+                    holders.push(holder.label.as_str());
+                }
+                at = holder;
+            }
+            if !hidden {
+                holders.reverse();
+                leaves.push(Leaf {
+                    label: control.label.clone(), location: holders.join(" > "), command: command.clone(), args: control.args.clone(),
+                });
+            }
+        }
+        leaves
     }
 
     pub fn control(&self, key: &str) -> Option<&Control> {

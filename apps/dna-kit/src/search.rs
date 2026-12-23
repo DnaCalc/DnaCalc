@@ -1,0 +1,66 @@
+//! Go To (Alt+Q): the commands and the ribbon's places that match what is typed.
+
+use crate::commands::CommandId;
+use crate::{Invocation, Session, ribbon::Leaf};
+
+/// How many lines the list has at most.
+const LINES: usize = 10;
+
+/// One line of the list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Found {
+    pub label: String,
+    /// Where on the ribbon it is, for a place of the ribbon.
+    pub location: Option<String>,
+    pub keys: String,
+    pub run: Invocation,
+}
+
+/// What can run now and matches `text`. A place of the ribbon matches by its own caption or, with what is typed after
+/// it, by the captions of what holds it. A command that has a place on the ribbon is listed there, not once more.
+pub fn found(session: Session, leaves: &[Leaf], text: &str) -> Vec<Found> {
+    let text = text.trim().to_lowercase();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let ready = session.search("");
+    let keys = |command: &CommandId| session.chords_for(command).iter().map(ToString::to_string).collect::<Vec<_>>().join(" / ");
+    let mut found: Vec<Found> = Vec::new();
+    for leaf in leaves {
+        let label = leaf.label.trim_end_matches("...").to_lowercase();
+        let location = leaf.location.to_lowercase();
+        if !words.iter().any(|word| label.contains(word)) || !words.iter().all(|word| label.contains(word) || location.contains(word)) {
+            continue;
+        }
+        let Some(spec) = ready.iter().find(|spec| spec.id.as_str() == leaf.command) else { continue };
+        let run = Invocation { command: spec.id.clone(), args: leaf.args.clone() };
+        // Two tabs may hold the same place.
+        if !found.iter().any(|other| other.run == run) {
+            let keys = if leaf.args.is_null() { keys(&spec.id) } else { String::new() };
+            found.push(Found { label: leaf.label.clone(), location: Some(leaf.location.clone()), keys, run });
+        }
+    }
+    let placed: Vec<_> = found.iter().map(|found| found.run.command.clone()).collect();
+    found.extend(session.search(&text).into_iter().filter(|spec| !placed.contains(&spec.id)).map(|spec| Found {
+        label: spec.label.to_string(), location: None, keys: keys(&spec.id), run: Invocation::of(spec.id),
+    }));
+    // What begins with the words comes first, then what has them all in its own caption.
+    found.sort_by_cached_key(|found| {
+        let label = found.label.to_lowercase();
+        (!label.starts_with(&text), !words.iter().all(|word| label.contains(word)), label)
+    });
+    found
+}
+
+/// The one that Enter runs: its caption or its command is exactly what is typed.
+pub fn exact(found: &[Found], text: &str) -> Option<Invocation> {
+    let text = text.trim();
+    let named = |label: &str| label.trim_end_matches("...").eq_ignore_ascii_case(text.trim_end_matches("..."));
+    found.iter().find(|found| named(&found.label) || found.run.command.as_str().eq_ignore_ascii_case(text)).map(|found| found.run.clone())
+}
+
+/// The lines that are shown.
+pub fn first(found: Vec<Found>) -> Vec<Found> {
+    found.into_iter().take(LINES).collect()
+}
