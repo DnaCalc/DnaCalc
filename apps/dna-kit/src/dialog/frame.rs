@@ -605,6 +605,7 @@ pub fn mount(session: Session) -> impl IntoView {
         close_left(session);
     });
     crate::dialogs::edit_ranges::follow_refusals(session);
+    super::canvas::warm_after(std::time::Duration::from_secs(3));
     view! { <Show when=move || drawing.get()>{mount_where(session, true)}</Show> }
 }
 

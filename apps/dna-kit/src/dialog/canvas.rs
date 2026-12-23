@@ -118,8 +118,20 @@ fn hole(session: Session, host: Host, family: &'static Family, handle: Handle, r
     }.into_any()
 }
 
+/// Compiles the forms library after `wait`, so that a dialog opens at once. It holds the page for a moment.
+pub(super) fn warm_after(wait: std::time::Duration) {
+    set_timeout(|| {
+        if !untrack(dna_forms::ready) {
+            // A form that can't start says why itself.
+            let _ = dna_forms::warm();
+        }
+    }, wait);
+}
+
 /// The dialog's tabs, fields, messages and buttons.
 pub(super) fn body(session: Session, host: Host, family: &'static Family, waiting: AnyView, message: AnyView) -> AnyView {
+    // The dialog shows its title before the library holds the page, where it is not compiled yet.
+    warm_after(std::time::Duration::from_millis(20));
     let handle = Handle::default();
     let room = RwSignal::new(BTreeMap::<FieldId, (f32, f32)>::new());
     // The layout is worked out again only when a field, a caption or the room of a hole changes.
