@@ -135,6 +135,8 @@ struct Walk<'n, 'd> {
     /// The workbook's links to other workbooks: each link's number and its target's file name in
     /// upper case (dc-ylr).
     links: &'n [(u32, String)],
+    /// The formula took its file form when it was entered ([`held_file_form`]).
+    held: bool,
     /// Edits of the `=`-prefixed source, as (start, end, replacement) in UTF-16 code units.
     edits: Vec<(usize, usize, String)>,
     dynamic: bool,
@@ -335,6 +337,7 @@ impl Walk<'_, '_> {
                     && !token.text().eq_ignore_ascii_case("FALSE")
                     && function(token.text()).is_some()
                     && !absent_on_windows(token.text())
+                    && !self.held
                     && (self.name_formula)(None, token.text()).is_none()
                 {
                     self.insert(token.span().start, calc_catalogue::FUNCTION_VALUE_PREFIX);
@@ -876,6 +879,27 @@ pub fn file_form_with_links(
     )
 }
 
+/// [`file_form_with_links`] of a formula the model holds, for the save. One entered in this session took its file
+/// form then, so a bare name in it that is a function's too (`Rate`, once the name is deleted) is that name and no
+/// function's value (dc-v3ikr.10).
+pub(super) fn held_file_form(
+    formula: &FormulaText,
+    names: &[DefinedName],
+    links: &[(u32, String)],
+) -> Result<FileForm, FileFormError> {
+    walked_file_form(
+        formula,
+        &|_, text| {
+            names
+                .iter()
+                .find(|name| calc_doc_model::value::defined_names_equal(&name.name, text))
+                .map(|name| name.formula.as_str())
+        },
+        links,
+        formula.is_form_explicit(),
+    )
+}
+
 /// The same file-form walk with a caller's scoped name lookup. This lets authored
 /// snapshots and pending batches use the canonical name table without flattening it.
 /// The first callback argument is an explicit sheet qualifier, or `None` for the caller's scope.
@@ -883,6 +907,15 @@ pub fn file_form_with_lookup<'d>(
     formula: &FormulaText,
     name_formula: &dyn Fn(Option<&str>, &str) -> Option<&'d str>,
     links: &[(u32, String)],
+) -> Result<FileForm, FileFormError> {
+    walked_file_form(formula, name_formula, links, false)
+}
+
+fn walked_file_form<'d>(
+    formula: &FormulaText,
+    name_formula: &dyn Fn(Option<&str>, &str) -> Option<&'d str>,
+    links: &[(u32, String)],
+    held: bool,
 ) -> Result<FileForm, FileFormError> {
     let links: Vec<(u32, String)> = links
         .iter()
@@ -897,6 +930,7 @@ pub fn file_form_with_lookup<'d>(
     }
     let mut walk = Walk {
         name_formula,
+        held,
         links: &links,
         edits: Vec::new(),
         dynamic: false,
@@ -925,6 +959,7 @@ pub fn file_form_with_lookup<'d>(
                 Some(operand) => {
                     let mut inside = Walk {
                         name_formula,
+                        held,
                         links: &links,
                         edits: Vec::new(),
                         dynamic: false,

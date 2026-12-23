@@ -2859,7 +2859,9 @@ mod parallel {
                     break;
                 }
                 let node = work.order[at];
-                process(state, inputs, work, node, &mut *observer);
+                if released_first(state, inputs, work, node, observer) {
+                    process(state, inputs, work, node, &mut *observer);
+                }
             }
         } else {
             let attempts = evaluate_level(state, inputs, work, positions, locals);
@@ -2879,6 +2881,9 @@ mod parallel {
                     break;
                 }
                 let node = work.order[*at];
+                if !released_first(state, inputs, work, node, observer) {
+                    continue;
+                }
                 match attempt {
                     Ok(Attempt::Done(done)) => stage(state, inputs, work, node, done),
                     // Evaluated again here, in its place in the order.
@@ -2887,6 +2892,20 @@ mod parallel {
             }
         }
         drain(state, inputs, work, observer);
+    }
+
+    /// Evaluates the formulas an earlier formula of the level released, before `node`: `node` may read one of
+    /// them, which then waits on `node` (a circular reference only the evaluations find). Whether `node` is still
+    /// to be evaluated.
+    fn released_first(
+        state: &EngineState,
+        inputs: &ModelRoot,
+        work: &mut RecalcWork,
+        node: NodeId,
+        observer: &mut dyn ReadObserver,
+    ) -> bool {
+        drain(state, inputs, work, observer);
+        work.failure.is_none() && !work.progress.is_evaluated(node) && !work.waits_on.contains_key(&node)
     }
 
     /// Evaluates the formulas released from waiting, as the one-thread route takes them before

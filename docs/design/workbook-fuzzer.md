@@ -45,6 +45,7 @@ as it is, and a case whose right answer only Excel knows goes to Excel without b
 | undo | Undoing every step gives each earlier state, redoing gives each later one | History |
 | there-and-back | Inserting and deleting a row, or renaming a sheet and back, changes nothing | Structural edits, formula text |
 | reentry | The formula text a cell shows, entered again, gives the same formula and value | The formula bar, parser and printer |
+| modelled | Each step the recalculation's scheduler takes is one the TLA+ model of the scheduler allows | Scheduling the model rules out |
 
 What Excel itself leaves open is not compared: arrays that contend for the same cells, circular references, and
 arrays that feed themselves. These are counted as `left_out`.

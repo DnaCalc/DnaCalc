@@ -187,7 +187,13 @@ fn build(
             entries = left;
         }
         for (name, cell, entry) in entries {
-            if let Err(why) = apply(session, &Step::Set { cell, entry }, drive) {
+            // A formula typed beside a table makes the table longer, which the workbook as described is not.
+            let table = (case.sheets.iter()).any(|sheet| sheet.name == cell.sheet && !sheet.tables.is_empty());
+            let entered = match prepared(session, &cell, &entry) {
+                Ok(edits) if table => send(session, SkinIntent::Edit { edits }, drive),
+                _ => apply(session, &Step::Set { cell, entry }, drive),
+            };
+            if let Err(why) = entered {
                 refused.push((name, why));
             }
         }

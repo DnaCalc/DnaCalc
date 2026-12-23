@@ -1,0 +1,36 @@
+{
+  "case": "opened-spill-copied",
+  "description": "after step 1 [\"copy\",\"Q1!C7:E11\",\"Q1!A11\"]: constant of Q1!C15: None, not Some(\"e:2042\")",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/step/formula",
+    "case": "opened-spill-copied",
+    "detail": "after step 1 [\"copy\",\"Q1!C7:E11\",\"Q1!A11\"]: constant of Q1!C15: None, not Some(\"e:2042\")",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 111,
+    "signature": "loaded | constant | copy | =EXPAND(R,N,N)"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "copy",
+      "Q1!C7:E11",
+      "Q1!A11"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "D11": "=EXPAND($B$8:B9,4,4)"
+        },
+        "name": "Q1"
+      }
+    ]
+  }
+}

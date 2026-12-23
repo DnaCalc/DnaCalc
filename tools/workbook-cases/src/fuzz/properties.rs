@@ -816,6 +816,9 @@ impl Checker<'_> {
                 {
                     continue;
                 }
+                let stored = |session: &HostSession| calc_host::search::entry_text(session.host().model().cell(key));
+                let function_value = |text: &str| text.contains("_xleta.");
+                let before = stored(&session);
                 let mut drive = Drive::default();
                 let step = [json!("formula"), json!(place), json!(formula)];
                 if let Err(why) = take(&mut session, &step, &mut drive) {
@@ -826,6 +829,11 @@ impl Checker<'_> {
                         kind,
                         detail,
                     });
+                    return Ok(());
+                }
+                // Once the name Rate is deleted, =Rate typed again is the function RATE.
+                if function_value(&stored(&session)) && !function_value(&before) {
+                    self.out.skipped += 1;
                     return Ok(());
                 }
                 let state = state_of(&session, drive, None)?;
