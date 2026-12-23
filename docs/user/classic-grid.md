@@ -261,6 +261,7 @@ All behaviour described here is verified from the application code (`apps/dna-ca
 
 - **Clicking a hyperlink cell:** Clicking a cell with a hyperlink selects the cell rather than opening the link directly; follow links via the review marker or **Manage Rules & review** (`dc-971p`).
 - **No hyperlink authoring UI:** Hyperlinks cannot be created or edited from the UI (`dc-971p`).
+- **Notes that stay open:** Show/Hide Note leaves the note of the active cell open; Show All Notes opens every note of the sheet. The box stands where the workbook puts it, with its size, fill color and text formats, and a new note gets the size and place Excel gives it. With Page Setup > Sheet > Comments and notes set to `As displayed on sheet`, the notes left open by Show/Hide Note print there too (`dc-971p.57`).
 - **Comment/note limits:** Threaded comments with `@mentions` or unsupported metadata are read-only, a cell with an existing note/comment disables creating another root note/comment, and hover only shows the marker's `title` preview rather than a floating rich note box (`dc-971p`).
 
 ---

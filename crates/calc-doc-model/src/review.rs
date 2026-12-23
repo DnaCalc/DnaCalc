@@ -49,6 +49,73 @@ pub struct ReviewNote {
     pub compatibility: bool,
     /// The note stands open beside its cell.
     pub shown: bool,
+    /// Where the note's box stands and its color; `None` for the box Excel gives a new note.
+    pub frame: Option<NoteFrame>,
+}
+
+/// The box of a note. Its corners count from the note's cell, so the box goes along when the note moves.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NoteFrame {
+    pub from: NoteCorner,
+    pub to: NoteCorner,
+    /// `RRGGBB`, `none` for a box without a fill, or `None` for the color of a new note.
+    pub fill: Option<String>,
+}
+
+/// A corner of a note's box: the cell it is in, counted from the note's cell, and the offset in that cell in pixels at
+/// 100 %.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NoteCorner {
+    pub columns: i32,
+    pub dx: u32,
+    pub rows: i32,
+    pub dy: u32,
+}
+
+impl NoteFrame {
+    /// The box a note is saved with when nothing states one.
+    pub fn unstated(at: CellKey) -> Self {
+        let top = (at.row() - 1).min(crate::value::MAX_ROWS - 4);
+        let left = at.column().min(crate::value::MAX_COLUMNS - 4);
+        Self::of_anchor(at, [left, 15, top, 2, left + 3, 31, top + 3, 9], None)
+    }
+
+    /// The box of the note at `at` from the eight numbers of its `x:Anchor`: column, offset, row and offset of the top
+    /// left corner and then of the bottom right one, counted from 0.
+    pub fn of_anchor(at: CellKey, [left, dx, top, dy, right, dx2, bottom, dy2]: [u32; 8], fill: Option<String>) -> Self {
+        let corner = |column: u32, dx, row: u32, dy| NoteCorner {
+            columns: column as i32 + 1 - at.column() as i32,
+            dx,
+            rows: row as i32 + 1 - at.row() as i32,
+            dy,
+        };
+        Self { from: corner(left, dx, top, dy), to: corner(right, dx2, bottom, dy2), fill }
+    }
+
+    /// The numbers of `x:Anchor` for the note at `at`, kept inside the worksheet.
+    pub fn anchor(&self, at: CellKey) -> [u32; 8] {
+        use crate::value::{MAX_COLUMNS, MAX_ROWS};
+        let place = |from: u32, by: i32, max: u32| (i64::from(from) - 1 + i64::from(by)).clamp(0, i64::from(max) - 1) as u32;
+        let corner = |corner: NoteCorner| [
+            place(at.column(), corner.columns, MAX_COLUMNS), corner.dx,
+            place(at.row(), corner.rows, MAX_ROWS), corner.dy,
+        ];
+        let ([a, b, c, d], [e, f, g, h]) = (corner(self.from), corner(self.to));
+        [a, b, c, d, e, f, g, h]
+    }
+
+    /// The box after rows or columns were inserted or deleted, for the note that went from `at` to `to`: each corner
+    /// goes with its cell, as Excel writes it.
+    pub(crate) fn moved(&self, edit: crate::AxisEdit, at: CellKey, to: CellKey) -> Self {
+        let mut anchor = self.anchor(at);
+        for corner in match edit.axis() {
+            crate::Axis::Columns => [0, 4],
+            crate::Axis::Rows => [2, 6],
+        } {
+            anchor[corner] = crate::structural::kept_position(edit, anchor[corner] + 1) - 1;
+        }
+        Self::of_anchor(to, anchor, self.fill.clone())
+    }
 }
 
 /// Plain compatibility text for readers that do not understand threaded comments.

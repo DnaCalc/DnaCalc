@@ -25657,9 +25657,9 @@ fn dc_971p_38__imported_note_identities_rich_text_and_boxes_follow_a_three_cycle
     book.save(&SavePolicy::default(), &mut output).unwrap();
     let xml = part_text(&output, &vml);
     for (owner, row, anchor) in [
-        ("three", 3, "2, 15, 3, 2, 5, 31, 6, 9"),
-        ("one", 1, "2, 15, 1, 2, 5, 31, 4, 9"),
-        ("two", 2, "2, 15, 2, 2, 5, 31, 5, 9"),
+        ("three", 3, "2, 15, 2, 10, 4, 31, 6, 9"),
+        ("one", 1, "2, 15, 0, 10, 4, 31, 4, 9"),
+        ("two", 2, "2, 15, 1, 10, 4, 31, 5, 9"),
     ] {
         let start = xml.find(&format!("data-owner=\"{owner}\"")).unwrap();
         let shape = &xml[start..start + xml[start..].find("</v:shape>").unwrap()];
@@ -25716,7 +25716,7 @@ fn dc_971p_38__imported_note_identities_rich_text_and_boxes_follow_a_three_cycle
         ("<x:Row>1</x:Row>", "<x:Row>1</x:Row><x:Row>1</x:Row>"),
         ("</v:shapetype>", "<v:shape id=\"nested\"/></v:shapetype>"),
         (
-            "<x:Anchor>2, 15, 1, 2, 5, 31, 4, 9</x:Anchor>",
+            "<x:Anchor>2, 15, 0, 10, 4, 31, 4, 9</x:Anchor>",
             "<x:Anchor>2, 15, 1</x:Anchor>",
         ),
     ] {

@@ -1,6 +1,6 @@
 //! Authored review operations share the workbook transaction, history and save route.
 use crate::{CellEdit, HostState};
-use calc_doc_model::{NoteStylePatch, ReviewNote, ReviewSource};
+use calc_doc_model::{NoteFrame, NoteStylePatch, ReviewNote, ReviewSource};
 use calc_value::{CellKey, ReferenceLike, SheetId};
 use std::collections::BTreeSet;
 
@@ -159,6 +159,7 @@ pub(crate) fn prepare(
                     annotated: false,
                     compatibility: false,
                     shown: false,
+                    frame: None,
                 });
                 if root {
                     let part = part_for(host, at.sheet(), &notes, false)?;
@@ -188,6 +189,7 @@ pub(crate) fn prepare(
                         annotated: false,
                         compatibility: true,
                         shown: false,
+                        frame: None,
                     });
                 }
             } else {
@@ -202,6 +204,7 @@ pub(crate) fn prepare(
                     annotated: false,
                     compatibility: false,
                     shown: false,
+                    frame: Some(new_frame(host, at)),
                 });
             }
         }
@@ -275,6 +278,31 @@ pub(crate) fn prepare(
             notes,
         }])
     }
+}
+/// The box of a note. One that no box was stated for gets the box it is saved with.
+pub fn note_frame(note: &ReviewNote) -> NoteFrame {
+    note.frame.clone().unwrap_or_else(|| NoteFrame::unstated(note.at))
+}
+
+/// The box Excel gives a new note: 144 by 79 pixels, 15 pixels to the right of the cell, and 10 pixels below the top of the
+/// row above it, or 2 below the top of the first row (read from notes in workbooks Excel saved, dc-971p.57).
+fn new_frame(host: &HostState, at: CellKey) -> NoteFrame {
+    use calc_doc_model::value::{MAX_COLUMNS, MAX_ROWS};
+    const PIXELS_PER_POINT: f64 = 96.0 / 72.0;
+    let walk = |start: u32, offset: u32, length: u32, max: u32, size: &dyn Fn(u32) -> f64| {
+        let (mut index, mut left) = (start, f64::from(offset + length));
+        while index < max && left >= size(index) {
+            left -= size(index);
+            index += 1;
+        }
+        (index, left.round() as u32)
+    };
+    let sheet = at.sheet();
+    let left = (at.column() + 1).min(MAX_COLUMNS - 3);
+    let (top, dy) = if at.row() == 1 { (1, 2) } else { ((at.row() - 1).min(MAX_ROWS - 4), 10) };
+    let (right, dx2) = walk(left, 15, 144, MAX_COLUMNS, &|column| (host.column_points(sheet, column) * PIXELS_PER_POINT).round());
+    let (bottom, dy2) = walk(top, dy, 79, MAX_ROWS, &|row| (host.row_points(sheet, row) * PIXELS_PER_POINT).round());
+    NoteFrame::of_anchor(at, [left - 1, 15, top - 1, dy, right - 1, dx2, bottom - 1, dy2], None)
 }
 fn check_text(text: &str) -> Result<(), String> {
     if text.encode_utf16().count() > 32767 {

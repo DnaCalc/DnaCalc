@@ -17,3 +17,6 @@ mod userforms;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "userforms.rs"]
 mod userforms_on_calcforms;
+
+#[path = "event_answers.rs"]
+mod event_answers;
