@@ -166,7 +166,7 @@ Excel 16.0.20625, 2026-12-23, `commands.tsv`. The ribbon's own commands (`Comman
 - With "Use AutoFilter" but not "Sort", choosing a sort does nothing and says nothing.
 - With both ticked the sort is taken when all cells are unlocked (read from Undo; the visible values were equal). With one locked cell in the range: the message.
 
-## Format cells, links, notes and PivotTables (dc-5m6h8, parts 2 to 4)
+## Format cells, links, notes, PivotTables and scenarios (dc-5m6h8, parts 2 to 5)
 
 Excel 16.0.20625, 2026-12-23, `commands2.tsv`, asked the same way. Rows "by code" went through the object model, the others through the ribbon's command.
 
@@ -197,9 +197,12 @@ grey. Clear Comments shows as enabled in every case, but running it by its comma
   What a person's clicks in the PivotTable do is not asked yet.
 - "Edit objects" makes no difference.
 
+**"Edit scenarios"**, by code, two scenarios made before protecting, the changing cell unlocked: ticked, everything works. Not ticked, a scenario with "Prevent
+changes" can be shown but not changed or deleted; one without it can be shown, changed and deleted; adding a scenario works. Scenario Manager is enabled in both cases.
+
 **The apostrophe** (`apostrophe.tsv`, on a sheet that is not protected): `PrefixCharacter` of a range is `'` when all its cells have one, and Null when some do. A cell
 typed as `'5` keeps the apostrophe when it gets the style Good or Normal, another number format or bold, and when it is copied. Clear Formats takes the
 apostrophe away and leaves the text "5".
 
 Not answered yet: the value list and the Text, Number and color filters from the arrow, right-click > Filter, Format Painter on the protected
-sheet, a person's clicks in a PivotTable, and parts 5, 7 and 8.
+sheet, a person's clicks in a PivotTable, Scenario Manager's own list with a hidden scenario, and parts 7 and 8.

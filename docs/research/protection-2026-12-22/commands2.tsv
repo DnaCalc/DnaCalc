@@ -111,3 +111,19 @@ Use PivotTable no protection, Edit objects False	by code: page filter to x	by co
 Use PivotTable no protection, Edit objects False	by code: move kind to columns	by code			rows 3 total 1	rows 5 total 1
 Use PivotTable no protection, Edit objects False	by code: take who out	by code			rows 5 total 1	rows 3 total 3
 Use PivotTable no protection, Edit objects False	by code: refresh by code	by code			rows 3 total 3	rows 3 total 3
+Edit scenarios True	ScenarioManager	enabled, not pressed				
+Edit scenarios True, Prevent changes True	by code: show	by code			scenarios 2 A1 1	scenarios 2 A1 2
+Edit scenarios True, Prevent changes True	by code: change	by code			scenarios 2 A1 2	scenarios 2 A1 2
+Edit scenarios True, Prevent changes True	by code: delete	by code			scenarios 2 A1 2	scenarios 1 A1 2
+Edit scenarios True, Prevent changes False	by code: show	by code			scenarios 1 A1 2	scenarios 1 A1 2
+Edit scenarios True, Prevent changes False	by code: change	by code			scenarios 1 A1 2	scenarios 1 A1 2
+Edit scenarios True, Prevent changes False	by code: delete	by code			scenarios 1 A1 2	scenarios 0 A1 2
+Edit scenarios True	by code: add	by code				scenarios 1
+Edit scenarios False	ScenarioManager	enabled, not pressed				
+Edit scenarios False, Prevent changes True	by code: show	by code			scenarios 2 A1 1	scenarios 2 A1 2
+Edit scenarios False, Prevent changes True	by code: change	by code		Unable to get the ChangeScenario property of the Scenario class	scenarios 2 A1 2	scenarios 2 A1 2
+Edit scenarios False, Prevent changes True	by code: delete	by code		Unable to get the Delete property of the Scenario class	scenarios 2 A1 2	scenarios 2 A1 2
+Edit scenarios False, Prevent changes False	by code: show	by code			scenarios 2 A1 2	scenarios 2 A1 2
+Edit scenarios False, Prevent changes False	by code: change	by code			scenarios 2 A1 2	scenarios 2 A1 2
+Edit scenarios False, Prevent changes False	by code: delete	by code			scenarios 2 A1 2	scenarios 1 A1 2
+Edit scenarios False	by code: add	by code				scenarios 2
