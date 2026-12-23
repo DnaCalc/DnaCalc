@@ -211,7 +211,7 @@ of 16,000 rows took 177 and 152 s before (a third run was stopped at 300 s), and
 | 4,000 | 8,000 → 2 | 64,016,000 → 16,000 |
 
 These counts come from a temporary program with the two versions of the engine. `growth-counts.tsv` holds
-the counts of `4860c5ded` still; its `table` rows need the next run of `bench --growth --counts`.
+the counts of the timing baseline below.
 
 - **Answers:** all 24,492 formula values of the four calculations are the same bits, and SkyGen's 6,123
   cells match Excel before and after. The oracle corpus (78,368 of 78,392 pass) and the function bank
@@ -225,4 +225,82 @@ the counts of `4860c5ded` still; its `table` rows need the next run of `bench --
 
 ## Timing baseline
 
-None yet (dc-zf3n3).
+Recorded on 23 December 2026 at `ef90ed1a1` (dc-zf3n3), on dna-koderbot (16 Haswell cores, Linux, rustc 1.94.1),
+one thread, with nothing else running. Later steps are compared with this. Every calculated value was checked and
+no run failed. Beside it, at the same commit, the oracle corpus passed 78,368 of 78,392 formula cells (14 circular
+and 10 awaiting capture make up the rest), and the function bank matched 4,979,830 of 4,982,165 rows, with 462 of
+509 functions exact on every counted row.
+
+### The growth shapes
+
+`cargo xtask bench --growth --threads 1`, twice. Processor seconds, the medians of round 1 / round 2, at each
+shape's largest size.
+
+| Shape | Formulas or rows | Open | First calculation | Full recalculation | Edit | Save |
+|---|---:|---:|---:|---:|---:|---:|
+| chain | 1,000,000 | 7.50 / 7.36 | 8.49 / 8.13 | 7.23 / 7.18 | 6.32 / 6.20 | 5.83 / 5.81 |
+| fan | 1,000,000 | 5.51 / 5.63 | 7.16 / 7.47 | 6.97 / 6.92 | 6.59 / 6.77 | 5.95 / 5.87 |
+| lookup | 1,000,000 | 9.88 / 9.89 | 34.22 / 32.63 | 34.04 / 33.64 | 29.76 / 29.79 | 11.20 / 11.20 |
+| sumifs | 1,000,000 | 5.78 / 5.89 | 30.23 / 30.25 | 29.91 / 30.09 | 30.44 / 31.13 | 5.60 / 5.60 |
+| column | 1,000,000 | 5.59 / 5.72 | 18.33 / 18.41 | 17.94 / 18.08 | 17.94 / 17.40 | 6.27 / 6.20 |
+| spill | 1,000,000 | 10.98 / 10.84 | 10.31 / 10.18 | 9.32 / 9.08 | 9.09 / 8.36 | 11.05 / 10.91 |
+| volatile | 1,000,000 | 5.78 / 5.58 | 10.03 / 9.46 | 9.31 / 8.66 | 8.95 / 8.87 | 5.91 / 5.74 |
+| sheets | 1,000,000 | 8.72 / 8.36 | 9.57 / 9.24 | 7.96 / 7.37 | 7.19 / 7.00 | 6.50 / 6.48 |
+| distinct | 1,000,000 | 13.53 / 13.54 | 12.37 / 12.36 | 9.41 / 9.09 | 9.08 / 9.21 | 8.49 / 8.28 |
+| share | 16,000 | 0.316 / 0.309 | 144 / 121 | 138 / 125 | 151 / 133 | 24.59 / 20.73 |
+| share-helper | 1,000,000 | 17.61 / 16.97 | 18.76 / 17.89 | 14.60 / 14.27 | 8.96 / 8.37 | 14.23 / 14.27 |
+| prefix | 16,000 | 0.179 / 0.176 | 7.80 / 7.81 | 6.25 / 6.24 | 7.86 / 7.71 | 0.238 / 0.226 |
+| window | 1,000,000 | 12.43 / 12.75 | 10.31 / 9.68 | 7.82 / 8.07 | 0.0730 / 0.0655 | 8.03 / 7.85 |
+| literal | 1,000,000 | 9.90 / 9.75 | 16.89 / 17.17 | 7.08 / 6.98 | 0.0379 / 0.0374 | 9.67 / 9.51 |
+| fixed | 1,000,000 | 9.46 / 9.40 | 7.11 / 7.05 | 5.74 / 5.53 | 0.0397 / 0.0388 | 8.25 / 8.19 |
+| table | 16,000 | 0.0929 / 0.0933 | 0.0825 / 0.0809 | 0.0580 / 0.0583 | 0.0602 / 0.0594 | 0.125 / 0.121 |
+| exact | 16,000 | 0.152 / 0.147 | 6.47 / 6.63 | 6.62 / 6.63 | 6.50 / 6.61 | 0.325 / 0.321 |
+
+Three shapes grow faster than their size. From 4,000 to 16,000 formulas, four times as many, a full
+recalculation of `share` takes 25 times as long, of `prefix` 15 times and of `exact` 14 times; saving `share`
+takes 22 times as long. All the others stay close to their size.
+
+### The twenty corpus workbooks
+
+`cargo xtask bench` on the workbooks of [bench-corpus-twenty.tsv](../../../tools/xtask-harness/bench-corpus-twenty.tsv), four times. Wall seconds: the middle of the four
+rounds' medians, with the lowest and the highest of them.
+
+| Workbook | Formulas | Open | Rebuild | Full recalculation | One-cell edit | Peak MB |
+|---|---:|---:|---:|---:|---:|---:|
+| Annex-4-policy-cost-allowance-methodology-v1.25.xlsx | 10,582 | 0.436 (0.431–0.467) | 0.431 (0.419–0.446) | 0.354 (0.349–0.391) | 0.250 (0.246–0.278) | 102 |
+| Annex-9-Levelisation-allowance-methodology-and-levelised-cap-levels-v1.11.xlsx | 32,880 | 0.845 (0.833–0.883) | 0.412 (0.399–0.452) | 0.316 (0.296–0.338) | 0.0625 (0.0583–0.0629) | 180 |
+| Default-tariff-cap-level-v1.31.xlsx | 165,810 | 3.84 (3.75–3.92) | 3.85 (3.56–4.04) | 3.02 (2.97–3.24) | 1.46 (1.41–1.55) | 773 |
+| benjamin_rogers__1035__Stock Performance Chart.xlsx | 3,175 | 0.0712 (0.0694–0.0736) | 0.323 (0.322–0.325) | 0.282 (0.278–0.307) | 0.308 (0.302–0.322) | 50 |
+| benjamin_rogers__1225__SkyGen Capital Market 041200.xlsx | 6,123 | 0.0586 (0.0583–0.0592) | 9.82 (9.69–9.92) | 9.90 (9.80–9.93) | 9.93 (9.70–10.31) | 54 |
+| chris_germany__1823__Dec_Daily_EST.xlsx | 3,249 | 0.0449 (0.0414–0.0492) | 0.0991 (0.0914–0.110) | 0.0485 (0.0457–0.0519) | 0.0416 (0.0399–0.0445) | 47 |
+| chris_germany__2031__AppalPay200112.xlsx | 20,619 | 0.371 (0.366–0.385) | 2.39 (2.35–2.45) | 2.16 (2.15–2.20) | 0.364 (0.353–0.377) | 397 |
+| chris_germany__2319__2001tran02.xlsx | 1,522 | 0.111 (0.104–0.119) | 0.0209 (0.0180–0.0244) | 0.0113 (0.0094–0.0121) | 0.0067 (0.0061–0.0078) | 49 |
+| chris_stokley__3950__EES_Schedule_June1.xlsx | 3,441 | 0.0863 (0.0811–0.0939) | 0.0520 (0.0490–0.0557) | 0.0376 (0.0342–0.0406) | 0.0040 (0.0035–0.0044) | 53 |
+| cooper_richey__4036__SNPI_AVE.xlsx | 2,240 | 0.0557 (0.0550–0.0579) | 0.0237 (0.0225–0.0273) | 0.0179 (0.0164–0.0203) | 0.0012 (0.0011–0.0013) | 39 |
+| drew_fossum__8884__14.2MM .xlsx | 1,854 | 0.0536 (0.0535–0.0560) | 0.0310 (0.0291–0.0327) | 0.0233 (0.0215–0.0243) | 0.0161 (0.0151–0.0171) | 44 |
+| joe_parks__14526__Capacity_rates.xlsx | 35,423 | 0.286 (0.279–0.294) | 0.482 (0.470–0.485) | 0.388 (0.381–0.391) | 0.210 (0.195–0.211) | 170 |
+| larry_may__21650__Balance Sheet0721.xlsx | 2,768 | 0.0450 (0.0448–0.0491) | 0.0312 (0.0302–0.0322) | 0.0224 (0.0220–0.0227) | 0.0019 (0.0018–0.0022) | 41 |
+| louise_kitchen__24174__customers.xlsx | 23,082 | 0.728 (0.689–0.744) | 1.30 (1.20–1.34) | 1.18 (1.11–1.23) | 0.299 (0.292–0.319) | 136 |
+| mary_fischer__25392__ClearSkypavout0302.xlsx | 1,377 | 0.0265 (0.0263–0.0277) | 0.0150 (0.0148–0.0153) | 0.0116 (0.0109–0.0123) | 0.0007 (0.0007–0.0007) | 36 |
+| mike_swerzbin__28058__Weekly Price Sheet 01 03 02.xlsx | 2,702 | 0.0573 (0.0547–0.0589) | 0.0379 (0.0364–0.0404) | 0.0300 (0.0294–0.0333) | 0.0152 (0.0149–0.0159) | 44 |
+| monika_causholli__28173__Correlations.xlsx | 3,242 | 0.0335 (0.0323–0.0342) | 0.0739 (0.0693–0.0768) | 0.0669 (0.0642–0.0684) | 0.0098 (0.0094–0.0100) | 43 |
+| phillip_allen__29437__Proforma.SeaBreeze.xlsx | 3,800 | 0.0336 (0.0321–0.0563) | 0.0391 (0.0374–0.0524) | 0.0307 (0.0284–0.0373) | 0.0157 (0.0146–0.0175) | 46 |
+| vkaminski__40853__ModelingProject.xlsx | 108,815 | 1.81 (1.80–1.85) | 3.17 (3.11–3.48) | 2.48 (2.47–2.82) | 2.88 (2.76–3.11) | 538 |
+| vkaminski__40923__Nordic_VAR_Module.xlsx | 26,576 | 1.26 (1.20–1.29) | 0.510 (0.505–0.582) | 0.366 (0.361–0.429) | 0.399 (0.381–0.458) | 185 |
+
+### How far the clock can be trusted
+
+- **Growth shapes:** half of the 320 medians differ by less than 1.7% between the rounds, and 9 by more than 10%.
+  `share` at 16,000 is the widest, 10% to 19%.
+- **The twenty:** two rounds were not enough. Proforma.SeaBreeze opened 64% slower in round 2, so rounds 3 and 4
+  were added, and they agree with round 1. Over the four rounds the typical range is 11%, and 13 of the 80 medians
+  range by more than 20%. All of those take about 0.1 s or less, but for Nordic_VAR_Module's edit (0.4 s).
+- The sum of the twenty is steadier: a full recalculation of all takes 20.6 to 21.3 s.
+- So a change of less than 10% in one workbook says nothing by itself. Time the old and the new version
+  alternately, and look at the counts, which do not vary.
+- A build ran on the machine for three minutes in round 1, during the `lookup` and `volatile` shapes. It left no
+  mark on the medians.
+
+`growth-counts.tsv` was counted again at this commit. Only its `table` rows changed: a calculation of 16,000
+rows now visits 96,004 while evaluating, where it visited 256,096,003. All rounds are kept in the evidence store under
+`bench/speed-baseline-20261223`.
