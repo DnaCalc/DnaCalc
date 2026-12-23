@@ -708,28 +708,64 @@ pub fn per_monitor_dpi_aware() {
     }
 }
 
-thread_local! {
-    /// The ids Windows gave the calling thread's timers, with the ids their owners asked for: a
-    /// timer with no window gets an id of the system's own choosing, whatever was asked.
-    static TIMERS: std::cell::RefCell<Vec<(usize, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
-}
+/// A repeating timer on the calling thread. The message loop ([`run_message_loop`]) reports it as
+/// [`ThreadMessage::Timer`] with the `id` it was started with.
+///
+/// It belongs to a window of its own, never seen. A timer without a window shares one set of ids with
+/// every other such timer of the thread, so an add-in's `KillTimer` or `SetTimer` with a stale id would
+/// stop it, and with it the calculation it drives.
+pub struct ThreadTimer(HWND);
 
-/// A repeating timer on the calling thread, whose `WM_TIMER` carries no window. The message loop
-/// ([`run_message_loop`]) reports it as [`ThreadMessage::Timer`] with the `id` it was started with.
-pub struct ThreadTimer(usize);
+const TIMER_CLASS: windows_sys::core::PCWSTR = windows_sys::core::w!("DnaCalcTimer");
 
 impl ThreadTimer {
-    pub fn start(id: usize, milliseconds: u32) -> Self {
-        let given = unsafe { SetTimer(std::ptr::null_mut(), id, milliseconds, None) };
-        TIMERS.with(|timers| timers.borrow_mut().push((given, id)));
-        Self(given)
+    pub fn start(id: usize, milliseconds: u32) -> Result<Self, String> {
+        let failed = |what: &str| format!("{what}: {}", std::io::Error::last_os_error());
+        unsafe {
+            let instance = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
+            let mut class: WNDCLASSW = std::mem::zeroed();
+            class.lpfnWndProc = Some(DefWindowProcW);
+            class.hInstance = instance;
+            class.lpszClassName = TIMER_CLASS;
+            // A second timer finds the class registered; any other failure shows at once below.
+            RegisterClassW(&class);
+            let window = CreateWindowExW(
+                0,
+                TIMER_CLASS,
+                std::ptr::null(),
+                0,
+                0,
+                0,
+                0,
+                0,
+                HWND_MESSAGE,
+                std::ptr::null_mut(),
+                instance,
+                std::ptr::null(),
+            );
+            if window.is_null() {
+                return Err(failed("the timer's window"));
+            }
+            let timer = Self(window);
+            if SetTimer(window, id, milliseconds, None) == 0 {
+                return Err(failed("SetTimer"));
+            }
+            Ok(timer)
+        }
+    }
+
+    /// Whether `window` is the window of a [`ThreadTimer`].
+    fn owns(window: HWND) -> bool {
+        let mut name = [0u16; 16];
+        let length = unsafe { GetClassNameW(window, name.as_mut_ptr(), name.len() as i32) };
+        name[..length.max(0) as usize].iter().copied().eq("DnaCalcTimer".encode_utf16())
     }
 }
 
 impl Drop for ThreadTimer {
     fn drop(&mut self) {
-        unsafe { KillTimer(std::ptr::null_mut(), self.0) };
-        TIMERS.with(|timers| timers.borrow_mut().retain(|(given, _)| *given != self.0));
+        // The window's timer ends with it.
+        unsafe { DestroyWindow(self.0) };
     }
 }
 
@@ -753,15 +789,14 @@ pub fn run_message_loop(
 ) {
     let mut message: MSG = unsafe { std::mem::zeroed() };
     while !stop() && unsafe { GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) } > 0 {
-        if message.hwnd.is_null() {
+        if message.message == WM_TIMER {
+            if !message.hwnd.is_null() && ThreadTimer::owns(message.hwnd) {
+                on_thread_message(ThreadMessage::Timer(message.wParam));
+                continue;
+            }
+            // Any other timer is an add-in's: one without a window still has a procedure to call.
+        } else if message.hwnd.is_null() {
             on_thread_message(match message.message {
-                WM_TIMER => ThreadMessage::Timer(TIMERS.with(|timers| {
-                    timers
-                        .borrow()
-                        .iter()
-                        .find(|(given, _)| *given == message.wParam)
-                        .map_or(message.wParam, |(_, asked)| *asked)
-                })),
                 crate::WM_BACKGROUND => ThreadMessage::Background,
                 other => ThreadMessage::Other(other),
             });
@@ -777,6 +812,34 @@ pub fn run_message_loop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Native-only: an add-in on this thread stops or replaces every timer that has no window.
+    #[test]
+    fn a_timer_survives_an_add_in_that_kills_timers_it_does_not_own() {
+        const ID: usize = 0x444e41;
+        thread_local!(static CALLED: Cell<bool> = const { Cell::new(false) });
+        unsafe extern "system" fn called(_: HWND, _: u32, _: usize, _: u32) {
+            CALLED.set(true);
+        }
+        let timer = ThreadTimer::start(ID, 1).unwrap();
+        for id in (0..=0xffff).chain([ID]) {
+            unsafe { KillTimer(std::ptr::null_mut(), id) };
+        }
+        let theirs = unsafe { SetTimer(std::ptr::null_mut(), ID, 1, Some(called)) };
+        let (ticks, started) = (Cell::new(0), Instant::now());
+        run_message_loop(
+            || ticks.get() >= 3 && CALLED.get() || started.elapsed() > Duration::from_secs(5),
+            |message| {
+                if message == ThreadMessage::Timer(ID) {
+                    ticks.set(ticks.get() + 1);
+                }
+            },
+        );
+        unsafe { KillTimer(std::ptr::null_mut(), theirs) };
+        drop(timer);
+        assert!(ticks.get() >= 3, "the timer ticked {} times", ticks.get());
+        assert!(CALLED.get(), "the add-in's own timer is called");
+    }
 
     /// Native-only: reconfiguring the profile requires the actual WebView2 browser process.
     #[test]

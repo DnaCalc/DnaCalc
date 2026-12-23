@@ -5,13 +5,13 @@
 //! Bridge, Stage, Sheet Tabs and Strip from the session, registers the commands that belong to
 //! no view, and hands every key press to the session's keymap.
 
-use calc_skin::grid::{Key, Sheet};
+use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query;
-use calc_skin::{CalculationMode, ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
+use calc_skin::{Batch, CalculationMode, Change, ModelChange, ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, Stamp, ViewId, address};
 use dna_kit::session::ViewCause;
-use dna_kit::commands::{CommandId, CommandSpec, Layer, StateBinding, When};
+use dna_kit::commands::{Args, CommandId, CommandSpec, Layer, StateBinding, When};
 use dna_kit::{
-    DockSide, Focus, Invocation, KeyInput, Live, Registry, Seam, Session, Slot, View, Watch,
+    DockSide, Focus, KeyInput, Live, Registry, Seam, Session, Slot, View, Watch,
 };
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 use std::rc::Rc;
@@ -391,6 +391,31 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
             Ok(())
         });
     }
+    session.register(spec("calc.refresh-all", "Refresh All", "writable && !editing"), move |_| {
+        let workbook = session.stamp().ok_or("Open the workbook first.")?.workbook;
+        session.operate(Operation::RefreshAll { workbook }, None);
+        Ok(())
+    });
+    let mut refresh = spec("calc.refresh-pivot", "Refresh PivotTable", "writable && !editing");
+    refresh.about.args = Args::Any;
+    session.register(refresh, move |invocation| {
+        let (at, expected): (Key, Stamp) = if invocation.args.is_null() {
+            let at = session.active().ok_or("Choose a cell in a PivotTable.")?;
+            (at, session.stamp().ok_or("Open the workbook first.")?)
+        } else {
+            serde_json::from_value(invocation.args.clone()).map_err(|_| "Choose a PivotTable to refresh.")?
+        };
+        session.submit(Batch {
+            id: String::new(),
+            workbook: Some(expected.workbook),
+            base: Some(expected.model),
+            expects: vec![SourceRef::Cells { sheet: Sheet(at.0, at.1), areas: vec![Area(at, at)] }],
+            selection_seq: None,
+            label: Some("Refresh PivotTable".into()),
+            changes: vec![Change::Model(ModelChange::RefreshPivot { at, expected })],
+        });
+        Ok(())
+    });
     for (id, label, mode) in [
         ("calc.automatic", "Automatic", CalculationMode::Automatic),
         ("calc.partial", "Partial", CalculationMode::ExceptTables),
@@ -504,6 +529,8 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
         session.bind(Layer::Safety, when, chord, CommandId::new(command));
     }
     session.bind(Layer::Shell, When::ALWAYS, "F9", CommandId::new("calc.calculate"));
+    session.bind(Layer::Shell, When::ALWAYS, "Ctrl+Alt+F5", CommandId::new("calc.refresh-all"));
+    session.bind(Layer::Shell, When::ALWAYS, "Alt+F5", CommandId::new("calc.refresh-pivot"));
     for (chord, command) in [
         ("Shift+F9", "calc.calculate-sheet"),
         ("Ctrl+Alt+F9", "calc.calculate-full"),
@@ -1080,7 +1107,15 @@ pub fn workbook(
                         formula_bar.update_caret();
                     }
                 } else if let Some(stage) = stage_node.get_untracked() {
-                    let _ = stage.focus();
+                    // A person may be typing elsewhere by now, in the Name Box or a dialog. Those keys are not the
+                    // worksheet's.
+                    let elsewhere = document().active_element().is_some_and(|active| {
+                        matches!(active.tag_name().as_str(), "INPUT" | "SELECT" | "TEXTAREA") && !stage.contains(Some(&active))
+                            && !formula_input.get_untracked().is_some_and(|input| input.is_same_node(Some(&active)))
+                    });
+                    if !elsewhere {
+                        let _ = stage.focus();
+                    }
                 }
             });
         }

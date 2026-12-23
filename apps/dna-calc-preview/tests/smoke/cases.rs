@@ -4759,7 +4759,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=D3]", "999")),
             Action::Click("[data-command='view.inspector']"),
             Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Stale cache")),
-            Action::Click("[data-command='inspector.refresh-pivot']"),
+            Action::Click("[data-command='calc.refresh-pivot']"),
             Action::WaitWorkbook(Check::TextContains("[data-inspector='pivot-freshness']", "Refresh read")),
             Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source")),
             Action::Click("[data-command='edit.undo']"),
@@ -25780,6 +25780,38 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Absent("dialog"), Check::Text("[data-cell=C1]", "42")],
     },
     Case {
+        name: "Data > Refresh All has every PivotTable read its source again",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Js(
+                "The PivotTable workbook opened",
+                "[...document.querySelectorAll('.dna-book-sheets button')].some(button => button.textContent === 'Src')",
+            )),
+            Action::Click("[data-command='view.inspector']"),
+            Action::Click("[data-command='inspector.overview']"),
+            Action::Click("[data-command='inspector.inspect-pivot']"),
+            Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Into("name-box", "Src!D3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("formula-bar", "999"),
+            Action::Keys("formula-bar", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D3]", "999")),
+            Action::Click("[data-command='view.inspector']"),
+            Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Stale cache")),
+            Action::Click("[data-command='view.classic']"),
+            Action::Ribbon("a", &[
+                "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu",
+                "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.RefreshAll",
+            ]),
+            Action::Click("[data-command='view.inspector']"),
+            Action::Wait(Check::TextContains("[data-inspector='pivot-freshness']", "Refresh read")),
+        ],
+        checks: &[Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source")],
+    },
+    Case {
         name: "An Excel-DNA add-in published for a browser calculates in the page",
         actions: &[
             Action::Click("[data-cell=B2]"),
@@ -25818,7 +25850,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 676;
+const DIALOG_CASES: usize = 677;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30425,5 +30457,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("office-promise", 672),
     dialog_single_case("office-stream", 673),
     dialog_single_case("office-pane", 674),
-    dialog_single_case("dotnet-add-in", 675),
+    dialog_single_case("classic-refresh-all", 675),
+    dialog_single_case("dotnet-add-in", 676),
 ];
