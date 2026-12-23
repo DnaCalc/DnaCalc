@@ -3181,8 +3181,7 @@ fn make_series(
         .is_some_and(|c| matches!(c, crate::CellInput::Text(_)));
     let count = match shape {
         SourceShape::Series | SourceShape::Points => count,
-        SourceShape::Bubbles if count % 2 == 0 => count / 2,
-        SourceShape::Bubbles => return Err(fail("Select Y values and bubble sizes in pairs, beside the X values")),
+        SourceShape::Bubbles => count.div_ceil(2),
         SourceShape::First | SourceShape::Counted | SourceShape::Levels => 1,
     };
     // Several category lines over several points are multi-level categories, which only the hierarchy charts take.
@@ -3224,7 +3223,10 @@ fn make_series(
             line: Default::default(),
             unique_id: None,
             filtered: false,
-            bubble_sizes: if shape == SourceShape::Bubbles {
+            bubble_sizes: if shape == SourceShape::Bubbles && minor + 1 == width {
+                // Y values without sizes beside them: all bubbles are one size (Excel, dc-zjsg.6).
+                Some(ChartData { cache: vec![Some("1".into()); points as usize], numeric: true, ..Default::default() })
+            } else if shape == SourceShape::Bubbles {
                 Some(data(cell(headers, minor + 1), cell(length - 1, minor + 1), true)?)
             } else {
                 None
@@ -3333,16 +3335,8 @@ pub(crate) fn prepare_insert(
     let mut categories = false;
     if let Some(area) = selected.and_then(|area| crate::chart_source::data_region(host, area)) {
         let shape = SourceShape::of(kind);
-        // X, Y and size, and the prices of a stock, stand in columns where they can: a few points must not turn them.
-        let explicit = match kind {
-            "bubble" => (area.row_count() >= area.column_count()).then_some(false),
-            "stock" => {
-                let columns = crate::chart_source::source_layout(host, area, Some(false), None);
-                matches!(area.column_count().saturating_sub(columns.categories), 3 | 4).then_some(false)
-            }
-            _ => None,
-        };
-        let mut layout = crate::chart_source::source_layout(host, area, explicit, None);
+        // Rows or columns as for any other chart, also for a bubble chart and a stock (Excel, dc-zjsg.6).
+        let mut layout = crate::chart_source::source_layout(host, area, None, None);
         let scatter = shape == SourceShape::Points;
         let lines = if layout.rows { area.row_count() } else { area.column_count() };
         // Three lines of numbers are the X values, the Y values and the sizes.
@@ -3379,7 +3373,9 @@ pub(crate) fn prepare_insert(
     let (chart_width, chart_height) = (360.0, 216.0);
     let left = left + ((width - chart_width) / 2.0).max(0.0);
     let top = top + ((height - chart_height) / 2.0).max(0.0);
-    let legend = next > 0;
+    // A bubble chart of one series needs no legend, and its name is the title (Excel, dc-zjsg.6).
+    let single = kind == "bubble" && next == 1;
+    let legend = next > 0 && !single;
     assemble(
         host,
         sheet,
@@ -3394,7 +3390,7 @@ pub(crate) fn prepare_insert(
             },
             drawing_id: Some(host.next_drawing_id(sheet)),
             unique_start: next,
-            title: Some("Chart Title".into()),
+            title: (!single).then(|| "Chart Title".into()),
             auto_title_deleted: false,
             legend,
             styled: true,
@@ -3561,9 +3557,10 @@ fn modern_looks(plot: &mut calc_doc_model::ChartPlot, kind: &str) {
     if kind == "box-whisker" {
         plot.box_visibility = Some([true, false, true, false]);
     }
-    // Numbers alone are counted into bins; a Pareto of names adds up the values of each.
+    // Numbers are counted into bins, in a histogram also when names stand beside them (Excel, dc-zjsg.6); a Pareto of
+    // names adds up the values of each.
     let named = plot.series.first().is_some_and(|series| series.categories.is_some());
-    if matches!(kind, "histogram" | "pareto") && !named {
+    if kind == "histogram" || kind == "pareto" && !named {
         plot.binning = Some(calc_doc_model::Binning::default());
     }
     let labels = match kind {
@@ -3887,6 +3884,8 @@ fn assemble(
             // Excel 2016's charts have theirs on top, and only where their colors say something.
             "waterfall" | "treemap" => new.legend.then(|| "t".into()),
             _ if modern => None,
+            _ if new.styled && kind.starts_with("radar") => new.legend.then(|| "t".into()),
+            "bubble" | "stock" if new.styled => new.legend.then(|| "b".into()),
             _ => new.legend.then(|| "r".into()),
         },
         plots,
@@ -4458,8 +4457,7 @@ pub struct Bin {
 /// The bins Excel's histogram counts `values` into (dc-zjsg.6): bins of `cx:binSize`, or `cx:binCount` of them over
 /// the range, else Scott's normal reference rule (width 3.49 s / n^(1/3), s the sample standard deviation) from the
 /// smallest value; with an underflow value a first bin for the values at or below it (below it, left-closed) and
-/// with an overflow value a last bin for those above it (at or above). The rule's rounding and the bin edges Excel
-/// shows have not been measured (ASSUMED until an Excel side-by-side).
+/// with an overflow value a last bin for those above it (at or above).
 pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>) -> Vec<Bin> {
     let v: Vec<f64> = values.iter().copied().filter(|x| x.is_finite()).collect();
     if v.is_empty() {
@@ -4500,7 +4498,9 @@ pub fn histogram_bins(values: &[f64], binning: Option<&calc_doc_model::Binning>)
             0.0
         };
         let w = 3.49 * s / n.cbrt();
-        if w > 0.0 { w } else { 1.0 }
+        // Its first two digits, rounded up: 6.55 is 6.6 and 16.49 is 17 (Excel 16.0.20625, dc-zjsg.6).
+        let unit = 10f64.powf(w.log10().floor() - 1.0);
+        if w > 0.0 { (w / unit - 1e-9).ceil() * unit } else { 1.0 }
     });
     let bins =
         match number(&binning.count).filter(|c| *c >= 1.0 && number(&binning.size).is_none()) {
