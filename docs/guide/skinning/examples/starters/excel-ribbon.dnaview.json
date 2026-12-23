@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "1a25db5a0815db4d",
+      "revision": "6cf9e2536c4e3e7b",
       "tabs": [
         {
           "command": "file.page",
@@ -2619,7 +2619,7 @@
                 },
                 {
                   "command": "grid.select-objects",
-                  "id": "TabHome.GroupEditingExcel.SelectMenuExcel.ObjectsSelect",
+                  "id": "h-f-d-o",
                   "keytip": "O",
                   "kind": "toggle",
                   "label": "Select Objects"

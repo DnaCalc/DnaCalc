@@ -83,7 +83,8 @@ pub(super) struct Walk<'a> {
     custom_subtotals: &'a [CustomSubtotal],
     custom_level: usize,
     subtotal_source_names: Option<&'a [&'a str]>,
-    pub(super) sort_inner_ascending: Option<bool>,
+    /// For each level that is sorted by value inside its outer items: whether from the largest down.
+    pub(super) inner_sorts: &'a [Option<bool>],
     pub(super) collect_paths: bool,
     pub(super) values_level: Option<usize>,
     pub(super) value_captions: &'a [String],
@@ -118,24 +119,21 @@ impl AxisVisitor for Walk<'_> {
             .map(|(k, _)| k[level])
             .collect();
         found.dedup();
-        if level == 1
-            && let Some(ascending) = self.sort_inner_ascending
-        {
-            found.sort_by(|&a, &b| {
-                let score = |child| {
-                    let mut path = prefix.to_vec();
-                    path.push(child);
-                    match self.totals[level][&path].result("sum").core_ref() {
-                        calc_value::CoreRef::Number(n) => n,
-                        _ => unreachable!("validated inner sort total"),
-                    }
+        if let Some(descending) = self.inner_sorts.get(level).copied().flatten() {
+            let mut path = prefix.to_vec();
+            let mut scored: Vec<(usize, f64)> = found.into_iter().map(|child| {
+                path.push(child);
+                let total = match self.totals[level][&path].result(self.kind).core_ref() {
+                    calc_value::CoreRef::Number(number) => number,
+                    _ => unreachable!("validated inner sort total"),
                 };
-                if ascending {
-                    score(a).total_cmp(&score(b))
-                } else {
-                    score(b).total_cmp(&score(a))
-                }
-            });
+                path.pop();
+                (child, total)
+            }).collect();
+            // Every sort by value starts from the order by hand.
+            scored.sort_by_key(|&(child, _)| (self.levels[level][child].old, self.levels[level][child].first));
+            super::records::by_value(&mut scored, |&(_, total)| total, descending);
+            found = scored.into_iter().map(|(child, _)| child).collect();
         }
         found
     }
@@ -405,6 +403,13 @@ impl AxisVisitor for ColumnWalk<'_> {
         }
         Ok(())
     }
+}
+
+/// The groups in the order of the saved item list, which a sort by value leaves as it is.
+fn by_hand(groups: &[Group]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..groups.len()).collect();
+    order.sort_by_key(|&i| (groups[i].old, groups[i].first));
+    order
 }
 
 /// Column combinations and their row paths use the shared depth-first axis walk.
@@ -838,33 +843,18 @@ pub(super) fn render_axes(
         .enumerate()
         .filter_map(|(field, value)| value.sort_measure.map(|measure| (field, measure as usize)))
         .collect();
-    let inner_sort = value_sorts.len() == 1
-        && row_fields.len() == 2
-        && rows_only
-        && row_values.is_none()
-        && table.data_fields.len() == 1
-        && value_sorts[0] == (row_fields[1], 0)
-        && !truthy(table.fields[row_fields[0]].attributes.get("compact"), true)
-        && !truthy(table.fields[row_fields[0]].attributes.get("outline"), true);
+    let source_columns = table.column_fields.iter().filter(|&&field| field != -2).count();
     if !value_sorts.is_empty()
-        && (value_sorts.len() != 1
-            || (row_fields.len() != 1 && !inner_sort)
-            || row_values.is_some()
-            || table
-                .column_fields
-                .iter()
-                .filter(|&&field| field != -2)
-                .count()
-                > 1
-            || !table.page_fields.is_empty()
+        && (row_values.is_some()
             || !table.filters.is_empty()
             || show != "normal"
             || value_sorts.iter().any(|&(field, measure)| {
-                !(row_fields.contains(&field) || table.column_fields.contains(&(field as i32)))
-                    || table
-                        .data_fields
-                        .get(measure)
-                        .is_none_or(|data| data.subtotal != "sum")
+                let on_axis = match row_fields.iter().position(|&row| row == field) {
+                    // Inside an outer item the totals of one value field are at hand.
+                    Some(level) => level == 0 || table.data_fields.len() == 1,
+                    None => table.column_fields.contains(&(field as i32)) && source_columns == 1,
+                };
+                !on_axis || table.data_fields.get(measure).is_none_or(|data| data.subtotal != "sum")
             }))
     {
         return Err(bad("This value sort layout is not modelled"));
@@ -1069,15 +1059,14 @@ pub(super) fn render_axes(
         .collect::<Result<Vec<_>, _>>()?;
     let rows = &row_levels[0];
     // The index of each shown group's item in the field's saved item list. A hidden item keeps its slot there (m5
-    // out-del-cells-partial-up: Excel saves East, North hidden, South and its rows name South as item 2); value
-    // sorting refuses hidden items.
+    // out-del-cells-partial-up: Excel saves East, North hidden, South and its rows name South as item 2).
     let positions = |groups: &[Group], preserve_items: bool| {
         let mut result = vec![None; groups.len()];
         if preserve_items {
-            let mut order: Vec<_> = (0..groups.len()).filter(|&i| !groups[i].hidden).collect();
-            order.sort_by_key(|&i| (groups[i].old, groups[i].first));
-            for (position, i) in order.into_iter().enumerate() {
-                result[i] = Some(position as u32);
+            for (position, i) in by_hand(groups).into_iter().enumerate() {
+                if !groups[i].hidden {
+                    result[i] = Some(position as u32);
+                }
             }
         } else {
             for (slot, group) in groups.iter().enumerate() {
@@ -1460,20 +1449,15 @@ pub(super) fn render_axes(
             "This numeric input for Product subtotals is not modelled",
         ));
     }
-    if inner_sort {
-        let mut siblings = BTreeMap::<usize, Vec<f64>>::new();
-        for (path, total) in &row_totals[1] {
-            let number = match total.result("sum").core_ref() {
-                calc_value::CoreRef::Number(n) if n.is_finite() => n,
-                _ => return Err(bad("Nonnumeric inner value-sort totals are not modelled")),
-            };
-            siblings.entry(path[0]).or_default().push(number);
-        }
-        for values in siblings.values_mut() {
-            values.sort_by(f64::total_cmp);
-            if values.windows(2).any(|pair| pair[0] == pair[1]) {
-                return Err(bad("Ties in inner value sorts are not modelled"));
-            }
+    // The direction of each inner row field that is sorted by value, inside the items of the fields before it.
+    let inner_sorts: Vec<Option<bool>> = row_fields.iter().enumerate().map(|(level, &field)| {
+        let saved = table.fields.get(field).filter(|saved| level > 0 && saved.sort_measure.is_some())?;
+        Some(saved.attributes.get("sortType").is_some_and(|sort| sort == "descending"))
+    }).collect();
+    for (level, _) in inner_sorts.iter().enumerate().filter(|(_, sort)| sort.is_some()) {
+        let finite = |total: &Total| matches!(total.result("sum").core_ref(), calc_value::CoreRef::Number(n) if n.is_finite());
+        if !row_totals[level].values().all(finite) {
+            return Err(bad("Nonnumeric inner value-sort totals are not modelled"));
         }
     }
     if super::records::show_all_rows_mode(table) {
@@ -2550,12 +2534,7 @@ pub(super) fn render_axes(
             custom_level,
             subtotal_source_names: (crossed_row_values && row_values != Some(0))
                 .then_some(value_sources.as_slice()),
-            sort_inner_ascending: inner_sort.then(|| {
-                table.fields[row_fields[1]]
-                    .attributes
-                    .get("sortType")
-                    .is_some_and(|sort| sort == "ascending")
-            }),
+            inner_sorts: &inner_sorts,
             values_level: row_values,
             value_captions: &value_captions,
             value_kinds: &value_kinds,
@@ -2786,7 +2765,13 @@ pub(super) fn render_axes(
         let mut order: Vec<_> = (0..groups.len())
             .filter(|&i| positions[i].is_some() || groups[i].hidden)
             .collect();
-        order.sort_by_key(|&i| positions[i].unwrap_or(i as u32));
+        let mut slots: Vec<usize> = (0..groups.len()).collect();
+        if table.fields[field].sort_measure.is_some() {
+            for (slot, i) in by_hand(groups).into_iter().enumerate() {
+                slots[i] = slot;
+            }
+        }
+        order.sort_by_key(|&i| positions[i].unwrap_or(slots[i] as u32));
         let mut out = order
             .iter()
             .map(|&i| match saved_hidden(groups[i].shared) {
