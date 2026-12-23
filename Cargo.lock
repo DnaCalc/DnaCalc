@@ -1900,6 +1900,7 @@ dependencies = [
 name = "dna-calc-preview-worker"
 version = "0.1.0"
 dependencies = [
+ "calc-doc",
  "calc-host",
  "calc-host-vba",
  "calc-skin",

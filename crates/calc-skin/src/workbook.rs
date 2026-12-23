@@ -373,6 +373,8 @@ pub enum WorkbookQuery {
     SparklineSources { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
+    /// The add-ins of the program. New in 1.43.
+    Addins,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
     PageSetup {
@@ -2663,6 +2665,8 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         credential: Option<crate::SecretHandle>,
     },
+    /// Load, unload or list an add-in of the program. New in 1.43.
+    Addin(crate::AddinCommand),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

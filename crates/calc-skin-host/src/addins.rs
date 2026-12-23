@@ -1,0 +1,532 @@
+//! The program's add-ins as its workbooks' pages see them (dc-flud4).
+//!
+//! A program that can load add-ins makes one [`AddinDesk`] and offers it on each of its [`SkinHost`]s. What a
+//! person asks for is written down here at once and carried out later, when the program calls
+//! [`AddinDesk::serve`] with nothing of the workbook borrowed: loading an add-in runs its code, and that code
+//! can come back into the workbook.
+
+use crate::{Connection, MacroCarrier, SkinHost, State, invalid};
+use calc_host::CallableTable;
+use calc_host_vba::{FileOrigin, LoadedVbaAddin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
+use calc_skin::{
+    AddinCommand, AddinFeatures, AddinKind, AddinList, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay,
+    MacroPolicy, MacroSecurity, Origin, Refusal, WritePolicy,
+};
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+/// An add-in to load, with what the person decided about it.
+pub struct AddinLoad<'a> {
+    pub addin: &'a AddinSummary,
+    /// The file, when a page sent it.
+    pub content: Option<&'a [u8]>,
+    /// The person read [`AddinSummary::approval`] and said yes.
+    pub approved: bool,
+    /// The macro security of the workbook the person asked from.
+    pub policy: MacroPolicy,
+}
+
+pub enum AddinLoaded {
+    Loaded { features: AddinFeatures, notes: Vec<String> },
+    /// Nothing of it ran. This is what the person has to approve.
+    Held(String),
+    Failed(String),
+}
+
+pub enum AddinUnloaded {
+    /// It ended, and this is what its own closing code reported.
+    Unloaded { notes: Vec<String> },
+    /// Something still uses it. The program is asked again at the next [`AddinDesk::serve`].
+    InUse,
+    /// It is still loaded, for this reason.
+    Refused(String),
+}
+
+/// What only the program can do. Every call comes from [`AddinDesk::serve`].
+pub trait AddinProvider {
+    /// Show the program's file dialog. `None` when the person cancelled it.
+    fn browse(&mut self) -> Result<Option<AddinSummary>, String>;
+    fn load(&mut self, load: AddinLoad<'_>) -> AddinLoaded;
+    fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded;
+    /// The person took it off the list.
+    fn removed(&mut self, _addin: &AddinSummary) {}
+}
+
+struct Entry {
+    summary: AddinSummary,
+    content: Option<Rc<Vec<u8>>>,
+}
+
+enum Ask {
+    Browse(MacroPolicy),
+    Load { id: String, approved: bool, policy: MacroPolicy },
+    Unload(String),
+    Remove(String),
+}
+
+#[derive(Default)]
+struct Books {
+    entries: Vec<Entry>,
+    routes: Vec<AddinRoute>,
+    notice: Option<String>,
+    asks: VecDeque<Ask>,
+}
+
+/// The add-ins one program has listed, and what was asked of them.
+pub struct AddinDesk {
+    books: RefCell<Books>,
+    /// Counts the changes of the list, from 1.
+    revision: Cell<u64>,
+    serving: Cell<bool>,
+}
+
+/// The grant a VBA add-in loads under. `Err` says why it does not load, or what the person has to approve.
+/// Choosing an add-in's file is the person's approval of its code, as in Excel, unless the file came from
+/// somewhere that blocks its macros; a page's file always did.
+pub fn vba_addin_grant(
+    policy: MacroPolicy,
+    origin: FileOrigin,
+    approved: bool,
+    carrier: MacroCarrier,
+) -> Result<ProjectGrant, AddinLoaded> {
+    let pinned = policy.pinned().is_some();
+    let level = match policy.level() {
+        MacroSecurity::Off if pinned => {
+            return Err(AddinLoaded::Failed("This program was started with macros switched off.".into()));
+        }
+        MacroSecurity::Off if carrier == MacroCarrier::Page => {
+            return Err(AddinLoaded::Failed(
+                "Macro security is Off. Set it to Guarded, then load the add-in.".into(),
+            ));
+        }
+        MacroSecurity::Off => MacroSecurity::Guarded,
+        level => level,
+    };
+    let vba = level.vba_policy().expect("Guarded and Unguarded run VBA");
+    if level == MacroSecurity::Unguarded || (pinned && carrier == MacroCarrier::Page) {
+        return Ok(ProjectGrant::trust_all(&format!("add-in load at {}", level.key()), vba));
+    }
+    match origin.block() {
+        None => Ok(ProjectGrant::person_enabled_under(origin, vba).expect("its origin does not block it")),
+        Some(_) if approved => Ok(ProjectGrant::person_unblocked_under(origin, vba)),
+        Some(_) if carrier == MacroCarrier::Page => Err(AddinLoaded::Held(
+            "This add-in runs VBA code that DNA Calc has not checked. It can read and change your workbook, \
+             but not your files or other programs. Load it only if you trust where it came from."
+                .into(),
+        )),
+        Some(block) => Err(AddinLoaded::Held(format!(
+            "{}. Load it only if you trust where it came from.",
+            block.origin_description()
+        ))),
+    }
+}
+
+/// What the list says of a loaded VBA add-in.
+pub fn vba_addin_features(addin: &LoadedVbaAddin) -> AddinFeatures {
+    AddinFeatures::of(addin.functions(), addin.addin().has_ribbon())
+}
+
+/// The routes of a program that takes its add-ins from a page.
+pub fn page_addin_routes() -> Vec<AddinRoute> {
+    let refused = |reason: &str| AddinWay::Refused { reason: reason.into() };
+    vec![
+        AddinRoute { kind: AddinKind::Vba, way: AddinWay::Send },
+        AddinRoute {
+            kind: AddinKind::Xll,
+            way: refused("An XLL is a Windows program file, and a page cannot run one. Load it in DNA Calc for Windows."),
+        },
+        AddinRoute {
+            kind: AddinKind::Com,
+            way: refused("A COM add-in is part of Windows, and a page cannot reach it. Use DNA Calc for Windows."),
+        },
+        AddinRoute { kind: AddinKind::Office, way: refused("Office Add-ins cannot be loaded from a page yet.") },
+    ]
+}
+
+/// Loads the VBA add-ins that pages send, for the browser's worker and for `dnacalc serve`.
+pub struct PageAddins<'a> {
+    pub vba: &'a mut VbaAddins,
+    pub placement: Placement,
+    /// The functions of the program's other add-ins.
+    pub base: CallableTable,
+    pub steps: u64,
+    /// Give the open workbooks this table.
+    pub publish: &'a mut dyn FnMut(CallableTable) -> Result<(), String>,
+}
+
+impl AddinProvider for PageAddins<'_> {
+    fn browse(&mut self) -> Result<Option<AddinSummary>, String> {
+        Err("A page chooses its own files.".into())
+    }
+
+    fn load(&mut self, load: AddinLoad<'_>) -> AddinLoaded {
+        let Some(bytes) = load.content else {
+            return AddinLoaded::Failed("The add-in's file is gone. Choose it again.".into());
+        };
+        let grant = match vba_addin_grant(load.policy, FileOrigin::Unknown, load.approved, MacroCarrier::Page) {
+            Ok(grant) => grant,
+            Err(why) => return why,
+        };
+        let file = VbaAddinFile {
+            key: &load.addin.id,
+            name: &load.addin.place,
+            full_name: &load.addin.place,
+            bytes: bytes.to_vec(),
+        };
+        let loaded = match self.vba.load(file, &self.placement, &grant, &self.base, true, self.steps) {
+            Ok(loaded) => AddinLoaded::Loaded { features: vba_addin_features(loaded), notes: loaded.notes().to_vec() },
+            Err(why) => return AddinLoaded::Failed(why),
+        };
+        match self.vba.functions(&self.base).and_then(&mut *self.publish) {
+            Ok(()) => loaded,
+            Err(why) => {
+                // No workbook has its functions, so nothing is left of it.
+                let _ = self.vba.unload(&load.addin.id);
+                AddinLoaded::Failed(why)
+            }
+        }
+    }
+
+    fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded {
+        if addin.kind != AddinKind::Vba {
+            return AddinUnloaded::Refused("The program was started with this add-in, and it stays until the program ends.".into());
+        }
+        let ended = match self.vba.unload(&addin.id) {
+            Ok(ended) => ended,
+            Err(why) => return AddinUnloaded::Refused(why),
+        };
+        let mut notes = ended.notes().to_vec();
+        if let Err(why) = self.vba.functions(&self.base).and_then(&mut *self.publish) {
+            notes.push(why);
+        }
+        AddinUnloaded::Unloaded { notes }
+    }
+}
+
+/// The kind an add-in's file name says it is.
+pub fn addin_kind(name: &str) -> Option<AddinKind> {
+    let name = name.to_ascii_lowercase();
+    let ends = |kinds: &[&str]| kinds.iter().any(|kind| name.ends_with(kind));
+    if is_vba_addin(&name) {
+        Some(AddinKind::Vba)
+    } else if ends(&[".xll", ".so"]) || name.contains(".so.") {
+        Some(AddinKind::Xll)
+    } else if ends(&[".dll"]) {
+        Some(AddinKind::Com)
+    } else if ends(&[".xml"]) {
+        Some(AddinKind::Office)
+    } else {
+        None
+    }
+}
+
+impl AddinDesk {
+    pub fn new(routes: Vec<AddinRoute>) -> Rc<Self> {
+        Rc::new(Self {
+            books: RefCell::new(Books { routes, ..Books::default() }),
+            revision: Cell::new(1),
+            serving: Cell::new(false),
+        })
+    }
+
+    /// The list of a program that offers no add-ins.
+    pub(crate) fn nothing() -> AddinList {
+        let reason = "This program cannot load add-ins.";
+        let routes = [AddinKind::Xll, AddinKind::Vba, AddinKind::Com, AddinKind::Office]
+            .map(|kind| AddinRoute { kind, way: AddinWay::Refused { reason: reason.into() } });
+        AddinList { addins: Vec::new(), routes: routes.into(), notice: None }
+    }
+
+    pub fn list(&self) -> AddinList {
+        let books = self.books.borrow();
+        AddinList {
+            addins: books.entries.iter().map(|entry| entry.summary.clone()).collect(),
+            routes: books.routes.clone(),
+            notice: books.notice.clone(),
+        }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision.get()
+    }
+
+    fn changed(&self) {
+        self.revision.set(self.revision.get() + 1);
+    }
+
+    /// List an add-in the program knows itself, or replace what the list says about it.
+    pub fn set(&self, summary: AddinSummary) {
+        let mut books = self.books.borrow_mut();
+        match books.entries.iter_mut().find(|entry| entry.summary.id == summary.id) {
+            Some(entry) if entry.summary == summary => return,
+            Some(entry) => entry.summary = summary,
+            None => books.entries.push(Entry { summary, content: None }),
+        }
+        drop(books);
+        self.changed();
+    }
+
+    /// Say anew how each kind is added.
+    pub fn set_routes(&self, routes: Vec<AddinRoute>) {
+        if self.books.borrow().routes != routes {
+            self.books.borrow_mut().routes = routes;
+            self.changed();
+        }
+    }
+
+    /// Take the add-ins off the list that `keep` does not hold: ones the program no longer finds.
+    pub fn keep(&self, keep: impl Fn(&AddinSummary) -> bool) {
+        let mut books = self.books.borrow_mut();
+        let before = books.entries.len();
+        books.entries.retain(|entry| keep(&entry.summary));
+        let after = books.entries.len();
+        drop(books);
+        if before != after {
+            self.changed();
+        }
+    }
+
+    /// Whether something waits for [`AddinDesk::serve`].
+    pub fn waits(&self) -> bool {
+        !self.books.borrow().asks.is_empty()
+    }
+
+    /// Take a command. It is carried out at the next [`AddinDesk::serve`].
+    pub fn ask(&self, command: AddinCommand, policy: MacroPolicy) -> Result<(), String> {
+        let mut books = self.books.borrow_mut();
+        let ask = match command {
+            AddinCommand::Browse => {
+                if !books.routes.iter().any(|route| route.way == AddinWay::Browse) {
+                    return Err("This program has no file dialog for add-ins.".into());
+                }
+                Ask::Browse(policy)
+            }
+            AddinCommand::Load { id, approved } => {
+                let entry = books.entry(&id)?;
+                not_active(&entry.summary)?;
+                entry.summary.state = AddinState::Loading;
+                entry.summary.error = None;
+                Ask::Load { id, approved, policy }
+            }
+            AddinCommand::Unload { id } => {
+                let entry = books.entry(&id)?;
+                if entry.summary.state != AddinState::Loaded {
+                    return Err(format!("{} is not loaded.", entry.summary.label));
+                }
+                entry.summary.state = AddinState::Unloading;
+                entry.summary.error = None;
+                Ask::Unload(id)
+            }
+            AddinCommand::Remove { id } => {
+                let entry = books.entry(&id)?;
+                not_active(&entry.summary)?;
+                if entry.summary.origin == AddinOrigin::Registered {
+                    return Err(format!("{} is registered on this computer, so it stays on the list.", entry.summary.label));
+                }
+                Ask::Remove(id)
+            }
+        };
+        books.notice = None;
+        books.asks.push_back(ask);
+        drop(books);
+        self.changed();
+        Ok(())
+    }
+
+    /// Take an add-in's file from a page, to list it and load it.
+    pub fn offer(&self, name: String, content: Vec<u8>, policy: MacroPolicy) -> Result<(), String> {
+        let kind = addin_kind(&name)
+            .ok_or_else(|| format!("{name} is not an add-in file. Choose a file that ends in .xlam or .xla."))?;
+        let mut books = self.books.borrow_mut();
+        match books.routes.iter().find(|route| route.kind == kind).map(|route| &route.way) {
+            Some(AddinWay::Send) => {}
+            Some(AddinWay::Refused { reason }) => return Err(reason.clone()),
+            _ => return Err("This program takes this add-in from its own computer, not from a page.".into()),
+        }
+        let id = format!("page:{}", name.to_lowercase());
+        if let Ok(entry) = books.entry(&id) {
+            not_active(&entry.summary)?;
+        }
+        let summary = AddinSummary {
+            label: name.rsplit_once('.').map_or(name.as_str(), |(stem, _)| stem).to_owned(),
+            place: name,
+            id: id.clone(),
+            kind,
+            state: AddinState::Loading,
+            origin: AddinOrigin::Page,
+            features: AddinFeatures::default(),
+            approval: None,
+            error: None,
+            notes: Vec::new(),
+        };
+        let entry = Entry { summary, content: Some(Rc::new(content)) };
+        match books.entries.iter_mut().find(|held| held.summary.id == id) {
+            Some(held) => *held = entry,
+            None => books.entries.push(entry),
+        }
+        books.notice = None;
+        books.asks.push_back(Ask::Load { id, approved: false, policy });
+        drop(books);
+        self.changed();
+        Ok(())
+    }
+
+    /// Carry out the next thing that was asked. The program calls this between its other work, with no
+    /// workbook borrowed. Returns whether an add-in was loaded or unloaded, or the list changed.
+    pub fn serve(&self, provider: &mut dyn AddinProvider) -> bool {
+        // An add-in's own code can pump the program's messages and so come back here.
+        if self.serving.replace(true) {
+            return false;
+        }
+        let before = self.revision.get();
+        let ask = self.books.borrow_mut().asks.pop_front();
+        if let Some(ask) = ask {
+            self.carry_out(ask, provider);
+        }
+        self.serving.set(false);
+        self.revision.get() != before
+    }
+
+    fn carry_out(&self, ask: Ask, provider: &mut dyn AddinProvider) {
+        match ask {
+            Ask::Browse(policy) => match provider.browse() {
+                Ok(None) => return,
+                Ok(Some(found)) => {
+                    let mut books = self.books.borrow_mut();
+                    match books.entry(&found.id).map(|entry| not_active(&entry.summary)) {
+                        Ok(Err(why)) => books.notice = Some(why),
+                        Ok(Ok(())) => {
+                            let entry = books.entry(&found.id).expect("it was found");
+                            entry.summary.state = AddinState::Loading;
+                            books.asks.push_back(Ask::Load { id: found.id, approved: false, policy });
+                        }
+                        Err(_) => {
+                            let id = found.id.clone();
+                            books.entries.push(Entry {
+                                summary: AddinSummary { state: AddinState::Loading, ..found },
+                                content: None,
+                            });
+                            books.asks.push_back(Ask::Load { id, approved: false, policy });
+                        }
+                    }
+                }
+                Err(why) => self.books.borrow_mut().notice = Some(why),
+            },
+            Ask::Load { id, approved, policy } => {
+                let Some((addin, content)) = self.copy(&id) else { return };
+                let content = content.as_ref().map(|content| content.as_slice());
+                let outcome = provider.load(AddinLoad { addin: &addin, content, approved, policy });
+                self.update(&id, |summary| {
+                    (summary.approval, summary.error) = (None, None);
+                    summary.notes.clear();
+                    summary.features = AddinFeatures::default();
+                    match outcome {
+                        AddinLoaded::Loaded { features, notes } => {
+                            summary.state = AddinState::Loaded;
+                            summary.features = features;
+                            summary.notes = notes;
+                        }
+                        AddinLoaded::Held(why) => {
+                            summary.state = AddinState::Held;
+                            summary.approval = Some(why);
+                        }
+                        AddinLoaded::Failed(why) => {
+                            summary.state = AddinState::Failed;
+                            summary.error = Some(why);
+                        }
+                    }
+                });
+            }
+            Ask::Unload(id) => {
+                let Some((addin, _)) = self.copy(&id) else { return };
+                match provider.unload(&addin) {
+                    AddinUnloaded::InUse => {
+                        self.books.borrow_mut().asks.push_back(Ask::Unload(id));
+                        return;
+                    }
+                    AddinUnloaded::Unloaded { notes } => self.update(&id, |summary| {
+                        summary.state = AddinState::NotLoaded;
+                        summary.features = AddinFeatures::default();
+                        summary.notes = notes;
+                    }),
+                    AddinUnloaded::Refused(why) => self.update(&id, |summary| {
+                        summary.state = AddinState::Loaded;
+                        summary.error = Some(why);
+                    }),
+                }
+            }
+            Ask::Remove(id) => {
+                let Some((addin, _)) = self.copy(&id) else { return };
+                provider.removed(&addin);
+                self.books.borrow_mut().entries.retain(|entry| entry.summary.id != id);
+            }
+        }
+        self.changed();
+    }
+
+    fn copy(&self, id: &str) -> Option<(AddinSummary, Option<Rc<Vec<u8>>>)> {
+        let mut books = self.books.borrow_mut();
+        let entry = books.entry(id).ok()?;
+        Some((entry.summary.clone(), entry.content.clone()))
+    }
+
+    fn update(&self, id: &str, change: impl FnOnce(&mut AddinSummary)) {
+        if let Ok(entry) = self.books.borrow_mut().entry(id) {
+            change(&mut entry.summary);
+        }
+    }
+}
+
+impl Books {
+    fn entry(&mut self, id: &str) -> Result<&mut Entry, String> {
+        self.entries
+            .iter_mut()
+            .find(|entry| entry.summary.id == id)
+            .ok_or_else(|| "This add-in is no longer on the list.".to_owned())
+    }
+}
+
+/// Refuses what would start a second copy of an add-in, or drop one that runs.
+fn not_active(addin: &AddinSummary) -> Result<(), String> {
+    let label = &addin.label;
+    match addin.state {
+        AddinState::NotLoaded | AddinState::Held | AddinState::Failed => Ok(()),
+        AddinState::Loaded => Err(format!("{label} is already loaded.")),
+        AddinState::Loading => Err(format!("{label} is being loaded.")),
+        AddinState::Unloading => Err(format!("{label} is being unloaded.")),
+    }
+}
+
+impl SkinHost {
+    /// Show the program's add-ins to this workbook's pages, and take what a person asks of them there.
+    pub fn offer_addins(&self, desk: Rc<AddinDesk>) {
+        self.state.borrow_mut().addins = Some(desk);
+    }
+
+    /// Whether a request, a calculation or a macro holds this workbook now, so that nothing else can use it.
+    pub fn busy(&self) -> bool {
+        self.state.try_borrow_mut().map_or(true, |state| state.session.try_borrow_mut().is_err())
+    }
+}
+
+impl Connection {
+    pub(super) fn ask_addins(
+        &self,
+        state: &State,
+        ask: impl FnOnce(&AddinDesk, MacroPolicy) -> Result<(), String>,
+    ) -> Result<(), Refusal> {
+        if !matches!(self.origin, Origin::User { .. }) {
+            return Err(Refusal::PolicyRefused);
+        }
+        if state.runtime.macro_waits() {
+            return Err(state.macro_waits());
+        }
+        // The add-ins belong to the program: a workbook that is read-only can still use them.
+        if matches!(self.policy, WritePolicy::Look | WritePolicy::Propose) {
+            return Err(Refusal::PolicyRefused);
+        }
+        let desk = state.addins.as_ref().ok_or_else(|| invalid("This program cannot load add-ins."))?;
+        ask(desk, state.macros.policy()).map_err(invalid)
+    }
+}

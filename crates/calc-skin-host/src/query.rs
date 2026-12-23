@@ -622,6 +622,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::Statistics { .. } => authored,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
+        // `Connection::next_frame` watches the add-ins' own revision.
+        WorkbookQuery::Addins => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
         WorkbookQuery::ValidationRule { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
@@ -1778,6 +1780,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let properties = crate::properties::facts(host)?;
             meter.charge_bytes(&properties)?;
             query::PropertiesOf::encode(&properties)?
+        }
+        WorkbookQuery::Addins => {
+            meter.work(1, 0, 0)?;
+            let addins = state.addins.as_ref().map_or_else(crate::AddinDesk::nothing, |desk| desk.list());
+            meter.charge_bytes(&addins)?;
+            query::AddinsOf::encode(&addins)?
         }
         WorkbookQuery::PageSetup { sheet } => {
             meter.work(1, 0, 0)?;

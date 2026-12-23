@@ -66,7 +66,7 @@ mod worker {
                 let now = time.now();
                 let elapsed = Duration::from_secs_f64((now - last).max(0.0) / 1000.0);
                 last = now;
-                let ran = hosted.run_due_macro();
+                let ran = hosted.serve_addins() | hosted.run_due_macro();
                 if hosted.host.advance_model_clock(elapsed) || ran {
                     advance(scope.clone(), hosted.host.clone(), port.clone());
                 }

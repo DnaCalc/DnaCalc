@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 42;
+pub const CONTRACT_MINOR: u32 = 43;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,6 +217,10 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "ExpandPivotItem", minor: 40, feature: None },
     Added { family: "ModelChange", variant: "AddPivotInnerField", minor: 40, feature: None },
     Added { family: "Target", variant: "Typed", minor: 42, feature: None },
+    Added { family: "WorkbookQuery", variant: "Addins", minor: 43, feature: None },
+    Added { family: "Operation", variant: "Addin", minor: 43, feature: None },
+    Added { family: "WorkbookRequest", variant: "OfferAddin", minor: 43, feature: None },
+    Added { family: "AddinCommand", variant: "*", minor: 43, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),

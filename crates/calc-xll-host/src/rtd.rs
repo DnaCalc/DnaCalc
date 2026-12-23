@@ -480,7 +480,23 @@ struct State {
     closed: bool,
     failure: Option<String>,
     close_failure: Option<String>,
-    activated: bool,
+}
+impl State {
+    /// `caller` keeps only the topics its calls declared and its own formula reads.
+    fn release_undeclared(&mut self, caller: CellKey) {
+        let mut declared: BTreeSet<_> = self
+            .declarations
+            .values()
+            .filter(|call| call.caller == caller)
+            .flat_map(|call| call.subscriptions.iter().copied())
+            .collect();
+        declared.extend(self.connector_reads.get(&caller).into_iter().flatten().copied());
+        for (id, topic) in &mut self.topics {
+            if !declared.contains(id) {
+                topic.active_callers.remove(&caller);
+            }
+        }
+    }
 }
 /// Owning-thread RTD client. Notifications carry no evaluator or Rust pointers. Thread-bound by
 /// RefCell and the server set's thread check.
@@ -508,7 +524,6 @@ impl RtdClient {
                 closed: false,
                 failure: None,
                 close_failure: None,
-                activated: false,
             }),
         }
     }
@@ -676,20 +691,29 @@ impl RtdClient {
         state.declarations.retain(|id, call| {
             call.caller != caller || !providers.contains(&call.provider) || invocations.contains(id)
         });
-        let mut declared: BTreeSet<_> = state
-            .declarations
-            .values()
-            .filter(|call| call.caller == caller && providers.contains(&call.provider))
-            .flat_map(|call| call.subscriptions.iter().copied())
-            .collect();
-        if let Some(read) = state.connector_reads.get(&caller) {
-            declared.extend(read.iter().copied());
+        state.release_undeclared(caller);
+        Ok(())
+    }
+    /// The cells that keep topics connected.
+    pub fn callers(&self) -> BTreeSet<CellKey> {
+        self.state.borrow().topics.values().flat_map(|topic| topic.active_callers.iter().copied()).collect()
+    }
+    /// What `caller`'s current value rests on, whichever functions its formula calls: its native calls and the
+    /// topics it read. Other topics no longer count it, and the next idle poll disconnects those nobody reads. Under
+    /// the same conditions as [`Self::reconcile_evaluation`].
+    pub fn keep_reads(
+        &self,
+        caller: CellKey,
+        invocations: &BTreeSet<u64>,
+        leases: &BTreeSet<RtdLease>,
+    ) -> Result<(), String> {
+        let mut state =
+            self.state.try_borrow_mut().map_err(|_| "dc-snz.23: reentrant RTD evaluation reconciliation")?;
+        state.declarations.retain(|id, call| call.caller != caller || invocations.contains(id));
+        if let Some(read) = state.connector_reads.get_mut(&caller) {
+            read.retain(|id| leases.contains(&RtdLease(*id)));
         }
-        for (&id, topic) in &mut state.topics {
-            if !declared.contains(&id) {
-                topic.active_callers.remove(&caller);
-            }
-        }
+        state.release_undeclared(caller);
         Ok(())
     }
     pub fn subscriptions(&self) -> usize {
@@ -790,8 +814,24 @@ impl RtdService for RtdClient {
             .collect()
     }
     fn has_live_servers(&self) -> bool {
-        let state = self.state.borrow();
-        state.activated && (!state.closed || state.close_failure.is_some())
+        self.state.borrow().close_failure.is_some()
+            || self.servers.try_borrow().is_ok_and(|servers| !servers.servers.is_empty())
+    }
+    fn end_calls(&self, providers: &BTreeSet<RtdProvider>) -> Result<(), String> {
+        let mut state =
+            self.state.try_borrow_mut().map_err(|_| "dc-snz.23: reentrant RTD declaration removal")?;
+        state.replacement_calls.retain(|call| !providers.contains(&call.provider));
+        let callers: BTreeSet<_> = state
+            .declarations
+            .values()
+            .filter(|call| providers.contains(&call.provider))
+            .map(|call| call.caller)
+            .collect();
+        state.declarations.retain(|_, call| !providers.contains(&call.provider));
+        for caller in callers {
+            state.release_undeclared(caller);
+        }
+        Ok(())
     }
     fn finish_call(
         &self,
@@ -965,7 +1005,6 @@ impl RtdService for RtdClient {
         if progid.contains('\0') || strings.iter().any(|s| s.contains('\0')) {
             return Err("dc-snz.23: RTD string contains NUL".into());
         }
-        state.activated = true;
         let mut servers = self
             .servers
             .try_borrow_mut()
