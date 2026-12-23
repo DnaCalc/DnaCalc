@@ -14,8 +14,10 @@ const XL_FILTER_COPY: i64 = 2;
 /// Owner of the in-place filter and the column-selecting copy.
 const REMAINDER: &str = "dc-hduqd";
 
+const UNEXPLAINED: &str = "Application-defined or object-defined error";
+
 fn error_1004() -> AutoError {
-    AutoError::excel(1004, "Application-defined or object-defined error")
+    AutoError::excel(1004, UNEXPLAINED)
 }
 
 impl WorkbookAutomation {
@@ -112,237 +114,11 @@ impl WorkbookAutomation {
                 }
                 None => None,
             };
-            if list_area.row_count() < 1 {
-                return Err(error_1004());
-            }
-            let rows = list_area.row_count();
-            let columns = list_area.column_count();
-            let host = session.host();
-            let cells = |area: GridArea| -> Result<Vec<CalcValue>, AutoError> {
-                let value = read_session(session, area, false)?;
-                Ok(match value.as_array() {
-                    Some(array) => array.iter_row_major().cloned().collect(),
-                    None => vec![value],
-                })
-            };
-            let all = cells(list_area)?;
-            let header: Vec<CalcValue> = all[..columns as usize].to_vec();
-            let header_label = |v: &CalcValue| -> Option<String> {
-                match v.core_ref() {
-                    CoreRef::Text(t) => Some(t.to_string_lossy()),
-                    CoreRef::Number(n) => Some(n.to_string()),
-                    CoreRef::Logical(true) => Some("TRUE".into()),
-                    CoreRef::Logical(false) => Some("FALSE".into()),
-                    _ => None,
-                }
-            };
-            // The header cells of CopyToRange choose and order the copied columns (Excel ww21, ww22); a lone blank
-            // cell takes every column. A label the list lacks is 1004.
-            let selected: Vec<usize> = match destination {
-                None => (0..columns as usize).collect(),
-                Some(destination) => {
-                    let label_row = GridArea::new(
-                        destination.first(),
-                        CellKey::new(
-                            destination.sheet(),
-                            destination.first().row(),
-                            destination.last().column(),
-                        )
-                        .map_err(|_| error_1004())?,
-                    )
-                    .map_err(|_| error_1004())?;
-                    let labels = cells(label_row)?;
-                    if labels.len() == 1
-                        && matches!(labels[0].core_ref(), CoreRef::Empty | CoreRef::Missing)
-                    {
-                        (0..columns as usize).collect()
-                    } else {
-                        labels
-                            .iter()
-                            .map(|label| {
-                                let Some(wanted) = header_label(label) else {
-                                    // ww24 h: a blank cell among several CopyTo header cells.
-                                    return Err(AutoError::excel(
-                                        1004,
-                                        "The extract range has a missing or invalid field name",
-                                    ));
-                                };
-                                header
-                                    .iter()
-                                    .position(|h| {
-                                        header_label(h).is_some_and(|name| {
-                                            calc_value::workbook_names_equal(&name, &wanted)
-                                        })
-                                    })
-                                    .ok_or_else(error_1004)
-                            })
-                            .collect::<Result<_, _>>()?
-                    }
-                }
-            };
-            let mut kept: Vec<usize> = Vec::new();
-            let environment = host.entry_environment();
-            let numeric = host.recalc_context().numeric;
-            // A criteria range of labels only sets no condition.
-            let criteria_values = criteria
-                .filter(|area| area.row_count() >= 2)
-                .map(|area| CalcValue::reference(ReferenceLike::area(area)));
-            // Reject unknown or blank (computed) criteria headers: the D functions read such a
-            // cell as one fixed truth, which would silently drop all rows (dc-y7tqj).
-            if let Some(crit_area) = criteria.filter(|area| area.row_count() >= 2) {
-                let crit_cells = cells(crit_area)?;
-                let crit_cols = crit_area.column_count() as usize;
-                let crit_rows = crit_area.row_count() as usize;
-                let list_headers: Vec<Option<String>> = header.iter().map(header_label).collect();
-                for c in 0..crit_cols {
-                    let has_condition = (1..crit_rows).any(|r| {
-                        !matches!(
-                            crit_cells[r * crit_cols + c].core_ref(),
-                            CoreRef::Empty | CoreRef::Missing
-                        )
-                    });
-                    let crit_header = header_label(&crit_cells[c]);
-                    let known = crit_header.as_deref().is_some_and(|ch| {
-                        list_headers
-                            .iter()
-                            .flatten()
-                            .any(|lh| calc_value::workbook_names_equal(lh, ch))
-                    });
-                    if (has_condition && !known) || (crit_header.is_some() && !known) {
-                        return Err(AutoError::not_modelled(
-                            "Range.AdvancedFilter computed or unknown criteria header",
-                            REMAINDER,
-                        ));
-                    }
-                }
-            }
-            match criteria_values {
-                None => kept.extend(1..rows as usize),
-                Some(criteria) => {
-                    let list = CalcValue::reference(ReferenceLike::area(list_area));
-                    let mut reader = SessionCells(session, false);
-                    let mut services = calc_func::EvalServices::with_cells(&numeric, &mut reader)
-                        .with_environment(&environment);
-                    let records = calc_func::records_meeting(&list, &criteria, &mut services)
-                        .map_err(|fault| {
-                            AutoError::not_modelled(
-                                format!("Range.AdvancedFilter criteria: {fault:?}"),
-                                REMAINDER,
-                            )
-                        })?;
-                    kept.extend(records.into_iter().map(|record| record + 1));
-                }
-            }
-            if unique {
-                let key = |record: usize| -> Vec<String> {
-                    // ww24: Unique compares only the copied columns.
-                    selected
-                        .iter()
-                        .map(|&column| &all[record * columns as usize + column])
-                        .map(|v| match v.core_ref() {
-                            CoreRef::Text(t) => format!("t{}", t.to_string_lossy().to_lowercase()),
-                            CoreRef::Number(n) => format!("n{}", n.to_bits()),
-                            CoreRef::Logical(b) => format!("b{b}"),
-                            CoreRef::Empty | CoreRef::Missing => "e".into(),
-                            other => format!("{other:?}"),
-                        })
-                        .collect()
-                };
-                let mut seen = std::collections::HashSet::new();
-                kept.retain(|record| seen.insert(key(*record)));
-            }
+            let found = records(session, list_area, criteria, destination, unique)?;
             let Some(destination) = destination else {
-                return self.in_place_edits(session, list_area, &kept, &in_place_rows, &unchanged);
+                return self.in_place_edits(session, list_area, &found.kept, &in_place_rows, &unchanged);
             };
-            let out_rows = kept.len() as u32 + 1;
-            let out_columns = selected.len() as u32;
-            let end_row = destination.first().row() + out_rows - 1;
-            let end_column = destination.first().column() + out_columns - 1;
-            if end_row > calc_value::MAX_ROWS || end_column > calc_value::MAX_COLUMNS {
-                return Err(error_1004());
-            }
-            let output = GridArea::new(
-                destination.first(),
-                CellKey::new(destination.sheet(), end_row, end_column).map_err(|_| error_1004())?,
-            )
-            .map_err(|_| error_1004())?;
-            self.guard_area(session, output)?;
-            // Excel ww22: the extract clears whatever stands below it in its columns.
-            let mut below_edit = None;
-            if end_row < calc_value::MAX_ROWS {
-                let below = GridArea::new(
-                    CellKey::new(
-                        destination.sheet(),
-                        end_row + 1,
-                        destination.first().column(),
-                    )
-                    .map_err(|_| error_1004())?,
-                    CellKey::new(destination.sheet(), calc_value::MAX_ROWS, end_column)
-                        .map_err(|_| error_1004())?,
-                )
-                .map_err(|_| error_1004())?;
-                if host
-                    .model()
-                    .cells(below)
-                    .is_some_and(|mut cells| cells.next().is_some())
-                {
-                    self.guard_area(session, below)?;
-                    below_edit = Some(crate::CellEdit::Clear { area: below });
-                }
-            }
-            let cell_edit =
-                |at: CellKey, value: &CalcValue| -> Result<crate::CellEdit, AutoError> {
-                    Ok(match value.core_ref() {
-                        CoreRef::Empty | CoreRef::Missing => crate::CellEdit::Clear {
-                            area: GridArea::cell(at),
-                        },
-                        CoreRef::Number(v) => crate::CellEdit::Set {
-                            at,
-                            input: calc_doc_model::CellInput::Number(
-                                calc_doc_model::FiniteNumber::new(v)
-                                    .ok_or_else(geometry::type_mismatch)?,
-                            ),
-                        },
-                        CoreRef::Text(v) => crate::CellEdit::Set {
-                            at,
-                            input: calc_doc_model::CellInput::Text(
-                                calc_doc_model::CellText::new(v.clone()).ok_or_else(|| {
-                                    AutoError::not_modelled(
-                                        "Range.AdvancedFilter text exceeds cell text limit",
-                                        REMAINDER,
-                                    )
-                                })?,
-                            ),
-                        },
-                        CoreRef::Logical(v) => crate::CellEdit::Set {
-                            at,
-                            input: calc_doc_model::CellInput::Logical(v),
-                        },
-                        CoreRef::Error(v) => crate::CellEdit::Set {
-                            at,
-                            input: calc_doc_model::CellInput::Error(v),
-                        },
-                        _ => return Err(geometry::type_mismatch()),
-                    })
-                };
-            let sheet = destination.sheet();
-            let first_row = destination.first().row();
-            let first_col = destination.first().column();
-            let mut edits = Vec::with_capacity((out_rows * out_columns) as usize + 1);
-            edits.extend(below_edit);
-            for (c, source) in selected.iter().enumerate() {
-                let at = CellKey::new(sheet, first_row, first_col + c as u32)
-                    .map_err(|_| error_1004())?;
-                edits.push(cell_edit(at, &header[*source])?);
-            }
-            for (r, record) in kept.iter().enumerate() {
-                for (c, source) in selected.iter().enumerate() {
-                    let value = &all[record * columns as usize + source];
-                    let at = CellKey::new(sheet, first_row + 1 + r as u32, first_col + c as u32)
-                        .map_err(|_| error_1004())?;
-                    edits.push(cell_edit(at, value)?);
-                }
-            }
+            let edits = copy_edits(session.host(), &found, destination, |area| self.guard_area(session, area))?;
             Ok(crate::SessionCommand::Edit { edits })
         });
         // An in-place filter that changes no row (every record meets the criteria, none was hidden) has no command to run.
@@ -440,4 +216,298 @@ impl WorkbookAutomation {
         let (edits, rows) = self.with_book_state(|state| state.in_place.get(&sheet).cloned())?;
         (edits == Self::axis_edit_count(host, sheet)).then_some(rows)
     }
+}
+
+/// The records of a list that an advanced filter keeps.
+struct Records {
+    /// The list's values, row by row, its header row first.
+    all: Vec<CalcValue>,
+    columns: usize,
+    /// The columns to copy.
+    selected: Vec<usize>,
+    /// The rows of the list to keep, counted from its header row.
+    kept: Vec<usize>,
+}
+
+fn records(
+    session: &HostSession,
+    list_area: GridArea,
+    criteria: Option<GridArea>,
+    destination: Option<GridArea>,
+    unique: bool,
+) -> Result<Records, AutoError> {
+    if list_area.row_count() < 1 {
+        return Err(error_1004());
+    }
+    let rows = list_area.row_count();
+    let columns = list_area.column_count();
+    let host = session.host();
+    let cells = |area: GridArea| -> Result<Vec<CalcValue>, AutoError> {
+        let value = read_session(session, area, false)?;
+        Ok(match value.as_array() {
+            Some(array) => array.iter_row_major().cloned().collect(),
+            None => vec![value],
+        })
+    };
+    let all = cells(list_area)?;
+    let header: Vec<CalcValue> = all[..columns as usize].to_vec();
+    let header_label = |v: &CalcValue| -> Option<String> {
+        match v.core_ref() {
+            CoreRef::Text(t) => Some(t.to_string_lossy()),
+            CoreRef::Number(n) => Some(n.to_string()),
+            CoreRef::Logical(true) => Some("TRUE".into()),
+            CoreRef::Logical(false) => Some("FALSE".into()),
+            _ => None,
+        }
+    };
+    // The header cells of CopyToRange choose and order the copied columns (Excel ww21, ww22); a lone blank
+    // cell takes every column. A label the list lacks is 1004.
+    let selected: Vec<usize> = match destination {
+        None => (0..columns as usize).collect(),
+        Some(destination) => {
+            let label_row = GridArea::new(
+                destination.first(),
+                CellKey::new(
+                    destination.sheet(),
+                    destination.first().row(),
+                    destination.last().column(),
+                )
+                .map_err(|_| error_1004())?,
+            )
+            .map_err(|_| error_1004())?;
+            let labels = cells(label_row)?;
+            if labels.len() == 1
+                && matches!(labels[0].core_ref(), CoreRef::Empty | CoreRef::Missing)
+            {
+                (0..columns as usize).collect()
+            } else {
+                labels
+                    .iter()
+                    .map(|label| {
+                        let Some(wanted) = header_label(label) else {
+                            // ww24 h: a blank cell among several CopyTo header cells.
+                            return Err(AutoError::excel(
+                                1004,
+                                "The extract range has a missing or invalid field name",
+                            ));
+                        };
+                        header
+                            .iter()
+                            .position(|h| {
+                                header_label(h).is_some_and(|name| {
+                                    calc_value::workbook_names_equal(&name, &wanted)
+                                })
+                            })
+                            .ok_or_else(error_1004)
+                    })
+                    .collect::<Result<_, _>>()?
+            }
+        }
+    };
+    let mut kept: Vec<usize> = Vec::new();
+    let environment = host.entry_environment();
+    let numeric = host.recalc_context().numeric;
+    // A criteria range of labels only sets no condition.
+    let criteria_values = criteria
+        .filter(|area| area.row_count() >= 2)
+        .map(|area| CalcValue::reference(ReferenceLike::area(area)));
+    // Reject unknown or blank (computed) criteria headers: the D functions read such a
+    // cell as one fixed truth, which would silently drop all rows (dc-y7tqj).
+    if let Some(crit_area) = criteria.filter(|area| area.row_count() >= 2) {
+        let crit_cells = cells(crit_area)?;
+        let crit_cols = crit_area.column_count() as usize;
+        let crit_rows = crit_area.row_count() as usize;
+        let list_headers: Vec<Option<String>> = header.iter().map(header_label).collect();
+        for c in 0..crit_cols {
+            let has_condition = (1..crit_rows).any(|r| {
+                !matches!(
+                    crit_cells[r * crit_cols + c].core_ref(),
+                    CoreRef::Empty | CoreRef::Missing
+                )
+            });
+            let crit_header = header_label(&crit_cells[c]);
+            let known = crit_header.as_deref().is_some_and(|ch| {
+                list_headers
+                    .iter()
+                    .flatten()
+                    .any(|lh| calc_value::workbook_names_equal(lh, ch))
+            });
+            if (has_condition && !known) || (crit_header.is_some() && !known) {
+                return Err(AutoError::not_modelled(
+                    "Range.AdvancedFilter computed or unknown criteria header",
+                    REMAINDER,
+                ));
+            }
+        }
+    }
+    match criteria_values {
+        None => kept.extend(1..rows as usize),
+        Some(criteria) => {
+            let list = CalcValue::reference(ReferenceLike::area(list_area));
+            let mut reader = SessionCells(session, false);
+            let mut services = calc_func::EvalServices::with_cells(&numeric, &mut reader)
+                .with_environment(&environment);
+            let records = calc_func::records_meeting(&list, &criteria, &mut services)
+                .map_err(|fault| {
+                    AutoError::not_modelled(
+                        format!("Range.AdvancedFilter criteria: {fault:?}"),
+                        REMAINDER,
+                    )
+                })?;
+            kept.extend(records.into_iter().map(|record| record + 1));
+        }
+    }
+    if unique {
+        let key = |record: usize| -> Vec<String> {
+            // ww24: Unique compares only the copied columns.
+            selected
+                .iter()
+                .map(|&column| &all[record * columns as usize + column])
+                .map(|v| match v.core_ref() {
+                    CoreRef::Text(t) => format!("t{}", t.to_string_lossy().to_lowercase()),
+                    CoreRef::Number(n) => format!("n{}", n.to_bits()),
+                    CoreRef::Logical(b) => format!("b{b}"),
+                    CoreRef::Empty | CoreRef::Missing => "e".into(),
+                    other => format!("{other:?}"),
+                })
+                .collect()
+        };
+        let mut seen = std::collections::HashSet::new();
+        kept.retain(|record| seen.insert(key(*record)));
+    }
+    let columns = columns as usize;
+    Ok(Records { all, columns, selected, kept })
+}
+
+/// The edits that copy the header and the kept records to `destination`; `guard` refuses cells that cannot be written.
+fn copy_edits(
+    host: &HostState,
+    found: &Records,
+    destination: GridArea,
+    guard: impl Fn(GridArea) -> Result<(), AutoError>,
+) -> Result<Vec<crate::CellEdit>, AutoError> {
+    let Records { all, columns, selected, kept } = found;
+    let header = &all[..*columns];
+    let out_rows = kept.len() as u32 + 1;
+    let out_columns = selected.len() as u32;
+    let end_row = destination.first().row() + out_rows - 1;
+    let end_column = destination.first().column() + out_columns - 1;
+    if end_row > calc_value::MAX_ROWS || end_column > calc_value::MAX_COLUMNS {
+        return Err(error_1004());
+    }
+    let output = GridArea::new(
+        destination.first(),
+        CellKey::new(destination.sheet(), end_row, end_column).map_err(|_| error_1004())?,
+    )
+    .map_err(|_| error_1004())?;
+    guard(output)?;
+    // Excel ww22: the extract clears whatever stands below it in its columns.
+    let mut below_edit = None;
+    if end_row < calc_value::MAX_ROWS {
+        let below = GridArea::new(
+            CellKey::new(
+                destination.sheet(),
+                end_row + 1,
+                destination.first().column(),
+            )
+            .map_err(|_| error_1004())?,
+            CellKey::new(destination.sheet(), calc_value::MAX_ROWS, end_column)
+                .map_err(|_| error_1004())?,
+        )
+        .map_err(|_| error_1004())?;
+        if host
+            .model()
+            .cells(below)
+            .is_some_and(|mut cells| cells.next().is_some())
+        {
+            guard(below)?;
+            below_edit = Some(crate::CellEdit::Clear { area: below });
+        }
+    }
+    let cell_edit =
+        |at: CellKey, value: &CalcValue| -> Result<crate::CellEdit, AutoError> {
+            Ok(match value.core_ref() {
+                CoreRef::Empty | CoreRef::Missing => crate::CellEdit::Clear {
+                    area: GridArea::cell(at),
+                },
+                CoreRef::Number(v) => crate::CellEdit::Set {
+                    at,
+                    input: calc_doc_model::CellInput::Number(
+                        calc_doc_model::FiniteNumber::new(v)
+                            .ok_or_else(geometry::type_mismatch)?,
+                    ),
+                },
+                CoreRef::Text(v) => crate::CellEdit::Set {
+                    at,
+                    input: calc_doc_model::CellInput::Text(
+                        calc_doc_model::CellText::new(v.clone()).ok_or_else(|| {
+                            AutoError::not_modelled(
+                                "Range.AdvancedFilter text exceeds cell text limit",
+                                REMAINDER,
+                            )
+                        })?,
+                    ),
+                },
+                CoreRef::Logical(v) => crate::CellEdit::Set {
+                    at,
+                    input: calc_doc_model::CellInput::Logical(v),
+                },
+                CoreRef::Error(v) => crate::CellEdit::Set {
+                    at,
+                    input: calc_doc_model::CellInput::Error(v),
+                },
+                _ => return Err(geometry::type_mismatch()),
+            })
+        };
+    let sheet = destination.sheet();
+    let first_row = destination.first().row();
+    let first_col = destination.first().column();
+    let mut edits = Vec::with_capacity((out_rows * out_columns) as usize + 1);
+    edits.extend(below_edit);
+    for (c, source) in selected.iter().enumerate() {
+        let at = CellKey::new(sheet, first_row, first_col + c as u32)
+            .map_err(|_| error_1004())?;
+        edits.push(cell_edit(at, &header[*source])?);
+    }
+    for (r, record) in kept.iter().enumerate() {
+        for (c, source) in selected.iter().enumerate() {
+            let value = &all[record * columns + source];
+            let at = CellKey::new(sheet, first_row + 1 + r as u32, first_col + c as u32)
+                .map_err(|_| error_1004())?;
+            edits.push(cell_edit(at, value)?);
+        }
+    }
+    Ok(edits)
+}
+
+/// Data > Advanced: the edits that copy the records of `list` that meet `criteria` to `to`, or without `to` hide the
+/// other rows of the list and show these.
+pub(crate) fn prepare(
+    session: &HostSession,
+    list: GridArea,
+    criteria: Option<GridArea>,
+    to: Option<GridArea>,
+    unique: bool,
+) -> Result<Vec<crate::CellEdit>, String> {
+    let host = session.host();
+    let told = |error: AutoError| match error {
+        AutoError::Excel { description, .. } if description != UNEXPLAINED => description.to_string(),
+        AutoError::NotModelled { what, .. } if what.contains("header") => {
+            "Every heading of the criteria range must be a heading of the list. Computed criteria are not available yet.".to_owned()
+        }
+        AutoError::NotModelled { .. } => "These criteria or texts are not available yet.".to_owned(),
+        _ => "The list, criteria or copy range is not valid.".to_owned(),
+    };
+    if list.row_count() < 2 {
+        return Err("The list range needs a row of headings and at least one row below it.".into());
+    }
+    let found = records(session, list, criteria, to, unique).map_err(told)?;
+    let Some(to) = to else {
+        let first = list.first().row();
+        let kept: std::collections::BTreeSet<usize> = found.kept.iter().copied().collect();
+        let (keep, hide): (Vec<usize>, Vec<usize>) = (1..list.row_count() as usize).partition(|record| kept.contains(record));
+        let rows = |records: Vec<usize>| records.into_iter().map(|record| first + record as u32);
+        return Ok(WorkbookAutomation::row_visibility_edits(host, list.sheet(), rows(hide).collect(), &rows(keep).collect()));
+    };
+    copy_edits(host, &found, to, |_| Ok(())).map_err(told)
 }

@@ -24,7 +24,7 @@ fn sheet_of(at: Key) -> Sheet {
     Sheet(at.0, at.1)
 }
 
-pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 3] {
+pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 5] {
     let traces = session.mounted::<Traces>().0;
     let trace = |id, title, direction| {
         ViewCommand::new(view, id, title, &[], move |_| {
@@ -55,7 +55,23 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCo
         })
         .when("mode:ready")
     };
+    // The farthest arrows of the active cell go first, one level at a time.
+    let remove = |id, title, direction| {
+        ViewCommand::new(view, id, title, &[], move |_| {
+            let root = session.active().ok_or("Choose a worksheet cell.")?;
+            traces.update(|traces| traces.retain_mut(|trace| {
+                if trace.root == root && trace.direction == direction {
+                    trace.depth -= 1;
+                }
+                trace.depth > 0
+            }));
+            Ok(())
+        })
+        .when("mode:ready")
+    };
     [
+        remove("grid.remove-precedent-arrows", "Remove Precedent Arrows", DependencyDirection::Precedents),
+        remove("grid.remove-dependent-arrows", "Remove Dependent Arrows", DependencyDirection::Dependents),
         trace(
             "grid.trace-precedents",
             "Trace Precedents",

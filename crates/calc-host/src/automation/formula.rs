@@ -333,6 +333,17 @@ impl WorkbookAutomation {
         cell: &crate::ProjectedCell,
         at: CellKey,
     ) -> Result<String, AutoError> {
+        let fits = host.column_characters(at.sheet(), at.column()).floor().max(0.0) as usize;
+        Self::text_in_width(host, cell, at, Some(fits))
+    }
+
+    /// The text a cell shows in a column of `fits` characters, or in one wide enough for it.
+    pub(crate) fn text_in_width(
+        host: &crate::HostState,
+        cell: &crate::ProjectedCell,
+        at: CellKey,
+        fits: Option<usize>,
+    ) -> Result<String, AutoError> {
         let value = match cell.value() {
             ProjectedValue::Empty => return Ok(String::new()),
             ProjectedValue::Literal(v) | ProjectedValue::Calculated { value: v, .. } => v.clone(),
@@ -358,15 +369,14 @@ impl WorkbookAutomation {
                 &fallback
             }
         };
-        let fits = host
-            .column_characters(at.sheet(), at.column())
-            .floor()
-            .max(0.0) as usize;
         let general = |value: &CalcValue| -> Result<String, AutoError> {
             Ok(match value.core_ref() {
                 CoreRef::Number(n) => {
                     let text = calc_func::general_format(profile, n);
-                    fit_general(profile.decimal_separator, n, text, fits)
+                    match fits {
+                        Some(fits) => fit_general(profile.decimal_separator, n, text, fits),
+                        None => text,
+                    }
                 }
                 CoreRef::Text(t) => t.to_string_lossy(),
                 CoreRef::Logical(true) => "TRUE".to_owned(),
@@ -389,15 +399,14 @@ impl WorkbookAutomation {
                 };
                 match calc_func::cell_text(profile, system, &value, code) {
                     // A number that does not fit shows as many `#` as the column has characters.
-                    Ok(text)
-                        if matches!(value.core_ref(), CoreRef::Number(_))
-                            && text.chars().count() > fits =>
-                    {
-                        "#".repeat(fits.max(1))
-                    }
-                    Ok(text) => text,
-                    Err(calc_func::CellFormatError::Unshowable) => "#".repeat(fits.max(1)),
-                    Err(calc_func::CellFormatError::NotModelled) => general(&value)?,
+                    Ok(text) => match fits {
+                        Some(fits) if matches!(value.core_ref(), CoreRef::Number(_)) && text.chars().count() > fits => {
+                            "#".repeat(fits.max(1))
+                        }
+                        _ => text,
+                    },
+                    Err(calc_func::CellFormatError::Unshowable) if fits.is_some() => "#".repeat(fits.unwrap_or(1).max(1)),
+                    Err(_) => general(&value)?,
                 }
             }
             _ => general(&value)?,
