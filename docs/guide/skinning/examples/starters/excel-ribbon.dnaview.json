@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "f2fbd82f0e5fec12",
+      "revision": "064368e009a216c0",
       "tabs": [
         {
           "command": "file.page",
@@ -2399,14 +2399,11 @@
                   "label": "Left"
                 },
                 {
+                  "command": "classic.fill-across",
                   "id": "h-f-i-a",
                   "keytip": "A",
                   "kind": "button",
-                  "label": "Across Worksheets...",
-                  "unavailable": {
-                    "owner": "dc-s2xup",
-                    "reason": "Not modelled yet"
-                  }
+                  "label": "Across Worksheets..."
                 },
                 {
                   "command": "classic.fill-series",
