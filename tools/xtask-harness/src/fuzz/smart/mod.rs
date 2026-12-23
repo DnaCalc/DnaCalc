@@ -20,6 +20,7 @@ mod make;
 mod ordinary;
 mod queue;
 mod shrink;
+mod stand_in;
 mod store;
 pub(crate) mod table;
 mod visit;
@@ -38,6 +39,7 @@ use visit::{Limits, Setting, Stop};
 const USAGE: &str = "\
 cargo xtask fuzz smart run [--minutes N] [--excel-seconds N] [--folder F] [--endpoint E] [--culture en-ZA] [--reserved FILE] [--seed N] [FUNCTION...]
 cargo xtask fuzz smart explore [--looks N] [--seed N] [FUNCTION...]    our side alone: what would be asked
+cargo xtask fuzz smart run --against PROGRAM --folder F [--seed N] FUNCTION...    another build answers for Excel
 cargo xtask fuzz smart recheck [--folder F]    judges the findings again with today's code
 cargo xtask fuzz smart keep [--folder F] [FUNCTION...]    makes the findings permanent tests, and writes fuzz-status.tsv
 cargo xtask fuzz smart status [--folder F]
@@ -60,6 +62,8 @@ struct Options {
     seed: Option<u64>,
     /// A file that is there while Excel is kept for others.
     reserved: Option<PathBuf>,
+    /// The harness of another build, which answers in Excel's place.
+    against: Option<PathBuf>,
     /// The culture Excel has to answer with.
     culture: String,
     looks: usize,
@@ -75,11 +79,13 @@ fn options(args: &[String]) -> Result<Options, String> {
         endpoint: None,
         seed: None,
         reserved: Some(home.join("codex-runs/EXCEL-RESERVED")),
+        against: None,
         culture: "en-ZA".to_owned(),
         looks: 20_000,
         functions: Vec::new(),
     };
     let mut args = args.iter();
+    let usual = out.folder.clone();
     while let Some(arg) = args.next() {
         if !arg.starts_with("--") {
             out.functions.push(arg.to_uppercase());
@@ -94,10 +100,14 @@ fn options(args: &[String]) -> Result<Options, String> {
             "--seed" => out.seed = Some(number()? as u64),
             "--folder" => out.folder = value.into(),
             "--culture" => out.culture.clone_from(value),
+            "--against" => out.against = Some(value.into()),
             "--reserved" => out.reserved = Some(value.into()),
             "--endpoint" => out.endpoint = Some(value.into()),
             _ => return Err(format!("unknown option {arg}\n{USAGE}")),
         }
+    }
+    if out.against.is_some() && out.folder == usual {
+        return Err("--against needs a --folder of its own: its answers are not Excel's".to_owned());
     }
     Ok(out)
 }
@@ -203,22 +213,26 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
     let known = queue::read_order(root)?;
     let designed = make::designed(root)?;
     let all = if options.functions.is_empty() { functions(&hints) } else { options.functions.clone() };
-    let client = super::oracle::connect_client(options.endpoint.as_deref())?;
-    let holds: Vec<PathBuf> = std::iter::once(store.folder.join("PAUSE")).chain(options.reserved.clone()).collect();
-    if let Some(file) = holds.iter().find(|file| file.exists()) {
-        println!("{} is there: nothing is asked", file.display());
-        return Ok(());
-    }
-    let mut excel = excel::Live::new(client, &options.culture, holds, excel::Misses(store.folder.join("misses.txt")), PAUSE)?;
+    let mut excel: Box<dyn excel::Excel> = if let Some(program) = &options.against {
+        Box::new(stand_in::StandIn::new(program)?)
+    } else {
+        let holds: Vec<PathBuf> = std::iter::once(store.folder.join("PAUSE")).chain(options.reserved.clone()).collect();
+        if let Some(file) = holds.iter().find(|file| file.exists()) {
+            println!("{} is there: nothing is asked", file.display());
+            return Ok(());
+        }
+        let client = super::oracle::connect_client(options.endpoint.as_deref())?;
+        Box::new(excel::Live::new(client, &options.culture, holds, excel::Misses(store.folder.join("misses.txt")), PAUSE)?)
+    };
     let (engine, started) = (engine(root), Instant::now());
     let (mut waits, mut turn, mut full) = (0, 0, false);
     let mut done = std::collections::BTreeSet::new();
     loop {
-        let spent = excel::Excel::spent(&excel);
+        let spent = excel.spent();
         if started.elapsed().as_secs_f64() > options.minutes * 60.0 || spent > options.excel_seconds {
             break;
         }
-        let misses = excel::Excel::misses(&excel);
+        let misses = excel.misses();
         if misses >= MISSES {
             if !std::mem::replace(&mut full, true) {
                 println!("{misses} deadlines missed within an hour: nothing is asked until one of them is older");
@@ -246,7 +260,7 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         turn += 1;
         let before = store.findings().len();
         let mut arms = store.arms();
-        let (visit, stop) = visit::visit(&setting, &mut excel, &mut arms);
+        let (visit, stop) = visit::visit(&setting, &mut *excel, &mut arms);
         println!(
             "{function}: {} asked, {} agreed, {} differ, {} in the last bits, {} not read, {} more to make differences simple, {} new findings, {} of {} behaviours settled, Excel {:.0} s of {:.0} s {}",
             visit.asked, visit.agreed, visit.differed, visit.last_bits, visit.unread, visit.cuts, visit.findings, visit.settled,
@@ -259,7 +273,7 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
             None => {}
             // Excel is started anew after a hang; until it answers, the run stays out of the way.
             Some(Stop::Costly) => {
-                if !excel::Excel::quick(&mut excel) {
+                if !excel.quick() {
                     println!("Excel is not back yet: the run goes on in {} s", PAUSE.as_secs());
                     std::thread::sleep(PAUSE);
                 }
@@ -368,6 +382,7 @@ pub fn run(args: &[String]) -> ExitCode {
         crate::cell_context::on_a_deep_stack(|| match verb.as_str() {
             "run" => run_visits(&root, &options),
             "explore" => explore(&root, &options),
+            "answer" => stand_in::answer(),
             "recheck" => recheck(&options),
             "keep" => keep(&root, &options),
             "status" => status(&options),

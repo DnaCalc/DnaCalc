@@ -14,7 +14,7 @@ use leptos::prelude::*;
 const SHOWN: usize = 12;
 
 /// The functions whose choice of rows the host can trace. Asking about any other formula would take one of
-/// the window's 32 watches for nothing.
+/// the window's watches for nothing.
 const TRACED: [&str; 5] = ["COUNTIFS(", "SUMIFS(", "AVERAGEIFS(", "FILTER(", "XLOOKUP("];
 
 /// The targets one step from the cell, in the graph's order and without repeats.

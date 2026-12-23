@@ -105,6 +105,17 @@ impl BorderSide {
     pub const ALL: [Self; 4] = [Self::Left, Self::Top, Self::Bottom, Self::Right];
 }
 
+/// What Fill Across Worksheets copies: `XlFillWith` in VBA.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FillAcross {
+    /// Contents and formats.
+    #[default]
+    All,
+    /// Entries and formulas alone.
+    Contents,
+    Formats,
+}
+
 /// What Data > Subtotal works out for each group.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SubtotalFunction {

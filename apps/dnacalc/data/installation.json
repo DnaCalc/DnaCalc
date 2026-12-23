@@ -113,6 +113,7 @@
     {"id":"classic.delete-sheet","args":null,"label":"Delete Sheet","enabled_when":"block:grid && mode:ready && writable","idMso":["SheetDelete"]},
     {"id":"classic.enter-function","args":{"type":"string"},"label":"Insert a Function","enabled_when":"block:grid && !mode:object && !mode:key-tips && writable"},
     {"id":"classic.error-checking","args":null,"label":"Error Checking","enabled_when":"block:grid && mode:ready","idMso":["ErrorChecking"]},
+    {"id":"classic.fill-across","args":null,"label":"Fill Across Worksheets","enabled_when":"block:grid && mode:ready && writable","idMso":["FillAcrossWorksheets"]},
     {"id":"classic.fill-colors","args":null,"label":"More Fill Colors","enabled_when":"block:grid && mode:ready && writable","idMso":["FontShadingColorMoreColorsDialog"]},
     {"id":"classic.fill-series","args":null,"label":"Series","enabled_when":"block:grid && mode:ready && writable","idMso":["FillSeries"]},
     {"id":"classic.find","args":null,"label":"Find","enabled_when":"block:grid && mode:ready","idMso":["FindDialogExcel"],"chords":[{"chord":"Ctrl+F","when":"block:grid && mode:ready","layer":"view"},{"chord":"Shift+F5","when":"block:grid && mode:ready","layer":"view"},{"chord":"Ctrl+F","when":"block:grid && mode:ready && editing","layer":"editor"},{"chord":"Shift+F5","when":"block:grid && mode:ready && editing","layer":"editor"}]},
@@ -574,6 +575,7 @@
     {"id":"grid.shape-outline-weight","args":{"maximum":1584,"minimum":0.25,"type":"number"},"label":"Weight","enabled_when":"block:grid && mode:object && writable"},
     {"id":"grid.sheet-start","args":null,"label":"Go to the start of the worksheet","enabled_when":"block:grid && mode:ready","chords":[{"chord":"Ctrl+Home","when":"block:grid && mode:ready","layer":"view"}]},
     {"id":"grid.show-all-notes","args":null,"label":"Show All Notes","enabled_when":"block:grid && mode:ready","state_binding":"all-notes","idMso":["ShowAllCommentsLegacy"]},
+    {"id":"grid.show-comments","args":null,"label":"Show Comments","enabled_when":"block:grid && !editing","state_binding":"comments-pane","idMso":["ShowThreadedComments"]},
     {"id":"grid.show-detail","args":null,"label":"Show Detail","enabled_when":"block:grid && mode:ready && writable","idMso":["OutlineShowDetail"]},
     {"id":"grid.show-note","args":null,"label":"Show/Hide Note","enabled_when":"block:grid && mode:ready && writable","idMso":["ShowCommentLegacy"]},
     {"id":"grid.sort-fill","args":null,"label":"Put Selected Cell Color On Top","enabled_when":"block:grid && mode:ready && writable"},
@@ -848,6 +850,7 @@
     {"id":"view.show","args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"label":"Show a view"}
   ],
   "panels": [
+    "comments",
     "formula-explorer",
     "inspector.trace",
     "selection-pane"
