@@ -140,7 +140,6 @@ impl MacroWrites {
                 CellEdit::Set { at, .. } | CellEdit::SetFormat { at, .. } => GridArea::cell(*at),
                 CellEdit::Clear { area } => *area,
                 CellEdit::SetArray { array, .. } => array.area(),
-            CellEdit::SetDataTable(table) => table.area(),
                 CellEdit::SetDataTable(table) => table.area(),
                 _ => {
                     self.structure = true;
@@ -270,6 +269,7 @@ fn touched(edits: &[CellEdit]) -> Vec<GridArea> {
             CellEdit::Set { at, .. } => GridArea::cell(*at),
             CellEdit::Clear { area } => *area,
             CellEdit::SetArray { array, .. } => array.area(),
+            CellEdit::SetDataTable(table) => table.area(),
             CellEdit::AutoFilter { .. }
             | CellEdit::TextSources(_)
             | CellEdit::VbaArgumentHelp { .. }

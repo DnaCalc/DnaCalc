@@ -80,12 +80,12 @@ pub enum WorkbookOp {
         sheet: SheetId,
         records: Option<crate::WorksheetScenarios>,
     },
-    /// The sheet's complete set of merged areas (each at least two cells, none overlapping).
     /// The cells of the sheet that Watch Window follows, replaced as a set.
     SetWatches {
         sheet: SheetId,
         cells: Vec<CellKey>,
     },
+    /// The sheet's complete set of merged areas (each at least two cells, none overlapping).
     SetMerges {
         sheet: SheetId,
         areas: Vec<GridArea>,

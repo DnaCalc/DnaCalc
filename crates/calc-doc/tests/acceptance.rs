@@ -467,6 +467,8 @@ fn describe_input(input: &CellInput) -> String {
 fn describe(op: &WorkbookOp) -> String {
     match op {
         WorkbookOp::EditView(part) => format!("view part {part:?}"),
+        WorkbookOp::SetDataTable(table) => format!("data table {table:?}"),
+        WorkbookOp::SetWatches { .. } => format!("{op:?}"),
         WorkbookOp::SetTabColor { sheet, color } => format!("tab color {sheet:?} {color:?}"),
         WorkbookOp::SetPageSetup { sheet, setup } => format!("page setup {sheet:?} {setup:?}"),
         WorkbookOp::SetDataModel(state) => format!("data model {state:?}"),
@@ -674,6 +676,9 @@ fn features(op: &WorkbookOp, out: &mut BTreeSet<String>) {
     let feature = match op {
         // The workbook wire codec refuses this operation as EncodeError::ViewPart.
         WorkbookOp::EditView(_) => "op:edit_view".to_owned(),
+        // Wire version 1 has no form for a data table or for watched cells.
+        WorkbookOp::SetDataTable(_) => "op:set_data_table".to_owned(),
+        WorkbookOp::SetWatches { .. } => "op:set_watches".to_owned(),
         // Wire version 1 refuses chart authoring as EncodeError::Charts.
         WorkbookOp::SetTabColor { .. } => "op:tab-color".to_owned(),
         WorkbookOp::SetPageSetup { .. } => "op:page-setup".to_owned(),

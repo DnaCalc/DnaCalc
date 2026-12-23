@@ -119,8 +119,9 @@ fn table(session: Session, cells: Vec<WatchedCell>, chosen: RwSignal<Vec<Key>>) 
             <tbody>{cells.into_iter().map(|cell| {
                 let at = cell.at;
                 let place = address::address(at.2, at.3);
+                let mark = place.clone();
                 view! {
-                    <tr tabindex="0" data-watch=place.clone()
+                    <tr tabindex="0" data-watch=mark
                         aria-selected=move || chosen.with(|chosen| chosen.contains(&at)).to_string()
                         on:click=move |event| chosen.update(|chosen| choose(chosen, at, event.ctrl_key() || event.meta_key()))
                         on:dblclick=move |_| session.navigate_cell(at)

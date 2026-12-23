@@ -3,7 +3,7 @@
 pub mod advanced_filter;
 mod add_watch;
 pub mod apply_names;
-mod axis_size;
+pub mod axis_size;
 pub mod colors;
 mod cell_read;
 pub mod column_filter;
