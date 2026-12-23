@@ -160,6 +160,14 @@ pub fn chart_stage(session: Session, chart: Signal<Option<Sheet>>) -> impl IntoV
                                     {dna_kit::page::render_chart(object.image)}
                                 </div>
                             }.into_any(),
+                            (None, ObjectFrame::Absolute { width, height, .. }) if width > 0. && height > 0. => view! {
+                                <div class="dna-chart-window">
+                                    <div class="dna-chart-fit" data-dnacalc="chart-fit"
+                                        style:--dna-chart-width=width.to_string() style:--dna-chart-height=height.to_string()>
+                                        {dna_kit::page::render_chart(object.image)}
+                                    </div>
+                                </div>
+                            }.into_any(),
                             _ => dna_kit::page::render_chart(object.image),
                         }).collect_view().into_any()
                     }

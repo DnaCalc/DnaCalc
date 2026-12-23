@@ -8923,10 +8923,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Absent("[data-dnacalc=grid] [role=gridcell]"),
             Check::Js("viewing the chart leaves model revision zero", "__dnaProbe().stamp.model === 0"),
+            // It keeps its proportions, as in Excel, so one side reaches the edges (dc-zjsg.6).
             Check::Js("the chart fills its sheet without scrolling", "(() => { \
                 const sheet = document.querySelector('[data-dnacalc=chart-sheet]'); \
                 const chart = sheet.querySelector('img').getBoundingClientRect(), room = sheet.getBoundingClientRect(); \
-                return chart.width > room.width * 0.9 && chart.height > room.height * 0.8 \
+                return (chart.width > room.width * 0.9 || chart.height > room.height * 0.9) \
                     && sheet.scrollHeight <= sheet.clientHeight + 1; })()"),
         ],
     },
@@ -23547,18 +23548,19 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 const image = document.querySelector('[data-dnacalc=chart-sheet] img'); \
                 const sheet = image.closest('[data-dnacalc=chart-sheet]'); \
                 const view = atob(image.src.split(',')[1]).match(/viewBox=\"0 0 ([0-9.]+) ([0-9.]+)\"/); \
-                return getComputedStyle(image).objectFit === 'contain' \
-                    && Math.abs(image.naturalWidth / image.naturalHeight - view[1] / view[2]) < 0.02 && sheet.scrollHeight <= sheet.clientHeight + 1; })()")),
+                const box = image.getBoundingClientRect(), room = sheet.getBoundingClientRect(); \
+                return Math.abs(box.width / box.height - view[1] / view[2]) < 0.02 \
+                    && (box.width > room.width * 0.9 || box.height > room.height * 0.9) && sheet.scrollHeight <= sheet.clientHeight + 1; })()")),
             Action::Click("[data-dnacalc=chart-tab][aria-current=false]"),
             Action::Wait(Check::Rendered("[data-dnacalc=chart-page]", true)),
         ],
         checks: &[
-            Check::Js("the page has the size its file states, and the window scrolls over it", "(() => { \
+            Check::Js("the page has the size its file states, and the window scrolls over it where it is larger", "(() => { \
                 const page = document.querySelector('[data-dnacalc=chart-page]'), image = page.querySelector('img'); \
                 const view = atob(image.src.split(',')[1]).match(/viewBox=\"0 0 ([0-9.]+) ([0-9.]+)\"/); \
                 const box = image.getBoundingClientRect(), sheet = page.closest('[data-dnacalc=chart-sheet]'); \
                 return Math.abs(box.width - view[1]) < 2 && Math.abs(box.height - view[2]) < 2 \
-                    && (sheet.scrollHeight > sheet.clientHeight || sheet.scrollWidth > sheet.clientWidth); })()"),
+                    && (box.height <= sheet.clientHeight || sheet.scrollHeight > sheet.clientHeight); })()"),
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },

@@ -207,8 +207,9 @@ fn source_with_xml(
         retained.kind = old.kind.clone();
         retained.bar_direction = old.bar_direction.clone();
         retained.grouping = old.grouping.clone();
-        // The gap and overlap follow a change of type; alone they are not saved.
+        // The gap, the overlap and a doughnut's hole follow a change of type; alone they are not saved.
         if plot_type_changed(old, new) {
+            retained.hole = old.hole;
             (retained.bar_gap, retained.bar_overlap) = (old.bar_gap, old.bar_overlap);
         }
         if retained != *old || !valid_plot_type(old, new) {
