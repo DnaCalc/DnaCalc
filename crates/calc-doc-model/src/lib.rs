@@ -58,7 +58,7 @@ mod cache;
 mod chart;
 pub use chart::{ChartMarker, ChartPaint};
 pub use chart::{
-    Binning, Chart, ChartAnchor, ChartBorder, ChartAxis, ChartData, ChartPlot, ChartErrorBars, ChartGradient, ChartLabels, ChartLooks, ChartSeries, ChartTextStyle, ChartTrendline, DrawingPoint,
+    Binning, Chart, ChartAnchor, ChartBorder, ChartAxis, ChartData, ChartPlot, ChartErrorBars, ChartGradient, ChartLabels, ChartBlanks, ChartLooks, ChartSeries, ChartTextStyle, ChartTrendline, DrawingPoint,
     SheetCharts,
 };
 mod drawing;

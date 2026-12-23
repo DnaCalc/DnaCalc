@@ -1,0 +1,50 @@
+{
+  "case": "name-of-a-deleted-sheet-entered-again",
+  "description": "=Rate entered again in T-2!C3: formula of T-2!C3: Some(\"=@Rate\"), not Some(\"=Rate\")",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/formula/three-d",
+    "case": "name-of-a-deleted-sheet-entered-again",
+    "detail": "=Rate entered again in T-2!C3: formula of T-2!C3: Some(\"=@Rate\"), not Some(\"=Rate\")",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "reentry",
+    "seed": 558,
+    "signature": "reentry | formula | delete-sheet rename-sheet | =R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "rename-sheet",
+      "S",
+      "My Sheet"
+    ],
+    [
+      "delete-sheet",
+      "My Sheet"
+    ]
+  ],
+  "workbook": {
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=S!$B$2:$C$3"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "C3": "=Rate"
+        },
+        "name": "T-2"
+      },
+      {
+        "cells": {},
+        "name": "S"
+      }
+    ]
+  }
+}

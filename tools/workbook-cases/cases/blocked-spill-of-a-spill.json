@@ -1,0 +1,36 @@
+{
+  "case": "blocked-spill-of-a-spill",
+  "description": "as built: value of S!E1: e:2045, not e:2045 (stale)",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "blocked-spill-of-a-spill",
+    "detail": "as built: value of S!E1: e:2045, not e:2045 (stale)",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "order",
+    "seed": 1000006,
+    "signature": "order | value e:2045 for e:2045 (stale) |  | =BYCOL(R,LAMBDA(R,N)) =R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C2": "=BYCOL(Data!C6:E9,LAMBDA(c,1))",
+          "E1": "=S!C$2:C3",
+          "E2": 1
+        },
+        "name": "S"
+      },
+      {
+        "cells": {},
+        "name": "Data"
+      }
+    ]
+  }
+}
