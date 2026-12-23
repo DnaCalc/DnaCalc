@@ -235,8 +235,8 @@
       var tab = event.target.closest("[role=tab]");
       if (tab) {
         send("set\t" + entry.control.name + "\t" + Array.from(node.children).indexOf(tab));
-      } else if (!pressed && entry && entry.control.enabled) {
-        // A screen reader's own way to press a control.
+      } else if (!pressed && entry && entry.control.enabled && event.target.matches("button, [type=checkbox], [type=radio]")) {
+        // A screen reader's own way to press a control. It chooses a list's row without a press, by `change`.
         var place = event.target.getBoundingClientRect(), corner = canvas.getBoundingClientRect();
         var x = Math.round((place.left - corner.left + Math.min(place.width / 2, 8)) / ZOOM);
         var y = Math.round((place.top - corner.top + place.height / 2) / ZOOM);

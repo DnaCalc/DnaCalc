@@ -3,7 +3,7 @@
 
 use super::controls::{self, Asked};
 use super::frame::{Family, Host, cancel, control, focus_of, key_input, read};
-use super::layout::{Sizes, layout};
+use super::layout::{Layout, Sizes, layout};
 use super::model::{FieldId, Focus, KeyAction, Kind};
 use crate::Session;
 use dna_forms::{Event, Form, FormView, Handle};
@@ -234,20 +234,16 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
             event.prevent_default();
         }
     };
-    let size = move || placed.with(|placed| placed.as_ref().map_or_else(String::new, |placed| {
-        format!("width:{}pt;height:{}pt", placed.width, placed.height)
-    }));
-    let line = move || placed.with(|placed| placed.as_ref().map_or_else(String::new, |placed| {
-        let at = placed.message;
-        format!("left:{}pt;top:{}pt;width:{}pt;height:{}pt", at.x, at.y, at.width, at.height)
-    }));
+    // Single properties: the page's policy allows no style attribute.
+    let points = |of: fn(&Layout) -> f32| move || placed.with(|placed| placed.as_ref().map(|placed| format!("{}pt", of(placed))));
     let shown = Memo::new(move |_| form.with(|form: &Form| !form.controls.is_empty()));
     view! {
-        <div class="dna-dialog-form" style=size on:keydown=keydown>
+        <div class="dna-dialog-form" style:width=points(|at| at.width) style:height=points(|at| at.height) on:keydown=keydown>
             <Show when=move || shown.get()>
                 <FormView form=form handle=handle on_event=on_event on_key=on_key hole=holes.clone()/>
             </Show>
-            <div class="dna-dialog-lines" style=line>
+            <div class="dna-dialog-lines" style:left=points(|at| at.message.x) style:top=points(|at| at.message.y)
+                style:width=points(|at| at.message.width) style:height=points(|at| at.message.height)>
                 <p class="dna-dialog-status" role="status" data-dnacalc="dialog-status">{waiting}</p>
                 <p class="dna-dialog-message" role="alert" data-dnacalc="dialog-message">{message}{move || broken.get()}</p>
             </div>
