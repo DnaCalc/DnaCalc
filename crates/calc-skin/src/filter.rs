@@ -14,6 +14,50 @@ pub enum PivotSort {
     Sorted { descending: bool, by: Option<u32> },
 }
 
+/// A comparison of a [`PivotRule`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PivotTest {
+    Equal,
+    NotEqual,
+    BeginsWith,
+    NotBeginsWith,
+    EndsWith,
+    NotEndsWith,
+    Contains,
+    NotContains,
+    GreaterThan,
+    GreaterThanOrEqual,
+    LessThan,
+    LessThanOrEqual,
+    /// With both ends.
+    Between,
+    NotBetween,
+}
+
+/// What the amount of a Top 10 filter counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PivotTop {
+    /// That many items.
+    Items,
+    /// Items until they reach that percentage of the total.
+    Percent,
+    /// Items until they reach that total.
+    Sum,
+}
+
+/// A filter of a PivotTable's field by its labels, or by the totals of the value field at the position `measure`
+/// ([`PivotFilterChoices::measures`](crate::query::PivotFilterChoices::measures)). `upper` is the upper end of
+/// `Between` and `NotBetween`; every other test has none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PivotRule {
+    /// The labels, compared with a text as typed. `?` stands for any character and `*` for any text.
+    Label { test: PivotTest, text: String, upper: Option<String> },
+    /// The totals, compared with a number as typed. The tests of parts of a text do not apply.
+    Value { measure: u32, test: PivotTest, number: String, upper: Option<String> },
+    /// The items with the largest or `smallest` totals. `amount` is a number as typed.
+    Top { measure: u32, by: PivotTop, smallest: bool, amount: String },
+}
+
 /// What most cells of a filtered column hold.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FilterContent {

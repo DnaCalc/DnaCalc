@@ -24657,10 +24657,73 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    Case {
+        name: "A PivotTable's arrow filters its field by labels, by a value field and by the Top 10",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Click("[data-branch=Labels]"),
+            Action::Wait(Check::Rendered("[role=menu][aria-label='Label Filters'] [data-rule=clear]:disabled", true)),
+            Action::Click("[role=menu] [data-rule=begins]"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-label-filter'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Text("[data-dnacalc=pivot-filter-field]", "Region")),
+            Action::Wait(Check::Rendered("[data-field='pivot-filter.upper']", false)),
+            Action::Into("[data-field='pivot-filter.first']", "w"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=B5]", "Grand Total")),
+            Action::Wait(Check::Text("[data-cell=B4]", "West")),
+            Action::Wait(Check::Text("[data-cell=E5]", "42")),
+            // The filter opens again with its text, and the other end of a range has its own box.
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Wait(Check::Attr("[data-branch=Labels]", "data-current", "true")),
+            Action::Click("[data-branch=Labels]"),
+            Action::Click("[role=menu] [data-rule=begins][data-current=true]"),
+            Action::Wait(Check::Js("the label filter keeps its text", "document.querySelector(\"[data-field='pivot-filter.first']\").value === 'w'")),
+            Action::Choose("[data-field='pivot-filter.test']", "0:between"),
+            Action::Wait(Check::Rendered("[data-field='pivot-filter.upper']", true)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            // A value filter takes the place of the label filter.
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Click("[data-branch=Values]"),
+            Action::Click("[role=menu] [data-rule=less]"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-value-filter'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='pivot-filter.first']", "30"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "East")),
+            Action::Wait(Check::Text("[data-cell=E5]", "20")),
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Wait(Check::Attr("[data-branch=Values]", "data-current", "true")),
+            Action::Wait(Check::Absent("[data-branch=Labels][data-current]")),
+            Action::Click("[data-branch=Values]"),
+            Action::Click("[role=menu] [data-rule=top]"),
+            Action::Wait(Check::Rendered("[data-dialog='pivot-top-filter'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='pivot-filter.amount']", "1"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::WaitWorkbook(Check::Text("[data-cell=B4]", "West")),
+            Action::ClickArrow("[data-cell=B3]"),
+            Action::Click("[data-branch=Values]"),
+            Action::Click("[role=menu] [data-rule=clear]:enabled"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B6]", "Grand Total")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=E6]", "62"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 650;
+const DIALOG_CASES: usize = 651;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29242,4 +29305,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-print-threads", 647),
     dialog_single_case("pivot-sort", 648),
     dialog_single_case("classic-rows-hidden-to-the-end", 649),
+    dialog_single_case("pivot-rules", 650),
 ];
