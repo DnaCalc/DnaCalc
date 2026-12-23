@@ -561,6 +561,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
         ChartDesign::Legend(Some(place)) => chart::prepare_legend(host, sheet, revision, part, place),
         ChartDesign::Labels(shown) => {
             let mut changed = held.clone();
+            // New labels look like the names on the axes, as the saver writes them.
+            let axis_look = held.axes.iter().find_map(|axis| held.element_text.get(&format!("axis:{}", axis.id)));
             for plot in &mut changed.plots {
                 let places = label_places(&plot.kind, plot.grouping.as_deref());
                 // A plot can state labels for all its series, which a series then has to take back.
@@ -572,7 +574,13 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                         None => inherited.then(|| ChartLabels { deleted: true, ..Default::default() }),
                         Some(place) => {
                             let mut labels = series.labels.take().filter(|labels| !labels.deleted)
-                                .unwrap_or_else(|| chart::plain_labels(&plot.kind));
+                                .unwrap_or_else(|| {
+                                    let mut labels = chart::plain_labels(&plot.kind);
+                                    if let Some(look) = axis_look {
+                                        labels.text = look.clone();
+                                    }
+                                    labels
+                                });
                             if !plot.kind.starts_with("cx:") {
                                 labels.position = place.clone().filter(|at| places.contains(&at.as_str()));
                             }

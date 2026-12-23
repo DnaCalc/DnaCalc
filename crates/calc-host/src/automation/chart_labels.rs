@@ -109,6 +109,7 @@ impl WorkbookAutomation {
         let next = if on {
             Some(ChartLabels {
                 value: true,
+                text: labels.as_ref().map(|l| l.text.clone()).unwrap_or_default(),
                 points: labels.map(|l| l.points).unwrap_or_default(),
                 ..ChartLabels::default()
             })
@@ -163,6 +164,7 @@ impl WorkbookAutomation {
         if let Some(old) = labels.as_ref() {
             next.position = old.position.clone();
             next.separator = old.separator.clone();
+            next.text = old.text.clone();
         }
         self.labels_command(target, call, Some(next))
     }

@@ -163,6 +163,7 @@ fn data_labels(node: &Node) -> ChartLabels {
             deleted: false,
             number_format: None,
             points: Vec::new(),
+            text: Default::default(),
         };
         labels.points.push((idx, resolved));
     }

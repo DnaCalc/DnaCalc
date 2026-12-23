@@ -1880,7 +1880,7 @@ fn category_marks(
                     if let Some(label) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
                         if horizontal {
                             let (x, anchor) = if v >= 0. { (to - 4., "end") } else { (to + 4., "start") };
-                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>", i + offset, y + h / 2. + 4., escape(label));
+                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\"{}>{}</text>", i + offset, y + h / 2. + 4., label_look(series), escape(label));
                         } else {
                             // A column's label sits past its end (outEnd) unless the file puts it inside (Excel's default,
                             // dw2 Windows item 8), at the middle or at the base.
@@ -1890,7 +1890,7 @@ fn category_marks(
                                 Some("inBase") => if v >= 0. { from - 4. } else { from + 12. },
                                 _ => if v >= 0. { to - 4. } else { to + 12. },
                             };
-                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", i + offset, x + w / 2., escape(label));
+                            let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{}\" data-point=\"{j}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\"{}>{}</text>", i + offset, x + w / 2., label_look(series), escape(label));
                         }
                     }
                 }
@@ -1956,7 +1956,7 @@ fn category_marks(
                     shapes.push_str("/>");
                     let composed = if series.value_labels.is_empty() { label_text(series, j, v, None, &series.name) } else { None };
                     if plot.kind == ChartKind::Line && let Some(label) = composed.as_ref().or(series.value_labels.get(j).and_then(Option::as_ref)) {
-                        let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", y - 4., escape(label));
+                        let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{}>{}</text>", y - 4., label_look(series), escape(label));
                     }
                     if plot.stacked {
                         base[j] += v / totals[j];
@@ -2734,7 +2734,8 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
                 let anchor = if angle(j).cos().abs() < 0.1 { "middle" } else if angle(j).cos() > 0. { "start" } else { "end" };
                 let _ = write!(
                     data_labels,
-                    "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{lx:.1}\" y=\"{ly:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>",
+                    "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{lx:.1}\" y=\"{ly:.1}\" text-anchor=\"{anchor}\"{}>{}</text>",
+                    label_look(series),
                     escape(text)
                 );
             }
@@ -2834,25 +2835,64 @@ fn pie_ring(
         );
         mark(svg, k + offset, j, v);
         svg.push_str("/>");
-        // The slice's label (dc-zjsg.6): inside at its middle, or past its edge for `outEnd` (bestFit ASSUMED inside).
+        // The slice's label (dc-zjsg.6): inside, or past its edge for `outEnd`. Where Excel moves the label of a narrow
+        // slice outside is not known, so it stays inside here.
         if let Some(text) = label_text(series, j, v, Some(v / total), &series.name) {
             let reach = match label_position(series, j) {
                 Some("outEnd") => r + 12.0,
                 Some("ctr") => (r + hole) / 2.0,
                 Some("inEnd") => r * 0.8,
-                _ => hole + (r - hole) * 0.65,
+                _ if hole > 0.0 => hole + (r - hole) * 0.65,
+                _ => inside_reach(&text, label_pixels(chart, series), r, middle),
             };
             let (x, y) = point(angle + sweep / 2.0, reach);
             let anchor = if reach > r { if x >= cx { "start" } else { "end" } } else { "middle" };
             let _ = write!(
                 labels,
-                "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>",
+                "<text data-dnacalc=\"chart-data-label\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"{anchor}\"{}>{}</text>",
                 y + 4.0,
+                label_look(series),
                 escape(&text)
             );
         }
         angle += sweep;
     }
+}
+
+/// How far from the middle of a pie of radius `r` a label stands in the direction `angle`, so that the outermost corner of
+/// its box is on the circle. The box has Excel's margins of 3 points at the sides and 1.5 above and below (measured in
+/// Excel 16.0.20625's pictures of two pies with six labels each, dc-zjsg.6).
+fn inside_reach(text: &str, pixels: f64, r: f64, angle: f64) -> f64 {
+    let (half_width, half_height) = (text_width(text, pixels) / 2. + 4., pixels * 0.6 + 2.);
+    let along = angle.cos().abs() * half_width + angle.sin().abs() * half_height;
+    let room = along * along + r * r - half_width * half_width - half_height * half_height;
+    if room > 0. { (room.sqrt() - along).max(0.) } else { 0. }
+}
+
+/// The pixels of a series' data labels: their own size, or the chart's.
+fn label_pixels(chart: &ChartView, series: &calc_host::chart::SeriesView) -> f64 {
+    series.labels.as_ref().and_then(|labels| labels.text.size).filter(|n| (100..=40900).contains(n))
+        .map_or_else(|| font_pixels(chart), |n| f64::from(n) / 100. * 96. / 72.)
+}
+
+/// The attributes that write a series' data labels as the file says. The chart's own look fills in what it leaves out.
+fn label_look(series: &calc_host::chart::SeriesView) -> String {
+    let Some(text) = series.labels.as_ref().map(|labels| &labels.text) else { return format!(" fill=\"{TEXT}\"") };
+    let color = text.color.as_ref().map_or_else(|| TEXT.to_owned(), |color| format!("#{}", escape(color)));
+    let mut look = format!(" fill=\"{color}\"");
+    if let Some(size) = text.size.filter(|n| (100..=40900).contains(n)) {
+        let _ = write!(look, " font-size=\"{:.2}\"", f64::from(size) / 100. * 96. / 72.);
+    }
+    if let Some(bold) = text.bold {
+        let _ = write!(look, " font-weight=\"{}\"", if bold { "700" } else { "400" });
+    }
+    if let Some(italic) = text.italic {
+        let _ = write!(look, " font-style=\"{}\"", if italic { "italic" } else { "normal" });
+    }
+    if let Some(family) = &text.family {
+        let _ = write!(look, " font-family=\"{}\"", escape(&format!("\"{}\",Calibri,'Segoe UI',system-ui,sans-serif", family.replace(['\\', '"'], ""))));
+    }
+    look
 }
 
 /// The `dLblPos` for point `j` of `series`: the point's own `<c:dLbl><c:dLblPos>` when present, else the series'
@@ -2906,7 +2946,8 @@ fn point_label(out: &mut String, series: &calc_host::chart::SeriesView, (i, j): 
     };
     let _ = write!(
         out,
-        "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>",
+        "<text data-dnacalc=\"chart-value-label\" data-series=\"{i}\" data-point=\"{j}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\"{}>{}</text>",
+        label_look(series),
         escape(text)
     );
 }
@@ -3666,6 +3707,28 @@ mod tests {
         let t1 = label_tag(&pie_svg, "chart-data-label", 1);
         assert!(t0.contains("text-anchor=\"start\"") || t0.contains("text-anchor=\"end\""), "expected outEnd anchor on point 0: {t0}");
         assert!(t1.contains("text-anchor=\"middle\""), "expected inside anchor on point 1: {t1}");
+
+        // The labels' own look comes before the chart's.
+        assert!(t1.contains("fill=\"#000000\"") && !t1.contains("font-size"), "{t1}");
+        let text = &mut pie.plots[0].series[0].labels.as_mut().unwrap().text;
+        (text.color, text.size) = (Some("404040".into()), Some(900));
+        pie.text_style.color = Some("595959".into());
+        let tag = label_tag(&chart_svg(&pie, 600., 350.), "chart-data-label", 1);
+        assert!(tag.contains("fill=\"#404040\" font-size=\"12.00\""), "{tag}");
+    }
+
+    /// The labels of a pie that Excel 16.0.20625 made on 23 December 2026 (dc-zjsg.6), measured in its picture from the
+    /// middle of a circle of 82 pixels.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dc_zjsg_6__a_pie_label_stands_with_a_corner_against_the_circle() {
+        for (text, x, y) in [("3", 21., -66.), ("5", 68., -20.), ("4", 49., 49.), ("2", 7., 71.), ("6", -50., 50.), ("7", -49., -48.)] {
+            let (x, y): (f64, f64) = (x, y);
+            let reach = inside_reach(text, 12., 82., y.atan2(x));
+            assert!((reach - x.hypot(y)).abs() < 2.5, "{text}: {reach} for {}", x.hypot(y));
+        }
+        assert_eq!(inside_reach("a label wider than its pie", 12., 40., 0.), 0.);
     }
 
     /// dc-zjsg.6 (dw4): assertions for the Excel-measured chart details landed in acbfa9d4 (dw2 Windows results):
@@ -5060,6 +5123,18 @@ mod ui29_chart_tests {
             }
         }
         assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    /// The labels a person adds to a pie are dark gray inside it, also after saving (Excel 16.0.20625, dc-zjsg.6).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__labels_added_to_a_pie_look_like_excels() {
+        for from_file in [false, true] {
+            let mut book = newer_chart("pie", 2, from_file);
+            assert_eq!(changed_chart(&mut book, &calc_host::ChartDesign::Labels(Some(None))), "changed", "{from_file}");
+            let picture = one_picture(&book);
+            assert!(picture.matches("text-anchor=\"middle\" fill=\"#404040\" font-size=\"12.00\"").count() > 2, "{picture}");
+        }
     }
 
     /// Charts that Excel saved, whose cells go by hidden names and whose colors are the theme's, change as well.
