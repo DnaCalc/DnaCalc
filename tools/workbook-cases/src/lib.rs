@@ -7,4 +7,5 @@
 compile_error!("workbook-cases is native-only: it reads files and starts processes");
 
 pub mod fuzz;
+pub mod readers;
 pub mod scenario;
