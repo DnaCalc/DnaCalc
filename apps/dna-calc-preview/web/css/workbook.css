@@ -700,6 +700,11 @@
     cursor: crosshair;
     touch-action: none;
 }
+/* A filter arrow keeps its whole button on the active cell too. */
+.dna-sheet td:is([data-filter-header="true"], [data-filter-header="pivot"]) > .dna-fill-handle {
+    inline-size: 2px;
+    block-size: 2px;
+}
 .dna-sheet td:has(> .dna-fill-preview) {
     background: color-mix(in srgb, var(--dna-accent-ink) 16%, var(--dna-sheet-cell-fill, var(--dna-paper)));
 }
