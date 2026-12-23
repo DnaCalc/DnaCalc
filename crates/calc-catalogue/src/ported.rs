@@ -482,9 +482,9 @@ pub mod dates {
     17 "WEEKNUM" (1, 2) [V "serial_number", V "return_type"] three_d (None, Some(&[]), None); context [NumericMode, Environment, WeekState]; ;
     18 "ISOWEEKNUM" (1, 1) [V "date"] three_d (None, None, Some(&[])); context [NumericMode, Environment, WeekState]; ;
     19 "WORKDAY" (2, 3) [V "start_date", V "days", R "holidays" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells]; ;
-    20 "WORKDAY.INTL" (2, 4) [V "start_date", V "days", V "weekend", R "holidays"] traits value_error_references; three_d (None, Some(&[0, 1, 3]), Some(&[2])); context [NumericMode, Environment, Cells]; ;
+    20 "WORKDAY.INTL" (2, 4) [V "start_date", V "days", V "weekend", R "holidays" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[0, 1, 3]), Some(&[2])); context [NumericMode, Environment, Cells]; ;
     21 "NETWORKDAYS" (2, 3) [V "start_date", V "end_date", R "holidays" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[]), None); context [NumericMode, Environment, Cells]; ;
-    22 "NETWORKDAYS.INTL" (2, 4) [V "start_date", V "end_date", V "weekend", R "holidays"] traits value_error_references; three_d (None, Some(&[0, 1, 3]), Some(&[2])); context [NumericMode, Environment, Cells]; ;
+    22 "NETWORKDAYS.INTL" (2, 4) [V "start_date", V "end_date", V "weekend", R "holidays" ~ AggregateAtRoot] traits value_error_references; three_d (None, Some(&[0, 1, 3]), Some(&[2])); context [NumericMode, Environment, Cells]; ;
     23 "YEARFRAC" (2, 3) [V "start_date", V "end_date", V "basis"] three_d (None, Some(&[]), None); context [NumericMode, Environment]; ;
     24 "NOW" (0, 0) [] volatile true; context [NumericMode, Environment]; ;
     25 "TODAY" (0, 0) [] volatile true; context [NumericMode, Environment]; ;

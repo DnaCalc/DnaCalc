@@ -19,10 +19,8 @@
 //!
 //! What is stored differs from what is read whole in two places, each measured (dc-i2k9s): INDEX of a
 //! value with a 0 (`=EDATE(INDEX(1,0,0),0)` is stored as an array formula) and XLOOKUP over array constants
-//! of one row or column (stored as an ordinary one). In three more, how Excel stores the formula is not measured,
-//! and its answer is an array formula's: an array constant that selects (`=SUM(CHOOSE({1,2},A1:A3,A1:A3))` 12), an
-//! array given to a parameter that takes a reference (`=DSUM(IF(TRUE,{1,2}),1,D1:D2)` spills) and SWITCH or IFS
-//! where a legacy formula intersects (`=TYPE(SWITCH(1,1,A1:A2))` 64).
+//! of one row or column (stored as an ordinary one). An array given to a parameter that takes a reference is stored
+//! as one (`=COUNTBLANK(IF(TRUE,{1,2}))` spills two errors); how it reads a held array is not measured.
 //!
 //! Three kinds of call take an array whole below a place that takes one (ROWS's, SORT's, passed
 //! down through operators and value parameters, not into LET), and make an array formula anywhere else:
@@ -1053,9 +1051,7 @@ impl Walk<'_, '_> {
                 && shape.may_be_reference();
             // VLOOKUP's column number is one value though a reference reaches it.
             let one_value = reads_whole && !draws_one && lifts_range && !base;
-            // Stored and calculated, what SWITCH and IFS return counts as a reference here.
-            let crossed = shape.may_be_reference() || shape.returned && self.stores();
-            if crosses && !runs && !crossed || draws_one && !cell_by_cell {
+            if crosses && !runs && !shape.may_be_reference() || draws_one && !cell_by_cell {
                 continue;
             }
             multi = true;
@@ -1090,8 +1086,7 @@ impl Walk<'_, '_> {
                 || cell_by_cell
                 || one_value
                 || crosses
-                || class == Some(calc_catalogue::ParameterClass::Value)
-                    && !(shape.constant_array && selects && !self.stores());
+                || class == Some(calc_catalogue::ParameterClass::Value) && !(shape.constant_array && selects);
         }
         // INDEX with a row or column number of 0 gives a whole column or row: of a reference a
         // reference, and of a value an array the function makes, which a value parameter lifts
