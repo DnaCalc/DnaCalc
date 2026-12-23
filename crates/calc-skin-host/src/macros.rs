@@ -1,7 +1,7 @@
 use crate::waiting_macro::MacroStart;
 use crate::{Connection, SkinHost, State, invalid};
 use calc_host::portability::{HostKind, Need};
-use calc_host_vba::{FileOrigin, InvocationRecord, MacroBlock, Outcome, ProjectGrant, VbaPolicy, WorkbookEvents};
+use calc_host_vba::{FileOrigin, InvocationRecord, MACRO_STEPS, MacroBlock, Outcome, ProjectGrant, VbaPolicy, WorkbookEvents};
 use calc_skin::{FileMacros, MacroPolicy, WorkbookId};
 use calc_skin::{
     Capability, MacroDenial, MacroReview, MacroRun, MacroSecurity, Origin, Refusal, SURFACES, SelectionCause, Stamp,
@@ -185,7 +185,7 @@ impl State {
             let held = self.session();
             let name = held.file_full_name().to_owned();
             let placement = self.placement();
-            calc_host_vba::prepare_plain_workbook(&placement, held.host(), &name, PROJECT_STEPS, None)
+            calc_host_vba::prepare_plain_workbook(&placement, held.host(), &name, MACRO_STEPS, None)
         };
         match plain {
             Ok(plain) => self.set_scope(plain),
@@ -217,7 +217,7 @@ impl State {
             let name = host.model().definitions().workbook_name().unwrap_or("Book1");
             calc_host_vba::prepare_file_project_with_events(
                 &self.placement(),
-                &grant, host, name, PROJECT_STEPS, None, session.workbook_events_enabled(),
+                &grant, host, name, MACRO_STEPS, None, session.workbook_events_enabled(),
             ).map_err(|why| why.to_string())?.ok_or("This workbook has no VBA project.")?
         };
         let mut functions = self.external_functions.clone().unwrap_or_default();
@@ -468,7 +468,7 @@ impl Connection {
             let grant = ProjectGrant::trust_all("operator-approved macro invocation", policy);
             let project = calc_host_vba::prepare_file_project_with_events(
                 &state.placement(),
-                &grant, host, name, PROJECT_STEPS, None, false,
+                &grant, host, name, MACRO_STEPS, None, false,
             )
             .map_err(|error| invalid(error.to_string()))?
             .ok_or_else(|| invalid("This workbook has no VBA project."))?;
@@ -568,9 +568,6 @@ impl State {
     }
 }
 
-/// The step budget a file's project runs with in a window.
-const PROJECT_STEPS: u64 = 150_000;
-
 /// The file's project while it runs (dc-21icn): where VBA stopped in the debugger, as the program's
 /// pump asks it.
 #[derive(Clone)]
@@ -595,9 +592,9 @@ impl State {
         let placement = self.placement();
         let events = held.workbook_events_enabled();
         let prepared = if debug {
-            calc_host_vba::prepare_file_project_for_debugging(&placement, grant, host, name, PROJECT_STEPS, events)
+            calc_host_vba::prepare_file_project_for_debugging(&placement, grant, host, name, MACRO_STEPS, events)
         } else {
-            calc_host_vba::prepare_file_project_with_events(&placement, grant, host, name, PROJECT_STEPS, None, events)
+            calc_host_vba::prepare_file_project_with_events(&placement, grant, host, name, MACRO_STEPS, None, events)
         };
         prepared.map_err(|why| why.to_string())?.ok_or_else(|| "This workbook has no VBA project.".to_owned())
     }

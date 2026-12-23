@@ -6,7 +6,7 @@ use calc_host::{
     FormatProfile, HostOptions, HostSession, MemorySource, OpenPolicy, WorkBudget, blank_package,
 };
 use calc_skin::{AddinKind, AddinRoute, AddinWay, MacroPolicy};
-use calc_host_vba::{ADDIN_STEPS, Placement, VbaAddins, calcforms::MessageLink};
+use calc_host_vba::{MACRO_STEPS, Placement, VbaAddins, calcforms::MessageLink};
 use calc_skin_host::{AddinDesk, AddinMacros, FileOrigin, MacroCarrier, PageAddins, SkinHost, page_addin_routes};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
@@ -101,7 +101,7 @@ impl Hosted {
                 vba: &mut self.vba.borrow_mut(),
                 placement: Placement::new_book_in(&self.runtime),
                 base,
-                steps: ADDIN_STEPS,
+                steps: MACRO_STEPS,
                 publish: &mut |functions| self.host.set_external_functions(functions),
             },
         })

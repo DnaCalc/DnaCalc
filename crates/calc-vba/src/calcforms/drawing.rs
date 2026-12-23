@@ -5,9 +5,11 @@
 //! `save` (scale x, scale y, move x, move y) and `clip` (rectangle) hold until their `restore`.
 //! A line `width` of 0 is one pixel of the screen.
 
+use base64::Engine as _;
 use calcforms_pal::Color;
+use calcforms_pal::picture::Picture;
 use calcforms_pal::scene::{
-    Affine, CaretTable, EdgeBorder, EdgeEffect, Paint, Prim, PrimSink, RectF, RunMetrics, Scene, Stroke, TextAlign,
+    Affine, CaretTable, EdgeBorder, EdgeEffect, FontFace, Paint, Prim, PrimSink, RectF, RunMetrics, Scene, Stroke, TextAlign,
     TextKey, TextRun, TextShaper, render_full, text_run_id,
 };
 use serde_json::{Value, json};
@@ -19,6 +21,23 @@ pub(crate) fn steps(scene: &Scene) -> Value {
     let mut list = List { scene, steps: Vec::new() };
     render_full(scene, &mut list);
     Value::Array(list.steps)
+}
+
+/// The pictures that `scene` shows and a page can draw. A metafile holds no pixels: no page draws it.
+pub(crate) fn pictures(scene: &Scene) -> Vec<Arc<Picture>> {
+    let prims = scene.nodes.iter().flat_map(|node| &node.prims);
+    prims
+        .filter_map(|prim| match prim {
+            Prim::DrawImage { image, .. } => Picture::of(*image),
+            _ => None,
+        })
+        .filter(|picture| picture.mime().is_some())
+        .collect()
+}
+
+pub(crate) fn data_url(picture: &Picture) -> String {
+    let bytes = base64::engine::general_purpose::STANDARD.encode(&picture.bytes);
+    format!("data:{};base64,{bytes}", picture.mime().unwrap_or_default())
 }
 
 struct List<'a> {
@@ -108,7 +127,13 @@ impl PrimSink for List<'_> {
                 let key = run
                     .accelerator
                     .and_then(|at| Some([*run.caret.stops.get(at)?, *run.caret.stops.get(at + 1)?]));
-                let step = json!(["text", run.source, left, base, size, paint(color), key]);
+                let face = FontFace::of(run.key.font);
+                let style = u8::from(face.bold) + 2 * u8::from(face.italic);
+                let lines = u8::from(face.underline) + 2 * u8::from(face.strikethrough);
+                // A page draws a face that it did not measure as the default one, as it was laid out.
+                let name = PageLetters::told().and_then(|letters| letters.face(&face.name));
+                let font = json!([name, style, lines, run.metrics.advance]);
+                let step = json!(["text", run.source, left, base, size, paint(color), key, font]);
                 if *clip {
                     self.push_clip(*rect);
                 }
@@ -117,8 +142,13 @@ impl PrimSink for List<'_> {
                     self.pop_clip();
                 }
             }
-            // CalcForms has no pictures yet.
-            Prim::DrawImage { .. } => {}
+            Prim::DrawImage { image, src, dst, .. } => {
+                let Some(picture) = Picture::of(*image) else { return };
+                // The part of the picture, in parts of its whole size.
+                let (w, h) = (picture.width, picture.height);
+                let part = [src.x / w, src.y / h, src.w / w, src.h / h];
+                self.add(json!(["picture", image.0.to_string(), part, dst.x, dst.y, dst.w, dst.h]));
+            }
             Prim::DrawEdge { rect, effect, border, light, shadow } => {
                 let (light, shadow) = (*light, *shadow);
                 match effect {
@@ -139,27 +169,84 @@ impl PrimSink for List<'_> {
     }
 }
 
+/// The letters of one face in one style, in parts of the font size.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Letters {
+    /// From the base line to the top and to the bottom of the font.
+    ascent: f32,
+    descent: f32,
+    /// The width of a letter that `widths` leaves out.
+    other: f32,
+    widths: BTreeMap<char, f32>,
+}
+
 /// Text measured with the letter widths of the canvas that draws the forms, which the canvas's
-/// side reads out once. All sizes are parts of the font size.
-#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+/// side reads out once.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LetterWidths {
-    /// From the base line to the top of the font.
-    pub ascent: f32,
-    /// From the base line to the bottom of the font.
-    pub descent: f32,
-    /// The width of a letter that `letters` leaves out.
-    pub other: f32,
-    /// The width of each letter.
-    pub letters: BTreeMap<char, f32>,
+    tables: Vec<Letters>,
+    /// For each face the page measured, its table in the four styles: regular, bold, italic, both.
+    faces: BTreeMap<String, [usize; 4]>,
+}
+
+/// What a page tells: numbers in ten-thousandths of the font size, and faces that share a table.
+#[derive(serde::Deserialize)]
+struct Told {
+    /// The first and last letter of each run of letters that every table has.
+    ranges: Vec<[u32; 2]>,
+    /// Ascent, descent, the width of any other letter, then of each letter in `ranges`.
+    tables: Vec<Vec<u32>>,
+    /// The first is the default face.
+    faces: Vec<(String, [usize; 4])>,
+}
+
+impl LetterWidths {
+    pub fn read(told: &str) -> Result<Self, String> {
+        let told: Told = serde_json::from_str(told).map_err(|error| error.to_string())?;
+        let letters: Vec<char> =
+            told.ranges.iter().flat_map(|[first, last]| *first..=*last).filter_map(char::from_u32).collect();
+        let part = |number: u32| number as f32 / 10_000.0;
+        let tables = told
+            .tables
+            .iter()
+            .map(|table| match table.as_slice() {
+                [ascent, descent, other, widths @ ..] if widths.len() == letters.len() => Ok(Letters {
+                    ascent: part(*ascent),
+                    descent: part(*descent),
+                    other: part(*other),
+                    widths: letters.iter().copied().zip(widths.iter().map(|width| part(*width))).collect(),
+                }),
+                _ => Err("a table without a width for each letter".to_owned()),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if told.faces.is_empty() || told.faces.iter().any(|(_, styles)| styles.iter().any(|at| *at >= tables.len())) {
+            return Err("a face without its table".into());
+        }
+        let default = told.faces[0].1;
+        let mut faces: BTreeMap<_, _> = told.faces.into_iter().map(|(name, styles)| (name.to_lowercase(), styles)).collect();
+        faces.insert(String::new(), default);
+        Ok(Self { tables, faces })
+    }
+
+    /// The face as the page knows it, if it measured it.
+    fn face(&self, name: &str) -> Option<String> {
+        let name = name.to_lowercase();
+        self.faces.contains_key(&name).then_some(name)
+    }
 }
 
 impl TextShaper for LetterWidths {
     fn shape(&self, key: &TextKey, text: &str) -> TextRun {
         let size = key.size_milli_pt as f32 / 1000.0;
+        let face = FontFace::of(key.font);
+        let styles = self.faces.get(&face.name.to_lowercase()).or_else(|| self.faces.get(""));
+        let style = usize::from(face.bold) + 2 * usize::from(face.italic);
+        let none = Letters::default();
+        let letters = styles.map_or(&none, |styles| &self.tables[styles[style]]);
         let mut at = 0.0;
         let mut stops = vec![at];
         stops.extend(text.chars().map(|letter| {
-            at += self.letters.get(&letter).unwrap_or(&self.other) * size;
+            at += letters.widths.get(&letter).unwrap_or(&letters.other) * size;
             at
         }));
         TextRun {
@@ -168,8 +255,8 @@ impl TextShaper for LetterWidths {
             glyphs: Vec::new(),
             metrics: RunMetrics {
                 advance: at,
-                ascent: self.ascent * size,
-                descent: self.descent * size,
+                ascent: letters.ascent * size,
+                descent: letters.descent * size,
                 line_gap: 0.0,
             },
             caret: CaretTable { stops },
@@ -189,18 +276,51 @@ pub struct PageLetters;
 impl PageLetters {
     /// Take the letter widths that a page told, as JSON.
     pub fn tell(widths: &str) -> Result<(), String> {
-        let widths: LetterWidths = serde_json::from_str(widths).map_err(|error| error.to_string())?;
+        let widths = LetterWidths::read(widths)?;
         *PAGE_LETTERS.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(widths));
         Ok(())
+    }
+
+    fn told() -> Option<Arc<LetterWidths>> {
+        PAGE_LETTERS.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 }
 
 impl TextShaper for PageLetters {
     fn shape(&self, key: &TextKey, text: &str) -> TextRun {
-        let widths = PAGE_LETTERS.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        match widths {
+        match Self::told() {
             Some(widths) => widths.shape(key, text),
             None => calcforms_calcvba_adapter::StubShaper.shape(key, text),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_is_measured_with_the_letters_of_its_face_and_style() {
+        let widths = LetterWidths::read(
+            r#"{"ranges":[[97,98]],"tables":[[9000,2000,10000,5000,6000],[9000,2000,10000,7000,8000]],
+                "faces":[["Tahoma",[0,1,0,1]],["Arial",[1,1,1,1]]]}"#,
+        )
+        .unwrap();
+        let width = |name: &str, style: u8, text: &str| {
+            let key = TextKey {
+                font: FontFace::id(name, style),
+                size_milli_pt: 10_000,
+                wrap_width_milli_pt: None,
+                accelerator_index: None,
+                device_scale_micros: None,
+                device_em_pixels: None,
+            };
+            widths.shape(&key, text).metrics.advance
+        };
+        assert_eq!(width("Tahoma", 0, "ab"), 11.0);
+        assert_eq!(width("Tahoma", 1, "ab"), 15.0);
+        assert_eq!(width("ARIAL", 4, "a"), 7.0);
+        assert_eq!(width("Not Measured", 0, "a\u{4e00}"), 15.0);
+        assert!(LetterWidths::read(r#"{"ranges":[[97,98]],"tables":[[1,2,3,4]],"faces":[]}"#).is_err());
     }
 }

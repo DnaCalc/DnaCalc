@@ -4,7 +4,7 @@
 
 use calc_addin_host::{AddinHost, RtdClient};
 use calc_host::{CallableTable, HostSession, ProjectedValue, ProjectionRequest, automation::HostRuntime};
-use calc_host_vba::{ADDIN_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
+use calc_host_vba::{MACRO_STEPS, FileOrigin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
 use calc_macro_security::{MacroPolicy, MacroSecurity, VbaPolicy};
 use calc_skin::{AddinCommand, AddinFeatures, AddinKind, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay};
 use calc_skin_host::{
@@ -41,7 +41,7 @@ fn load_vba(
         full_name: &calc_host_vba::excel_path(Path::new(&place)),
         bytes: std::fs::read(path).map_err(|why| format!("{}: {why}", path.display()))?,
     };
-    vba.load(file, &Placement::new_book_in(runtime), grant, base, true, ADDIN_STEPS)
+    vba.load(file, &Placement::new_book_in(runtime), grant, base, true, MACRO_STEPS)
         .map(drop)
         .map_err(|why| format!("{}: {why}", path.display()))?;
     Ok(place)
