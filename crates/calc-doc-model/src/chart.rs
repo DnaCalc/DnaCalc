@@ -106,9 +106,43 @@ impl Default for ChartErrorBars {
     }
 }
 
+/// How a series' points are marked (`c:marker`), for drawing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartMarker {
+    /// `c:symbol`: `none`, `circle`, `square`, ...; `None` for the automatic one.
+    pub symbol: Option<String>,
+    /// `c:size`, in points.
+    pub size: Option<u32>,
+    pub paint: ChartPaint,
+}
+
+/// A fill and an outline as the file states them, for drawing. A color is `RRGGBB`, or a scheme color's name with its
+/// modifiers (`tx1+lumMod=15000+lumOff=85000`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartPaint {
+    pub fill: Option<String>,
+    /// `a:noFill`: what lies behind shows through.
+    pub no_fill: bool,
+    pub line: Option<String>,
+    /// `a:ln` carries `a:noFill`.
+    pub no_line: bool,
+    /// `a:ln w`, in EMU.
+    pub width: Option<u32>,
+    /// `a:prstDash val`.
+    pub dash: Option<String>,
+}
+
 /// One `c:ser`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartSeries {
+    /// The series' `c:spPr`, for drawing.
+    pub paint: ChartPaint,
+    /// `c:marker`; `None` where the series states none.
+    pub marker: Option<ChartMarker>,
+    /// `c:smooth`.
+    pub smooth: bool,
+    /// The points painted by themselves (`c:dPt`), by index.
+    pub points: Vec<(u32, ChartPaint)>,
     /// `c:idx`: the series' place in the chart's colours.
     pub index: u32,
     /// A simple series-wide value-label setting; complex labels remain unmodelled.
@@ -161,6 +195,8 @@ pub struct ChartPlot {
     /// The labels explicitly use the source cells' number formats.
     pub value_labels_source_linked: bool,
     pub series: Vec<ChartSeries>,
+    /// A line plot's `c:marker`: series that state no marker have an automatic one.
+    pub markers: bool,
     /// The axes this plot actually references, in stored order.
     pub axis_ids: Vec<u32>,
     /// A radar plot's `c:radarStyle` (`standard`, `marker`, `filled`) (dc-zjsg.6).
@@ -259,6 +295,9 @@ pub struct Chart {
     pub text_style: ChartTextStyle,
     /// The chart area's fill (`c:chartSpace/c:spPr`), six-digit RGB; `None` is the chart's own (dc-oxh8w.31).
     pub area_fill: Option<String>,
+    /// The chart area's and the plot area's `c:spPr`, for drawing.
+    pub area_paint: ChartPaint,
+    pub plot_paint: ChartPaint,
     /// The plot area's fill (`c:plotArea/c:spPr`), six-digit RGB; `None` is the chart's own.
     pub plot_fill: Option<String>,
     /// The chart area's outline (`c:chartSpace/c:spPr/a:ln`); all `None` is the chart's own (dc-oxh8w.61).
@@ -286,6 +325,13 @@ pub struct ChartAxis {
     pub position: Option<String>,
     /// The package retains the axis for layout but marks it absent with `c:delete`.
     pub deleted: bool,
+    /// `c:majorGridlines` and `c:minorGridlines`: `None` where the axis has none.
+    pub major_gridlines: Option<ChartPaint>,
+    pub minor_gridlines: Option<ChartPaint>,
+    /// `c:minorUnit`, as written.
+    pub minor_unit: Option<String>,
+    /// The axis' `c:spPr`, for drawing.
+    pub paint: ChartPaint,
     /// Whether the file explicitly hides the axis tick labels.
     pub tick_labels_hidden: bool,
     /// Whether the file explicitly suppresses the axis line.

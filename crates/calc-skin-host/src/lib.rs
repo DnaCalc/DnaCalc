@@ -1413,6 +1413,8 @@ impl WorkbookPort for Connection {
                             continue;
                         }
                         ModelPropertyDiff::Scope { source, .. } => source.clone(),
+                        // The style table's own entry stands for it.
+                        ModelPropertyDiff::NumberFormat { .. } => continue,
                         ModelPropertyDiff::AddedScenario { scenario, .. }
                         | ModelPropertyDiff::EditedScenario { scenario, .. } => SourceRef::Sheet(scenario.sheet),
                     };

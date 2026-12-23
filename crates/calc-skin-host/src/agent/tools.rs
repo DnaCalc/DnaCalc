@@ -5,7 +5,7 @@ use calc_skin::address::{address, quoted_sheet};
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
 use calc_skin::{
-    Batch, Budget, Change, Coverage, Interest, ModelChange, NameChange, NameScope, Notation, Operation, Preview, PreviewDepth,
+    Batch, Budget, Change, Coverage, Interest, ModelChange, ModelPropertyDiff, NameChange, NameScope, Notation, Operation, Preview, PreviewDepth,
     Proposal, ProposalId, ProposalStatus, ProposalUnit, Refusal, SourceRef, UnitId, WorkbookPort,
 };
 use serde_json::{Value, json};
@@ -52,7 +52,7 @@ pub(super) fn list() -> Value {
         {
             "name": "propose_changes",
             "title": "Propose changes",
-            "description": "Puts one proposal in front of the person. Nothing is written until they accept it. The answer holds what it would write and which results would change. Changes happen in order, as one step in the workbook's history; a new sheet is a step of its own.",
+            "description": "Puts one proposal in front of the person. Nothing is written until they accept it. The answer holds what it would write and which results would change. Changes happen in order, as one step in the workbook's history; a new sheet and a number format are steps of their own.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -61,11 +61,12 @@ pub(super) fn list() -> Value {
                         "type": "array", "minItems": 1, "maxItems": CHANGES,
                         "items": {
                             "type": "object",
-                            "description": "Give one of enter, clear, define_name, add_sheet or rename_sheet.",
+                            "description": "Give one of enter, clear, number_format, define_name, add_sheet or rename_sheet.",
                             "properties": {
                                 "range": { "type": "string", "description": range },
                                 "enter": { "type": "string", "description": "What a person would type: =B2*1.15, 1200, 15%, Rent. In a range of several cells, a formula's relative references are for the first cell and follow in the others." },
                                 "clear": { "type": "boolean", "description": "Empty the range." },
+                                "number_format": { "type": "string", "description": "How the range's numbers look, as Excel's Custom format codes: 0.0%, #,##0.00, yyyy-mm-dd, General. The values stay as they are, so a share as a percentage is =B2/B5 with 0.0%." },
                                 "define_name": { "type": "string", "description": "A name for the range, such as TaxRate." },
                                 "add_sheet": { "type": "string", "description": "The name of a new sheet, as the first change. Later changes of the same proposal can fill it." },
                                 "rename_sheet": { "type": "string", "description": "The sheet to rename; give its new name in to." },
@@ -250,7 +251,7 @@ fn read(host: &SkinHost, arguments: &Value) -> Result<Value, String> {
 
 fn change(host: &SkinHost, asked: &Value, first: bool, added: &mut Option<(Sheet, String)>) -> Result<(ModelChange, Option<SourceRef>), String> {
     let text = |name: &str| asked[name].as_str().map(str::trim).filter(|text| !text.is_empty());
-    let kinds = ["enter", "clear", "define_name", "add_sheet", "rename_sheet"];
+    let kinds = ["enter", "clear", "number_format", "define_name", "add_sheet", "rename_sheet"];
     if kinds.iter().filter(|kind| asked.get(**kind).is_some()).count() != 1 {
         return Err(format!("Each change needs exactly one of {}.", kinds.join(", ")));
     }
@@ -283,6 +284,11 @@ fn change(host: &SkinHost, asked: &Value, first: bool, added: &mut Option<(Sheet
     if asked["clear"].as_bool() == Some(true) {
         return Ok((ModelChange::ClearContents { areas: vec![area] }, source));
     }
+    if asked.get("number_format").is_some() {
+        let code = text("number_format").ok_or("Give a format code in number_format, such as 0.0%.")?;
+        let format = calc_skin::CellFormatting { number_format: Some(code.into()), ..Default::default() };
+        return Ok((ModelChange::FormatCells { areas: vec![area], format: Box::new(format) }, source));
+    }
     let entry = asked["enter"].as_str().filter(|text| !text.is_empty()).ok_or("Use clear to empty cells.")?;
     Ok((if area.0 == area.1 {
         ModelChange::Enter { at: area.0, text: entry.into(), over: false }
@@ -296,18 +302,37 @@ fn absolute(area: Area) -> String {
     if area.0 == area.1 { one(area.0) } else { format!("{}:{}", one(area.0), one(area.1)) }
 }
 
+struct Step {
+    alone: bool,
+    label: String,
+    changes: Vec<Change>,
+    expects: Vec<SourceRef>,
+}
+
 fn propose(host: &SkinHost, arguments: &Value) -> Result<Value, String> {
     let why = arguments["why"].as_str().map(str::trim).filter(|why| !why.is_empty() && why.len() <= super::LINE)
         .ok_or("Say in why what the proposal does.")?;
     let asked = arguments["changes"].as_array().filter(|changes| (1..=CHANGES).contains(&changes.len()))
         .ok_or_else(|| format!("Give 1 to {CHANGES} changes."))?;
-    let mut changes = Vec::new();
-    let mut expects = Vec::new();
+    // A new sheet and a cell format each stand alone in a step, which is prepared on the workbook the steps
+    // before it leave. Other changes that follow each other share one.
+    let mut steps: Vec<Step> = Vec::new();
     let mut added = None;
-    for one in asked {
-        let (change, source) = change(host, one, changes.is_empty(), &mut added)?;
-        changes.push(Change::Model(change));
-        expects.extend(source.filter(|source| !expects.contains(source)));
+    for (at, one) in asked.iter().enumerate() {
+        let (change, source) = change(host, one, at == 0, &mut added)?;
+        let (alone, label) = match &change {
+            ModelChange::InsertWorksheet { name, .. } => (true, format!("Add the sheet {name}")),
+            ModelChange::FormatCells { format, .. } => {
+                (true, format!("Number format {}", format.number_format.as_deref().unwrap_or_default()))
+            }
+            _ => (false, why.to_owned()),
+        };
+        if alone || steps.last().is_none_or(|step| step.alone) {
+            steps.push(Step { alone, label, changes: Vec::new(), expects: Vec::new() });
+        }
+        let step = steps.last_mut().expect("a step");
+        step.changes.push(Change::Model(change));
+        step.expects.extend(source.filter(|source| !step.expects.contains(source)));
     }
     let id = {
         let mut state = host.state.borrow_mut();
@@ -319,21 +344,16 @@ fn propose(host: &SkinHost, arguments: &Value) -> Result<Value, String> {
         format!("chat-{}", state.chat.proposals)
     };
     let at = host.state.borrow().stamp();
-    // What goes on a new sheet is a unit of its own: it is prepared on the workbook that has the sheet.
-    let contents = if added.is_some() { changes.split_off(1) } else { Vec::new() };
-    let batch = |label: String, changes, expects| Batch {
-        id: String::new(), workbook: Some(at.workbook), base: Some(at.model), expects, selection_seq: None, label: Some(label), changes,
-    };
-    let sheet = UnitId("sheet".into());
-    let mut units = Vec::new();
-    match &added {
-        Some((_, name)) => {
-            units.push(ProposalUnit { id: sheet.clone(), needs: Vec::new(), batch: batch(format!("Add the sheet {name}"), changes, Vec::new()) });
-            if !contents.is_empty() {
-                units.push(ProposalUnit { id: UnitId("contents".into()), needs: vec![sheet], batch: batch(why.into(), contents, expects) });
-            }
-        }
-        None => units.push(ProposalUnit { id: UnitId("changes".into()), needs: Vec::new(), batch: batch(why.into(), changes, expects) }),
+    let mut units: Vec<ProposalUnit> = Vec::new();
+    for (number, step) in steps.into_iter().enumerate() {
+        units.push(ProposalUnit {
+            id: UnitId(format!("step-{}", number + 1)),
+            needs: units.last().map(|before| before.id.clone()).into_iter().collect(),
+            batch: Batch {
+                id: String::new(), workbook: Some(at.workbook), base: Some(at.model), expects: step.expects, selection_seq: None,
+                label: Some(step.label), changes: step.changes,
+            },
+        });
     }
     let ids: Vec<_> = units.iter().map(|unit| unit.id.clone()).collect();
     host.agent_port(&id).run(Operation::Propose(Proposal { at, intent: why.into(), units })).map_err(refused)?;
@@ -365,6 +385,13 @@ fn shown(host: &SkinHost, preview: Preview, added: Option<&(Sheet, String)>) -> 
         "results": preview.effects.iter().take(CELLS).map(|effect| json!({
             "cell": place(effect.at), "before": effect.before.value.display(), "after": effect.after.value.display(),
         })).collect::<Vec<_>>(),
+        "number_formats": preview.properties.iter().filter_map(|property| match property {
+            ModelPropertyDiff::NumberFormat { area, code } if area.0 == area.1 => Some(json!({ "range": place(area.0), "after": code })),
+            ModelPropertyDiff::NumberFormat { area, code } => {
+                Some(json!({ "range": format!("{}:{}", place(area.0), cell_text(area.1)), "after": code }))
+            }
+            _ => None,
+        }).take(CELLS).collect::<Vec<_>>(),
         "warnings": preview.warnings,
     })
 }

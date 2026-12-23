@@ -2810,7 +2810,7 @@ fn worksheet(
             None => previous.and_then(Option::as_ref).filter(|shown| (shown.sheet, shown.from) == (sheet, from)).cloned(),
         })
     });
-    let worksheet_objects = (editable || excerpt.is_some()).then(|| session.following::<query::Objects>());
+    let worksheet_objects = (editable || excerpt.is_some()).then(|| session.following_with_budget::<query::Objects>(dna_kit::DRAWING_BUDGET));
     // The kinds of the selected objects, for a ribbon's contextual tabs. Cells give none.
     if let (Some(watch), true, true) = (worksheet_objects, editable, excerpt.is_none()) {
         Effect::new(move |_| {

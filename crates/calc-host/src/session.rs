@@ -3200,13 +3200,23 @@ impl HostSession {
             let edits = Self::authored_edits_in(&model, unit.edits);
             let inverse = inverse(&model, &self.host.axis_edits, &edits)
                 .map_err(IntentError::Irreversible)?;
-            let batch = calc_doc_model::OpBatch {
-                base: model.revision(),
-                operations: edits.iter().map(CellEdit::to_operation).collect(),
-            };
-            model = calc_doc::prepare_edit(&model, &batch)
-                .map_err(|error| IntentError::Command(crate::CommandError::Document(error)))?
-                .into_model();
+            // A new sheet that begins the group is staged as the commit adds it, so the units after it fill it.
+            let mut rest = edits.as_slice();
+            if let [insert @ CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { .. }), after @ ..] = rest
+                && all.is_empty()
+            {
+                model = crate::command::with_inserted_sheet(&self.host, insert).map_err(IntentError::Command)?.0.model.clone();
+                rest = after;
+            }
+            if !rest.is_empty() {
+                let batch = calc_doc_model::OpBatch {
+                    base: model.revision(),
+                    operations: rest.iter().map(CellEdit::to_operation).collect(),
+                };
+                model = calc_doc::prepare_edit(&model, &batch)
+                    .map_err(|error| IntentError::Command(crate::CommandError::Document(error)))?
+                    .into_model();
+            }
             all.extend(edits.iter().cloned());
             steps.push(Step {
                 skin: Some(unit.history),

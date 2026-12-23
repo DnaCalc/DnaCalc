@@ -1062,6 +1062,8 @@ impl Chart {
                     x.open("c:majorGridlines", &[]); x.open("c:spPr", &[]); x.open("a:ln", &[]);
                     x.open("a:solidFill", &[]); x.empty("a:srgbClr", &[("val", color.clone())]);
                     x.close("a:solidFill"); x.close("a:ln"); x.close("c:spPr"); x.close("c:majorGridlines");
+                } else if self.major_gridline_seen[axis_index] {
+                    x.empty("c:majorGridlines", &[]);
                 }
                 if let Some(title) = self.titles.get(&title_key) {
                     title_element(&mut x, title, self.axis_title_fonts[usize::from(title_key - 2)].as_ref(),

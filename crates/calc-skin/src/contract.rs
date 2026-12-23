@@ -144,6 +144,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "TableShift", variant: "*", minor: 30, feature: None },
     Added { family: "Operation", variant: "SetCalculation", minor: 30, feature: None },
     Added { family: "CalculationMode", variant: "*", minor: 30, feature: None },
+    Added { family: "ModelPropertyDiff", variant: "NumberFormat", minor: 31, feature: None },
     Added { family: "ModelChange", variant: "InsertChart", minor: 32, feature: None },
     Added { family: "ModelChange", variant: "InsertSparklines", minor: 32, feature: None },
     Added { family: "WorkbookQuery", variant: "ReviewedCells", minor: 32, feature: None },
