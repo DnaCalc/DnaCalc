@@ -1169,9 +1169,10 @@ impl EngineState {
     /// [`EngineState::circular_cells`]: after an entry closes a cycle, the caller of the repeated
     /// read for a direct reference ring as observed in Q19/Q23, or the entered cell; while the
     /// chosen cell stays circular, that cell; at first, the first circular cell the rule
-    /// holds in the saved chain's order; otherwise the first in cell order. `None` without one.
+    /// holds in the saved chain's order; otherwise the first in cell order. `None` without one, and
+    /// after a calculation with iteration on (Excel 16.0.20625, dc-6c98a).
     pub fn circular_reported(&self) -> Option<CellKey> {
-        self.circular_reported
+        self.circular_reported.filter(|_| !self.last_calculation_iterated)
     }
 
     /// Whether formulas bound from now on are traced (dc-dnbcq.1): their evaluation shows the
@@ -1341,6 +1342,19 @@ impl EngineState {
     /// The published spill of the array formula anchored at `anchor`; absent for a scalar or blocked array.
     pub fn spill(&self, anchor: CellKey) -> Option<&Spill> {
         self.spills.get(anchor)
+    }
+
+    /// The anchors of the arrays that spill over a cell of `area`, their own cell included, by their
+    /// published result or, until they are calculated, by the values their file held.
+    pub fn spill_anchors_meeting(&self, area: GridArea) -> Vec<CellKey> {
+        let cached = self.cached_arrays.iter().filter(|spill| spill.area().intersection(area).is_some());
+        self.spills
+            .meeting(area)
+            .into_iter()
+            .chain(cached)
+            .filter(|spill| !spill.is_fixed() && spill.area().first() != spill.area().last())
+            .map(Spill::anchor)
+            .collect()
     }
 
     /// The published spill whose filled cells include `at`.

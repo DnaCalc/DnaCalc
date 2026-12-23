@@ -623,6 +623,58 @@ fn dc_b1l__offset_and_indirect_over_an_array_give_references() {
     }
 }
 
+/// Formulas in which an array is given to IF's condition, CHOOSE's index or a parameter that takes a reference
+/// calculate as array formulas (Excel 16.0.20625, kept answers of functions-CHOOSE, functions-lifted-blanks,
+/// functions-WHOLE-R5-PERCENTOF, functions-switch-reference-and-aggregate-errors and the database functions).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_i2k9s__an_array_that_selects_or_stands_for_a_reference_calculates_as_an_array() {
+    let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(calc_host::blank_package()));
+    let options = HostOptions { calc_mode: Some(CalcMode::Automatic), ..HostOptions::default() };
+    let mut session = HostSession::open(source, &OpenPolicy::default(), options).expect("a new workbook opens");
+    let sheet = session.host().sheets()[0].id();
+    let at = |row: u32, column: u32| CellKey::new(sheet, row, column).expect("a cell");
+    let (value, no_ref) = (format!("{:?}", WorksheetErrorCode::Value), format!("{:?}", WorksheetErrorCode::Ref));
+    let cases: [(&str, &[&str]); 17] = [
+        ("=SUM(CHOOSE({1,2},A1:A3,A1:A3))", &["12"]),
+        ("=COUNTA(IF({TRUE;TRUE;TRUE},Y1:Y3))", &["3"]),
+        ("=MEDIAN(IF({TRUE;TRUE;TRUE},Y1:Y3))", &["0"]),
+        ("=TEXTJOIN(\",\",FALSE,IF({TRUE;TRUE},Y1:Y2))", &["\"5,0\""]),
+        ("=COUNT(CHOOSE({1,2},Y1,Z1))", &["2"]),
+        ("=COUNT(IF({TRUE;FALSE},Z1:Z2,Y1:Y2))", &["2"]),
+        ("=PERCENTOF(CHOOSE({1,2},A1,A2),3)", &["1"]),
+        ("=TYPE(SWITCH(1,1,A1:A2))", &["64"]),
+        ("=TYPE(IFS(TRUE,A1:A2))", &["64"]),
+        ("=DSUM(IF(TRUE,{1,2}),1,D1:D2)", &[&value, &value]),
+        ("=DGET(IF(TRUE,{1,2}),1,D1:D2)", &[&value, &value]),
+        ("=COUNTBLANK(IF(TRUE,{1,2}))", &[&value, &value]),
+        ("=PHONETIC(IF(TRUE,{1,2}))", &[&value, &value]),
+        ("=GETPIVOTDATA(\"x\",IF(TRUE,{1,2}))", &[&no_ref, &no_ref]),
+        ("=GETPIVOTDATA({\"Sales\",\"Cost\"},A1)", &[&no_ref, &no_ref]),
+        ("=SUM(IF({1,0,0,0},A1:D1,0))", &["1"]),
+        ("=DSUM(IF(TRUE,{\"K\",#N/A;\"a\",5}),\"V\",D1:D2)", &[&value, "NA"]),
+    ];
+    let mut enter = |row: u32, column: u32, text: &str| {
+        let receipt = session.dispatch(SkinIntent::EnterCell { at: at(row, column), text: text.to_owned() });
+        assert!(receipt.accepted(), "{text}: {receipt:?}");
+    };
+    for row in 1..=3 {
+        enter(row, 1, &row.to_string());
+    }
+    enter(1, 25, "5");
+    for (i, (formula, _)) in cases.iter().enumerate() {
+        enter(2 * i as u32 + 1, 8, formula);
+    }
+    let mut wrong = Vec::new();
+    for (i, (formula, expected)) in cases.iter().enumerate() {
+        let ours: Vec<String> = (0..expected.len()).map(|n| shown(&session, at(2 * i as u32 + 1, 8 + n as u32))).collect();
+        if ours != *expected {
+            wrong.push(format!("{formula}: {ours:?}, Excel {expected:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Each consumer reads an array of references as Excel 16.0.20527 does (Touchstone sheet cases,
 /// 2026-11-16, cell-context family reference-arrays, over 1..6 in A1:A6 and 10..60 in C1:C6).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

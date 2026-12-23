@@ -143,6 +143,14 @@ mod tests {
             ("=SUM(data:DATA!A1)", "=SUM(Data!A1)"),
             ("=SUM('data:my sheet'!A1)", "=SUM('Data:My Sheet'!A1)"),
             ("=r!$A$1*2", "='R'!$A$1*2"),
+            // Trimmed ranges keep their operator, and each `$` its row or column (dc-bm50s).
+            ("=ROWS(A4:.B1)", "=ROWS(A1:.B4)"),
+            ("=ROWS(A4.:B1)", "=ROWS(A1.:B4)"),
+            ("=ROWS(B1.:.A4)", "=ROWS(A1.:.B4)"),
+            ("=ROWS($B4:.A$1)", "=ROWS(A$1:.$B4)"),
+            ("=ROWS(B:.A)", "=ROWS(A:.B)"),
+            ("=ROWS(3.:1)", "=ROWS(1.:3)"),
+            ("=ROWS(Data!A4:.B1)", "=ROWS(Data!A1:.B4)"),
         ] {
             assert_eq!(written_references(typed, &sheet).as_deref(), Some(written), "{typed}");
         }

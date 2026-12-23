@@ -83,6 +83,11 @@ impl VbaAddin {
         notes
     }
 
+    /// Whether the file adds buttons to the ribbon.
+    pub fn has_ribbon(&self) -> bool {
+        matches!(self.ribbon, Ok(Some(_)))
+    }
+
     /// Evaluate this add-in's ribbon presentation for the current workbook.
     pub fn ribbon_snapshot(&self) -> Option<(crate::RibbonDocument, Vec<String>)> {
         self.ribbon.as_ref().ok()?.as_ref()?
@@ -96,20 +101,22 @@ impl VbaAddin {
             .invoke(&self.events, &mut self.session.borrow_mut(), id, input, in_table)
     }
 
-    /// Deliver the closing and uninstall handlers before releasing the workbook.
-    pub fn uninstall(&self) -> Result<(), String> {
+    /// Deliver the closing and uninstall handlers before releasing the workbook, and return what they reported.
+    /// Only `Workbook_BeforeClose` can refuse.
+    pub fn uninstall(&self) -> Result<Vec<String>, String> {
         let mut session = self.session.borrow_mut();
         if session.notify_before_close() {
             return Err("The add-in cancelled closing".into());
         }
         if session.workbook_events_enabled()
             && let Some(source) = &self.events.book
-        {
-            self.events.automation.with_event_session(&mut session, true, || {
+            && let Err(why) = self.events.automation.with_event_session(&mut session, true, || {
                 source.addin_uninstall_model(self.events.max_steps)
-            }).map_err(|why| format!("Workbook_AddinUninstall: {why}"))?;
+            })
+        {
+            return Ok(vec![format!("Workbook_AddinUninstall: {why}")]);
         }
-        Ok(())
+        Ok(Vec::new())
     }
 }
 

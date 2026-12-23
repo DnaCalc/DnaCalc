@@ -30,6 +30,8 @@ calc-xll-fixture = { path = "../../crates/calc-xll-fixture" }
 calc-xll-shim = { path = "../../platform/calc-xll-shim" }
 
 [target.'cfg(unix)'.dev-dependencies]
+# The Add-ins window's program side is tested here with native add-ins built for Linux.
+calc-addin-host = { path = "../../crates/calc-addin-host" }
 calc-object-model = { path = "../../crates/calc-object-model" }
 calc-value = { path = "../../crates/calc-value" }
 calc-xll-abi = { path = "../../crates/calc-xll-abi" }

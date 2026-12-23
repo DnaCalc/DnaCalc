@@ -35025,6 +35025,80 @@ fn dc_utpc6__sort_and_filter_take_the_values_shown_under_manual_calculation() {
     assert_eq!(filter.filtered_rows.iter().copied().collect::<Vec<_>>(), [2]);
 }
 
+/// Under precision as displayed a constant is rounded for good as its number format changes, by a format, a
+/// cell style or a whole column's format, under Manual calculation too, and its readers follow; Undo gives
+/// the number back with the format. A format that is pasted leaves it (dc-d260j; Excel 16.0.20625,
+/// 2026-12-23, asked by lane engfix2: 3a to 3f; Undo was not asked).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_d260j__a_constant_is_rounded_as_its_format_changes() {
+    use calc_host::{FormatPatch, WorkbookCommand as W};
+    let held = |book: &HostSession, at: CellKey| match book.host().model().cell(at) {
+        Some(CellInput::Number(number)) => number.get(),
+        other => panic!("{other:?}"),
+    };
+    let start = |manual: bool| {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        assert!(book.dispatch(SkinIntent::SetDisplayedPrecision).accepted());
+        for (address, text) in [("A1", "1.234"), ("A2", "2.345"), ("A3", "3.456"), ("B1", "=A1*10")] {
+            enter(&mut book, at(s, address), text);
+        }
+        if manual {
+            assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+        }
+        (book, s)
+    };
+    let format = |book: &mut HostSession, from: CellKey, to: CellKey, code: &str| {
+        let patch = FormatPatch { number_format: Some(code.into()), ..Default::default() };
+        let areas = vec![GridArea::new(from, to).unwrap()];
+        let receipt = book.dispatch(SkinIntent::Command(W::FormatCells { areas, patch }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    for manual in [false, true] {
+        let (mut book, s) = start(manual);
+        let cells = ["A1", "A2", "A3"].map(|address| at(s, address));
+        format(&mut book, cells[0], cells[2], "0.0");
+        assert_eq!(cells.map(|at| held(&book, at)), [1.2, 2.3, 3.5], "manual {manual}");
+        if !manual {
+            assert_eq!(session_calculated(&book, at(s, "B1")), Some(CalcValue::number(12.0)));
+        }
+        format(&mut book, cells[0], cells[2], "0.000");
+        assert_eq!(held(&book, cells[0]), 1.2, "a wider format brings nothing back");
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(cells.map(|at| held(&book, at)), [1.234, 2.345, 3.456], "undone");
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        assert_eq!(cells.map(|at| held(&book, at)), [1.2, 2.3, 3.5], "redone");
+    }
+    // The whole column.
+    let (mut book, s) = start(false);
+    format(&mut book, at(s, "A1"), CellKey::new(s, 1_048_576, 1).unwrap(), "0.0");
+    assert_eq!(held(&book, at(s, "A1")), 1.2);
+    // The style Percent, of no decimals.
+    let (mut book, s) = start(false);
+    let edits = calc_host::prepare_cell_style(book.host(), &[GridArea::cell(at(s, "A1"))], "Percent").unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!(held(&book, at(s, "A1")), 1.23);
+    // Excel rounds to the two decimals of the style Comma, too; accounting formats are dc-oxh8w.64's.
+    let comma = calc_host::prepare_cell_style(book.host(), &[GridArea::cell(at(s, "A2"))], "Comma");
+    assert!(comma.unwrap_err().contains("dc-oxh8w.64"));
+    // Formats alone, pasted.
+    let (mut book, s) = start(false);
+    format(&mut book, at(s, "C1"), at(s, "C1"), "0.0");
+    let copied = calc_host::CopySnapshot::capture(book.host(), GridArea::cell(at(s, "C1"))).unwrap();
+    let paste = calc_host::prepare_paste(
+        book.host(),
+        calc_host::PasteSource::Snapshot { snapshot: &copied, cut: false },
+        GridArea::cell(at(s, "A1")),
+        calc_host::PasteMode::Formats,
+    )
+    .unwrap();
+    assert!(book.dispatch(SkinIntent::Command(W::Paste(paste))).accepted());
+    assert_eq!(book.host().number_format(at(s, "A1")), Some("0.0"));
+    assert_eq!(held(&book, at(s, "A1")), 1.234);
+}
+
 /// The file's spill has three cells and the calculation gives two of the same values: the save leaves the third
 /// out, though no value differs from the file's.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -35236,4 +35310,85 @@ fn dc_pybuk__rows_hidden_to_the_end_are_read_changed_and_saved() {
             assert!(!part_text(&saved(book), SHEET).contains("zeroHeight"));
         }
     }
+}
+
+/// A formula with an unknown function reads the cells it names, for a skin's trace, and follows them
+/// when they move; one that names its own cell doesn't stop the calculation (dc-6c98a).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_6c98a__a_formula_with_an_unknown_function_reads_the_cells_it_names() {
+    let mut session = session(&calc_host::blank_package());
+    let s = session.host().sheets()[0].id();
+    let mut enter = |address: &str, text: &str| {
+        let receipt = session.dispatch(SkinIntent::EnterCell { at: at(s, address), text: text.to_owned() });
+        assert!(receipt.accepted(), "{address}: {:?}", receipt.error);
+    };
+    enter("A1", "1");
+    enter("B1", "=A1*2");
+    enter("C1", "=DNA.DISCOUNT(B1,0.1)+DNA.OTHER($A$1:A3,D:D,B1)");
+    enter("E1", "=IFERROR(DNA.DISCOUNT(E1),3)");
+    enter("F1", "=C1+A1");
+    enter("A1", "5");
+    let area = |a: &str, b: &str| GridArea::new(at(s, a), at(s, b)).unwrap();
+    let host = session.host();
+    assert_eq!(
+        host.precedents(at(s, "C1")),
+        Some(vec![area("B1", "B1"), area("A1", "A3"), area("D1", "D1048576")])
+    );
+    assert_eq!(host.dependents(at(s, "B1")), vec![at(s, "C1")]);
+    assert_eq!(host.dependents(at(s, "A1")), vec![at(s, "B1"), at(s, "C1"), at(s, "F1")]);
+    let shown = |address: &str| session_value(&session, at(s, address)).shown().map(|value| value.into_owned());
+    assert_eq!(shown("B1"), Some(CalcValue::number(10.0)));
+    // The arguments are not evaluated, so this is no circular reference.
+    assert_eq!(shown("E1"), Some(CalcValue::number(3.0)));
+}
+
+/// Excel's answers of 23 December 2026 (16.0.20625, on the bead) for a circle through a formula with an
+/// unknown function or name (dc-6c98a): a cell inside the unknown call's arguments makes none, a cell
+/// beside it does. With iteration on, no circle is reported; `=B1` there is ours, not measured.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_6c98a__only_a_cell_beside_an_unknown_call_makes_a_circle() {
+    let name = CalcValue::error(calc_value::WorksheetErrorCode::Name);
+    let number = CalcValue::number;
+    let mut wrong = Vec::new();
+    for (a1, b1, off, circular, on) in [
+        ("=NOFN(A1)", None, name.clone(), false, None),
+        ("=NOFN(A1)+1", None, name.clone(), false, None),
+        ("=SUM(NOFN(A1),1)", None, name.clone(), false, None),
+        ("=IFERROR(NOFN(A1),7)", None, number(7.0), false, None),
+        ("=IF(TRUE,1,NOFN(A1))", None, number(1.0), false, None),
+        ("=IF(TRUE,1,A1)", None, number(1.0), false, None),
+        ("=NOFN(B1)", Some("=A1"), name.clone(), false, None),
+        ("=B1", Some("=NOFN(A1)"), name.clone(), false, Some(name.clone())),
+        ("=NOFN(1)+A1", None, number(0.0), true, Some(name.clone())),
+        ("=NoName+A1", None, number(0.0), true, Some(name.clone())),
+        ("=A1+1", None, number(0.0), true, None),
+        ("=B1", Some("=A1"), number(0.0), true, None),
+    ] {
+        for iterate in [false, true] {
+            let mut session = session(&calc_host::blank_package());
+            let s = session.host().sheets()[0].id();
+            if iterate {
+                let receipt = session.dispatch(SkinIntent::Edit {
+                    edits: vec![CellEdit::SetIteration(calc_host::IterationSettings::new(true, 100, 0.001))],
+                });
+                assert!(receipt.accepted(), "{:?}", receipt.error);
+            }
+            for (address, text) in [Some(("A1", a1)), b1.map(|text| ("B1", text))].into_iter().flatten() {
+                let receipt = session.dispatch(SkinIntent::EnterCell { at: at(s, address), text: text.to_owned() });
+                assert!(receipt.accepted(), "{address}: {:?}", receipt.error);
+            }
+            let shown = |address| session_value(&session, at(s, address)).shown().map(|value| value.into_owned());
+            let expected = if iterate { on.as_ref() } else { Some(&off) };
+            let reported = session.host().circular_reported().is_some();
+            if expected.is_some_and(|expected| {
+                shown("A1").as_ref() != Some(expected) || (b1.is_some() && shown("B1").as_ref() != Some(expected))
+            }) || reported != (circular && !iterate)
+            {
+                wrong.push(format!("{a1} {b1:?} iterate {iterate}: {:?} reported {reported}", shown("A1")));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

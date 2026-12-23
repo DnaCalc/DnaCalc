@@ -62,6 +62,10 @@ impl MacroSession {
         self.policy.level()
     }
 
+    pub(super) fn policy(&self) -> MacroPolicy {
+        self.policy
+    }
+
     pub(super) fn installed_functions(&self) -> Option<calc_host::CallableTable> {
         self.project.as_ref().filter(|_| self.installed).map(|p| p.functions())
     }

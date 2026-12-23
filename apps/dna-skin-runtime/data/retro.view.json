@@ -511,7 +511,7 @@
             "kind": "button",
             "label": "Add-Ins…",
             "mnemonic": "I",
-            "unavailable": {"owner": "dc-flud4", "reason": "DNA Calc does not have this yet."}
+            "command": "classic.add-ins"
           },
           {
             "id": "tools.autocorrect-options",

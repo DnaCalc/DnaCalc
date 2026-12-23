@@ -590,7 +590,7 @@ pub fn prepare_edit<'s, 'r>(
         let blocked = state.blocked_spills.iter().map(|(at, extent)| (*at, *extent));
         for (anchor, area) in spills.chain(blocked) {
             if area.sheet() == *sheet
-                && changed.iter().any(|merge| crate::spill::covers_beside_anchor(area, *merge))
+                && changed.iter().any(|merge| crate::spill::merge_blocks(area, *merge))
                 && let Some(node) = state.node_at(anchor).filter(|node| !leaving.contains(node))
             {
                 seeds.push(InputSeed::Spill {

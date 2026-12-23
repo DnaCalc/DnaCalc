@@ -8985,7 +8985,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B1]", "22")),
         ],
         checks: &[
-            Check::Value("name-box", "A1"),
+            Check::Value("name-box", "Rate"),
             Check::Js("selecting a worksheet leaves model revision zero", "__dnaProbe().stamp.model === 0"),
         ],
     },
@@ -22987,6 +22987,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Classic's View tab hides the headings and the formula bar and shows them again",
         actions: &[
+            // Wide enough for the Show group to stand open.
+            Action::Window(1600, 1000),
             Action::Click("[data-cell=B2]"),
             Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
             Action::Into("name-box", "C5"),
@@ -24657,6 +24659,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+<<<<<<< HEAD
     Case {
         name: "A PivotTable's arrow filters its field by labels, by a value field and by the Top 10",
         actions: &[
@@ -24719,11 +24722,114 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Text("[data-cell=E6]", "62"),
             Check::Absent("[data-dnacalc=refusal]"),
         ],
+=======
+    // dc-flud4: the browser's own route: an .xlam a person chooses, and what only Windows can load.
+    Case {
+        name: "Add-ins loads an .xlam from a file, its functions calculate, and unloading takes them away",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "=Twice(21)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "#NAME?")),
+            Action::WriteDownload("Fast.xll", b"MZ"),
+            Action::WriteDownload("Twice.xlam", include_bytes!("../fixtures/twice.xlam")),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.options']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.add-ins']"),
+            Action::Wait(Check::Rendered("[data-dialog='add-ins'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::TextContains("[data-dialog='add-ins']", "A COM add-in is part of Windows")),
+            Action::UploadDownloadsTo(&["Fast.xll"], "add-in-file"),
+            Action::Wait(Check::TextContains("add-ins-notice", "An XLL is a Windows program file")),
+            Action::Wait(Check::Absent("[data-add-in]")),
+            // Macro security is Off when a page opens, and the window says where to change it.
+            Action::UploadDownloadsTo(&["Twice.xlam"], "add-in-file"),
+            Action::Wait(Check::TextContains("[data-add-in=Twice][data-state=Failed]", "Macro security is Off")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Attr("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)", "aria-pressed", "true")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.options']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.add-ins']"),
+            Action::Click("[data-add-in=Twice] input"),
+            Action::Wait(Check::TextContains("[data-add-in=Twice][data-state=Held]", "waits for your approval")),
+            Action::Wait(Check::Text("[data-cell=A1]", "#NAME?")),
+            Action::Click("add-in-approve"),
+            Action::Wait(Check::TextContains("[data-add-in=Twice][data-state=Loaded]", "Functions: QUARTER, TWICE")),
+            Action::Wait(Check::Js("its box is ticked", "document.querySelector('[data-add-in=Twice] input').checked")),
+            Action::Wait(Check::Text("[data-cell=A1]", "42")),
+            Action::Click("[data-add-in=Twice] input"),
+            Action::Wait(Check::Rendered("[data-add-in=Twice][data-state=NotLoaded]", true)),
+            Action::Wait(Check::Text("[data-cell=A1]", "#NAME?")),
+            Action::Click("add-in-remove"),
+            Action::Wait(Check::Absent("[data-add-in]")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("dialog")),
+        ],
+        checks: &[Check::Text("[data-cell=A1]", "#NAME?")],
+    },
+    Case {
+        name: "Fill > Across Worksheets copies the contents to the other selected worksheet",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Js("Sheet2 is active", "document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Sheet2'")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "5\u{e007}=A1*2\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A2]", "10")),
+            Action::ShiftClick("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Count("[aria-label='Worksheets'] [data-grouped=true]", 2)),
+            Action::Into("name-box", "A1:A2"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A2]", "aria-selected", "true")),
+            Action::Ribbon("h", &["h-f-i", "h-f-i-a"]),
+            Action::Wait(Check::Rendered("[data-dialog='fill-across'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog='fill-across'] input[value=contents]"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='fill-across']")),
+            Action::Click("[aria-label='Worksheets'] button:nth-child(2)"),
+            Action::Wait(Check::Js("Sheet1 is active", "document.querySelector('.dna-book-sheets [aria-current=true]')?.textContent.trim() === 'Sheet1'")),
+            Action::Wait(Check::Text("[data-cell=A2]", "10")),
+        ],
+        checks: &[Check::Text("[data-cell=A1]", "5"), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Review > Show Comments lists the sheet's comments and leads to those of the other sheets",
+        actions: &[
+            Action::Keys("grid", "\u{e009}\u{e008}\u{e032}\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='cell-comment'][data-dialog-ready=true]", true)),
+            Action::Into("[data-field='review.author']", "Pat"),
+            Action::Into("[data-field='review.text']", "Check totals"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='cell-comment']")),
+            Action::Ribbon("r", &["TabReview.GroupThreadedComments.ShowThreadedComments"]),
+            Action::Wait(Check::Js("the pane lists the comment", "document.querySelector('[data-dnacalc=comments-pane] [data-comment=A1]')?.textContent.includes('PatCheck totals')")),
+            Action::Wait(Check::Absent("[data-dnacalc=comments-onward]")),
+            Action::KeyChord("\u{e008}", "\u{e03b}"),
+            Action::Wait(Check::Text("[data-dnacalc=comments-pane] p", "There are no comments on this sheet.")),
+            Action::Wait(Check::Text("[data-dnacalc=comments-onward]", "Return to first comment")),
+            Action::Click("comments-onward"),
+            Action::Wait(Check::Attr("[data-comment=A1] button", "aria-pressed", "true")),
+            Action::Click(".dna-comment-reply"),
+            Action::Wait(Check::Value("[data-field='review.thread']", "Pat: Check totals")),
+            Action::Into("[data-field='review.author']", "Sam"),
+            Action::Into("[data-field='review.text']", "Checked"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Count("[data-comment=A1] .dna-comment-message", 2)),
+            Action::Click("comments-pane-close"),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=comments-pane]"), Check::Absent("[data-dnacalc=refusal]")],
+>>>>>>> 636969cedd57b0d8131575129974b522f3021862
     },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
+<<<<<<< HEAD
 const DIALOG_CASES: usize = 651;
+=======
+const DIALOG_CASES: usize = 653;
+>>>>>>> 636969cedd57b0d8131575129974b522f3021862
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29305,5 +29411,11 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-print-threads", 647),
     dialog_single_case("pivot-sort", 648),
     dialog_single_case("classic-rows-hidden-to-the-end", 649),
+<<<<<<< HEAD
     dialog_single_case("pivot-rules", 650),
+=======
+    dialog_single_case("add-ins", 650),
+    dialog_single_case("classic-fill-across", 651),
+    dialog_single_case("classic-comments-pane", 652),
+>>>>>>> 636969cedd57b0d8131575129974b522f3021862
 ];

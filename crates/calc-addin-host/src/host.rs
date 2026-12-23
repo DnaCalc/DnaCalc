@@ -194,6 +194,17 @@ impl AddinHost {
         Ok(())
     }
 
+    /// Leave the XLL's functions out of [`Self::callables`] from now on, or put them back: the first step of
+    /// removing it while workbooks use it.
+    pub fn withdraw(&self, path: &Path, withdrawn: bool) -> Result<(), String> {
+        self.native.withdraw(path, withdrawn)
+    }
+
+    /// Whether [`Self::unload`] would still refuse the XLL because its calls or an RTD server are running.
+    pub fn in_use(&self, path: &Path) -> Result<bool, String> {
+        self.native.in_use(path)
+    }
+
     /// Add-in Manager removal: runs the XLL's remove then close routines and removes its registrations.
     pub fn unload(&mut self, path: &Path) -> Result<(), String> {
         let outcome = self.native.remove(path);

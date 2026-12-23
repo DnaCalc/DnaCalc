@@ -1,5 +1,6 @@
 //! Classic's dialog families, each a fill of the one dialog frame.
 
+pub mod add_ins;
 pub mod advanced_filter;
 pub mod axis_size;
 pub mod colors;
@@ -20,6 +21,7 @@ mod error_checking;
 mod new_cell_style;
 mod consolidate;
 mod subtotal;
+mod fill_across;
 mod symbol;
 mod text_to_columns;
 mod workbook_statistics;
@@ -125,12 +127,14 @@ pub const FAMILIES: &[&Family] = &[
     &remove_duplicates::FAMILY,
     &advanced_filter::FAMILY,
     &subtotal::FAMILY,
+    &fill_across::FAMILY,
     &error_checking::FAMILY,
     &new_cell_style::FAMILY,
     &consolidate::FAMILY,
     &symbol::FAMILY,
     &text_to_columns::FAMILY,
     &workbook_statistics::FAMILY,
+    &add_ins::FAMILY,
     &sparklines::FAMILIES[0],
     &sparklines::FAMILIES[1],
     &sparklines::FAMILIES[2],

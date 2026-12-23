@@ -80,6 +80,26 @@ fn coords(text: &str, notation: Notation, active: Option<Key>) -> Option<(u32, u
     }
 }
 
+/// The corners of whole rows (`20:30`) or whole columns (`$B:C`).
+fn whole_bands(range: &str) -> Option<(String, String)> {
+    let (first, last) = range.split_once(':')?;
+    let plain = |text: &str| {
+        let text = text.trim();
+        text.strip_prefix('$').unwrap_or(text).to_owned()
+    };
+    let (first, last) = (plain(first), plain(last));
+    let all = |test: fn(&u8) -> bool| {
+        [&first, &last].iter().all(|text| !text.is_empty() && text.as_bytes().iter().all(test))
+    };
+    if all(u8::is_ascii_digit) {
+        Some((format!("A{first}"), format!("XFD{last}")))
+    } else if all(u8::is_ascii_alphabetic) {
+        Some((format!("{first}1"), format!("{last}1048576")))
+    } else {
+        None
+    }
+}
+
 impl SourceRef {
     pub fn parse(text: &str, notation: Notation, book: &AddressBook) -> Result<Self, AddressError> {
         let same = |left: &str, right: &str| fold_workbook_name(left) == fold_workbook_name(right);
@@ -124,7 +144,14 @@ impl SourceRef {
                 .split(',')
                 .map(|range| {
                     let (first, last) = range.split_once(':').unwrap_or((range, range));
-                    let (first, last) = (cell(first)?, cell(last)?);
+                    let (first, last) = match (cell(first), cell(last)) {
+                        (Some(first), Some(last)) => (first, last),
+                        _ if notation == Notation::A1 => {
+                            let (first, last) = whole_bands(range)?;
+                            (cell(&first)?, cell(&last)?)
+                        }
+                        _ => return None,
+                    };
                     let a = CellKey::new(
                         sheet.id(),
                         first.row().min(last.row()),

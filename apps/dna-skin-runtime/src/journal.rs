@@ -204,6 +204,7 @@ fn replays(operation: &Operation) -> Option<bool> {
         | Operation::CancelCalculation
         | Operation::CutCells { .. }
         | Operation::ClearCopyMark { .. }
+        | Operation::Addin(_)
         | Operation::PinBaseline { .. } => return None,
     })
 }
@@ -433,6 +434,7 @@ fn operation_label(operation: &Operation) -> &'static str {
         Operation::Protect { .. } => "Protection",
         Operation::Unprotect { .. } => "Unprotect",
         Operation::ClearCopyMark { .. } => "Clear copy mark",
+        Operation::Addin(_) => "Add-ins",
         Operation::PinBaseline { .. } => "Baseline",
     }
 }

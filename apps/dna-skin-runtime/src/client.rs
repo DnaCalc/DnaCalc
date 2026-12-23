@@ -203,6 +203,8 @@ struct Slot {
     /// What the watch asked for, to ask again of a host the client reconnects to.
     query: WorkbookQuery,
     budget: Budget,
+    /// Why the host does not follow it.
+    refused: Option<Refusal>,
 }
 
 /// Where the client is in settling the contract with its host (UI_PLAN U0.01).
@@ -392,6 +394,15 @@ impl Client {
                 WorkbookReply::Customization(file) => Ok(file),
                 _ => Err(Refusal::Transport("Expected what the settings file says".into())),
             }));
+        })));
+    }
+
+    /// Gives the program an add-in's file to list and load. How the loading goes is on the watched list.
+    pub fn offer_addin(
+        &mut self, name: String, bytes: Vec<u8>, complete: impl FnOnce(Result<(), Refusal>) + 'static,
+    ) {
+        self.send(WorkbookRequest::OfferAddin { name }, Some(bytes), Pending::Complete(Box::new(move |result| {
+            complete(result.map(drop));
         })));
     }
 
@@ -948,7 +959,10 @@ impl Client {
         let watches: Vec<_> = self
             .slots
             .iter_mut()
-            .map(|(key, slot)| (*key, slot.id.take(), slot.query.clone(), slot.budget.clone()))
+            .map(|(key, slot)| {
+                slot.refused = None;
+                (*key, slot.id.take(), slot.query.clone(), slot.budget.clone())
+            })
             .collect();
         for (key, id, query, budget) in watches {
             if let Some(id) = id {
@@ -1056,7 +1070,7 @@ impl Client {
         self.next_watch += 1;
         let key = WatchKey(self.next_watch);
         let query = query.request();
-        self.slots.insert(key, Slot { id: None, query: query.clone(), budget: budget.clone() });
+        self.slots.insert(key, Slot { id: None, query: query.clone(), budget: budget.clone(), refused: None });
         self.send(
             WorkbookRequest::Watch {
                 query,
@@ -1088,11 +1102,11 @@ impl Client {
 
     /// The watch's current answer, typed. `Loading` until the first frame names it.
     pub fn read<Q: Query>(&self, watch: Watch<Q>) -> Live<Answer<Q::Answer>> {
-        let live = self
-            .slots
-            .get(&watch.key)
-            .and_then(|slot| slot.id)
-            .and_then(|id| self.store.live(id));
+        let slot = self.slots.get(&watch.key);
+        if let Some(reason) = slot.and_then(|slot| slot.refused.as_ref()) {
+            return Live::Refused(reason.clone());
+        }
+        let live = slot.and_then(|slot| slot.id).and_then(|id| self.store.live(id));
         match live {
             None | Some(Live::Loading) => Live::Loading,
             Some(Live::Idle) => Live::Idle,
@@ -1965,7 +1979,13 @@ impl Client {
             }
             (Pending::Watch(key), Err(reason)) => {
                 self.orphans.remove(&key);
-                self.refuse(reason)
+                let mut changes = Changes::default();
+                if let Some(slot) = self.slots.get_mut(&key) {
+                    slot.refused = Some(reason.clone());
+                    changes.watches.insert(key);
+                }
+                changes.merge(self.refuse(reason));
+                changes
             }
             (Pending::Select { client_seq }, Err(reason)) => {
                 self.store.refuse_selection(client_seq);
@@ -2249,6 +2269,12 @@ fn expand_grouped_change(batch: &mut Batch, selection: &Selection, submission: S
             selected.extend(areas_on_sheet(sheet, areas)?);
         }
         batch.changes = vec![Change::Model(ModelChange::FormatCells { areas: selected, format: format.clone() })];
+        return Ok(());
+    }
+    // One change fills them all from the active worksheet.
+    if let ModelChange::FillAcross { areas, what, .. } = change {
+        let change = ModelChange::FillAcross { areas: areas.clone(), sheets: selection.grouped.clone(), what: *what };
+        batch.changes = vec![Change::Model(change)];
         return Ok(());
     }
     if let ModelChange::StepIndent { areas, more } = change {
@@ -2620,6 +2646,18 @@ mod tests {
             warnings: warnings.iter().map(|w| (*w).to_owned()).collect(),
             refusal,
         })
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_coi23__a_watch_that_the_host_turns_down_says_so() {
+        let mut client = opened();
+        let calc = client.watch(CalcState);
+        let request = sent(&mut client)[0].0;
+        let reason = Refusal::Transport("Too many workbook watches".into());
+        let changes = client.deliver(failure(request, reason.clone()));
+        assert!(changes.watches.contains(&calc.key()));
+        assert_eq!(client.read(calc), Live::Refused(reason));
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

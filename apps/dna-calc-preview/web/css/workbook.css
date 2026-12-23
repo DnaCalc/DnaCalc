@@ -411,6 +411,11 @@
     text-align: start;
     background: transparent;
 }
+.dna-selection-pane .dna-comment-cell { font-size: 0.8em; opacity: 0.75; }
+.dna-selection-pane .dna-comment-message { display: block; font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dna-selection-pane .dna-comment-message b { display: block; }
+.dna-selection-pane li > .dna-comment-reply { width: auto; color: var(--dna-accent-ink); }
+.dna-selection-pane .dna-comments-onward { margin: 0.4rem; }
 .dna-selection-pane li > button[aria-pressed="true"] {
     font-weight: 700;
     background: var(--dna-accent-soft);

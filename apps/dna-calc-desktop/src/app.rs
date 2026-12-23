@@ -10,6 +10,7 @@
 //! `calc-platform-desktop`'s; the add-in set is `calc-addin-host`'s.
 mod closing;
 mod files;
+mod manage_addins;
 mod classic_com;
 
 use crate::carrier::{CHANNEL_MARK, SkinCarrier, channel_of, is_skin_handshake};
@@ -208,11 +209,13 @@ struct App {
     /// The page's WebView: absent while the app runs headless for a COM client.
     web: Option<WebView>,
     journal: Option<crate::journal::DesktopSession>,
-    /// The add-in set: what `--xll` loaded at start and what the person loads and unloads in the
-    /// page's add-in panel (dc-0f1k.23). It always exists, as OneCalc's does.
+    /// The native add-in set: what `--xll` loaded at start and what the person loads in the Add-ins window. It
+    /// always exists. It is borrowed while an add-in loads or ends, which can come back here through its messages.
     addins: RefCell<AddinHost>,
-    /// The VBA add-ins `--xll` named: hidden workbooks of the program's runtime while the app runs.
-    _vba_addins: crate::vba_addins::VbaAddins,
+    /// The list the Add-ins window shows, and the VBA add-ins: hidden workbooks of the program's runtime.
+    addin_list: crate::addins::Addins,
+    /// The macro level and the object model's revision that the listed COM add-ins were read at.
+    com_listed: Cell<Option<(calc_macro_security::MacroSecurity, u64)>>,
     fetch: Rc<ThreadedFetch>,
     frame: *mut std::ffi::c_void,
     probe: Option<PathBuf>,
@@ -395,6 +398,7 @@ impl App {
         if let Some(functions) = self.functions.borrow().clone() {
             wire.host().set_external_functions(functions)?;
         }
+        wire.host().offer_addins(self.addin_list.desk.clone());
         wire.host().start_file_macros(calc_skin_host::MacroCarrier::Desktop, self.macro_policy.get(), origin)
             .map_err(|why| format!("Classic macro policy: {why:?}"))?;
         Ok(wire)
@@ -655,9 +659,12 @@ impl App {
     fn store_macro_policy(&self, now: calc_macro_security::MacroPolicy) {
         let previous = self.macro_policy.replace(now);
         if previous.level() != now.level() {
-            let projection = self.addins.borrow().projection_handle();
             let allowed = now.level() == calc_macro_security::MacroSecurity::Unguarded;
-            if let Err(why) = projection.set_registered_com_addins(allowed) {
+            // While an add-in loads the set is busy; `list_com_addins` admits them at a later tick.
+            let projection = self.addins.try_borrow().map(|addins| addins.projection_handle());
+            if let Ok(projection) = projection
+                && let Err(why) = projection.set_registered_com_addins(allowed)
+            {
                 eprintln!("dna-calc-desktop: cannot change COM add-in admission: {why}");
             }
         }
@@ -697,11 +704,13 @@ impl App {
 
     /// Native returns, RTD, calculation and the window's size, once per tick.
     fn start_com_addins_when_workbook_ready(&self) {
-        if self.opening.borrow().is_some() || !self.start_com_addins.replace(false) {
+        if self.opening.borrow().is_some() || !self.start_com_addins.get() {
             return;
         }
+        // An add-in that is loading asks again at a later tick.
+        let Ok(projection) = self.addins.try_borrow().map(|addins| addins.projection_handle()) else { return };
+        self.start_com_addins.set(false);
         self.ribbon_busy.set(true);
-        let projection = self.addins.borrow().projection_handle();
         match projection.start_registered_com_addins() {
             Ok(failures) => {
                 for (progid, why) in failures {
@@ -787,6 +796,7 @@ impl App {
         self.tick_server();
         self.sync_vba_debugging();
         self.deliver_held();
+        self.serve_addins();
     }
 
     fn tick_server(&self) {
@@ -962,7 +972,7 @@ Open the download page now?"
     let provisional_book = runtime.adopt(session.clone());
     // The add-in set always exists: the page loads add-ins into it whenever the person asks.
     let mut functions = None;
-    let mut vba_addins = crate::vba_addins::VbaAddins::default();
+    let mut vba_addins = calc_host_vba::VbaAddins::default();
     let automation;
     let automation_observer;
     let (addins, rtd) = {
@@ -998,7 +1008,8 @@ Open the download page now?"
             macro_policy.level() == calc_macro_security::MacroSecurity::Unguarded,
         )?;
         for xll in &o.xlls {
-            for note in crate::load_addin(&mut set, &mut vba_addins, macro_policy.level(), xll)? {
+            let level = macro_policy.level();
+            for note in crate::addins::load_named(&mut set, &mut vba_addins, &runtime, level, xll)? {
                 eprintln!("dna-calc-desktop: {}: {note}", xll.display());
             }
         }
@@ -1006,8 +1017,7 @@ Open the download page now?"
         let rtd: Rc<dyn calc_host::RtdConnector> = set.enable_rtd()?;
         session.borrow_mut().set_rtd_connector(rtd.clone());
         if !o.xlls.is_empty() {
-            let mut table = set.callables()?;
-            vba_addins.add_functions(&mut table)?;
+            let table = vba_addins.functions(&set.callables()?)?;
             session.borrow_mut().set_user_functions(table.clone());
             functions = Some(table);
         }
@@ -1022,6 +1032,9 @@ Open the download page now?"
     )
     .ok_or("the runtime did not hold the blank workbook")?;
     provisional.set_wall_clock(calc_platform_desktop::local_serial_clock);
+    // As in Excel, a start for a COM client brings no add-ins: the client loads what it needs.
+    let addin_list =
+        crate::addins::Addins::new(runtime.clone(), &addins, vba_addins, &settings, !o.embedding, macro_policy);
     // Declared after the shell so that it drops first: the add-ins close while their windows exist.
     let app = Rc::new(App {
         automation_server: RefCell::default(),
@@ -1040,7 +1053,8 @@ Open the download page now?"
         web,
         journal,
         addins: RefCell::new(addins),
-        _vba_addins: vba_addins,
+        addin_list,
+        com_listed: Cell::new(None),
         fetch,
         frame,
         probe: o.probe.clone(),

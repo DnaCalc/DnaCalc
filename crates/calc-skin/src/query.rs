@@ -218,6 +218,9 @@ query!(
     /// The cells that have a comment or a note.
     AllReviewedCells {} => crate::ReviewedCells, |_: &AllReviewedCells| WorkbookQuery::ReviewedCells);
 query!(
+    /// The comments of a worksheet with their replies.
+    CommentsOf { sheet: Sheet } => crate::SheetComments, |q: &CommentsOf| WorkbookQuery::Comments { sheet: q.sheet });
+query!(
     /// The cells of a worksheet that break their data validation rules.
     InvalidCellsOf { sheet: Sheet } => crate::InvalidCells, |q: &InvalidCellsOf| WorkbookQuery::InvalidCells { sheet: q.sheet });
 query!(
@@ -230,6 +233,9 @@ query!(
 query!(
     /// What the workbook's file states of it as a document.
     PropertiesOf {} => crate::WorkbookProperties, |_: &PropertiesOf| WorkbookQuery::Properties);
+query!(
+    /// The add-ins of the program that runs the workbook.
+    AddinsOf {} => crate::AddinList, |_: &AddinsOf| WorkbookQuery::Addins);
 query!(
     /// What Page Setup shows for a worksheet.
     PageSetupOf { sheet: Sheet } => crate::PageSettings,

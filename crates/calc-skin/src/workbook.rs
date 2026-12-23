@@ -362,6 +362,8 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
+    /// The comments of one worksheet with their replies, row by row. New in 1.46.
+    Comments { sheet: Sheet },
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
     DuplicateRows { selected: Area, columns: Vec<u32>, header: Option<bool> },
@@ -373,6 +375,8 @@ pub enum WorkbookQuery {
     SparklineSources { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
+    /// The add-ins of the program. New in 1.45.
+    Addins,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
     /// workbook states none.
     PageSetup {
@@ -1172,6 +1176,19 @@ pub struct ReviewedCell {
     pub threaded: bool,
 }
 
+/// The comments of one worksheet, row by row. Notes are not among them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SheetComments {
+    pub comments: Vec<SheetComment>,
+}
+
+/// One comment with its replies. Without messages the conversation was too long to send.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SheetComment {
+    pub at: Key,
+    pub review: CellReview,
+}
+
 /// The root and replies in worksheet order. An oversized conversation retains its marker
 /// but no partial editable text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1531,6 +1548,13 @@ pub enum ModelChange {
     FillRange {
         selected: Area,
         direction: FillDirection,
+    },
+    /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
+    /// New in 1.46.
+    FillAcross {
+        areas: Vec<Area>,
+        sheets: Vec<Sheet>,
+        what: crate::FillAcross,
     },
     /// Extends selected seed cells into an adjoining area using the workbook's AutoFill behavior.
     ExtendFill {
@@ -2689,6 +2713,8 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         credential: Option<crate::SecretHandle>,
     },
+    /// Load, unload or list an add-in of the program. New in 1.45.
+    Addin(crate::AddinCommand),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

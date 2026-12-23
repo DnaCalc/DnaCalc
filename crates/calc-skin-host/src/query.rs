@@ -629,11 +629,13 @@ pub(crate) fn invalidated(
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
         WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
-        WorkbookQuery::ReviewedCells | WorkbookQuery::SparklineSources { .. } => authored,
+        WorkbookQuery::ReviewedCells | WorkbookQuery::Comments { .. } | WorkbookQuery::SparklineSources { .. } => authored,
         WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
         WorkbookQuery::Statistics { .. } => authored,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
+        // `Connection::next_frame` watches the add-ins' own revision.
+        WorkbookQuery::Addins => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
         WorkbookQuery::ValidationRule { .. } => authored,
         WorkbookQuery::FormulaNames { .. } => authored,
@@ -829,6 +831,25 @@ pub(crate) fn area_size(areas: &[GridArea], budget: Budget) -> Result<(), Refusa
     Ok(())
 }
 
+/// What a cell's note, or its comment with the replies, says. The text takes its size from `left`; one that is too long
+/// is left out.
+fn cell_review(notes: &[&calc_host::ReviewNote], left: &mut usize) -> CellReview {
+    let bytes = notes.iter().fold(64usize, |n, note| {
+        n.saturating_add(CellReview::message_bytes(&note.author, &note.text))
+    });
+    let messages = if bytes <= (*left).min(calc_skin::tiles::MAX_TILE_BYTES / 2) {
+        *left -= bytes;
+        notes.iter().map(|note| ReviewMessage { author: note.author.clone(), text: note.text.clone() }).collect()
+    } else {
+        Vec::new()
+    };
+    CellReview {
+        threaded: notes[0].source.as_ref().is_some_and(calc_host::ReviewSource::threaded),
+        messages,
+        shown: notes[0].shown,
+    }
+}
+
 fn project_window(
     state: &State,
     interest: &Interest,
@@ -917,22 +938,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                     link_bytes -= bytes;
                     Some(hyperlink)
                 });
-            let review = reviews.remove(&at).map(|notes| {
-                let threaded = notes[0].source.as_ref().is_some_and(calc_host::ReviewSource::threaded);
-                let shown = notes[0].shown;
-                let bytes = notes.iter().fold(64usize, |n, note| {
-                    n.saturating_add(CellReview::message_bytes(&note.author, &note.text))
-                });
-                let messages = if bytes <= review_bytes.min(calc_skin::tiles::MAX_TILE_BYTES / 2) {
-                    review_bytes -= bytes;
-                    notes.into_iter().map(|note| ReviewMessage {
-                        author: note.author.clone(), text: note.text.clone(),
-                    }).collect()
-                } else {
-                    Vec::new()
-                };
-                Box::new(CellReview { threaded, messages, shown })
-            });
+            let review = reviews.remove(&at).map(|notes| Box::new(cell_review(&notes, &mut review_bytes)));
             let sparkline = sparklines.remove(&at);
             (visible || sparkline.is_some() || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
                 let mut cell = show_cell_with(state, projected, style.as_ref(), look.as_ref());
@@ -1752,6 +1758,23 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             }
             query::AllReviewedCells::encode(&calc_skin::ReviewedCells { cells })?
         }
+        WorkbookQuery::Comments { sheet } => {
+            let id = checked_sheet(host, *sheet)?;
+            let notes = host.model().definitions().review_notes(id);
+            meter.work(1 + notes.len() as u64, 0, 0)?;
+            let mut on_sheet = BTreeMap::<_, Vec<_>>::new();
+            for note in notes.iter().filter(|note| !note.compatibility) {
+                on_sheet.entry((note.at.row(), note.at.column())).or_default().push(note);
+            }
+            let mut left = (budget.bytes / 2).min(1024 * 1024) as usize;
+            let comments = on_sheet.into_values()
+                .map(|notes| calc_skin::SheetComment { at: Key::of(notes[0].at), review: cell_review(&notes, &mut left) })
+                .filter(|comment| comment.review.threaded)
+                .collect();
+            let answer = calc_skin::SheetComments { comments };
+            meter.charge_bytes(&answer)?;
+            query::CommentsOf::encode(&answer)?
+        }
         WorkbookQuery::DuplicateRows { selected, columns, header } => {
             let selected = grid_area(*selected)?;
             let found = calc_host::find_duplicates(host, selected, columns, *header)
@@ -1790,6 +1813,12 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             let properties = crate::properties::facts(host)?;
             meter.charge_bytes(&properties)?;
             query::PropertiesOf::encode(&properties)?
+        }
+        WorkbookQuery::Addins => {
+            meter.work(1, 0, 0)?;
+            let addins = state.addins.as_ref().map_or_else(crate::AddinDesk::nothing, |desk| desk.list());
+            meter.charge_bytes(&addins)?;
+            query::AddinsOf::encode(&addins)?
         }
         WorkbookQuery::PageSetup { sheet } => {
             meter.work(1, 0, 0)?;

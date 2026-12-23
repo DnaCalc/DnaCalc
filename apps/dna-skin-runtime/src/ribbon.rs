@@ -900,7 +900,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 311);
+        assert_eq!(profile.office_ids().len(), 314);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1167,7 +1167,11 @@ mod tests {
         assert_eq!(key_tip_faults(&copy, "tabs"), Vec::new());
         // The keys of the copy reach what the profile's own reach.
         let own = view_key_tips(&copy);
-        for tip in key_tips("excel-365-win-en-us").unwrap().tips().iter().filter(|tip| matches!(tip.action, KeyTipAction::Command(_))) {
+        let tree = key_tips("excel-365-win-en-us").unwrap();
+        // Developer is hidden, and a hidden tab stays out of the copy with all that is on it.
+        let hidden: Vec<_> = tree.tips().iter().filter(|tip| tip.hidden && !tip.path.contains(' ')).map(|tip| format!("{} ", tip.path)).collect();
+        let shown = |path: &str| !hidden.iter().any(|tab| path.starts_with(tab.as_str()));
+        for tip in tree.tips().iter().filter(|tip| matches!(tip.action, KeyTipAction::Command(_)) && shown(&tip.path)) {
             assert!(own.tips().iter().any(|copied| copied.path == tip.path && copied.action == tip.action && copied.args == tip.args), "{}", tip.path);
         }
 

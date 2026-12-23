@@ -421,10 +421,7 @@
   },
   "FillAcrossWorksheets": {
    "kind": "button",
-   "missing": {
-    "owner": "dc-s2xup",
-    "reason": "Not modelled yet"
-   }
+   "command": "classic.fill-across"
   },
   "FillDown": {
    "kind": "button",
@@ -2638,6 +2635,11 @@
    "kind": "button",
    "command": "grid.next-comment"
   },
+  "ShowThreadedComments": {
+   "kind": "toggle",
+   "command": "grid.show-comments",
+   "state": "comments-pane"
+  },
   "PreviousCommentLegacy": {
    "kind": "button",
    "command": "grid.previous-note"
@@ -2762,6 +2764,14 @@
   "OutlineClear": {
    "kind": "button",
    "command": "grid.clear-outline"
+  },
+  "AddInManager": {
+   "kind": "button",
+   "command": "classic.add-ins"
+  },
+  "ComAddInsDialog": {
+   "kind": "button",
+   "command": "classic.add-ins"
   },
   "StatusWorkbookStatistics": {
    "kind": "button",
