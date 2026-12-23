@@ -24206,6 +24206,73 @@ fn dc_v3ikr_25__a_longer_table_calculates_its_new_formulas_under_manual_calculat
     }
 }
 
+/// A formula's value, also while it waits for a calculation.
+fn shown_value(book: &HostSession, at: CellKey) -> Option<CalcValue> {
+    match session_value(book, at) {
+        ProjectedValue::Calculated { value, .. } => Some(value),
+        ProjectedValue::Stale(stale) => stale.last_value().cloned(),
+        _ => None,
+    }
+}
+
+/// Under Manual calculation an entry over a spill's first cell empties the cells beside it at once, and a deleted
+/// row leaves all its values (Excel 16.0.20625), in the session that calculated and in the file opened again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_32__a_spill_under_manual_calculation_after_an_entry_and_a_deleted_row() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    for (row, value) in (5..10).zip(["55", "66", "77", "88", "99"]) {
+        enter(&mut book, at(s, &format!("D{row}")), value);
+    }
+    enter(&mut book, at(s, "C5"), "=D5:D$9");
+    assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let sum = |book: &mut HostSession| {
+        enter(book, at(s, "F1"), "=SUM(C5:C9)");
+        shown_value(book, at(s, "F1"))
+    };
+    for opened in [false, true] {
+        for (edit, expected) in [("1", 1.), ("", 0.), ("row", 385.)] {
+            let mut book = session(&saved);
+            if !opened {
+                assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+            }
+            match edit {
+                "row" => {
+                    let row = AxisEdit::new(s, Axis::Rows, AxisChange::Delete, 6, 1).unwrap();
+                    assert!(book.dispatch(SkinIntent::EditAxis(row)).accepted());
+                }
+                typed => {
+                    enter(&mut book, at(s, "C5"), typed);
+                }
+            }
+            assert_eq!(sum(&mut book), Some(CalcValue::number(expected)), "{edit:?}, opened: {opened}");
+        }
+    }
+}
+
+/// An ordinary formula shows `@` where a LET variable or a name in it is used as one value (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_27__a_name_inside_let_shows_its_intersection() {
+    for (stored, shown) in [
+        ("=LET(x,Block+1,x+x)", "=LET(x,@Block+1,x+x)"),
+        ("=LET(x,1,Block+x)", "=LET(x,1,@Block+x)"),
+        ("=LET(x,Block,x)", "=@LET(x,Block,x)"),
+        ("=LET(x,Block,SUM(x))", "=LET(x,Block,SUM(x))"),
+        ("=LET(x,SUM(Block),x+1)", "=LET(x,SUM(Block),x+1)"),
+        ("=IF(TRUE,Block)", "=@IF(TRUE,Block)"),
+        ("=LET(x,Block+1,LET(y,Block,x+y))", "=LET(x,@Block+1,LET(y,Block,x+@y))"),
+    ] {
+        let read = calc_fml::eval::explicit_legacy_intersections(stored, |name| {
+            (name == "Block").then_some("Data!$B$4:$C$9")
+        });
+        assert_eq!(read.as_deref(), Some(shown), "{stored}");
+    }
+}
+
 /// Spill and table references are typed and shown as Excel spells them, and stored as a file
 /// holds them (Excel 16.0.20625, engine cases tables, probe-basic and data-table).
 #[cfg_attr(not(target_arch = "wasm32"), test)]

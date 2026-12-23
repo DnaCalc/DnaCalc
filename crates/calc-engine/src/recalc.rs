@@ -3122,7 +3122,7 @@ pub fn publish_ready(
             }
             continue;
         }
-        let previous_spill = state.spills.remove(at);
+        let previous_spill = state.take_spill(at);
         let before = previous_spill.as_ref().map(Spill::area);
         let after = work.spills.get(at).cloned();
         let after_area = after.as_ref().map(Spill::area);
@@ -3147,7 +3147,7 @@ pub fn publish_ready(
         }
         state.contract.satisfy(node, stamp, work.pass);
         work.early_published.insert(node, result.shared_stamp().cloned());
-        state.cached_arrays.remove(&node);
+        state.cached_arrays.remove(at);
         if let Some(volatile) = result
             .stamp()
             .and_then(|stamp| stamp.reads.udf_volatility)
@@ -3335,7 +3335,7 @@ pub fn finish(
         if work.already_published(node, &result) {
             continue;
         }
-        let previous_spill = state.spills.remove(at);
+        let previous_spill = state.take_spill(at);
         let before = previous_spill.as_ref().map(Spill::area);
         let after = work.spills.get(at).cloned();
         let after_area = after.as_ref().map(Spill::area);
@@ -3359,7 +3359,7 @@ pub fn finish(
                 .set_name_bindings(node, stamp.reads.names.clone());
         }
         state.contract.satisfy(node, result.stamp(), work.pass);
-        state.cached_arrays.remove(&node);
+        state.cached_arrays.remove(at);
         if let Some(volatile) = result
             .stamp()
             .and_then(|stamp| stamp.reads.udf_volatility)
@@ -3416,7 +3416,7 @@ pub fn finish(
     for at in std::mem::take(&mut state.retired) {
         state.blocked_spills.remove(&at);
         if let Some((node, previous)) = state.results.take_orphan(at) {
-            let spill = state.spills.remove(at);
+            let spill = state.take_spill(at);
             let before = spill.as_ref().map(Spill::area);
             if let Some(evidence) = &mut differences {
                 evidence.record(at, Some(&previous), None);
@@ -3432,6 +3432,7 @@ pub fn finish(
             changes.push((at, ValueChange::Removed { at, node }));
         }
     }
+    state.released_spills.clear();
     if !spill_changes.is_empty() {
         state.spill_epoch = state
             .spill_epoch
@@ -6429,7 +6430,7 @@ fn measured_range_scalar(state: &EngineState, inputs: &ModelRoot, node: NodeId) 
             .is_some_and(|spill| spill.area().cell_count() > 1)
         && !state
             .cached_arrays
-            .get(&node)
+            .get(at)
             .is_some_and(|spill| spill.area().cell_count() > 1)
 }
 

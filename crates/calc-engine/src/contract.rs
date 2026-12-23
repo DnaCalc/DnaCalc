@@ -1147,12 +1147,12 @@ fn span_nodes_at(
         state
             .cached_arrays
             .iter()
-            .filter(|(node, spill)| {
-                !progress.is_evaluated(**node)
-                    && meets(spill.area(), region)
-                    && matches!(state.results.of(**node), Some(FormulaResult::FileCached(_)))
-            })
-            .map(|(node, _)| *node),
+            .filter(|spill| meets(spill.area(), region))
+            .filter_map(|spill| state.node_at(spill.anchor()))
+            .filter(|node| {
+                !progress.is_evaluated(*node)
+                    && matches!(state.results.of(*node), Some(FormulaResult::FileCached(_)))
+            }),
     );
     nodes.extend(
         progress
