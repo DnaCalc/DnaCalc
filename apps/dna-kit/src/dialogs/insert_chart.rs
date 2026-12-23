@@ -1,6 +1,7 @@
 //! Insert Chart: the kinds of charts in one list, for the "More … Charts" entries of Insert > Charts.
 
-use crate::dialog::{self, Choice, Commit, Family, Field, FieldId, Kind, Spec, Tab, Target};
+use super::chart_design::{KINDS, kind_choices};
+use crate::dialog::{self, Commit, Family, Field, FieldId, Kind, Spec, Tab, Target};
 use crate::{Live, Session, ViewCommand};
 use calc_skin::ChartChoice;
 use dna_skin_runtime::commands::Args;
@@ -11,25 +12,8 @@ const KIND: FieldId = "insert-chart.kind";
 /// Puts a chart of the kind given over the selected cells.
 const INSERT: &str = "grid.insert-chart";
 
-/// The kinds that a chart does not change to later.
-const MORE: [(ChartChoice, &str); 9] = [
-    (ChartChoice::Bubble, "Bubble"),
-    (ChartChoice::Stock, "Stock"),
-    (ChartChoice::Treemap, "Treemap"),
-    (ChartChoice::Sunburst, "Sunburst"),
-    (ChartChoice::Histogram, "Histogram"),
-    (ChartChoice::Pareto, "Pareto"),
-    (ChartChoice::BoxWhisker, "Box and Whisker"),
-    (ChartChoice::Waterfall, "Waterfall"),
-    (ChartChoice::Funnel, "Funnel"),
-];
-
-fn kinds() -> impl Iterator<Item = (ChartChoice, &'static str)> {
-    super::chart_design::KINDS.into_iter().chain(MORE)
-}
-
 fn labelled(label: Option<&str>) -> Option<ChartChoice> {
-    kinds().find(|(_, own)| Some(*own) == label).map(|(kind, _)| kind)
+    KINDS.iter().find(|(_, own)| Some(*own) == label).map(|(kind, _)| *kind)
 }
 
 /// The kind the dialog opens on.
@@ -56,14 +40,14 @@ static FAMILY: Family = Family {
         tabs: vec![Tab {
             id: "insert-chart",
             label: "All Charts",
-            fields: vec![Field::new(KIND, "&Chart type:", Kind::List(kinds().map(|(_, label)| Choice::new(label, label)).collect(), 14))],
+            fields: vec![Field::new(KIND, "&Chart type:", Kind::List(kind_choices(), 14))],
         }],
     },
     begin: Family::no_read,
     poll: |session, _, state| {
         let first = session.local::<First>().0.get_untracked();
-        if let Some((_, label)) = kinds().find(|(kind, _)| *kind == first) {
-            state.set_choice(KIND, label);
+        if let Some((_, label)) = KINDS.iter().find(|(kind, _)| *kind == first) {
+            state.set_choice(KIND, *label);
         }
         Live::Ready(())
     },
@@ -104,9 +88,9 @@ mod tests {
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_sei2d__every_kind_of_chart_stands_once_in_the_list() {
-        let labels: std::collections::BTreeSet<_> = kinds().map(|(_, label)| label).collect();
-        assert_eq!((labels.len(), kinds().count()), (28, 28));
-        for (kind, label) in kinds() {
+        let labels: std::collections::BTreeSet<_> = KINDS.iter().map(|(_, label)| *label).collect();
+        assert_eq!(labels.len(), KINDS.len());
+        for (kind, label) in KINDS {
             assert_eq!(labelled(Some(label)), Some(kind));
         }
         assert_eq!(labelled(None), None);
