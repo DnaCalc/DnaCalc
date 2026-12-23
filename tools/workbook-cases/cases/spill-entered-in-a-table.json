@@ -1,0 +1,40 @@
+{
+  "case": "spill-entered-in-a-table",
+  "description": "T-2!H2 shows =B2:B4, which is refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas (dc-971p); nothing changed",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/formula/array",
+    "case": "spill-entered-in-a-table",
+    "detail": "T-2!H2 shows =B2:B4, which is refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas (dc-971p); nothing changed",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "reentry",
+    "seed": 558,
+    "signature": "reentry | refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas (dc-#p); nothing changed"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "formula",
+      "T-2!H2",
+      "=B2:B4"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {},
+        "name": "T-2",
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

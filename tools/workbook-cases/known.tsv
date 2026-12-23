@@ -15,3 +15,7 @@ there-and-back | value e:2045 (stale) for e:2045*	dc-ccur7
 slices | panic at crates/calc-fml/src/eval/run.rs:1735	dc-v3ikr.30
 loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
 loaded | value n for nothing | calc-mode set | =R	dc-v3ikr.32
+loaded | value n for nothing | calc-mode delete-rows | =R	dc-v3ikr.32
+reentry | formula | delete-sheet rename-sheet | =R	dc-v3ikr.35
+reentry | refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas*	dc-v3ikr.36
+modelled | a formula still to be evaluated put into the next wave*	dc-v3ikr.34
