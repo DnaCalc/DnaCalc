@@ -52,10 +52,12 @@ pub(crate) fn structure(
     }
     let mut runs = Vec::new();
     let mut standalone = BTreeSet::new();
+    let mut alone = Vec::new();
     for cells in columns.values_mut() {
         cells.sort_unstable_by_key(|cell| cell.at);
-        column_runs(cells, &mut runs, &mut standalone, meter)?;
+        column_runs(cells, &mut runs, &mut alone, &mut standalone, meter)?;
     }
+    row_runs(alone, &mut runs, &mut standalone, meter)?;
     runs.sort_unstable_by_key(|run| run.extent.0);
 
     let mut ports = Vec::new();
@@ -189,6 +191,7 @@ pub(crate) fn outputs(
     Ok(outputs.into_iter().collect())
 }
 
+#[derive(Clone)]
 struct RunCell {
     at: CellKey,
     template: Option<(String, FormulaForm)>,
@@ -207,6 +210,7 @@ fn remember_standalone(cell: &RunCell, standalone: &mut BTreeSet<Key>) {
 fn column_runs(
     cells: &[RunCell],
     runs: &mut Vec<FormulaRun>,
+    alone: &mut Vec<RunCell>,
     standalone: &mut BTreeSet<Key>,
     meter: &mut QueryWork,
 ) -> Result<(), Refusal> {
@@ -259,9 +263,35 @@ fn column_runs(
                 exceptions,
             });
         } else {
-            remember_standalone(start, standalone);
+            alone.push(start.clone());
         }
         first = next;
+    }
+    Ok(())
+}
+
+/// A formula filled across, such as one line of a monthly plan: the cells that are in no run down their column.
+fn row_runs(
+    mut alone: Vec<RunCell>,
+    runs: &mut Vec<FormulaRun>,
+    standalone: &mut BTreeSet<Key>,
+    meter: &mut QueryWork,
+) -> Result<(), Refusal> {
+    alone.sort_unstable_by_key(|cell| cell.at);
+    let filled = |left: &RunCell, right: &RunCell| {
+        left.at.sheet() == right.at.sheet() && left.at.row() == right.at.row()
+            && left.at.column() + 1 == right.at.column() && left.template == right.template
+    };
+    for cells in alone.chunk_by(filled) {
+        meter.work(0, 0, 0)?;
+        let [first, .., last] = cells else {
+            cells.iter().for_each(|cell| remember_standalone(cell, standalone));
+            continue;
+        };
+        let Some((r1c1, _)) = first.template.clone() else { continue };
+        meter.work(0, 1, 0)?;
+        let extent = area(first.at, last.at);
+        runs.push(FormulaRun { extent, r1c1, members: vec![extent], exceptions: Vec::new() });
     }
     Ok(())
 }

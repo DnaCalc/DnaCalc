@@ -189,6 +189,44 @@ pub(super) fn model(structure: &Structure, graph: &Dependencies) -> Option<Model
     })
 }
 
+/// The words of a formula that can only be names: not text, functions, sheets, columns of a table or cells.
+pub(super) fn names_read(formula: &str) -> Vec<String> {
+    let chars: Vec<char> = formula.chars().collect();
+    let mut names = Vec::<String>::new();
+    let (mut at, mut depth) = (0, 0);
+    while let Some(&c) = chars.get(at) {
+        let start = at;
+        at += 1;
+        match c {
+            '"' | '\'' => at += chars[at..].iter().position(|&next| next == c).map_or(chars.len() - at, |end| end + 1),
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            _ if c.is_alphanumeric() || matches!(c, '_' | '\\' | '$' | '#') => {
+                while chars.get(at).is_some_and(|&next| next.is_alphanumeric() || matches!(next, '_' | '.' | '\\' | '?' | '$')) {
+                    at += 1;
+                }
+                let word: String = chars[start..at].iter().collect();
+                let after = chars[at..].iter().find(|next| !next.is_whitespace());
+                let other = matches!(after, Some('(' | '!' | '[' | ':'))
+                    || start > 0 && matches!(chars[start - 1], '!' | ':')
+                    || c.is_ascii_digit() || matches!(c, '$' | '#') || word.contains('$')
+                    || word.eq_ignore_ascii_case("true") || word.eq_ignore_ascii_case("false")
+                    || is_cell(&word);
+                if depth == 0 && !other && !names.iter().any(|held| held.eq_ignore_ascii_case(&word)) {
+                    names.push(word);
+                }
+            }
+            _ => {}
+        }
+    }
+    names
+}
+
+fn is_cell(word: &str) -> bool {
+    let letters = word.chars().take_while(char::is_ascii_alphabetic).count();
+    (1..=3).contains(&letters) && word.len() > letters && word[letters..].chars().all(|c| c.is_ascii_digit())
+}
+
 /// The smallest item that holds the cells.
 fn narrowest(items: &[Item], area: Area) -> Option<usize> {
     items
@@ -358,5 +396,20 @@ mod tests {
     fn dc_v2ef8__a_picture_too_large_to_read_is_not_drawn() {
         let reads: Vec<_> = (1..=80).map(|row| (cell(1, 9), cell(row * 2, 1))).collect();
         assert_eq!(model(&structure(&[cell(1, 9)]), &graph(&reads)), None);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_names_of_a_formula_leave_out_what_is_not_a_name() {
+        for (formula, names) in [
+            ("=Revenue - Costs", &["Revenue", "Costs"][..]),
+            ("=SUM(A1:B2, Extra) * TRUE + $C$3", &["Extra"]),
+            ("=Rate*rate+1E5", &["Rate"]),
+            ("=\"No Name\"&'My Sheet'!A1&Data!B2", &[]),
+            ("=SUM(Sales[Amount])+Store.Initial", &["Store.Initial"]),
+            ("=#NAME?+Größe", &["Größe"]),
+        ] {
+            assert_eq!(names_read(formula), names, "{formula}");
+        }
     }
 }

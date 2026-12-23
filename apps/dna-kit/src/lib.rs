@@ -25,6 +25,7 @@ pub mod live_tree;
 mod functions;
 pub mod name_box;
 pub mod name_manager;
+pub mod named_line;
 pub mod note_display;
 pub mod page;
 pub mod paste_special;

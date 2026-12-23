@@ -315,7 +315,8 @@ impl View for Surface {
             } else {
                 forms(session, state)
             },
-            locate: Box::new(|_| Located::Absent),
+            // An App has inputs and results, not a place in the sheet, so there is nothing to say about the selection.
+            locate: Box::new(|_| Located::Exact),
             reveal: Box::new(|_| ()),
         }
     }
@@ -1027,6 +1028,9 @@ fn operator(session: Session, state: State) -> AnyView {
                     Err(message) => view! {
                         <section class="dna-page-card">
                             <h1>{message.clone()}</h1>
+                            {(message == NO_APP).then(|| view! {
+                                <p>"An App shows the inputs and results you choose as a simple page, for people who do not need the worksheets."</p>
+                            })}
                             {(message == NO_APP && !session.context().read_only).then(|| view! {
                                 {create_button(session)}
                                 {button(session, "app.draft-from-file", "Draft from file · Edit page…")}
