@@ -507,6 +507,10 @@ pub(crate) fn lifted(arguments: &[CalcValue]) -> (ArrayShape, Vec<Vec<CalcValue>
 }
 
 impl UserFunction for FetchFunction {
+    fn allows_concurrent_async(&self) -> bool {
+        true
+    }
+
     fn call(&self, _: &[CalcValue]) -> Result<CalcValue, String> {
         Err("the fetching functions run only as a cooperative activation".to_owned())
     }

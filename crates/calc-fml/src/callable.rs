@@ -20,6 +20,7 @@ pub struct CallableBindings {
     cached_readers: Vec<CallableHandle>,
     early: Vec<CallableHandle>,
     parallel: BTreeMap<CallableHandle, usize>,
+    concurrent_async: Vec<CallableHandle>,
     unread_references: BTreeMap<CallableHandle, Vec<bool>>,
     workbook_project: bool,
     open_workbooks: bool,
@@ -44,6 +45,11 @@ impl CallableBindings {
     /// Returns the maximum admitted parallel calls for the binding.
     pub fn max_parallel_calls(&self, handle: CallableHandle) -> usize {
         self.parallel.get(&handle).copied().unwrap_or(1)
+    }
+    /// Reports whether other cells may calculate while a call of the binding waits
+    /// ([`calc_func::UserFunction::allows_concurrent_async`]).
+    pub fn allows_concurrent_async(&self, handle: CallableHandle) -> bool {
+        self.concurrent_async.contains(&handle)
     }
     /// Reports whether the callable uses cached worksheet observations.
     pub fn uses_cached_reads(&self, handle: CallableHandle) -> bool {
@@ -269,6 +275,17 @@ impl CallableTable {
                 .values()
                 .filter(|entry| entry.parallel > 1)
                 .map(|entry| (entry.handle, entry.parallel))
+                .collect(),
+            concurrent_async: self
+                .entries
+                .values()
+                .filter_map(|entry| {
+                    let function = self.resolve(entry.handle)?;
+                    (function.allows_concurrent_async()
+                        && !function.cached_reads()
+                        && !function.permits_reentry())
+                    .then_some(entry.handle)
+                })
                 .collect(),
             cached_readers: self
                 .entries

@@ -247,6 +247,10 @@ impl Drop for AsyncCall {
 }
 
 impl UserFunction for PageFunction {
+    fn allows_concurrent_async(&self) -> bool {
+        self.registration.signature.asynchronous
+    }
+
     fn begin_call(
         &self,
         arguments: &[CalcValue],
