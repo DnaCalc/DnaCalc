@@ -26,8 +26,8 @@ calcvba-office = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "155911
 calcvba-host-api = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "15591120f3d1516e711b820f4ab7b03b2357fc91" }
 # DNA Calc's UserForms on the VBA-first MSForms library; it pins the same CalcVBA revision.
 base64 = "=0.22.1"
-calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "bcb4fbe78c94bfa208f64d38c8a32e19e38b4fbe", default-features = false }
-calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "bcb4fbe78c94bfa208f64d38c8a32e19e38b4fbe" }
+calcforms-calcvba-adapter = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "c1f1577c798499b76cb9c5c05c676c4eea119eff", default-features = false }
+calcforms-pal = { git = "https://github.com/DnaCalc/CalcForms.git", rev = "c1f1577c798499b76cb9c5c05c676c4eea119eff" }
 calcvba-lib = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "15591120f3d1516e711b820f4ab7b03b2357fc91" }
 calc-fml = { path = "../calc-fml" }
 calc-func = { path = "../calc-func" }
