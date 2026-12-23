@@ -261,7 +261,9 @@ fn natural_column(fields: &[&Field], sizes: Sizes<'_>) -> f32 {
         let own = natural(field, sizes);
         let label = (sizes.text)(&caption(field.label).0);
         if !beside(field, sizes) {
-            own
+            // Their label stands above them; the other kinds have their text in their own width.
+            let above = hole(field, sizes).is_none() && matches!(field.kind, Kind::List(..) | Kind::Combo(_) | Kind::Multiline { .. });
+            if above { own.max(label.min(WIDEST)) } else { own }
         } else if label <= WIDEST_LABEL && labels > 0. {
             labels + LABEL.0 + own
         } else {

@@ -129,7 +129,9 @@ pub static FAMILY: Family = {
         ]),
         |session, target, state| {
             let (now, changed) = (session.summary_stamp(), held(session).changed.get_value());
-            let late = |now: Stamp| changed.is_some_and(|changed| changed.workbook == now.workbook && now.model < changed.model);
+            let late = |now: Stamp| changed.is_some_and(|changed| {
+                changed.workbook == now.workbook && (now.model < changed.model || now.view < changed.view)
+            });
             if now.is_none_or(late) {
                 return Live::Loading;
             }
