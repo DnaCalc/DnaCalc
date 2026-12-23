@@ -1277,6 +1277,10 @@ fn convert_notation_impl(
     let mut replacements: Vec<(TextSpan, String)> = Vec::new();
     if placing == Placing::Entry {
         replacements = entry_names(&tree);
+        for (span, text) in ranges_like_spans(&tree, at, catalog) {
+            replacements.retain(|(inner, _)| inner.start < span.start || inner.end() > span.end());
+            replacements.push((span, text));
+        }
     }
     for site in bind_references(&tree, from, anchor, catalog) {
         let operand = match &site.binding {
@@ -1328,6 +1332,13 @@ fn convert_notation_impl(
             }
             trimmed => body.replacen(':', trimmed, 1),
         };
+        // At entry the second end keeps a sheet of its own (`Data!R1C1:Data!R2C3` is
+        // `Data!$A$1:Data!$C$2`; Excel 16.0.20625, dc-qm205).
+        let second = split_range(selector).get(1).map_or("", |end| split_qualifier(end.trim()).0);
+        let body = match body.split_once(':') {
+            Some((first, last)) if placing == Placing::Entry && !second.is_empty() => format!("{first}:{second}{last}"),
+            _ => body,
+        };
         replacements.push((site.span, format!("{qualifier}{body}")));
     }
     replacements.sort_by_key(|(span, _)| span.start);
@@ -1343,6 +1354,37 @@ fn convert_notation_impl(
         .ok()?
         .strip_prefix('=')
         .map(str::to_owned)
+}
+
+/// The ranges of `tree`, read in R1C1, that are spelt like a span of sheets: `C:Data!C` is column `C` to
+/// `Data!C` where no sheet is named C (Excel 16.0.20625: entered in E7 it is `E:E:Data!E:E`, dc-qm205). Each
+/// with its A1 text.
+fn ranges_like_spans(
+    tree: &crate::syntax::SyntaxTree,
+    at: CellKey,
+    catalog: &dyn ReferenceCatalog,
+) -> Vec<(TextSpan, String)> {
+    let mut found = Vec::new();
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        pending.extend(node.child_nodes());
+        if node.kind() != SyntaxKind::SheetSpan3DReferenceExpr {
+            continue;
+        }
+        let written = node.text();
+        let Some((first, second)) = written.trim().split_once(':') else {
+            continue;
+        };
+        if notation::r1c1(first).is_none() || catalog.sheet_named(first).is_some() {
+            continue;
+        }
+        let (Some(first), Some(second)) = (read_entry_in_r1c1(first, at, catalog), read_entry_in_r1c1(second, at, catalog))
+        else {
+            continue;
+        };
+        found.push((node.span(), format!("{first}:{second}")));
+    }
+    found
 }
 
 /// The edits that write the names of a formula read in R1C1 as A1 text keeps them

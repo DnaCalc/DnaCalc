@@ -553,8 +553,10 @@ fn r2__a_qualified_column_reads_as_a1() {
         "=SUM(Data!R:R)",
         "=SUM('My Data'!C:C)",
         "=SUM(Data!$C:$C)",
-        "=SUM(Data!C:Data!R)",
         "=SUM(Ja:Ma!C:C)",
+        "=SUM(E:E:Data!E:E)",
+        "=SUM(Data!E:E:Data!7:7)",
+        "=SUM(Data!A:Data!B)",
         "=SUM(C.:.C)",
         "=SUM(Data!C:.C)",
         "=LET(x,Data!C:C,SUM(x))",
@@ -574,6 +576,26 @@ fn r2__a_qualified_column_reads_as_a1() {
             Ok(ReferenceNotation::R1C1),
             "{source}"
         );
+    }
+}
+
+/// dc-qm205: a column with a sheet of its own is no second end of a range. Excel 16.0.20625 in E7 of
+/// Data, through `Range.Formula2`.
+#[test]
+fn dc_qm205__a_second_column_with_a_sheet_is_read_alone() {
+    for source in ["=SUM(Data!C:Data!C)", "=SUM(C:Data!C)", "=SUM(Data!C:Data!R)"] {
+        let tree = calc_fml::parse_formula(source);
+        assert_eq!(calc_fml::entry_notation(&tree), Ok(ReferenceNotation::R1C1), "{source}");
+    }
+    for source in [
+        "=SUM(Data!C:.Data!C)",
+        "=SUM(Data!A:.Data!B)",
+        "=SUM(Data!R1C1:.Data!R2C3)",
+        "=SUM(Data!$C:Data!$C)",
+        "=SUM(Data!$A:Data!B)",
+    ] {
+        let tree = calc_fml::parse_formula(source);
+        assert!(calc_fml::entry_notation(&tree).is_err(), "{source} is refused");
     }
 }
 

@@ -321,6 +321,43 @@ fn dc_17spk_12_formula_array_enters_a_fixed_extent() {
     assert_eq!(array.area().last(), last);
 }
 
+/// Columns with a sheet at both ends, entered through Formula2 in E7 (Excel 16.0.20625, dc-qm205; the sheet
+/// is Data there).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_qm205_a_second_column_with_a_sheet_is_read_alone() {
+    let (_host, model, _) = blank_report();
+    let put = |address: &str, text: &str| {
+        let value = vec![AutoValue::text(text)];
+        invoke_kind(&model, &range(&model, address), "Formula2", InvokeKind::Put, value)
+    };
+    put("E1", "99").unwrap();
+    for (entered, stored) in [
+        ("=SUM(Sheet1!C:Sheet1!C)", "=SUM(Sheet1!E:E:Sheet1!E:E)"),
+        ("=SUM(C:Sheet1!C)", "=SUM(E:E:Sheet1!E:E)"),
+        ("=SUM(Sheet1!C:Sheet1!R)", "=SUM(Sheet1!E:E:Sheet1!7:7)"),
+        ("=SUM(Sheet1!A:Sheet1!B)", "=SUM(Sheet1!A:Sheet1!B)"),
+        ("=SUM(Sheet1!C:C)", "=SUM(Sheet1!C:C)"),
+        ("=SUM(Sheet1!R1C1:Sheet1!R2C3)", "=SUM(Sheet1!$A$1:Sheet1!$C$2)"),
+    ] {
+        put("E7", entered).unwrap();
+        let cell = range(&model, "E7");
+        assert_eq!(text(&model, &cell, "Formula2"), stored, "{entered}");
+        // The text the cell shows, entered again, is the same formula.
+        put("E7", stored).unwrap();
+        assert_eq!(text(&model, &cell, "Formula2"), stored, "{entered}, entered again");
+    }
+    for refused in ["=SUM(Sheet1!C:.Sheet1!C)", "=SUM(Sheet1!$C:Sheet1!$C)"] {
+        assert!(put("E7", refused).is_err(), "{refused}");
+    }
+    // Outside the column the two ends are one whole column.
+    put("G7", "=SUM(Sheet1!E:E:Sheet1!E:E)").unwrap();
+    put("E7", "").unwrap();
+    invoke_kind(&model, &model.application(), "CalculateFull", InvokeKind::Method, vec![]).unwrap();
+    let sum = invoke(&model, &range(&model, "G7"), "Value2", vec![]).unwrap();
+    assert!(matches!(sum, AutoValue::R8(99.0)), "{sum:?}");
+}
+
 // ww36 P09: FormulaArray reads one formula across any rectangle inside the fixed extent.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

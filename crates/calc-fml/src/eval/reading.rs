@@ -9,6 +9,12 @@
 //! - R1C1: a LET name or LAMBDA parameter that is an R1C1 reference, a `$` (`=LET(B2,5,$A$1)` is
 //!   refused), a range of row numbers (`=LET(B2,5,SUM(1:1))`), and a quoted name.
 //!
+//! Two columns are a range in A1 only where the second has no sheet of its own. With one, each is a name
+//! (`=SUM(Data!A:Data!B)` is #NAME?, `=SUM(C:Data!C)` and `=SUM(Data!C:Data!C)` are read in R1C1), a `$`
+//! makes it none (`=SUM(Data!$C:Data!$C)` and `=SUM(Data!$A:Data!B)` are refused), and no trimmed range has a
+//! sheet at its second end there or in R1C1 (`=SUM(Data!A:.Data!B)`, `=SUM(Data!C:.Data!C)` and
+//! `=SUM(Data!R1C1:.Data!R2C3)` are refused; Excel 16.0.20625, dc-qm205).
+//!
 //! In the R1C1 reading an A1 cell is a name: `=LET(B2,5,A1)` is #NAME? and `=A1+R1C1` too, while
 //! `=LET(A1,R1C2,A1)` is 20 (B1). Both readings fail on `=LET(R1C1,2,R1C1+R2C1)` and on
 //! `=LET(AB1,1,LET(c,R1C1,c+AB1))` (`c` is a column in R1C1).
@@ -36,8 +42,12 @@ pub(crate) struct Names<'t> {
     pub(crate) leaves: Vec<Leaf<'t>>,
     /// The name tokens of calls of a LET name or LAMBDA parameter (`f` in `f(2)`).
     pub(crate) bound_calls: Vec<&'t Token>,
-    /// The ranges that write a row number (`1:3`).
+    /// The ranges that R1C1 does not read: of row numbers (`1:3`), and trimmed ones whose second end has a
+    /// sheet (`Data!R1C1:.Data!R2C3`).
     row_ranges: Vec<TextSpan>,
+    /// The ranges of two columns whose second has a sheet that A1 does not read either: trimmed ones
+    /// (`Data!A:.Data!B`), and those with a `$` (`Data!$A:Data!B`).
+    refused: Vec<TextSpan>,
     /// The right operands of ranges of two names that A1 would read as columns (`A:B`).
     pub(crate) column_pairs: Vec<TextSpan>,
 }
@@ -67,6 +77,7 @@ impl Names<'_> {
             fails.then_some(leaf.span)
         });
         let ranges = self.row_ranges.iter().copied().filter(|_| !a1);
+        let ranges = ranges.chain(self.refused.iter().copied());
         declared.chain(leaves).chain(ranges).min_by_key(|span| span.start)
     }
 
@@ -78,19 +89,32 @@ impl Names<'_> {
 }
 
 /// The ends of a range of two A1 columns, each end's own name without the sheet that may qualify
-/// it (`C:C`, `Data!C:C`, `Data!C:Data!C`, `Ja:Ma!C:C`); nothing for any other range.
+/// it (`C:C`, `Data!C:C`, `Ja:Ma!C:C`); nothing for any other range.
 fn a1_column_range(range: &SyntaxNode) -> impl Iterator<Item = TextSpan> {
-    let end = |operand: &SyntaxNode| {
+    let ends = if second_has_sheet(range) { Vec::new() } else { column_ends(range) };
+    ends.into_iter().map(Token::span)
+}
+
+/// Whether the second end of `range` has a sheet of its own (`C:Data!C`).
+fn second_has_sheet(range: &SyntaxNode) -> bool {
+    range.child_nodes().nth(1).is_some_and(|end| {
+        matches!(end.kind(), SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr)
+    })
+}
+
+/// The names of the ends of `range` where both are A1 columns, whatever sheets they are on.
+fn column_ends(range: &SyntaxNode) -> Vec<&Token> {
+    fn end(operand: &SyntaxNode) -> Option<&Token> {
         let name = match operand.kind() {
             SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => operand.child_nodes().next()?,
             _ => operand,
         };
-        (name.kind() == SyntaxKind::IdentifierExpr
-            && only_token(name).is_some_and(|token| a1_column(token.text().trim_start_matches('$'))))
-        .then(|| name.span())
-    };
-    let ends: Option<Vec<TextSpan>> = range.child_nodes().map(end).collect();
-    ends.filter(|ends| ends.len() == 2).into_iter().flatten()
+        only_token(name).filter(|token| {
+            name.kind() == SyntaxKind::IdentifierExpr && a1_column(token.text().trim_start_matches('$'))
+        })
+    }
+    let ends: Option<Vec<&Token>> = range.child_nodes().map(end).collect();
+    ends.filter(|ends| ends.len() == 2).unwrap_or_default()
 }
 
 /// The names of `tree`: each LET name and LAMBDA parameter, and each name written where a value
@@ -102,6 +126,7 @@ pub(crate) fn names(tree: &SyntaxTree) -> Names<'_> {
         leaves: Vec::new(),
         bound_calls: Vec::new(),
         row_ranges: Vec::new(),
+        refused: Vec::new(),
         column_pairs: Vec::new(),
     };
     let Some(expression) = tree.expression() else {
@@ -159,11 +184,21 @@ pub(crate) fn names(tree: &SyntaxTree) -> Names<'_> {
                 {
                     names.column_pairs.push(right.span());
                 }
+                // `Data!$C:Data!$C` reads in neither notation.
+                if second_has_sheet(node) && column_ends(node).iter().any(|end| end.text().starts_with('$')) {
+                    names.refused.push(node.span());
+                }
                 a1_ranges.extend(a1_column_range(node));
                 pending.extend(operands.into_iter().map(|child| (child, scope, qualified)));
             }
             // `C.:.C`, a range of columns as `C:C` is.
             SyntaxKind::TrimRangeExpr => {
+                if second_has_sheet(node) {
+                    names.row_ranges.push(node.span());
+                    if !column_ends(node).is_empty() {
+                        names.refused.push(node.span());
+                    }
+                }
                 a1_ranges.extend(a1_column_range(node));
                 pending.extend(node.child_nodes().map(|child| (child, scope, qualified)));
             }
