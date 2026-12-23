@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "5f500f86a8d85f5e",
+      "revision": "492ffcb40e6d3c14",
       "tabs": [
         {
           "command": "file.page",
@@ -6061,14 +6061,11 @@
                   "label": "Group..."
                 },
                 {
+                  "command": "grid.auto-outline",
                   "id": "TabData.GroupOutline.OutlineGroupMenu.OutlineAuto",
                   "keytip": "A",
                   "kind": "button",
-                  "label": "Auto Outline",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Auto Outline"
                 }
               ],
               "icon": "outline-group",
@@ -6227,14 +6224,13 @@
                   }
                 },
                 {
+                  "captioned": true,
+                  "command": "classic.alt-text",
+                  "icon": "accessibility",
                   "id": "TabReview.GroupAccessibility.MenuAccessibility.AltTextPaneRibbon",
                   "keytip": "L",
-                  "kind": "toggle",
-                  "label": "Alt Text",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "kind": "button",
+                  "label": "Alt Text"
                 },
                 {
                   "captioned": true,
@@ -6923,14 +6919,11 @@
               "captioned": true,
               "children": [
                 {
+                  "command": "macro.review",
                   "id": "TabView.GroupMacros.MenuMacros.PlayMacro",
                   "keytip": "V",
                   "kind": "button",
-                  "label": "View Macros",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "View Macros"
                 },
                 {
                   "captioned": true,

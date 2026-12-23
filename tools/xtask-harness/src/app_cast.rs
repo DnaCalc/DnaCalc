@@ -794,6 +794,7 @@ fn cast_chart(
     Chart {
         part,
         name: name.into(),
+        description: None,
         hidden: false,
         prints: true,
         anchor: ChartAnchor::TwoCell {

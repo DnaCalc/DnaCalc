@@ -75,6 +75,7 @@ pub const FAMILIES: &[&Family] = &[
     &chart_design::FAMILIES[1],
     &chart_design::FAMILIES[2],
     &chart_design::FAMILIES[3],
+    &chart_design::FAMILIES[4],
     &outline_group::GROUP_FAMILY,
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,
