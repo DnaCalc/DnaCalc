@@ -784,6 +784,8 @@ fn cast_chart(
         },
         text_style: Default::default(),
         area_fill: None,
+        area_paint: Default::default(),
+        plot_paint: Default::default(),
         plot_fill: None,
         area_border: Default::default(),
         plot_border: Default::default(),

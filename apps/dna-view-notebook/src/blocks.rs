@@ -179,7 +179,7 @@ fn chart_form(state: State) -> impl IntoView {
             .or_else(|| book.sheets.first())
             .map(|(sheet, _)| *sheet)
     });
-    let objects = session.following::<query::Objects>();
+    let objects = session.following_with_budget::<query::Objects>(dna_kit::DRAWING_BUDGET);
     let charts = Memo::new(move |_| {
         let result = objects.at(worksheet.get().map(|sheet| query::Objects { sheet }));
         let (Some(book), Live::Ready(answer)) = (book.get(), result) else {

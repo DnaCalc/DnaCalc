@@ -179,6 +179,50 @@ fn dc_uzzx8__an_agent_reads_and_proposes_and_only_the_person_writes() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_8ic61__an_agent_proposes_a_number_format_with_the_formulas_it_is_for() {
+    let (host, person) = workbook();
+    doors(&host);
+    person.run(Operation::AdmitAgent { admit: true }).unwrap();
+    enter(&host, &person, 1, &[(1, 2, "Sales"), (2, 2, "335"), (3, 2, "665"), (4, 2, "=SUM(B2:B3)")]);
+    let accept = || {
+        let proposal = chat(&person).lines.pop().unwrap().proposal.unwrap();
+        let units = proposal.units.into_iter().map(|(id, _)| id).collect();
+        person.run(Operation::Decide { proposal: proposal.id, accept: units, reject: Vec::new() })
+    };
+
+    let offered = tool(&host, "propose_changes", json!({
+        "why": "Add each region's share as a percentage.",
+        "changes": [
+            { "range": "Sheet1!C1", "enter": "Share" }, { "range": "Sheet1!C2:C3", "enter": "=B2/B$4" },
+            { "range": "Sheet1!C2:C3", "number_format": "0.0%" }, { "range": "Sheet1!B2:B4", "number_format": "#,##0.00" },
+        ],
+    })).unwrap();
+    assert!(offered["number_formats"].as_array().unwrap().contains(&json!({ "range": "Sheet1!C2:C3", "after": "0.0%" })), "{offered}");
+    assert!(offered["results"].as_array().unwrap().contains(&json!({ "cell": "Sheet1!C2", "before": "", "after": "0.335" })), "{offered}");
+    accept().unwrap();
+    while host.advance() {}
+    let read = tool(&host, "read_cells", json!({ "range": "Sheet1!B2:C3" })).unwrap();
+    let shown: Vec<_> = read["cells"].as_array().unwrap().iter().map(|cell| cell["shows"].as_str().unwrap()).collect();
+    assert_eq!(shown, ["335.00", "33.5%", "665.00", "66.5%"], "{read}");
+
+    // A format alone still stands after an edit elsewhere, and a new sheet's cells can be formatted too.
+    tool(&host, "propose_changes", json!({ "why": "Whole percentages.", "changes": [{ "range": "Sheet1!C2:C3", "number_format": "0%" }] })).unwrap();
+    enter(&host, &person, 2, &[(9, 9, "Elsewhere")]);
+    accept().unwrap();
+    tool(&host, "propose_changes", json!({ "why": "A rate.", "changes": [
+        { "add_sheet": "Rates" }, { "range": "Rates!A1", "enter": "0.155" }, { "range": "Rates!A1", "number_format": "0.0%" },
+    ] })).unwrap();
+    accept().unwrap();
+    while host.advance() {}
+    for (range, shows) in [("Sheet1!C2", "34%"), ("Rates!A1", "15.5%")] {
+        assert_eq!(tool(&host, "read_cells", json!({ "range": range })).unwrap()["cells"][0]["shows"], shows);
+    }
+    let said = tool(&host, "propose_changes", json!({ "why": "x", "changes": [{ "range": "Sheet1!A1", "number_format": "" }] })).unwrap_err();
+    assert!(said.contains("such as 0.0%"), "{said}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_uzzx8__a_waiting_agent_hears_the_person_once_and_can_ask_again() {
     let (host, person) = workbook();
     doors(&host);

@@ -464,7 +464,7 @@ fn frozen_part(
 }
 
 fn chart_image(session: Session, object: SourceRef, comparison: Option<Bound>) -> AnyView {
-    let watch = session.following::<query::ChartImageOf>();
+    let watch = session.following_with_budget::<query::ChartImageOf>(crate::DRAWING_BUDGET);
     let query = query::ChartImageOf { object, comparison };
     (move || match watch.at(Some(query.clone())) {
         Live::Ready(answer) if answer.coverage == Coverage::Complete => render_chart(answer.body),
