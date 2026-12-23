@@ -837,9 +837,28 @@
     background: var(--dna-paper);
     color: var(--dna-ink-1);
 }
-.dna-worksheet-menu button { text-align: start; padding: 0.3rem 0.55rem; }
-.dna-worksheet-menu button[aria-haspopup="menu"]::after { content: "▸"; float: right; margin-inline-start: 1rem; }
-.dna-worksheet-menu button[aria-expanded="true"] { background: var(--dna-ink-3); }
+.dna-worksheet-menu [role^="menuitem"] {
+    position: relative;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    text-align: start;
+}
+.dna-worksheet-menu [role^="menuitem"]:is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) { background: var(--dna-paper-2); }
+.dna-worksheet-menu [role^="menuitem"]:disabled { opacity: 0.5; }
+.dna-worksheet-menu [aria-haspopup="menu"]::after { content: "▸"; float: right; margin-inline-start: 1rem; }
+/* The first command of each group of the cell menu has a line above it. */
+.dna-worksheet-menu > :is([data-command="classic.insert"], [data-command="grid.quick-analysis"], [data-command="grid.get-data-from-table"], [data-command="classic.cell-comment"], [data-command="classic.format-cells"], [data-command="classic.hyperlink"]):not(:first-child) {
+    margin-block-start: 0.45rem;
+}
+.dna-worksheet-menu > :is([data-command="classic.insert"], [data-command="grid.quick-analysis"], [data-command="grid.get-data-from-table"], [data-command="classic.cell-comment"], [data-command="classic.format-cells"], [data-command="classic.hyperlink"]):not(:first-child)::before {
+    content: "";
+    position: absolute;
+    inset: -0.3rem 0 auto;
+    border-block-start: 1px solid var(--dna-line);
+}
 .dna-column-entry-list {
     grid-auto-rows: min-content;
     max-block-size: min(16rem, 100vh);
@@ -854,8 +873,6 @@
 .dna-filter-menu hr { inline-size: 100%; margin: 0.2rem 0; border: 0; border-block-start: 1px solid var(--dna-line); }
 .dna-filter-menu > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dna-filter-menu button { padding-inline-start: 1.4rem; }
-.dna-filter-menu button:disabled { color: var(--dna-ink-3); background: transparent; }
-.dna-filter-menu button[aria-expanded="true"] { color: var(--dna-paper); }
 .dna-filter-menu:focus { outline: none; }
 .dna-filter-menu button[data-current="true"] { position: relative; }
 .dna-filter-menu button[data-current="true"]::before { content: "✓"; position: absolute; inset-inline-start: 0.4rem; }

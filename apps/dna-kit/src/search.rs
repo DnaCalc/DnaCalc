@@ -20,7 +20,7 @@ pub struct Found {
 /// it, by the captions of what holds it. A command that has a place on the ribbon is listed there, not once more.
 pub fn found(session: Session, leaves: &[Leaf], text: &str) -> Vec<Found> {
     let text = text.trim().to_lowercase();
-    let words: Vec<&str> = text.split_whitespace().collect();
+    let words: Vec<&str> = text.trim_end_matches("...").split_whitespace().collect();
     if words.is_empty() {
         return Vec::new();
     }

@@ -1122,10 +1122,11 @@ mod tests {
         let (tables, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabTableToolsDesignExcel/"));
         assert_eq!(tables, ["TabTableToolsDesignExcel/GroupTableStylesExcel/TableStylesGalleryExcel/dna:table-style.default"]);
         // The entries of Add Chart Element: two axes, three for axis titles, three for the chart's title, eleven for
-        // labels, four gridlines and five for the legend.
+        // labels, four for error bars, four gridlines, five for the legend, three for lines, five for trendlines and two for
+        // up/down bars.
         let (elements, own): (Vec<_>, Vec<_>) =
             own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartLayouts/AddChartElementMenu/"));
-        assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 4 + 5);
+        assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 4 + 4 + 5 + 3 + 5 + 2);
         // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights, eight
         // dashes, four kinds of arrows and four turns. Picture Format has the outline without arrows, and the turns.
         let (shapes, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabDrawingToolsFormat/"));
