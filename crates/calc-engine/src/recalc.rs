@@ -6700,6 +6700,9 @@ fn stage(
         }
     }
     work.progress.stage(node, done.result);
+    if !inputs.definitions().data_tables().is_empty() {
+        work.table_sets.read(node, &done.dynamic);
+    }
     work.dynamic.insert(node, done.dynamic);
     if before != after {
         let mut readers = BTreeSet::new();
