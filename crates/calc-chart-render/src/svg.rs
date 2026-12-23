@@ -243,12 +243,68 @@ fn minor_ticks(chart: &ChartView, id: u32, scale: &calc_host::chart::ChartScale)
         .collect()
 }
 /// `fill` and `stroke` of a bar, slice or area in `color` unless its paint says otherwise.
+/// What stands for a gradient until [`with_gradients`] defines it.
+const GRADIENT: &str = "gradient:";
+/// A gradient as the text [`with_gradients`] reads: its angle or `middle`, then each stop's place and color.
+fn gradient_fill(gradient: &calc_host::chart::GradientView) -> String {
+    let mut text = GRADIENT.to_owned();
+    match gradient.angle {
+        Some(angle) => { let _ = write!(text, "{angle}"); }
+        None => text.push_str("middle"),
+    }
+    for (at, color) in &gradient.stops {
+        let _ = write!(text, ";{at},{color}");
+    }
+    text
+}
+/// Defines each gradient the markup names, once.
+fn with_gradients(svg: String) -> String {
+    let named = format!("\"{GRADIENT}");
+    let mut parts = svg.split(&named);
+    let mut drawn = parts.next().unwrap_or_default().to_owned();
+    let mut known: Vec<&str> = Vec::new();
+    for part in parts {
+        let (gradient, rest) = part.split_once('"').unwrap_or((part, ""));
+        let at = known.iter().position(|one| *one == gradient).unwrap_or_else(|| {
+            known.push(gradient);
+            known.len() - 1
+        });
+        let _ = write!(drawn, "\"url(#gradient-{at})\"{rest}");
+    }
+    let mut defs = String::new();
+    for (at, gradient) in known.iter().enumerate() {
+        let mut parts = gradient.split(';');
+        // It runs over the box of what it fills, from edge to edge in its direction.
+        let kind = match parts.next().unwrap_or_default().parse::<f64>() {
+            Ok(angle) => {
+                let (y, x) = angle.to_radians().sin_cos();
+                let half = (x.abs() + y.abs()) / 2.;
+                let _ = write!(defs, "<linearGradient id=\"gradient-{at}\" x1=\"{:.4}\" y1=\"{:.4}\" x2=\"{:.4}\" y2=\"{:.4}\">",
+                    0.5 - x * half, 0.5 - y * half, 0.5 + x * half, 0.5 + y * half);
+                "linearGradient"
+            }
+            Err(_) => {
+                let _ = write!(defs, "<radialGradient id=\"gradient-{at}\" r=\"0.7071\">");
+                "radialGradient"
+            }
+        };
+        for (place, color) in parts.filter_map(|stop| stop.split_once(',')) {
+            let _ = write!(defs, "<stop offset=\"{place}\" stop-color=\"#{color}\"/>");
+        }
+        let _ = write!(defs, "</{kind}>");
+    }
+    if !defs.is_empty() && let Some(start) = drawn.find('>') {
+        drawn.insert_str(start + 1, &format!("<defs>{defs}</defs>"));
+    }
+    drawn
+}
 fn filled(paint: &calc_host::chart::PaintView, own: Option<&calc_host::chart::PaintView>, color: &str) -> String {
     let fill = match own {
         Some(own) if own.no_fill => "none".to_owned(),
+        Some(calc_host::chart::PaintView { gradient: Some(gradient), .. }) => gradient_fill(gradient),
         Some(calc_host::chart::PaintView { fill: Some(fill), .. }) => format!("#{fill}"),
         _ if paint.no_fill => "none".to_owned(),
-        _ => format!("#{color}"),
+        _ => paint.gradient.as_ref().map_or_else(|| format!("#{color}"), gradient_fill),
     };
     let edge = own.filter(|own| own.line.is_some() || own.no_line).unwrap_or(paint);
     let stroke = match &edge.line {
@@ -503,7 +559,7 @@ fn text_colour(svg: String, chart: &ChartView) -> String {
 
 /// The chart's markup, `width` by `height` pixels.
 pub fn chart_svg(chart: &ChartView, width: f64, height: f64) -> String {
-    render_chart(chart, width, height, None)
+    with_gradients(render_chart(chart, width, height, None))
 }
 
 /// Overlay matching line series from a pinned publication on the active chart's axes.
@@ -542,7 +598,7 @@ pub fn chart_comparison_svg(
     }).collect();
     let mut combined = chart.clone();
     combined.plots[0].series.extend(overlays);
-    Some(render_chart(&combined, width, height, Some(mark)))
+    Some(with_gradients(render_chart(&combined, width, height, Some(mark))))
 }
 
 fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usize>) -> String {
@@ -575,7 +631,11 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         if chart.rounded { " rx=\"10\"" } else { "" },
         match &chart.area_paint {
             paint if paint.no_fill => "none".to_owned(),
-            paint => paint.fill.as_ref().map_or_else(|| "#fff".to_owned(), |fill| format!("#{fill}")),
+            paint => match (&paint.gradient, &paint.fill) {
+                (Some(gradient), _) => gradient_fill(gradient),
+                (None, Some(fill)) => format!("#{fill}"),
+                (None, None) => "#fff".to_owned(),
+            },
         },
         match &chart.area_paint {
             paint if paint.no_line => "none".to_owned(),
@@ -716,7 +776,13 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         // The key of a point that stands below zero has the paint it has there.
         None => {
             let below = varies.then(|| negative_paint(&plot.series[0], entry)).flatten();
-            let paint = below.map_or_else(|| format!("fill=\"#{color}\""), |paint| filled(paint, Some(paint), color));
+            // A series' key has its gradient, but not its outline.
+            let whole = listed.get(entry).filter(|_| !pie && !varies).and_then(|(_, series)| series.paint.gradient.as_ref());
+            let paint = match (below, whole) {
+                (Some(paint), _) => filled(paint, Some(paint), color),
+                (None, Some(gradient)) => format!("fill=\"{}\"", gradient_fill(gradient)),
+                (None, None) => format!("fill=\"#{color}\""),
+            };
             format!("<rect x=\"0\" y=\"{:.1}\" width=\"{key_width}\" height=\"7\" {paint}/>", middle - 3.5)
         }
     };
@@ -1414,7 +1480,7 @@ fn plot_background(svg: &mut String, chart: &ChartView, (x0, y0): (f64, f64), (x
         "<rect data-dnacalc=\"chart-plot-area\" x=\"{x0:.1}\" y=\"{y0:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
         x1 - x0,
         y1 - y0,
-        color(fill),
+        fill.and(paint.gradient.as_ref()).map_or_else(|| color(fill), gradient_fill),
         color(line),
         paint.width.unwrap_or(1.)
     );
@@ -1755,7 +1821,7 @@ fn category_marks(
                         no_fill: series.paint.no_fill,
                         // An outline of its own stays.
                         ..if series.paint.line.is_some() || series.paint.no_line {
-                            calc_host::chart::PaintView { fill: paint.fill.clone(), ..series.paint.clone() }
+                            calc_host::chart::PaintView { fill: paint.fill.clone(), gradient: None, ..series.paint.clone() }
                         } else {
                             paint.clone()
                         }
@@ -1914,7 +1980,8 @@ fn category_marks(
     }
     // A line plot's high-low lines from each category's lowest to its highest value, a line or area plot's drop
     // lines from each point down to the category axis, and error bars (dc-zjsg.6). Error bars on columns stand at
-    // each column's middle; a stacked plot's are not drawn.
+    // each column's middle, and in a stack at the end of the series' own part. Not drawn: those of a plot of shares,
+    // and the standard deviations of a stack, whose middle in Excel is not measured.
     if matches!(plot.kind, ChartKind::Line | ChartKind::Area) && !horizontal {
         for j in 0..count {
             let values: Vec<f64> = active_series.iter().filter_map(|s| s.values.get(j).copied().flatten()).filter(|v| scale.position(*v).is_some()).collect();
@@ -1930,13 +1997,24 @@ fn category_marks(
             }
         }
     }
-    if !plot.stacked && matches!(plot.kind, ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area) {
+    if !plot.percent && matches!(plot.kind, ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area) {
+        // What lies under the part of series `i`: in columns that of its own sign.
+        let under = |i: usize, j: usize| -> f64 {
+            let value = |series: &calc_host::chart::SeriesView| series.values.get(j).copied().flatten().unwrap_or(0.);
+            let own = value(&active_series[i]);
+            let columns = matches!(plot.kind, ChartKind::Column | ChartKind::Bar);
+            active_series[..if plot.stacked { i } else { 0 }].iter().map(|series| value(series))
+                .filter(|value| !columns || (*value < 0.) == (own < 0.)).sum()
+        };
         let (width, next) = bar_widths(plot, band, active_series.len());
         let group = width + active_series.len().saturating_sub(1) as f64 * next;
         for (i, series) in active_series.iter().enumerate() {
-            for bars in series.error_bars.iter().filter(|b| b.direction.as_deref() != Some("x")) {
+            let drawn = |b: &&calc_host::ChartErrorBars| b.direction.as_deref() != Some("x")
+                && !(plot.stacked && b.value_type.as_deref() == Some("stdDev"));
+            for bars in series.error_bars.iter().filter(drawn) {
                 for (j, extent) in error_extents(bars, &series.values).into_iter().enumerate() {
                     let Some((low, high, _)) = extent else { continue };
+                    let (low, high) = (low + under(i, j), high + under(i, j));
                     let along = if matches!(plot.kind, ChartKind::Column | ChartKind::Bar) {
                         band_start(j) + (band - group) / 2.0 + place_of(i, active_series.len()) as f64 * next + width / 2.0
                     } else {
@@ -2557,35 +2635,59 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
 }
 
 /// A pie's or doughnut's slices: the first series' positive values, clockwise from twelve.
+/// A pie, or the rings of a doughnut: its first series is the inner ring. A pie shows its first series alone.
 fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area) {
-    let Some(series) = plot.series.first() else {
-        return;
-    };
-    let total: f64 = series.values.iter().flatten().filter(|v| **v > 0.0).sum();
+    let doughnut = plot.kind == ChartKind::Doughnut;
+    let rings = &plot.series[..if doughnut { plot.series.len() } else { plot.series.len().min(1) }];
     let (cx, cy) = (
         (area.left + area.right) / 2.0,
         (area.top + area.bottom) / 2.0,
     );
-    let r = ((area.right - area.left).min(area.bottom - area.top) / 2.0 - 4.0).max(1.0);
-    let hole = if plot.kind == ChartKind::Doughnut {
-        r * 0.5
-    } else {
-        0.0
+    // How far a slice is moved out, as a share of the radius.
+    let moved = |series: &calc_host::chart::SeriesView, j: usize| {
+        let own = series.exploded.iter().find(|(at, _)| *at == Some(j)).or_else(|| series.exploded.iter().find(|(at, _)| at.is_none()));
+        own.map_or(0., |(_, share)| *share)
     };
+    // Slices that are moved out still fit in the plot.
+    let furthest = rings.iter().flat_map(|series| (0..series.values.len()).map(|j| moved(series, j))).fold(0., f64::max);
+    let outer = (((area.right - area.left).min(area.bottom - area.top) / 2.0 - 4.0) / (1. + furthest)).max(1.0);
+    let inner = if doughnut { outer * plot.hole } else { 0.0 };
+    let ring = (outer - inner) / rings.len().max(1) as f64;
+    let mut labels = String::new();
+    for (k, series) in rings.iter().enumerate() {
+        let hole = inner + ring * k as f64;
+        pie_ring(svg, &mut labels, chart, plot, k, ((cx, cy), hole, hole + ring), |j| moved(series, j) * outer);
+    }
+    svg.push_str(&labels);
+}
+/// The slices of series `k` between the radii `hole` and `r`, each moved out by `moved` pixels.
+fn pie_ring(
+    svg: &mut String,
+    labels: &mut String,
+    chart: &ChartView,
+    plot: &PlotView,
+    k: usize,
+    ((cx, cy), hole, r): ((f64, f64), f64, f64),
+    moved: impl Fn(usize) -> f64,
+) {
+    let series = &plot.series[k];
+    let total: f64 = series.values.iter().flatten().filter(|v| **v > 0.0).sum();
     if total <= 0.0 {
         return;
     }
-    let point = |angle: f64, radius: f64| {
-        let a = angle - std::f64::consts::FRAC_PI_2;
-        (cx + radius * a.cos(), cy + radius * a.sin())
-    };
-    let mut angle = 0.0;
-    let mut labels = String::new();
+    let mut angle = plot.first_slice.to_radians();
     for (j, value) in series.values.iter().enumerate() {
         let Some(v) = value.filter(|v| *v > 0.0) else {
             continue;
         };
         let sweep = v / total * std::f64::consts::TAU;
+        let away = moved(j);
+        let middle = angle + sweep / 2. - std::f64::consts::FRAC_PI_2;
+        let (cx, cy) = (cx + away * middle.cos(), cy + away * middle.sin());
+        let point = |angle: f64, radius: f64| {
+            let a = angle - std::f64::consts::FRAC_PI_2;
+            (cx + radius * a.cos(), cy + radius * a.sin())
+        };
         let color = if plot.vary_colors && !series.explicit_color {
             calc_host::chart::automatic_colour(&chart.palette, j, series.values.len())
         } else {
@@ -2598,13 +2700,11 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area) 
         let large = i32::from(sweep > std::f64::consts::PI);
         let d = if sweep >= std::f64::consts::TAU - 1e-9 {
             // One slice is the whole circle.
-            format!(
-                "M{:.1} {:.1}a{r:.1} {r:.1} 0 1 1 0 {:.1}a{r:.1} {r:.1} 0 1 1 0 {:.1}Z",
-                cx,
-                cy - r,
-                2.0 * r,
-                -2.0 * r
-            )
+            let circle = |r: f64, turn: u8| {
+                format!("M{cx:.1} {:.1}a{r:.1} {r:.1} 0 1 {turn} 0 {:.1}a{r:.1} {r:.1} 0 1 {turn} 0 {:.1}Z", cy - r, 2.0 * r, -2.0 * r)
+            };
+            // The hole runs the other way round, so that it stays empty.
+            if hole > 0.0 { circle(r, 1) + &circle(hole, 0) } else { circle(r, 1) }
         } else {
             let (ax, ay) = point(angle, r);
             let (bx, by) = point(angle + sweep, r);
@@ -2624,7 +2724,7 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area) 
             svg,
             "<path data-dnacalc=\"chart-mark\" d=\"{d}\" {look}"
         );
-        mark(svg, 0, j, v);
+        mark(svg, k, j, v);
         svg.push_str("/>");
         // The slice's label (dc-zjsg.6): inside at its middle, or past its edge for `outEnd` (bestFit ASSUMED inside).
         if let Some(text) = label_text(series, j, v, Some(v / total), &series.name) {
@@ -2645,7 +2745,6 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area) 
         }
         angle += sweep;
     }
-    svg.push_str(&labels);
 }
 
 /// The `dLblPos` for point `j` of `series`: the point's own `<c:dLbl><c:dLblPos>` when present, else the series'
@@ -2987,6 +3086,62 @@ mod tests {
         // 4: the plot on the secondary axes lies on top, and stands last in the legend, though the file has it first.
         assert!(drawn["4c"].find("data-plot=\"1\"") < drawn["4c"].find("data-plot=\"0\""));
         assert!(drawn.values().all(|svg| svg.contains(" rx=\"10\"")));
+    }
+
+    /// chart-rings.xlsx (made with XlsxWriter): rings, turned and moved slices, gradients and error bars on a stack.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dc_zjsg_6__rings_gradients_and_stacked_error_bars_draw() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent};
+        let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-rings.xlsx");
+        let source = std::sync::Arc::new(MemorySource::new(bytes.to_vec()));
+        let mut book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        let (charts, unread) = book.host().charts(book.host().sheets()[0].id());
+        assert_eq!((charts.len(), unread), (5, 0));
+        let drawn: Vec<String> = charts.iter().map(|chart| chart_svg(chart, 420., 260.)).collect();
+        let marks = |svg: &str| svg.split('<').filter(|tag| tag.contains("chart-mark")).map(str::to_owned).collect::<Vec<_>>();
+        let start = |tag: &str| -> (f64, f64) {
+            let (x, y) = tag.split(" d=\"M").nth(1).unwrap().split('A').next().unwrap().split_once(' ').unwrap();
+            (x.parse().unwrap(), y.split('L').next().unwrap().parse().unwrap())
+        };
+        // Four slices of the inner ring, three of the outer one, whose last value is 0; the rings are equally wide.
+        let rings = marks(&drawn[0]);
+        assert_eq!(rings.iter().filter(|tag| tag.contains("data-series=\"0\"")).count(), 4);
+        assert_eq!(rings.iter().filter(|tag| tag.contains("data-series=\"1\"")).count(), 3);
+        let radii = |tag: &str| -> Vec<f64> { tag.split('A').skip(1).map(|arc| arc.split(' ').next().unwrap().parse().unwrap()).collect() };
+        let (inner, outer) = (radii(&rings[0]), radii(&rings[4]));
+        assert!((inner[1] / outer[0] - 0.4).abs() < 0.01 && (inner[0] - outer[1]).abs() < 0.01, "{inner:?} {outer:?}");
+        assert!((inner[0] - inner[1] - (outer[0] - outer[1])).abs() < 0.2);
+        // A quarter turn: the first slice starts at the right, level with the middle.
+        let turned = marks(&drawn[1]);
+        let hole = radii(&turned[0]);
+        assert!((hole[1] / hole[0] - 0.75).abs() < 0.01);
+        let (x, y) = start(&turned[0]);
+        assert!(turned.iter().all(|tag| start(tag).0 <= x), "{turned:?}");
+        let lowest = turned.iter().map(|tag| start(tag).1).fold(0., f64::max);
+        assert!(y < lowest && lowest <= y + hole[0] + 0.1, "{y} {lowest}");
+        // The second slice of the pie is moved out by a quarter of the radius along its middle, which points right.
+        let pie = marks(&drawn[2]);
+        let (first, second) = (start(&pie[0]), start(&pie[1]));
+        let radius = radii(&pie[0])[0];
+        let moved = ((second.0 - first.0).hypot(second.1 - first.1)) / radius;
+        assert!((moved - 0.25).abs() < 0.01 && (second.0 - first.0) / radius > 0.24, "{moved}");
+        // Gradients: down the columns through three colors, from the middle outward behind the chart, each defined once.
+        let svg = &drawn[3];
+        assert!(svg.contains("<linearGradient id=\"gradient-1\" x1=\"0.5000\" y1=\"0.0000\" x2=\"0.5000\" y2=\"1.0000\"><stop offset=\"0\" stop-color=\"#FF0000\"/><stop offset=\"0.25\" stop-color=\"#FFFF00\"/>"), "{svg}");
+        assert!(svg.contains("<radialGradient id=\"gradient-0\"") && !svg.contains(GRADIENT));
+        assert!(marks(svg).iter().all(|tag| tag.contains("fill=\"url(#gradient-1)\"")));
+        // The error bars of the upper series stand around its top.
+        let tops: Vec<String> = marks(&drawn[4]).into_iter().filter(|tag| tag.contains("data-series=\"1\"")).collect();
+        let number = |tag: &str, name: &str| -> f64 {
+            tag.split(&format!(" {name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse().unwrap()
+        };
+        let bar = drawn[4].split('<').find(|tag| tag.contains("chart-error-bar")).unwrap();
+        let ends = bar.split(" d=\"M").nth(1).unwrap().split(['M', '"']).next().unwrap();
+        let ends: Vec<f64> = ends.split('L').map(|end| end.split(' ').nth(1).unwrap().parse().unwrap()).collect();
+        assert!(((ends[0] + ends[1]) / 2. - number(&tops[0], "y")).abs() < 0.2, "{bar} {}", tops[0]);
     }
 
     /// chart-looks.xlsx (made with XlsxWriter): combinations over two pairs of axes, and the looks a file gives to

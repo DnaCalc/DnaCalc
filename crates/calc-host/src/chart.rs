@@ -145,6 +145,8 @@ pub use calc_doc_model::ChartAxis;
 pub struct PaintView {
     /// The color the file states.
     pub fill: Option<String>,
+    /// The fill runs from color to color.
+    pub gradient: Option<GradientView>,
     /// Nothing is filled: what lies behind shows through.
     pub no_fill: bool,
     /// The outline's color the file states.
@@ -155,6 +157,15 @@ pub struct PaintView {
     pub width: Option<f64>,
     /// The outline's `a:prstDash`.
     pub dash: Option<String>,
+}
+
+/// A fill that runs from color to color.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GradientView {
+    /// Where each color stands, from 0 to 1.
+    pub stops: Vec<(f64, String)>,
+    /// Its direction in degrees, clockwise from the right; `None` runs from the middle outward.
+    pub angle: Option<f64>,
 }
 
 /// The markers of a line or scatter series.
@@ -189,6 +200,9 @@ pub struct SeriesView {
     pub negative: Option<PaintView>,
     /// The points painted by themselves, by index.
     pub points: Vec<(usize, PaintView)>,
+    /// How far a pie's or doughnut's slices are moved out, as a share of the radius: the series' own (`None`) and that
+    /// of its points.
+    pub exploded: Vec<(Option<usize>, f64)>,
     /// Display name resolved for the series.
     pub name: String,
     /// The categories (a scatter's X values), one per point; `None` for a blank.
@@ -258,6 +272,10 @@ pub struct PlotView {
     pub binning: Option<calc_doc_model::Binning>,
     /// Whether the histogram includes a cumulative percentage line.
     pub pareto: bool,
+    /// The hole of a doughnut, as a share of its width.
+    pub hole: f64,
+    /// Where the first slice of a pie or doughnut starts, in degrees clockwise from the top.
+    pub first_slice: f64,
     /// A surface plot drawn as a wireframe.
     pub wireframe: bool,
     /// An Excel 2016 chart's gap between bars as a share of a bar (`None`: the kind's default).
@@ -476,6 +494,13 @@ impl HostState {
         };
         let painted = |paint: &calc_doc_model::ChartPaint| PaintView {
             fill: resolved(&paint.fill),
+            gradient: paint.gradient.as_ref().and_then(|gradient| {
+                let mut stops: Vec<_> = gradient.stops.iter()
+                    .filter_map(|(at, color)| Some((f64::from(*at) / 100_000., resolved(color)?))).collect();
+                stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let angle = (!gradient.path).then(|| f64::from(gradient.angle.unwrap_or(0)) / 60_000.);
+                (stops.len() > 1).then_some(GradientView { stops, angle })
+            }),
             no_fill: paint.no_fill,
             line: resolved(&paint.line),
             no_line: paint.no_line,
@@ -488,6 +513,7 @@ impl HostState {
             let no_line = border.none || read.no_line && *border == Default::default();
             PaintView {
                 no_fill: read.no_fill && fill.is_none(),
+                gradient: read.gradient.filter(|_| fill.is_none()),
                 fill: resolved(fill).or(read.fill),
                 line: resolved(&border.color).or(read.line).filter(|_| !no_line),
                 no_line,
@@ -575,6 +601,8 @@ impl HostState {
                         box_inclusive: plot.box_inclusive,
                         binning: plot.binning.clone(),
                         pareto: plot.pareto,
+                        hole: f64::from(plot.hole.min(90)) / 100.,
+                        first_slice: f64::from(plot.first_slice),
                         wireframe: plot.wireframe,
                         gap_width: plot
                             .gap_width
@@ -742,6 +770,8 @@ impl HostState {
                                         },
                                     }),
                                     points: series.points.iter().map(|(at, paint)| (*at as usize, painted(paint))).collect(),
+                                    exploded: series.exploded.iter()
+                                        .map(|(at, percent)| (at.map(|at| at as usize), f64::from(*percent) / 100.)).collect(),
                                     labels,
                                     label_values,
                                     // A custom amount (dc-zjsg.6) as its cells hold it now, in its data's cache.
@@ -2701,6 +2731,7 @@ pub(crate) fn prepare_type(
             series.marker = (next == "lineChart")
                 .then(|| calc_doc_model::ChartMarker { symbol: Some("none".into()), ..Default::default() });
         }
+        p.hole = if next == "doughnutChart" { 50 } else { 0 };
     }
     p.kind = next.into();
     p.bar_direction = direction.map(str::to_owned);
@@ -2988,6 +3019,7 @@ fn make_series(
         };
         series.push(ChartSeries {
             index: i,
+            exploded: Vec::new(),
             show_values: None,
             outer_levels: Vec::new(),
             value_labels_source_linked: false,
@@ -3498,6 +3530,9 @@ fn assemble(
             .find(|n| !names.contains(n.as_str()))
             .unwrap(),
     };
+    for plot in plots.iter_mut().filter(|plot| plot.kind == "doughnutChart") {
+        plot.hole = 50;
+    }
     // Excel's object model leaves the looks out, and the chart has Excel's defaults for them. A chart the interface
     // makes states its own.
     let macro_made = matches!(new.anchor, calc_doc_model::ChartAnchor::TwoCell { .. }) || plots.iter().all(|plot| plot.series.is_empty());

@@ -974,6 +974,16 @@ fn read_chart_xml_within(
                     plot.bubble_scale = val.and_then(|v| v.trim().parse().ok());
                 }
             }
+            (Some("doughnutChart"), "holeSize") => {
+                if let (Some(plot), Some(hole)) = (plot, val.and_then(|v| v.trim().trim_end_matches('%').parse().ok())) {
+                    plot.hole = hole;
+                }
+            }
+            (Some(p), "firstSliceAng") if p.ends_with("Chart") => {
+                if let (Some(plot), Some(angle)) = (plot, val.and_then(|v| v.trim().parse::<u16>().ok())) {
+                    plot.first_slice = angle % 360;
+                }
+            }
             (Some(p), "gapWidth") if p.ends_with("Chart") => {
                 if let Some(plot) = plot {
                     plot.bar_gap = val.and_then(|v| v.trim().trim_end_matches('%').parse().ok()).unwrap_or(150);
@@ -1672,6 +1682,13 @@ fn read_paint(
                 return series.invert_color = val.map(str::to_owned);
             }
             ([], "dPt") => return series.points.push(Default::default()),
+            ([] | ["dPt"], "explosion") => {
+                let point = if names.len() > depth { series.points.last().map(|(index, _)| *index) } else { None };
+                if let Some(percent) = val.and_then(|v| v.trim().trim_end_matches('%').parse().ok()) {
+                    series.exploded.push((point, percent));
+                }
+                return;
+            }
             (["marker"], "symbol") => {
                 if let Some(marker) = &mut series.marker {
                     marker.symbol = val.map(str::to_owned);
@@ -1733,8 +1750,23 @@ fn read_paint(
     match (rest, local) {
         ([], "noFill") => paint.no_fill = true,
         (["solidFill"], "srgbClr" | "schemeClr") => paint.fill = color(),
-        // A gradient is drawn in its first color.
-        (["gradFill", "gsLst", "gs"], "srgbClr" | "schemeClr") if paint.fill.is_none() => paint.fill = color(),
+        ([], "gradFill") => paint.gradient = Some(Default::default()),
+        (["gradFill", ..], _) => {
+            let Some(gradient) = &mut paint.gradient else { return };
+            let number = |name: &str| element.attribute(name).and_then(|n| n.parse().ok());
+            match (&rest[1..], local) {
+                (["gsLst"], "gs") => gradient.stops.push((number("pos").map_or(0, i32::unsigned_abs), None)),
+                (["gsLst", "gs"], "srgbClr" | "schemeClr") => {
+                    paint.fill = paint.fill.take().or_else(color);
+                    if let Some((_, stop)) = gradient.stops.last_mut() {
+                        *stop = color();
+                    }
+                }
+                ([], "lin") => gradient.angle = Some(number("ang").unwrap_or(0)),
+                ([], "path") => gradient.path = true,
+                _ => {}
+            }
+        }
         ([], "ln") => paint.width = element.attribute("w").and_then(|w| w.parse().ok()),
         (["ln"], "noFill") => paint.no_line = true,
         (["ln"], "prstDash") => paint.dash = val.map(str::to_owned),

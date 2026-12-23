@@ -121,6 +121,8 @@ pub struct ChartMarker {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartPaint {
     pub fill: Option<String>,
+    /// `a:gradFill`; `fill` is then its first color.
+    pub gradient: Option<ChartGradient>,
     /// `a:noFill`: what lies behind shows through.
     pub no_fill: bool,
     pub line: Option<String>,
@@ -130,6 +132,17 @@ pub struct ChartPaint {
     pub width: Option<u32>,
     /// `a:prstDash val`.
     pub dash: Option<String>,
+}
+
+/// A fill that runs from color to color.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartGradient {
+    /// Each `a:gs`: its `pos` in 100000ths and its color as in [`ChartPaint::fill`].
+    pub stops: Vec<(u32, Option<String>)>,
+    /// `a:lin ang`, in 60000ths of a degree clockwise.
+    pub angle: Option<i32>,
+    /// `a:path`: the colors run from the middle outward.
+    pub path: bool,
 }
 
 /// One `c:ser`.
@@ -147,6 +160,8 @@ pub struct ChartSeries {
     pub invert_color: Option<String>,
     /// The points painted by themselves (`c:dPt`), by index.
     pub points: Vec<(u32, ChartPaint)>,
+    /// `c:explosion` of a pie's or doughnut's series (`None`) and of its points, in percent of the radius.
+    pub exploded: Vec<(Option<u32>, u32)>,
     /// `c:idx`: the series' place in the chart's colours.
     pub index: u32,
     /// A simple series-wide value-label setting; complex labels remain unmodelled.
@@ -230,6 +245,10 @@ pub struct ChartPlot {
     pub pareto: bool,
     /// An Excel 2016 chart's `cx:catScaling gapWidth` (as a share of a bar), as written; `None` when absent.
     pub gap_width: Option<String>,
+    /// A doughnut's `c:holeSize` in percent of its width: 50 where the file states none. Zero for other plots.
+    pub hole: u8,
+    /// A pie's or doughnut's `c:firstSliceAng`: where its first slice starts, in degrees clockwise from the top.
+    pub first_slice: u16,
     /// A surface plot's `c:wireframe` (dc-zjsg.6).
     pub wireframe: bool,
     pub up_down_bars: bool,
