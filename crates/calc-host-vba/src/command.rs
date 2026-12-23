@@ -573,7 +573,7 @@ impl WorkbookEvents {
             }
             Err(ProcedureError::Waiting) => unreachable!("only a nested procedure waits for its caller"),
             Err(ProcedureError::Budget) => {
-                Outcome::Failed("the step budget was exhausted".into())
+                Outcome::Failed("the macro ran too long and was stopped (its step budget was exhausted)".into())
             }
             Err(ProcedureError::Backend(why)) => Outcome::Failed(why),
         };

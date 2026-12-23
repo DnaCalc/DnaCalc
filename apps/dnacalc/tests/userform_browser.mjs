@@ -8,6 +8,7 @@
 // while the box is empty (Cancel), its Exit writes B2, and a double click on a ListBox1 row writes B3.
 // With pages.xlsm (Excel's saved form with one of every control) it turns a MultiPage page, a TabStrip tab and a
 // SpinButton, whose handlers write A1:A3, and closes with CommandButton1.
+// With messages.xlsm (--calcforms only) the form's code asks with a MsgBox while it is created and in a click.
 import { spawn } from "node:child_process";
 import { resolve, join, basename } from "node:path";
 import { mkdirSync } from "node:fs";
@@ -66,9 +67,14 @@ try {
   const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[type="file"][accept*=".xlsm"]' });
   if (!nodeId) throw new Error("no workbook file input in the page");
   await page.send("DOM.setFileInputFiles", { nodeId, files: [resolve(workbook)] });
+  if (basename(workbook) === "messages.xlsm") await message("Before the form", "Yes");
   await until("the form", () => js(`Boolean(document.querySelector(".dnacalc-uf-window"))`));
   await page.sleep(400);
-  if (basename(workbook) === "pages.xlsm") {
+  if (basename(workbook) === "messages.xlsm") {
+    await press(318, 18);
+    await message("On the form", "OK");
+    await closedWith(["A1", "A2"], "A1=6 3 A2=1");
+  } else if (basename(workbook) === "pages.xlsm") {
     await (calcforms ? drawnPages() : pages());
   } else if (calcforms) {
     await drawnControls();
@@ -107,6 +113,14 @@ async function press(x, y, clickCount = 1) {
   await page.sleep(300);
 }
 
+// Answer a MsgBox: it goes away, also when a form is open behind it.
+async function message(text, button) {
+  const shown = `[...document.querySelectorAll("dialog")].find(box => box.innerText.includes(${JSON.stringify(text)}))`;
+  await until(`the message "${text}"`, () => js(`Boolean(${shown})`));
+  await js(`[...${shown}.querySelectorAll("button")].find(node => node.innerText.trim() === ${JSON.stringify(button)}).click()`);
+  await until(`the message "${text}" to go away`, () => js(`!(${shown})`), 50);
+}
+
 async function closedWith(addresses, expected) {
   await until("the form closes", () => js(`!document.querySelector(".dnacalc-uf-window")`));
   await until("B1 after Show returns", async () => (await cell("B1")) === "after");
@@ -127,6 +141,33 @@ async function copied(expected) {
   await until(`"${expected}" on the clipboard`, async () => (await js("navigator.clipboard.readText()")) === expected, 30);
 }
 
+// Write with an input method: its text shows over the box while it is composed, and enters it at the end.
+async function composed(text) {
+  const box = `document.querySelector('.dnacalc-uf-reader [data-control="TextBox1"]')`;
+  await page.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+  if (!(await js(`getComputedStyle(${box}).opacity === "1" && ${box}.value === ${JSON.stringify(text)}`))) throw new Error("the text being composed does not show");
+  await page.send("Input.insertText", { text });
+  await until(`"${text}" in the box`, () => js(`getComputedStyle(${box}).opacity === "0" && ${box}.value === ${JSON.stringify(text)}`), 30);
+  for (const _ of text) await page.key("Backspace");
+  await until("an empty box", () => js(`${box}.value === ""`), 30);
+}
+
+// What the browser tells a screen reader of the form.
+async function read() {
+  await page.send("Accessibility.enable");
+  const { nodes } = await page.send("Accessibility.getFullAXTree");
+  const within = new Set(), said = [];
+  for (const node of nodes) {
+    const role = node.role?.value, name = node.name?.value ?? "";
+    if (role === "dialog" || within.has(node.parentId)) within.add(node.nodeId);
+    if (!within.has(node.nodeId) || node.ignored || ["dialog", "generic", "StaticText", "InlineTextBox"].includes(role)) continue;
+    const of = (key) => node.properties?.find(property => property.name === key)?.value.value;
+    const value = node.value?.value, state = of("checked") ?? of("selected");
+    said.push(`${role} "${name}"${value ? ` = ${value}` : ""}${state !== undefined ? ` ${state}` : ""}${of("focused") ? " focused" : ""}`);
+  }
+  return said;
+}
+
 async function drawnControls() {
   await shot("01-drawn-shown.png");
   // The same steps as `controls`: a letter typed and rubbed out keeps the focus in the box, and the
@@ -136,10 +177,17 @@ async function drawnControls() {
   await page.key("Backspace");
   await press(12, 39);
   await shot("02-drawn-before-update-cancelled.png");
+  await composed("\u65e5\u672c");
   await page.type("Ada");
   await copied("Ada");
-  await press(12, 39);
+  // The check box as a screen reader presses it, and the option button with the mouse.
+  await js(`document.querySelector('.dnacalc-uf-reader [data-control="CheckBox1"]').click()`);
+  await page.sleep(300);
   await press(12, 75);
+  const said = await read();
+  for (const line of ['textbox "Hello Ada" = Ada', 'checkbox "CheckBox1" true', 'radio "OptionButton2" true focused', 'button "CommandButton1"']) {
+    if (!said.includes(line)) throw new Error(`a screen reader does not hear ${line}:\n${said.join("\n")}`);
+  }
   await press(150, 45, 2);
   await press(30, 99);
   await page.type("Large");

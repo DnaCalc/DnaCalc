@@ -19,6 +19,11 @@ pub trait PageLink {
     fn wait(&self) -> Option<String>;
     /// Whether [`PageLink::wait`] can hold this thread. A browser's worker gets no message while it runs.
     fn can_wait(&self) -> bool;
+    /// Whether the macro of a modal form on CalcForms should pause between two inputs, so that this
+    /// thread serves the page meanwhile, also where [`PageLink::wait`] could hold it.
+    fn prefers_pause(&self) -> bool {
+        !self.can_wait()
+    }
 }
 
 /// Forms on CalcForms count from here, and DNA Calc's own forms from 1.
@@ -174,6 +179,11 @@ impl FormView for PageForm {
         self.send(serde_json::json!({ "state": state }))
     }
 
+    fn describe(&self, controls: &str) -> Result<(), String> {
+        let controls: serde_json::Value = serde_json::from_str(controls).map_err(|error| error.to_string())?;
+        self.send(serde_json::json!({ "state": { "form": self.id, "controls": controls } }))
+    }
+
     fn copy(&self, text: &str) -> Result<(), String> {
         self.send(serde_json::json!({ "copy": text }))
     }
@@ -187,6 +197,10 @@ impl FormView for PageForm {
     }
 
     fn holds_thread(&self) -> bool {
+        if self.drawn { !self.link.prefers_pause() } else { self.link.can_wait() }
+    }
+
+    fn can_hold_thread(&self) -> bool {
         self.link.can_wait()
     }
 

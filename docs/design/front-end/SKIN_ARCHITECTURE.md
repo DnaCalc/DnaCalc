@@ -189,7 +189,7 @@ pub struct DocId(pub NonZeroU128);
 pub enum SourceRef {
     /// One or more rectangles on a sheet (`Monthly!H13`, `Inputs!B2:D10,F2:F10`).
     Cells { sheet: SheetId, areas: Vec<GridArea> },
-    /// Dynamic-array spill by anchor cell (`Analysis!A10#`).
+    /// Dynamic-array spill by anchor cell (`Notebook!A10#`).
     Spill { anchor: CellKey },
     /// Workbook- or sheet-scoped defined name (`ServicesShare`, `Sheet1!LocalRate`).
     Name { scope: NameScope, name: String },
@@ -620,7 +620,7 @@ None of the views below defines a custom host projection or wire message.
   - Command keys: `J`/`K` or `Up`/`Down`, `A`/`B` (insert above/below), `M`/`Y` (prose/code), `D D` (delete), `C`/`X`/`V` (copy/cut/paste cells), `O` (fold output), `L` (line numbers); `Ctrl+Z` invokes the one workbook history.
   - **No separate Read Mode (`D6`):** Opening a read-only file disables edits via `Capabilities.read_only`. Polished reader reports without code cells are `dna.page/1` pages built in the **Forms maker** (§7.6, `NC07`).
 - **Two cell ownership kinds (`NC01`, `S03`):**
-  - *Owned cell:* placed by the Notebook on its own worksheet, `Notebook` (`Notebook (2)` when that name is taken). The sheet is hidden until the person ticks *Show the worksheet* under the entries. An anchor (`home`) marks it, not its name, so a sheet the person made is never taken over, and older workbooks go on using their `Analysis` sheet. Deleting the sheet breaks the entries: they stay and show `#REF!`, and the question before the delete says how many entries use the sheet. Deleting (`D D`) clears the backing cell and optional name in the same `Batch` (review card shown if dependents exist).
+  - *Owned cell:* placed by the Notebook on its own worksheet, `Notebook` (`Notebook (2)` when that name is taken). The sheet is hidden until the person ticks *Show the worksheet* under the entries. An anchor (`home`) marks it, not its name, so a sheet the person made is never taken over. Deleting the sheet breaks the entries: they stay and show `#REF!`, and the question before the delete says how many entries use the sheet. Deleting (`D D`) clears the backing cell and optional name in the same `Batch` (review card shown if dependents exist).
   - *Referenced cell:* anchored to a pre-existing workbook cell (`Summary!B7`). Editing edits `Summary!B7`; deleting (`D D`) removes the Notebook presentation entry only by default (with an explicit seam option to clear the cell).
 - **Backing-sheet allocator — scalar rows & array column lanes (`NC06`):** `Placement` assigns scalars to rows in the scalar zone (label in column left) and dynamic arrays (or unknown-shape formulas) to vertical column lanes separated by spacer columns so downward spill growth never collides. If a formula later spills wider or into an obstruction, Excel yields `#SPILL!` (calculation never triggers hidden edits) and the Notebook offers previewed 1-step model fixes (relocate lane via Excel cut-and-paste, move obstruction, or insert columns).
 - **Unauthored workbooks:** Opens a non-persisted draft built from `Structure` (formula runs and tables), clearly marked `"Drafted from sheet structure · Keep to save in view part"`.
@@ -814,7 +814,7 @@ Excel save-route retention (`.xlsx`, `.xlsm` in desktop Excel; explicit loss war
 ## 14. Website and app bidirectional architecture
 
 - **Privacy-preserving fragment `Link` grammar:**
-  - Web app (`https://dnacalc.com/app/`; `app.dnacalc.com` is not yet provisioned in `deploy/caddy/sites.caddy`): `#src=sample:sales&view=notebook&at=Analysis!A10&panel=inspector.trace&skin=calm-review`
+  - Web app (`https://dnacalc.com/app/`; `app.dnacalc.com` is not yet provisioned in `deploy/caddy/sites.caddy`): `#src=sample:sales&view=notebook&at=Notebook!A10&panel=inspector.trace&skin=calm-review`
   - Standalone Explorer (`https://onecalc.dnacalc.com/` and `https://dnacalc.com/onecalc/`): `#f=%3DPMT(6.5%25%2F12%2C360%2C-250000)&in=B1:0.065&fmt=%24%23%2C%23%230.00`
   - Desktop URI (`dnacalc://open#...`): parses the exact same `Link` struct, prompts before opening external files, and never enables macros or installs extensions from a link.
   - Because parameters sit in `#fragment`, user formulas and trial literals are never transmitted in HTTP request URLs; `"Copy link"` previews exactly what is encoded.

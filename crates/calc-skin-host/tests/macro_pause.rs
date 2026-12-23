@@ -1333,3 +1333,19 @@ fn a_wait_in_an_event_handler_parks_the_macro_that_raised_it() {
     assert_eq!((bench.cell(2, 4), bench.cell(1, 1)), ("waited".into(), "after the handler".into()));
     assert_eq!(bench.finished(run).unwrap().error, None);
 }
+
+/// An ordinary loop over many rows ends by itself: it needs more than a few hundred thousand steps.
+#[test]
+fn a_long_loop_runs_to_its_end() {
+    let bench = Bench::trusted(
+        "Public Sub Rows()\r\n Dim r As Long, n As Long, t As Double\r\n \
+         For r = 1 To 300000\r\n If r Mod 3 = 0 Then n = n + 1 Else t = t + r\r\n Next r\r\n \
+         Range(\"A1\").Value = n\r\nEnd Sub\r\n",
+        "",
+        "",
+    );
+    let (_, ended) = bench.start("Rows");
+    let Some(Message::WorkbookReply(WorkbookReply::MacroRun(run))) = ended else { panic!("{ended:?}") };
+    assert_eq!(run.error, None);
+    assert_eq!(bench.cell(1, 1), "100000");
+}
