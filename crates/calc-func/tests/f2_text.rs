@@ -406,6 +406,47 @@ fn a_point_is_the_decimal_point_only_under_a_point_decimal() {
     assert_eq!(number(call_in(&point, None, None, "NUMBERVALUE", vec![n(1.5)])), 1.5);
 }
 
+/// Excel 16.0.20625 under nine Windows regions (docs/research/locale-regions-2026-12-23): numbers as text, a code
+/// in the region's letters, FIXED and DOLLAR.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn text_is_written_as_the_region_writes_it() {
+    use calc_func::locale::{CalcEnvironment, DateSystem, LocaleId::*, format_profile};
+    for (id, name, value, code, expected) in [
+        (DeDe, "TEXT", 46000.75, Some("T.M.JJJJ"), "9.12.2025"),
+        (DeDe, "TEXT", 46000.75, Some("d mmmm yyyy"), "d 00 yyyy"),
+        (DeDe, "TEXT", 46000.75, Some("m/d/yyyy"), "0/d/yyyy"),
+        (DeDe, "TEXT", 46000.75, Some("dd/mm/yyyy"), "#VALUE!"),
+        (DeDe, "TEXT", 1234.5, Some("Standard"), "1234,5"),
+        (DeDe, "TEXT", 1234.5, Some("General"), "#VALUE!"),
+        (EnUs, "TEXT", 1234.5, Some("Standard"), "#VALUE!"),
+        (FrFr, "TEXT", 46000.0, Some("jj/mm/aaaa"), "09/12/2025"),
+        (FrFr, "TEXT", 46000.0, Some("mmm"), "déc"),
+        (TrTr, "TEXT", 46000.75, Some("yyyy/mm/dd"), "2025/mm/00"),
+        (TrTr, "TEXT", 46000.75, Some("h:mm AM/PM"), "h:mm ÖS"),
+        (JaJp, "TEXT", 46000.75, Some("h:mm AM/PM"), "6:00 午後"),
+        (DeCh, "TEXT", 46000.75, Some("[$-F800]dddd, mmmm dd, yyyy"), "Dienstag, 9. Dezember 2025"),
+        (EnIn, "TEXT", 12345678.9, Some("#,##0"), "1,23,45,679"),
+        (EnIn, "FIXED", 1234567.891, None, "12,34,567.89"),
+        (DeCh, "DOLLAR", -1234.567, None, "CHF -1’234.57"),
+        (EnUs, "DOLLAR", -1234.567, None, "($1,234.57)"),
+        (TrTr, "DOLLAR", -1234.567, None, "-₺1.234,57"),
+        (FrFr, "LEFT", 1.5, None, "1"),
+        (FrFr, "CONCAT", 1.5, None, "1,5"),
+        (DeDe, "IMSQRT", 2.25, None, "1,5"),
+    ] {
+        let env = CalcEnvironment { profile: Some(format_profile(id)), ..CalcEnvironment::dates(DateSystem::System1900) };
+        let mut arguments = vec![n(value)];
+        arguments.extend(code.map(t));
+        let result = call_in(&env, None, None, name, arguments);
+        if expected == "#VALUE!" {
+            error(result, Value);
+        } else {
+            text(result, expected);
+        }
+    }
+}
+
 /// Excel 16.0.20527 numeric-format controls, without a supplied locale.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
