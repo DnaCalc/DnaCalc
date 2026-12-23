@@ -160,11 +160,67 @@ pub struct PivotFilter {
 pub enum PivotFilterKind {
     /// Keep the items whose label passes.
     Label(PivotCondition),
+    /// Keep the items whose date passes. The operands are serial numbers of the 1900 date system, and a time of day
+    /// counts.
+    Date(PivotCondition),
+    /// Keep the items whose date lies in a period, by its name in a file (ECMA-376 ST_DynamicFilterType). `days` are
+    /// the first day of a period that moves with today, and the day after its last, as they were when the table was
+    /// last laid out. A quarter or month of every year has none.
+    Period { period: String, days: Option<(i64, i64)> },
     /// Keep the items whose total passes. The operands are numbers.
     Value(PivotCondition),
     /// Keep the items with the largest totals, or the smallest.
     Top { by: PivotTop, smallest: bool, amount: String },
     Unsupported,
+}
+impl PivotFilterKind {
+    /// Whether the filter looks at the items themselves, not at their totals.
+    pub fn by_item(&self) -> bool {
+        matches!(self, Self::Label(_) | Self::Date(_) | Self::Period { .. })
+    }
+}
+/// The first day of the period `period` around the day `today` and the day after its last, as serial numbers of the 1900
+/// date system. Weeks begin on Sunday. `None` for a period that does not move with today.
+///
+/// Excel 16.0.20625 writes these as `val` and `maxVal` (23 December 2026, dc-2y7n7).
+pub fn period_days(period: &str, today: i64) -> Option<(i64, i64)> {
+    let (year, month, _) = date_of(today);
+    let month_start = |shift: i64| {
+        let months = year * 12 + month - 1 + shift;
+        serial_of(months.div_euclid(12), months.rem_euclid(12) + 1, 1)
+    };
+    match period {
+        "yesterday" => return Some((today - 1, today)),
+        "today" => return Some((today, today + 1)),
+        "tomorrow" => return Some((today + 1, today + 2)),
+        "yearToDate" => return Some((serial_of(year, 1, 1), today + 1)),
+        _ => {}
+    }
+    let (shift, unit) = [("last", -1), ("this", 0), ("next", 1)].into_iter()
+        .find_map(|(word, shift)| Some((shift, period.strip_prefix(word)?)))?;
+    Some(match unit {
+        "Week" => {
+            let sunday = today - (today - 1).rem_euclid(7) + 7 * shift;
+            (sunday, sunday + 7)
+        }
+        "Month" => (month_start(shift), month_start(shift + 1)),
+        "Quarter" => {
+            let first = 3 * shift - (month - 1) % 3;
+            (month_start(first), month_start(first + 3))
+        }
+        "Year" => (serial_of(year + shift, 1, 1), serial_of(year + shift + 1, 1, 1)),
+        _ => return None,
+    })
+}
+/// The first and last month of a period that is the same in every year: `Q1` to `Q4` and `M1` to `M12`.
+pub fn period_months(period: &str) -> Option<(i64, i64)> {
+    let number = |rest: &str, high: i64| {
+        rest.parse::<i64>().ok().filter(|number| (1..=high).contains(number) && number.to_string() == rest)
+    };
+    if let Some(quarter) = period.strip_prefix('Q').and_then(|rest| number(rest, 4)) {
+        return Some((quarter * 3 - 2, quarter * 3));
+    }
+    period.strip_prefix('M').and_then(|rest| number(rest, 12)).map(|month| (month, month))
 }
 /// How much a Top 10 filter keeps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -220,6 +276,21 @@ impl PivotTest {
         (PivotTest::Between, "Between"),
         (PivotTest::NotBetween, "NotBetween"),
     ];
+    /// The tests of dates and their names in a file, which follow `date`.
+    pub const DATE_NAMES: [(PivotTest, &'static str); 8] = [
+        (PivotTest::Equal, "Equal"),
+        (PivotTest::NotEqual, "NotEqual"),
+        (PivotTest::Less, "OlderThan"),
+        (PivotTest::LessOrEqual, "OlderThanOrEqual"),
+        (PivotTest::Greater, "NewerThan"),
+        (PivotTest::GreaterOrEqual, "NewerThanOrEqual"),
+        (PivotTest::Between, "Between"),
+        (PivotTest::NotBetween, "NotBetween"),
+    ];
+    /// The test's name in a file, for dates.
+    pub fn date_name(self) -> &'static str {
+        Self::DATE_NAMES.iter().find(|(test, _)| *test == self).map_or("", |(_, name)| name)
+    }
     /// The test's name in a file.
     pub fn name(self) -> &'static str {
         Self::NAMES.iter().find(|(test, _)| *test == self).map_or("", |(_, name)| name)
@@ -294,7 +365,53 @@ pub enum PivotItem {
     },
 }
 
+/// The year, month and day of a serial number of the 1900 date system, from 1900-03-01.
+pub fn date_of(serial: i64) -> (i64, i64, i64) {
+    let z = serial - 25_569 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(month <= 2), month, day)
+}
+
+/// The serial number of a day in the 1900 date system, from 1900-03-01.
+fn serial_of(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468 + 25_569
+}
+
 impl PivotItem {
+    /// The date item of a serial number in the 1900 date system, as [`PivotItem::date_serial`] reads it back, to the
+    /// millisecond. `None` for a number that is no date from 1900-03-01 to the end of 9999.
+    pub fn of_date_serial(serial: f64) -> Option<Self> {
+        const DAY: f64 = 86_400_000.;
+        if !(61. ..2_958_466.).contains(&serial) {
+            return None;
+        }
+        let milliseconds = (serial * DAY).round() as i64;
+        let (days, rest) = (milliseconds.div_euclid(DAY as i64), milliseconds.rem_euclid(DAY as i64));
+        let (year, month, day) = date_of(days);
+        if year > 9999 {
+            return None;
+        }
+        let (seconds, thousandths) = (rest / 1000, rest % 1000);
+        let mut text = format!(
+            "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60
+        );
+        if thousandths > 0 {
+            text += &format!(".{thousandths:03}");
+        }
+        Some(PivotItem::Date(text))
+    }
+
     /// The Excel serial number of a cache date item (ISO 8601 date and optional time, 1900 date
     /// system, from 1900-03-01), so dates order and compare with the numbers a source holds.
     pub fn date_serial(&self) -> Option<f64> {
@@ -311,13 +428,7 @@ impl PivotItem {
         let hours = t.next()?.parse::<f64>().ok()?;
         let minutes = t.next().map_or(Some(0.), |p| p.parse::<f64>().ok())?;
         let seconds = t.next().map_or(Some(0.), |p| p.parse::<f64>().ok())?;
-        let y = if m <= 2 { y - 1 } else { y };
-        let era = y.div_euclid(400);
-        let yoe = y - era * 400;
-        let mp = (m + 9) % 12;
-        let doy = (153 * mp + 2) / 5 + day - 1;
-        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-        let days = era * 146_097 + doe - 719_468 + 25_569;
+        let days = serial_of(y, m, day);
         if days < 61 {
             return None;
         }

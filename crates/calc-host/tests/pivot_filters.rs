@@ -284,6 +284,11 @@ fn dc_2y7n7__two_value_filters_run_in_the_order_they_were_set() {
 
 /// A new PivotTable at T5 over `lines`, whose first line has the headings and whose last column is summed.
 fn made(lines: &str, rows: &[u32], columns: &[u32]) -> HostSession {
+    made_with(lines, rows, columns, |_, _| {})
+}
+
+/// The same, after `prepare` has seen the source.
+fn made_with(lines: &str, rows: &[u32], columns: &[u32], prepare: impl Fn(&mut HostSession, GridArea)) -> HostSession {
     let mut book = open(CROSS);
     // The workbook's own PivotTable stands in the way of helpers that take the first one.
     let host = book.host();
@@ -298,6 +303,7 @@ fn made(lines: &str, rows: &[u32], columns: &[u32]) -> HostSession {
             assert!(book.dispatch(SkinIntent::EnterCell { at: last, text: text.into() }).accepted());
         }
     }
+    prepare(&mut book, GridArea::new(CellKey::new(out, 60, 1).unwrap(), last).unwrap());
     let sheet = String::from_utf16_lossy(book.host().model().sheet_by_id(out).unwrap().name().text().utf16_code_units());
     let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotCreateLayout {
         revision: book.host().revision().get(),
@@ -310,6 +316,14 @@ fn made(lines: &str, rows: &[u32], columns: &[u32]) -> HostSession {
     }));
     assert!(receipt.accepted(), "{receipt:?}");
     book
+}
+
+/// The first column of the source as dates.
+fn as_dates(book: &mut HostSession, source: GridArea) {
+    let column = GridArea::new(source.first(), CellKey::new(source.first().sheet(), source.last().row(), source.first().column()).unwrap());
+    let patch = calc_host::FormatPatch { number_format: Some("yyyy-mm-dd".into()), ..Default::default() };
+    let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::FormatCells { areas: vec![column.unwrap()], patch }));
+    assert!(receipt.accepted(), "{receipt:?}");
 }
 
 /// The labels of the rows, without the headers and the grand total.
@@ -439,4 +453,172 @@ fn dc_2y7n7__a_filter_goes_along_with_its_field_until_the_page_area() {
         set_layout(&mut again, vec![0, 1], vec![]).unwrap();
         assert_eq!(total(&again), if kept { "10" } else { "120" }, "{rule:?}");
     }
+}
+
+/// Excel writes the label of a date item as its serial number, in the number format of the source's cells, which stands in
+/// the cache field and in the PivotTable field (its own workbooks: fixtures m1-calculation pvt_blank_line_compact_columns
+/// and m8-axes).
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__dates_stay_dates_on_the_rows_and_columns_of_a_pivot_table() {
+    let lines = "D,S,N 46059,u,1 46027,u,2 46027,v,3 46022,v,4";
+    let labels = |book: &HostSession| {
+        let host = book.host();
+        let area = area(book);
+        let mut found = Vec::new();
+        for row in area.first().row()..=area.last().row() {
+            for column in area.first().column()..=area.last().column() {
+                let at = CellKey::new(area.first().sheet(), row, column).unwrap();
+                let id = host.number_format_id(at).unwrap();
+                if id != 0 {
+                    found.push((row, column, id));
+                }
+            }
+        }
+        found
+    };
+    let source_format = |book: &HostSession| {
+        book.host().number_format_id(CellKey::new(area(book).first().sheet(), 61, 1).unwrap()).unwrap()
+    };
+    let mut book = made_with(lines, &[0], &[1], as_dates);
+    let format = source_format(&book);
+    assert_ne!(format, 0);
+    assert_eq!(names(&book), "46022 46027 46059");
+    let first = area(&book).first();
+    let rows: Vec<_> = (2..5).map(|row| (first.row() + row, first.column(), format)).collect();
+    assert_eq!(labels(&book), rows);
+    let arrow = |book: &HostSession| calc_host::pivot_arrows(book.host(), first.sheet()).into_iter()
+        .find(|arrow| arrow.fields.contains(&0)).unwrap().at;
+    let listed = |book: &HostSession| calc_host::pivot_field_choices(book.host(), arrow(book), Some(0)).unwrap().items
+        .into_iter().map(|item| item.1).collect::<Vec<_>>();
+    let shown = listed(&book);
+    assert_eq!(shown, ["2025-12-31", "2026-01-05", "2026-02-06"]);
+
+    let file = saved(&mut book);
+    let pivots = book.host().model().definitions().pivots();
+    let caches = pivots.caches.caches[&pivots.tables().next().unwrap().cache_id].part.clone();
+    let xml = part_text(&file, &caches);
+    for part in ["<d v=\"2026-02-06T00:00:00\"/><d v=\"2026-01-05T00:00:00\"/><d v=\"2025-12-31T00:00:00\"/>",
+        "containsDate=\"1\"", &format!("numFmtId=\"{format}\"")] {
+        assert!(xml.contains(part), "{part} in {xml}");
+    }
+    let mut again = open(&file);
+    refresh(&mut again).unwrap();
+    assert_eq!((names(&again).as_str(), labels(&again), listed(&again)), ("46022 46027 46059", rows, shown));
+
+    // On the columns, and gone again: no cell keeps the format of a label it has no more.
+    set_layout(&mut again, vec![1], vec![0]).unwrap();
+    assert_eq!(labels(&again), (1..4).map(|column| (first.row() + 1, first.column() + column, format)).collect::<Vec<_>>());
+    set_layout(&mut again, vec![1], vec![]).unwrap();
+    assert_eq!(names(&again), "u v");
+    let whole = GridArea::new(first, CellKey::new(first.sheet(), first.row() + 8, first.column() + 8).unwrap()).unwrap();
+    assert!((whole.first().row()..=whole.last().row()).flat_map(|row| (first.column()..=whole.last().column())
+        .map(move |column| CellKey::new(first.sheet(), row, column).unwrap()))
+        .all(|at| again.host().number_format_id(at) == Some(0)));
+}
+
+/// The types, criteria and days of the file, and the days moving with each new layout but not with opening: Excel
+/// 16.0.20625, 23 December 2026 (dc-2y7n7).
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__date_filters_show_and_save_what_excel_does() {
+    // 2025-12-22, 2026-02-06, 2026-12-18, 2026-12-22, 2026-12-23, 2027-01-04.
+    let lines = "D,S,N 46013,u,1 46059,u,2 46374,v,3 46378,v,4 46379,u,5 46391,v,6";
+    let date = |test, operand: &str, upper: Option<&str>| {
+        PivotRule::Date(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) })
+    };
+    let period = |name: &str| PivotRule::Period(name.into());
+    let custom = |kind: &str, both: bool, criteria: &[(&str, &str)]| {
+        let mut tags = vec!["filters count=\"1\"".to_owned(), format!("filter evalOrder=\"-1\" fld=\"0\" type=\"{kind}\""),
+            "autoFilter ref=\"A1\"".into(), "filterColumn colId=\"0\"".into(),
+            if both { "customFilters and=\"1\"".into() } else { "customFilters".into() }];
+        tags.extend(criteria.iter().map(|(operator, value)| if operator.is_empty() {
+            format!("customFilter val=\"{value}\"")
+        } else {
+            format!("customFilter operator=\"{operator}\" val=\"{value}\"")
+        }));
+        tags
+    };
+    let dynamic = |name: &str, days: Option<(u32, u32)>| {
+        let days = days.map_or(format!("type=\"{name}\""), |(first, end)| format!("maxVal=\"{end}\" type=\"{name}\" val=\"{first}\""));
+        vec!["filters count=\"1\"".to_owned(), format!("filter evalOrder=\"-1\" fld=\"0\" type=\"{name}\""),
+            "autoFilter ref=\"A1\"".into(), "filterColumn colId=\"0\"".into(), format!("dynamicFilter {days}")]
+    };
+    let arrow = |book: &HostSession| calc_host::pivot_arrows(book.host(), area(book).first().sheet()).into_iter()
+        .find(|arrow| arrow.fields.contains(&0)).unwrap().at;
+    let filter = |book: &mut HostSession, rule: PivotRule| {
+        let edits = calc_host::prepare_pivot_rule(book.host(), arrow(book), 0, Some(rule)).unwrap().unwrap();
+        commit(book, edits);
+    };
+    let written = |book: &mut HostSession| {
+        let part = book.host().model().definitions().pivots().tables().next().unwrap().part.clone();
+        let file = saved(book);
+        (tags(&part_text(&file, &part), "filters"), file)
+    };
+    use PivotTest::*;
+    let cases = [
+        (date(Equal, "46374", None), "46374", custom("dateEqual", false, &[("", "46374")])),
+        (date(NotEqual, "46374", None), "46013 46059 46378 46379 46391", custom("dateNotEqual", false, &[("notEqual", "46374")])),
+        (date(Less, "46374", None), "46013 46059", custom("dateOlderThan", false, &[("lessThan", "46374")])),
+        (date(LessOrEqual, "46374", None), "46013 46059 46374", custom("dateOlderThanOrEqual", false, &[("lessThanOrEqual", "46374")])),
+        (date(Greater, "46378", None), "46379 46391", custom("dateNewerThan", false, &[("greaterThan", "46378")])),
+        (date(GreaterOrEqual, "46378", None), "46378 46379 46391", custom("dateNewerThanOrEqual", false, &[("greaterThanOrEqual", "46378")])),
+        (date(Between, "46374", Some("46382")), "46374 46378 46379",
+            custom("dateBetween", true, &[("greaterThanOrEqual", "46374"), ("lessThanOrEqual", "46382")])),
+        (date(NotBetween, "46374", Some("46382")), "46013 46059 46391",
+            custom("dateNotBetween", false, &[("lessThan", "46374"), ("greaterThan", "46382")])),
+        (period("yesterday"), "46378", dynamic("yesterday", Some((46378, 46379)))),
+        (period("today"), "46379", dynamic("today", Some((46379, 46380)))),
+        (period("lastWeek"), "46374", dynamic("lastWeek", Some((46369, 46376)))),
+        (period("thisMonth"), "46374 46378 46379", dynamic("thisMonth", Some((46357, 46388)))),
+        (period("nextQuarter"), "46391", dynamic("nextQuarter", Some((46388, 46478)))),
+        (period("lastYear"), "46013", dynamic("lastYear", Some((45658, 46023)))),
+        (period("yearToDate"), "46059 46374 46378 46379", dynamic("yearToDate", Some((46023, 46380)))),
+        (period("Q1"), "46059 46391", dynamic("Q1", None)),
+        (period("M12"), "46013 46374 46378 46379", dynamic("M12", None)),
+        (period("tomorrow"), "", dynamic("tomorrow", Some((46380, 46381)))),
+    ];
+    let mut book = made_with(lines, &[0], &[1], as_dates);
+    let refused = calc_host::prepare_pivot_rule(book.host(), arrow(&book), 0, Some(period("today"))).unwrap_err();
+    assert!(refused.contains("clock"), "{refused}");
+    book.set_clock(Some(46379.6));
+    for (rule, kept, tags) in cases {
+        filter(&mut book, rule.clone());
+        assert_eq!(names(&book), kept, "{rule:?}");
+        let (found, file) = written(&mut book);
+        assert_eq!(found, tags, "{rule:?}");
+        let again = open(&file);
+        let choices = calc_host::pivot_field_choices(again.host(), arrow(&again), Some(0)).unwrap();
+        assert!((choices.by_date, choices.by_label) == (true, false));
+        match (&choices.rules[..], &rule) {
+            ([PivotRule::Period(name)], PivotRule::Period(set)) => assert_eq!(name, set),
+            ([PivotRule::Date(_)], PivotRule::Date(_)) => {}
+            other => panic!("{other:?}"),
+        }
+        // What the menu states sets the same filter again.
+        filter(&mut book, choices.rules[0].clone());
+        assert_eq!((names(&book).as_str(), written(&mut book).0), (kept, tags), "{rule:?}");
+    }
+
+    // Opened on another day, the file shows the day it was saved. A refresh moves it, and so does a sort.
+    filter(&mut book, period("today"));
+    let file = written(&mut book).1;
+    let day = |book: &mut HostSession| written(book).0.pop().unwrap();
+    for sorted in [false, true] {
+        let mut later = open(&file);
+        later.set_clock(Some(46391.2));
+        assert_eq!(names(&later), "46379");
+        assert_eq!(day(&mut later), "dynamicFilter maxVal=\"46380\" type=\"today\" val=\"46379\"");
+        if sorted {
+            sort_labels(&mut later);
+        } else {
+            refresh(&mut later).unwrap();
+        }
+        assert_eq!(names(&later), "46391");
+        assert_eq!(day(&mut later), "dynamicFilter maxVal=\"46392\" type=\"today\" val=\"46391\"");
+    }
+}
+
+fn sort_labels(book: &mut HostSession) {
+    on_arrow(book, 0, |host, at| calc_host::prepare_pivot_sort(host, at, 0, PivotSort::Sorted { descending: true, by: None }));
 }

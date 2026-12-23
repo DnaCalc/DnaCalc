@@ -209,6 +209,7 @@ fn pivot_items(
         }),
         measures: choices.measures,
         by_label: choices.by_label,
+        by_date: choices.by_date,
         by_value: choices.by_value,
         rules: choices.rules.into_iter().map(|rule| crate::pivot_rule::from_host(rule, |number| {
             let decimal = host.options().locale.as_ref().map_or(".", |profile| profile.decimal_separator);

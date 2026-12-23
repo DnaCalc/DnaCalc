@@ -27,6 +27,20 @@ pub(super) fn axis_item(kind: &str, repeat: u32, indexes: Vec<u32>) -> PivotAxis
         ..Default::default()
     }
 }
+/// Write a group's label, and note the number format of its cell where the label is a number or a date.
+fn put_label(
+    cells: &mut BTreeMap<(u32, u32), CalcValue>,
+    formats: &mut BTreeMap<(u32, u32), u32>,
+    at: (u32, u32),
+    group: &Group,
+) -> Result<(), PivotIssue> {
+    let value = group_label(group)?;
+    if let Some(format) = group.format.filter(|_| matches!(value.core_ref(), calc_value::CoreRef::Number(_))) {
+        formats.insert(at, format);
+    }
+    cells.insert(at, value);
+    Ok(())
+}
 fn group_label(group: &Group) -> Result<CalcValue, PivotIssue> {
     if let Some(caption) = &group.caption {
         return Ok(plain_text(caption));
@@ -77,6 +91,7 @@ pub(super) struct Walk<'a> {
     /// Tabular: how many leading levels of the current path already show their labels.
     pub(super) printed: usize,
     pub(super) cells: BTreeMap<(u32, u32), CalcValue>,
+    label_formats: BTreeMap<(u32, u32), u32>,
     pub(super) axis: Vec<PivotAxisItem>,
     /// Output rows that carry a value and the field-item path defining their total.
     pub(super) row_paths: Vec<(u32, Vec<usize>, Option<usize>, Option<&'static str>)>,
@@ -153,8 +168,7 @@ impl AxisVisitor for Walk<'_> {
         if level + 1 == depth {
             match self.form {
                 Form::Compact | Form::Outline => {
-                    self.cells
-                        .insert((self.r, label_column), group_label(group)?);
+                    put_label(&mut self.cells, &mut self.label_formats, (self.r, label_column), group)?;
                     self.cells.insert((self.r, self.value_column), total);
                     let mut item = axis_item("data", level as u32, vec![x]);
                     item.data_index = data_index;
@@ -170,8 +184,7 @@ impl AxisVisitor for Walk<'_> {
                             indexes.push(self.position[l][gl].expect("visible group"));
                         }
                         if l >= from || self.fill_down {
-                            self.cells
-                                .insert((self.r, l as u32), group_label(&self.levels[l][gl])?);
+                            put_label(&mut self.cells, &mut self.label_formats, (self.r, l as u32), &self.levels[l][gl])?;
                         }
                     }
                     self.cells.insert((self.r, self.value_column), total);
@@ -189,8 +202,7 @@ impl AxisVisitor for Walk<'_> {
         }
         match self.form {
             Form::Compact | Form::Outline => {
-                self.cells
-                    .insert((self.r, label_column), group_label(group)?);
+                put_label(&mut self.cells, &mut self.label_formats, (self.r, label_column), group)?;
                 if self.subtotal_top
                     && self.subtotal_on[level]
                     && (self.custom_subtotals.is_empty() || level != self.custom_level)
@@ -1032,6 +1044,7 @@ pub(super) fn render_axes(
                     old: 0,
                     hidden: false,
                     caption: None,
+                    format: None,
                 }])
             } else if field == usize::MAX {
                 Ok(table
@@ -1050,6 +1063,7 @@ pub(super) fn render_axes(
                         old: i,
                         hidden: false,
                         caption: None,
+                        format: None,
                     })
                     .collect())
             } else {
@@ -1698,6 +1712,7 @@ pub(super) fn render_axes(
         1
     };
     let mut cells = BTreeMap::<(u32, u32), CalcValue>::new();
+    let mut label_formats = BTreeMap::new();
     let caption = |m: usize| {
         table.data_fields[m].name.clone().unwrap_or_else(|| {
             cache.fields[table.data_fields[m].field as usize]
@@ -1859,11 +1874,13 @@ pub(super) fn render_axes(
         } else {
             for depth in repeat..entry.path.len() {
                 let level = &levels[depth];
-                let value = match level.field {
-                    Some(_) => group_label(&level.groups[entry.path[depth]])?,
-                    None => plain_text(&caption(entry.path[depth])),
-                };
-                cells.insert((1 + depth as u32, column), value);
+                let at = (1 + depth as u32, column);
+                match level.field {
+                    Some(_) => put_label(&mut cells, &mut label_formats, at, &level.groups[entry.path[depth]])?,
+                    None => {
+                        cells.insert(at, plain_text(&caption(entry.path[depth])));
+                    }
+                }
             }
         }
         let indexes = if entry.kind == "grand" {
@@ -2527,6 +2544,7 @@ pub(super) fn render_axes(
             r: header,
             printed: 0,
             cells: BTreeMap::new(),
+            label_formats: BTreeMap::new(),
             axis: Vec::new(),
             row_paths: Vec::new(),
             collect_paths: true,
@@ -2540,6 +2558,7 @@ pub(super) fn render_axes(
             value_kinds: &value_kinds,
         };
         walk.visit(&mut Vec::new())?;
+        label_formats.append(&mut walk.label_formats);
         for ((row, column), value) in walk.cells {
             if column < label_width {
                 cells.insert((row, column), value);
@@ -2621,7 +2640,7 @@ pub(super) fn render_axes(
                 continue;
             }
             if !root_only {
-                cells.insert((r, 0), group_label(group)?);
+                put_label(&mut cells, &mut label_formats, (r, 0), group)?;
             } else if column_root {
                 cells.insert((r, 0), plain_text(&caption(0)));
             }
@@ -2865,6 +2884,12 @@ pub(super) fn render_axes(
             next.fields[field].items = rebuild(field, &level.groups, &level.positions, true);
         }
     }
+    // Excel states the format of every date field, also of one that is not in the table.
+    for (field, changed) in next.fields.iter_mut().enumerate() {
+        if let Some(format) = super::records::label_format(table, cache, field) {
+            changed.attributes.insert("numFmtId".into(), format.to_string());
+        }
+    }
     next.row_items = axis;
     // A rows-only layout has the one empty column item Excel writes (`<colItems count="1"><i/></colItems>`), also
     // when a layout change took the column fields away (m5 lay-clean-two-rows). A definition saved without the
@@ -2899,7 +2924,13 @@ pub(super) fn render_axes(
             )
         })
         .collect();
-    let mut number_formats = BTreeMap::new();
+    let mut number_formats: BTreeMap<_, _> = label_formats
+        .into_iter()
+        .map(|((row, col), format)| {
+            (CellKey::new(first.sheet(), first.row() + row, first.column() + col).expect("validated bounds"), format)
+        })
+        .filter(|&(at, _)| next.area.contains(at))
+        .collect();
     let Some(measure) = measure else {
         return Ok(PivotLayout {
             table: next,
