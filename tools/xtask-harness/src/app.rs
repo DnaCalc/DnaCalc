@@ -2722,7 +2722,7 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
         Action::Wait(check) => wait_for(app, session, check, settle()).map_or(Ok(()), Err),
         Action::WaitWorkbook(check) => wait_for(app, session, check, Duration::from_secs(120)).map_or(Ok(()), Err),
         Action::Print(selection) => {
-            act_click(app, session, ".dna-ribbon-tabs [data-command='file.page']")?;
+            act_click(app, session, "[data-ribbon-tab=f]")?;
             act_click(app, session, "[data-dnacalc=file-page] [data-command='file.print']")?;
             if *selection {
                 const SCOPE: &str = "[data-dnacalc='print-scope'] option[value='selection']";

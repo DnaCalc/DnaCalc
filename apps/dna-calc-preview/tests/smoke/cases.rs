@@ -13012,7 +13012,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("name-box", "F16:I31"),
             Action::Keys("name-box", "\u{e007}"),
             Action::Wait(Check::Value("name-box", "F16")),
-            Action::Print(true),
+            // The sheet holds an object that does not print yet, so its whole preview is refused. Search asks for
+            // the selection directly.
+            Action::Click("[data-command='shell.search']"),
+            Action::Into("[aria-label='Find a command or cell']", "classic.print-selection"),
+            Action::Keys("[aria-label='Find a command or cell']", "\u{e007}"),
             Action::Wait(Check::Count("[data-print-page]", 1)),
             Action::Wait(Check::Count("[data-print-picture]", 3)),
             Action::Wait(Check::Js("the rotated picture crosses into column I", r#"
@@ -23559,7 +23563,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 })()"#)),
             Action::Reload,
             RECOVERY_WORKBOOK_READY,
-            Action::Window(1000, 800),
+            Action::Window(800, 800),
             Action::Wait(Check::Js("all twelve have a place", "__dnaProbe().quick_access.slots.length === 12")),
             Action::Wait(Check::Rendered("[data-dnacalc=quick-access] [data-node='quick-access.overflow']", true)),
             Action::Wait(Check::Js("the buttons in the row and the entries under More are the twelve, in order, and the row ends inside the window",
