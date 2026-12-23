@@ -113,11 +113,15 @@ mod recalc;
 mod result;
 mod results;
 pub use results::ResultStorageStats;
+#[cfg(feature = "schedule-trace")]
+mod schedule_trace;
 mod slots;
 mod spill;
 mod state;
 mod structural;
 mod work_count;
+#[cfg(feature = "schedule-trace")]
+pub use schedule_trace::{ScheduleRecord, ScheduleStep, record_schedule, take_schedule};
 #[cfg(feature = "growth-counts")]
 pub use work_count::{GrowthWork, take_growth_work};
 pub use work_count::{SpillWork, take_spill_work};

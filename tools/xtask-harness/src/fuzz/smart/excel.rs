@@ -116,6 +116,10 @@ pub trait Excel {
     fn alone(&mut self, cells: &Map<String, Value>, formula: &str) -> Result<Reading, Failure>;
     /// The settings its answers come with, as an answered set records them.
     fn settings(&self) -> &Value;
+    /// Whether an easy question is answered at once. If not, the machine is under load and no question is to blame.
+    fn quick(&mut self) -> bool;
+    /// How often a question kept Excel busy past its deadline or ended it so far.
+    fn misses(&self) -> usize;
     /// The seconds of Excel's time used so far.
     fn spent(&self) -> f64;
 }
@@ -127,6 +131,7 @@ pub struct Live {
     /// While one of these files is there, nothing is asked.
     holds: Vec<PathBuf>,
     spent: f64,
+    misses: usize,
 }
 
 impl Live {
@@ -135,9 +140,7 @@ impl Live {
     pub fn new(client: Client, culture: &str, holds: Vec<PathBuf>, pause: Duration) -> Result<Self, String> {
         let mut tries = 0;
         let reading = loop {
-            // The service bars a question for an hour once it has missed the deadline, so no two are alike.
-            let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-            let formula = format!("=NOW()+0*{}", since.as_millis());
+            let formula = unlike("NOW()");
             let why = match ask(&client, &[Question { cells: &Map::new(), formula: &formula }], Duration::from_secs(60)).remove(0) {
                 Ok(reading) => break reading,
                 Err(why) => why,
@@ -155,7 +158,14 @@ impl Live {
         if given != culture {
             return Err(format!("Excel answers with the culture {given}, not {culture}; see --culture"));
         }
-        Ok(Self { client, settings, holds, spent: 0.0 })
+        Ok(Self { client, settings, holds, spent: 0.0, misses: 0 })
+    }
+
+    /// What went wrong with a question that took `took`; a missed deadline is counted.
+    fn failed(&mut self, why: Failure, took: Duration) -> Failure {
+        let why = barred(why, took);
+        self.misses += usize::from(matches!(why, Failure::Deadline(_) | Failure::ExcelEnded(_)));
+        why
     }
 
     fn held(&self) -> Result<(), Failure> {
@@ -164,6 +174,13 @@ impl Live {
             None => Ok(()),
         }
     }
+}
+
+/// `term` in a formula no one has asked before: the service bars a question for an hour once it has missed the
+/// deadline.
+fn unlike(term: &str) -> String {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    format!("={term}+0*{}", since.as_millis())
 }
 
 /// A deadline missed at once is an earlier one: the service bars the question for an hour. That says nothing
@@ -182,7 +199,7 @@ impl Excel for Live {
         let started = Instant::now();
         let reply = ask_sheet(&self.client, &cells, &formulas, WAIT);
         self.spent += started.elapsed().as_secs_f64();
-        let (answers, environment) = reply.map_err(|why| barred(why, started.elapsed()))?;
+        let (answers, environment) = reply.map_err(|why| self.failed(why, started.elapsed()))?;
         if other_settings(&environment, &self.settings).is_some() {
             return Ok(vec![Err("an Excel with other settings answered".to_owned()); cases.len()]);
         }
@@ -197,11 +214,20 @@ impl Excel for Live {
         let started = Instant::now();
         let reading = ask(&self.client, &[Question { cells, formula }], WAIT).remove(0);
         self.spent += started.elapsed().as_secs_f64();
-        let reading = reading.map_err(|why| barred(why, started.elapsed()))?;
+        let reading = reading.map_err(|why| self.failed(why, started.elapsed()))?;
         match other_settings(&reading.environment, &self.settings) {
             Some(other) => Err(other),
             None => Ok(reading),
         }
+    }
+
+    fn quick(&mut self) -> bool {
+        let started = Instant::now();
+        self.alone(&Map::new(), &unlike("1")).is_ok() && started.elapsed() < Duration::from_secs(5)
+    }
+
+    fn misses(&self) -> usize {
+        self.misses
     }
 
     fn settings(&self) -> &Value {

@@ -91,6 +91,8 @@ fn authored_dynamic_formula(
     text: &str,
     scope: NameScope,
 ) -> Result<String, String> {
+    let written = crate::shown::written_references(host.model(), text);
+    let text = written.as_deref().unwrap_or(text);
     let formula = calc_doc_model::FormulaText::with_form(
         calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()),
         calc_doc_model::FormulaForm::Dynamic,

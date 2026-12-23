@@ -1,0 +1,33 @@
+{
+  "case": "circular-reference-on-threads",
+  "description": "as built: the recalculation failed: the formula at CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 11, column: 3 } read CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 5, column: 1 }, which this recalculation had not evaluated yet",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "circular-reference-on-threads",
+    "detail": "as built: the recalculation failed: the formula at CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 11, column: 3 } read CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 5, column: 1 }, which this recalculation had not evaluated yet",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "threads",
+    "seed": 101,
+    "signature": "threads | calculation: the recalculation failed: the formula at CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: # } read C"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A5": "=SUM(C4:INDEX(D11:F11,3))",
+          "B3": "=1",
+          "C10": "=MATCH(1,B2:C7)",
+          "C11": "=A5"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

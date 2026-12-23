@@ -1,9 +1,9 @@
-//! Discrepancy clustering, minimal representative selection, and WitnessSet export (`dc-ztvv.21`).
+//! Comparing two answers, and the differences written as a witness set (`dc-ztvv.21`).
 //!
 //! Enforces the bank rule (owner 2026-11-21): ONLY inputs where Excel's answer differed from
 //! DNA Calc's frozen prediction are exported to `bank-rows/<FUNC>.json` (`dnacalc-witness-set/1`).
 
-use super::rng::{canonical_case_key, parse_hex_bits};
+use super::rng::canonical_case_key;
 use super::steer::FuzzCase;
 use calc_verdict::{Severity, WITNESS_SET_FORMAT, WitnessInvocation, decode_result};
 use serde_json::{Map, Value, json};
@@ -26,8 +26,6 @@ pub enum RowOutcome {
     Matched,
     Discrepancy {
         expected: String,
-        severity: Severity,
-        ulp: Option<u64>,
     },
     /// DNA Calc's witness/invocation path refused or faulted (`fault:*`): a harness coverage gap,
     /// counted per function in coverage tables and failure totals, never banked or clustered.
@@ -49,10 +47,7 @@ pub enum RowOutcome {
 pub struct DiscrepancyRow {
     pub case: FuzzCase,
     pub expected: String,
-    pub severity: Severity,
-    pub ulp: Option<u64>,
     pub env_id: String,
-    pub cluster_key: String,
 }
 
 /// Compare Excel's encoded result against DNA Calc's frozen prediction using `calc_verdict::Severity`.
@@ -64,171 +59,6 @@ pub fn judge_pair(expected: &str, actual: &str) -> (Severity, Option<u64>) {
         (Ok(e), Ok(a)) => Severity::of(&e, &a),
         _ => (Severity::Structural, None),
     }
-}
-
-fn ulp_bucket(severity: Severity, ulp: Option<u64>) -> &'static str {
-    match (severity, ulp) {
-        (Severity::LastBit, Some(1)) => "1ulp",
-        (Severity::LastBit, _) => "2..4ulp",
-        (Severity::Numeric, Some(u)) if u <= 32 => "5..32ulp",
-        (Severity::Numeric, _) => "33..1024ulp",
-        (Severity::Gross, _) => "gross",
-        (Severity::Structural, _) => "structural",
-        (Severity::Exact, _) => "exact",
-    }
-}
-
-fn result_kind_label(encoded: &str) -> String {
-    if encoded.starts_with("0x") {
-        "number".to_owned()
-    } else if let Some(err) = encoded.strip_prefix("error:") {
-        format!("error:{err}")
-    } else if encoded.starts_with("logical:") {
-        "logical".to_owned()
-    } else if encoded.starts_with("text:") {
-        "text".to_owned()
-    } else if encoded.starts_with("array:") {
-        "array".to_owned()
-    } else if let Some(fault) = encoded.strip_prefix("fault:") {
-        format!("fault:{fault}")
-    } else {
-        "other".to_owned()
-    }
-}
-
-/// Compute a semantic feature signature to separate genuinely distinct root causes within the same
-/// severity/kind bucket (e.g. RATE flat-secant vs negative-period overflow vs 200-iter cutoff vs
-/// tiny-cashflow underflow vs ordinary negative-fraction POWER rounding).
-pub fn feature_signature(function: &str, case: &FuzzCase, expected: &str) -> String {
-    let args = &case.args;
-    let trace = &case.trace;
-    match function {
-        "RATE" => {
-            let nper = args.first().and_then(parse_hex_bits).map(f64::from_bits);
-            let nper_cls = match nper {
-                None => "nonnum_nper",
-                Some(n) if n == 0.0 => "nper_zero",
-                Some(n) if n < -1e4 => "nper_neg_huge",
-                Some(n) if n < 0.0 && n.fract() != 0.0 => "nper_neg_frac",
-                Some(n) if n < 0.0 => "nper_neg_int",
-                Some(n) if n.fract() != 0.0 => "nper_pos_frac",
-                Some(_) => "nper_pos_int",
-            };
-            let timing = args
-                .get(4)
-                .and_then(parse_hex_bits)
-                .map(f64::from_bits)
-                .is_some_and(|t| t != 0.0);
-            let timing_cls = if timing { "beg" } else { "end" };
-            let mag = args
-                .iter()
-                .take(4)
-                .filter_map(parse_hex_bits)
-                .map(|b| f64::from_bits(b).abs())
-                .filter(|&v| v > 0.0 && v.is_finite())
-                .fold((f64::INFINITY, 0.0_f64), |(mn, mx), v| (mn.min(v), mx.max(v)));
-            let scale_cls = if mag.0 < 1e-280 {
-                "tiny_underflow"
-            } else if mag.1 > 1e280 {
-                "huge_overflow"
-            } else if expected
-                .starts_with("0x")
-                && parse_hex_bits(&Value::String(expected.to_owned()))
-                    .is_some_and(|b| f64::from_bits(b).abs() >= 536_870_912.0)
-                || trace.has_bit(26)
-                || trace.has_bit(27)
-            {
-                "huge_root"
-            } else {
-                "normal_scale"
-            };
-            let solver_cls = if trace.has_bit(14) || trace.has_bit(15) {
-                "neg_period_overflow"
-            } else if trace.has_bit(11) {
-                "double_flat"
-            } else if trace.has_bit(6) {
-                "flat_nudge"
-            } else if trace.has_bit(12) {
-                "daz_div0"
-            } else if trace.iterations >= 200 {
-                "iter200"
-            } else if trace.has_bit(0) || trace.has_bit(25) {
-                "neg_one_edge"
-            } else {
-                "regular_secant"
-            };
-            format!("{nper_cls}|{timing_cls}|{scale_cls}|{solver_cls}")
-        }
-        "IRR" => {
-            let retry = if trace.has_bit(2) {
-                "r0"
-            } else if trace.has_bit(3) {
-                "r1_0.1"
-            } else if trace.has_bit(4) {
-                "r2_-0.1"
-            } else if trace.has_bit(5) {
-                "r3_2/3"
-            } else if trace.has_bit(6) {
-                "all_fail"
-            } else {
-                "early_err"
-            };
-            let iter_cls = if trace.iterations >= 200 {
-                "iter200"
-            } else if trace.has_bit(10) || trace.has_bit(11) || trace.has_bit(12) {
-                "flat_nudge"
-            } else {
-                "regular"
-            };
-            format!("arity={}|{retry}|{iter_cls}", args.len())
-        }
-        "YIELD" => {
-            let period_cls = if trace.has_bit(1) {
-                "n1"
-            } else if trace.has_bit(13) {
-                "iter100"
-            } else if trace.has_bit(7) || trace.has_bit(8) {
-                "neg_base"
-            } else if trace.has_bit(0) {
-                "domain_err"
-            } else {
-                "multi"
-            };
-            let basis = args
-                .get(6)
-                .and_then(parse_hex_bits)
-                .map(|b| f64::from_bits(b).trunc() as i64)
-                .unwrap_or(0);
-            format!("{period_cls}|basis={basis}")
-        }
-        _ => {
-            let has_nonnum = args.iter().any(|a| parse_hex_bits(a).is_none() && !a.is_array());
-            format!(
-                "arity={}|nonnum={has_nonnum}|iter={}",
-                args.len(),
-                if trace.iterations >= 100 { "high" } else { "low" }
-            )
-        }
-    }
-}
-
-/// Build the canonical cluster key for one discrepancy.
-pub fn cluster_key_for(
-    function: &str,
-    case: &FuzzCase,
-    expected: &str,
-    severity: Severity,
-    ulp: Option<u64>,
-) -> String {
-    let e_kind = result_kind_label(expected);
-    let a_kind = result_kind_label(&case.prediction);
-    let kind = if e_kind != a_kind {
-        format!("{e_kind}_vs_{a_kind}")
-    } else {
-        format!("{}:{}", severity.name(), ulp_bucket(severity, ulp))
-    };
-    let feat = feature_signature(function, case, expected);
-    format!("{kind}|{feat}")
 }
 
 pub(super) type BankInputKey = (String, Option<(String, String)>);
@@ -411,11 +241,7 @@ mod tests {
                 outcome_class: "err:Num".to_owned(),
             },
             expected: "0x3fa1b74af437cf1e".to_owned(),
-            severity: Severity::Structural,
-            ulp: None,
             env_id: "b9d22089d2f5".to_owned(),
-            cluster_key: "number_vs_error:Num|nper_pos_int|end|normal_scale|regular_secant"
-                .to_owned(),
         };
         let encoded = encode_witness_set_json(
             "RATE",

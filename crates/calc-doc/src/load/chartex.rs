@@ -257,6 +257,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
     }
     Some(Chart {
         edit_as: None,
+        looks: Default::default(),
         part: part.to_owned(),
         name,
         hidden: false,

@@ -446,7 +446,6 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
         ("SUM(Ja!A1:Ja!B2)", "SUM(Ja!A2:B3)"),
         ("ROWS(A1.:A4)", "ROWS(A2.:A5)"),
         ("ROWS(Ja!A1:.$A$4)", "ROWS(Ja!A2:.$A$4)"),
-        ("ROWS(A4.:.B1)", "ROWS(A5.:.B2)"),
         ("ROWS(A1.:.A1)", "ROWS(A2.:.A2)"),
         ("COLUMNS(A.:.C)", "COLUMNS(A.:.C)"),
         ("ROWS(A.:.A)", "ROWS(A.:.A)"),
@@ -468,6 +467,12 @@ fn r1__a_copy_keeps_the_span_and_the_trim_markers() {
             }
         }
     }
+    // A range written last corner first is copied first corner first, as Excel writes it (dc-v3ikr.6), so its
+    // text does not survive the lossless route.
+    let source = formula_text("ROWS(A4.:.B1)");
+    let (from, to) = (at(f, 5, 3), at(f, 6, 3));
+    assert_eq!(relocate_formula(&root, &source, from, to), Some(formula_text("ROWS(A2.:.B5)")));
+    assert_eq!(relocate_formula_losslessly(&root, &source, from, to), None);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 

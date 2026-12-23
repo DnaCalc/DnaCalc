@@ -132,6 +132,8 @@ pub struct SheetView {
     pub show_zeros: Option<bool>,
     /// Whether outline symbols are shown (`showOutlineSymbols`; Excel defaults to true).
     pub show_outline_symbols: Option<bool>,
+    /// A chart sheet fits its window (`zoomToFit`) rather than having a zoom of its own.
+    pub zoom_to_fit: bool,
 }
 impl SheetView {
     /// The active mode, using Normal for an omitted mode.
