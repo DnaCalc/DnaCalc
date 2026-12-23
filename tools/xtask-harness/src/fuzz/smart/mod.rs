@@ -175,6 +175,9 @@ fn explore(root: &Path, options: &Options) -> Result<(), String> {
             let text: String = candidate.case.shown().chars().take(150).collect();
             println!("  {:>4} {:<28} {text} -> {}", candidate.new, candidate.arm, crate::cell_ask::shown(&answer));
         }
+        if let Some(slow) = explorer.slowest.as_ref().filter(|slow| slow.seconds > 0.1) {
+            println!("  slowest {:.2} s: {}", slow.seconds, slow.case.shown().chars().take(150).collect::<String>());
+        }
         for (candidate, answer) in explorer.faults.iter().take(5) {
             let text: String = candidate.case.shown().chars().take(150).collect();
             println!("  fault {answer}: {text}");

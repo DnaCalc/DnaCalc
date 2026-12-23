@@ -36,6 +36,16 @@ pub fn look(case: &Case, context: &WitnessInvocation) -> Seen {
     Seen { answer, behaviours, seconds }
 }
 
+/// Whether an answer spills over more cells than are read back from Excel (64 rows) or worth its time.
+fn too_large(answer: &str) -> bool {
+    let size = |rest: &str| -> Option<(usize, usize)> {
+        let (rows, rest) = rest.split_once(",\"columns\":")?;
+        Some((rows.parse().ok()?, rest.split_once(',')?.0.parse().ok()?))
+    };
+    let shape = answer.strip_prefix("array:{\"array\":{\"rows\":").and_then(size);
+    shape.is_some_and(|(rows, columns)| rows > 64 || rows * columns > 2000)
+}
+
 /// A case to ask, with the arm that made it.
 #[derive(Clone, Debug)]
 pub struct Candidate {
@@ -59,7 +69,13 @@ pub struct Explorer<'a> {
     picks: smart_fuzz::Rng,
     /// Calls our own code failed on: a panic or a fault, with the answer. They need no Excel.
     pub faults: Vec<(Candidate, String)>,
+    /// The call that kept our own code busy longest.
+    pub slowest: Option<Candidate>,
 }
+
+/// How long one round of making and running cases may take. BESSELJ with an order in the thousands takes our
+/// code seconds; four thousand such calls would take the hour of a whole run.
+const ROUND: std::time::Duration = std::time::Duration::from_secs(15);
 
 impl<'a> Explorer<'a> {
     pub fn new(maker: Maker<'a>, context: &'a WitnessInvocation, seed: u64) -> Self {
@@ -74,6 +90,7 @@ impl<'a> Explorer<'a> {
             rng: Rng::from_seed_and_tag(seed, &function),
             picks: smart_fuzz::Rng::tagged(seed, &function),
             faults: Vec::new(),
+            slowest: None,
         }
     }
 
@@ -105,6 +122,13 @@ impl<'a> Explorer<'a> {
         }
         let seen = look(&case, self.context);
         let candidate = Candidate { case: case.clone(), arm: arm.to_owned(), new: 0, seconds: seen.seconds };
+        if self.slowest.as_ref().is_none_or(|slowest| slowest.seconds < candidate.seconds) {
+            self.slowest = Some(candidate.clone());
+        }
+        if too_large(&seen.answer) {
+            // A smaller case may show the same and can be asked, so this one takes nothing from it.
+            return 0;
+        }
         if seen.answer.starts_with("fault:") {
             let new = self.seen.offer(case, seen.behaviours);
             if new > 0 {
@@ -119,22 +143,32 @@ impl<'a> Explorer<'a> {
         new
     }
 
-    /// Makes and runs `count` cases, shared among the arms by what they have been worth.
+    /// Makes and runs up to `count` cases within [`ROUND`], shared among the arms by what they have been worth.
     pub fn explore(&mut self, count: usize, arms: &mut Arms) {
         let declared: BTreeSet<String> = self.maker.arms().into_iter().collect();
         for arm in &declared {
             arms.declare(arm);
         }
+        let (began, mut done) = (Instant::now(), 0);
         for (arm, share) in arms.next(count) {
             let (started, mut new) = (Instant::now(), 0);
+            // Each arm has its part of the time, so that slow cases of one leave the others theirs.
+            let until = began + ROUND.mul_f64((done + share) as f64 / count.max(1) as f64);
+            done += share;
             if arm.starts_with("border/") {
                 // A border takes some sixty calls to close in on.
                 for _ in 0..share.div_ceil(60) {
+                    if Instant::now() > until {
+                        break;
+                    }
                     new += self.border(&arm);
                 }
             } else {
                 let mut kept = None;
                 for i in 0..share {
+                    if Instant::now() > until {
+                        break;
+                    }
                     if i % 8 == 0 {
                         kept = self.seen.pick(&mut self.picks).cloned();
                     }
@@ -253,5 +287,19 @@ impl<'a> Explorer<'a> {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::too_large;
+
+    #[test]
+    fn a_spill_that_is_not_read_back_is_not_asked() {
+        let of = |rows: usize, columns: usize| too_large(&format!(r#"array:{{"array":{{"rows":{rows},"columns":{columns},"cells":[]}}}}"#));
+        assert!(!of(64, 20));
+        assert!(of(65, 1));
+        assert!(of(1, 16384));
+        assert!(!too_large("0x3ff0000000000000"));
     }
 }

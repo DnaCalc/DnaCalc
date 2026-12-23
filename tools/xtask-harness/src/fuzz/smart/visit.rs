@@ -1,7 +1,7 @@
 //! One visit of one function: what Excel agreed on before is judged again with today's code, new cases are
 //! looked for and asked, and each new kind of difference is asked again alone, made simple and recorded.
 
-use super::case::Case;
+use super::case::{Case, rows};
 use super::excel::{Excel, MOST, Verdict, invocation, judge, ours, ours_alone};
 use super::explore::{Candidate, Explorer, look};
 use super::make::{Maker, Taught};
@@ -14,6 +14,9 @@ use serde_json::{Value, json};
 use smart_fuzz::{Arms, Finding, Observation, Shrinker, hash64};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
+
+/// The cells one sheet may hold; the service takes 10,000.
+const CELLS: usize = 9_000;
 
 /// How much one visit may do.
 #[derive(Clone, Copy, Debug)]
@@ -71,6 +74,8 @@ struct Visitor<'a, 'e> {
     /// Differences whose sort and route through our code are in the list already.
     known: BTreeSet<(String, u64)>,
     signatures: BTreeSet<String>,
+    /// The patterns of the cases that kept Excel busy or ended it.
+    busy: BTreeSet<u64>,
     records: Vec<Record>,
     stop: Option<Stop>,
 }
@@ -104,13 +109,41 @@ fn route(case: &Case, context: &calc_verdict::WitnessInvocation) -> u64 {
     hash64(&bytes)
 }
 
+/// The way a case goes through our code with the kinds and sizes of its arguments: numbers by power of ten,
+/// texts and ranges by power of two. REPT("a", 3) and REPT("a", 1E9) go the same way and differ in size.
+fn pattern(case: &Case, context: &calc_verdict::WitnessInvocation) -> u64 {
+    let power = |x: f64| if x == 0.0 { i32::MIN } else { x.abs().log10().floor() as i32 };
+    let one = |arg: &Value| {
+        let number = crate::fuzz::rng::parse_hex_bits(arg).map(|bits| power(f64::from_bits(bits)));
+        (number.unwrap_or(0), if number.is_none() { arg.as_str().map_or(0, str::len).checked_ilog2() } else { None })
+    };
+    let sizes: Vec<_> = case.args.iter().map(|arg| match rows(arg) {
+        Some(rows) => (rows.len().checked_ilog2(), rows.iter().flatten().map(one).max()),
+        None => (None, Some(one(arg))),
+    }).collect();
+    hash64(format!("{} {} {sizes:?}", route(case, context), shape(case)).as_bytes())
+}
+
 impl Visitor<'_, '_> {
+    /// Whether the case is much like one that kept Excel busy or ended it.
+    fn costly(&self, case: &Case) -> bool {
+        !self.busy.is_empty() && self.busy.contains(&pattern(case, self.explorer.context))
+    }
+
     /// Asks Excel the cases on sheets of up to [`MOST`]. Answers that could not be got are left out.
     fn ask(&mut self, candidates: Vec<Candidate>) -> Vec<Answered> {
         let mut out = Vec::with_capacity(candidates.len());
-        let sendable: Vec<Candidate> = candidates.into_iter().filter(|c| held_back(&c.case).is_none()).collect();
-        for part in sendable.chunks(MOST) {
+        let sendable: Vec<Candidate> = candidates.into_iter().filter(|c| held_back(&c.case).is_none() && !self.costly(&c.case)).collect();
+        let mut left = sendable.as_slice();
+        while !left.is_empty() {
+            let mut cells = 0;
+            let room = left.iter().take(MOST).take_while(|c| {
+                cells += c.case.size();
+                cells <= CELLS
+            });
+            let (part, rest) = left.split_at(room.count().max(1));
             self.ask_part(part, &mut out);
+            left = rest;
         }
         out
     }
@@ -345,7 +378,9 @@ pub fn visit(setting: &Setting, excel: &mut dyn Excel, arms: &mut Arms) -> (Visi
         let verdict = judge(&r.excel, &r.ours);
         (sort_of(&r.excel, &r.ours, verdict), route(&r.call, &context))
     });
+    let busy = records.iter().filter(|r| r.finding.property.starts_with("Excel ")).map(|r| pattern(&r.call, &context));
     let mut visitor = Visitor {
+        busy: busy.collect(),
         known: known.collect(),
         signatures: records.iter().map(|r| r.finding.signature.clone()).collect(),
         explorer: Explorer::new(maker, &context, setting.seed),
@@ -566,6 +601,16 @@ mod tests {
         let (visit, _) = go("ABS", &store, &mut excel, 1);
         assert_eq!(visit.differed, 1, "{visit:?}");
         std::fs::remove_dir_all(&store.folder).unwrap();
+    }
+
+    #[test]
+    fn a_costly_pattern_holds_the_size_of_the_arguments() {
+        let context = Pretend::new(|_| false, |_| false).settings().clone();
+        let context = invocation(&context);
+        let of = |x: f64| pattern(&Case { function: "SQRT".into(), args: vec![crate::fuzz::rng::hex_f64(x)], typed: 0 }, &context);
+        assert_eq!(of(200.0), of(300.0));
+        assert_ne!(of(200.0), of(4.0));
+        assert_ne!(of(200.0), of(2e9));
     }
 
     #[test]

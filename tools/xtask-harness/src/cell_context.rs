@@ -235,31 +235,31 @@ impl LaidOut {
     pub fn read(&self, at: &str) -> Result<Value, String> {
         let at = self.key(at)?;
         let host = self.session.host();
-        let shown = |key: CellKey| -> Result<String, String> {
-            let page = project(host, &ProjectionRequest { cells: vec![key] })
+        // The cells of a spill in one projection: each one looks for stale results in the whole workbook.
+        let shown = |cells: Vec<CellKey>| -> Result<Vec<String>, String> {
+            let count = cells.len();
+            let page = project(host, &ProjectionRequest { cells })
                 .map_err(|e| format!("project: {e:?}"))?;
-            let cell = page.cells().first().ok_or("project: no cell")?;
-            // A stale cell says only that the recalculation failed; the host knows why.
-            if let (ProjectedValue::Stale(_), Some(why)) = (cell.value(), page.recalc_failure()) {
-                return Ok(format!("fault:RecalcFailed({why:?})"));
+            if page.cells().len() != count {
+                return Err("project: cell count".to_owned());
             }
-            Ok(projected_form(cell.value()))
+            let form = |value: &ProjectedValue| match (value, page.recalc_failure()) {
+                // A stale cell says only that the recalculation failed; the host knows why.
+                (ProjectedValue::Stale(_), Some(why)) => format!("fault:RecalcFailed({why:?})"),
+                _ => projected_form(value),
+            };
+            Ok(page.cells().iter().map(|cell| form(cell.value())).collect())
         };
-        let value = shown(at)?;
+        let value = shown(vec![at])?.remove(0);
         let spill = match host.spill_area(at) {
             Some(area) if area.first() != area.last() => {
                 let (first, last) = (area.first(), area.last());
-                let mut rows = Vec::new();
-                for r in first.row()..=last.row() {
-                    let mut cells = Vec::new();
-                    for c in first.column()..=last.column() {
-                        cells.push(shown(
-                            CellKey::new(at.sheet(), r, c).map_err(|e| format!("{e:?}"))?,
-                        )?);
-                    }
-                    rows.push(cells);
-                }
-                Value::from(rows)
+                let columns = first.column()..=last.column();
+                let cells = (first.row()..=last.row())
+                    .flat_map(|r| columns.clone().map(move |c| (r, c)))
+                    .map(|(r, c)| CellKey::new(at.sheet(), r, c).map_err(|e| format!("{e:?}")))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Value::from(shown(cells)?.chunks(columns.count()).map(Value::from).collect::<Vec<_>>())
             }
             _ => Value::Null,
         };

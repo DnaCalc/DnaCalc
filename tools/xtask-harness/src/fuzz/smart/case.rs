@@ -90,6 +90,11 @@ impl Case {
         smart_fuzz::hash64(format!("{}|{}|{}", self.function, Value::from(self.args.clone()), self.typed).as_bytes())
     }
 
+    /// The cells its arguments take at most.
+    pub fn size(&self) -> usize {
+        self.args.iter().map(|arg| rows(arg).map_or(1, |rows| rows.iter().map(Vec::len).sum())).sum()
+    }
+
     /// Puts the arguments in `cells` from row `top` and column B on, and gives the formula. `sheet` goes before
     /// each reference.
     pub fn place(&self, sheet: &str, top: usize, cells: &mut Map<String, Value>) -> Result<String, String> {
