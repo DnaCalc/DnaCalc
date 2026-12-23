@@ -41,6 +41,13 @@ const PASTE_FORMATS: PasteContents = PasteContents::Special {
     arithmetic: None,
 };
 
+const PAINT: PasteContents = PasteContents::Special {
+    part: PastePart::Painted,
+    transpose: false,
+    skip_blanks: false,
+    arithmetic: None,
+};
+
 struct Destination {
     target: Target,
     copy: u64,
@@ -313,7 +320,7 @@ impl Clipboard {
         if target.areas.len() != 1 {
             return Err("Select one rectangular target for Format Painter.".into());
         }
-        let batch = paste_batch(&target, painter.copy, "Format Painter", PASTE_FORMATS);
+        let batch = paste_batch(&target, painter.copy, "Format Painter", PAINT);
         session.submit_then(batch, move || {
             let done = self.0.try_update(|state| {
                 state.painter.is_some_and(|active| !active.locked) && clear_painter(state, painter)

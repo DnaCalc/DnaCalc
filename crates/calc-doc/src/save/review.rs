@@ -875,6 +875,7 @@ pub(super) fn finish(
             })
             .collect::<BTreeSet<_>>();
         let mut shape_moves = BTreeMap::new();
+        let mut opened = BTreeMap::new();
         for old in base
             .definitions()
             .review_notes(sheet.id())
@@ -882,6 +883,9 @@ pub(super) fn finish(
             .filter(|n| !n.source.as_ref().is_some_and(ReviewSource::threaded))
         {
             if let Some(new) = notes.iter().find(|n| identity_matches(old, n)) {
+                if new.shown != old.shown {
+                    opened.insert((new.at.row(), new.at.column()), new.shown);
+                }
                 let (r, c) = (old.at.row(), old.at.column());
                 let origin = if let Some(m) = &moves[index] {
                     m.area((r, c, r, c)).map(|a| (a.0, a.1))
@@ -903,7 +907,7 @@ pub(super) fn finish(
             .into_iter()
             .map(|at| shape_moves.get(&at).copied().unwrap_or(at))
             .collect::<BTreeSet<_>>();
-        if desired_positions != previous_positions || !shape_moves.is_empty() {
+        if desired_positions != previous_positions || !shape_moves.is_empty() || !opened.is_empty() {
             let removed = previous_positions
                 .difference(&desired_positions)
                 .copied()
@@ -915,6 +919,7 @@ pub(super) fn finish(
                 &notes,
                 &removed,
                 &shape_moves,
+                &opened,
                 out,
             )?;
         }
@@ -928,6 +933,7 @@ fn finish_vml(
     notes: &[&ReviewNote],
     removed: &BTreeSet<(u32, u32)>,
     moves: &BTreeMap<(u32, u32), (u32, u32)>,
+    opened: &BTreeMap<(u32, u32), bool>,
     out: &mut Changes,
 ) -> Result<(), SaveRefusal> {
     let name = related(package, sheet, "/vmlDrawing")
@@ -939,6 +945,12 @@ fn finish_vml(
     } else {
         let moved = move_note_shapes(&xml, moves)?;
         xml.with_bytes(moved)
+    };
+    let xml = if opened.is_empty() {
+        xml
+    } else {
+        let shown = show_note_shapes(&xml, opened)?;
+        xml.with_bytes(shown)
     };
     let mut shape_sources =
         super::reader::element_sources(&xml, |e| e.name.is(VML, "shape"))?.into_iter();
@@ -1034,7 +1046,7 @@ fn finish_vml(
             let left = col
                 .saturating_add(1)
                 .min(calc_doc_model::value::MAX_COLUMNS - 4);
-            added.extend(format!("<v:shape xmlns:v=\"{VML}\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"{EXCEL}\" id=\"{id}\" type=\"#{type_id}\" style=\"position:absolute;width:144pt;height:72pt;visibility:hidden\" fillcolor=\"#ffffe1\" o:insetmode=\"auto\"><v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto\"><div style=\"text-align:left\"/></v:textbox><x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{left}, 15, {top}, 2, {}, 31, {}, 9</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column></x:ClientData></v:shape>",left+3,top+3).as_bytes());
+            added.extend(format!("<v:shape xmlns:v=\"{VML}\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"{EXCEL}\" id=\"{id}\" type=\"#{type_id}\" style=\"position:absolute;width:144pt;height:72pt;visibility:{}\" fillcolor=\"#ffffe1\" o:insetmode=\"auto\"><v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto\"><div style=\"text-align:left\"/></v:textbox><x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{left}, 15, {top}, 2, {}, 31, {}, 9</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>",if note.shown{"visible"}else{"hidden"},left+3,top+3,if note.shown{"<x:Visible/>"}else{""}).as_bytes());
         }
     }
     let current = xml.with_bytes(splice.finish());
@@ -1086,6 +1098,67 @@ fn finish_vml(
         );
     }
     Ok(())
+}
+/// Opens or closes the boxes of the notes at these cells: `x:Visible` in the client data, and `visibility` in the style of
+/// the shape. Every other byte stays.
+fn show_note_shapes(
+    xml: &XmlPart,
+    opened: &BTreeMap<(u32, u32), bool>,
+) -> Result<Vec<u8>, SaveRefusal> {
+    let source = xml.bytes();
+    let mut reader = Reader::new(xml);
+    let mut replacements: Vec<((usize, usize), Vec<u8>)> = Vec::new();
+    // The start tag of the shape being read, and its style.
+    let mut shape = None;
+    while let Some((event, span)) = reader.next()? {
+        let XmlEvent::Start(e) = event else { continue };
+        if e.name.is(VML, "shape") {
+            shape = Some((span, e.attribute("style").unwrap_or_default().to_owned()));
+            continue;
+        }
+        if !e.name.is(EXCEL, "ClientData") || e.attribute("ObjectType") != Some("Note") {
+            continue;
+        }
+        let (mut row, mut column, mut marks) = (None, None, Vec::new());
+        let end = loop {
+            match reader.expect()? {
+                (XmlEvent::Start(e), at) if e.name.is(EXCEL, "Visible") => marks.push((at.0, reader.element_end()?)),
+                (XmlEvent::Start(e), _) if e.name.is(EXCEL, "Row") || e.name.is(EXCEL, "Column") => {
+                    let to = if e.name.local == "Row" { &mut row } else { &mut column };
+                    loop {
+                        match reader.expect()?.0 {
+                            XmlEvent::Text(text) => *to = text.trim().parse::<u32>().ok().and_then(|n| n.checked_add(1)),
+                            XmlEvent::Start(_) => return Err(reader.invalid("A note shape coordinate has nested content")),
+                            XmlEvent::End(_) => break,
+                        }
+                    }
+                }
+                (XmlEvent::Start(_), _) => {
+                    reader.element_end()?;
+                }
+                (XmlEvent::End(_), at) => break at.0,
+                _ => {}
+            }
+        };
+        let (Some(row), Some(column)) = (row, column) else { continue };
+        let (Some(&shown), Some((tag_span, style))) = (opened.get(&(row, column)), shape.take()) else { continue };
+        let tag = RawTag::parse(&source[tag_span.0..tag_span.1]);
+        let style: Vec<_> = style
+            .split(';')
+            .filter(|part| !part.trim().is_empty() && part.split(':').next().map(str::trim) != Some("visibility"))
+            .chain([if shown { "visibility:visible" } else { "visibility:hidden" }])
+            .collect();
+        replacements.push((tag_span, tag.rebuilt(&[("style", Some(&style.join(";")))], tag.is_empty())));
+        replacements.extend(marks.into_iter().map(|mark| (mark, Vec::new())));
+        if shown {
+            replacements.push(((end, end), format!("<Visible xmlns=\"{EXCEL}\"/>").into_bytes()));
+        }
+    }
+    let mut splice = Splice::new(source);
+    for (range, bytes) in replacements {
+        splice.replace(range, &bytes);
+    }
+    Ok(splice.finish())
 }
 /// Coordinates and source text spans of an unambiguous legacy note shape. Keeping the source
 /// spans lets row permutations preserve the original box, identity and all other shape fields.
@@ -1598,4 +1671,37 @@ pub(super) fn rewrite_links(
         out.replace((position, position), &replacement);
     }
     Ok(out.finish())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_sei2d__opening_a_note_changes_its_box_alone() {
+        let part = |first: (&str, &str), second: (&str, &str)| {
+            let shape = |id: u32, (state, mark): (&str, &str)| {
+                format!(
+                    "<v:shape id=\"s{id}\" style='position:absolute;width:108pt;{state}' o:insetmode=\"auto\"><v:fill/><x:ClientData ObjectType=\"Note\"><x:Anchor>1, 2, 3, 4</x:Anchor><x:Row>{id}</x:Row><x:Column>0</x:Column>{mark}</x:ClientData></v:shape>"
+                )
+            };
+            let text = format!(
+                "<xml xmlns:v=\"{VML}\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"{EXCEL}\">{}{}</xml>",
+                shape(1, first),
+                shape(2, second)
+            );
+            XmlPart::from_bytes("xl/drawings/vmlDrawing1.vml", text.into_bytes())
+        };
+        let (closed, open) = (("visibility:hidden", ""), ("visibility:visible", "<x:Visible/>"));
+        let text = |bytes: Vec<u8>| {
+            let text = String::from_utf8(bytes).unwrap();
+            text.replace(&format!("<Visible xmlns=\"{EXCEL}\"/>"), "<x:Visible/>").replace('"', "'")
+        };
+        let expected = |part: XmlPart| text(part.bytes().to_vec());
+        let opened = show_note_shapes(&part(closed, closed), &BTreeMap::from([((2, 1), true)])).unwrap();
+        assert_eq!(text(opened), expected(part(open, closed)));
+        let shut = show_note_shapes(&part(open, open), &BTreeMap::from([((3, 1), false)])).unwrap();
+        assert_eq!(text(shut), expected(part(open, closed)));
+    }
 }

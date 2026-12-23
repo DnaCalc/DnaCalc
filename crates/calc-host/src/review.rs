@@ -40,6 +40,13 @@ pub enum ReviewAction {
         /// Resolve the thread when true or reopen it when false.
         resolved: bool,
     },
+    /// Leave a note open beside its cell, or close it.
+    Show {
+        /// Index of the record in the sheet review records.
+        index: u32,
+        /// Open when true.
+        shown: bool,
+    },
     /// Replace the text of an existing note or comment.
     Edit {
         /// Index of the record in the sheet review records.
@@ -151,6 +158,7 @@ pub(crate) fn prepare(
                     editable: true,
                     annotated: false,
                     compatibility: false,
+                    shown: false,
                 });
                 if root {
                     let part = part_for(host, at.sheet(), &notes, false)?;
@@ -179,6 +187,7 @@ pub(crate) fn prepare(
                         editable: false,
                         annotated: false,
                         compatibility: true,
+                        shown: false,
                     });
                 }
             } else {
@@ -192,8 +201,19 @@ pub(crate) fn prepare(
                     editable: true,
                     annotated: false,
                     compatibility: false,
+                    shown: false,
                 });
             }
+        }
+        ReviewAction::Show { index, shown } => {
+            let note = notes
+                .get_mut(index as usize)
+                .filter(|n| n.at == at && !n.compatibility)
+                .ok_or("The note no longer belongs to this cell")?;
+            if note.source.as_ref().is_some_and(ReviewSource::threaded) {
+                return Err("Only a note can stay open".into());
+            }
+            note.shown = shown;
         }
         ReviewAction::Edit { index, text } => {
             check_text(&text)?;
@@ -452,7 +472,7 @@ pub(crate) fn validate(
     let spatial = |n: &[ReviewNote]| {
         n.iter()
             .filter(|n| !n.source.as_ref().is_some_and(ReviewSource::threaded))
-            .map(|n| n.at)
+            .map(|n| (n.at, n.shown))
             .collect::<BTreeSet<_>>()
     };
     if spatial(notes) != spatial(host.model().definitions().review_notes(sheet))

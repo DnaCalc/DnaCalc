@@ -143,6 +143,8 @@ pub use filter::{
     prepare_filter_toggle,
 };
 mod clear;
+mod duplicates;
+pub use duplicates::{Duplicates, find_duplicates, shown_text};
 pub use clear::{ClearWhat, prepare_clear};
 mod merge;
 pub use merge::{merge_discards, prepare_block_merges};
@@ -334,7 +336,7 @@ pub use calc_doc_model::{
     ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
 pub use shapes::{Points, ShapeChange, ShapeOrder};
-pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineView};
+pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineSources, SparklineView};
 mod review;
 pub use calc_doc_model::NoteStylePatch;
 pub use review::ReviewAction;

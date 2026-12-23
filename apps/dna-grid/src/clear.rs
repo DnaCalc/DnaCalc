@@ -2,6 +2,7 @@
 
 use calc_skin::grid::Sheet;
 use calc_skin::{ClearWhat, ModelChange};
+use dna_kit::dialogs::advanced_filter::FilteredLists;
 use dna_kit::{Session, ViewCommand};
 
 use super::{model_batch, selected_areas};
@@ -25,7 +26,18 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         clear("grid.clear-rules", "Clear Rules from Selected Cells", ClearWhat::ConditionalRules),
         ViewCommand::new(view, "grid.clear-filter", "Clear Filter", &[], move |_| {
             let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a worksheet cell.")?;
-            session.submit(model_batch(stamp, "Clear Filter", ModelChange::ClearFilter { at }));
+            // The rows that Advanced Filter hid on the sheet are shown first.
+            let change = match session.mounted::<FilteredLists>().take(stamp.workbook, Sheet(at.0, at.1)) {
+                Some(list) => ModelChange::AdvancedFilter { list, criteria: None, to: None, unique: false },
+                None => ModelChange::ClearFilter { at },
+            };
+            session.submit(model_batch(stamp, "Clear Filter", change));
+            Ok(())
+        })
+        .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.clear-outline", "Clear Outline", &[], move |_| {
+            let (stamp, at) = session.stamp().zip(session.active()).ok_or("Open a worksheet first.")?;
+            session.submit(model_batch(stamp, "Clear Outline", ModelChange::ClearOutline { sheet: Sheet(at.0, at.1) }));
             Ok(())
         })
         .when("mode:ready && writable"),

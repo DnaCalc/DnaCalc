@@ -56,6 +56,8 @@ def day(days):
 
 
 # Runs on each Linux host. Clones count only when idle for a day, so a working lane is never listed.
+# 23 Dec 2026: three of three messages for the owner said "Nothing to decide", so that one is no message.
+FOR_OWNER = r'^#+ *For the owner[: ]*\n(?!\s*Nothing (to decide|for the owner)\b)'
 PROBE = r'''
 import csv, glob, json, os, re, subprocess, sys, time, collections
 H =os.path.expanduser('~'); out = {'clones': [], 'fuzz': None}
@@ -87,7 +89,7 @@ for d in glob.glob(H + '/codex-runs/*/'):
     if ask > mtime(d + 'windows-answers') and 86400 < time.time() - ask < 7 * 86400: out['windows'] += 1  # 12 Dec: 231 of 249 were older asks
     for f in glob.glob(d + 'for-*.md'):
         if mtime(f) > max(mtime(d + 'inbox.md'), time.time() - 7 * 86400) and time.time() - mtime(f) > 86400 / 2: note.append('left ' + os.path.basename(f) + ' for another lane')
-    if time.time() - mtime(d + 'report.md') < 2 * 86400 and any(x.strip('#: \n').lower() == 'for the owner' for x in open(d + 'report.md', errors='replace') if x[0] == '#'): out['owner'].append(lane)
+    if time.time() - mtime(d + 'report.md') < 2 * 86400 and re.search(FOR_OWNER, open(d + 'report.md', errors='replace').read(), re.M | re.I): out['owner'].append(lane)
     if note: out['lanes'].append([lane, (time.time() - max(log, ask)) / 86400, note])
 for q in ('queue', 'hqueue'):
     f = H + '/codex-runs/' + q + '.txt'
@@ -113,7 +115,7 @@ print(json.dumps(out))
 
 def probe(host, fuzz):
     text = run('ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', host, 'python3 -',
-               stdin=f'FUZZ = {fuzz}\n' + PROBE)
+               stdin=f'FUZZ = {fuzz}; FOR_OWNER = {FOR_OWNER!r}\n' + PROBE)
     return json.loads(text) if text.strip() else None
 
 
@@ -189,6 +191,12 @@ def check_stale(hosts, open_beads):
             yield age(shown[2]), f'dnacalc.com/status shows {shown[1]} fuzzed functions of {shown[2]}; the table here has {len(rows)} of {newest}: publish the site'
     except Exception as e:
         yield 99, f'dnacalc.com/status: {e}'
+    # 23 Dec: dnacalc.com/status had shown the corpus count of 22 November for a month, and no check read its date
+    with open(os.path.join(ROOT, 'docs', 'plan', 'RELEASES.md'), encoding='utf-8') as f:
+        commit = re.search(r'formula cells \(commit (\w+)\)', f.read())
+    last = commit and run('git', '-C', ROOT, 'log', '-1', '--format=%cI', commit[1]).strip()
+    if last and age(last) > 14:
+        yield age(last), f'workbook corpus count on dnacalc.com/status: {day(age(last))} old (cargo xtask corpus --oracle on Linux, then docs/plan/RELEASES.md section 5)'
     for path, limit, how in (('crates/calc-func/witness-status.tsv', 8, 'cargo xtask witness judge --bank full'),
                              ('docs/fun/function-bank-data.js', 8, 'docs/fun/tools/refresh_function_bank.py')):
         last = run('git', '-C', ROOT, 'log', '-1', '--format=%cI', '--', path).strip()
@@ -247,7 +255,7 @@ def check_owner(hosts, open_beads):
     for path in glob.glob(os.path.join(ROOT, '..', 'codex-runs', '*', 'report.md')):
         if age_of(path) < 2:
             with open(path, encoding='utf-8', errors='replace') as f:
-                if re.search(r'^#+ *For the owner', f.read(), re.M | re.I):
+                if re.search(FOR_OWNER, f.read(), re.M | re.I):
                     yield 60, f'the report of lane {os.path.basename(os.path.dirname(path))} has a message for the owner: pass it on'
     for host, h in hosts.items():
         for lane in (h or {}).get('owner', []):

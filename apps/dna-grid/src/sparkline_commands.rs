@@ -26,7 +26,7 @@ const POINTS: [(&str, &str, &str, &str, SparklinePoint); 6] = [
 ];
 
 const WHOLE: [(&str, &str, SparklineEdit); 4] = [
-    ("grid.sparkline-group", "Group Sparklines", SparklineEdit::Group),
+    ("grid.sparkline-switch", "Switch Row/Column", SparklineEdit::SwitchRowColumn),
     ("grid.sparkline-ungroup", "Ungroup Sparklines", SparklineEdit::Ungroup),
     ("grid.sparkline-clear", "Clear Selected Sparklines", SparklineEdit::Clear),
     ("grid.sparkline-clear-groups", "Clear Selected Sparkline Groups", SparklineEdit::ClearGroups),
@@ -41,7 +41,7 @@ fn submit(session: Session, label: &str, change: SparklineEdit) -> Result<(), St
 
 pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> Vec<ViewCommand> {
     let command = |id: &'static str, label: &'static str, state, change: SparklineEdit| {
-        ViewCommand::new(view, id, label, &[], move |_| submit(session, label, change))
+        ViewCommand::new(view, id, label, &[], move |_| submit(session, label, change.clone()))
             .when("mode:ready && writable")
             .state(StateBinding::Sparkline(state))
     };
@@ -73,8 +73,8 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     commands.push(color("grid.sparkline-color", "Sparkline Color", None));
     commands.push(
         ViewCommand::new(view, "grid.sparkline-weight", "Sparkline Weight", &[], move |invocation| {
-            let points = formatting::number(&invocation.args).filter(|points| (0.25..=6.0).contains(points))
-                .ok_or("Give a weight from 0.25 to 6 points.")?;
+            let points = formatting::number(&invocation.args).filter(|points| (0.0..=1584.0).contains(points))
+                .ok_or("Give a weight from 0 to 1584 points.")?;
             submit(session, "Sparkline Weight", SparklineEdit::Weight(points))
         })
         .when("mode:ready && writable")
@@ -97,6 +97,8 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         };
         commands.push(command(id, label, state, change));
     }
+    commands.push(command("grid.sparkline-general-axis", "General Axis Type", SparklineState::Dated(false), SparklineEdit::Dates(String::new())));
+    commands.push(command("grid.sparkline-group", "Group Sparklines", SparklineState::Cells, SparklineEdit::Group));
     commands.extend(WHOLE.into_iter().map(|(id, label, change)| command(id, label, SparklineState::Any, change)));
     commands
 }

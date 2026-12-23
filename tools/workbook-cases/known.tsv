@@ -1,7 +1,6 @@
 # Faults the workbook fuzzer finds that have a bead: the signature it reports, a tab, the bead. A signature that
 # ends with * stands for all that begin so. The repair of a fault takes its lines out.
 fresh | value e:2045 (stale) for e:2045*	dc-ccur7
-loaded | refused one way: Sorting keys without current*	dc-utpc6
 reentry | value e:2045 (stale) for e:2045*	dc-ccur7
 settled | out of date | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
 undo | value e:2045 for e:2045 (stale)*	dc-ccur7

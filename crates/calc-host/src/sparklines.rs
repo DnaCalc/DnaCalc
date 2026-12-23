@@ -503,7 +503,7 @@ pub enum SparklineChange {
     /// One of the group's options on Excel's Sparkline tab, for the group holding the sparkline in `cell`:
     /// `empty` (`gap`, `zero`, `span`: how empty cells show), `hidden` (`on`/`off`: values in hidden rows and columns
     /// shown), `axis` (`on`/`off`: the horizontal axis shown), `rightToLeft` (`on`/`off`), `weight` (a line weight in
-    /// points, 0.25 to 6), `min` and `max` (`individual`, `group`, or a number for a custom value), `dates` (a range
+    /// points, 0 to 1584), `min` and `max` (`individual`, `group`, or a number for a custom value), `dates` (a range
     /// of dates the points stand at, Excel's Date Axis Type; empty for an evenly spaced axis).
     Option {
         /// Cell whose sparkline group changes.
@@ -526,7 +526,7 @@ pub enum SparklineChange {
         /// Cell whose sparkline's group is taken apart.
         cell: CellKey,
     },
-    /// The groups of the sparklines in the selection made one, with the settings of the group that holds the sparkline
+    /// The sparklines in the selection made one group, with the settings of the group that holds the sparkline
     /// in `cell`, or of the first where it holds none. Only inside [`SparklineChange::Selected`].
     Group {
         /// The active cell.
@@ -546,6 +546,24 @@ pub enum SparklineChange {
         /// The color.
         color: calc_doc_model::StyleColor,
     },
+    /// The group holding the sparkline in `cell` given other data and other cells (Excel's Edit Group Location &
+    /// Data), with its settings kept. Sparklines of other groups in those cells go.
+    Place {
+        /// Cell whose sparkline's group is placed anew.
+        cell: CellKey,
+        /// The data of the whole group.
+        data: calc_doc_model::value::GridArea,
+        /// One row or one column of cells.
+        cells: calc_doc_model::value::GridArea,
+    },
+    /// The group holding the sparkline in `cell` shows the columns of its data instead of the rows, or the rows
+    /// again: its data has as many rows as columns.
+    Switch {
+        /// Cell whose sparkline's group changes.
+        cell: CellKey,
+    },
+    /// Some changes as one edit.
+    Several(Vec<SparklineChange>),
     /// `change` made to every group with a sparkline in `areas`, as one edit: Excel's Sparkline tab works on them all.
     /// [`SparklineChange::Delete`] takes the selected sparklines alone. The cell inside `change` is the active one.
     Selected {
@@ -628,7 +646,7 @@ fn loaded_cell(host: &HostState, at: CellKey) -> Option<CellKey> {
 /// as columns. A square range goes the way the cells lie.
 fn shares(data: GridArea, cells: GridArea) -> Result<Vec<(CellKey, GridArea)>, String> {
     if cells.row_count() > 1 && cells.column_count() > 1 {
-        return Err("The location reference is not valid because the cells are not all in the same column or row.".into());
+        return Err("Location reference is not valid because the cells are not all in the same column or row. Select cells that are all in a single column or row.".into());
     }
     let count = cells.row_count().max(cells.column_count());
     let (rows, columns) = (count == data.row_count(), count == data.column_count());
@@ -641,15 +659,118 @@ fn shares(data: GridArea, cells: GridArea) -> Result<Vec<(CellKey, GridArea)>, S
         .map(|i| {
             let down = u32::from(cells.row_count() > 1) * i;
             let cell = key(cells.sheet(), cells.first().row() + down, cells.first().column() + i - down);
-            let (first, last) = (data.first(), data.last());
-            let (first, last) = if by_rows {
-                (key(data.sheet(), first.row() + i, first.column()), key(data.sheet(), first.row() + i, last.column()))
-            } else {
-                (key(data.sheet(), first.row(), first.column() + i), key(data.sheet(), last.row(), first.column() + i))
-            };
-            (cell, GridArea::new(first, last).expect("a row or column of a range"))
+            (cell, share(data, i, by_rows))
         })
         .collect())
+}
+
+/// Row `i` of `data`, or its column `i`.
+fn share(data: GridArea, i: u32, by_rows: bool) -> GridArea {
+    let key = |row, column| CellKey::new(data.sheet(), row, column).expect("a cell of a range");
+    let (first, last) = (data.first(), data.last());
+    let (first, last) = if by_rows {
+        (key(first.row() + i, first.column()), key(first.row() + i, last.column()))
+    } else {
+        (key(first.row(), first.column() + i), key(last.row(), first.column() + i))
+    };
+    GridArea::new(first, last).expect("a row or column of a range")
+}
+
+/// The smallest range that holds all of `areas`, which lie on one sheet.
+fn around(areas: &[GridArea]) -> Option<GridArea> {
+    let first = areas.first()?;
+    areas.iter().try_fold(*first, |whole, area| {
+        let key = |row, column| CellKey::new(whole.sheet(), row, column).ok();
+        (area.sheet() == whole.sheet()).then_some(())?;
+        GridArea::new(
+            key(whole.first().row().min(area.first().row()), whole.first().column().min(area.first().column()))?,
+            key(whole.last().row().max(area.last().row()), whole.last().column().max(area.last().column()))?,
+        ).ok()
+    })
+}
+
+/// The data range of a sparkline as it stands now.
+fn data_of(host: &HostState, sheet: SheetId, line: &calc_doc_model::Sparkline) -> Option<GridArea> {
+    let origin = CellKey::new(sheet, 1, 1).ok()?;
+    match host.resolve_reference_text(origin, &host.sparkline_formula(sheet, &line.cell, &line.data)) {
+        crate::ReferenceTarget::Area(area) => Some(area),
+        _ => None,
+    }
+}
+
+/// The one range whose rows, or columns, the sparklines of a group show in their order.
+fn whole_data(host: &HostState, sheet: SheetId, group: &SparklineGroup) -> Option<(GridArea, bool)> {
+    let each: Vec<_> = group.sparklines.iter().map(|line| data_of(host, sheet, line)).collect::<Option<_>>()?;
+    let whole = around(&each)?;
+    [true, false].into_iter().find(|by_rows| {
+        let count = if *by_rows { whole.row_count() } else { whole.column_count() };
+        count as usize == each.len() && (0..count).zip(&each).all(|(i, area)| share(whole, i, *by_rows) == *area)
+    }).map(|by_rows| (whole, by_rows))
+}
+
+/// What Excel's Sparkline dialogs show of the sparkline in a cell: references as a person types them on its sheet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SparklineSources {
+    /// The data of this sparkline.
+    pub data: Option<String>,
+    /// The one range that holds the data of the group, when there is one.
+    pub group_data: Option<String>,
+    /// The one row or column of cells the group stands in, when there is one.
+    pub cells: Option<String>,
+    /// The dates its points stand at.
+    pub dates: Option<String>,
+    /// The group's data has as many rows as columns.
+    pub square: bool,
+}
+
+impl HostState {
+    /// The references of the sparkline in `cell` and of its group.
+    pub fn sparkline_sources(&self, cell: CellKey) -> Option<SparklineSources> {
+        let sheet = cell.sheet();
+        let (group, line) = self.model.definitions().sparklines(sheet).iter().find_map(|group| {
+            group.sparklines.iter().find(|line| cell_of(self, sheet, line) == Some(cell)).map(|line| (group, line))
+        })?;
+        // Excel shows the data relative and the location absolute.
+        let shown = |area: GridArea, absolute: bool| {
+            let at = |at: CellKey| {
+                let plain = a1(at);
+                if !absolute {
+                    return plain;
+                }
+                let letters = plain.trim_end_matches(|letter: char| letter.is_ascii_digit());
+                format!("${letters}${}", at.row())
+            };
+            let range = if area.first() == area.last() { at(area.first()) } else { format!("{}:{}", at(area.first()), at(area.last())) };
+            if area.sheet() == sheet {
+                return Some(range);
+            }
+            let name = self.model.sheet_by_id(area.sheet())?.name().text().to_string_lossy().replace('\'', "''");
+            Some(crate::chart::excel_reference(&format!("'{name}'!{range}")))
+        };
+        let text = |area| shown(area, false);
+        let whole = whole_data(self, sheet, group);
+        let cells: Option<Vec<_>> = group.sparklines.iter()
+            .map(|line| cell_of(self, sheet, line).and_then(|cell| GridArea::new(cell, cell).ok())).collect();
+        let cells = cells.and_then(|each| {
+            around(&each).filter(|whole| {
+                (whole.row_count() == 1 || whole.column_count() == 1)
+                    && (whole.row_count() * whole.column_count()) as usize == each.len()
+            })
+        });
+        let dates = group.dates.as_deref().filter(|_| group.date_axis).and_then(|dates| {
+            match self.resolve_reference_text(CellKey::new(sheet, 1, 1).ok()?, &self.sparkline_formula(sheet, "A1", dates)) {
+                crate::ReferenceTarget::Area(area) => Some(area),
+                _ => None,
+            }
+        });
+        Some(SparklineSources {
+            data: data_of(self, sheet, line).and_then(text),
+            group_data: whole.and_then(|(data, _)| text(data)),
+            cells: cells.and_then(|cells| shown(cells, true)),
+            dates: dates.and_then(text),
+            square: whole.is_some_and(|(data, _)| data.row_count() == data.column_count()),
+        })
+    }
 }
 
 /// Excel's look for a sparkline it inserts: the first accent darkened by half, negative points in the second accent,
@@ -724,7 +845,8 @@ pub(crate) fn prepare(
     Ok(vec![crate::CellEdit::Sparklines { sheet, groups }])
 }
 
-/// See [`SparklineChange::Selected`].
+/// See [`SparklineChange::Selected`]. Group and Ungroup take the selected sparklines alone out of their groups; the
+/// others stay behind as they were (Excel 16.0.20625).
 fn apply_to_selected(
     host: &HostState,
     sheet: SheetId,
@@ -732,6 +854,9 @@ fn apply_to_selected(
     areas: &[calc_doc_model::value::GridArea],
     change: &SparklineChange,
 ) -> Result<(), String> {
+    let chosen = |line: &calc_doc_model::Sparkline| {
+        cell_of(host, sheet, line).is_some_and(|cell| areas.iter().any(|area| area.contains(cell)))
+    };
     let selected = |group: &SparklineGroup| -> Vec<CellKey> {
         group.sparklines.iter().filter_map(|line| cell_of(host, sheet, line))
             .filter(|cell| areas.iter().any(|area| area.contains(*cell))).collect()
@@ -741,26 +866,50 @@ fn apply_to_selected(
         return Err(refusal("Select a cell that holds a sparkline"));
     }
     if let SparklineChange::Group { cell } = change {
-        let first = touched.iter().position(|cells| cells.contains(cell)).unwrap_or(0);
-        let mut kept = None;
-        let (mut sparklines, mut whole) = (Vec::new(), SparklineGroup::default());
-        let mut rest = Vec::with_capacity(groups.len());
-        let mut seen = 0;
-        for group in groups.drain(..) {
-            if selected(&group).is_empty() {
-                rest.push(group);
-                continue;
-            }
-            kept.get_or_insert(rest.len());
-            sparklines.extend(group.sparklines.iter().cloned());
-            if seen == first {
-                whole = group;
-            }
-            seen += 1;
+        if touched.iter().map(Vec::len).sum::<usize>() < 2 {
+            return Err(refusal("Select more than one sparkline to group"));
         }
-        rest.insert(kept.unwrap_or(0), SparklineGroup { sparklines, ..whole });
+        let first = touched.iter().position(|cells| cells.contains(cell)).unwrap_or(0);
+        let (mut sparklines, mut settings) = (Vec::new(), None);
+        let mut rest = Vec::with_capacity(groups.len() + 1);
+        let mut seen = 0;
+        for mut group in groups.drain(..) {
+            let (inside, outside) = std::mem::take(&mut group.sparklines).into_iter().partition(chosen);
+            let any = !Vec::is_empty(&inside);
+            sparklines.extend(inside);
+            if any && seen == first {
+                settings = Some((rest.len(), group.clone()));
+            }
+            seen += usize::from(any);
+            if !Vec::is_empty(&outside) {
+                rest.push(SparklineGroup { sparklines: outside, ..group });
+            }
+        }
+        let (at, group) = settings.expect("a group with a selected sparkline");
+        rest.insert(at, SparklineGroup { sparklines, ..group });
         *groups = rest;
         return Ok(());
+    }
+    if let SparklineChange::Ungroup { .. } = change {
+        let mut apart = Vec::with_capacity(groups.len());
+        for mut group in groups.drain(..) {
+            let (inside, outside) = std::mem::take(&mut group.sparklines).into_iter().partition(chosen);
+            let alone = Vec::into_iter(inside).map(|line| SparklineGroup { sparklines: vec![line], ..group.clone() });
+            apart.extend(alone.collect::<Vec<_>>());
+            if !Vec::is_empty(&outside) {
+                apart.push(SparklineGroup { sparklines: outside, ..group });
+            }
+        }
+        *groups = apart;
+        return Ok(());
+    }
+    match change {
+        SparklineChange::Several(changes) => {
+            return changes.iter().try_for_each(|change| apply_to_selected(host, sheet, groups, areas, change));
+        }
+        // These two are about the active cell's sparkline alone.
+        SparklineChange::Data { .. } | SparklineChange::Place { .. } => return apply(host, sheet, groups, change.clone()),
+        _ => {}
     }
     for cells in touched {
         let each = if matches!(change, SparklineChange::Delete { .. }) { &cells[..] } else { &cells[..1] };
@@ -777,8 +926,8 @@ impl SparklineChange {
         match &mut self {
             Self::Kind { cell, .. } | Self::Show { cell, .. } | Self::Colour { cell, .. } | Self::Option { cell, .. }
             | Self::Data { cell, .. } | Self::Ungroup { cell } | Self::Group { cell } | Self::DeleteGroup { cell }
-            | Self::Paint { cell, .. } | Self::Delete { cell } | Self::Add { cell, .. } => *cell = to,
-            Self::AddGroup { .. } | Self::Selected { .. } => {}
+            | Self::Place { cell, .. } | Self::Switch { cell } | Self::Paint { cell, .. } | Self::Delete { cell } | Self::Add { cell, .. } => *cell = to,
+            Self::AddGroup { .. } | Self::Selected { .. } | Self::Several(_) => {}
         }
         self
     }
@@ -919,10 +1068,10 @@ fn apply(
                 "axis" => group.axis = switch(&value)?,
                 "rightToLeft" => group.right_to_left = switch(&value)?,
                 "weight" => match value.trim().parse::<f64>() {
-                    Ok(points) if (0.25..=6.0).contains(&points) => {
+                    Ok(points) if (0.0..=1584.0).contains(&points) => {
                         group.line_weight = Some(value.trim().to_owned())
                     }
-                    _ => return Err(refusal("Use a line weight from 0.25 to 6 points")),
+                    _ => return Err(refusal("Use a line weight from 0 to 1584 points")),
                 },
                 // Excel's Date Axis Type: the dates the points stand at, one row or column; empty for an evenly
                 // spaced axis.
@@ -938,7 +1087,7 @@ fn apply(
                         return Err(refusal("Give the dates as a range, such as A9:E9"));
                     };
                     if dates.row_count() > 1 && dates.column_count() > 1 {
-                        return Err(refusal("The dates take one row or one column"));
+                        return Err("Date axis reference is not valid because the cells are not all in the same column or row. Select cells that are all in a single column or row.".into());
                     }
                     (group.date_axis, group.dates) = (true, Some(data_reference(host, dates)?));
                 }
@@ -974,9 +1123,7 @@ fn apply(
             let (g, l) =
                 find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             if data.row_count() > 1 && data.column_count() > 1 {
-                return Err(refusal(
-                    "A sparkline in one cell takes one row or one column of data",
-                ));
+                return Err("Data source reference is not valid.".into());
             }
             groups[g].sparklines[l].data = data_reference(host, data)?;
         }
@@ -1006,6 +1153,41 @@ fn apply(
             let (g, _) =
                 find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
             groups.remove(g);
+        }
+        SparklineChange::Place { cell, data, cells } => {
+            let (g, _) =
+                find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            if cells.sheet() != sheet {
+                return Err(refusal("Put the sparklines on this sheet"));
+            }
+            let placed = shares(data, cells)?;
+            let mut group = groups.remove(g);
+            group.sparklines = Vec::with_capacity(placed.len());
+            for (cell, data) in placed {
+                if let Some((g, l)) = find(groups, cell) {
+                    groups[g].sparklines.remove(l);
+                }
+                let at = loaded_cell(host, cell).ok_or_else(inserted)?;
+                group.sparklines.push(calc_doc_model::Sparkline { data: data_reference(host, data)?, cell: a1(at) });
+            }
+            groups.insert(g, group);
+            groups.retain(|group| !group.sparklines.is_empty());
+        }
+        SparklineChange::Switch { cell } => {
+            let (g, _) =
+                find(groups, cell).ok_or_else(|| refusal("The cell holds no sparkline"))?;
+            let (data, by_rows) = whole_data(host, sheet, &groups[g])
+                .filter(|(data, _)| data.row_count() == data.column_count())
+                .ok_or_else(|| refusal("The data of the group does not have as many rows as columns"))?;
+            let count = data.row_count();
+            for (i, line) in (0..count).zip(&mut groups[g].sparklines) {
+                line.data = data_reference(host, share(data, i, !by_rows))?;
+            }
+        }
+        SparklineChange::Several(changes) => {
+            for change in changes {
+                apply(host, sheet, groups, change)?;
+            }
         }
         SparklineChange::Group { .. } | SparklineChange::Selected { .. } => {
             return Err(refusal("Give the selected cells once"));

@@ -3763,7 +3763,7 @@ fn dc_971p_5__fill_series_partial_repetitions_and_stale_cut_are_atomic() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_5__values_require_current_results_and_spill_writes_are_whole() {
+fn dc_971p_5__values_are_those_shown_and_array_writes_are_whole() {
     use calc_host::{CopySnapshot, PasteMode};
     let mut session = session(&calc_host::blank_package());
     let s = session.host().sheets()[0].id();
@@ -3798,17 +3798,10 @@ fn dc_971p_5__values_require_current_results_and_spill_writes_are_whole() {
     );
     assert!(enter(&mut session, at(s, "A1"), "10").accepted());
     let stale = CopySnapshot::capture(session.host(), area("B1", "B1")).unwrap();
-    assert!(
-        stale
-            .edits(
-                session.host(),
-                area("G1", "G1"),
-                PasteMode::Values,
-                false,
-                None
-            )
-            .is_err()
-    );
+    // What waits for a calculation is pasted as it is shown (dc-utpc6).
+    let edits = stale.edits(session.host(), area("G1", "G1"), PasteMode::Values, false, None).unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!(session.host().model().cell(at(s, "G1")), Some(&number(27.0)));
     assert!(
         session
             .dispatch(SkinIntent::SetCalcMode(calc_host::CalcMode::Automatic))
@@ -3822,16 +3815,8 @@ fn dc_971p_5__values_require_current_results_and_spill_writes_are_whole() {
     );
     assert!(enter(&mut session, at(s, "A1"), "11").accepted());
     let child = CopySnapshot::capture(session.host(), area("H2", "H2")).unwrap();
-    assert!(matches!(
-        child.edits(
-            session.host(),
-            area("J2", "J2"),
-            PasteMode::All,
-            false,
-            None
-        ),
-        Err(calc_host::CopyRefusal::UnavailableValue { .. })
-    ));
+    let edits = child.edits(session.host(), area("J2", "J2"), PasteMode::All, false, None).unwrap();
+    assert!(matches!(edits[..], [CellEdit::Clear { .. }]), "{edits:?}");
     let edits = vec![CellEdit::SetArray {
         array: calc_host::ArrayFormula::new(area("K1", "K3"), calc_host::ArrayKind::Legacy),
         formula: FormulaText::new(calc_host::value::ExcelText::from_interop_assignment(
@@ -4166,13 +4151,14 @@ fn dc_09v__copy_arrays_and_cut_moves_references() {
     assert_eq!(input_text(&session, "J4"), "=I4:I6*10");
     assert_eq!(input_text(&session, "J5"), "");
     assert!(!copy(&mut session, area("B2", "B3"), "H1", true).accepted());
-    // The spilled D2:D3 without their anchor copy as values.
+    // The spilled D2:D3 without their anchor leave the target empty; Paste Values brings what they show (dc-qst8n).
+    enter(&mut session, "G2", "7");
     let receipt = copy(&mut session, area("D2", "D3"), "G1", false);
     assert!(receipt.accepted(), "{:?}", receipt.error);
-    assert!(matches!(
-        value(session.host(), at(s, "G2")),
-        ProjectedValue::Literal(_)
-    ));
+    assert_eq!(input_text(&session, "G2"), "");
+    let spilled = calc_host::CopySnapshot::capture(session.host(), area("D2", "D3")).unwrap();
+    let edits = spilled.edits(session.host(), area("G1", "G1"), calc_host::PasteMode::Values, false, None).unwrap();
+    assert!(session.dispatch(SkinIntent::Edit { edits }).accepted());
     assert_eq!(input_text(&session, "G2"), format!("{:?}", number(3.0)));
     // Cut A1:A3 to H5: the array's whole-range reference follows; the partial one stays.
     let receipt = copy(&mut session, area("A1", "A3"), "H5", true);
@@ -17506,7 +17492,7 @@ fn dc_971p_37__unknown_imported_filter_xml_survives_unrelated_edits() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_37__filter_refuses_uncomputed_values_and_reopens_overlapping_hidden_causes() {
+fn dc_971p_37__filter_takes_waiting_values_and_reopens_overlapping_hidden_causes() {
     use calc_host::{FilterChange as F, FilterCriteria as C, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
@@ -17534,7 +17520,9 @@ fn dc_971p_37__filter_refuses_uncomputed_values_and_reopens_overlapping_hidden_c
         )
         .accepted()
     );
-    assert!(calc_host::filter_values(book.host(), s, 1).is_err());
+    // Entering a formula calculates it once, and the filter takes that value while the sheet waits (dc-utpc6).
+    let shown = vec![("2".to_owned(), true), ("3".to_owned(), true)];
+    assert_eq!(calc_host::filter_values(book.host(), s, 1).unwrap(), (shown, true));
     let revision = book.host().revision();
     let criterion = || F::Column {
         column: 1,
@@ -17543,9 +17531,9 @@ fn dc_971p_37__filter_refuses_uncomputed_values_and_reopens_overlapping_hidden_c
             blank: false,
         }),
     };
-    let denied = command(&mut book, criterion());
-    assert!(!denied.accepted(), "{denied:?}");
-    assert_eq!(book.host().revision(), revision);
+    let waiting = command(&mut book, criterion());
+    assert!(waiting.accepted(), "{waiting:?}");
+    assert!(book.host().revision() > revision);
     assert!(
         book.dispatch(SkinIntent::SetCalcMode(CalcMode::Automatic))
             .accepted()
@@ -18195,7 +18183,7 @@ fn dc_971p_38__formula_keys_require_current_values_and_invalid_key_lists_are_ato
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_38__shifted_source_formula_attributes_and_filter_ranges_refuse_atomically() {
     use calc_host::{SortKey, WorkbookCommand as W};
-    let xml = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"9\"><c r=\"A9\"><v>2</v></c></row><row r=\"10\"><c r=\"A10\"><f ca=\"1\">1</f><v>1</v></c></row></sheetData></worksheet>";
+    let xml = "<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"9\"><c r=\"A9\"><v>2</v></c></row><row r=\"10\"><c r=\"A10\"><f bx=\"1\">1</f><v>1</v></c></row></sheetData></worksheet>";
     let bytes = package_with_part("xl/worksheets/sheet1.xml", |_| xml.into());
     let mut book = session(&bytes);
     let s = book.host().sheets()[0].id();
@@ -18221,7 +18209,7 @@ fn dc_971p_38__shifted_source_formula_attributes_and_filter_ranges_refuse_atomic
     assert_eq!(book.host().model().cell(at(s, "A8")), Some(&number(2.)));
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
-    assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains("<f ca=\"1\">1</f>"));
+    assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains("<f bx=\"1\">1</f>"));
     let mut book = session(&calc_host::blank_package());
     let s = book.host().sheets()[0].id();
     for (address, input) in [("A1", "Header"), ("A2", "2"), ("A3", "1")] {
@@ -34674,16 +34662,33 @@ fn dc_v3ikr_7__a_table_formula_keeps_its_table_when_rows_and_columns_move() {
         assert_eq!(written_formula(&book, at(s, &cell.replace('1', "2"))), text);
     }
     assert_eq!(session_calculated(&book, at(s, "H2")), Some(CalcValue::number(5.)));
-    // The Price column goes: a run that ended there ends at its neighbour.
+    // A column between the ends may go; an end may not (Excel 16.0).
+    enter(&mut book, at(s, "J2"), "=SUM(Sales[[Qty]:[Cost]])");
     axis(&mut book, Axis::Columns, AxisChange::Delete, 2);
-    for (cell, text, value) in [("F2", "=SUM(Sales[Qty])", 2.), ("G2", "=SUM(Sales[Qty])", 2.), ("H2", "=SUM(Sales[Cost])", 4.)] {
+    for (cell, text, value) in [("F2", "=SUM(Sales[Qty])", Some(2.)), ("G2", "=SUM(#REF!)", None), ("H2", "=SUM(#REF!)", None), ("I2", "=SUM(Sales[[Qty]:[Cost]])", Some(6.))] {
         assert_eq!(written_formula(&book, at(s, cell)), text);
-        assert_eq!(session_calculated(&book, at(s, cell)), Some(CalcValue::number(value)), "{cell}");
+        if let Some(value) = value {
+            assert_eq!(session_calculated(&book, at(s, cell)), Some(CalcValue::number(value)), "{cell}");
+        }
     }
+    let name = |book: &HostSession| book.host().model().definitions().names()[0].formula.clone();
+    let named = CellEdit::SetName { name: "Bought".into(), scope: calc_doc_model::NameScope::Workbook, formula: Some("SUM(Sales[Qty])".into()) };
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![named] }).accepted());
+    let table = &book.host().model().definitions().tables()[0];
+    let (part, last) = (table.part.clone(), table.area.last().row());
+    let cells = GridArea::new(at(s, "A2"), CellKey::new(s, last, 1).unwrap()).unwrap();
+    let deleted = table_action(&mut book, calc_host::TableChange::DeleteColumn { part, cells });
+    assert!(deleted.accepted(), "{deleted:?}");
+    let left: Vec<_> = ["E2", "F2", "G2", "H2"].iter().filter_map(|cell| match book.host().model().cell(at(s, cell)) {
+        Some(CellInput::Formula(formula)) => Some(formula.text().to_string_lossy()),
+        _ => None,
+    }).collect();
+    assert_eq!(left, ["SUM(#REF!)"; 4]);
+    assert_eq!(name(&book), "SUM(#REF!)");
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let reopened = session(&saved);
-    assert_eq!(written_formula(&reopened, at(reopened.host().sheets()[0].id(), "H2")), "=SUM(Sales[Cost])");
+    assert_eq!(written_formula(&reopened, at(reopened.host().sheets()[0].id(), "H2")), "=SUM(#REF!)");
 }
 
 /// A chart follows its sheet when two sheets pass their names round, and when a sheet takes a removed sheet's name.
@@ -34808,4 +34813,112 @@ fn array_form_review__stored_text_keeps_the_answers() {
         }
     }
     assert!(wrong.is_empty(), "{}\n{part}", wrong.join("\n"));
+}
+
+/// As Excel does (docs/architecture/VOLATILITY.md, X6 and X7), a saved file marks the volatile formulas and all that
+/// read them, new or not. A sheet with such formulas sorts after it is opened, and the marks follow the cells.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_cuds1__volatile_formulas_are_marked_in_the_file_and_do_not_stop_a_sort() {
+    use calc_host::{SortKey, WorkbookCommand as W};
+    let marked = |saved: &[u8]| -> Vec<String> {
+        let xml = part_text(saved, "xl/worksheets/sheet1.xml");
+        let cells = xml.split("<c ").skip(1).filter(|cell| cell.contains(" ca=\"1\""));
+        cells.map(|cell| cell.split('"').nth(1).unwrap().to_owned()).collect()
+    };
+    let save = |book: &mut HostSession| {
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        saved
+    };
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let cells = [
+        ("A1", "3"), ("A2", "=OFFSET($C$1,0,0)"), ("A3", "2"), ("B1", "=1+1"), ("B2", "=A2+1"), ("C1", "1"),
+        ("D1", "=SEQUENCE(2)+OFFSET(C1,0,0)"), ("E1", "=SEQUENCE(2)"), ("F1", "=SUM(D1#)"),
+    ];
+    for (cell, text) in cells {
+        enter(&mut book, at(s, cell), text);
+    }
+    let saved = save(&mut book);
+    assert_eq!(marked(&saved), ["D1", "F1", "A2", "B2"]);
+    assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains("<f t=\"array\" aca=\"1\" ref=\"D1:D2\" ca=\"1\">"));
+
+    let mut book = session(&saved);
+    let s = book.host().sheets()[0].id();
+    assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+    assert_eq!(marked(&save(&mut book)), ["D1", "F1", "A2", "B2"], "formulas nobody touched keep the mark");
+    let receipt = book.dispatch(SkinIntent::Command(W::SortRows {
+        area: GridArea::new(at(s, "A1"), at(s, "A3")).unwrap(),
+        keys: vec![SortKey { column: 1, descending: false }],
+        header: false,
+        revision: book.host().revision().get(),
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    assert_eq!(session_calculated(&book, at(s, "A1")), Some(CalcValue::number(1.)));
+    assert_eq!(book.host().model().cell(at(s, "A3")), Some(&number(3.)));
+    let saved = save(&mut book);
+    assert_eq!(marked(&saved), ["A1", "D1", "F1"]);
+
+    // Without a volatile function the mark goes.
+    let mut book = session(&saved);
+    for cell in ["A1", "D1"] {
+        enter(&mut book, at(s, cell), "1");
+    }
+    assert_eq!(marked(&save(&mut book)), Vec::<String>::new());
+}
+
+/// Under manual calculation sort and filter take the values shown and calculate nothing (Excel 16.0, 2026-12-23).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_utpc6__sort_and_filter_take_the_values_shown_under_manual_calculation() {
+    use calc_host::{SortKey, WorkbookCommand as W};
+    // Each row shows `shown` and would be `later`; the formulas read their own row's constant through an absolute name.
+    let book = |shown: [&str; 3], later: [&str; 3]| {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        for row in 0..3 {
+            enter(&mut book, at(s, &format!("D{}", row + 1)), shown[row]);
+            enter(&mut book, at(s, &format!("A{}", row + 1)), &format!("=$D${}", row + 1));
+        }
+        assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+        for row in 0..3 {
+            enter(&mut book, at(s, &format!("D{}", row + 1)), later[row]);
+        }
+        (book, s)
+    };
+    for (shown, later, sorted) in [
+        (["1", "2", "3"], ["9", "2", "0"], ["=$D$1", "=$D$2", "=$D$3"]),
+        (["9", "2", "0"], ["-5", "2", "0"], ["=$D$3", "=$D$2", "=$D$1"]),
+    ] {
+        let (mut book, s) = book(shown, later);
+        let receipt = book.dispatch(SkinIntent::Command(W::SortRows {
+            area: GridArea::new(at(s, "A1"), at(s, "A3")).unwrap(),
+            keys: vec![SortKey { column: 1, descending: false }],
+            header: false,
+            revision: book.host().revision().get(),
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+        let texts = ["A1", "A2", "A3"].map(|cell| written_formula(&book, at(s, cell)));
+        assert_eq!(texts, sorted);
+        assert!(matches!(session_value(&book, at(s, "A1")), ProjectedValue::Stale(_)));
+    }
+    let (mut book, s) = book(["1", "2", "3"], ["9", "2", "0"]);
+    // The first row is the header.
+    let area = GridArea::new(at(s, "A1"), at(s, "A3")).unwrap();
+    for change in [
+        calc_host::FilterChange::Enable { area },
+        calc_host::FilterChange::Column {
+            column: 1,
+            criteria: Some(calc_host::FilterCriteria::Values { values: vec!["3".into()], blank: false }),
+        },
+    ] {
+        let revision = book.host().revision().get();
+        let receipt = book.dispatch(SkinIntent::Command(W::AutoFilter { sheet: s, revision, change }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    }
+    let (choices, _) = calc_host::filter_values(book.host(), s, 1).unwrap();
+    assert_eq!(choices, [("2".to_owned(), false), ("3".to_owned(), true)]);
+    let filter = book.host().model().definitions().auto_filter(s).unwrap();
+    assert_eq!(filter.filtered_rows.iter().copied().collect::<Vec<_>>(), [2]);
 }

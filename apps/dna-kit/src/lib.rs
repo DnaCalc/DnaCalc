@@ -20,6 +20,7 @@ pub mod formula_bar;
 pub mod live_tree;
 mod functions;
 pub mod name_manager;
+pub mod note_display;
 pub mod page;
 pub mod paste_special;
 pub mod range_pick;

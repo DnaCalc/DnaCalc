@@ -29,3 +29,21 @@ Also seen, not asked:
 - **No `c:roundedCorners` means rounded corners** of the chart area.
 
 Not tried: chart styles other than the default, other themes' colors, and charts in a window rather than exported.
+
+## Second set: rings, error bars, colors (dc-zjsg.6, seven questions)
+
+`make-charts-rings.py` writes these charts (r2a to r7c); the first point is `chart-rings.xlsx`.
+
+1. **chart-rings.xlsx.** A pie with one slice at `explosion` 25 is not made smaller: its radius stays half the plot area, here 71 pt, and the slice moves out by 25% of that
+   radius, past the plot area's edge. (A series with every slice moved out was not tried.) Rings of a doughnut are equally wide: with two rings and `holeSize` 40 the hole has 40% of the outer radius and each ring 30%.
+2. **A doughnut without `c:holeSize` has no hole** (0): one ring is a full pie, of two rings the inner is a disc with half the radius.
+3. **Error bars on stacked columns.** 5%: 5% of the series' own value, standing at the top of its part. One standard deviation: the same bar in every category, centred on the
+   mean of the *stacked* heights up to that series, and as long as the sample standard deviation of those heights, not of the series' own values
+   (third series: heights 18, 33, 30, 45, 42 give 33.6 ± 10.7). Clustered columns: mean and deviation of the series itself. The value axis makes room for the bars (45 plus 20% of 18 gives an axis to 60).
+4. **Series colors depend on how many series there are.** Three series have the plain accents. Six are all darker: 115472 CE632B 155E1F 0C8BBC 8D2582 449328. With seven these six stay and the
+   seventh is a lighter first accent, 8599AA. With twelve the first six are darker still (0F4E6A C05C27 13571C 0A82B0 832279 3F8924) and the second six are plain.
+   This fits, with n series and round r = 0, 1, ... of six: s = 1.4 (r + 1) / (floor(n / 6) + 2) - 0.7; s < 0 is a shade of 1 + s, s > 0 a tint of 1 - s, in linear RGB. Tried with 3, 6, 7 and 12 series.
+5. **`c:marker` with a symbol and no `c:size`: 5.** An axis without `c:majorTickMark` and `c:minorTickMark` has crosses for both, minor ones included.
+6. **`tickLblPos` high** puts the labels at the far side: a category axis' above the plot, a value axis' to its right (columns); for bars the values above, the categories to the right.
+7. **Bars with a line on the second axes:** the line's categories run from left to right, its values on the axis at the right, as in any line chart; the bars stay horizontal.
+   **A doughnut with a pie:** both have the full size and lie in the file's order. Doughnut first: the pie hides it. Pie first: the pie shows through the doughnut's hole. The slices have a color each, and the legend lists the two series, not the slices.

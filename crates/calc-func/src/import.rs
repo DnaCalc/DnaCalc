@@ -59,7 +59,7 @@
 
 use crate::call::EvalServices;
 use crate::kernel::{Exit, Site, Step};
-use crate::locale::{CalcEnvironment, DateSystem, FormatProfile};
+use crate::locale::{CalcEnvironment, DateSystem, FormatProfile, LocaleId};
 use crate::udf::{UserFunction, UserFunctionContext};
 use crate::value::{
     ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, NumericMode, WorksheetErrorCode,
@@ -622,13 +622,20 @@ fn profile(locale: Option<&str>, host: Option<FormatProfile>) -> Result<FormatPr
         ));
     };
     let tag = tag.trim();
-    if let Some(profile) = FormatProfile::for_culture(tag) {
+    // An import reads the region's own thousands separator, not the space Excel works with elsewhere:
+    // "1 000,5" with an ordinary space is text under fr-FR (fixtures/import i8.11).
+    let for_culture = |tag: &str| {
+        let profile = FormatProfile::for_culture(tag)?;
+        let own = if profile.id == LocaleId::FrFr { "\u{202F}" } else { profile.thousands_separator };
+        Some(FormatProfile { thousands_separator: own, ..profile })
+    };
+    if let Some(profile) = for_culture(tag) {
         return Ok(profile);
     }
     // A language alone names its main region (`de` is `de-DE`).
     if tag.len() == 2 && tag.is_ascii() {
         let region = tag.to_ascii_uppercase();
-        if let Some(profile) = FormatProfile::for_culture(&format!("{tag}-{region}")) {
+        if let Some(profile) = for_culture(&format!("{tag}-{region}")) {
             return Ok(profile);
         }
     }
