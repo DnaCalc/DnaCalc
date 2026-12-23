@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- An Office Add-in's task pane. The page around it (dna-kit office_panes.rs) shows this in a sandboxed frame, so it
+     has an origin of its own, and this policy lets it load nothing but the add-in's own files, which that page posts. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; style-src 'unsafe-inline' blob:; img-src blob: data:; font-src blob: data:; media-src blob: data:">
+<title>Add-in</title>
+<script>
+addEventListener("message", function start(event) {
+  if (event.source !== parent || event.origin !== location.origin || event.ports.length !== 1) return;
+  removeEventListener("message", start);
+  const { start: page, client, files } = JSON.parse(event.data[0]);
+  const TYPES = {
+    html: "text/html", js: "text/javascript", mjs: "text/javascript", css: "text/css", json: "application/json",
+    png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", svg: "image/svg+xml", webp: "image/webp",
+    ico: "image/x-icon", woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf",
+  };
+  const contents = new Map();
+  let offset = 0;
+  for (const { name, length } of files) {
+    contents.set(name, new Uint8Array(event.data[1], offset, length));
+    offset += length;
+  }
+  const text = name => new TextDecoder().decode(contents.get(name));
+  // A file named in `from`: its path in the add-in, or nothing where it is none of the add-in's.
+  const ROOT = "https://add-in.invalid/";
+  const path = (reference, from) => {
+    try {
+      const url = new URL(reference, ROOT + from.split("/").map(encodeURIComponent).join("/"));
+      const name = decodeURIComponent(url.pathname.slice(1));
+      return url.href.startsWith(ROOT) && contents.has(name) ? name : undefined;
+    } catch { return undefined; }
+  };
+  const urls = new Map();
+  const address = name => {
+    if (!urls.has(name)) {
+      const type = TYPES[name.split(".").pop().toLowerCase()] || "application/octet-stream";
+      urls.set(name, "");
+      urls.set(name, URL.createObjectURL(new Blob([type === "text/css" ? style(text(name), name) : contents.get(name)], { type })));
+    }
+    return urls.get(name);
+  };
+  const style = (css, from) => css
+    .replace(/url\(\s*(["']?)(.*?)\1\s*\)/g, (whole, quote, reference) => {
+      const name = path(reference, from);
+      return name ? `url("${address(name)}")` : whole;
+    })
+    .replace(/(@import\s+)(["'])(.*?)\2/g, (whole, start, quote, reference) => {
+      const name = path(reference, from);
+      return name ? `${start}"${address(name)}"` : whole;
+    });
+
+  const add_in = new DOMParser().parseFromString(text(page), "text/html");
+  for (const element of add_in.querySelectorAll("[src], link[href]")) {
+    const attribute = element.hasAttribute("src") ? "src" : "href";
+    const reference = element.getAttribute(attribute);
+    const name = path(reference, page);
+    element.removeAttribute("integrity");
+    if (name) element.setAttribute(attribute, address(name));
+    // Office.js from Microsoft's servers, above all: the client below stands in for it.
+    else if (!/^(data|blob):/i.test(reference)) element.removeAttribute(attribute);
+  }
+  for (const element of add_in.querySelectorAll("style")) element.textContent = style(element.textContent, page);
+  for (const element of add_in.querySelectorAll("[style]")) {
+    element.setAttribute("style", style(element.getAttribute("style"), page));
+  }
+  const first = add_in.createElement("script");
+  first.textContent = client;
+  add_in.head.prepend(first);
+
+  window.__dnaOfficePort = event.ports[0];
+  document.open();
+  document.write("<!doctype html>" + add_in.documentElement.outerHTML);
+  document.close();
+});
+</script>
