@@ -2794,6 +2794,29 @@
    "kind": "button",
    "command": "grid.clear-validation-circles"
   },
+  "InsertPivotTableDropdown": {
+   "kind": "split",
+   "command": "classic.insert-pivot"
+  },
+  "CreatePivotTableFromTableRange": {
+   "kind": "button",
+   "command": "classic.insert-pivot"
+  },
+  "PivotFieldListShowHide": {
+   "kind": "toggle",
+   "command": "grid.pivot-field-list",
+   "state": "pivot-field-list"
+  },
+  "PivotTableSelectEntireTable": {
+   "kind": "button",
+   "command": "grid.pivot-select-table",
+   "state": "pivot"
+  },
+  "PivotClearAll": {
+   "kind": "button",
+   "command": "grid.pivot-clear",
+   "state": "pivot"
+  },
   "RefreshAllMenu": {
    "kind": "split",
    "command": "calc.refresh-all"
@@ -7588,6 +7611,21 @@
        ]
       }
      ]
+    }
+   ]
+  },
+  {
+   "key": "TabSetPivotTableTools",
+   "label": "PivotTable Tools",
+   "when": "target:pivot-table",
+   "tabs": [
+    {
+     "key": "pivot-table",
+     "ref": "TabPivotTableToolsOptions"
+    },
+    {
+     "key": "pivot-table-design",
+     "ref": "TabPivotTableToolsDesign"
     }
    ]
   },

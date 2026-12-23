@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use calc_skin::{ModelChange, PivotArrangement, PivotFacts, PivotPlace};
+use calc_skin::grid::Sheet;
+use calc_skin::{ModelChange, PivotArrangement, PivotFacts, SourceRef, Target};
 use dna_kit::pivots::{ActivePivot, FieldArea, FieldListDisplay, Moved, Slot, count, entry, moved, placed, removed, summary_name, ticked};
 use dna_kit::{
     Session, ViewCommand,
@@ -21,13 +22,33 @@ fn visible(session: Session) -> bool {
     session.local::<FieldListDisplay>().beside(&session.view()) && session.local::<ActivePivot>().0.with(Option::is_some)
 }
 
-pub(super) fn command(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> ViewCommand {
-    ViewCommand::new(view, TOGGLE, "Field List", &[], move |_| {
-        session.local::<FieldListDisplay>().wanted.update(|wanted| *wanted = !*wanted);
-        Ok(())
-    })
-    .when("!editing")
-    .state(StateBinding::Pivot(PivotState::FieldList))
+pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> [ViewCommand; 3] {
+    let held = session.local::<ActivePivot>().0;
+    let facts = move || held.get_untracked().ok_or("Select a cell of a PivotTable.");
+    [
+        ViewCommand::new(view, TOGGLE, "Field List", &[], move |_| {
+            session.local::<FieldListDisplay>().wanted.update(|wanted| *wanted = !*wanted);
+            Ok(())
+        })
+        .when("!editing")
+        .state(StateBinding::Pivot(PivotState::FieldList)),
+        ViewCommand::new(view, "grid.pivot-select-table", "Entire PivotTable", &[], move |_| {
+            let area = facts()?.area;
+            session.navigate(Target::Source(SourceRef::Cells { sheet: Sheet(area.0.0, area.0.1), areas: vec![area] }));
+            Ok(())
+        })
+        .when("mode:ready")
+        .state(StateBinding::Pivot(PivotState::Any)),
+        ViewCommand::new(view, "grid.pivot-clear", "Clear All", &[], move |_| {
+            let facts = facts()?;
+            let stamp = session.stamp().ok_or("Open the workbook first.")?;
+            let change = ModelChange::ArrangePivot { at: facts.area.0, arrangement: PivotArrangement::default() };
+            session.submit(model_batch(stamp, "Clear PivotTable", change));
+            Ok(())
+        })
+        .when("mode:ready && writable")
+        .state(StateBinding::Pivot(PivotState::Any)),
+    ]
 }
 
 pub(super) fn spec() -> DockSpec {
@@ -280,16 +301,11 @@ fn menu(pane: Pane, slot: Slot) -> AnyView {
     .into_any()
 }
 
-/// The PivotTable command's state is on while the active cell is in one.
-pub(super) fn any() -> StateBinding {
-    StateBinding::Pivot(PivotState::Any)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use calc_skin::grid::{Area, Key};
-    use calc_skin::{PivotFieldFacts, PivotSummary, PivotValue};
+    use calc_skin::{PivotFieldFacts, PivotPlace, PivotSummary, PivotValue};
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

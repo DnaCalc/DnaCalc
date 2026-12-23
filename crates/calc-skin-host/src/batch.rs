@@ -2614,6 +2614,29 @@ fn prepare_one(
                         pivot_cache = calc_host::pivot_cache_at(host, at);
                     }
                 }
+                ModelChange::InsertPivot { source, to } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Insert the PivotTable in a single workbook change"));
+                    }
+                    let source = grid_area(*source)?;
+                    let Some(to) = to else { return Err(unavailable("dc-2y7n7", "A PivotTable on a new worksheet")) };
+                    let to = cell(*to)?;
+                    let held = state.session();
+                    allowed(held.host(), GridArea::cell(to), calc_host::ProtectedEdit::Sheet)?;
+                    let name = held.host().model().sheet_by_id(to.sheet()).ok_or_else(|| invalid("Choose a worksheet for the PivotTable"))?
+                        .name().text().to_string_lossy();
+                    edits.extend(held.prepare_workbook_command(calc_host::WorkbookCommand::PivotCreateLayout {
+                        revision: held.host().revision().get(),
+                        source,
+                        destination: format!("{}!{}", calc_skin::address::quoted_sheet(&name), calc_skin::address::cell_a1(to)),
+                        rows: Vec::new(),
+                        columns: Vec::new(),
+                        values: Vec::new(),
+                        pages: Vec::new(),
+                    }).map_err(refusal)?);
+                    areas.push(GridArea::cell(to));
+                }
                 ModelChange::ArrangePivot { at, arrangement } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

@@ -1,0 +1,153 @@
+//! Insert > PivotTable > From Table/Range: asks for the records and for the place of the new PivotTable. The names of
+//! the window and its fields are those of Microsoft's page "Create a PivotTable to analyze worksheet data". Its box for
+//! the Data Model is not offered.
+
+use super::sheet_tabs::parse_sheet;
+use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::{Live, Session, Watch};
+use calc_skin::address::quoted_sheet;
+use calc_skin::grid::{Area, Sheet};
+use calc_skin::{ModelChange, query};
+use leptos::prelude::*;
+
+const RANGE: FieldId = "insert-pivot.range";
+const PLACE: FieldId = "insert-pivot.place";
+const LOCATION: FieldId = "insert-pivot.location";
+/// Never drawn: each worksheet's value and name, for the references that name one.
+const SHEETS: FieldId = "insert-pivot.sheets";
+
+const NEW: &str = "new";
+const HERE: &str = "existing";
+
+/// The cells around the active cell.
+#[derive(Clone, Copy, Default)]
+struct Around(RwSignal<Option<Watch<query::DuplicatesIn>>>);
+
+fn unwatch(session: Session) {
+    let around = session.local::<Around>().0;
+    if let Some(watch) = around.get_untracked() {
+        session.unwatch(watch);
+    }
+    around.set(None);
+}
+
+pub static FAMILY: Family = Family {
+    id: "insert-pivot",
+    command: "classic.insert-pivot",
+    label: "PivotTable from Table/Range",
+    chords: &[],
+    when: "mode:ready && writable",
+    target: Target::selection,
+    spec: |_| Spec {
+        id: "insert-pivot",
+        title: "PivotTable from table or range",
+        accept: "OK",
+        tabs: vec![Tab {
+            id: "insert-pivot",
+            label: "PivotTable from table or range",
+            fields: vec![
+                Field::new(RANGE, "Select a table or range. &Table/Range:", Kind::Edit { max_length: 255 }),
+                Field::new(PLACE, "Choose where you want the PivotTable to be placed", Kind::Options(vec![
+                    Choice::new(NEW, "&New Worksheet"),
+                    Choice::new(HERE, "&Existing Worksheet"),
+                ])),
+                Field::new(LOCATION, "&Location:", Kind::Edit { max_length: 255 }),
+                Field::new(SHEETS, "", Kind::Edit { max_length: 0 }),
+            ],
+        }],
+    },
+    begin: |session, target| {
+        unwatch(session);
+        let watch = session.watch(query::DuplicatesIn { selected: target.areas[0], columns: Vec::new(), header: Some(true) });
+        session.local::<Around>().0.set(Some(watch));
+    },
+    poll: |session, target, state| {
+        let Some(watch) = session.local::<Around>().0.get() else { return Live::Loading };
+        let one = target.areas[0].0 == target.areas[0].1;
+        let area = match session.read(watch) {
+            Live::Ready(answer) => Some(answer.body.area).filter(|area| !one || area.0 != area.1),
+            // The range can be typed.
+            Live::Refused(_) => None,
+            _ => return Live::Loading,
+        };
+        let Some(book) = session.summary() else { return Live::Loading };
+        let sheets: Vec<_> = book.sheets.iter().filter(|sheet| sheet.worksheet).map(|sheet| (sheet.sheet, sheet.name.clone())).collect();
+        let name = sheets.iter().find(|(sheet, _)| *sheet == target.sheet).map(|(_, name)| quoted_sheet(name)).unwrap_or_default();
+        // A range that was selected stays as it is.
+        let area = if one { area } else { Some(target.areas[0]) };
+        state.set_text(RANGE, area.map(|area| format!("{name}!{}", super::absolute_area(area))).unwrap_or_default());
+        state.set_choice(PLACE, NEW);
+        state.set_text(SHEETS, sheets.into_iter().map(|(sheet, name)| format!("{}\t{name}", sheet_value(sheet))).collect::<Vec<_>>().join("\n"));
+        Live::Ready(())
+    },
+    end: unwatch,
+    enabled: |state, field| field != LOCATION || state.choice(PLACE) == Some(HERE),
+    shown: |_, field| field != SHEETS,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    custom: Family::no_custom,
+    commit: |state, target| {
+        let source = reference(state, RANGE, target.sheet).ok_or("Data source reference is not valid.")?;
+        let to = if state.choice(PLACE) == Some(HERE) {
+            let to = reference(state, LOCATION, target.sheet).filter(|area| area.0 == area.1);
+            Some(to.ok_or("Reference isn't valid.")?.0)
+        } else {
+            None
+        };
+        Ok(Commit::Edit(target.batch("PivotTable", ModelChange::InsertPivot { source, to })))
+    },
+    act: Family::no_act,
+    done: Family::no_done,
+    modal: true,
+};
+
+fn sheet_value(sheet: Sheet) -> String {
+    format!("{}:{}", sheet.0, sheet.1)
+}
+
+/// The cells that a box names: on the worksheet named before the `!`, or on the one under the dialog.
+fn reference(state: &State, field: FieldId, sheet: Sheet) -> Option<Area> {
+    let text = state.text(field).trim();
+    let text = text.strip_prefix('=').unwrap_or(text).trim();
+    let Some((name, cells)) = text.rsplit_once('!') else { return super::parse_range(text, sheet) };
+    let name = name.strip_prefix('\'').and_then(|name| name.strip_suffix('\'')).map_or_else(|| name.to_owned(), |name| name.replace("''", "'"));
+    let value = state.text(SHEETS).lines().filter_map(|line| line.split_once('\t')).find(|(_, own)| own.to_lowercase() == name.to_lowercase())?.0;
+    super::parse_range(cells, parse_sheet(value)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use calc_skin::grid::Key;
+    use calc_skin::{Change, Revision, WorkbookId};
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_sei2d__the_dialog_names_the_records_and_the_place_on_any_worksheet() {
+        let target = Target {
+            workbook: WorkbookId(1), revision: Revision(3), sheet: Sheet(0, 1),
+            areas: vec![Area(Key(0, 1, 2, 2), Key(0, 1, 2, 2))], active: Key(0, 1, 2, 2),
+        };
+        let mut state = State::new((FAMILY.spec)(&target), []);
+        state.set_text(SHEETS, format!("{}\tData\n{}\tBob's place", sheet_value(Sheet(0, 1)), sheet_value(Sheet(1, 1))));
+        state.set_text(RANGE, "Data!$A$1:$C$9".into());
+        state.set_choice(PLACE, NEW);
+        let asked = |state: &State| match (FAMILY.commit)(state, &target)? {
+            Commit::Edit(batch) => match &batch.changes[..] {
+                [Change::Model(ModelChange::InsertPivot { source, to })] => Ok((*source, *to)),
+                other => panic!("{other:?}"),
+            },
+            other => panic!("{other:?}"),
+        };
+        let source = Area(Key(0, 1, 1, 1), Key(0, 1, 9, 3));
+        assert_eq!(asked(&state), Ok((source, None)));
+        state.set_choice(PLACE, HERE);
+        assert_eq!(asked(&state), Err::<_, String>("Reference isn't valid.".into()));
+        state.set_text(LOCATION, "'bob''s place'!$E$3".into());
+        assert_eq!(asked(&state), Ok((source, Some(Key(1, 1, 3, 5)))));
+        state.set_text(LOCATION, "E3:F4".into());
+        assert_eq!(asked(&state), Err::<_, String>("Reference isn't valid.".into()));
+        state.set_text(RANGE, "Nowhere!A1:B2".into());
+        assert_eq!(asked(&state), Err::<_, String>("Data source reference is not valid.".into()));
+    }
+}

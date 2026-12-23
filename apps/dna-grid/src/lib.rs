@@ -1933,7 +1933,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.push(comments_pane::command(view, session));
     commands.push(watch_pane::command(view, session));
     commands.push(navigation_pane::command(view, session));
-    commands.push(pivot_fields::command(view, session));
+    commands.extend(pivot_fields::commands(view, session));
     commands.extend(checkboxes::commands(view, session));
     commands.push(reviews::show_all(view, session));
     commands.push(reviews::show_one(view, session));
