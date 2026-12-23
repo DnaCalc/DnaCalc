@@ -3,7 +3,6 @@
 slices | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.21
 sound | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.2
 fresh | value e:2045 (stale) for e:2045*	dc-ccur7
-loaded | refused one way: Sorting keys without current*	dc-utpc6
 reentry | value e:2045 (stale) for e:2045*	dc-ccur7
 settled | out of date | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
 undo | value e:2045 for e:2045 (stale)*	dc-ccur7

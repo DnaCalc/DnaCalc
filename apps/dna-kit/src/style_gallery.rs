@@ -1,5 +1,5 @@
-//! The galleries of a ribbon whose entries the workbook gives: Format as Table and Cell Styles. A gallery is a
-//! menu with an entry of the gallery's command; while it is open, the workbook's styles stand in that entry's place.
+//! The galleries of a ribbon whose entries the workbook gives: Format as Table, Cell Styles and Use in Formula. A gallery is a
+//! menu with an entry of the gallery's command; while it is open, the workbook's styles or names stand in that entry's place.
 
 use calc_skin::{StyleChoices, StyleSample};
 use dna_skin_runtime::nodes::{CommandNode, NodeKind};
@@ -10,6 +10,7 @@ use serde_json::Value;
 pub(crate) enum Gallery {
     Tables,
     Cells,
+    Names,
 }
 
 /// Before the picture of a style in a node's icon, which is its samples.
@@ -27,6 +28,7 @@ impl Gallery {
         match node.command.as_deref()? {
             "grid.table-style" => Some(Self::Tables),
             "grid.cell-style" => Some(Self::Cells),
+            crate::dialogs::paste_name::USE => Some(Self::Names),
             _ => None,
         }
     }
@@ -35,6 +37,7 @@ impl Gallery {
         match self {
             Self::Tables => "tables",
             Self::Cells => "cells",
+            Self::Names => "names",
         }
     }
 }
@@ -54,13 +57,13 @@ pub(crate) fn with_styles(tree: &[CommandNode], gallery: Gallery, styles: &Style
             let mut heading = None;
             let mut entries = Vec::new();
             for style in &styles.styles {
-                if heading != Some(&style.heading) {
+                if heading != Some(&style.heading) && !style.heading.is_empty() {
                     entries.push(CommandNode::of(&format!("{}.heading.{}", node.id, style.heading), NodeKind::Separator, &style.heading));
                     heading = Some(&style.heading);
                 }
                 let mark = if styles.chosen.as_ref() == Some(&style.name) { CHOSEN } else { SAMPLES };
                 entries.push(CommandNode {
-                    icon: serde_json::to_string(&style.samples).ok().map(|samples| format!("{mark}{samples}")),
+                    icon: serde_json::to_string(&style.samples).ok().filter(|_| !style.samples.is_empty()).map(|samples| format!("{mark}{samples}")),
                     command: command.clone(),
                     args: Value::String(style.name.clone()),
                     ..CommandNode::of(&format!("{}.style.{}", node.id, style.name), NodeKind::Button, &style.label)
@@ -156,6 +159,9 @@ mod tests {
         assert_eq!(labels, ["Light", "A", "B", "Dark", "C", "New Table Style..."]);
         assert_eq!(shown[0].children[2].args, Value::String("B".into()));
         assert!(shown[0].children[2].icon.as_deref().is_some_and(|icon| icon.starts_with(CHOSEN)));
+        let names = StyleChoices { chosen: None, styles: vec![StyleChoice { samples: Vec::new(), ..style("Rate", "") }] };
+        let shown = with_styles(&tree, Gallery::Tables, &names);
+        assert_eq!((shown[0].children[0].label.as_str(), shown[0].children[0].icon.as_ref()), ("Rate", None), "a name has no heading or picture");
         // Another gallery's answer, and none yet, change nothing.
         assert_eq!(with_styles(&tree, Gallery::Cells, &styles), tree);
         assert_eq!(with_styles(&tree, Gallery::Tables, &StyleChoices::default()), tree);

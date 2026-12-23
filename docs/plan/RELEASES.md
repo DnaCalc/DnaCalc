@@ -94,12 +94,13 @@ one beside the previous release's.
    run there. `cargo xtask sweep` on Windows in the night window (00:00-07:00) when it can run;
    otherwise the cross-built test set, and the notes say which.
 2. **Corpus:** `cargo xtask corpus --oracle`, debug and `--profile perf` counts equal. Pass count not
-   lower than the previous release unless each lost cell is listed with its bead. Latest local
-   Linux debug preview measurement:
-   78,162 of 78,296 formula cells (commit bb2f3d1b).
+   lower than the previous release unless each lost cell is listed with its bead. Latest Linux
+   measurement (perf profile, 23 December 2026; the 24 others are 14 cells of one circular workbook and
+   10 cells waiting for an Excel capture, none a wrong answer):
+   78,368 of 78,392 formula cells (commit ef90ed1a1).
 3. **Function bank:** `cargo xtask witness judge --bank full`, debug and perf equal; no row that
-   matched in the previous release fails now unless listed. Today: 4,607,949 of 4,729,476 rows
-   (commit 5ed48847).
+   matched in the previous release fails now unless listed. On 23 December 2026: 4,979,830 of
+   4,982,165 rows (commit ef90ed1a1, perf profile).
 4. **VBA:** `crates/calc-vba/tests/corpus/baseline.json` rows not lower. Today dna-simple 109 of 109 on
    module, JIT and .xlsm routes; dna-examples project 24 of 26, .xlsm 22 of 26. Its `windows` section
    is empty; the first preview needs the Windows rows (dc-tey4.1 ran them on 2026-11-13).

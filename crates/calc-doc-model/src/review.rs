@@ -47,6 +47,8 @@ pub struct ReviewNote {
     pub annotated: bool,
     /// Legacy compatibility text for a threaded comment, retained but not a second annotation.
     pub compatibility: bool,
+    /// The note stands open beside its cell.
+    pub shown: bool,
 }
 
 /// Plain compatibility text for readers that do not understand threaded comments.

@@ -195,11 +195,25 @@ query!(
     /// The table styles that the table at a cell, or a new one, can have.
     TableStylesAt { at: Key } => crate::StyleChoices, |q: &TableStylesAt| WorkbookQuery::TableStyles { at: q.at });
 query!(
+    /// Where the sparkline of a cell and its group take their data.
+    SparklineSourcesAt { at: Key } => Option<crate::SparklineSources>,
+    |q: &SparklineSourcesAt| WorkbookQuery::SparklineSources { at: q.at });
+query!(
     /// The cell styles that a cell can have.
     CellStylesAt { at: Key } => crate::StyleChoices, |q: &CellStylesAt| WorkbookQuery::CellStyles { at: q.at });
 query!(
     /// The cells that have a comment or a note.
     AllReviewedCells {} => crate::ReviewedCells, |_: &AllReviewedCells| WorkbookQuery::ReviewedCells);
+query!(
+    /// The cells of a worksheet that break their data validation rules.
+    InvalidCellsOf { sheet: Sheet } => crate::InvalidCells, |q: &InvalidCellsOf| WorkbookQuery::InvalidCells { sheet: q.sheet });
+query!(
+    /// How much a worksheet and the workbook hold.
+    StatisticsOf { sheet: Sheet } => crate::WorkbookStatistics, |q: &StatisticsOf| WorkbookQuery::Statistics { sheet: q.sheet });
+query!(
+    /// The duplicate rows of a range.
+    DuplicatesIn { selected: Area, columns: Vec<u32>, header: Option<bool> } => crate::DuplicateSummary,
+    |q: &DuplicatesIn| WorkbookQuery::DuplicateRows { selected: q.selected, columns: q.columns.clone(), header: q.header });
 query!(
     /// What the workbook's file states of it as a document.
     PropertiesOf {} => crate::WorkbookProperties, |_: &PropertiesOf| WorkbookQuery::Properties);

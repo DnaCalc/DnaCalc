@@ -320,6 +320,17 @@ fn dc_7z17s__selecting_stays_where_the_protection_lets_it() {
     assert_eq!((press(K::Tab), press(K::Tab)), ((4, 4), (2, 2)), "Tab goes round");
     page.unprotect(target, None).unwrap();
 
+    // B2, D4, B6 and F2 unlocked: across the rows for Right and Tab, down the columns for Down and Enter.
+    page.commit(ModelChange::FormatCells {
+        areas: vec![one(sheet, 6, 2), one(sheet, 2, 6)],
+        format: Box::new(CellFormatting { locked: Some(false), ..Default::default() }),
+    }).unwrap();
+    page.protect(target, SheetAllowance { select_locked: false, ..Default::default() }, None).unwrap();
+    click(2, 2).unwrap();
+    let keys = [K::Right, K::Tab, K::Up, K::BackEnter, K::Down, K::Enter, K::Left, K::BackTab];
+    assert_eq!(keys.map(press), [(2, 6), (4, 4), (6, 2), (2, 2), (6, 2), (4, 4), (2, 6), (2, 2)]);
+    page.unprotect(target, None).unwrap();
+
     // Both off: the selection stays on a locked cell, clicks and arrows do nothing.
     click(7, 1).unwrap();
     page.protect(target, SheetAllowance { select_locked: false, select_unlocked: false, ..Default::default() }, None).unwrap();
@@ -333,8 +344,8 @@ fn dc_7z17s__selecting_stays_where_the_protection_lets_it() {
     assert_eq!(press(K::Tab), (2, 2));
 }
 
-/// Microsoft's documentation of Worksheet.Protect: a person changes the choices of a filter that is there, and does not
-/// switch it on or off. Links, notes and scenarios as in docs/plan/windows-evidence/mvf1.
+/// With "Use AutoFilter" a person changes the choices of a filter and, by Filter by Selected Cell's Value, switches one
+/// on; Data > Filter stays refused (docs/research/protection-2026-12-22). Links, notes and scenarios as in docs/plan/windows-evidence/mvf1.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_5m6h8__a_person_filters_links_and_annotates_where_the_list_allows_it() {
@@ -373,17 +384,17 @@ fn dc_5m6h8__a_person_filters_links_and_annotates_where_the_list_allows_it() {
         areas: vec![one(sheet, 2, 1)],
     }).unwrap();
 
-    // Without a filter there is nothing to change, whatever is ticked.
     let base = SheetAllowance::default();
     let filter = SheetAllowance { filter: true, ..base };
     page.protect(target, filter, None).unwrap();
     protected(toggle());
-    protected(ModelChange::FilterByCell { at: key(sheet, 2, 1), by: CellFilter::Value });
+    page.commit(ModelChange::FilterByCell { at: key(sheet, 2, 1), by: CellFilter::Value }).unwrap();
     page.unprotect(target, None).unwrap();
-    page.commit(toggle()).unwrap();
+    page.commit(clear()).unwrap();
 
     page.protect(target, base, None).unwrap();
-    for change in [toggle(), only_two(), clear(), link(2, 2), note()] {
+    let by_cell = || ModelChange::FilterByCell { at: key(sheet, 2, 1), by: CellFilter::Value };
+    for change in [toggle(), only_two(), by_cell(), clear(), link(2, 2), note()] {
         protected(change);
     }
     assert!(matches!(choices(), Err(Refusal::Protected(_))));
@@ -473,6 +484,7 @@ fn dc_5m6h8__a_paste_with_format_cells_ticked_keeps_the_cell_unlocked_and_a_clea
         format: Box::new(format),
     }).unwrap();
     // The source is bold and locked. B2 and D4 are unlocked, and B2 is italic.
+    format(6, 2, CellFormatting { locked: Some(false), ..Default::default() });
     format(1, 1, CellFormatting { bold: Some(true), ..Default::default() });
     format(2, 2, CellFormatting { italic: Some(true), ..Default::default() });
     let allow = SheetAllowance { format_cells: true, insert_hyperlinks: true, ..Default::default() };
@@ -498,6 +510,15 @@ fn dc_5m6h8__a_paste_with_format_cells_ticked_keeps_the_cell_unlocked_and_a_clea
         }).unwrap();
         assert_eq!(state(row, column), (false, true));
     }
+    // Format Painter, unlike Paste Formatting, brings the lock.
+    let paint = |row, column| page.commit(ModelChange::PasteCopied {
+        copy: 1,
+        to: one(sheet, row, column),
+        contents: PasteContents::Special { part: PastePart::Painted, transpose: false, skip_blanks: false, arithmetic: None },
+    });
+    paint(6, 2).unwrap();
+    assert_eq!(state(6, 2), (true, true));
+    assert!(paint(2, 1).is_err());
     assert_eq!(page.input(2, 2), "3");
     clear(2, 2, ClearWhat::All);
     assert_eq!((page.input(2, 2).as_str(), state(2, 2)), ("", (true, false)));

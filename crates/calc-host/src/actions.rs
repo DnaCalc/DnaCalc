@@ -2600,14 +2600,14 @@ pub fn prepare_sort_on_top(
         header,
         revision,
         &options,
-        Some((at, kind)),
+        RowOrder::MarkFirst(at, kind),
     )?;
     Ok((edits, area))
 }
 
 /// Whether the first row of a region looks like its header: only text, over a column that holds something else or
 /// in bold over a row that is not (Excel 16.0.20625, dc-q4i5y). A plain row of text over text is sorted along.
-fn has_header(host: &HostState, region: GridArea) -> bool {
+pub(crate) fn has_header(host: &HostState, region: GridArea) -> bool {
     let input = |row, column| {
         CellKey::new(region.sheet(), row, column)
             .ok()
@@ -2627,6 +2627,13 @@ fn has_header(host: &HostState, region: GridArea) -> bool {
         })
 }
 
+/// Put the data rows of `area` in the order of `rows`, their present row numbers: a sort without keys.
+pub(crate) fn prepare_row_order(host: &HostState, area: GridArea, header: bool, rows: &[u32]) -> Result<Vec<CellEdit>, String> {
+    let keys = [SortKey { column: area.first().column(), descending: false }];
+    let order = RowOrder::Given(rows);
+    sort_rows(host, area, &keys, header, host.revision().get(), &SortOptions::default(), order).map(|(edits, _)| edits)
+}
+
 /// [`prepare_sort_rows`], with the rows the sort moves: the source row of each target row. Under Manual
 /// calculation Excel moves a sorted cell's shown value with its formula (dc-brv78).
 pub(crate) fn prepare_sort_rows_moving(
@@ -2637,10 +2644,20 @@ pub(crate) fn prepare_sort_rows_moving(
     revision: u64,
     options: &SortOptions,
 ) -> Result<(Vec<CellEdit>, BTreeMap<u32, u32>), String> {
-    sort_rows(host, area, keys, header, revision, options, None)
+    sort_rows(host, area, keys, header, revision, options, RowOrder::Values)
 }
 
-/// `top` replaces the comparison of the keys' values: the rows that look like this cell come first.
+/// What puts the rows of a sort in their order.
+#[derive(Clone, Copy)]
+enum RowOrder<'a> {
+    /// The keys' values.
+    Values,
+    /// The rows that look like this cell come first.
+    MarkFirst(CellKey, MarkKind),
+    /// These rows, in this order.
+    Given(&'a [u32]),
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sort_rows(
     host: &HostState,
@@ -2649,10 +2666,13 @@ fn sort_rows(
     header: bool,
     revision: u64,
     options: &SortOptions,
-    top: Option<(CellKey, MarkKind)>,
+    order: RowOrder<'_>,
 ) -> Result<(Vec<CellEdit>, BTreeMap<u32, u32>), String> {
     let unavailable =
-        |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing was changed");
+        |detail: &str| {
+            let action = if matches!(order, RowOrder::Given(_)) { "Removing duplicates from" } else { "Sorting" };
+            format!("{action} {detail} is not modelled (dc-971p); nothing was changed")
+        };
     if revision != host.revision().get() {
         return Err("The workbook changed before sorting; select the range again".into());
     }
@@ -2758,6 +2778,9 @@ fn sort_rows(
                 .range(first..=area.last().row())
                 .filter_map(|(&row, format)| format.hidden.then_some(row)),
         );
+    }
+    if matches!(order, RowOrder::Given(_)) && (block_height > 1 || !fixed_rows.is_empty()) {
+        return Err(unavailable("ranges with hidden rows or merged cells"));
     }
     // Exclude only wholly hidden owners. Outside the data rectangle use
     // worksheet visibility directly: adding those rows to fixed_rows would
@@ -2986,7 +3009,7 @@ fn sort_rows(
     let page =
         crate::project(host, &crate::ProjectionRequest { cells }).map_err(|e| e.to_string())?;
     if page.cells().iter().any(|cell| {
-        !matches!(cell.value(), crate::ProjectedValue::Empty) && cell.value().current().is_none()
+        !matches!(cell.value(), crate::ProjectedValue::Empty) && cell.value().shown().is_none()
     }) {
         return Err(unavailable(
             "keys without current calculated values; calculate the range first",
@@ -2998,9 +3021,10 @@ fn sort_rows(
     // The full projection above still has to be current. Only visible anchor
     // rows participate in the sort, so only their labels need to be rankable.
     let participates = |row: u32| !fixed_rows.contains(&row) && (row - first) % block_height == 0;
-    let order_rows = match top {
-        Some((at, kind)) => rows_with_mark_first(host, data, at, kind)?,
-        None => value_order(host, data, keys, &page, options, &fixed_rows, participates)?,
+    let order_rows = match order {
+        RowOrder::MarkFirst(at, kind) => rows_with_mark_first(host, data, at, kind)?,
+        RowOrder::Given(rows) => rows.to_vec(),
+        RowOrder::Values => value_order(host, data, keys, &page, options, &fixed_rows, participates)?,
     };
     let mut edits = Vec::new();
     let mut rows = BTreeMap::new();
@@ -3189,7 +3213,7 @@ fn value_order(
     if !fixed_rows.is_empty() && sort_arguments + 2 <= 255 {
         let hidden_labels: BTreeSet<_> = page.cells().iter().filter_map(|cell| {
             let row = cell.at().row();
-            let text = fixed_rows.contains(&row) && cell.value().current().is_some_and(|value| value.as_text().is_some());
+            let text = fixed_rows.contains(&row) && cell.value().shown().is_some_and(|value| value.as_text().is_some());
             text.then_some(row - first + 1)
         }).collect();
         let encode = |positions: &BTreeSet<u32>| {
@@ -3513,7 +3537,7 @@ fn sort_option_keys(
     let mut widths = vec![0; keys.len()];
     if options.case_sensitive {
         for cell in compared() {
-            let value = cell.value().current();
+            let value = cell.value().shown();
             if let Some(text) = value.as_deref().and_then(|v| v.as_text()) {
                 let units = text.utf16_code_units();
                 if units.len() > 52
