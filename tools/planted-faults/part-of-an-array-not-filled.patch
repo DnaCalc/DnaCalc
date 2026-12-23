@@ -1,0 +1,17 @@
+Bead: dc-v3ikr.23
+Fault: A copy or fill of a part of an array formula is refused, where Excel makes an array formula of the part.
+
+diff --git a/crates/calc-host/src/copy.rs b/crates/calc-host/src/copy.rs
+--- a/crates/calc-host/src/copy.rs
++++ b/crates/calc-host/src/copy.rs
+@@ -1550,6 +1550,10 @@ fn copy_edits_from(
+             // and 20; dc-v3ikr.23).
+             if let Some((array, part)) = parts.iter().find(|(array, _)| array.area().contains(source)) {
+                 let place = shape.project(GridArea::cell(source));
++                PLANTED_FAULT_REACHED!();
++                if part.cell_count() > 0 {
++                    return Err(CopyRefusal::Unrelocatable { at: source });
++                }
+                 if place.map(|place| place.first()) != Some(part.first()) {
+                     continue;
+                 }

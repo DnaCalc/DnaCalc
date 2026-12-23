@@ -1,0 +1,18 @@
+Bead: dc-v3ikr.29
+Fault: On several threads, a formula is taken before the formulas that an earlier one of its level released.
+
+diff --git a/crates/calc-engine/src/recalc.rs b/crates/calc-engine/src/recalc.rs
+--- a/crates/calc-engine/src/recalc.rs
++++ b/crates/calc-engine/src/recalc.rs
+@@ -2907,7 +2907,10 @@ mod parallel {
+         node: NodeId,
+         observer: &mut dyn ReadObserver,
+     ) -> bool {
+-        drain(state, inputs, work, observer);
++        if !work.ready.is_empty() {
++            PLANTED_FAULT_REACHED!();
++        }
++        let _ = (state, inputs, observer);
+         work.failure.is_none() && !work.progress.is_evaluated(node) && !work.waits_on.contains_key(&node)
+     }
+ 

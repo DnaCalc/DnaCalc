@@ -1,0 +1,17 @@
+Bead: dc-v3ikr.32
+Fault: Under manual calculation a constant typed over the first cell of a spill leaves the other cells shown.
+
+diff --git a/crates/calc-engine/src/state.rs b/crates/calc-engine/src/state.rs
+--- a/crates/calc-engine/src/state.rs
++++ b/crates/calc-engine/src/state.rs
+@@ -2014,8 +2014,8 @@ impl EngineState {
+             self.cached_arrays.remove(record.anchor);
+             // Excel empties the cells beside the anchor at once, also under Manual calculation
+             // (16.0.20625; dc-v3ikr.32).
+-            if let Some(spill) = self.spills.remove(record.anchor) {
+-                self.released_spills.insert(record.anchor, spill);
++            if self.spills.get(record.anchor).is_some() {
++                PLANTED_FAULT_REACHED!();
+             }
+             self.contract.retire(node);
+             self.certificate_watch.remove(&node);

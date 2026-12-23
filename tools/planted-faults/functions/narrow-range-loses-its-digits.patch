@@ -1,0 +1,19 @@
+Bead: dc-51lkt
+Functions: BINOM.DIST.RANGE
+Fault: A narrow range far out keeps the difference of two tails, which has lost its digits.
+
+diff --git a/crates/calc-func/src/ported/discrete_dist.rs b/crates/calc-func/src/ported/discrete_dist.rs
+--- a/crates/calc-func/src/ported/discrete_dist.rs
++++ b/crates/calc-func/src/ported/discrete_dist.rs
+@@ -545,7 +545,10 @@ pub fn binom_dist_range_kernel(trials: f64, p: f64, number_s: f64, number_s2: Op
+         (flush_subnormal(binom_cumulative(s2, n, p, q)), flush_subnormal(lower))
+     };
+     let difference = excel_x87_sub(from, less);
+-    if difference < excel_x87_mul(0.001, less) {
++    if difference >= 0.0 && difference < excel_x87_mul(0.001, less) {
++        PLANTED_FAULT_REACHED!();
++    }
++    if difference < 0.0 {
+         // Below a thousandth of the tail it subtracts, the difference has lost its digits and Excel sums
+         // the requested masses upward (Excel 16.0.20625.20232, dc-51lkt: 299 of 299 rows at 1E+3 to
+         // 2E+9 trials in both arms, the edge between 0.99995 and 1.00016 thousandths of `less`; of

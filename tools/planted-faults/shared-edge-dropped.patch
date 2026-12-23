@@ -1,0 +1,19 @@
+Bead: dc-s9rw2
+Fault: Replacing what a formula found out it reads also drops the edges its written references need (review finding G1).
+
+diff --git a/crates/calc-engine/src/state.rs b/crates/calc-engine/src/state.rs
+--- a/crates/calc-engine/src/state.rs
++++ b/crates/calc-engine/src/state.rs
+@@ -1800,8 +1800,10 @@ impl EngineState {
+             }
+             let old = std::mem::replace(&mut record.dynamic, dynamic);
+             let placed = record.prerequisites.as_deref().unwrap_or_default();
+-            self.index
+-                .remove(node, &no_longer_read(old, [placed, &record.dynamic]));
++            if old.iter().any(|edge| placed.contains(edge) && !record.dynamic.contains(edge)) {
++                PLANTED_FAULT_REACHED!();
++            }
++            self.index.remove(node, &old);
+             self.index.insert(node, &record.dynamic);
+         }
+     }

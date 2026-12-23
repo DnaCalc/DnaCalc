@@ -1,0 +1,18 @@
+Bead: dc-v3ikr.22
+Fault: #REF!#REF!, which Excel writes when a sheet and the cell on it are both gone, is not read as a reference, so the deletion of the sheet is refused.
+
+diff --git a/crates/calc-fml/src/syntax/parser.rs b/crates/calc-fml/src/syntax/parser.rs
+--- a/crates/calc-fml/src/syntax/parser.rs
++++ b/crates/calc-fml/src/syntax/parser.rs
+@@ -698,7 +698,10 @@ impl Parser {
+                 TokenKind::ErrorLiteral => {
+                     let error = self.bump();
+                     let ends_reference = matches!(self.current().kind(), TokenKind::Identifier | TokenKind::Number)
+-                        || self.current().error_code() == Some(WorksheetErrorCode::Ref);
++                        ;
++                    if !ends_reference && self.current().error_code() == Some(WorksheetErrorCode::Ref) {
++                        PLANTED_FAULT_REACHED!();
++                    }
+                     if error.error_code() == Some(WorksheetErrorCode::Ref) && ends_reference {
+                         // `#REF!A1`: the qualifier Excel writes in place of a deleted sheet. The
+                         // error literal holds the `!`, and the reference follows it directly. It is `#REF!`

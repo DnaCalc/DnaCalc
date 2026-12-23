@@ -1,0 +1,19 @@
+Bead: dc-ubtbx
+Fault: After a calculation of one sheet or range, the engine says that nothing is left to calculate (review finding G2).
+
+diff --git a/crates/calc-engine/src/state.rs b/crates/calc-engine/src/state.rs
+--- a/crates/calc-engine/src/state.rs
++++ b/crates/calc-engine/src/state.rs
+@@ -989,8 +989,10 @@ impl EngineState {
+     /// can leave a cell outside it required and not pending (dc-ubtbx). What Excel reports as
+     /// Application.CalculationState is [`EngineState::needs_recalc_for_state`].
+     pub fn needs_recalc(&self, inputs: &ModelRoot) -> bool {
+-        let required = self.contract.demanded.iter();
+-        self.pending.iter().chain(required).chain(&self.range_redemand).any(|node| {
++        if self.pending.is_empty() && self.range_redemand.is_empty() && !self.contract.demanded.is_empty() {
++            PLANTED_FAULT_REACHED!();
++        }
++        self.pending.iter().chain(&self.range_redemand).any(|node| {
+             !(self.tables_deferred
+                 && self.node(*node).is_some_and(|record| {
+                     crate::data_table::is_table_cell(inputs, record.anchor())

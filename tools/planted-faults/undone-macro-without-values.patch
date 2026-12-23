@@ -1,0 +1,15 @@
+Bead: dc-v3ikr.40
+Fault: Undoing a macro under manual calculation leaves the formulas it deleted without a value.
+
+diff --git a/crates/calc-host/src/session.rs b/crates/calc-host/src/session.rs
+--- a/crates/calc-host/src/session.rs
++++ b/crates/calc-host/src/session.rs
+@@ -3502,7 +3502,7 @@ impl HostSession {
+             )
+         });
+         if self.host.calc_mode() == calc_doc::CalcMode::Manual {
+-            self.history.keep_shown(&self.host.engine, edits);
++            PLANTED_FAULT_REACHED!();
+         }
+         let base = self.host.revision();
+         let committed =

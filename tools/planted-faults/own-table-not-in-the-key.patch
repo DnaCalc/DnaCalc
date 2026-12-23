@@ -1,0 +1,15 @@
+Bead: dc-05w1k
+Fault: A formula with [Qty] in a second table uses the first table's cells (review finding B2).
+
+diff --git a/crates/calc-engine/src/recalc.rs b/crates/calc-engine/src/recalc.rs
+--- a/crates/calc-engine/src/recalc.rs
++++ b/crates/calc-engine/src/recalc.rs
+@@ -3659,7 +3659,7 @@ fn bind<'a>(
+                             template.position_independent && !template.reads_own_table;
+                         let mut normalized = template.key;
+                         if template.reads_own_table {
+-                            normalized.push_str(&own_table_key(inputs, source_anchor.cell()));
++                            PLANTED_FAULT_REACHED!();
+                         }
+                         (
+                             at.sheet(),

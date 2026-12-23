@@ -1,0 +1,15 @@
+Bead: dc-v3ikr.24
+Fault: =SUM('Data:Data'!A1) keeps its span of one sheet, where Excel writes =SUM(Data!A1).
+
+diff --git a/crates/calc-fml/src/reference/transform.rs b/crates/calc-fml/src/reference/transform.rs
+--- a/crates/calc-fml/src/reference/transform.rs
++++ b/crates/calc-fml/src/reference/transform.rs
+@@ -1739,7 +1739,7 @@ fn quoted_span(token: &Token) -> Option<(String, String)> {
+ /// name needs quotes. A span that begins and ends on one sheet is that sheet.
+ pub fn format_sheet_span_qualifier(first: &str, last: &str) -> String {
+     if first == last {
+-        return format_sheet_qualifier(first);
++        PLANTED_FAULT_REACHED!();
+     }
+     let plain = format_sheet_qualifier(first) == first && format_sheet_qualifier(last) == last;
+     if plain {
