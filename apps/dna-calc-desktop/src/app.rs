@@ -18,7 +18,7 @@ use crate::fetch::ThreadedFetch;
 use crate::file_import::LocalFiles;
 use calc_addin_host::{AddinHost, Document};
 use calc_platform_desktop::{
-    Shell, ThreadMessage, ThreadTimer, WebView, WebViewOptions, per_monitor_dpi_aware,
+    Shell, ThreadMessage, TimerWatch, WebView, WebViewOptions, per_monitor_dpi_aware,
     run_message_loop, split_message,
 };
 use std::{
@@ -1166,11 +1166,12 @@ Open the download page now?"
             weak.upgrade().is_none_or(|app| app.may_close())
         })));
     }
-    let timer = ThreadTimer::start(TICK_ID, TICK_MS)?;
+    let timer = TimerWatch::start(TICK_ID, TICK_MS)?;
     // The loop ends when the page asks (the probe), when the person closes the window, or when a
     // COM client's Application.Quit is not cancelled (dc-4ov5z).
     run_message_loop(
         || {
+            timer.check();
             if app.finish_pending_close()
                 || (crate::automation::QUIT_REQUESTED.swap(false, std::sync::atomic::Ordering::SeqCst)
                     && app.may_quit())
@@ -1183,7 +1184,13 @@ Open the download page now?"
             app.quit.get() || calc_platform_desktop::client_size(frame).is_none()
         },
         |message| match message {
-            ThreadMessage::Timer(TICK_ID) => app.tick(),
+            ThreadMessage::Timer(TICK_ID) => {
+                timer.tick(|| app.tick());
+                timer.note_calculation(|| {
+                    app.with_shown_host(|host| host.describe_calculation())
+                        .unwrap_or_else(|| "the workbook is in use".into())
+                });
+            }
             ThreadMessage::Background => app.fetched(),
             _ => {}
         },

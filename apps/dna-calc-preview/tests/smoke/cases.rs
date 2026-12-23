@@ -25811,10 +25811,46 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source")],
     },
+    Case {
+        name: "An Excel-DNA add-in published for a browser calculates in the page",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "1\u{e007}3\u{e007}"),
+            Action::Click("[data-cell=C2]"),
+            Action::Keys("grid", "2\u{e007}4.5\u{e007}"),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "=DotnetAdd(2,3)\u{e007}=DotnetGreet(\"DNA\")\u{e007}=DotnetKind(B1)\u{e007}=INDEX(DotnetTranspose(B2:C3),2,1)\u{e007}=DotnetHostSum(2,40)\u{e007}=DotnetRefSum(B2:C3)\u{e007}=DotnetThrow()\u{e007}=DotnetLater(21)\u{e007}=A8+1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A1]", "#NAME?")),
+            Action::Ribbon("w", &["TabView.GroupMacros.MenuMacros"]),
+            Action::Click("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)"),
+            Action::Wait(Check::Attr("[data-dnacalc=macro-card] [role=group] button:nth-of-type(2)", "aria-pressed", "true")),
+            Action::KeyChord("", "\u{e00c}"),
+            Action::WriteDownload("PageDotnet.zip", include_bytes!("../fixtures/page_dotnet.zip")),
+            Action::Click("[data-command='file.page']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='file.options']"),
+            Action::Click("[data-dnacalc=file-page] [data-command='classic.add-ins']"),
+            Action::Wait(Check::Rendered("[data-dialog='add-ins'][data-dialog-ready='true']", true)),
+            Action::UploadDownloadsTo(&["PageDotnet.zip"], "add-in-file"),
+            Action::Wait(Check::TextContains("[data-add-in][data-state=Held]", "waits for your approval")),
+            Action::Click("add-in-approve"),
+            Action::Wait(Check::TextContains("[data-add-in][data-state=Loaded]", "DotnetAdd")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Text("[data-cell=A1]", "5")),
+            Action::Wait(Check::Text("[data-cell=A2]", "Hello, DNA")),
+            Action::Wait(Check::Text("[data-cell=A3]", "ExcelEmpty")),
+            Action::Wait(Check::Text("[data-cell=A4]", "2")),
+            Action::Wait(Check::Text("[data-cell=A5]", "42")),
+            Action::Wait(Check::Text("[data-cell=A6]", "10.5")),
+            Action::Wait(Check::Text("[data-cell=A7]", "#VALUE!")),
+            Action::Wait(Check::Text("[data-cell=A8]", "42")),
+            Action::Wait(Check::Text("[data-cell=A9]", "43")),
+        ],
+        checks: &[Check::Text("[data-cell=A2]", "Hello, DNA")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 676;
+const DIALOG_CASES: usize = 677;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30422,4 +30458,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("office-stream", 673),
     dialog_single_case("office-pane", 674),
     dialog_single_case("classic-refresh-all", 675),
+    dialog_single_case("dotnet-add-in", 676),
 ];

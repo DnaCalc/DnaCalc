@@ -722,7 +722,11 @@ pub fn per_monitor_dpi_aware() {
 /// It belongs to a window of its own, never seen. A timer without a window shares one set of ids with
 /// every other such timer of the thread, so an add-in's `KillTimer` or `SetTimer` with a stale id would
 /// stop it, and with it the calculation it drives.
-pub struct ThreadTimer(HWND);
+pub struct ThreadTimer {
+    window: HWND,
+    id: usize,
+    milliseconds: u32,
+}
 
 const TIMER_CLASS: windows_sys::core::PCWSTR = windows_sys::core::w!("DnaCalcTimer");
 
@@ -754,12 +758,24 @@ impl ThreadTimer {
             if window.is_null() {
                 return Err(failed("the timer's window"));
             }
-            let timer = Self(window);
+            let timer = Self { window, id, milliseconds };
             if SetTimer(window, id, milliseconds, None) == 0 {
                 return Err(failed("SetTimer"));
             }
             Ok(timer)
         }
+    }
+
+    /// Starts the timer again, whether or not Windows still has it, which is the answer.
+    pub(crate) fn restart(&self) -> bool {
+        let existed = self.stop();
+        unsafe { SetTimer(self.window, self.id, self.milliseconds, None) };
+        existed
+    }
+
+    /// Stops the timer. Whether Windows still had it.
+    pub(crate) fn stop(&self) -> bool {
+        unsafe { KillTimer(self.window, self.id) != 0 }
     }
 
     /// Whether `window` is the window of a [`ThreadTimer`].
@@ -773,7 +789,7 @@ impl ThreadTimer {
 impl Drop for ThreadTimer {
     fn drop(&mut self) {
         // The window's timer ends with it.
-        unsafe { DestroyWindow(self.0) };
+        unsafe { DestroyWindow(self.window) };
     }
 }
 
