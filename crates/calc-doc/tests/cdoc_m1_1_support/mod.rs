@@ -653,7 +653,7 @@ pub mod d1 {
     /// The fixture files the d1_* tests read, each under its name relative to `tests/fixtures/d1`.
     /// They are embedded, not read from disk, so the same tests run natively and in the browsers
     /// (dc-msg).
-    const FIXTURES: [(&str, &[u8]); 4] = [
+    const FIXTURES: [(&str, &[u8]); 5] = [
         (
             "../cdoc_m1_2/d1.saved.xlsx",
             include_bytes!("../fixtures/cdoc_m1_2/d1.saved.xlsx"),
@@ -661,6 +661,10 @@ pub mod d1 {
         (
             "excel-array-positions.json",
             include_bytes!("../fixtures/d1/excel-array-positions.json"),
+        ),
+        (
+            "excel-array-form-review.tsv",
+            include_bytes!("../fixtures/d1/excel-array-form-review.tsv"),
         ),
         (
             "excel-file-form.json",

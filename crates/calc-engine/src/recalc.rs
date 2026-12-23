@@ -7178,6 +7178,35 @@ struct Done {
     dynamic: Vec<Prerequisite>,
 }
 
+/// Whether what the staged result of `node` read is no longer what stands. A result without a
+/// stamp (a refusal, or a value held by the circular rule) claims nothing.
+fn certificate_broken(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    work: &RecalcWork,
+    node: NodeId,
+) -> bool {
+    work.progress
+        .staged(node)
+        .and_then(FormulaResult::stamp)
+        .is_some_and(|stamp| {
+            !certificate_valid_at(
+                state,
+                inputs,
+                &work.progress,
+                stamp,
+                work.facts_version,
+                Some(&work.requirements),
+                work.volatile_input_version,
+                &|read| {
+                    work.rtd_connector.as_deref().is_some_and(|connector| {
+                        connector.provisional_pending(&read.topic, read.lease, read.sequence)
+                    })
+                },
+            )
+        })
+}
+
 /// Only pure candidates may be semantically evaluated again after a producer/footprint
 /// changes. An effectful cone needs a continuation; it never re-enters through this path.
 fn queue_certificate_repairs(
@@ -7191,24 +7220,8 @@ fn queue_certificate_repairs(
     let invalid: Vec<_> = work
         .progress
         .staged_results()
-        .filter_map(|(node, result)| {
-            let stamp = result.stamp()?;
-            (!certificate_valid_at(
-                state,
-                inputs,
-                &work.progress,
-                stamp,
-                work.facts_version,
-                Some(&work.requirements),
-                work.volatile_input_version,
-                &|read| {
-                    work.rtd_connector.as_deref().is_some_and(|connector| {
-                        connector.provisional_pending(&read.topic, read.lease, read.sequence)
-                    })
-                },
-            ))
-            .then_some(node)
-        })
+        .map(|(node, _)| node)
+        .filter(|node| certificate_broken(state, inputs, work, *node))
         .collect();
     if invalid.is_empty() {
         return false;
@@ -7218,23 +7231,59 @@ fn queue_certificate_repairs(
         Some(Binding::Placed(instance, _)) if !instance.plan().has_user_calls())
     });
     if !pure || work.waves >= MAX_WAVES {
-        // A bounded unsupported topology is local to its targets. It cannot publish a
-        // provisional value, and cannot erase independently certified results in the command.
-        let refusal = NotModeled::Evaluation(EvalFault::NotModelled {
-            construct: "dependency or occupancy certificates that did not stabilize within the bounded recalculation",
-            owner: "dc-hsa5",
-        });
-        #[cfg(feature = "schedule-trace")]
-        schedule_trace::record(work, || ScheduleStep::Reject(schedule_trace::slots(&invalid)));
-        for node in invalid {
-            let done = refused(work, refusal.clone());
-            stage(state, inputs, work, node, done);
-        }
+        refuse_unsettled(state, inputs, work, invalid);
         return !work.rewave.is_empty();
     }
     work.repairing_certificates = true;
     work.rewave.extend(invalid);
     true
+}
+
+/// Refuses the formulas whose certificates did not settle, and with them every formula that read
+/// one, however far (dc-v3ikr.2): a refusal takes away the value its readers were certified with.
+/// A bounded unsupported topology is local to its targets. It cannot publish a provisional value,
+/// and cannot erase independently certified results in the command.
+///
+/// It stops when a refusal gives up a spill: the readers of its cells are then calculated again
+/// first. The formulas are met in the order they were calculated, a reader after what it reads, so
+/// that one pass takes a chain of any length; another pass follows only for what the order missed.
+fn refuse_unsettled(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    work: &mut RecalcWork,
+    unsettled: Vec<NodeId>,
+) {
+    let refusal = NotModeled::Evaluation(EvalFault::NotModelled {
+        construct: "dependency or occupancy certificates that did not stabilize within the bounded recalculation",
+        owner: "dc-hsa5",
+    });
+    #[cfg(feature = "schedule-trace")]
+    schedule_trace::record(work, || ScheduleStep::Reject(schedule_trace::slots(&unsettled)));
+    for node in unsettled {
+        let done = refused(work, refusal.clone());
+        stage(state, inputs, work, node, done);
+    }
+    let mut readers = work.order.clone();
+    let ordered: BTreeSet<_> = readers.iter().copied().collect();
+    readers.extend(
+        work.progress
+            .staged_results()
+            .map(|(node, _)| node)
+            .filter(|node| !ordered.contains(node)),
+    );
+    let mut settled = false;
+    while !settled && work.rewave.is_empty() {
+        settled = true;
+        for &node in &readers {
+            if certificate_broken(state, inputs, work, node) {
+                #[cfg(feature = "schedule-trace")]
+                schedule_trace::record(work, || ScheduleStep::Reject(vec![node.slot()]));
+                let done = refused(work, refusal.clone());
+                stage(state, inputs, work, node, done);
+                settled = false;
+            }
+        }
+    }
 }
 
 /// Whether the formula at `node` is volatile after an evaluation that ended with `request`:
@@ -7587,7 +7636,10 @@ fn evaluate_with(
             if proof.producers != 0 {
                 proof.corridor = state.contract.authored(absence_corridor(proof.region));
             }
-            proof.pending_producers = producer_pending_at(
+            // Only the producers outside the scope stay unfinished: their absence is the one the
+            // command was admitted with. Those inside finish first, and until then the proof
+            // does not hold, whatever stands outside (dc-v3ikr.21).
+            proof.pending_producers = crate::contract::producer_pending_in(
                 state,
                 inputs,
                 shared.progress,
@@ -7595,19 +7647,9 @@ fn evaluate_with(
                 &proof.blanks,
                 node,
                 Some(shared.requirements),
+                &|at| !shared.scope.contains(at),
             );
-            if proof.pending_producers != 0
-                && crate::contract::producer_pending_in(
-                    state,
-                    inputs,
-                    shared.progress,
-                    proof.region,
-                    &proof.blanks,
-                    node,
-                    Some(shared.requirements),
-                    &|at| shared.scope.contains(at),
-                ) == 0
-            {
+            if proof.pending_producers != 0 {
                 proof.cached = Some(shared.boundary_caches.view());
                 uses_cached_absence = true;
             }

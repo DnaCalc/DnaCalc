@@ -45,9 +45,9 @@
 //! `SORT({1;2})`, `ROWS(IFERROR({1;2},0))`, `SORT(ROW(A1:A2))`, `N(A1:A2)`, `ROWS(N(IF(TRUE,{1;2}))*2)`,
 //! `IF({TRUE;FALSE},1,2)`, `INDEX({1;2},1,1)+0` or `INDEX(5,0,0)+0`.
 
-use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, Token, TokenKind};
+use crate::syntax::{SyntaxChild, SyntaxKind, SyntaxNode, TextSpan, Token, TokenKind};
 use calc_catalogue::{BindingForm, FileShapeRule, FunctionFileForm};
-use calc_func::value::{MAX_COLUMNS, MAX_ROWS};
+use crate::reference::a1_cell as is_cell;
 use std::collections::BTreeMap;
 
 /// What [`walk`] is asked of a formula; see the module documentation.
@@ -70,10 +70,11 @@ pub struct Walked {
     pub edits: Vec<(usize, usize, String)>,
     /// Something inside the formula makes the answer to the question yes.
     pub inside: bool,
-    /// A range meets an operator or a parameter that takes one value.
-    pub intersects: bool,
     /// The formula may show more than one value.
     pub several: bool,
+    /// Each `@` Excel leaves out of the text of an ordinary formula, which intersects there by
+    /// itself, as the `@` and the end of what it takes. `edits` holds nothing for them.
+    pub implied: Vec<(TextSpan, usize)>,
 }
 
 /// Walks `expression`. `name_formula` gives the text of a defined name (by sheet qualifier and
@@ -92,14 +93,14 @@ pub fn walk<'d>(
         edits: Vec::new(),
         dynamic: false,
         array_place: false,
-        intersects: false,
+        implied: Vec::new(),
         scopes: Vec::new(),
     };
-    let shape = walk.walk(expression, 0)?;
+    let shape = walk.operand(expression, 0)?;
     Ok(Walked {
         edits: walk.edits,
         inside: walk.dynamic,
-        intersects: walk.intersects,
+        implied: walk.implied,
         several: shape.multi && !shape.one_element,
     })
 }
@@ -217,8 +218,7 @@ fn cell(text: &str) -> Option<(u32, u32)> {
     }
     let (letters, digits) = text.split_at(text.find(|c: char| c.is_ascii_digit())?);
     let column = letters.bytes().fold(0, |column, b| column * 26 + u32::from(b.to_ascii_uppercase() - b'A') + 1);
-    let row = digits.parse().ok()?;
-    (column <= MAX_COLUMNS && row <= MAX_ROWS).then_some((row, column))
+    Some((digits.parse().ok()?, column))
 }
 
 struct Walk<'n, 'd> {
@@ -233,33 +233,20 @@ struct Walk<'n, 'd> {
     /// The expression walked is below a place that takes an array, through operators and parameters
     /// that take one value only: what is worked out there for each element needs no array formula.
     array_place: bool,
-    /// A range meets an operator or a parameter that takes one value: a legacy formula would
-    /// intersect it with the formula's row or column there.
-    intersects: bool,
-    /// The LET and LAMBDA parameters in scope, innermost last, with the shape of each value.
-    scopes: Vec<BTreeMap<String, Shape>>,
+    /// See [`Walked::implied`].
+    implied: Vec<(TextSpan, usize)>,
+    /// The LET and LAMBDA parameters in scope, innermost last.
+    scopes: Vec<BTreeMap<String, Parameter>>,
 }
 
-/// Whether `text` is a single-cell A1 reference (`B3`, `$B$3`).
-fn is_cell(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let mut at = 0;
-    if bytes.get(at) == Some(&b'$') {
-        at += 1;
-    }
-    let letters = bytes[at..]
-        .iter()
-        .take_while(|b| b.is_ascii_alphabetic())
-        .count();
-    if !(1..=3).contains(&letters) {
-        return false;
-    }
-    at += letters;
-    if bytes.get(at) == Some(&b'$') {
-        at += 1;
-    }
-    let digits = &bytes[at..];
-    !digits.is_empty() && digits.iter().all(u8::is_ascii_digit) && digits[0] != b'0'
+/// A LET name or LAMBDA parameter in scope.
+#[derive(Clone, Copy)]
+struct Parameter {
+    /// The shape of its value.
+    shape: Shape,
+    /// It is declared with its file prefix (`_xlpm.x`), so its uses carry one too, and a bare name
+    /// spelt like a cell is the cell ([`crate::reference::read_entry_in_r1c1`]).
+    prefixed: bool,
 }
 
 /// Whether a defined name's formula is a constant (a number, a text, a logical or an error).
@@ -291,6 +278,13 @@ fn first_token(node: &SyntaxNode) -> Option<&Token> {
     })
 }
 
+/// The edits that write an `@` and what it takes, up to `end`, as a file does: `_xlfn.SINGLE(x)`.
+pub fn intersection_edits(at: TextSpan, end: usize) -> [(usize, usize, String); 2] {
+    let name = calc_catalogue::unheld::operator_file_spelling(calc_catalogue::unheld::IMPLICIT_INTERSECTION_ID)
+        .expect("the implicit-intersection file spelling");
+    [(at.start, at.end(), format!("{name}(")), (end, end, ")".to_owned())]
+}
+
 /// The argument nodes of an argument list.
 fn arguments(list: &SyntaxNode) -> Vec<&SyntaxNode> {
     list.child_nodes().collect()
@@ -308,17 +302,26 @@ impl Walk<'_, '_> {
         Shape { multi: self.reads(), named: self.reads(), array_result: self.reads(), ..Shape::default() }
     }
 
+    /// The LET name or LAMBDA parameter in scope that `name` is, written with its file prefix or not.
+    /// The scope comes before the grid: `=LET(tax2026,2,tax2026+1)` is 3 (Excel 16.0.20625), where
+    /// TAX2026 is a cell.
     fn parameter(&self, name: &str) -> Option<Shape> {
-        // A compiled formula's text writes a parameter with its file prefix.
-        let name = match name.split_once('.') {
-            Some((_, plain)) if self.reads() && has_prefix(name) => plain,
-            _ => name,
-        };
-        let upper = name.to_uppercase();
-        self.scopes
-            .iter()
-            .rev()
-            .find_map(|scope| scope.get(&upper).copied())
+        let plain = calc_catalogue::strip_ascii_prefix(name, calc_catalogue::PARAMETER_PREFIX);
+        let key = plain.unwrap_or(name).to_uppercase();
+        let parameter = self.scopes.iter().rev().find_map(|scope| scope.get(&key))?;
+        (plain.is_some() || !parameter.prefixed || !is_cell(name)).then_some(parameter.shape)
+    }
+
+    fn declare(&mut self, name: &str, shape: Shape, prefixed: bool) {
+        let parameter = Parameter { shape, prefixed };
+        self.scopes.last_mut().expect("a scope").insert(name.to_uppercase(), parameter);
+    }
+
+    /// Writes the file prefix before the use of a parameter, unless the text has it.
+    fn prefix_parameter(&mut self, token: &Token) {
+        if !has_prefix(token.text()) {
+            self.insert(token.span().start, calc_catalogue::PARAMETER_PREFIX);
+        }
     }
 
     /// Walks `node` at a place that takes an array, or not.
@@ -327,6 +330,25 @@ impl Walk<'_, '_> {
         let shape = self.walk(node, depth);
         self.array_place = outer;
         shape
+    }
+
+    /// Walks a whole formula or an operand of an operator. An ordinary formula intersects there by
+    /// itself, so an `@` over what may be several values is implied, unless that is in brackets
+    /// (Excel 16.0.20625: `=@Rng`, `=@SORT(A1:A3)`, `=@OFFSET(A1,0,0,3)` and `=1+@A1:A3` are stored
+    /// without it, `=@(Rng)`, `=@A1`, `=@SUM(A1:A3)` and `=SUM(@A1:A3)` with it).
+    fn operand(&mut self, node: &SyntaxNode, depth: usize) -> Result<Shape, FileFormError> {
+        let at = first_token(node).filter(|token| node.kind() == SyntaxKind::PrefixExpr && token.kind() == TokenKind::At);
+        let (Some(at), Some(taken)) = (at, node.child_nodes().next()) else {
+            return self.walk(node, depth);
+        };
+        let shape = self.walk(taken, depth + 1)?;
+        let (at, end) = (at.span(), taken.span().end());
+        if shape.multi && taken.kind() != SyntaxKind::GroupingExpr {
+            self.implied.push((at, end));
+        } else {
+            self.edits.extend(intersection_edits(at, end));
+        }
+        Ok(Shape::default())
     }
 
     /// Whether argument `position` of a call of `declaration` made here is at such a place.
@@ -487,15 +509,10 @@ impl Walk<'_, '_> {
                 let Some(token) = tokens.first() else {
                     return multi(false);
                 };
-                // A cell's spelling is the cell: Excel reads a formula that declares a cell as a
-                // LET name in R1C1 notation, and its file form writes each use of the name with
-                // `_xlpm.` ([`crate::reference::read_entry_in_r1c1`]; sweep280 money r18 RG:
-                // `=LET(A1,2,A1+R[-6]C[-4])` in E7 is 5).
                 if token.kind() == TokenKind::Identifier
-                    && !is_cell(token.text())
                     && let Some(parameter) = self.parameter(token.text())
                 {
-                    self.insert(token.span().start, calc_catalogue::PARAMETER_PREFIX);
+                    self.prefix_parameter(token);
                     return Ok(Shape { named: self.reads(), ..parameter });
                 }
                 if self.names_function(node) {
@@ -517,10 +534,11 @@ impl Walk<'_, '_> {
                 if node.kind() == SyntaxKind::QualifiedReferenceExpr {
                     self.number_external_book(node);
                     if let Some((sheet, name)) = crate::reference::qualified_name(node)
-                        && !is_cell(name.text())
                     {
-                        // A sheet-qualified identifier is a name, never a bare function value.
-                        return Ok(self.name_shape(Some(&sheet), name.text()));
+                        // A sheet-qualified identifier is a cell or a defined name, never a bare
+                        // function value or a parameter.
+                        let sheet = (!is_cell(name.text())).then_some(sheet.as_str());
+                        return Ok(self.name_shape(sheet, name.text()));
                     }
                 }
                 let mut shape = Shape::default();
@@ -577,10 +595,9 @@ impl Walk<'_, '_> {
                     .into_iter()
                     .chain(rights.iter().rev())
                 {
-                    let shape = self.walk(operand, depth + 1)?;
+                    let shape = self.operand(operand, depth + 1)?;
                     any |= shape.multi;
                     worked_below &= !shape.multi || shape.worked_below;
-                    self.intersects |= shape.range;
                 }
                 self.dynamic |= any && !worked_below;
                 Ok(Shape { multi: any, value: true, worked_below: any && worked_below, ..Shape::default() })
@@ -591,20 +608,13 @@ impl Walk<'_, '_> {
                 match (operator, operand) {
                     (Some((TokenKind::At, span)), Some(operand)) => {
                         self.walk(operand, depth + 1)?;
-                        let file_name = calc_catalogue::unheld::operator_file_spelling(
-                            calc_catalogue::unheld::IMPLICIT_INTERSECTION_ID,
-                        )
-                        .expect("the implicit-intersection file spelling");
-                        self.edits
-                            .push((span.start, span.end(), format!("{file_name}(")));
-                        self.insert(operand.span().end(), ")");
+                        self.edits.extend(intersection_edits(span, operand.span().end()));
                         multi(false)
                     }
                     (operator, Some(operand)) => {
-                        let shape = self.walk(operand, depth + 1)?;
+                        let shape = self.operand(operand, depth + 1)?;
                         let position = shape.position.filter(|_| matches!(operator, Some((TokenKind::Plus, _))));
                         self.dynamic |= shape.multi && !shape.worked_below;
-                        self.intersects |= shape.range;
                         // A prefix operator's result is a value, a unary `+` too: it reads the
                         // cell it is given (cfr2 fx-fn-e5f-4: `=ISREF(+A1)` FALSE, and
                         // `=DELTA(INDEX(+A1,0,0),2)` #VALUE! as `=DELTA(INDEX(-A1,0,0),-2)` is).
@@ -633,8 +643,7 @@ impl Walk<'_, '_> {
                     self.edits.push((span.start, span.end(), ")".to_owned()));
                     return multi(true);
                 }
-                let shape = self.walk(operand, depth + 1)?;
-                self.intersects |= shape.range;
+                let shape = self.operand(operand, depth + 1)?;
                 self.dynamic |= shape.multi && !shape.worked_below;
                 Ok(Shape { multi: shape.multi, value: true, worked_below: shape.worked_below, ..Shape::default() })
             }
@@ -712,7 +721,7 @@ impl Walk<'_, '_> {
         // resolves it (Excel 16.0.20625, sweep280 whole r15 nm2: `=LET(t,7,T(t))` is "",
         // `=LET(abs,LAMBDA(x,x*10),abs(-5))` 5, `=LET(f,LAMBDA(x,x*10),F(5))` 50).
         if self.parameter(text).is_some() && !is_function(text) {
-            self.insert(name.span().start, calc_catalogue::PARAMETER_PREFIX);
+            self.prefix_parameter(name);
             for argument in &arguments {
                 self.walk_at(argument, depth + 1, false)?;
             }
@@ -939,9 +948,6 @@ impl Walk<'_, '_> {
             }
             if !self.reads() {
                 multi = true;
-                // A range where the function takes one value: evaluated elementwise, which a
-                // legacy formula would intersect instead.
-                self.intersects |= lifts_range && shape.range;
                 self.dynamic = true;
                 continue;
             }
@@ -1097,7 +1103,7 @@ impl Walk<'_, '_> {
                         self.edits
                             .push((span.start, span.end(), format!("{}{inner}", calc_catalogue::OPTIONAL_PARAMETER_PREFIX)));
                         let shape = self.lambda_parameter();
-                        self.scopes.last_mut().expect("a scope").insert(inner.to_uppercase(), shape);
+                        self.declare(inner, shape, false);
                     }
                     Some(token)
                         if token.kind() == TokenKind::Identifier && !has_prefix(token.text()) =>
@@ -1115,10 +1121,7 @@ impl Walk<'_, '_> {
                         } else {
                             self.lambda_parameter()
                         };
-                        self.scopes
-                            .last_mut()
-                            .expect("a scope")
-                            .insert(token.text().to_uppercase(), value);
+                        self.declare(token.text(), value, false);
                     }
                     Some(token) if token.kind() == TokenKind::Identifier => {
                         let name = token
@@ -1137,10 +1140,7 @@ impl Walk<'_, '_> {
                         } else {
                             self.lambda_parameter()
                         };
-                        self.scopes
-                            .last_mut()
-                            .expect("a scope")
-                            .insert(name.to_uppercase(), value);
+                        self.declare(name, value, true);
                     }
                     _ => {
                         self.walk(argument, depth + 1)?;
