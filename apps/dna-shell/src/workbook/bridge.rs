@@ -22,7 +22,7 @@ impl Default for BarSize {
     }
 }
 
-/// The box that shows the active cell's address and takes an address or a name to go to.
+/// The box that shows the active cell's address and takes an address or a name to go to. A new name becomes the selected cells' name.
 pub fn name_box(session: Session) -> impl IntoView {
     // What a person has typed and not yet entered: it stays shown when the workbook service publishes a
     // selection meanwhile (dc-9k7y4); Enter, Escape or leaving the box shows the active cell again.
@@ -36,7 +36,7 @@ pub fn name_box(session: Session) -> impl IntoView {
             on:keydown=move |event: leptos::ev::KeyboardEvent| match event.key().as_str() {
                 "Enter" => {
                     typed.set(None);
-                    session.go_to(event_target_value(&event));
+                    dna_kit::dialogs::define_name::enter_name_box(session, event_target_value(&event));
                     // What is typed next goes into the cell.
                     if let Some(stage) = session.local::<super::sheet_tabs::StageNode>().0.get_untracked() {
                         let _ = stage.focus();

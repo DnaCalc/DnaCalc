@@ -23840,10 +23840,28 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "A new name typed in the Name Box names the selected cells, and typed again it goes to them",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "4\u{e007}"),
+            Action::Into("name-box", "B2:B3"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Into("name-box", "Rates"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Click("[data-cell=D5]"),
+            Action::Keys("grid", "=SUM(Rates)\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D5]", "4")),
+            Action::Into("name-box", "rates"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "B2")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 628;
+const DIALOG_CASES: usize = 629;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28403,4 +28421,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-box-key-tips", 625),
     dialog_single_case("classic-subtotal", 626),
     dialog_single_case("classic-error-checking", 627),
+    dialog_single_case("classic-name-box", 628),
 ];

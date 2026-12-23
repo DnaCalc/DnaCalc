@@ -5,7 +5,7 @@ use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, T
 use crate::{Live, Session};
 use calc_skin::address::quoted_sheet;
 use calc_skin::grid::{Area, Key};
-use calc_skin::{ModelChange, NameChange, NameScope, Provenance, RawValue, WorkbookCell};
+use calc_skin::{InventoryItem, InventoryKind, ModelChange, NameChange, NameScope, Provenance, RawValue, WorkbookCell, query};
 
 pub const OPEN: &str = "classic.define-name";
 
@@ -140,6 +140,40 @@ fn refers_to(sheet: &str, areas: &[Area]) -> String {
     let sheet = quoted_sheet(sheet);
     let areas = areas.iter().map(|&area| format!("{sheet}!{}", super::absolute_area(area)));
     format!("={}", areas.collect::<Vec<_>>().join(","))
+}
+
+/// What Enter in the Name Box does: it goes to the address or name, and text that is neither names the selected cells.
+/// The workbook gets the name, as from New Name.
+pub fn enter_name_box(session: Session, text: String) {
+    let text = text.trim().to_owned();
+    let mut characters = text.chars();
+    let names = characters.next().is_some_and(|c| c.is_alphabetic() || matches!(c, '_' | '\\'))
+        && characters.all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '\\' | '?'));
+    let target = match Target::selection(session) {
+        Ok(target) if names => target,
+        _ => return session.go_to(text),
+    };
+    session.ask_once(query::Resolve { address: text.clone() }, move |answer| {
+        if let Ok(answer) = answer {
+            return session.navigate(calc_skin::Target::Source(answer.body));
+        }
+        session.ask_once(query::Inventory { kinds: vec![InventoryKind::Names] }, move |answer| {
+            let taken = answer.is_ok_and(|answer| answer.body.iter().any(|item| {
+                matches!(item, InventoryItem::Name { name, .. } if name.eq_ignore_ascii_case(&text))
+            }));
+            let sheet = session.summary().and_then(|book| {
+                book.sheets.into_iter().find(|sheet| sheet.sheet == target.sheet && sheet.worksheet).map(|sheet| sheet.name)
+            });
+            match sheet {
+                Some(sheet) if !taken => {
+                    let change = NameChange::Define { name: text, formula: refers_to(&sheet, &target.areas), comment: None };
+                    session.submit(target.batch("Define Name", ModelChange::Name { scope: NameScope::Workbook, change }));
+                }
+                // The name is there and stands for no cells: the workbook says so.
+                _ => session.go_to(text),
+            }
+        });
+    });
 }
 
 fn commit(state: &State, target: &Target) -> Result<Commit, String> {
