@@ -24,12 +24,13 @@ mod store;
 mod visit;
 
 use super::domain::DomainSpec;
+use crate::cell_service::Failure;
 use make::{Maker, Taught};
 use smart_fuzz::{Arms, cover};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use store::{Record, Store};
 use visit::{Limits, Setting, Stop};
 
@@ -45,6 +46,9 @@ F is ~/function-fuzzer unless given; nothing is asked while a file PAUSE is in i
 /// After this many questions that kept Excel busy or ended it, the run ends: six within an hour close the
 /// service to everyone.
 const COSTLY: usize = 2;
+
+/// How long a run waits when the service has trouble.
+const PAUSE: Duration = Duration::from_secs(180);
 
 struct Options {
     minutes: f64,
@@ -202,9 +206,9 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
         println!("{} is there: nothing is asked", file.display());
         return Ok(());
     }
-    let mut excel = excel::Live::new(client, &options.culture, holds)?;
+    let mut excel = excel::Live::new(client, &options.culture, holds, PAUSE)?;
     let (engine, started) = (engine(root), Instant::now());
-    let (mut costly, mut turn) = (0, 0);
+    let (mut costly, mut waits, mut turn) = (0, 0, 0);
     let mut done = std::collections::BTreeSet::new();
     loop {
         let spent = excel::Excel::spent(&excel);
@@ -246,6 +250,12 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
                     println!("{COSTLY} questions kept Excel busy or ended it: the run ends");
                     break;
                 }
+            }
+            // A machine under load can miss a question or two; a service that takes no more this hour stays so.
+            Some(Stop::Service(why)) if waits < 3 && !matches!(why, Failure::Busy(_) | Failure::Refused(_)) => {
+                waits += 1;
+                println!("{why}: the run goes on in {} s", PAUSE.as_secs());
+                std::thread::sleep(PAUSE);
             }
             Some(Stop::Service(why)) => {
                 println!("{why}: the run ends");
