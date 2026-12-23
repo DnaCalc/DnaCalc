@@ -40,6 +40,11 @@ calcvba-bind = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "d0f6416e
 calcvba-engine = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "d0f6416e41edcf27b1579c0e9d4739eaa8219170" }
 calcvba-host = { git = "https://github.com/DnaCalc/CalcVBA.git", rev = "d0f6416e41edcf27b1579c0e9d4739eaa8219170", default-features = false, features = ["jit"] }
 
+[features]
+# The JIT in a wasm-bindgen program, which is then linked with `--growable-table` and
+# `--export=__stack_pointer`. It adds 1.2 MB to the compressed download.
+browser-jit = ["calcvba-host/bindgen-host"]
+
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.67"
 

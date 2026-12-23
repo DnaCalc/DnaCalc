@@ -24,17 +24,34 @@ mod worker {
         Ok(())
     }
 
+    /// Run what may start or go on with a macro: one on the JIT can wait for the page only inside this.
+    fn enter(body: impl FnOnce() + 'static) {
+        thread_local! {
+            /// What is thrown inside only rejects the promise. The page listens for errors of this Worker.
+            static REPORT: Closure<dyn FnMut(JsValue)> = Closure::new(|error: JsValue| {
+                let report = js_sys::Reflect::get(&js_sys::global(), &"reportError".into());
+                if let Ok(report) = report.and_then(JsCast::dyn_into::<js_sys::Function>) {
+                    let _ = report.call1(&JsValue::NULL, &error);
+                }
+            });
+        }
+        let ended = calc_vba::enter_from_page(body);
+        REPORT.with(|report| drop(ended.catch(report)));
+    }
+
     fn advance(scope: DedicatedWorkerGlobalScope, host: Rc<SkinHost>, port: Rc<Connection>) {
         let task = Closure::once_into_js({
             let scope = scope.clone();
             move || {
-                let more = host.advance();
-                if let Err(error) = frames(&scope, &port) {
-                    wasm_bindgen::throw_val(error);
-                }
-                if more {
-                    advance(scope, host, port);
-                }
+                enter(move || {
+                    let more = host.advance();
+                    if let Err(error) = frames(&scope, &port) {
+                        wasm_bindgen::throw_val(error);
+                    }
+                    if more {
+                        advance(scope, host, port);
+                    }
+                })
             }
         });
         if let Err(error) =
@@ -49,9 +66,12 @@ mod worker {
         let deliver = Closure::<dyn FnMut()>::new({
             let scope = scope.clone();
             move || {
-                if hosted.deliver_addin_results() {
-                    advance(scope.clone(), hosted.host.clone(), port.clone());
-                }
+                let (scope, hosted, port) = (scope.clone(), hosted.clone(), port.clone());
+                enter(move || {
+                    if hosted.deliver_addin_results() {
+                        advance(scope, hosted.host.clone(), port);
+                    }
+                })
             }
         });
         BrowserWorker::on_settled(move || {
@@ -160,11 +180,14 @@ mod worker {
                 let now = time.now();
                 let elapsed = Duration::from_secs_f64((now - last).max(0.0) / 1000.0);
                 last = now;
-                let ran = (addins_ready(&hosted, &workers) && hosted.serve_addins()) | hosted.run_due_macro();
-                let streamed = hosted.tend_streams();
-                if hosted.host.advance_model_clock(elapsed) || ran || streamed {
-                    advance(scope.clone(), hosted.host.clone(), port.clone());
-                }
+                let (scope, hosted, port, workers) = (scope.clone(), hosted.clone(), port.clone(), workers.clone());
+                enter(move || {
+                    let ran = (addins_ready(&hosted, &workers) && hosted.serve_addins()) | hosted.run_due_macro();
+                    let streamed = hosted.tend_streams();
+                    if hosted.host.advance_model_clock(elapsed) || ran || streamed {
+                        advance(scope, hosted.host.clone(), port);
+                    }
+                })
             }
         });
         scope.set_interval_with_callback_and_timeout_and_arguments_0(
@@ -188,11 +211,12 @@ mod worker {
         });
         let receive = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
             let Some(message) = event.data().as_string() else { return };
-            match hosted.take_form_message(message) {
-                Ok(true) => advance(scope.clone(), hosted.host.clone(), port.clone()),
+            let (scope, hosted, port) = (scope.clone(), hosted.clone(), port.clone());
+            enter(move || match hosted.take_form_message(message) {
+                Ok(true) => advance(scope, hosted.host.clone(), port),
                 Ok(false) => {}
                 Err(reason) => web_sys::console::error_1(&reason.into()),
-            }
+            });
         });
         // Setting the handler also lets the channel's messages in.
         channel.set_onmessage(Some(receive.as_ref().unchecked_ref()));
@@ -217,41 +241,51 @@ mod worker {
         let receive = Closure::<dyn FnMut(MessageEvent)>::new({
             let scope = scope.clone();
             move |event: MessageEvent| {
-                let result = (|| {
-                    let data = event.data();
-                    let (control, bytes) = if js_sys::Array::is_array(&data) {
-                        let packet = js_sys::Array::from(&data);
-                        (
-                            packet.get(0).as_string(),
-                            Some(js_sys::Uint8Array::new(&packet.get(1)).to_vec()),
-                        )
-                    } else {
-                        (data.as_string(), None)
-                    };
-                    let packet = control
-                        .ok_or_else(|| Refusal::Transport("Expected a control message".into()))
-                        .and_then(|text| decode(text.as_bytes(), bytes));
-                    // A macro waiting at a prompt has its reply in a later batch of `frames`.
-                    let reply = match packet {
-                        Ok(packet) => port.handle_later(packet),
-                        Err(reason) => Some(Packet { envelope: Envelope::new(0, Message::Failure(reason)), bytes: None }),
-                    };
-                    if let Some(reply) = reply {
-                        post(&scope, reply)?;
+                let (scope, host, port) = (scope.clone(), host.clone(), port.clone());
+                enter(move || {
+                    if let Err(error) = receive_packet(&scope, &host, &port, &event) {
+                        wasm_bindgen::throw_val(error);
                     }
-                    frames(&scope, &port)?;
-                    if host.has_pending_calculation() {
-                        advance(scope.clone(), host.clone(), port.clone());
-                    }
-                    Ok::<(), JsValue>(())
-                })();
-                if let Err(error) = result {
-                    wasm_bindgen::throw_val(error);
-                }
+                });
             }
         });
         scope.set_onmessage(Some(receive.as_ref().unchecked_ref()));
         receive.forget();
+        Ok(())
+    }
+
+    /// Carry out one message of the page.
+    fn receive_packet(
+        scope: &DedicatedWorkerGlobalScope,
+        host: &Rc<SkinHost>,
+        port: &Rc<Connection>,
+        event: &MessageEvent,
+    ) -> Result<(), JsValue> {
+        let data = event.data();
+        let (control, bytes) = if js_sys::Array::is_array(&data) {
+            let packet = js_sys::Array::from(&data);
+            (
+                packet.get(0).as_string(),
+                Some(js_sys::Uint8Array::new(&packet.get(1)).to_vec()),
+            )
+        } else {
+            (data.as_string(), None)
+        };
+        let packet = control
+            .ok_or_else(|| Refusal::Transport("Expected a control message".into()))
+            .and_then(|text| decode(text.as_bytes(), bytes));
+        // A macro waiting at a prompt has its reply in a later batch of `frames`.
+        let reply = match packet {
+            Ok(packet) => port.handle_later(packet),
+            Err(reason) => Some(Packet { envelope: Envelope::new(0, Message::Failure(reason)), bytes: None }),
+        };
+        if let Some(reply) = reply {
+            post(scope, reply)?;
+        }
+        frames(scope, port)?;
+        if host.has_pending_calculation() {
+            advance(scope.clone(), host.clone(), port.clone());
+        }
         Ok(())
     }
 }
