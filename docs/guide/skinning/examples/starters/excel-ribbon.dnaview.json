@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "ed9013c47bb4792e",
+      "revision": "ce37455b66427df5",
       "tabs": [
         {
           "command": "file.page",
@@ -5742,24 +5742,18 @@
               "captioned": true,
               "children": [
                 {
+                  "command": "calc.refresh-all",
                   "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.RefreshAll",
                   "keytip": "A",
                   "kind": "button",
-                  "label": "Refresh All",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Refresh All"
                 },
                 {
+                  "command": "inspector.refresh-pivot",
                   "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.Refresh",
                   "keytip": "R",
                   "kind": "button",
-                  "label": "Refresh",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Refresh"
                 },
                 {
                   "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.RefreshStatus",
@@ -5792,10 +5786,11 @@
                   }
                 }
               ],
+              "command": "calc.refresh-all",
               "icon": "refresh",
               "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu",
               "keytip": "R",
-              "kind": "menu",
+              "kind": "split",
               "label": "Refresh All",
               "line": "tall"
             },
@@ -6481,16 +6476,13 @@
             },
             {
               "captioned": true,
+              "command": "classic.edit-ranges",
               "icon": "edit-ranges",
               "id": "TabReview.GroupProtectExcel.ReviewAllowUsersToEditRangesCoauth",
               "keytip": "U 1",
               "kind": "button",
               "label": "Allow Edit Ranges",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "captioned": true,
