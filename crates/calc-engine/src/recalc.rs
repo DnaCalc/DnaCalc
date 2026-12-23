@@ -7884,11 +7884,11 @@ fn evaluate_unstamped(
     };
     let mut random = local.random.take().unwrap_or_else(|| {
         RandomStream::new(
-            shared.random_seed
-                ^ (u64::from(shared.pass.ordinal) << 32)
-                ^ root_invocation(state, shared, node)
-                    .evaluation
-                    .rotate_left(17),
+            crate::random::evaluation_seed(
+                shared.random_seed,
+                shared.pass.ordinal,
+                root_invocation(state, shared, node).evaluation,
+            ),
             calculation.tick().get(),
             formula,
         )

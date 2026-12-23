@@ -203,7 +203,6 @@ pub struct Session {
     copy_mark: RwSignal<u64>,
     surfaces: RwSignal<u64>,
     skin: RwSignal<(u64, Option<Box<SkinManifest>>)>,
-    live_tree_approval: RwSignal<Option<(WorkbookId, dna_ext_sdk::InstalledExtension)>>,
     /// The view that has the focus.
     view: RwSignal<ViewId>,
     placed: mounts::Placed,
@@ -288,7 +287,6 @@ impl Session {
             copy_mark: RwSignal::new(0),
             surfaces: RwSignal::new(0),
             skin: RwSignal::new((0, None)),
-            live_tree_approval: RwSignal::new(None),
             placed: mounts::Placed::new(view.clone()),
             view: RwSignal::new(view),
             mount: None,
@@ -302,12 +300,6 @@ impl Session {
 
     fn inner(self) -> Rc<Inner> {
         self.inner.get_value()
-    }
-
-    pub(crate) fn live_tree_approval(
-        self,
-    ) -> RwSignal<Option<(WorkbookId, dna_ext_sdk::InstalledExtension)>> {
-        self.live_tree_approval
     }
 
     /// Reads the client without subscribing to anything.
