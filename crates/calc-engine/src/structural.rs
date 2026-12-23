@@ -74,6 +74,21 @@ fn fml_edit(root: &ModelRoot, change: &StructuralChange) -> StructuralEdit {
     }
 }
 
+/// `text` without the tables that go with the worksheet `change` removes; `None` when it names none of them.
+fn without_lost_tables(root: &ModelRoot, change: &StructuralChange, text: &str) -> Option<String> {
+    let StructuralChange::RemoveSheet { sheet } = change else {
+        return None;
+    };
+    let mut lost: Option<String> = None;
+    for table in root.definitions().tables().iter().filter(|table| table.sheet == *sheet) {
+        let held = lost.as_deref().unwrap_or(text);
+        if let Some(next) = calc_fml::reference::lose_table(held, &table.display_name) {
+            lost = Some(next);
+        }
+    }
+    lost
+}
+
 impl FormulaRewriter for ReferenceRewriter {
     fn relocate(
         &self,
@@ -101,6 +116,7 @@ impl FormulaRewriter for ReferenceRewriter {
             &fml_edit(root, change),
             &SnapshotCatalog::new(root).for_formula(formula),
         );
+        let rewritten = without_lost_tables(root, change, rewritten.as_deref().unwrap_or(&text)).or(rewritten);
         // A structural edit may split one group's reference occurrences differently. The
         // first slice materializes it before moving any member, even for constant formulas.
         let rewritten = match rewritten {
@@ -125,12 +141,13 @@ impl FormulaRewriter for ReferenceRewriter {
             NameScope::Workbook => root.sheets().first()?.id(),
         };
         let text = formula.strip_prefix('=').unwrap_or(formula);
-        transform_name(
+        let rewritten = transform_name(
             text,
             sheet,
             &fml_edit(root, change),
             &SnapshotCatalog::new(root),
-        )
+        );
+        without_lost_tables(root, change, rewritten.as_deref().unwrap_or(text)).or(rewritten)
     }
 }
 

@@ -497,7 +497,17 @@ pub(crate) fn prepare_image(
     // definition remains in the codec rather than in CellInput::Formula.
     for node in engine.nodes() {
         let at = node.anchor();
-        if definitions.data_table_containing(at).is_none() || stale.binary_search(&at).is_ok() {
+        if definitions.data_table_containing(at).is_none() {
+            continue;
+        }
+        if stale.binary_search(&at).is_ok() {
+            // Under Manual calculation the file gets what the cell shows (dc-v3ikr.48).
+            if cache_policy == SaveCachePolicy::PreservePermittedCaches
+                && let Some(FormulaResult::Calculated { value, .. }) = engine.permitted_cache(at)
+                && let Some(value) = cached(value)
+            {
+                values.insert(at, value);
+            }
             continue;
         }
         if let Some(FormulaResult::Calculated { value, calculation }) = engine.result(at)
