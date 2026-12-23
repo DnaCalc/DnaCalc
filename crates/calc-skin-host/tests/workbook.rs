@@ -3258,6 +3258,55 @@ fn dc_sei2d__refresh_all_has_every_pivot_table_read_its_source() {
     assert_eq!([compare(13), compare(18)], [PivotFreshness::Current, PivotFreshness::Stale]);
 }
 
+/// The field list: what it is told of a PivotTable, and the arrangements it asks for.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
+    use calc_skin::{PivotArrangement, PivotPlace::{Field, Values}, PivotSummary, PivotValue};
+    let (host, sheet) = workbook();
+    let connection = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut entries = Vec::new();
+    for (row, texts) in [["Region", "Product", "Amount"], ["West", "Tea", "2"], ["East", "Tea", "5"], ["West", "Milk", "7"]].iter().enumerate() {
+        entries.extend(texts.iter().enumerate().map(|(column, text)| enter(at(row as u32 + 1, column as u32 + 1), text)));
+    }
+    connection.commit(batch(1, entries)).unwrap();
+    while host.advance() {}
+    host.with_session(SelectionCause::Open, |session| {
+        let revision = session.host().revision().get();
+        let source = Area(at(1, 1), at(4, 3)).area().unwrap();
+        let receipt = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::PivotCreate {
+            revision, source, destination: "F5".into(), row: 0, value: 2, subtotal: "sum".into(),
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    let facts = |row, column| ask(&connection, query::PivotAt { at: at(row, column) });
+    assert_eq!(facts(1, 1), None);
+    let held = facts(6, 6).unwrap();
+    assert_eq!(held.source.as_deref(), Some("Sheet1!A1:C4"));
+    assert_eq!(held.fields.iter().map(|field| (field.name.as_str(), field.numeric)).collect::<Vec<_>>(),
+        [("Region", false), ("Product", false), ("Amount", true)]);
+    let sum = PivotValue { held: Some(0), field: 2, summary: PivotSummary::Sum, caption: "Sum of Amount".into() };
+    assert_eq!(held.arrangement, PivotArrangement { rows: vec![Field(0)], values: vec![sum.clone()], ..Default::default() });
+
+    let mut arrange = |id, arrangement: PivotArrangement| {
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, vec![Change::Model(ModelChange::ArrangePivot { at: at(5, 6), arrangement })]);
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        connection.commit(request).map(|_| while host.advance() {})
+    };
+    let max = PivotValue { held: None, field: 2, summary: PivotSummary::Max, caption: "Highest".into() };
+    let wanted = PivotArrangement { rows: vec![Field(1)], columns: vec![Values], filters: vec![0], values: vec![sum, max.clone()] };
+    arrange(2, wanted.clone()).unwrap();
+    let held = facts(6, 6).unwrap();
+    assert_eq!(held.arrangement, PivotArrangement { values: vec![wanted.values[0].clone(), PivotValue { held: Some(1), ..max }], ..wanted });
+    // A report filter stands two rows above the table, and the table is found from there too.
+    assert_eq!(facts(held.area.0.2 - 2, 6).map(|facts| facts.name), Some(held.name));
+    let text = |row, column| ask(&connection, query::Cells { interest: Interest::Area(Area(at(row, column), at(row, column))) }).cells.first().map(|cell| cell.text.clone());
+    let top = held.area.0.2;
+    assert_eq!([text(top, 8), text(top + 1, 6), text(top + 1, 7), text(top + 1, 8)].map(Option::unwrap_or_default), ["Highest", "Milk", "7", "7"]);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn close_summary_counts_distinct_inputs_and_added_native_scenarios() {
