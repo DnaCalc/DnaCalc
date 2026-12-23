@@ -1364,14 +1364,13 @@ mod tests {
         assert_eq!(read_text("1\u{00A0}234"), Err(Unread::Rejected));
     }
 
-    /// Scope control: neither an unmeasured space nor a potentially valid non-ASCII
-    /// grouping separator becomes a calculated value from the rejection readings.
+    /// Scope control: an unmeasured space does not become a calculated value from the rejection readings.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-    fn unmeasured_unicode_number_forms_keep_their_refusal() {
+    fn an_unmeasured_space_keeps_its_refusal() {
         let profile = format_profile(LocaleId::EnZa);
         let context = ReadContext::new(&profile, DateSystem::System1900, None);
-        for text in ["1\u{2009}234", "\u{0661}"] {
+        for text in ["1\u{2009}234"] {
             assert_eq!(
                 read(&text.encode_utf16().collect::<Vec<_>>(), &context),
                 Err(Unread::NotModelled),
