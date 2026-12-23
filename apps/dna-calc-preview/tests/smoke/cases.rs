@@ -22087,7 +22087,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-worksheet-picture='Pic PNG crop']"),
             Action::Wait(Check::Text("mode", "Object")),
             Action::Wait(Check::Js("the picture is reported", "JSON.stringify(__dnaProbe().selection_targets) === '[\"picture\"]'")),
-            Action::Wait(Check::Absent("[data-ribbon-tab][data-contextual]")),
+            Action::Wait(Check::Rendered("[data-ribbon-tab][data-contextual]", true)),
             Action::Keys("grid", "\u{e00c}"),
             Action::Wait(Check::Text("mode", "Ready")),
         ],

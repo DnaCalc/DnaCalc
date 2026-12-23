@@ -258,7 +258,7 @@
 .dna-draw-surface { position: absolute; inset: 0; pointer-events: auto; cursor: crosshair; touch-action: none; }
 .dna-draw-line { position: absolute; pointer-events: none; }
 .dna-draw-line > svg { position: absolute; inline-size: 100%; block-size: 100%; overflow: visible; stroke: var(--dna-accent-ink); }
-.dna-shape-text { position: absolute; box-sizing: border-box; margin: 0; padding: 0.3rem 0.6rem; border: 1px dashed var(--dna-accent-ink); background: var(--dna-paper); color: var(--dna-ink); font-family: inherit; resize: none; pointer-events: auto; }
+textarea.dna-shape-text { position: absolute; box-sizing: border-box; margin: 0; padding: 0.3rem 0.6rem; border: 1px dashed var(--dna-accent-ink); background: var(--dna-paper); color: var(--dna-ink); font-family: inherit; resize: none; pointer-events: auto; }
 .dna-object-outline { position: absolute; outline: 1px dashed var(--dna-accent-ink); pointer-events: none; }
 /* A click takes hold of a shape only where it is painted: elsewhere in its box the cells below answer. */
 .dna-workbook .dna-sheet-object.dna-sheet-shape { background: transparent; pointer-events: none; line-height: normal; }
