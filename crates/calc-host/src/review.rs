@@ -739,8 +739,9 @@ pub(crate) fn validate(
                     timestamp,
                     ..
                 } => {
+                    // A comment made from a note has no time: the note did not say one.
                     if !valid_id(person)
-                        || timestamp.as_ref().is_none_or(|t| {
+                        || timestamp.as_ref().is_some_and(|t| {
                             t.is_empty()
                                 || t.len() > 40
                                 || !t
