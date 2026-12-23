@@ -1,0 +1,382 @@
+//! A PivotTable that starts empty and is filled one field at a time (dc-2y7n7).
+
+// Case names are fixed identities of the form `<bead>__<case>`.
+#![allow(non_snake_case)]
+
+use super::pivot_filters::{cell, open};
+use super::pivot_m5::{commit, refresh, saved};
+use calc_host::value::{CellKey, GridArea, SheetId};
+use calc_host::{HostSession, PivotFields, PivotValueField, SkinIntent, WorkbookCommand};
+
+const PLAIN: &[u8] = include_bytes!("fixtures/pivot/filters/plain.xlsx");
+const SOURCE: &str = "Region,Product,Quarter,Amount,Qty/North,Pen,Q1,10,1/North,Ink,Q2,20,2/South,Pen,Q1,30,3/\
+    South,Ink,Q2,40,4/West,Pen,Q2,50,5/North,Pen,Q2,60,6/West,Ink,Q1,70,7/South,Pen,Q2,80,8";
+
+/// A workbook with the source, and an empty PivotTable on a worksheet of its own.
+fn started(fields: &PivotFields) -> HostSession {
+    let mut book = open(PLAIN);
+    let first = book.host().model().definitions().pivots().tables().next().unwrap().area;
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::Clear { area: first }] }).accepted());
+    let sheet = first.first().sheet();
+    let mut last = CellKey::new(sheet, 60, 1).unwrap();
+    for (row, line) in SOURCE.split('/').enumerate() {
+        for (column, text) in line.split(',').enumerate() {
+            last = CellKey::new(sheet, 60 + row as u32, 1 + column as u32).unwrap();
+            assert!(book.dispatch(SkinIntent::EnterCell { at: last, text: text.into() }).accepted());
+        }
+    }
+    let source = GridArea::new(CellKey::new(sheet, 60, 1).unwrap(), last).unwrap();
+    let made = book.prepare_pivot_on_new_sheet(source, sheet, fields).unwrap();
+    commit(&mut book, made.edits);
+    let model = book.host().model();
+    let place = |id: SheetId| model.sheets().iter().position(|sheet| sheet.id() == id);
+    assert_eq!(place(made.sheet).map(|place| place + 1), place(sheet), "left of the source");
+    assert_eq!(model.definitions().pivots().tables().next().unwrap().area.first(), made.at);
+    book
+}
+
+/// The PivotTable with its report filters: its range, then each row's cells.
+fn shown(book: &HostSession) -> String {
+    let table = book.host().model().definitions().pivots().tables().next().unwrap();
+    let (first, last) = (table.area.first(), table.area.last());
+    let name = |at: CellKey| format!("{}{}", char::from(b'A' + (at.column() - 1) as u8), at.row());
+    let top = if table.page_fields.is_empty() { first.row() } else { first.row() - 1 - table.page_fields.len() as u32 };
+    let rows: Vec<String> = (top..=last.row()).map(|row| {
+        (first.column()..=last.column().max(2)).map(|column| cell(book, CellKey::new(first.sheet(), row, column).unwrap()))
+            .collect::<Vec<_>>().join("|")
+    }).collect();
+    format!("{}:{}: {}", name(first), name(last), rows.join(" / "))
+}
+
+fn lay(book: &mut HostSession, rows: &[i32], columns: &[i32], values: &[(Option<u32>, u32)], pages: &[u32]) {
+    let table = book.host().model().definitions().pivots().tables().next().unwrap().clone();
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotSetLayout {
+        sheet: table.area.sheet(),
+        revision: book.host().revision().get(),
+        part: table.part,
+        rows: rows.to_vec(),
+        columns: columns.to_vec(),
+        pages: pages.to_vec(),
+        values: Some(values.iter().map(|&(existing, field)| PivotValueField {
+            existing, field, subtotal: "sum".into(), caption: String::new(),
+        }).collect()),
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+}
+
+/// What shows after saving and opening again is what showed before, also after a refresh.
+fn reopens(book: &mut HostSession) {
+    let before = shown(book);
+    let mut again = open(&saved(book));
+    let table = |book: &HostSession| book.host().model().definitions().pivots().tables().next().unwrap().clone();
+    let corners = |area: GridArea| [area.first(), area.last()].map(|at| (at.row(), at.column()));
+    let (now, then) = (table(&again), table(book));
+    assert_eq!(now.unsupported, Vec::<String>::new());
+    assert_eq!((corners(now.area), &now.row_fields, &now.column_fields, &now.page_fields), (corners(then.area), &then.row_fields, &then.column_fields, &then.page_fields));
+    assert_eq!((&now.row_items, &now.col_items), (&then.row_items, &then.col_items));
+    assert_eq!(shown(&again), before);
+    refresh(&mut again).unwrap();
+    assert_eq!(shown(&again), before);
+}
+
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__a_pivot_table_starts_empty_and_is_filled_one_field_at_a_time() {
+    let mut book = started(&PivotFields::default());
+    assert!(shown(&book).starts_with("A3:C20: || / || /"), "{}", shown(&book));
+    reopens(&mut book);
+    for (rows, columns, values, pages, want) in STEPS {
+        lay(&mut book, rows, columns, values, pages);
+        assert_eq!(shown(&book).trim_end_matches([' ', '/', '|']), want);
+        reopens(&mut book);
+    }
+}
+
+type Step = (&'static [i32], &'static [i32], &'static [(Option<u32>, u32)], &'static [u32], &'static str);
+const STEPS: [Step; 9] = [
+    (&[0], &[], &[], &[], "A3:A7: Row Labels| / North| / South| / West| / Grand Total"),
+    (&[0, 1], &[], &[], &[], "A3:A13: Row Labels| / North| / Ink| / Pen| / South| / Ink| / Pen| / West| / Ink| / Pen| / Grand Total"),
+    (&[0, 1], &[2], &[], &[], "A3:D14: |Column Labels|| / Row Labels|Q1|Q2|Grand Total / North||| / Ink||| / Pen||| / South||| / Ink||| / Pen||| / West||| / Ink||| / Pen||| / Grand Total"),
+    (&[0, 1], &[2], &[(None, 3)], &[], "A3:D14: Sum of Amount|Column Labels|| / Row Labels|Q1|Q2|Grand Total / North|10|80|90 / Ink||20|20 / Pen|10|60|70 / South|30|120|150 / Ink||40|40 / Pen|30|80|110 / West|70|50|120 / Ink|70||70 / Pen||50|50 / Grand Total|110|250|360"),
+    (&[0, 1], &[2, -2], &[(Some(0), 3), (None, 4)], &[], "A3:G15: |Column Labels||||| / |Q1||Q2||Total Sum of Amount|Total Sum of Qty / Row Labels|Sum of Amount|Sum of Qty|Sum of Amount|Sum of Qty|| / North|10|1|80|8|90|9 / Ink|||20|2|20|2 / Pen|10|1|60|6|70|7 / South|30|3|120|12|150|15 / Ink|||40|4|40|4 / Pen|30|3|80|8|110|11 / West|70|7|50|5|120|12 / Ink|70|7|||70|7 / Pen|||50|5|50|5 / Grand Total|110|11|250|25|360|36"),
+    (&[0, -2], &[], &[(Some(0), 3), (Some(1), 4)], &[1, 2], "A4:B15: Product|(All) / Quarter|(All) / | / Row Labels| / North| / Sum of Amount|90 / Sum of Qty|9 / South| / Sum of Amount|150 / Sum of Qty|15 / West| / Sum of Amount|120 / Sum of Qty|12 / Total Sum of Amount|360 / Total Sum of Qty|36"),
+    (&[], &[], &[(Some(0), 3)], &[1, 2], "A4:A5: Product|(All) / Quarter|(All) / | / Sum of Amount| / 360"),
+    (&[], &[], &[], &[1], "A4:A4: Product|(All)"),
+    (&[], &[], &[], &[], "A4:C21:"),
+];
+
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__report_filters_find_room_above_a_new_pivot_table_and_keep_the_item_chosen() {
+    let mut book = started(&PivotFields { rows: vec![1], values: vec![(3, "sum".into()), (3, "sum".into())], pages: vec![0, 2], ..Default::default() });
+    assert_eq!(shown(&book), "A4:C7: Region|(All)| / Quarter|(All)| / || / Row Labels|Sum of Amount|Sum of Amount2 / Ink|130|130 / Pen|230|230 / Grand Total|360|360");
+    let sheet = book.host().model().definitions().pivots().tables().next().unwrap().area.first().sheet();
+    let filter = CellKey::new(sheet, 1, 2).unwrap();
+    let choices = calc_host::pivot_field_choices(book.host(), filter, Some(0)).unwrap();
+    let south = choices.items.iter().find(|item| item.1 == "South").unwrap().0;
+    let edits = calc_host::prepare_pivot_filter(book.host(), filter, 0, &[south]).unwrap().unwrap();
+    commit(&mut book, edits);
+    reopens(&mut book);
+    // Quarter goes to the columns, and the item chosen for Region stays.
+    lay(&mut book, &[1], &[2], &[(Some(0), 3)], &[0]);
+    assert_eq!(shown(&book), "A4:D8: Region|South|| / ||| / Sum of Amount|Column Labels|| / Row Labels|Q1|Q2|Grand Total / Ink||40|40 / Pen|30|80|110 / Grand Total|30|120|150");
+    reopens(&mut book);
+}
+
+const FORMS: [&[u8]; 2] = [include_bytes!("fixtures/pivot/forms/forms.xlsx"), include_bytes!("fixtures/pivot/forms/forms2.xlsx")];
+
+/// Every nonempty cell around the PivotTable with its number format, the table's place, and its rows and columns.
+fn drawn(book: &HostSession, name: &str) -> (Vec<String>, calc_doc_model::pivot::PivotTable) {
+    let table = book.host().model().definitions().pivots().tables().find(|table| table.name == name).unwrap().clone();
+    let sheet = table.area.first().sheet();
+    let mut cells = Vec::new();
+    for row in 1..=45 {
+        for column in 1..=16 {
+            let at = CellKey::new(sheet, row, column).unwrap();
+            let value = cell(book, at);
+            if !value.is_empty() {
+                cells.push(format!("{}{row}={value} [{}]", char::from(b'A' + column as u8 - 1), book.host().number_format(at).unwrap_or("General")));
+            }
+        }
+    }
+    (cells, table)
+}
+
+#[test]
+/// Native-only: opens Excel-saved workbook files of the fixture set.
+fn dc_2y7n7__every_form_of_a_pivot_table_is_laid_out_as_excel_does() {
+    let mut wrong = Vec::new();
+    // The range is the area; the file writes it anew.
+    let place = |table: &calc_doc_model::pivot::PivotTable| {
+        let mut place = table.location.clone();
+        place.remove("ref");
+        place
+    };
+    for bytes in FORMS {
+        let names: Vec<String> = open(bytes).host().model().definitions().pivots().tables().map(|table| table.name.clone()).collect();
+        let mut book = open(bytes);
+        for name in names {
+            let (cells, saved) = drawn(&book, &name);
+            let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotRefresh {
+                sheet: saved.area.first().sheet(), revision: book.host().revision().get(), part: saved.part.clone(),
+            }));
+            if !receipt.accepted() {
+                wrong.push(format!("{name}: {:?}", receipt.error));
+                continue;
+            }
+            let (now, table) = drawn(&book, &name);
+            if now != cells {
+                let lost: Vec<_> = cells.iter().filter(|cell| !now.contains(cell)).collect();
+                let new: Vec<_> = now.iter().filter(|cell| !cells.contains(cell)).collect();
+                wrong.push(format!("{name}: cells: Excel {lost:?}, DNA Calc {new:?}"));
+            }
+            for (what, was, is) in [
+                ("area", format!("{:?}", saved.area), format!("{:?}", table.area)),
+                ("location", format!("{:?}", place(&saved)), format!("{:?}", place(&table))),
+                ("rows", format!("{:?}", saved.row_items), format!("{:?}", table.row_items)),
+                ("columns", format!("{:?}", saved.col_items), format!("{:?}", table.col_items)),
+                ("fields", format!("{:?}", saved.fields), format!("{:?}", table.fields)),
+            ] {
+                if was != is {
+                    wrong.push(format!("{name}: {what}: Excel {was}, DNA Calc {is}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} differences\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+/// Native-only: opens Excel-saved workbook files of the fixture set.
+fn dc_2y7n7__the_design_and_analyze_commands_make_what_excel_makes() {
+    use calc_host::{PivotBaseItem, PivotDesign as Design, PivotForm, PivotShowAs as Show, PivotSubtotals, PivotValueChange};
+    let form = |form| vec![Design::Form(form)];
+    let (outline, tabular) = (form(PivotForm::Outline), form(PivotForm::Tabular));
+    let with = |first: &[Design], more: &[Design]| [first, more].concat();
+    let bottom = [Design::Subtotals(PivotSubtotals::Bottom)];
+    let designs = [
+        ("P_compactbottom", "P_compact", bottom.to_vec()),
+        ("P_outline", "P_compact", outline.clone()),
+        ("P_outlinebottom", "P_compact", with(&outline, &bottom)),
+        ("P_outlinerepeat", "P_compact", with(&outline, &[Design::RepeatLabels(true)])),
+        ("P_tabular", "P_compact", tabular.clone()),
+        ("P_tabularrepeat", "P_compact", with(&tabular, &[Design::RepeatLabels(true)])),
+        ("P_compact", "P_tabular", form(PivotForm::Compact)),
+        ("P_grandnone", "P_noheadersnobuttons", vec![Design::FieldHeaders(true), Design::GrandTotals { rows: false, columns: false }]),
+        ("P_grandrows", "P_grandnone", vec![Design::GrandTotals { rows: true, columns: false }]),
+        ("P_grandcolumns", "P_grandnone", vec![Design::GrandTotals { rows: false, columns: true }]),
+        ("P_noheadersnobuttons", "P_grandrows", vec![Design::GrandTotals { rows: true, columns: true }, Design::FieldHeaders(false)]),
+    ];
+    let place = |book: &HostSession, name: &str| book.host().model().definitions().pivots().tables().find(|table| table.name == name).unwrap().area.first();
+    // Nothing but the settings says how a table looks, so the two tables agree in all that the file says of them.
+    let same = |book: &HostSession, wanted: &str, name: &str| {
+        let ((want, saved), (now, table)) = (drawn(book, wanted), drawn(book, name));
+        assert_eq!(now, want, "{wanted} from {name}");
+        assert_eq!((&table.fields, &table.row_items, &table.col_items), (&saved.fields, &saved.row_items, &saved.col_items), "{wanted}");
+        for setting in ["compact", "compactData", "outline", "outlineData", "rowGrandTotals", "colGrandTotals", "showHeaders"] {
+            assert_eq!(table.attributes.get(setting), saved.attributes.get(setting), "{wanted}: {setting}");
+        }
+        assert_eq!(table.data_fields, saved.data_fields, "{wanted}");
+        assert_eq!(table.style, saved.style, "{wanted}");
+    };
+    let again = |book: &mut HostSession| {
+        let bytes = saved(book);
+        open(&bytes)
+    };
+    for (wanted, name, designs) in designs {
+        let mut book = open(FORMS[0]);
+        let at = place(&book, name);
+        for design in designs {
+            let edits = calc_host::prepare_pivot_design(book.host(), at, &design).unwrap();
+            commit(&mut book, edits);
+        }
+        same(&book, wanted, name);
+        same(&again(&mut book), wanted, name);
+    }
+    // Off, and a blank row, for both row fields; Excel's samples set them for the fields one by one.
+    let mut book = open(FORMS[0]);
+    let at = place(&book, "P_tabularrepeat");
+    for design in [Design::Subtotals(PivotSubtotals::Off), Design::BlankRows(true)] {
+        let edits = calc_host::prepare_pivot_design(book.host(), at, &design).unwrap();
+        commit(&mut book, edits);
+    }
+    let book = again(&mut book);
+    assert_eq!(drawn(&book, "P_tabularrepeat").0, drawn(&book, "P_tabularrepeatnosubblank").0);
+    let look = calc_host::pivot_look(book.host(), at).unwrap();
+    assert_eq!((look.form, look.repeats_labels, look.blank_rows, look.subtotals), (PivotForm::Tabular, true, true, PivotSubtotals::Off));
+
+    let mut book = open(FORMS[1]);
+    let at = place(&book, "P_nostyle");
+    for design in [
+        Design::Style(Some("PivotStyleMedium9".into())),
+        Design::StyleOptions { row_headers: false, column_headers: false, banded_rows: true, banded_columns: true },
+    ] {
+        let edits = calc_host::prepare_pivot_design(book.host(), at, &design).unwrap();
+        commit(&mut book, edits);
+    }
+    same(&book, "P_styled", "P_nostyle");
+    same(&again(&mut book), "P_styled", "P_nostyle");
+
+    // Every calculation from each other one, back to none, with the number format that Excel gives it.
+    let (region, product, quarter) = (Some(0), Some(1), Some(2));
+    let shows = [
+        ("P_astotal", Show::PercentOfTotal, None, None),
+        ("P_asrow", Show::PercentOfRow, None, None),
+        ("P_ascolumn", Show::PercentOfColumn, None, None),
+        ("P_asparentrow", Show::PercentOfParentRow, None, None),
+        ("P_asparentcolumn", Show::PercentOfParentColumn, None, None),
+        ("P_asparent", Show::PercentOfParent, region, None),
+        ("P_asdifference", Show::Difference, quarter, Some(PivotBaseItem::Item(0))),
+        ("P_aspercentof", Show::PercentOf, quarter, Some(PivotBaseItem::Item(0))),
+        ("P_aspercentdifference", Show::PercentDifference, quarter, Some(PivotBaseItem::Item(0))),
+        ("P_asrunning", Show::RunningTotal, region, None),
+        ("P_asrunninginner", Show::RunningTotal, product, None),
+        ("P_asrunningpercent", Show::PercentOfRunningTotal, region, None),
+        ("P_asranksmall", Show::RankAscending, region, None),
+        ("P_asranklarge", Show::RankDescending, product, None),
+        ("P_asindex", Show::Index, None, None),
+        ("P_asdifferenceprevious", Show::Difference, region, Some(PivotBaseItem::Previous)),
+        ("P_aspercentnext", Show::PercentOf, region, Some(PivotBaseItem::Next)),
+        ("P_aspercentofregion", Show::PercentOf, region, Some(PivotBaseItem::Item(1))),
+    ];
+    let names: Vec<&str> = shows.iter().map(|show| show.0).collect();
+    let samples = open(FORMS[1]);
+    let mut book = open(FORMS[1]);
+    let name = "P_twocols";
+    let at = place(&book, name);
+    lay_named(&mut book, name, &[0, 1], &[2]);
+    for (index, (wanted, show, field, item)) in shows.into_iter().enumerate() {
+        let change = PivotValueChange { show: Some((show, field, item)), ..Default::default() };
+        let edits = calc_host::prepare_pivot_value(book.host(), at, 0, &change).unwrap();
+        commit(&mut book, edits);
+        let look = calc_host::pivot_value_look(book.host(), at, 0).unwrap();
+        assert_eq!(look.show, (show, field, item), "{}", names[index]);
+        assert_eq!(drawn(&book, name).0, drawn(&samples, wanted).0, "{wanted}");
+        assert_eq!(drawn(&book, name).1.data_fields, drawn(&samples, wanted).1.data_fields, "{wanted}");
+        if index % 5 == 0 {
+            book = again(&mut book);
+            assert_eq!(drawn(&book, name).0, drawn(&samples, wanted).0, "{wanted} opened again");
+        }
+    }
+}
+
+#[test]
+/// Native-only: opens Excel-saved workbook files of the fixture set.
+fn dc_2y7n7__a_value_field_the_name_and_the_source_change_as_in_excel() {
+    let samples = open(FORMS[1]);
+    let start = |book: &HostSession, name: &str| {
+        book.host().model().definitions().pivots().tables().find(|table| table.name == name).unwrap().area.first()
+    };
+    // Region by the mean amount, with a caption and a number format.
+    let mut book = open(FORMS[1]);
+    let name = "P_samevaluetwice";
+    let at = start(&book, name);
+    let format = calc_host::pivot_value_look(samples.host(), start(&samples, "P_valueformat"), 0).unwrap().number_format;
+    let table = drawn(&book, name).1;
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotSetLayout {
+        sheet: at.sheet(), revision: book.host().revision().get(), part: table.part, rows: vec![0], columns: vec![], pages: vec![],
+        values: Some(vec![PivotValueField { existing: Some(0), field: 3, subtotal: "sum".into(), caption: String::new() }]),
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let change = |change: &mut dyn FnMut(&mut calc_host::PivotValueChange)| {
+        let mut made = calc_host::PivotValueChange::default();
+        change(&mut made);
+        made
+    };
+    let value = |book: &mut HostSession, wanted: &calc_host::PivotValueChange| -> Result<(), String> {
+        let edits = calc_host::prepare_pivot_value(book.host(), at, 0, wanted)?;
+        commit(book, edits);
+        Ok(())
+    };
+    value(&mut book, &change(&mut |made| made.subtotal = Some("average".into()))).unwrap();
+    assert_eq!(calc_host::pivot_value_look(book.host(), at, 0).unwrap().caption, "Average of Amount");
+    for taken in ["Amount", "region"] {
+        assert_eq!(value(&mut book, &change(&mut |made| made.caption = Some(taken.into()))).unwrap_err(), "PivotTable field name already exists.");
+    }
+    value(&mut book, &change(&mut |made| {
+        made.caption = Some("Mean amount".into());
+        made.number_format = Some(format.clone());
+    })).unwrap();
+    assert_eq!(drawn(&book, name).0, drawn(&samples, "P_valueformat").0);
+    // The caption of the person stays with another summary.
+    value(&mut book, &change(&mut |made| made.subtotal = Some("max".into()))).unwrap();
+    assert_eq!(calc_host::pivot_value_look(book.host(), at, 0).unwrap().caption, "Mean amount");
+    value(&mut book, &change(&mut |made| made.subtotal = Some("average".into()))).unwrap();
+
+    let edits = calc_host::prepare_pivot_rename(book.host(), at, "My Table").unwrap();
+    commit(&mut book, edits);
+    assert!(calc_host::prepare_pivot_rename(book.host(), at, "").is_err());
+    let book = open(&saved(&mut book));
+    assert_eq!(drawn(&book, "My Table").0, drawn(&samples, "P_valueformat").0);
+
+    // Other sources: fewer rows, a column less, the columns in another order, and other headers.
+    for (wanted, first, last) in [
+        ("P_sourcerows", (1, 1), (5, 5)), ("P_sourcelesscolumn", (1, 1), (9, 4)), ("P_sourceorder", (20, 1), (28, 5)), ("P_sourceother", (40, 1), (42, 3)),
+    ] {
+        let mut book = open(FORMS[1]);
+        let name = "P_nostyle";
+        let at = start(&book, name);
+        let sheet = book.host().sheets().iter().find(|sheet| sheet.name().text().to_string_lossy() == "Src").unwrap().id();
+        let corner = |(row, column)| CellKey::new(sheet, row, column).unwrap();
+        let edits = calc_host::prepare_pivot_source(book.host(), at, GridArea::new(corner(first), corner(last)).unwrap()).unwrap();
+        commit(&mut book, edits);
+        assert_eq!(drawn(&book, name).0, drawn(&samples, wanted).0, "{wanted}");
+        let mut book = open(&saved(&mut book));
+        assert_eq!(drawn(&book, name).0, drawn(&samples, wanted).0, "{wanted} opened again");
+        let part = drawn(&book, name).1.part;
+        let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotRefresh {
+            sheet: at.sheet(), revision: book.host().revision().get(), part,
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+        assert_eq!(drawn(&book, name).0, drawn(&samples, wanted).0, "{wanted} refreshed");
+    }
+}
+
+fn lay_named(book: &mut HostSession, name: &str, rows: &[i32], columns: &[i32]) {
+    let table = book.host().model().definitions().pivots().tables().find(|table| table.name == name).unwrap().clone();
+    let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotSetLayout {
+        sheet: table.area.sheet(), revision: book.host().revision().get(), part: table.part,
+        rows: rows.to_vec(), columns: columns.to_vec(), pages: Vec::new(), values: None,
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+}

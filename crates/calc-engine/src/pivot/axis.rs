@@ -16,7 +16,7 @@ const CUSTOM_SUBTOTALS: [CustomSubtotal; 11] = [
     ("varPSubtotal", "varP", "Varp", "varp"),
 ];
 
-fn plain_text(s: &str) -> CalcValue {
+pub(super) fn plain_text(s: &str) -> CalcValue {
     CalcValue::text(ExcelText::from_utf16_code_units(s.encode_utf16().collect()))
 }
 pub(super) fn axis_item(kind: &str, repeat: u32, indexes: Vec<u32>) -> PivotAxisItem {
@@ -28,7 +28,7 @@ pub(super) fn axis_item(kind: &str, repeat: u32, indexes: Vec<u32>) -> PivotAxis
     }
 }
 /// Write a group's label, and note the number format of its cell where the label is a number or a date.
-fn put_label(
+pub(super) fn put_label(
     cells: &mut BTreeMap<(u32, u32), CalcValue>,
     formats: &mut BTreeMap<(u32, u32), u32>,
     at: (u32, u32),
@@ -422,6 +422,117 @@ fn by_hand(groups: &[Group]) -> Vec<usize> {
     let mut order: Vec<usize> = (0..groups.len()).collect();
     order.sort_by_key(|&i| (groups[i].old, groups[i].first));
     order
+}
+
+/// The index of each shown group's item in the field's saved item list. A hidden item keeps its slot there (m5
+/// out-del-cells-partial-up: Excel saves East, North hidden, South and its rows name South as item 2).
+pub(super) fn positions(groups: &[Group], preserve_items: bool) -> Vec<Option<u32>> {
+    let mut result = vec![None; groups.len()];
+    if preserve_items {
+        for (position, i) in by_hand(groups).into_iter().enumerate() {
+            if !groups[i].hidden {
+                result[i] = Some(position as u32);
+            }
+        }
+    } else {
+        for (slot, group) in groups.iter().enumerate() {
+            if !group.hidden {
+                result[slot] = Some(slot as u32);
+            }
+        }
+    }
+    result
+}
+
+/// Whether the fields inside this item are not shown.
+pub(super) fn item_collapsed(field: &PivotField, shared: u32) -> bool {
+    field.items.iter().any(|item| item.collapsed && item.kind == "data" && item.index == Some(shared))
+}
+
+/// The item list of an axis field after a layout: shown items in their positions, a hidden item in its own slot; hidden
+/// items of no current group follow, then retained ones, then the subtotals.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn field_items(
+    table: &PivotTable,
+    cache: &PivotCache,
+    field: usize,
+    groups: &[Group],
+    positions: &[Option<u32>],
+    retains_missing: bool,
+    keeps_subtotals: bool,
+    add_default: bool,
+) -> Vec<PivotFieldItem> {
+    let saved = &table.fields[field];
+    let saved_hidden = |shared: u32| {
+        saved.items.iter().find(|item| item.hidden && item.kind == "data" && item.index == Some(shared))
+    };
+    let mut order: Vec<_> = (0..groups.len())
+        .filter(|&i| positions[i].is_some() || groups[i].hidden)
+        .collect();
+    let mut slots: Vec<usize> = (0..groups.len()).collect();
+    if saved.sort_measure.is_some() {
+        for (slot, i) in by_hand(groups).into_iter().enumerate() {
+            slots[i] = slot;
+        }
+    }
+    order.sort_by_key(|&i| positions[i].unwrap_or(slots[i] as u32));
+    let mut out = order
+        .iter()
+        .map(|&i| match saved_hidden(groups[i].shared) {
+            Some(hidden) if positions[i].is_none() => hidden.clone(),
+            _ => PivotFieldItem {
+                index: Some(groups[i].shared),
+                kind: "data".into(),
+                hidden: false,
+                missing: false,
+                calculated: cache.fields[field].formula_items.contains(&groups[i].shared),
+                collapsed: item_collapsed(saved, groups[i].shared),
+                caption: groups[i].caption.clone(),
+            },
+        })
+        .collect::<Vec<_>>();
+    out.extend(
+        saved
+            .items
+            .iter()
+            .filter(|item| {
+                item.hidden
+                    && !(item.kind == "data"
+                        && item.index.is_some_and(|shared| {
+                            order.iter().any(|&i| groups[i].hidden && groups[i].shared == shared)
+                        }))
+            })
+            .cloned(),
+    );
+    if retains_missing {
+        let present: std::collections::BTreeSet<_> = groups.iter().map(|group| group.shared).collect();
+        out.extend(
+            saved
+                .items
+                .iter()
+                .filter(|item| item.kind == "data" && item.index.is_some_and(|index| !present.contains(&index)))
+                .cloned()
+                .map(|mut item| {
+                    item.missing = true;
+                    item
+                }),
+        );
+    }
+    if keeps_subtotals {
+        out.extend(saved.items.iter().filter(|item| item.kind != "data").cloned());
+    } else if add_default {
+        out.push(PivotFieldItem {
+            index: None,
+            kind: "default".into(),
+            hidden: false,
+            missing: false,
+            calculated: false,
+            // Excel closes this item with the others when it closes a whole field, and leaves it so.
+            collapsed: saved.items.iter().any(|item| item.kind == "default" && item.collapsed),
+            caption: None,
+        });
+    }
+    out
 }
 
 /// Column combinations and their row paths use the shared depth-first axis walk.
@@ -1074,25 +1185,6 @@ pub(super) fn render_axes(
         })
         .collect::<Result<Vec<_>, _>>()?;
     let rows = &row_levels[0];
-    // The index of each shown group's item in the field's saved item list. A hidden item keeps its slot there (m5
-    // out-del-cells-partial-up: Excel saves East, North hidden, South and its rows name South as item 2).
-    let positions = |groups: &[Group], preserve_items: bool| {
-        let mut result = vec![None; groups.len()];
-        if preserve_items {
-            for (position, i) in by_hand(groups).into_iter().enumerate() {
-                if !groups[i].hidden {
-                    result[i] = Some(position as u32);
-                }
-            }
-        } else {
-            for (slot, group) in groups.iter().enumerate() {
-                if !group.hidden {
-                    result[slot] = Some(slot as u32);
-                }
-            }
-        }
-        result
-    };
     let row_positions: Vec<_> = row_levels
         .iter()
         .enumerate()
@@ -1104,12 +1196,7 @@ pub(super) fn render_axes(
             )
         })
         .collect();
-    let is_collapsed = |field: usize, shared: u32| {
-        table.fields[field]
-            .items
-            .iter()
-            .any(|item| item.collapsed && item.kind == "data" && item.index == Some(shared))
-    };
+    let is_collapsed = |field: usize, shared: u32| item_collapsed(&table.fields[field], shared);
     // The innermost field has nothing under it to hide.
     let collapsed: Vec<Vec<bool>> = row_levels
         .iter()
@@ -1677,8 +1764,10 @@ pub(super) fn render_axes(
             &mut Vec::new(),
         )?;
     }
-    let row_grand = !root_only && truthy(table.attributes.get("colGrandTotals"), true);
-    if !values_only && !rows_only && truthy(table.attributes.get("rowGrandTotals"), true) {
+    // The file names each setting for the axis its line stands on: `rowGrandTotals` is the row at the bottom, which Excel's
+    // menu calls the grand totals for columns (tests/fixtures/pivot/forms, dc-2y7n7).
+    let row_grand = !root_only && truthy(table.attributes.get("rowGrandTotals"), true);
+    if !values_only && !rows_only && truthy(table.attributes.get("colGrandTotals"), true) {
         let column_measures = if row_values.is_some() || measure.is_none() {
             1
         } else {
@@ -2777,93 +2866,6 @@ pub(super) fn render_axes(
         .insert("firstDataRow".into(), header.to_string());
     next.location
         .insert("firstDataCol".into(), label_width.to_string());
-    let rebuild = |field: usize, groups: &[Group], positions: &[Option<u32>], add_default: bool| {
-        // Shown items in their positions, a hidden item in its own slot; hidden items of no current group follow.
-        let saved_hidden = |shared: u32| {
-            table.fields[field]
-                .items
-                .iter()
-                .find(|item| item.hidden && item.kind == "data" && item.index == Some(shared))
-        };
-        let mut order: Vec<_> = (0..groups.len())
-            .filter(|&i| positions[i].is_some() || groups[i].hidden)
-            .collect();
-        let mut slots: Vec<usize> = (0..groups.len()).collect();
-        if table.fields[field].sort_measure.is_some() {
-            for (slot, i) in by_hand(groups).into_iter().enumerate() {
-                slots[i] = slot;
-            }
-        }
-        order.sort_by_key(|&i| positions[i].unwrap_or(slots[i] as u32));
-        let mut out = order
-            .iter()
-            .map(|&i| match saved_hidden(groups[i].shared) {
-                Some(hidden) if positions[i].is_none() => hidden.clone(),
-                _ => PivotFieldItem {
-                    index: Some(groups[i].shared),
-                    kind: "data".into(),
-                    hidden: false,
-                    missing: false,
-                    calculated: cache.fields[field]
-                        .formula_items
-                        .contains(&groups[i].shared),
-                    collapsed: is_collapsed(field, groups[i].shared),
-                    caption: groups[i].caption.clone(),
-                },
-            })
-            .collect::<Vec<_>>();
-        out.extend(
-            table.fields[field]
-                .items
-                .iter()
-                .filter(|item| {
-                    item.hidden
-                        && !(item.kind == "data"
-                            && item.index.is_some_and(|shared| {
-                                order.iter().any(|&i| groups[i].hidden && groups[i].shared == shared)
-                            }))
-                })
-                .cloned(),
-        );
-        if retains_missing {
-            let present: BTreeSet<_> = groups.iter().map(|group| group.shared).collect();
-            out.extend(
-                table.fields[field]
-                    .items
-                    .iter()
-                    .filter(|item| {
-                        item.kind == "data"
-                            && item.index.is_some_and(|index| !present.contains(&index))
-                    })
-                    .cloned()
-                    .map(|mut item| {
-                        item.missing = true;
-                        item
-                    }),
-            );
-        }
-        if custom && field == row {
-            out.extend(
-                table.fields[field]
-                    .items
-                    .iter()
-                    .filter(|item| item.kind != "data")
-                    .cloned(),
-            );
-        } else if add_default {
-            out.push(PivotFieldItem {
-                index: None,
-                kind: "default".into(),
-                hidden: false,
-                missing: false,
-                calculated: false,
-                // Excel closes this item with the others when it closes a whole field, and leaves it so.
-                collapsed: table.fields[field].items.iter().any(|item| item.kind == "default" && item.collapsed),
-                caption: None,
-            });
-        }
-        out
-    };
     for (level, &field) in row_fields.iter().enumerate() {
         if field < cache.fields.len() {
             let add_default = if crossed_row_values {
@@ -2875,17 +2877,23 @@ pub(super) fn render_axes(
             } else {
                 subtotal_on[level]
             };
-            next.fields[field].items = rebuild(
+            next.fields[field].items = field_items(
+                table,
+                cache,
                 field,
                 &row_levels[level],
                 &row_positions[level],
+                retains_missing,
+                custom && field == row,
                 add_default,
             );
         }
     }
     for level in &levels {
         if let Some(field) = level.field {
-            next.fields[field].items = rebuild(field, &level.groups, &level.positions, true);
+            next.fields[field].items = field_items(
+                table, cache, field, &level.groups, &level.positions, retains_missing, custom && field == row, true,
+            );
         }
     }
     // Excel states the format of every date field, also of one that is not in the table.
@@ -2903,8 +2911,7 @@ pub(super) fn render_axes(
     }
     // The measured Sum layout exposes zero in Value2 for empty intersections when
     // a custom missing-value caption is enabled. The caption is display metadata.
-    let missing_as_zero = show_all
-        && table.attributes.contains_key("missingCaption")
+    let missing_as_zero = table.attributes.contains_key("missingCaption")
         && truthy(table.attributes.get("showMissing"), true);
     for row in 0..r {
         for col in 0..(label_width + columns.len() as u32) {
@@ -2991,7 +2998,7 @@ pub(super) fn render_axes(
             }
         }
     }
-    page_field_items(table, cache, snapshot, measure, &mut next)?;
+    page_field_items(table, cache, snapshot, Some(measure), &mut next)?;
     Ok(PivotLayout {
         table: next,
         cells,
