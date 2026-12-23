@@ -3026,7 +3026,7 @@
   },
   "Refresh": {
    "kind": "button",
-   "command": "inspector.refresh-pivot"
+   "command": "calc.refresh-pivot"
   },
   "OutlineAuto": {
    "kind": "button",

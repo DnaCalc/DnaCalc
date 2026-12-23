@@ -50,9 +50,9 @@ pub(super) fn rewrite_ranges(xml: &XmlPart, ranges: &[crate::EditRange]) -> Resu
     replace(xml, "protectedRanges", |prefix| {
         let quoted = super::controls::quoted;
         let items: String = ranges.iter().map(|range| {
-            let security = range.security.as_deref().map_or_else(String::new, |text| format!(" securityDescriptor=\"{}\"", quoted(text)));
+            let security = range.security.as_deref().map_or_else(String::new, |text| format!(" securityDescriptor={}", quoted(text)));
             format!(
-                "<{prefix}protectedRange{} sqref=\"{}\" name=\"{}\"{security}/>",
+                "<{prefix}protectedRange{} sqref=\"{}\" name={}{security}/>",
                 range.password.attributes(), super::conditional::sqref(&range.areas), quoted(&range.name)
             )
         }).collect();
