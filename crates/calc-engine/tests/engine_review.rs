@@ -553,8 +553,10 @@ fn r2__a_qualified_column_reads_as_a1() {
         "=SUM(Data!R:R)",
         "=SUM('My Data'!C:C)",
         "=SUM(Data!$C:$C)",
-        "=SUM(Data!C:Data!R)",
         "=SUM(Ja:Ma!C:C)",
+        "=SUM(E:E:Data!E:E)",
+        "=SUM(Data!E:E:Data!7:7)",
+        "=SUM(Data!A:Data!B)",
         "=SUM(C.:.C)",
         "=SUM(Data!C:.C)",
         "=LET(x,Data!C:C,SUM(x))",
@@ -574,6 +576,26 @@ fn r2__a_qualified_column_reads_as_a1() {
             Ok(ReferenceNotation::R1C1),
             "{source}"
         );
+    }
+}
+
+/// dc-qm205: a column with a sheet of its own is no second end of a range. Excel 16.0.20625 in E7 of
+/// Data, through `Range.Formula2`.
+#[test]
+fn dc_qm205__a_second_column_with_a_sheet_is_read_alone() {
+    for source in ["=SUM(Data!C:Data!C)", "=SUM(C:Data!C)", "=SUM(Data!C:Data!R)"] {
+        let tree = calc_fml::parse_formula(source);
+        assert_eq!(calc_fml::entry_notation(&tree), Ok(ReferenceNotation::R1C1), "{source}");
+    }
+    for source in [
+        "=SUM(Data!C:.Data!C)",
+        "=SUM(Data!A:.Data!B)",
+        "=SUM(Data!R1C1:.Data!R2C3)",
+        "=SUM(Data!$C:Data!$C)",
+        "=SUM(Data!$A:Data!B)",
+    ] {
+        let tree = calc_fml::parse_formula(source);
+        assert!(calc_fml::entry_notation(&tree).is_err(), "{source} is refused");
     }
 }
 
@@ -814,7 +836,7 @@ fn g4__a_blank_merge_blocks_a_spill() {
 }
 
 /// G4: merging, moving and removing a merge places the spill again, and its readers follow. A
-/// merge beside the spill, or one of the anchor alone, does not block it.
+/// merge beside the spill does not block it; one over the anchor alone does (dc-7f5dt).
 #[test]
 fn g4__an_edit_of_the_merges_places_the_spill_again() {
     let (ids, entries) = sheets(&["S"]);
@@ -831,7 +853,7 @@ fn g4__an_edit_of_the_merges_places_the_spill_again() {
         (vec![area(s, 3, 1, 3, 2)], false),
         (vec![area(s, 4, 1, 4, 2)], true),
         (vec![area(s, 1, 2, 3, 2)], true),
-        (vec![area(s, 1, 1, 1, 2)], true),
+        (vec![area(s, 1, 1, 1, 2)], false),
         (vec![area(s, 4, 1, 4, 2), area(s, 1, 1, 2, 1)], false),
         (vec![], true),
     ] {
@@ -852,6 +874,33 @@ fn g4__an_edit_of_the_merges_places_the_spill_again() {
         let mut fresh = EngineState::new(&root);
         recalc(&mut fresh, &root);
         assert_eq!(value(&fresh, a1), value(&state, a1), "opened with {merges:?}");
+    }
+}
+
+/// A merge over the anchor blocks an array that would spill, in either direction and merged first or
+/// last, and leaves one of a single cell alone (dc-7f5dt; Excel 16.0.20625, 2026-12-23).
+#[test]
+fn g4__a_merge_over_the_anchor_blocks_what_would_spill() {
+    let blocked = CalcValue::error(calc_doc_model::value::WorksheetErrorCode::Spill);
+    for (text, merge, expected) in [
+        ("{1;2;3}", (1, 2), blocked.clone()),
+        ("{1,2,3}", (2, 1), blocked.clone()),
+        ("_xlfn.SEQUENCE(1)", (1, 2), n(1.0)),
+    ] {
+        let (ids, entries) = sheets(&["S"]);
+        let s = ids[0];
+        let a1 = at(s, 1, 1);
+        let mut root = root(entries, vec![(a1, formula(text))], dynamic(a1));
+        let mut state = EngineState::new(&root);
+        recalc(&mut state, &root);
+        assert_eq!(value(&state, a1), n(1.0), "{text}");
+        let areas = vec![area(s, 1, 1, merge.0, merge.1)];
+        root = edit(&mut state, &root, vec![WorkbookOp::SetMerges { sheet: s, areas }]);
+        recalc(&mut state, &root);
+        assert_eq!(value(&state, a1), expected, "{text} merged last");
+        let mut fresh = EngineState::new(&root);
+        recalc(&mut fresh, &root);
+        assert_eq!(value(&fresh, a1), expected, "{text} merged first");
     }
 }
 
@@ -1208,6 +1257,48 @@ fn certificates__calculate_range_ends_beside_a_spill_outside_it() {
             assert_eq!(value(&state, at(s, 3, 1)), n(0.0));
             assert_eq!(value(&state, at(s, 5, 1)), n(0.0));
             assert!(state.spill(at(s, 5, 1)).is_some());
+        }
+    }
+}
+
+/// dc-ccur7: a spill an entry blocks is settled beside a volatile formula that may spill towards it, and
+/// spills once the entry goes.
+#[test]
+fn dc_ccur7__a_blocked_spill_beside_a_volatile_formula_is_settled() {
+    // Data in column B below B1, and what B1's INDIRECT gives.
+    for (blocks, volatile) in [
+        (vec![2, 3], "INDIRECT(\"D1\")"),
+        (vec![2], "INDIRECT(\"D1\")"),
+        (vec![3], "INDIRECT(\"D1\")"),
+        (vec![3], "INDIRECT(\"D1:D2\")"),
+    ] {
+        let label = format!("{blocks:?} {volatile}");
+        let (ids, entries) = sheets(&["S", "Other"]);
+        let (s, other) = (ids[0], ids[1]);
+        let (spill, beside) = (at(s, 2, 1), at(s, 1, 2));
+        let mut cells = vec![(spill, formula("_xlfn.SEQUENCE(2,2)")), (beside, formula(volatile))];
+        cells.extend(blocks.iter().map(|&row| (at(s, row, 2), number(1.0))));
+        let arrays = [spill, beside].map(|cell| {
+            ArrayFormula::new(GridArea::cell(cell), ArrayKind::Dynamic { collapsed: false })
+        });
+        let root = root(entries, cells, Definitions::new(arrays.to_vec(), vec![], vec![], []));
+        let mut state = EngineState::new(&root);
+        recalc(&mut state, &root);
+        let blocked = value(&state, spill);
+        assert!(blocked.as_error().is_some(), "{label}: {blocked:?}");
+        assert_eq!(state.stale(&root), Some(vec![]), "{label}: opened");
+        let mut root = edit(&mut state, &root, vec![set(at(other, 9, 1), number(1.0))]);
+        for _ in 0..2 {
+            recalc(&mut state, &root);
+            assert_eq!(value(&state, spill), blocked, "{label}");
+            assert_eq!(state.stale(&root), Some(vec![]), "{label}: after an entry elsewhere");
+        }
+        if volatile.ends_with("D1\")") {
+            let clear = blocks.iter().map(|&row| WorkbookOp::Clear { area: area(s, row, 2, row, 2) }).collect();
+            root = edit(&mut state, &root, clear);
+            recalc(&mut state, &root);
+            assert_eq!(value(&state, spill), n(1.0), "{label}: unblocked");
+            assert_eq!(state.stale(&root), Some(vec![]), "{label}: unblocked");
         }
     }
 }

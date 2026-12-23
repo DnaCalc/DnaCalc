@@ -35025,6 +35025,80 @@ fn dc_utpc6__sort_and_filter_take_the_values_shown_under_manual_calculation() {
     assert_eq!(filter.filtered_rows.iter().copied().collect::<Vec<_>>(), [2]);
 }
 
+/// Under precision as displayed a constant is rounded for good as its number format changes, by a format, a
+/// cell style or a whole column's format, under Manual calculation too, and its readers follow; Undo gives
+/// the number back with the format. A format that is pasted leaves it (dc-d260j; Excel 16.0.20625,
+/// 2026-12-23, asked by lane engfix2: 3a to 3f; Undo was not asked).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_d260j__a_constant_is_rounded_as_its_format_changes() {
+    use calc_host::{FormatPatch, WorkbookCommand as W};
+    let held = |book: &HostSession, at: CellKey| match book.host().model().cell(at) {
+        Some(CellInput::Number(number)) => number.get(),
+        other => panic!("{other:?}"),
+    };
+    let start = |manual: bool| {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        assert!(book.dispatch(SkinIntent::SetDisplayedPrecision).accepted());
+        for (address, text) in [("A1", "1.234"), ("A2", "2.345"), ("A3", "3.456"), ("B1", "=A1*10")] {
+            enter(&mut book, at(s, address), text);
+        }
+        if manual {
+            assert!(book.dispatch(SkinIntent::SetCalcMode(CalcMode::Manual)).accepted());
+        }
+        (book, s)
+    };
+    let format = |book: &mut HostSession, from: CellKey, to: CellKey, code: &str| {
+        let patch = FormatPatch { number_format: Some(code.into()), ..Default::default() };
+        let areas = vec![GridArea::new(from, to).unwrap()];
+        let receipt = book.dispatch(SkinIntent::Command(W::FormatCells { areas, patch }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    };
+    for manual in [false, true] {
+        let (mut book, s) = start(manual);
+        let cells = ["A1", "A2", "A3"].map(|address| at(s, address));
+        format(&mut book, cells[0], cells[2], "0.0");
+        assert_eq!(cells.map(|at| held(&book, at)), [1.2, 2.3, 3.5], "manual {manual}");
+        if !manual {
+            assert_eq!(session_calculated(&book, at(s, "B1")), Some(CalcValue::number(12.0)));
+        }
+        format(&mut book, cells[0], cells[2], "0.000");
+        assert_eq!(held(&book, cells[0]), 1.2, "a wider format brings nothing back");
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert!(book.dispatch(SkinIntent::Undo).accepted());
+        assert_eq!(cells.map(|at| held(&book, at)), [1.234, 2.345, 3.456], "undone");
+        assert!(book.dispatch(SkinIntent::Redo).accepted());
+        assert_eq!(cells.map(|at| held(&book, at)), [1.2, 2.3, 3.5], "redone");
+    }
+    // The whole column.
+    let (mut book, s) = start(false);
+    format(&mut book, at(s, "A1"), CellKey::new(s, 1_048_576, 1).unwrap(), "0.0");
+    assert_eq!(held(&book, at(s, "A1")), 1.2);
+    // The style Percent, of no decimals.
+    let (mut book, s) = start(false);
+    let edits = calc_host::prepare_cell_style(book.host(), &[GridArea::cell(at(s, "A1"))], "Percent").unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    assert_eq!(held(&book, at(s, "A1")), 1.23);
+    // Excel rounds to the two decimals of the style Comma, too; accounting formats are dc-oxh8w.64's.
+    let comma = calc_host::prepare_cell_style(book.host(), &[GridArea::cell(at(s, "A2"))], "Comma");
+    assert!(comma.unwrap_err().contains("dc-oxh8w.64"));
+    // Formats alone, pasted.
+    let (mut book, s) = start(false);
+    format(&mut book, at(s, "C1"), at(s, "C1"), "0.0");
+    let copied = calc_host::CopySnapshot::capture(book.host(), GridArea::cell(at(s, "C1"))).unwrap();
+    let paste = calc_host::prepare_paste(
+        book.host(),
+        calc_host::PasteSource::Snapshot { snapshot: &copied, cut: false },
+        GridArea::cell(at(s, "A1")),
+        calc_host::PasteMode::Formats,
+    )
+    .unwrap();
+    assert!(book.dispatch(SkinIntent::Command(W::Paste(paste))).accepted());
+    assert_eq!(book.host().number_format(at(s, "A1")), Some("0.0"));
+    assert_eq!(held(&book, at(s, "A1")), 1.234);
+}
+
 /// The file's spill has three cells and the calculation gives two of the same values: the save leaves the third
 /// out, though no value differs from the file's.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -739,7 +739,7 @@ impl Binder<'_> {
     /// Binds `left:right` as one site when both are endpoints of one form on one sheet, and
     /// returns whether it bound anything; when it returns `false`, each side is walked alone.
     /// The ends lie on one sheet when the right one is unqualified or its qualifier names the
-    /// left one's sheet. Each of two sheet qualifiers is asked of the catalogue once; when they
+    /// left one's sheet, but a column with a sheet of its own is no end of a range. Each of two sheet qualifiers is asked of the catalogue once; when they
     /// name two sheets, or the catalogue does not know one of them, each end is a site of its
     /// own, bound or refused alone (the range operator between two references).
     fn range(&mut self, node: &SyntaxNode) -> bool {
@@ -756,6 +756,11 @@ impl Binder<'_> {
             return false;
         };
         if left.form() != right.form() {
+            return false;
+        }
+        // A sheet before the second end takes that end alone: `Data!C:Data!C` is two whole columns in
+        // R1C1, and `Data!A:Data!B` two names in A1 (Excel 16.0.20625, dc-qm205).
+        if matches!(right_qualifier, Qualifier::Sheet(_)) && left.form() == notation::Form::Column {
             return false;
         }
         let binding = match (&left_qualifier, &right_qualifier) {
