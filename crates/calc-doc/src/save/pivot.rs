@@ -953,15 +953,12 @@ pub(super) fn finish<S: Borrow<crate::load::LoadedSheet>>(
         retained.col_items = old.col_items.clone();
         retained.row_fields = old.row_fields.clone();
         retained.column_fields = old.column_fields.clone();
-        // A layout change moves fields to and from the report filter (dc-8wp.15); each shows (All).
+        // A layout change moves fields to and from the report filter (dc-8wp.15), and a choice in a report filter's
+        // list selects an item (dc-5m6h8). What a field that leaves takes with it of its choice is not known.
         let pages_changed = old.page_fields != table.page_fields;
-        if pages_changed
-            && old
-                .page_fields
-                .iter()
-                .chain(&table.page_fields)
-                .any(|p| p.selected_item.is_some())
-        {
+        if old.page_fields.iter().any(|page| {
+            page.selected_item.is_some() && !table.page_fields.iter().any(|now| now.field == page.field)
+        }) {
             return Err(bad(
                 &table.part,
                 "Changing report filters that select an item is not modelled",

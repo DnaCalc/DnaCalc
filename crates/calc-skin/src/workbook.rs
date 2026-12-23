@@ -242,6 +242,8 @@ pub enum WorkbookQuery {
     },
     DataEdge { at: Key, direction: crate::grid::Direction },
     ColumnEntries { at: Key, use_validation: bool },
+    /// The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. New in 1.38.
+    PivotItems { at: Key, #[serde(default)] field: Option<u32> },
     InputCandidates {
         scope: SourceRef,
     },
@@ -724,6 +726,9 @@ pub struct WorksheetGeometry {
     /// Headers with an applied criterion, including filters that keep every row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filtered_headers: Vec<Key>,
+    /// The cells with a PivotTable's filter arrow. New in 1.38.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pivot_arrows: Vec<Key>,
     /// Each table's full rectangle and its data body, excluding headers and totals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_bounds: Vec<(Area, Option<Area>)>,
@@ -1629,6 +1634,9 @@ pub enum ModelChange {
         blank: bool,
         clear: bool,
     },
+    /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
+    /// PivotTable arrow at `at`. New in 1.38.
+    FilterPivot { at: Key, field: u32, shown: Vec<u32> },
     SetValidation {
         selected: Area,
         settings: ValidationSettings,

@@ -269,6 +269,32 @@ const SWITCHED_WALK_BUDGET: u64 = 1 << 27;
 /// 1e6 years in 0.6 s, 1e7 past the worker's deadline).
 const NO_SWITCH_WALK_BUDGET: u64 = 1 << 24;
 
+/// Whether a no-switch walk from `year` to `end_period` meets the budget before it ends: more years are left than
+/// the budget, and the charge, which never rises from one year to the next, is not yet zero after them.
+fn yearly_walk_passes_budget(cost: f64, salvage: f64, life: f64, year: f64, end_period: f64, factor: f64) -> bool {
+    let last = year + NO_SWITCH_WALK_BUDGET as f64 + 2.0;
+    last < end_period && ddb_period_depreciation(cost, salvage, life, last + 1.0, factor).is_ok_and(|charge| charge != 0.0)
+}
+
+/// Whether a switched walk meets the budget before it ends, switches or clips. The book after `n` periods is at
+/// least `book * (1 - rate)^n`. If the charge on that book still moves the book, exceeds the straight line of the
+/// largest amount and the shortest life there can be, and is available, nothing but the budget stops the walk. The
+/// margin of a millionth is far above what the rounding of so many stores adds up to.
+fn period_walk_passes_budget(book: f64, salvage: f64, rate: f64, remaining_life: f64, remaining: f64) -> bool {
+    const MARGIN: f64 = 1e-6;
+    let n = SWITCHED_WALK_BUDGET as f64 + 2.0;
+    if !(remaining > n + 1.0 && remaining_life > n + 1.0 && rate > 0.0 && rate < 1.0) {
+        return false;
+    }
+    let least_book = book * (n * (-rate).ln_1p()).exp() * (1.0 - MARGIN);
+    let least_charge = least_book * rate * (1.0 - MARGIN);
+    let straight = (book - salvage) / (remaining_life - n) * (1.0 + MARGIN);
+    least_charge > book * 2.0 * f64::EPSILON
+        && least_charge > straight
+        && least_charge > f64::MIN_POSITIVE
+        && least_book - salvage > book * rate * (1.0 + MARGIN)
+}
+
 const TWO_53: f64 = 9_007_199_254_740_992.0;
 /// No bound: the quantities a bound depends on no longer change.
 const UNBOUNDED: u64 = u64::MAX;
@@ -451,6 +477,9 @@ fn declining_interval_depreciation(
         // With a base 1 - rate of exactly 1, every year's charge is the first year's (dc-y4ahp).
         let constant_charge = ddb_rate_and_base(factor, life).1 == 1.0;
         let mut year = start_period.floor();
+        if skip && !constant_charge && yearly_walk_passes_budget(cost, salvage, life, year, end_period, factor) {
+            return Err(VdbStop::Endless { argument: 4 });
+        }
         let mut total = 0.0;
         let mut walked: u64 = 0;
         loop {
@@ -563,6 +592,9 @@ fn switched_interval_depreciation(
         let (limit, argument) = if requested { (end_period, 4) } else { (duration, 3) };
         let mut total = 0.0;
         let mut position = if requested { start_period } else { 0.0 };
+        if skip && straight_line.is_none() && period_walk_passes_budget(book, salvage, rate, remaining_life, sub(limit, position)) {
+            return Err(VdbStop::Endless { argument });
+        }
         loop {
             if position >= limit {
                 break;
@@ -960,6 +992,15 @@ mod tests {
         assert!(row(&[0x408f400000000000, 0x3ddb7cdfd9d7bdbb, 0x7fefffffffffffff, 0x0980000000000000, 0x4260000000000000, 0x403e000000000000]).is_ok());
         assert_eq!(row(&[0x3fefae147ae147ae, 0x3f50624dd2f1a9fc, 0x4330000000000000, 0x2930000000000000, 0x4330000000000000]), endless);
         assert_eq!(vdb_kernel(1.0, 0.0, 1e300, 0.5, 1e20, 2.0, true), endless);
+        // A book that changes in every period, met by the function fuzzer (dc-ztvv.26.135): refused at the start, not
+        // after the whole budget, which took a minute without optimization.
+        #[cfg(not(target_arch = "wasm32"))]
+        let started = std::time::Instant::now();
+        assert_eq!(vdb_kernel(46534.509000000005, 4653.0, 1.8014398509481984e16, 1.5, 8998192055486251.0, 27.0, false), endless);
+        assert_eq!(vdb_kernel(1.28e148, 0.01, 549755813888.0, 1e-10, 536870912.0, 2.0, false), endless);
+        assert_eq!(vdb_kernel(1e6, 0.0, 1e12, 0.0, 1e11, 2.0, true), endless);
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(started.elapsed().as_secs() < 5);
         // The same walks short enough for Excel answer with every period walked.
         assert!(vdb_kernel(1.0, 0.0, 1e300, 0.5, 1e15, 2.0, true).is_ok());
         assert!(vdb_kernel(0.000296, 1e-135, 1.2e240, 1.2e-11, 1e15, 2.0, false).is_ok());

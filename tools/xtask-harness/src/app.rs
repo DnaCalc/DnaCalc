@@ -1407,6 +1407,8 @@ pub enum Action {
     /// Reload the actual application, preserving browser personal templates.
     Reload,
     /// Two real clicks on a trailing row or column header boundary.
+    /// Click the filter arrow drawn over the end of a cell.
+    ClickArrow(&'static str),
     DoubleClickEdge(&'static str, bool),
     ShiftDoubleClickEdge(&'static str, bool),
     CtrlClick(&'static str),
@@ -2450,6 +2452,17 @@ fn act(ws: &Workspace, app: &App, session: &Session, action: &Action) -> Result<
                 ]}));
             }
             session.post("/actions",json!({"actions":actions}))?;
+            Ok(())
+        }
+        Action::ClickArrow(name) => {
+            let selector = serde_json::to_string(&select(app, name)).unwrap();
+            let xy = session.script(&format!(
+                "var r=document.querySelector({selector}).getBoundingClientRect();return [Math.round(r.right-8),Math.round(r.bottom-8)];"
+            ))?;
+            session.post("/actions", json!({"actions":[{"type":"pointer","id":"mouse","parameters":{"pointerType":"mouse"},"actions":[
+                {"type":"pointerMove","duration":0,"origin":"viewport","x":xy[0],"y":xy[1]},
+                {"type":"pointerDown","button":0},{"type":"pointerUp","button":0}
+            ]}]}))?;
             Ok(())
         }
         Action::ContextClick(name, shift) => {

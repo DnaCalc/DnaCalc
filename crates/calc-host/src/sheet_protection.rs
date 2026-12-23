@@ -43,6 +43,9 @@ pub enum ProtectedEdit<'a> {
     /// The choices of a filter that is there: AllowFiltering, for a person's drop-down arrows. It does not switch a
     /// filter on or off (Microsoft's documentation of `Worksheet.Protect`). The object model has rules of its own.
     Filter,
+    /// The arrows of a PivotTable: AllowUsingPivotTables, for a person. A program may not hide items or choose a report
+    /// filter's item, with it or without (docs/research/protection-2026-12-22).
+    PivotFilter,
     /// Hyperlinks: AllowInsertingHyperlinks, for unlocked cells only (mvf1 protection matrix). The caller asks about the
     /// cells.
     Links,
@@ -80,6 +83,8 @@ pub enum Allow {
     Sorting = 8,
     /// AllowFiltering.
     Filtering = 9,
+    /// AllowUsingPivotTables.
+    UsingPivotTables = 10,
 }
 
 /// A sheet's protection for contents as it is now.
@@ -370,6 +375,7 @@ impl HostState {
                 Ok(!held.allows(flag) || (!insert && self.any_locked(&[area])?))
             }
             ProtectedEdit::Filter => Ok(editor == Editor::Person && !held.allows(Allow::Filtering)),
+            ProtectedEdit::PivotFilter => Ok(editor == Editor::Program || !held.allows(Allow::UsingPivotTables)),
             ProtectedEdit::Links => Ok(!held.allows(Allow::InsertingHyperlinks)),
             ProtectedEdit::Objects => Ok(editor == Editor::Program || held.objects),
             ProtectedEdit::Checked => Ok(editor == Editor::Person),

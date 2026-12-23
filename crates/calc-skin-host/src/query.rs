@@ -190,6 +190,25 @@ fn column_entries(
     Ok(query::ColumnEntryChoices { validation: false, typed: false, entries: entries.into_values().collect(), filter: None })
 }
 
+fn pivot_items(
+    host: &HostState,
+    at: CellKey,
+    field: Option<u32>,
+    meter: &mut QueryWork,
+) -> Result<query::PivotFilterChoices, Refusal> {
+    batch::allowed(host, calc_host::value::GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
+    let choices = calc_host::pivot_field_choices(host, at, field.map(|field| field as usize))
+        .map_err(|reason| Refusal::Excel { reason })?;
+    meter.work(choices.items.len() as u64, 0, 0)?;
+    let choices = query::PivotFilterChoices {
+        fields: choices.fields.into_iter().map(|(field, name)| (field as u32, name)).collect(),
+        field: choices.field as u32,
+        items: choices.items.into_iter().map(|(position, text, shown)| (position as u32, text, shown)).collect(),
+    };
+    meter.charge_bytes(&choices)?;
+    Ok(choices)
+}
+
 pub(crate) fn raw(value: &CalcValue) -> RawValue {
     match value.core() {
         CoreValue::Number(value) => RawValue::Number {
@@ -506,12 +525,15 @@ pub(crate) fn invalidated(
         }
         WorkbookQuery::Formula { at } => {
             authored
-                && at
-                    .cell()
-                    .is_none_or(|at| intersects(&[GridArea::cell(at)], false))
+                && at.cell().is_none_or(|at| {
+                    intersects(&[GridArea::cell(at)], false)
+                        // A PivotTable's output changes without a write to its cells.
+                        || state.session().host().model().definitions().pivots().sheet(at.sheet())
+                            .is_some_and(|sheet| !sheet.tables.is_empty())
+                })
         }
         WorkbookQuery::ReferenceOperands { .. } => authored,
-        WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } => authored || recalculated,
+        WorkbookQuery::DataEdge { .. } | WorkbookQuery::ColumnEntries { .. } | WorkbookQuery::PivotItems { .. } => authored || recalculated,
         WorkbookQuery::ExpressionTree { .. }
         | WorkbookQuery::TrialFor { .. }
         | WorkbookQuery::EvaluateDraftPart { .. } => {
@@ -1493,6 +1515,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             checked_sheet(host, Sheet::of(at.sheet()))?;
             query::ColumnEntries::encode(&column_entries(host, at, *use_validation, &mut meter)?)?
         }
+        WorkbookQuery::PivotItems { at, field } => {
+            let at = cell(*at)?;
+            checked_sheet(host, Sheet::of(at.sheet()))?;
+            query::PivotItemsAt::encode(&pivot_items(host, at, *field, &mut meter)?)?
+        }
         WorkbookQuery::InputCandidates { scope } => {
             query::InputCandidates::encode(&structure::inputs(state, scope, &mut meter)?)?
         }
@@ -1762,7 +1789,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 input: if formula {
                     calc_host::shown_formula_text(host.model(), at, &text)
                 } else {
-                    edited_text(host, at, input)
+                    calc_host::search::formula_bar_text(host, at)
                 },
                 formula,
                 percent: host.number_format(at).is_some_and(calc_host::shows_percent),
@@ -2296,6 +2323,7 @@ fn geometry_with_plan(
             let Key(slot, generation, row, _) = Key::of(filter.area.first());
             filter.columns.keys().map(move |&col| Key(slot, generation, row, col))
         }).collect(),
+        pivot_arrows: calc_host::pivot_arrows(host, id).into_iter().map(|arrow| Key::of(arrow.at)).collect(),
         table_bounds,
         row_groups: outline_bands(definitions, id, calc_doc_model::Axis::Rows),
         column_groups: outline_bands(definitions, id, calc_doc_model::Axis::Columns),
