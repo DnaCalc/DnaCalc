@@ -24553,7 +24553,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e00c}"),
             Action::Wait(Check::Absent("[data-dnacalc=draw-surface]")),
             // Select Objects: a box around the shapes selects them, and Escape gives the cells back.
-            Action::Ribbon("h", &["h-f-d", "h-f-d.ObjectsSelect"]),
+            Action::Ribbon("h", &["h-f-d", "h-f-d-o"]),
             Action::Wait(Check::Rendered("[data-dnacalc=pick-surface]", true)),
             Action::Drag("[data-cell=A1]", "[data-cell=G14]"),
             Action::Wait(Check::Js("the objects in the box are selected", "document.querySelectorAll('[data-object-selected=true]').length >= 2")),

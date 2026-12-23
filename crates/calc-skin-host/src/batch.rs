@@ -297,7 +297,8 @@ fn axis_properties(
         };
         let old = layout(before);
         let new = layout(after);
-        if old.outline_level() != new.outline_level() || old.collapsed() != new.collapsed() {
+        let after_detail = |root: &calc_doc_model::Definitions| root.axis_layouts().summary_after(edit.sheet(), edit.axis());
+        if old.outline_level() != new.outline_level() || old.collapsed() != new.collapsed() || after_detail(before) != after_detail(after) {
             outlined.insert(edit.sheet());
         }
         let visibility = old.hidden() != new.hidden();

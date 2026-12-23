@@ -5527,6 +5527,10 @@
         {
          "key": "h-f-d-s",
          "ref": "GoToSpecial"
+        },
+        {
+         "key": "h-f-d-o",
+         "ref": "ObjectsSelect"
         }
        ]
       }

@@ -8055,7 +8055,11 @@ fn dc_sei2d__clear_outline_removes_the_groups_and_keeps_hidden_rows() {
     };
     let before = summaries();
     assert!(!before.0 && !before.1 && before.2.iter().chain(&before.3).all(|(_, last, summary)| *summary == last + 1), "{before:?}");
-    operator.commit(revised(6, stamp(), ModelChange::OutlineSummary { sheet, below: false, right: true })).unwrap();
+    let settings = revised(6, stamp(), ModelChange::OutlineSummary { sheet, below: false, right: true });
+    let preview = operator.preview(&settings, PreviewDepth::WritesOnly).unwrap();
+    let source = SourceRef::Sheet(sheet);
+    assert!(preview.properties.contains(&ModelPropertyDiff::Scope { source, property: ModelProperty::Outline }), "{preview:?}");
+    operator.commit(settings).unwrap();
     let after = summaries();
     assert!(after.0 && !after.1 && after.2.iter().all(|(first, _, summary)| summary + 1 == *first), "{after:?}");
     assert_eq!(after.3, before.3);

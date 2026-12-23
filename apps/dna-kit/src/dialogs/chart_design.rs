@@ -178,9 +178,10 @@ fn poll_place(session: Session, target: &Target, state: &mut State) -> Live<()> 
     let next = || (1..).map(|number| format!("Chart{number}")).find(|name| !taken(name)).unwrap_or_default();
     state.set_text(NEW_SHEET, own.map_or_else(next, |own| own.name.clone()));
     let worksheets = book.sheets.iter().filter(|entry| entry.worksheet && entry.visible);
+    let first = worksheets.clone().next().map(|entry| entry.sheet);
     state.set_choices(WORKSHEET, worksheets.map(|entry| Choice::new(super::sheet_tabs::sheet_value(entry.sheet), entry.name.clone())).collect());
-    if own.is_none() {
-        state.set_choice(WORKSHEET, super::sheet_tabs::sheet_value(target.sheet));
+    if let Some(sheet) = if own.is_some() { first } else { Some(target.sheet) } {
+        state.set_choice(WORKSHEET, super::sheet_tabs::sheet_value(sheet));
     }
     state.set_choice(PLACE, if own.is_some() { "new" } else { "object" });
     state.settle();
