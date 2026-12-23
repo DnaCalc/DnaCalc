@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use calc_skin::grid::Sheet;
 use calc_skin::{ModelChange, PivotArrangement, PivotFacts, SourceRef, Target};
-use dna_kit::pivots::{ActivePivot, FieldArea, FieldListDisplay, Moved, Slot, count, entry, moved, placed, removed, summary_name, ticked};
+use dna_kit::dialogs::pivot_value::{OpenValue, VALUE};
+use dna_kit::pivots::{ActivePivot, FieldArea, FieldListDisplay, Moved, Slot, count, entry, moved, placed, removed, automatic_caption, ticked};
 use dna_kit::{
     Session, ViewCommand,
     commands::{PivotState, StateBinding},
@@ -112,7 +113,7 @@ fn caption(facts: &PivotFacts, slot: Slot) -> String {
     match entry(&facts.arrangement, slot) {
         Some(Some(_)) if slot.area == FieldArea::Values => {
             let value = &facts.arrangement.values[slot.at];
-            if value.caption.is_empty() { format!("{} of {}", summary_name(value.summary), name(value.field)) } else { value.caption.clone() }
+            if value.caption.is_empty() { automatic_caption(facts, value.summary, value.field) } else { value.caption.clone() }
         }
         Some(Some(field)) => name(field),
         Some(None) => "Σ Values".into(),
@@ -290,13 +291,24 @@ fn menu(pane: Pane, slot: Slot) -> AnyView {
             <button type="button" role="menuitem" disabled=off on:click=move |_| pane.ask(|_| next.clone())>{label}</button>
         }
     }).collect_view();
+    // The window shows the PivotTable as the workbook has it, so it waits for the layout that is deferred.
+    let settings = (slot.area == FieldArea::Values).then(|| {
+        let off = facts.fixed.is_some() || pane.waiting.with_untracked(Option::is_some);
+        view! {
+            <button type="button" role="menuitem" disabled=off data-dnacalc="pivot-value-settings" on:click=move |_| {
+                pane.menu.set(None);
+                pane.session.local::<OpenValue>().0.set(Some(slot.at));
+                let _ = pane.session.command(VALUE);
+            }>"Value Field Settings…"</button>
+        }
+    });
     view! {
         <div class="dna-worksheet-menu dna-pivot-menu" role="menu" data-dnacalc="pivot-entry-menu" node_ref=list
             on:keydown=move |event| match event.key().as_str() {
                 "Escape" => { event.stop_propagation(); pane.menu.set(None); }
                 key @ ("ArrowDown" | "ArrowUp") => { event.prevent_default(); step(key == "ArrowDown"); }
                 _ => {}
-            }>{entries}</div>
+            }>{entries}{settings}</div>
     }
     .into_any()
 }

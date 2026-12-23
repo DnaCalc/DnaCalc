@@ -107,21 +107,29 @@ pub fn placed(held: &PivotArrangement, field: u32) -> bool {
         || held.rows.iter().chain(&held.columns).any(|place| *place == PivotPlace::Field(field))
 }
 
-/// The caption Excel gives a value field.
+/// The ways a value field sums up its records, in Excel's order: each with its id here, and its label.
+pub const SUMMARIES: [(PivotSummary, &str, &str); 11] = [
+    (PivotSummary::Sum, "sum", "Sum"),
+    (PivotSummary::Count, "count", "Count"),
+    (PivotSummary::Average, "average", "Average"),
+    (PivotSummary::Max, "max", "Max"),
+    (PivotSummary::Min, "min", "Min"),
+    (PivotSummary::Product, "product", "Product"),
+    (PivotSummary::CountNumbers, "count-numbers", "Count Numbers"),
+    (PivotSummary::StdDev, "stddev", "StdDev"),
+    (PivotSummary::StdDevP, "stddevp", "StdDevp"),
+    (PivotSummary::Var, "var", "Var"),
+    (PivotSummary::VarP, "varp", "Varp"),
+];
+
 pub fn summary_name(summary: PivotSummary) -> &'static str {
-    match summary {
-        PivotSummary::Sum => "Sum",
-        PivotSummary::Count => "Count",
-        PivotSummary::Average => "Average",
-        PivotSummary::Max => "Max",
-        PivotSummary::Min => "Min",
-        PivotSummary::Product => "Product",
-        PivotSummary::CountNumbers => "Count Numbers",
-        PivotSummary::StdDev => "StdDev",
-        PivotSummary::StdDevP => "StdDevp",
-        PivotSummary::Var => "Var",
-        PivotSummary::VarP => "Varp",
-    }
+    SUMMARIES.iter().find(|(own, ..)| *own == summary).map(|(.., label)| *label).unwrap_or_default()
+}
+
+/// The caption Excel gives a value field.
+pub fn automatic_caption(facts: &PivotFacts, summary: PivotSummary, field: u32) -> String {
+    let name = facts.fields.get(field as usize).map(|field| field.name.as_str()).unwrap_or_default();
+    format!("{} of {name}", summary_name(summary))
 }
 
 fn new_value(facts: &PivotFacts, field: u32) -> PivotValue {

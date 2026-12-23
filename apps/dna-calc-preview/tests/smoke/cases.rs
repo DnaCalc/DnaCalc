@@ -25554,10 +25554,48 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::TextContains("[data-inspector='pivot-freshness']", "Cache matches the worksheet source")],
     },
+    // dc-sei2d: the PivotTable Fields pane, and the two tabs that come with a PivotTable.
+    Case {
+        name: "The PivotTable Fields pane moves a PivotTable's fields, at once or on Update",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
+            Action::Wait(Check::Absent("[data-dnacalc=pivot-fields]")),
+            Action::Click("[data-cell=B4]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=pivot-fields]", true)),
+            Action::Wait(Check::Rendered("[data-pivot-area=rows] [data-pivot-entry=Region]", true)),
+            Action::Wait(Check::Rendered("[data-pivot-area=columns] [data-pivot-entry=Quarter]", true)),
+            // The box takes the field out of the table.
+            Action::Click("[data-pivot-field=Quarter]"),
+            Action::WaitWorkbook(Check::Absent("[data-pivot-entry=Quarter]")),
+            // With Defer Layout Update the table waits.
+            Action::Click("[data-dnacalc=pivot-defer]"),
+            Action::Click("[data-pivot-field=Quarter]"),
+            Action::Wait(Check::Rendered("[data-pivot-area=rows] [data-pivot-entry=Quarter]", true)),
+            Action::Wait(Check::Js("the workbook waits for Update", "!document.querySelector('[data-dnacalc=pivot-update]').disabled")),
+            Action::Click("[data-dnacalc=pivot-update]"),
+            Action::WaitWorkbook(Check::Js("nothing waits", "document.querySelector('[data-dnacalc=pivot-update]').disabled")),
+            Action::Click("[data-pivot-area=rows] [data-pivot-entry=Quarter]"),
+            Action::Click("[data-dnacalc=pivot-entry-menu] button:nth-child(5)"),
+            Action::Wait(Check::Rendered("[data-pivot-area=filters] [data-pivot-entry=Quarter]", true)),
+            Action::Click("[data-dnacalc=pivot-update]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=B1]", "Quarter")),
+            Action::Click("[data-dnacalc=pivot-fields-close]"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=pivot-fields]"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 671;
+const DIALOG_CASES: usize = 672;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30160,4 +30198,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-chart-elements", 668),
     dialog_single_case("classic-edit-ranges", 669),
     dialog_single_case("classic-refresh-all", 670),
+    dialog_single_case("classic-pivot-fields", 671),
 ];

@@ -170,6 +170,7 @@
   "classic.pivot-value-filter": "Opens Value Filter for the PivotTable field whose filter arrow is open: shows the items whose total in a value field passes a comparison with a number.",
   "classic.pivot-top-filter": "Opens Top 10 Filter for the PivotTable field whose filter arrow is open: shows the items with the largest or smallest totals, by number, percentage or sum.",
   "classic.pivot-sort-options": "Opens Sort for the PivotTable field whose filter arrow is open: as the items stand, or up or down by their labels or by a value field.",
+  "classic.pivot-value-settings": "Opens Value Field Settings, with the name of a PivotTable's value field and how it sums up its records.",
   "classic.print-gridlines": "Prints the sheet's gridlines, or stops printing them.",
   "classic.print-headings": "Prints the row and column headings, or stops printing them.",
   "classic.print-preview": "Opens the print preview of the active sheet, from which it can be printed.",
