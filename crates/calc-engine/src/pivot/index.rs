@@ -359,8 +359,9 @@ pub fn value_detail(table: &PivotTable, cache: &PivotCache, at: CellKey) -> Resu
         .collect();
     let snapshot = cache.snapshot.as_ref().ok_or_else(|| bad("The source rows are not available"))?;
     let mut found = Vec::new();
+    let passing = super::filter::passing(table, cache, snapshot)?;
     'records: for (index, record) in snapshot.records.iter().enumerate() {
-        if !super::records::page_allows(table, cache, record)? {
+        if !passing[index] || !super::records::page_allows(table, cache, record)? {
             continue;
         }
         let mut place = Vec::with_capacity(axes.len());

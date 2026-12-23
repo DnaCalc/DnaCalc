@@ -2444,6 +2444,24 @@ fn prepare_one(
                         pivot_cache = calc_host::pivot_cache_at(host, at);
                     }
                 }
+                ModelChange::FilterPivotBy { at, field, rule } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Filter the PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
+                    let rule = rule.as_ref().map(crate::pivot_rule::to_host);
+                    if let Some(filtered) = calc_host::prepare_pivot_rule(host, at, *field as usize, rule)
+                        .map_err(|reason| Refusal::Excel { reason })?
+                    {
+                        edits.extend(filtered);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = calc_host::pivot_cache_at(host, at);
+                    }
+                }
                 ModelChange::ExpandPivotItem { at, .. } | ModelChange::AddPivotInnerField { at, .. } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

@@ -145,17 +145,96 @@ pub struct PivotFormatReference {
     pub attributes: BTreeMap<String, String>,
     pub items: Vec<u32>,
 }
+/// A filter of a row or column field by its labels, or by the totals of a value field.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PivotFilter {
+    /// The filtered field.
     pub field: u32,
-    pub measure: u32,
+    /// The value field a value or Top 10 filter reads, by its place in `data_fields`.
+    pub measure: Option<u32>,
+    /// The filter's number in the file, which differs from the others of the table.
+    pub id: u32,
     pub kind: PivotFilterKind,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PivotFilterKind {
-    TopCount(u32),
-    ValueGreaterThan(String),
+    /// Keep the items whose label passes.
+    Label(PivotCondition),
+    /// Keep the items whose total passes. The operands are numbers.
+    Value(PivotCondition),
+    /// Keep the items with the largest totals, or the smallest.
+    Top { by: PivotTop, smallest: bool, amount: String },
     Unsupported,
+}
+/// How much a Top 10 filter keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PivotTop {
+    /// That many items.
+    Items,
+    /// Items until they reach that percentage of all.
+    Percent,
+    /// Items until they reach that total.
+    Sum,
+}
+/// A comparison with one operand, or with two for `Between` and `NotBetween`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PivotCondition {
+    pub test: PivotTest,
+    pub operand: String,
+    /// The upper end, for a test with two operands.
+    pub upper: Option<String>,
+}
+/// The tests of label filters. Value filters have no `Begins`, `Ends` or `Contains`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PivotTest {
+    Equal,
+    NotEqual,
+    Begins,
+    NotBegins,
+    Ends,
+    NotEnds,
+    Contains,
+    NotContains,
+    Greater,
+    GreaterOrEqual,
+    Less,
+    LessOrEqual,
+    Between,
+    NotBetween,
+}
+impl PivotTest {
+    /// Every test and its name in a file, which follows `caption` or `value` (ECMA-376 ST_PivotFilterType).
+    pub const NAMES: [(PivotTest, &'static str); 14] = [
+        (PivotTest::Equal, "Equal"),
+        (PivotTest::NotEqual, "NotEqual"),
+        (PivotTest::Begins, "BeginsWith"),
+        (PivotTest::NotBegins, "NotBeginsWith"),
+        (PivotTest::Ends, "EndsWith"),
+        (PivotTest::NotEnds, "NotEndsWith"),
+        (PivotTest::Contains, "Contains"),
+        (PivotTest::NotContains, "NotContains"),
+        (PivotTest::Greater, "GreaterThan"),
+        (PivotTest::GreaterOrEqual, "GreaterThanOrEqual"),
+        (PivotTest::Less, "LessThan"),
+        (PivotTest::LessOrEqual, "LessThanOrEqual"),
+        (PivotTest::Between, "Between"),
+        (PivotTest::NotBetween, "NotBetween"),
+    ];
+    /// The test's name in a file.
+    pub fn name(self) -> &'static str {
+        Self::NAMES.iter().find(|(test, _)| *test == self).map_or("", |(_, name)| name)
+    }
+    /// Whether the test compares with a lower and an upper end.
+    pub fn is_range(self) -> bool {
+        matches!(self, Self::Between | Self::NotBetween)
+    }
+    /// Whether the test looks for text within a label.
+    pub fn is_pattern(self) -> bool {
+        matches!(
+            self,
+            Self::Begins | Self::NotBegins | Self::Ends | Self::NotEnds | Self::Contains | Self::NotContains
+        )
+    }
 }
 /// A report-filter field and its selected position in that field's item list.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

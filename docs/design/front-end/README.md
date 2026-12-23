@@ -2,6 +2,8 @@
 
 Owner, 2026-11-20 evening: "gather everything (the designs work, brief, skin discussion) into a large topic area and defer until Sunday morning." Nothing below is to be merged or implemented until the owner has thought about how to merge it. Tracker: epic **dc-etcxb** (deferred).
 
+**Current rule on screen technology:** [RETARGETING.md](RETARGETING.md) says what `calc-skin` and CalcForms each cover, so that drawing code can be rewritten for another platform.
+
 ## The questions for Sunday
 
 1. **How do we merge without losing ideas?** A provisional method is in [MERGE_PROMPT_PROVISIONAL.md](MERGE_PROMPT_PROVISIONAL.md); it is not yet approved.

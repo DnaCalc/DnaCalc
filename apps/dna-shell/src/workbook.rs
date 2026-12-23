@@ -1207,6 +1207,7 @@ pub fn workbook(
             {dna_kit::dialog::mount(session)}
             {chrome.macros.mount(session)}
             {dna_kit::dialog::mount_prompts(session)}
+            {dna_kit::dialog::mount_deletion(session)}
             {move || {
                 let Live::Ready(history) = session.read(chrome.history) else { return None; };
                 let entry = history.body.undo.into_iter().next()
@@ -1239,7 +1240,8 @@ pub fn workbook(
                     view! { <span class="dna-book-seam">{format!("Model change · {}", a1(draft.at))}</span> }
                 })}
                 {move || match session.seam() {
-                    Seam::Review(preview) => Some(view! {
+                    // The deletion of a sheet asks in its own dialog.
+                    Seam::Review(preview) if session.reviewed_deletion().is_none() => Some(view! {
                         <span class="dna-book-seam" role="alert" data-dnacalc="seam-review">
                             <span>{format!("{} {} changed", preview.writes.len(),
                                 if preview.writes.len() == 1 { "cell entry" } else { "cell entries" })}</span>
