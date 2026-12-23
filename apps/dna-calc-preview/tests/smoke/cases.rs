@@ -13022,7 +13022,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                     const frame = document.querySelector("[data-print-picture='Pic PNG rot 30 outlined']");
                     const edge = frame?.parentElement.getBoundingClientRect().right;
                     const rect = frame?.getBoundingClientRect();
-                    return rect?.left < edge && rect.right > edge && getComputedStyle(frame.parentElement).overflow === "hidden";
+                    return rect?.left < edge && rect.right > edge && getComputedStyle(frame.parentElement.parentElement).overflow === "hidden";
                 })()"#)),
             Action::Wait(Check::Js("print uses the loaded grid picture, cropped to the frame", r#"
                 (() => {
@@ -24825,6 +24825,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Review > Show Comments lists the sheet's comments and leads to those of the other sheets",
         actions: &[
+            Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "\u{e009}\u{e008}\u{e032}\u{e000}"),
             Action::Wait(Check::Rendered("[data-dialog='cell-comment'][data-dialog-ready=true]", true)),
             Action::Into("[data-field='review.author']", "Pat"),
