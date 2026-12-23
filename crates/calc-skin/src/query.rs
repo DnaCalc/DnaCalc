@@ -195,6 +195,10 @@ query!(
     /// The table styles that the table at a cell, or a new one, can have.
     TableStylesAt { at: Key } => crate::StyleChoices, |q: &TableStylesAt| WorkbookQuery::TableStyles { at: q.at });
 query!(
+    /// Where the sparkline of a cell and its group take their data.
+    SparklineSourcesAt { at: Key } => Option<crate::SparklineSources>,
+    |q: &SparklineSourcesAt| WorkbookQuery::SparklineSources { at: q.at });
+query!(
     /// The cell styles that a cell can have.
     CellStylesAt { at: Key } => crate::StyleChoices, |q: &CellStylesAt| WorkbookQuery::CellStyles { at: q.at });
 query!(

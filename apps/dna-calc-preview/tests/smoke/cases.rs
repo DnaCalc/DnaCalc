@@ -23649,10 +23649,65 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-zjsg.7.
+    Case {
+        name: "The Sparkline tab's dialogs move a group, change its data and set its axis and empty cells",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e004}2\u{e007}7\u{e004}3\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "3")),
+            Action::Click("[data-cell=D1]"),
+            Action::Ribbon("n", &["TabInsert.GroupSparklinesInsert.SparklineLineInsert"]),
+            Action::Wait(Check::Rendered("[data-dialog='create-line-sparklines'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='create-sparklines.cells']", "D1:D2"),
+            Action::Into("[data-field='create-sparklines.data']", "A1:B2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("both cells are drawn", "['D1', 'D2'].every(at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage.includes('svg'))")),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu.SparklineEditLocationAndData"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-edit-group'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='create-sparklines.data']", "A1:B2")),
+            Action::Wait(Check::Value("[data-field='create-sparklines.cells']", "$D$1:$D$2")),
+            Action::Into("[data-field='create-sparklines.cells']", "E1:E2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-edit-group']", false)),
+            Action::Wait(Check::Js("the group moved", "['D1', 'D2', 'E1', 'E2'].map(at => getComputedStyle(document.querySelector(`[data-cell=${at}]`)).backgroundImage.includes('svg')).join() === 'false,false,true,true'")),
+            Action::Click("[data-cell=E2]"),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu.SwitchSparklineRowColumn"]),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu.SparklineEditSingleData"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-edit-data'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='create-sparklines.data']", "B1:B2")),
+            Action::Into("[data-field='create-sparklines.data']", "A2:B2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-edit-data']", false)),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineVerticalAxisCustomMinimumValue"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-minimum'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='sparkline.value']", "-5"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-minimum']", false)),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu.SparklineHiddenAndEmptyCells"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-empty-cells'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='sparkline.points'] input[value=span]"),
+            Action::Click("[data-field='sparkline.hidden']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-empty-cells']", false)),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineDataEdit.SparklineEditLocationAndDataMenu.SparklineHiddenAndEmptyCells"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-empty-cells'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("both settings are kept", "document.querySelector(\"[data-field='sparkline.points'] input[value=span]\")?.checked \
+                && (document.querySelector(\"input[data-field='sparkline.hidden']\") ?? document.querySelector(\"[data-field='sparkline.hidden'] input\"))?.checked")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-empty-cells']", false)),
+            Action::Ribbon("sparkline", &["TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu", "TabSetSparkline.TabSparklineDesign.GroupSparklineGroup.SparklineAxisMenu.SparklineVerticalAxisCustomMinimumValue"]),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-minimum'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Value("[data-field='sparkline.value']", "-5")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='sparkline-minimum']", false)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 617;
+const DIALOG_CASES: usize = 618;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28201,4 +28256,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("quick-access-overflow", 614),
     dialog_single_case("classic-chart-pages", 615),
     dialog_single_case("classic-sparkline-tab", 616),
+    dialog_single_case("classic-sparkline-dialogs", 617),
 ];

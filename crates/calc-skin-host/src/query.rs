@@ -547,7 +547,7 @@ pub(crate) fn invalidated(
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
         WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
-        WorkbookQuery::ReviewedCells => authored,
+        WorkbookQuery::ReviewedCells | WorkbookQuery::SparklineSources { .. } => authored,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
@@ -1613,6 +1613,10 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::ColorPalette => {
             meter.work(1, 0, 0)?;
             query::PaletteOf::encode(&crate::palette::palette(host))?
+        }
+        WorkbookQuery::SparklineSources { at } => {
+            meter.work(1, 0, 0)?;
+            query::SparklineSourcesAt::encode(&crate::sparklines::sources(host, cell(*at)?))?
         }
         WorkbookQuery::TableStyles { at } => {
             meter.work(1, 0, 0)?;

@@ -356,6 +356,8 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
+    /// Where the sparkline at `at` and its group take their data; nothing for another cell. New in 1.34.
+    SparklineSources { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
@@ -925,14 +927,15 @@ impl SparklineEnd {
     }
 }
 
-/// One change of the groups of sparklines (`ModelChange::EditSparklines`).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// One change of the groups of sparklines (`ModelChange::EditSparklines`). A reference is text as a person types it on
+/// the sheet: `A1:D4`, `=Sales!$A$1:$A$9`, a name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum SparklineEdit {
     Kind(SparklineKind),
     Show { point: SparklinePoint, on: bool },
     /// The color of the line or the columns (`None`), or of the points drawn apart. Automatic is refused.
     Color { point: Option<SparklinePoint>, color: crate::FormatColor },
-    /// The line's weight in points, 0.25 to 6.
+    /// The line's weight in points, 0 to 1584.
     Weight(f64),
     /// The horizontal axis is shown.
     Axis(bool),
@@ -942,14 +945,36 @@ pub enum SparklineEdit {
     HiddenData(bool),
     Lowest(SparklineEnd),
     Highest(SparklineEnd),
-    /// All groups in the selection become one.
+    /// The selected sparklines, two or more, become one group; the others stay in theirs.
     Group,
-    /// Each sparkline becomes a group of its own.
+    /// Each selected sparkline becomes a group of its own; the others stay in theirs.
     Ungroup,
     /// The selected sparklines are removed.
     Clear,
     /// The groups of the selected sparklines are removed.
     ClearGroups,
+    /// The data of the active cell's sparkline: one row or one column. New in 1.34, as are the ones after it.
+    Data(String),
+    /// The data and the cells of the active cell's group.
+    Place { data: String, cells: String },
+    /// The groups show the columns of their data instead of the rows, or the rows again.
+    SwitchRowColumn,
+    /// The points stand at these dates; an empty text spaces them evenly.
+    Dates(String),
+    /// Some changes as one.
+    Several(Vec<SparklineEdit>),
+}
+
+/// What the Sparkline dialogs show of a cell's sparkline: references as a person types them on its sheet. Those of the
+/// group are missing where its sparklines do not lie side by side.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SparklineSources {
+    pub data: Option<String>,
+    pub group_data: Option<String>,
+    pub cells: Option<String>,
+    pub dates: Option<String>,
+    /// The group's data has as many rows as columns, so they can be switched.
+    pub square: bool,
 }
 
 /// What a sparkline shows for an empty point.

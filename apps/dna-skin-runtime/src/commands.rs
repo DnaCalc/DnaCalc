@@ -986,6 +986,8 @@ pub enum StateBinding {
 pub enum SparklineState {
     /// Nothing but that there is one.
     Any,
+    /// Enabled while more than one cell is selected.
+    Cells,
     Kind(SparklineKind),
     Shows(SparklinePoint),
     Axis,
@@ -993,6 +995,11 @@ pub enum SparklineState {
     /// The end of the vertical axis is fitted to the whole group, or to each sparkline.
     Lowest { shared: bool },
     Highest { shared: bool },
+    /// The end of the vertical axis is a number of its own.
+    LowestValue,
+    HighestValue,
+    /// The points stand at dates, or evenly spaced.
+    Dated(bool),
 }
 
 impl SparklineState {
@@ -1000,19 +1007,24 @@ impl SparklineState {
         let end = |shared| if shared { "same" } else { "each" };
         match self {
             Self::Any => "sparkline".into(),
+            Self::Cells => "sparkline-cells".into(),
             Self::Kind(kind) => format!("sparkline-kind:{}", format!("{kind:?}").to_lowercase()),
             Self::Shows(point) => format!("sparkline-shows:{}", format!("{point:?}").to_lowercase()),
             Self::Axis => "sparkline-axis".into(),
             Self::RightToLeft => "sparkline-right-to-left".into(),
             Self::Lowest { shared } => format!("sparkline-minimum:{}", end(shared)),
             Self::Highest { shared } => format!("sparkline-maximum:{}", end(shared)),
+            Self::LowestValue => "sparkline-minimum:value".into(),
+            Self::HighestValue => "sparkline-maximum:value".into(),
+            Self::Dated(true) => "sparkline-axis-type:date".into(),
+            Self::Dated(false) => "sparkline-axis-type:general".into(),
         }
     }
 
     pub fn checked(self, sparkline: &Sparkline) -> Option<bool> {
         let end = |shared| if shared { SparklineEnd::Group } else { SparklineEnd::Each };
         Some(match self {
-            Self::Any => return None,
+            Self::Any | Self::Cells => return None,
             Self::Kind(kind) => sparkline.kind == kind,
             Self::Shows(point) => match point {
                 SparklinePoint::Negative => sparkline.negative,
@@ -1026,6 +1038,9 @@ impl SparklineState {
             Self::RightToLeft => sparkline.right_to_left,
             Self::Lowest { shared } => sparkline.lowest == end(shared),
             Self::Highest { shared } => sparkline.highest == end(shared),
+            Self::LowestValue => matches!(sparkline.lowest, SparklineEnd::Value(_)),
+            Self::HighestValue => matches!(sparkline.highest, SparklineEnd::Value(_)),
+            Self::Dated(dated) => sparkline.positions.is_empty() != dated,
         })
     }
 }
@@ -1374,6 +1389,12 @@ impl CommandSpec {
             }
             StateBinding::BorderTool(tool) => state.checked = Reading::Known(facts.border_tool == Some(*tool)),
             StateBinding::Sparkline(set) => match facts.sparkline {
+                Some(_) if *set == SparklineState::Cells && facts.selected.is_some_and(|area| area.0 == area.1) => {
+                    if state.enabled {
+                        state.enabled = false;
+                        state.reason = Some("Select more than one sparkline.".into());
+                    }
+                }
                 Some(sparkline) => state.checked = set.checked(sparkline).map_or(Reading::Unsupported, Reading::Known),
                 None if state.enabled => {
                     state.enabled = false;

@@ -1794,7 +1794,7 @@ fn prepare_one(
                     if selected.iter().any(|area| area.sheet() != active.sheet()) {
                         return Err(invalid("Select sparklines of one worksheet"));
                     }
-                    let change = Box::new(crate::sparklines::edit(active, change)?);
+                    let change = Box::new(crate::sparklines::edit(state.session().host(), active, change)?);
                     let command = calc_host::WorkbookCommand::Sparkline {
                         sheet: active.sheet(),
                         revision: base.model.0,
