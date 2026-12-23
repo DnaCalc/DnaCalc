@@ -63,10 +63,10 @@ use calc_host::value::{
 };
 use calc_host::{
     ArrayKind, Axis, AxisChange, AxisEdit, CalcMode, CalcScope, CellEdit, CellInput, CellText,
-    EvalSelection, FiniteNumber, FormatProfile, HostOptions, HostProgress, HostSession, HostState,
-    IterationSettings, MemorySource, NameEdit, NameScope, OpenPolicy, PackageRead, ProjectedValue,
-    ProjectionRequest, Selection, SheetChange, SkinIntent, SortKey, SortOptions, TableChange,
-    ValueChange, WorkbookCommand, current_region, project,
+    EvalSelection, FiniteNumber, FormatProfile, FormulaForm, HostOptions, HostProgress,
+    HostSession, HostState, IterationSettings, MemorySource, NameEdit, NameScope, OpenPolicy,
+    PackageRead, ProjectedValue, ProjectionRequest, Selection, SheetChange, SkinIntent, SortKey,
+    SortOptions, TableChange, ValueChange, WorkbookCommand, current_region, project,
 };
 use calc_verdict::sha256_hex;
 use serde_json::{Map, Value};
@@ -1513,7 +1513,22 @@ pub(crate) fn apply(
             send(session, SkinIntent::Edit { edits }, drive)
         }
         // A typed entry and Range.Formula2: the session reads the text as Excel reads an entry.
-        Step::Type { cell, text } | Step::Formula { cell, text } => {
+        // Range.Formula, which reads the text as US English whatever the region is.
+        Step::Type { cell, text } => {
+            let at = key_of(session.host(), cell)?;
+            let entries = vec![(GridArea::cell(at), text.clone())];
+            let (form, regional) = (FormulaForm::Legacy, false);
+            send(
+                session,
+                SkinIntent::EnterEntries {
+                    entries,
+                    form,
+                    regional,
+                },
+                drive,
+            )
+        }
+        Step::Formula { cell, text } => {
             let at = key_of(session.host(), cell)?;
             let text = text.clone();
             send(session, SkinIntent::EnterCell { at, text }, drive)
@@ -1958,7 +1973,8 @@ fn replay(
                             && next.max_iterations() == held.max_iterations()
                             && next.max_change().to_bits() == held.max_change().to_bits()
                     });
-                if moves_clock(action, manual, pending, idle) {
+                // A step Excel refused calculates nothing, so the clock stays for it.
+                if !excel_refused(state) && moves_clock(action, manual, pending, idle) {
                     session.set_clock(Some(setup.clock + state as f64 * SECOND));
                 }
                 let outcome = apply(&mut session, action, &mut drive);

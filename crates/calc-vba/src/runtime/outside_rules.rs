@@ -116,9 +116,9 @@ impl OutsideRule {
                 number: 438,
                 text: "a DNA object has no native IDispatch",
                 refuses: "Passing one of DNA Calc's objects to a native function as an `IDispatch` pointer",
-                why: "Not built yet: our objects reach VBA through the host, not as COM objects",
+                why: "Not built yet: our objects are Rust objects in the process and have no COM pointer to pass",
                 excel: "Passes it",
-                owner: "dc-dls0z",
+                owner: "dc-jhrky",
             },
             Self::NotATypedReceiver => Rule {
                 id: "not-a-typed-receiver",

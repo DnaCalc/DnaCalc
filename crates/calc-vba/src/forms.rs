@@ -1,16 +1,12 @@
 //! Host the default UserForm and the independent windows created from its design.
 
-use calcvba_com::{
-    DynamicCallArg, DynamicCallKind, DynamicMemberSelector, TypeLibMemberInvokeKind,
-    TypeLibMemberMetadata,
-};
 use calcvba_host_api::object::{
     DynamicMemberCall, DynamicMemberKind, EarlyMemberCall, EventCallback, EventDescriptor,
     EventSubscription, HostObjectServices,
 };
 use calcvba_host_api::{self as api, HostObject, InterfaceId, TypedContext, TypedFault};
 use calcvba_oxir::OxTy;
-use calcvba_runtime::{ObjectRef, Variant};
+use calcvba_runtime::Variant;
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
@@ -26,8 +22,6 @@ mod returns;
 mod view;
 
 pub(crate) use controls::Control;
-pub(crate) use pages::{lookup_page, lookup_pages};
-pub(crate) use returns::lookup_return;
 pub use design::{
     ControlDesign, ControlKind, FontDesign, FormDesign, PageDesign, css_color, himetric_to_points,
 };
@@ -260,75 +254,11 @@ fn fault(number: i32) -> TypedFault {
 
 fn refused(detail: &str) -> TypedFault {
     let reason = format!("{detail} (dc-0ayrx)");
-    crate::events::record_event_refusal(reason.clone());
-    TypedFault {
-        description: reason,
-        ..fault(438)
-    }
-}
-
-pub(crate) fn lookup(reference: &ObjectRef) -> Option<Rc<Form>> {
-    let object = crate::projection::unwrap_host_document(reference)?;
-    object.payload()?.downcast_ref::<Form>()?.own.upgrade()
+    crate::events::record_event_refusal(reason);
+    fault(438)
 }
 
 impl Form {
-    pub(crate) fn invoke_early_hal(
-        &self,
-        member: &TypeLibMemberMetadata,
-        args: &[DynamicCallArg],
-    ) -> Result<Variant, TypedFault> {
-        let kind = match member.invoke_kind {
-            TypeLibMemberInvokeKind::Method => DynamicMemberKind::Method,
-            TypeLibMemberInvokeKind::PropertyGet => DynamicMemberKind::Get,
-            TypeLibMemberInvokeKind::PropertyPut => DynamicMemberKind::Let,
-            TypeLibMemberInvokeKind::PropertyPutRef => DynamicMemberKind::Set,
-        };
-        self.invoke_hal(&member.name, kind, args)
-    }
-
-    pub(crate) fn invoke_dynamic_hal(
-        &self,
-        member: &DynamicMemberSelector,
-        kind: Option<DynamicCallKind>,
-        args: &[DynamicCallArg],
-    ) -> Result<Variant, TypedFault> {
-        let kind = match kind {
-            Some(DynamicCallKind::Method) => DynamicMemberKind::Method,
-            Some(DynamicCallKind::PropertyLet) => DynamicMemberKind::Let,
-            Some(DynamicCallKind::PropertySet) => DynamicMemberKind::Set,
-            Some(DynamicCallKind::PropertyGet) | None => DynamicMemberKind::Get,
-        };
-        let name = match member {
-            DynamicMemberSelector::Name(name) | DynamicMemberSelector::TokenNamed { name, .. } => {
-                name.as_str()
-            }
-            _ => return Err(refused("UserForm member selection by index is unavailable")),
-        };
-        self.invoke_hal(name, kind, args)
-    }
-
-    fn invoke_hal(
-        &self,
-        name: &str,
-        kind: DynamicMemberKind,
-        args: &[DynamicCallArg],
-    ) -> Result<Variant, TypedFault> {
-        let (values, names) = crate::projection::unpack_dynamic_args(args);
-        if name.eq_ignore_ascii_case("Move") && names.iter().any(Option::is_some) {
-            return Err(fault(446));
-        }
-        // The dynamic entry doesn't lend its VM or budget to a second activation.
-        self.invoke(
-            name,
-            kind,
-            &values,
-            &mut TypedContext {
-                remaining_blocks: 0,
-            },
-        )
-    }
-
     fn object(self: &Rc<Self>, interface: InterfaceId) -> HostObject {
         let identity = Rc::as_ptr(self).cast();
         // SAFETY: the retained payload and the services keep this identity live.
@@ -1132,6 +1062,11 @@ impl Drop for Form {
 }
 
 impl HostObjectServices for Form {
+    /// Its members only read their arguments.
+    fn changes_arguments(&self) -> bool {
+        false
+    }
+
     fn new_user_form(&self) -> Result<HostObject, i32> {
         let copy = new_form(self.owner.clone(), &self.name, self.design.clone(), self.interface, self.events);
         Ok(copy.object(self.interface))
@@ -1139,6 +1074,10 @@ impl HostObjectServices for Form {
 
     fn user_form_visible(&self) -> bool {
         self.visible()
+    }
+
+    fn enumerator(&self, _context: &mut TypedContext) -> Result<calcvba_host_api::object::HostEnumerator, i32> {
+        Err(refused("For Each over a UserForm is unavailable").number)
     }
 
     fn resolve_interface(&self, interface: InterfaceId) -> Result<HostObject, i32> {
@@ -1176,6 +1115,9 @@ impl HostObjectServices for Form {
         {
             return Err(fault(446));
         }
+        if call.name.is_empty() {
+            return Err(refused("UserForm member selection by index is unavailable"));
+        }
         self.invoke(call.name, call.kind, args, context)
     }
 
@@ -1194,7 +1136,8 @@ impl HostObjectServices for Form {
             return Err(fault(446));
         }
         self.invoke(
-            call.name.as_deref().ok_or_else(|| fault(438))?,
+            (call.name.as_deref())
+                .ok_or_else(|| refused("UserForm member selection by index is unavailable"))?,
             call.kind,
             args,
             context,
@@ -1292,6 +1235,11 @@ impl ControlsCollection {
 }
 
 impl HostObjectServices for ControlsCollection {
+    /// Its members only read their arguments.
+    fn changes_arguments(&self) -> bool {
+        false
+    }
+
     fn resolve_interface(&self, interface: InterfaceId) -> Result<HostObject, i32> {
         let own = self.own.upgrade().ok_or(91)?;
         let identity = Rc::as_ptr(&own).cast();
@@ -1305,8 +1253,7 @@ impl HostObjectServices for ControlsCollection {
         args: &mut [Variant],
         _context: &mut TypedContext,
     ) -> Result<Variant, TypedFault> {
-        let name = (call.member_id != 0).then_some(call.name);
-        self.invoke(name, call.kind, args)
+        self.invoke(controls::selected(call)?, call.kind, args)
     }
 
     fn invoke_dynamic(
@@ -1326,30 +1273,6 @@ impl HostObjectServices for ControlsCollection {
             at += 1;
             Ok(next)
         }))
-    }
-}
-
-/// The control behind `reference`, for the interpreter's calls and event subscriptions.
-pub(crate) fn lookup_control(reference: &ObjectRef) -> Option<Rc<Control>> {
-    let object = HostObject::from_object_ref(reference)?;
-    object.payload()?.downcast_ref::<Control>()?.own.upgrade()
-}
-
-/// The `Controls` collection behind `reference`.
-pub(crate) fn lookup_collection(reference: &ObjectRef) -> Option<Rc<ControlsCollection>> {
-    let object = HostObject::from_object_ref(reference)?;
-    object.payload()?.downcast_ref::<ControlsCollection>()?.own.upgrade()
-}
-
-impl ControlsCollection {
-    pub(crate) fn invoke_hal(
-        &self,
-        name: Option<&str>,
-        kind: DynamicMemberKind,
-        args: &[calcvba_com::DynamicCallArg],
-    ) -> Result<Variant, TypedFault> {
-        let (values, _) = crate::projection::unpack_dynamic_args(args);
-        self.invoke(name, kind, &values)
     }
 }
 
@@ -1378,36 +1301,3 @@ pub fn pump_modeless() -> Result<bool, String> {
     }
     Ok(any)
 }
-
-/// An interpreter subscription to a control's events; dropping it unsubscribes.
-pub(crate) struct ControlConnection(#[allow(dead_code)] pub(crate) Rc<()>);
-impl calcvba_com::call::ComEventConnection for ControlConnection {}
-
-pub(crate) fn member_kind(kind: TypeLibMemberInvokeKind) -> DynamicMemberKind {
-    match kind {
-        TypeLibMemberInvokeKind::Method => DynamicMemberKind::Method,
-        TypeLibMemberInvokeKind::PropertyGet => DynamicMemberKind::Get,
-        TypeLibMemberInvokeKind::PropertyPut => DynamicMemberKind::Let,
-        TypeLibMemberInvokeKind::PropertyPutRef => DynamicMemberKind::Set,
-    }
-}
-
-/// The name (None for the default member) and kind an interpreter late-bound call selects.
-pub(crate) fn dynamic_selector(
-    member: &DynamicMemberSelector,
-    kind: Option<DynamicCallKind>,
-) -> Result<(Option<&str>, DynamicMemberKind), TypedFault> {
-    let kind = match kind {
-        Some(DynamicCallKind::Method) => DynamicMemberKind::Method,
-        Some(DynamicCallKind::PropertyLet) => DynamicMemberKind::Let,
-        Some(DynamicCallKind::PropertySet) => DynamicMemberKind::Set,
-        Some(DynamicCallKind::PropertyGet) | None => DynamicMemberKind::Get,
-    };
-    let name = match member {
-        DynamicMemberSelector::Name(name) | DynamicMemberSelector::TokenNamed { name, .. } => Some(name.as_str()),
-        DynamicMemberSelector::DefaultMember => None,
-        _ => return Err(controls::refused("Form control member selection by index")),
-    };
-    Ok((name, kind))
-}
-

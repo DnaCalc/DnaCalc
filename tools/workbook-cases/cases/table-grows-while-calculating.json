@@ -1,10 +1,10 @@
 {
   "case": "table-grows-while-calculating",
-  "description": "after step 1 [\"formula\",\"Data!H1\",\"=1\"]: definitions of : [(\"table Tab1_\", \"Data!E1:H4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\", \\\"1\\\"]\")], not [(\"table Tab1_\", \"Data!E1:G4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\"]\")]",
+  "description": "after step 1 [\"formula\",\"Data!H1\",\"=1\"]: definitions of : [(\"table Stock_\", \"Data!E1:H4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\", \\\"1\\\"]\")], not [(\"table Stock_\", \"Data!E1:G4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\"]\")]",
   "format": "dnacalc-engine-scenario/1",
   "fuzz": {
     "case": "table-grows-while-calculating",
-    "detail": "after step 1 [\"formula\",\"Data!H1\",\"=1\"]: definitions of : [(\"table Tab1_\", \"Data!E1:H4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\", \\\"1\\\"]\")], not [(\"table Tab1_\", \"Data!E1:G4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\"]\")]",
+    "detail": "after step 1 [\"formula\",\"Data!H1\",\"=1\"]: definitions of : [(\"table Stock_\", \"Data!E1:H4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\", \\\"1\\\"]\")], not [(\"table Stock_\", \"Data!E1:G4 [\\\"Column1\\\", \\\"Column2\\\", \\\"Column3\\\"]\")]",
     "format": "smart-fuzz-finding/1",
     "fuzzer": "workbooks",
     "property": "slices",
@@ -30,7 +30,7 @@
         "name": "Data",
         "tables": [
           {
-            "name": "Tab1",
+            "name": "Stock",
             "ref": "E1:G4"
           }
         ]

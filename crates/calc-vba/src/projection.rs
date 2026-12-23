@@ -14,7 +14,6 @@ use calc_object_model::{
     descriptor::TypeRef,
 };
 use calc_func::value::ExcelText;
-use calcvba_com::{DynamicCallArg, DynamicCallKind, DynamicMemberSelector, TypeLibMemberInvokeKind};
 use calcvba_host_api::{
     self as api,
     object::{
@@ -207,16 +206,6 @@ pub(crate) fn unwrap_host_document(reference: &VbaObjectRef) -> Option<HostObjec
     })
 }
 
-pub(crate) fn is_model_object(reference: &VbaObjectRef) -> bool {
-    unwrap_model_object(reference).is_some()
-}
-
-pub(crate) fn object_type_name(reference: &VbaObjectRef) -> Option<String> {
-    let inner = unwrap_model_object(reference)?;
-    let name = &Descriptor::get().ty(inner.object.interface).name;
-    Some(name.trim_start_matches('_').to_owned())
-}
-
 fn interface_supports_iid(object_iface: InterfaceId, requested: VbaIid) -> bool {
     if requested == api::object::IDISPATCH {
         return true;
@@ -264,10 +253,11 @@ fn check_lease(lease: Option<u64>) -> Result<(), api::TypedFault> {
     Ok(())
 }
 
-fn fault(number: i32, description: impl Into<String>) -> api::TypedFault {
+/// `Err` shows VBA's own text for a number that has one; `detail` describes the others.
+fn fault(number: i32, detail: impl Into<String>) -> api::TypedFault {
     api::TypedFault {
         number,
-        description: description.into(),
+        description: calcvba_runtime::vba_error::error_description(number, &detail.into()).into(),
         source: None,
         help_file: None,
         help_context: None,
@@ -659,7 +649,7 @@ mod dispatch_tests {
             .member(bar.object.interface, "Controls", InvokeKind::Get)
             .unwrap();
         let controls = bar
-            .invoke_early_hal(controls.dispid, TypeLibMemberInvokeKind::PropertyGet, &[])
+            .early_member(controls.dispid, InvokeKind::Get, &[], &[])
             .unwrap();
         let controls = unwrap_model_object(&controls.as_object_ref().unwrap()).unwrap();
         let count = controls
@@ -735,31 +725,16 @@ impl ModelObject {
         Ok(value)
     }
 
-    pub(crate) fn invoke_early_hal(
-        &self,
-        member_dispid: i32,
-        invoke_kind: TypeLibMemberInvokeKind,
-        args: &[DynamicCallArg],
-    ) -> Result<Variant, api::TypedFault> {
-        crate::dialog::with_events(|| self.early_member(member_dispid, invoke_kind, args), || self.model.resume_events())
-    }
-
     fn early_member(
         &self,
         member_dispid: i32,
-        invoke_kind: TypeLibMemberInvokeKind,
-        args: &[DynamicCallArg],
+        kind: InvokeKind,
+        values: &[Variant],
+        names: &[Option<&str>],
     ) -> Result<Variant, api::TypedFault> {
-        let kind = match invoke_kind {
-            TypeLibMemberInvokeKind::Method => InvokeKind::Method,
-            TypeLibMemberInvokeKind::PropertyGet => InvokeKind::Get,
-            TypeLibMemberInvokeKind::PropertyPut => InvokeKind::Put,
-            TypeLibMemberInvokeKind::PropertyPutRef => InvokeKind::Putref,
-        };
-        let (values, names) = unpack_dynamic_args(args);
         let interface = self.object.interface;
         if let Some(member) = lookup_member_by_dispid(interface, member_dispid, kind) {
-            return self.invoke_member(member, &values, &names);
+            return self.invoke_member(member, values, names);
         }
         // Office's declared dispatch IDs can be greater than our Application alias base.
         let base = crate::descriptor::APPLICATION_ALIAS_BASE;
@@ -770,7 +745,7 @@ impl ModelObject {
                 .get((member_dispid - base) as usize)
                 .copied()
         {
-            return self.invoke_application_alias(alias, &values, &names);
+            return self.invoke_application_alias(alias, values, names);
         }
         Err(fault(438, format!("unknown member dispid {member_dispid}")))
     }
@@ -868,50 +843,16 @@ impl ModelObject {
         Err(fault(438, format!("unknown member {name:?}")))
     }
 
-    pub(crate) fn invoke_dynamic_hal(
+    /// A call of a running procedure. The events it raises may wait for the page.
+    fn host_call(
         &self,
-        member: &DynamicMemberSelector,
-        kind_hint: Option<DynamicCallKind>,
-        args: &[DynamicCallArg],
+        context: &mut api::TypedContext,
+        call: impl FnOnce() -> Result<Variant, api::TypedFault>,
     ) -> Result<Variant, api::TypedFault> {
-        crate::dialog::with_events(|| self.dynamic_member(member, kind_hint, args), || self.model.resume_events())
+        api::with_native_call(context, || crate::dialog::with_events(call, || self.model.resume_events()))
     }
 
-    fn dynamic_member(
-        &self,
-        member: &DynamicMemberSelector,
-        kind_hint: Option<DynamicCallKind>,
-        args: &[DynamicCallArg],
-    ) -> Result<Variant, api::TypedFault> {
-        let kind = match kind_hint {
-            Some(DynamicCallKind::PropertyLet) => InvokeKind::Put,
-            Some(DynamicCallKind::PropertySet) => InvokeKind::Putref,
-            Some(DynamicCallKind::Method) => InvokeKind::Method,
-            Some(DynamicCallKind::PropertyGet) | None => InvokeKind::Get,
-        };
-        let (values, names) = unpack_dynamic_args(args);
-        match member {
-            DynamicMemberSelector::DefaultMember => self.invoke_late(None, kind, &values, &names),
-            DynamicMemberSelector::Name(name) => {
-                self.invoke_late(Some(name.as_str()), kind, &values, &names)
-            }
-            DynamicMemberSelector::Token(dispid) => {
-                let resolved = lookup_member_by_dispid(self.object.interface, *dispid, kind)
-                    .ok_or_else(|| fault(438, format!("unknown member {member:?}")))?;
-                self.invoke_member(resolved, &values, &names)
-            }
-            DynamicMemberSelector::TokenNamed { token, name } => {
-                if let Some(resolved) = lookup_member_by_dispid(self.object.interface, *token, kind)
-                {
-                    self.invoke_member(resolved, &values, &names)
-                } else {
-                    self.invoke_late(Some(name.as_str()), kind, &values, &names)
-                }
-            }
-        }
-    }
-
-    pub(crate) fn default_value(&self) -> Result<Option<Variant>, api::TypedFault> {
+    fn default_member_value(&self) -> Result<Option<Variant>, api::TypedFault> {
         check_lease(self.lease)?;
         let Some(member) = lookup_member_by_dispid(self.object.interface, 0, InvokeKind::Get)
         else {
@@ -933,7 +874,7 @@ impl ModelObject {
         self.invoke_member(member, &[], &[]).map(Some)
     }
 
-    pub(crate) fn enumerate_items(&self) -> Result<Vec<Variant>, api::TypedFault> {
+    fn enumerate_items(&self) -> Result<Vec<Variant>, api::TypedFault> {
         check_lease(self.lease)?;
         let d = Descriptor::get();
         // For Range, iterate cells in each area in area order (matches Excel, OBJECT_MODEL.md §9).
@@ -1033,26 +974,25 @@ impl ModelObject {
     }
 }
 
-pub(crate) fn unpack_dynamic_args(args: &[DynamicCallArg]) -> (Vec<Variant>, Vec<Option<&str>>) {
-    let mut values = Vec::with_capacity(args.len());
-    let mut names = Vec::with_capacity(args.len());
-    for arg in args {
-        names.push(arg.name.as_deref());
-        values.push(
-            arg.value
-                .as_ref()
-                .map(|v| v.variant().clone())
-                .unwrap_or_else(|| Variant::from_error_code(DISP_E_PARAMNOTFOUND)),
-        );
-    }
-    (values, names)
-}
-
 fn names_from_specs(specs: &[DynamicArgument]) -> Vec<Option<&str>> {
     specs.iter().map(|s| s.name.as_deref()).collect()
 }
 
 impl HostObjectServices for ModelObject {
+    /// Its members only read their arguments.
+    fn changes_arguments(&self) -> bool {
+        false
+    }
+
+    fn type_name(&self) -> Option<String> {
+        let name = &Descriptor::get().ty(self.object.interface).name;
+        Some(name.trim_start_matches('_').to_owned())
+    }
+
+    fn default_value(&self, context: &mut api::TypedContext) -> Option<Result<Variant, api::TypedFault>> {
+        api::with_native_call(context, || self.default_member_value()).transpose()
+    }
+
     fn resolve_interface(&self, interface: VbaIid) -> Result<HostObject, i32> {
         if interface_supports_iid(self.object.interface, interface)
             && let Some(inner) = self.self_weak.upgrade()
@@ -1070,11 +1010,8 @@ impl HostObjectServices for ModelObject {
         context: &mut api::TypedContext,
     ) -> Result<Variant, api::TypedFault> {
         let kind = to_invoke_kind(call.kind);
-        let member = lookup_member_by_dispid(self.object.interface, call.member_id, kind)
-            .or_else(|| lookup_member_by_name(self.object.interface, Some(call.name), kind))
-            .ok_or_else(|| fault(438, format!("unknown member {}", call.name)))?;
         let names = names_from_specs(call.arguments);
-        api::with_native_call(context, || self.invoke_member(member, arguments, &names))
+        self.host_call(context, || self.early_member(call.member_id, kind, arguments, &names))
     }
 
     fn invoke_dynamic(
@@ -1085,9 +1022,7 @@ impl HostObjectServices for ModelObject {
     ) -> Result<Variant, api::TypedFault> {
         let kind = to_invoke_kind(call.kind);
         let names = names_from_specs(&call.arguments);
-        api::with_native_call(context, || {
-            self.invoke_late(call.name.as_deref(), kind, arguments, &names)
-        })
+        self.host_call(context, || self.invoke_late(call.name.as_deref(), kind, arguments, &names))
     }
 
     fn enumerator(&self, context: &mut api::TypedContext) -> Result<HostEnumerator, i32> {

@@ -1,0 +1,205 @@
+{
+  "case": "fuzz-3fe00074b4015010",
+  "description": "made by the workbook fuzzer",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "copy",
+      "In!B2",
+      "In!B2:B7"
+    ],
+    [
+      "set",
+      "In!A1",
+      2.5
+    ],
+    [
+      "set",
+      "In!A2",
+      4
+    ],
+    [
+      "formula",
+      "In!C1",
+      "=SUM(A1:A3)*2"
+    ],
+    [
+      "set",
+      "In!A3",
+      "abc"
+    ],
+    [
+      "set",
+      "In!A3",
+      null
+    ],
+    [
+      "set",
+      "In!A3",
+      {
+        "e": "#DIV/0!"
+      }
+    ],
+    [
+      "set",
+      "In!A3",
+      7
+    ],
+    [
+      "insert-rows",
+      "In",
+      2,
+      2
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "delete-rows",
+      "In",
+      2,
+      1
+    ],
+    [
+      "insert-cols",
+      "In",
+      1,
+      1
+    ],
+    [
+      "rename-sheet",
+      "T",
+      "Tab"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "name",
+      "Rate",
+      "=In!$B$3"
+    ],
+    [
+      "set",
+      "Tab!B2",
+      11
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "set",
+      "In!B1",
+      100
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calc-mode",
+      "automatic"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "add-sheet",
+      "New",
+      1
+    ],
+    [
+      "formula",
+      "New!A1",
+      "=Out!A1+1"
+    ],
+    [
+      "delete-sheet",
+      "New"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "type",
+      "In!B1",
+      "1e3"
+    ],
+    [
+      "calculate"
+    ]
+  ],
+  "workbook": {
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=In!$A$1"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "A1": 1.5,
+          "A2": 2,
+          "A3": 3.25,
+          "A4": "text",
+          "A5": true,
+          "A6": {
+            "e": "#N/A"
+          },
+          "A7": {
+            "bits": "3fb999999999999a"
+          },
+          "B1": "=A1*2",
+          "B2": "=B1+A2",
+          "C1": "=SUM(A1:A3)",
+          "D1": "=SEQUENCE(3,2,A2)",
+          "G1": "=D1#*Rate",
+          "J1": "=SUM(G1#)",
+          "K1": "=SUM(Sales[Amount])",
+          "K2": "=COUNTA(A:A)",
+          "K3": "=IFERROR(A6,\"na\")",
+          "K4": "=A7*10"
+        },
+        "name": "In"
+      },
+      {
+        "cells": {
+          "A1": "Item",
+          "A2": "x",
+          "A3": "y",
+          "A4": "z",
+          "B1": "Amount",
+          "B2": 10,
+          "B3": 20.5,
+          "B4": 30
+        },
+        "name": "T",
+        "tables": [
+          {
+            "name": "Sales",
+            "ref": "A1:B4"
+          }
+        ]
+      },
+      {
+        "cells": {
+          "A1": "=In!C1+T!B2",
+          "A2": "=In!J1",
+          "A3": "=Rate*2"
+        },
+        "name": "Out"
+      }
+    ]
+  }
+}

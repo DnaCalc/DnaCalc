@@ -131,10 +131,24 @@ pub struct Live {
 
 impl Live {
     /// Asks Excel its clock, which a service in order answers within a minute, and refuses an Excel of another
-    /// culture than `culture`.
-    pub fn new(client: Client, culture: &str, holds: Vec<PathBuf>) -> Result<Self, String> {
-        let now = Question { cells: &Map::new(), formula: "=NOW()" };
-        let reading = ask(&client, &[now], Duration::from_secs(60)).remove(0).map_err(|e| e.to_string())?;
+    /// culture than `culture`. On a busy machine it tries three times, `pause` apart.
+    pub fn new(client: Client, culture: &str, holds: Vec<PathBuf>, pause: Duration) -> Result<Self, String> {
+        let mut tries = 0;
+        let reading = loop {
+            // The service bars a question for an hour once it has missed the deadline, so no two are alike.
+            let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+            let formula = format!("=NOW()+0*{}", since.as_millis());
+            let why = match ask(&client, &[Question { cells: &Map::new(), formula: &formula }], Duration::from_secs(60)).remove(0) {
+                Ok(reading) => break reading,
+                Err(why) => why,
+            };
+            tries += 1;
+            if tries == 3 || matches!(why, Failure::Busy(_)) {
+                return Err(why.to_string());
+            }
+            println!("Excel does not give its clock ({why}); asked again in {} s", pause.as_secs());
+            std::thread::sleep(pause);
+        };
         let clock = reading.answer["value"].as_str().and_then(|form| form.strip_prefix("0x"));
         let settings = provenance(&reading.environment, clock.ok_or("NOW() is not a number")?);
         let given = &settings["calculation_settings"]["user_culture"];
@@ -152,6 +166,15 @@ impl Live {
     }
 }
 
+/// A deadline missed at once is an earlier one: the service bars the question for an hour. That says nothing
+/// about how long it takes Excel now, and is no trouble of the service.
+fn barred(why: Failure, took: Duration) -> Failure {
+    match why {
+        Failure::Deadline(why) if took < Duration::from_secs(3) => Failure::Refused(format!("barred for now: {why}")),
+        why => why,
+    }
+}
+
 impl Excel for Live {
     fn sheet(&mut self, cases: &[Case]) -> Result<Vec<Result<Value, String>>, Failure> {
         self.held()?;
@@ -159,7 +182,7 @@ impl Excel for Live {
         let started = Instant::now();
         let reply = ask_sheet(&self.client, &cells, &formulas, WAIT);
         self.spent += started.elapsed().as_secs_f64();
-        let (answers, environment) = reply?;
+        let (answers, environment) = reply.map_err(|why| barred(why, started.elapsed()))?;
         if other_settings(&environment, &self.settings).is_some() {
             return Ok(vec![Err("an Excel with other settings answered".to_owned()); cases.len()]);
         }
@@ -174,7 +197,7 @@ impl Excel for Live {
         let started = Instant::now();
         let reading = ask(&self.client, &[Question { cells, formula }], WAIT).remove(0);
         self.spent += started.elapsed().as_secs_f64();
-        let reading = reading?;
+        let reading = reading.map_err(|why| barred(why, started.elapsed()))?;
         match other_settings(&reading.environment, &self.settings) {
             Some(other) => Err(other),
             None => Ok(reading),
@@ -240,6 +263,24 @@ mod tests {
             let (cells, formula) = case.alone().unwrap();
             assert_eq!(ours_alone(&cells, &formula, &settings), *answer, "{formula}");
         }
+    }
+
+    #[test]
+    fn a_deadline_missed_at_once_is_a_barred_question() {
+        let missed = || Failure::Deadline("excel-deadline".to_owned());
+        assert!(matches!(barred(missed(), Duration::from_millis(40)), Failure::Refused(_)));
+        assert_eq!(barred(missed(), Duration::from_secs(20)), missed());
+        assert_eq!(barred(Failure::Timeout, Duration::ZERO), Failure::Timeout);
+    }
+
+    #[test]
+    fn a_missed_clock_is_asked_again_as_another_question() {
+        use crate::cell_service::pretend::{Does, service};
+        let service = service(vec![Does::PastDeadline, Does::Number(46_378.25)], |_| 0.0);
+        let live = Live::new(service.client, "en-ZA", Vec::new(), Duration::ZERO);
+        assert!(live.is_ok(), "{:?}", live.err());
+        let asked = service.asked.lock().unwrap();
+        assert!(asked.len() == 2 && asked[0] != asked[1], "{asked:?}");
     }
 
     #[test]

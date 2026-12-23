@@ -1,0 +1,93 @@
+{
+  "case": "fuzz-80e456a552aef852",
+  "description": "made by the workbook fuzzer",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "formula",
+      "T-2!B2",
+      "=FILTER(B4:B8,B11:B11>4,0)"
+    ],
+    [
+      "fill-down",
+      "T-2!A2:A5"
+    ],
+    [
+      "set",
+      "My Sheet!C2",
+      1
+    ],
+    [
+      "set",
+      "T-2!A3",
+      3
+    ],
+    [
+      "set",
+      "My Sheet!B2",
+      5
+    ],
+    [
+      "formula",
+      "T-2!A10",
+      "=IF('T-2'!$E8,SUMIFS(E2:F4,C1:C2,\"<>\"&C4))"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A1": 2,
+          "A2": 3,
+          "A3": 4,
+          "A4": "=COUNT('Q1:Q1'!F8:F11)",
+          "B12": "=IFERROR(A9,INDEX($A$5:A9,B3,1))",
+          "C2": "=IF(D3,'My Sheet'!B5)",
+          "D2": "=NOT(F3)",
+          "E5": "=CHOOSE(B5,B7,A1,LAMBDA(p,p+A5)(H3))"
+        },
+        "name": "My Sheet"
+      },
+      {
+        "cells": {
+          "A1": {
+            "e": "#DIV/0!"
+          },
+          "A2": 0,
+          "A3": 0,
+          "B3": 4,
+          "B9": "=B$1:B4+C2:C3*1",
+          "C1": "=OR(A2,4>H8>4)",
+          "C3": "=MATCH($B3,B$4:B4,0)",
+          "C6": "=IFNA('T-2'!C2,4)"
+        },
+        "name": "Q1"
+      },
+      {
+        "cells": {
+          "A1": 3,
+          "A2": 5,
+          "A3": true,
+          "A4": 26,
+          "A5": 1,
+          "B11": "=CHOOSE(A4,0.1,LARGE('My Sheet'!$A$2:A7,1),0.1)",
+          "B3": 0,
+          "B5": "=SUM('My Sheet:T-2'!C1:C3)^1",
+          "C2": "=OR(E8,COUNTIF(A5:B5,$E1)>1)",
+          "C3": "=MATCH(C2,'T-2'!B2:$D2,0)",
+          "C5": "=C3#",
+          "D1": "=SWITCH($C$3,1,COUNT(A2:C3),2,0.1&\"\",COUNTIF(E4:E5,\">\"&A1))",
+          "D3": "=CHOOSE(A5,IF(C3>4,D2,'T-2'!A1),C2,SUM(A2#,B2))"
+        },
+        "name": "T-2"
+      }
+    ]
+  }
+}
