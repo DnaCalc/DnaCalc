@@ -1042,11 +1042,13 @@ fn finish_vml(
             ids.insert(id.clone());
             let row = note.at.row() - 1;
             let col = note.at.column() - 1;
-            let top = row.min(calc_doc_model::value::MAX_ROWS - 4);
-            let left = col
-                .saturating_add(1)
-                .min(calc_doc_model::value::MAX_COLUMNS - 4);
-            added.extend(format!("<v:shape xmlns:v=\"{VML}\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"{EXCEL}\" id=\"{id}\" type=\"#{type_id}\" style=\"position:absolute;width:144pt;height:72pt;visibility:{}\" fillcolor=\"#ffffe1\" o:insetmode=\"auto\"><v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto\"><div style=\"text-align:left\"/></v:textbox><x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{left}, 15, {top}, 2, {}, 31, {}, 9</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>",if note.shown{"visible"}else{"hidden"},left+3,top+3,if note.shown{"<x:Visible/>"}else{""}).as_bytes());
+            let frame = note.frame.clone().unwrap_or_else(|| calc_doc_model::NoteFrame::unstated(note.at));
+            let anchor = frame.anchor(note.at).map(|number| number.to_string()).join(", ");
+            let fill = match frame.fill.as_deref() {
+                Some("none") => "filled=\"f\"".to_owned(),
+                fill => format!("fillcolor=\"#{}\"", fill.unwrap_or("ffffe1")),
+            };
+            added.extend(format!("<v:shape xmlns:v=\"{VML}\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:x=\"{EXCEL}\" id=\"{id}\" type=\"#{type_id}\" style=\"position:absolute;width:144pt;height:72pt;visibility:{}\" {fill} o:insetmode=\"auto\"><v:fill color2=\"#ffffe1\"/><v:shadow on=\"t\" color=\"black\" obscured=\"t\"/><v:path o:connecttype=\"none\"/><v:textbox style=\"mso-direction-alt:auto\"><div style=\"text-align:left\"/></v:textbox><x:ClientData ObjectType=\"Note\"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>{anchor}</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>{row}</x:Row><x:Column>{col}</x:Column>{}</x:ClientData></v:shape>",if note.shown{"visible"}else{"hidden"},if note.shown{"<x:Visible/>"}else{""}).as_bytes());
         }
     }
     let current = xml.with_bytes(splice.finish());
@@ -1404,7 +1406,9 @@ fn move_note_shapes(
             } else {
                 calc_doc_model::value::MAX_ROWS
             };
-            if value < 0 || value >= i64::from(limit) {
+            // A box that began above its cell stays on the worksheet when the note goes to the first row.
+            let value = value.max(0);
+            if value >= i64::from(limit) {
                 return Err(SaveRefusal::InvalidPart {
                     part: xml.name().into(),
                     detail:

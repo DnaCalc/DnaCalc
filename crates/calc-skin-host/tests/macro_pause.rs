@@ -1072,6 +1072,42 @@ End Sub
     assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{:?}", bench.failures());
 }
 
+/// Three `Application` variables, the one set last first. The second clears a variable and then asks: it goes
+/// on as itself, and the third hears the event once, whichever variable was cleared.
+#[test]
+fn a_waiting_application_handler_goes_on_though_a_variable_was_cleared() {
+    for cleared in ["Three", "Two"] {
+        let bench = Bench::trusted(LOG, "", &format!("Private WithEvents One As Application
+Private WithEvents Two As Application
+Private WithEvents Three As Application
+Private Sub Workbook_Open()
+ Set One = Application
+ Set Two = Application
+ Set Three = Application
+End Sub
+Private Sub One_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)
+ Note \"one\"
+End Sub
+Private Sub Two_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)
+ Dim place As String
+ place = Target.Address
+ Set {cleared} = Nothing
+ Note \"two \" & MsgBox(\"Two\") & \" \" & place
+End Sub
+Private Sub Three_SheetSelectionChange(ByVal Sh As Object, ByVal Target As Range)
+ Note \"three\"
+End Sub
+"));
+        let at = CellKey::new(bench.sheet().id(), 3, 2).unwrap();
+        bench.session.borrow_mut().dispatch(calc_host::SkinIntent::Select(calc_host::Selection::cell(at)));
+        bench.host.show_waiting_prompt();
+        assert_eq!(bench.column(4), ["three"], "{cleared}");
+        bench.press("Two", 1);
+        assert_eq!(bench.column(4), ["three", "two 1 $B$3", "one"], "{cleared}");
+        assert!(bench.failures().is_empty() && !bench.runtime.macro_waits(), "{cleared} {:?}", bench.failures());
+    }
+}
+
 /// What `Workbook_Open` writes may call the workbook's own functions.
 #[test]
 fn a_formula_written_at_open_calls_the_workbooks_function() {

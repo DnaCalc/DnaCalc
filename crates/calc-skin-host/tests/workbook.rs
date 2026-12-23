@@ -4909,7 +4909,7 @@ fn classic_large_note_keeps_its_marker_without_returning_truncated_text() {
     let text = "表".repeat(16_384);
     add_review_note(&host, at, &text, false);
     let cells = ask(&port(&host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells;
-    assert_eq!(cells[0].review.as_deref(), Some(&CellReview { threaded: false, messages: Vec::new(), shown: false }));
+    assert_eq!(cells[0].review.as_deref(), Some(&CellReview { threaded: false, messages: Vec::new(), shown: false, look: None }));
     host.with_session(SelectionCause::Open, |session| {
         assert_eq!(session.host().model().definitions().review_notes(sheet.id())[0].text, text);
     });
@@ -10709,6 +10709,61 @@ fn dc_nje6x__a_new_chart_and_a_new_shape_go_into_rows_just_inserted_and_move_wit
     let held = facts(&host, sheet);
     assert_eq!((held.0, held.1, held.2), ((2, 5), (2, 5), (3, 6)));
     assert_eq!(held.3, last.3);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__open_notes_keep_their_box_and_print_where_they_stand() {
+    use calc_host::{Axis, AxisChange, AxisEdit, SkinIntent};
+    let (host, sheet) = workbook();
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let change = |host: &SkinHost, id, change| {
+        let operator = port(host);
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, change)).unwrap();
+    };
+    let note = |text: &str| ReviewChange::NewNote { author: "Lee".into(), text: text.into() };
+    change(&host, 1, ModelChange::ReviewCell { at: at(1, 1), change: note("At the top") });
+    change(&host, 2, ModelChange::ReviewCell { at: at(60, 2), change: note("Far below") });
+    change(&host, 3, ModelChange::ReviewCell { at: at(60, 2), change: ReviewChange::ShowNote { shown: true } });
+    let look = |host: &SkinHost, sheet: Sheet, row, column| {
+        let at = Key(sheet.0, sheet.1, row, column);
+        *ask(&port(host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells[0].review.clone().unwrap().look.unwrap()
+    };
+    let corners = |look: &calc_skin::NoteLook| [look.from, look.to].map(|corner| (corner.cell.2, corner.dy, corner.cell.3, corner.dx));
+    // The places Excel gives new notes, in rows of 20 and columns of 64 pixels.
+    let metrics = calc_skin::worksheet_metrics(&ask(&port(&host), query::Geometry { sheet }));
+    let size = |look: &calc_skin::NoteLook| { let rect = look.frame().rect(&metrics, 1.); (rect.width, rect.height) };
+    let (top, below) = (look(&host, sheet, 1, 1), look(&host, sheet, 60, 2));
+    assert_eq!((corners(&top)[0], corners(&below)[0]), ((1, 2, 2, 15), (59, 10, 3, 15)));
+    assert_eq!((size(&top), size(&below)), ((144., 79.), (144., 79.)));
+
+    let print = |host: &SkinHost, sheet| ask(&port(host), query::PrintPreviewOf { sheet });
+    let pages = print(&host, sheet).plan.pages.len();
+    assert!(print(&host, sheet).open_notes.is_empty());
+    let settings = PageSettings { comments: Some(calc_skin::PrintComments::AsDisplayed), ..Default::default() };
+    change(&host, 4, ModelChange::PageSetup { sheet, settings: Box::new(settings) });
+    let shown = print(&host, sheet);
+    assert!(shown.plan.pages.len() > pages, "the note's box lies on a page of its own");
+    let [open] = &shown.open_notes[..] else { panic!("only the note that stays open prints") };
+    assert_eq!((open.at, open.text.as_str(), &open.look), (at(60, 2), "Far below", &below));
+
+    // Rows inserted inside the box make it longer, and the file says the same.
+    host.with_session(SelectionCause::History, |session| {
+        let edit = AxisEdit::new(sheet.id(), Axis::Rows, AxisChange::Insert, 61, 2).unwrap();
+        assert!(session.dispatch(SkinIntent::EditAxis(edit)).accepted());
+    });
+    let longer = look(&host, sheet, 60, 2);
+    assert_eq!(corners(&longer)[0], corners(&below)[0]);
+    assert_eq!(longer.to.cell.2, below.to.cell.2 + 2);
+    let mut bytes = Vec::new();
+    host.with_session(SelectionCause::History, |session| {
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+    });
+    let (reopened, sheet) = object_fixture(&bytes);
+    assert_eq!(corners(&look(&reopened, sheet, 60, 2)), corners(&longer));
+    assert_eq!(corners(&look(&reopened, sheet, 1, 1)), corners(&top));
+    assert_eq!(print(&reopened, sheet).open_notes.len(), 1);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

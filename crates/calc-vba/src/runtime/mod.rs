@@ -101,6 +101,8 @@ pub struct Module {
     debug_modules: Option<Vec<crate::debug::DebugModule>>,
     /// The files and policy the load was given.
     context: crate::LoadContext,
+    /// The project refers to CalcForms, so its host has CalcForms' two objects.
+    calcforms: bool,
 }
 impl Module {
     pub fn load_spreadsheet(
@@ -131,6 +133,7 @@ impl Module {
             true,
             crate::events::DocumentEvents::None,
             false,
+            false,
         )
     }
     pub(crate) fn load_event_project(
@@ -142,6 +145,7 @@ impl Module {
         debug: bool,
     ) -> Result<Self, Error> {
         let mut references = references.clone();
+        let calcforms = modules.iter().any(|module| module.kind == crate::events::ModuleKind::CalcForm);
         references.msforms |= modules.iter().any(|module| module.kind == crate::events::ModuleKind::Form);
         let detached_workbooks = modules
             .iter()
@@ -154,6 +158,7 @@ impl Module {
                 let host = match module.kind {
                     crate::events::ModuleKind::Standard
                     | crate::events::ModuleKind::Class
+                    | crate::events::ModuleKind::CalcForm
                     | crate::events::ModuleKind::DetachedWorksheet => None,
                     crate::events::ModuleKind::Form => Some("MSForms.UserForm"),
                     crate::events::ModuleKind::Worksheet => Some("Excel.Worksheet"),
@@ -162,7 +167,11 @@ impl Module {
                         Some("Excel.Workbook")
                     }
                 };
-                let detached = module.kind == crate::events::ModuleKind::DetachedWorksheet;
+                // A class with a default instance.
+                let detached = matches!(
+                    module.kind,
+                    crate::events::ModuleKind::DetachedWorksheet | crate::events::ModuleKind::CalcForm
+                );
                 let mut attributes = sym::ModuleAttributes::named(&module.name);
                 attributes.host_document_type = host.map(str::to_owned);
                 attributes.vb_predeclared_id = host.is_some() || detached;
@@ -189,6 +198,7 @@ impl Module {
             private_worksheet_lookup,
             events,
             debug,
+            calcforms,
         )?;
         loaded.detached_workbooks = detached_workbooks;
         Ok(loaded)
@@ -203,7 +213,9 @@ impl Module {
         private_worksheet_lookup: bool,
         document_events: crate::events::DocumentEvents,
         debug: bool,
+        calcforms: bool,
     ) -> Result<Self, Error> {
+        let library = calcforms.then(calcforms_calcvba_adapter::office::library_project);
         let automatic_events = document_events == crate::events::DocumentEvents::All;
         let _policy = crate::policy::compilation_scope(context, &references.compiler);
         let mut member_metadata = BTreeMap::new();
@@ -259,7 +271,10 @@ impl Module {
                         import_lib: None,
                     },
                 ];
-                if references.msforms {
+                // CalcForms stands in the place of the MSForms type library.
+                if calcforms {
+                    refs.push(calcforms_calcvba_adapter::office::library_reference());
+                } else if references.msforms {
                     refs.push(sym::ProjectReference::TypeLibrary {
                         name: "MSForms".into(),
                         guid: Some(format!("{{{}}}", crate::office::MSFORMS_LIBRARY)),
@@ -291,7 +306,10 @@ impl Module {
             } else {
                 references.compiler.clone()
             },
-            reference_projects: vec![],
+            reference_projects: library
+                .iter()
+                .map(calcforms_calcvba_adapter::office::library_as_reference)
+                .collect(),
             conditional_constants: Default::default(),
             conditional_compilation_target: Default::default(),
             codepage: None,
@@ -331,9 +349,19 @@ impl Module {
                     libraries: references.libraries.clone(),
                     guarded,
                 };
-                calcvba_host::Module::load_project_for_debugging(
-                    manifest,
-                    std::sync::Arc::new(references),
+                let references = std::sync::Arc::new(references);
+                match &library {
+                    Some(library) => calcvba_host::Module::load_project_graph_for_debugging(
+                        &[library.clone(), manifest.clone()],
+                        references,
+                        mode,
+                    ),
+                    None => calcvba_host::Module::load_project_for_debugging(manifest, references, mode),
+                }
+            } else if let Some(library) = &library {
+                calcvba_host::Module::load_project_graph_with_portability(
+                    &[library.clone(), manifest.clone()],
+                    resolver,
                     mode,
                 )
             } else {
@@ -449,6 +477,7 @@ impl Module {
             detached_workbooks: Vec::new(),
             debug_modules,
             context: context.clone(),
+            calcforms,
         })
     }
     pub fn predicted_capabilities(&self) -> calcvba_lib::Prediction {

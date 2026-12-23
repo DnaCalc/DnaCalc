@@ -233,6 +233,14 @@ pub(crate) struct Step {
     pub(crate) inverse: Result<Inverse, Irreversible>,
     pub(crate) before: Shown,
     pub(crate) after: Shown,
+    /// What the formulas in the cells the step writes showed before it was last committed or undone: undoing or
+    /// redoing it shows that again under Manual calculation ([`shown_where`], dc-v3ikr.42).
+    pub(crate) taken: calc_engine::DeletedResults,
+}
+
+/// What the formulas in the cells `edits` write show in `engine`.
+pub(crate) fn shown_where(engine: &calc_engine::EngineState, edits: &[CellEdit]) -> calc_engine::DeletedResults {
+    engine.results_in(&touched(edits))
 }
 
 /// Undo follows the surviving locations back; it never restores a deleted scope.

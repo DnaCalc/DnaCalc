@@ -836,7 +836,8 @@ pub(crate) fn area_size(areas: &[GridArea], budget: Budget) -> Result<(), Refusa
 /// What a cell's note, or its comment with the replies, says. The text takes its size from `left`; one that is too long
 /// is left out.
 fn cell_review(notes: &[&calc_host::ReviewNote], left: &mut usize) -> CellReview {
-    let bytes = notes.iter().fold(64usize, |n, note| {
+    let look = note_look(notes[0]);
+    let bytes = notes.iter().fold(64 + look.as_ref().map_or(0, |look| look.retained_bytes()), |n, note| {
         n.saturating_add(CellReview::message_bytes(&note.author, &note.text))
     });
     let messages = if bytes <= (*left).min(calc_skin::tiles::MAX_TILE_BYTES / 2) {
@@ -847,9 +848,46 @@ fn cell_review(notes: &[&calc_host::ReviewNote], left: &mut usize) -> CellReview
     };
     CellReview {
         threaded: notes[0].source.as_ref().is_some_and(calc_host::ReviewSource::threaded),
+        look: look.filter(|_| !messages.is_empty()).map(Box::new),
         messages,
         shown: notes[0].shown,
     }
+}
+
+/// The box of a note on the sheet; `None` for a comment, which has none.
+fn note_look(note: &calc_host::ReviewNote) -> Option<calc_skin::NoteLook> {
+    if note.source.as_ref().is_some_and(calc_host::ReviewSource::threaded) {
+        return None;
+    }
+    let frame = calc_host::note_frame(note);
+    let [left, dx, top, dy, right, dx2, bottom, dy2] = frame.anchor(note.at);
+    let corner = |column: u32, dx, row: u32, dy| {
+        let Key(sheet, generation, ..) = Key::of(note.at);
+        calc_skin::NoteCorner { cell: Key(sheet, generation, row + 1, column + 1), dx, dy }
+    };
+    // A new note's text is 9 points; the color of a run is a fixed one.
+    let plain = |style: &calc_host::NoteStyle| calc_skin::NoteRun {
+        bold: style.bold,
+        italic: style.italic,
+        underline: style.underline,
+        strike: style.strike,
+        color: style.color.as_deref().and_then(rgb_of),
+        size: style.size.clone().filter(|size| size != "9" && size.parse::<f64>().is_ok_and(|size| size > 0.)),
+        ..Default::default()
+    };
+    let spans = if note.valid_spans() { &note.spans[..] } else { &[] };
+    let runs = spans.iter()
+        .map(|span| calc_skin::NoteRun { start: span.start, end: span.end, ..plain(&span.style) })
+        .filter(|run| *run != calc_skin::NoteRun { start: run.start, end: run.end, ..Default::default() })
+        .collect();
+    Some(calc_skin::NoteLook { from: corner(left, dx, top, dy), to: corner(right, dx2, bottom, dy2), fill: frame.fill, runs })
+}
+
+/// `RRGGBB` of a color a file states with or without its opacity.
+fn rgb_of(color: &str) -> Option<String> {
+    let hex = color.trim_start_matches('#');
+    let hex = hex.get(hex.len().checked_sub(6)?..)?;
+    hex.bytes().all(|digit| digit.is_ascii_hexdigit()).then(|| hex.to_ascii_uppercase())
 }
 
 fn project_window(
@@ -2280,10 +2318,6 @@ fn print_preview(
     if comments != "none" && host.loaded().sheet(id).is_some_and(|source| !source.review().unsupported.is_empty()) {
         return Err(unavailable("dc-971p.57", "Printing unread review fields"));
     }
-    // A note prints on the sheet only where its box stays open there; the others show at the pointer and print nothing.
-    if comments == "asDisplayed" && host.model().definitions().review_notes(id).iter().any(|note| note.shown) {
-        return Err(unavailable("dc-971p.57", "Printing notes that stay open on the sheet"));
-    }
     let explicit = match scope {
         PrintScope::Selection(_) => true,
         PrintScope::Sheet => calc_host::print_name(host, id, "_xlnm.Print_Area").is_some_and(|area| !area.is_empty()),
@@ -2309,6 +2343,20 @@ fn print_preview(
         }
         (objects.charts, objects.drawings, objects.controls)
     };
+    // A note prints on the sheet only where its box stays open there; the others show at the pointer and print nothing.
+    let mut open_notes = Vec::new();
+    if comments == "asDisplayed" && !draft && host.display_objects() != calc_host::DisplayObjects::Hidden {
+        let held = host.model().definitions().review_notes(id);
+        meter.work(0, held.len() as u64, 0)?;
+        for note in held.iter().filter(|note| note.shown) {
+            let Some(look) = note_look(note) else { continue };
+            let bounds = look.frame().rect(&layout, 1.);
+            if plan.pages.iter().flat_map(|page| &page.regions).any(|region| bounds.intersects(&layout, region)) {
+                meter.charge_payload((note.text.len() + look.retained_bytes()) as u64)?;
+                open_notes.push(calc_skin::OpenNote { at: Key::of(note.at), text: note.text.clone(), look });
+            }
+        }
+    }
     let budget = meter.limit;
     let (mut notes, mut note_marks) = (Vec::new(), Vec::new());
     if comments == "atEnd" {
@@ -2383,6 +2431,7 @@ fn print_preview(
         charts: charts.into_iter().map(|chart| (chart.frame, chart.image)).collect(),
         pictures: drawings,
         controls,
+        open_notes,
         geometry,
         plan,
         settings,

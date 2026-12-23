@@ -47,7 +47,8 @@ impl TileCell for WorkbookCell {
 
 impl crate::CellReview {
     pub fn retained_bytes(&self) -> usize {
-        self.messages.iter().fold(64, |bytes, message| {
+        let look = self.look.as_ref().map_or(0, |look| look.retained_bytes());
+        self.messages.iter().fold(64 + look, |bytes, message| {
             bytes.saturating_add(Self::message_bytes(&message.author, &message.text))
         })
     }

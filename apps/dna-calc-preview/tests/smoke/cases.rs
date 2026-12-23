@@ -24995,6 +24995,41 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Absent("[data-dnacalc=watch-window]"), Check::Absent("[data-dnacalc=refusal]")],
     },
     Case {
+        name: "A note that stays open prints where it stands on the sheet",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NewCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note'][data-dialog-ready=true]", true)),
+            Action::Keys("[data-field='review.author']", "Ann"),
+            Action::Keys("[data-field='review.text']", "Look here"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note']", false)),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
+            Action::Wait(Check::Js("the box has the size and place Excel gives it", r#"(() => {
+                const box = document.querySelector('[data-note=B2]')?.getBoundingClientRect();
+                const cell = document.querySelector('[data-cell=C1]').getBoundingClientRect();
+                return box && Math.abs(box.width - 144) < 1 && Math.abs(box.height - 79) < 1
+                    && Math.abs(box.left - cell.left - 15) < 2 && Math.abs(box.top - cell.top - 10) < 2;
+            })()"#)),
+            Action::Keys("grid", "\u{e03a}psp"),
+            Action::Wait(Check::Rendered("[data-dialog='page-setup'][data-dialog-ready='true']", true)),
+            Action::Click("[data-dialog-tab='sheet']"),
+            Action::Choose("[data-field='sheet.comments']", "as-displayed"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='page-setup']")),
+            Action::Print(false),
+            Action::Wait(Check::Text("[data-print-page='1'] [data-note=B2]", "Look here")),
+            Action::CapturePrintPdf("classic-print-open-note.b64"),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+            Check::Js("the printed box is as large as the one on the sheet", r#"(() => {
+                const box = document.querySelector("[data-print-page='1'] [data-note=B2]");
+                return Math.abs(box.offsetWidth - 144) <= 1 && Math.abs(box.offsetHeight - 79) <= 1;
+            })()"#),
+        ],
+    },
+    Case {
         name: "Shapes and a chart are copied, pasted, duplicated and cut, and Move Chart puts the chart on its own sheet",
         actions: &[
             Action::Click("[data-cell=A1]"),
@@ -25171,7 +25206,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 661;
+const DIALOG_CASES: usize = 662;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29760,8 +29795,9 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-apply-names", 654),
     dialog_single_case("classic-data-table", 655),
     dialog_single_case("classic-watch-window", 656),
-    dialog_single_case("classic-object-clipboard", 657),
-    dialog_single_case("classic-customize-toolbar", 658),
-    dialog_single_case("classic-customize-ribbon", 659),
-    dialog_single_case("classic-ribbon-settings-file", 660),
+    dialog_single_case("classic-print-open-note", 657),
+    dialog_single_case("classic-object-clipboard", 658),
+    dialog_single_case("classic-customize-toolbar", 659),
+    dialog_single_case("classic-customize-ribbon", 660),
+    dialog_single_case("classic-ribbon-settings-file", 661),
 ];

@@ -2002,6 +2002,9 @@ impl ObjectModel for WorkbookAutomation {
     fn application(&self) -> ObjectRef {
         self.fallback.application()
     }
+    fn identity_space(&self) -> usize {
+        Rc::as_ptr(&self.runtime()).cast::<()>() as usize
+    }
     fn command_bars(&self) -> Option<Rc<calc_object_model::command_bars::CommandBars>> {
         Some(self.runtime().command_bars.clone())
     }

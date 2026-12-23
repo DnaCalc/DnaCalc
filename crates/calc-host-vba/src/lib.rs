@@ -999,6 +999,15 @@ fn prepare_project(
     automatic_events: bool,
 ) -> Result<Rc<WorkbookEvents>, String> {
     let file_project = grant.is_some();
+    // Every form of the project, or none: the two MSForms libraries do not mix.
+    let is_form = |module: &&ModuleSource| matches!(module.target, ModuleTarget::Form);
+    let calcforms = placement.context.calcforms()
+        && !references.has_worksheet_controls()
+        && modules.iter().any(|module| is_form(&module))
+        && modules
+            .iter()
+            .filter(is_form)
+            .all(|module| form_designs.get(&module.name).is_some_and(|(_, others)| others.is_empty()));
     let mut sheets = BTreeSet::new();
     let mut documents = Vec::new();
     let mut workbook = false;
@@ -1033,6 +1042,14 @@ fn prepare_project(
                 }
             };
             let source = match form_designs.get(&module.name).filter(|_| kind == ModuleKind::Form) {
+                Some((design, _)) if calcforms => {
+                    let module = ProjectModule {
+                        name: module.name.clone(),
+                        source: module.source.clone(),
+                        kind,
+                    };
+                    return calc_vba::calcforms::compose(&module, design);
+                }
                 Some((design, others)) => forms::declare_form(&module.source, design, others),
                 None => module.source.clone(),
             };
@@ -1042,6 +1059,7 @@ fn prepare_project(
                 kind,
             })
         })
+        .chain(calcforms.then(calc_vba::calcforms::support_modules).into_iter().flatten().map(Ok))
         .collect::<Result<Vec<_>, String>>()?;
     // One WorkbookAutomation instance owns every Excel/Office member call for this project.
     // The grant's policy wraps every host built for this load (CalcVBA's PolicyHost); a Guarded placement stays
@@ -1151,6 +1169,9 @@ fn prepare_project(
         let source = EventSource::for_object(automation.clone(), obj)?;
         owner.project.attach_document(&module.name, &source)?;
         owner.book = Some(source);
+    }
+    if calcforms {
+        owner.project.attach_calcforms();
     }
     for module in modules.iter().filter(|m| m.kind == ModuleKind::Form) {
         owner.project.attach_form(&module.name, form_designs.get(&module.name).map(|(design, _)| design.clone()))?;

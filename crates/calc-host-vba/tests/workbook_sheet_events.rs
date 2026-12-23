@@ -362,3 +362,106 @@ fn a_withevents_variable_hears_an_event_before_the_sheets_own_module() {
         assert_eq!(trace(&project), "sheet:B1;sheet;", "{backend:?}");
     }
 }
+
+fn run_book(backend: calc_vba::Backend, api: &str, watch: &str, procedure: &str) -> String {
+    let mut session = session();
+    let sheet = session.host().sheets()[0].id();
+    assert!(
+        session
+            .dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet {
+                sheet: None,
+                change: calc_host::SheetChange::Add { name: "Sheet2".into() },
+            }))
+            .accepted()
+    );
+    let project = calc_host_vba::prepare(
+        &calc_host_vba::Placement::thread_default(),
+        session.host(),
+        "book.xlsm",
+        &[
+            ModuleSource { name: "Api".into(), source: format!("{API}{api}"), target: ModuleTarget::Standard },
+            ModuleSource { name: "Watch".into(), source: watch.into(), target: ModuleTarget::Class },
+            ModuleSource { name: "Sheet1".into(), source: String::new(), target: ModuleTarget::Worksheet(sheet) },
+            ModuleSource { name: "ThisWorkbook".into(), source: String::new(), target: ModuleTarget::Workbook },
+        ],
+        1_000_000,
+        Some(backend),
+    )
+    .unwrap();
+    project.clone().install(&mut session);
+    let receipt = project.run_procedure(&mut session, procedure, &[]);
+    assert!(matches!(receipt.outcome, calc_host_vba::Outcome::Success(_)), "{backend:?}: {receipt:?}");
+    trace(&project)
+}
+
+/// Excel 16.0.20625 (dc-23dqm): a workbook, a sheet and the Application are one object each; a
+/// range, a font, a collection and a window are made anew at each call.
+const IDENTITY: &[(&str, bool)] = &[
+    ("Workbooks(ThisWorkbook.Name) Is ActiveWorkbook", true),
+    ("Workbooks(ThisWorkbook.Name) Is Workbooks(ThisWorkbook.Name)", true),
+    ("b Is ThisWorkbook", true),
+    ("ActiveWorkbook Is ThisWorkbook", true),
+    ("Worksheets(1) Is Sheet1", true),
+    ("Worksheets(1) Is Worksheets(1)", true),
+    ("Worksheets(1) Is Sheets(1)", true),
+    ("s Is Sheet1", true),
+    ("o1 Is o2", true),
+    ("s.Parent Is ThisWorkbook", true),
+    ("Range(\"A1\").Worksheet Is Worksheets(1)", true),
+    ("Application Is Application", true),
+    ("Application Is ThisWorkbook.Application", true),
+    ("r Is o", true),
+    ("Worksheets(1) Is Worksheets(2)", false),
+    ("Range(\"A1\") Is Range(\"A1\")", false),
+    ("Range(\"A1\").Font Is Range(\"A1\").Font", false),
+    ("Workbooks Is Workbooks", false),
+    ("Worksheets Is Worksheets", false),
+    ("ActiveWindow Is Windows(1)", false),
+];
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn is_gives_excels_answer_for_every_measured_pair() {
+    let mut api = String::from(
+        "Public Sub Compare()\n Dim b As Workbook, s As Worksheet, o1 As Object, o2 As Object, r As Range, o As Object\n Set b = ThisWorkbook\n Set s = Worksheets(1)\n Set o1 = Worksheets(1)\n Set o2 = Sheet1\n Set r = Range(\"A1\")\n Set o = r\n",
+    );
+    for (expression, _) in IDENTITY {
+        api.push_str(&format!(" History = History & CStr({expression}) & \";\"\n"));
+    }
+    api.push_str("End Sub\n");
+    let mut wrong = Vec::new();
+    for backend in [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit] {
+        let answers = run_book(backend, &api, "", "Api.Compare");
+        let answers = answers.split_terminator(';').collect::<Vec<_>>();
+        assert_eq!(answers.len(), IDENTITY.len(), "{backend:?} {answers:?}");
+        for ((expression, excel), ours) in IDENTITY.iter().zip(answers) {
+            if (ours == "True") != *excel {
+                wrong.push(format!("{backend:?}: {expression} gives {ours}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What rests on identity: an object kept in a Collection or an array is still that object when it is
+/// compared later, and a sheet as a Dictionary key is found by any reference to it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_sheet_kept_in_a_collection_or_as_a_key_is_still_that_sheet() {
+    let api = "Private Sub Note(ByVal what As Boolean)\n History = History & CStr(what) & \";\"\nEnd Sub\nPublic Sub Keep()\n Dim c As New Collection, d As Object, a(1) As Object, sh As Variant, found As Long\n Set d = CreateObject(\"Scripting.Dictionary\")\n c.Add Worksheets(1)\n c.Add Range(\"A1\")\n Set a(0) = ThisWorkbook\n d.Add Worksheets(1), \"first\"\n d.Add Range(\"A1\"), \"cell\"\n Note c(1) Is Sheet1\n Note c(2) Is Range(\"A1\")\n Note a(0) Is ActiveWorkbook\n Note d.Exists(Sheet1)\n Note d.Exists(Worksheets(2))\n Note d.Exists(Range(\"A1\"))\n For Each sh In Worksheets\n  If sh Is Sheet1 Then found = found + 1\n Next\n Note found = 1\nEnd Sub\n";
+    let answers = [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit]
+        .map(|backend| run_book(backend, api, "", "Api.Keep"));
+    assert_eq!(answers, ["True;False;True;True;False;False;True;"; 2]);
+}
+
+/// Excel 16.0.20625 (dc-2b973): of two `WithEvents` variables on one sheet the one set last runs
+/// first, and setting a variable again puts it first again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn of_two_withevents_variables_the_one_set_last_runs_first() {
+    let watch = "Public WithEvents Sheet As Worksheet\nPublic Tag As String\nPrivate Sub Sheet_Change(ByVal Target As Range)\n History = History & Tag & \";\"\nEnd Sub\n";
+    let api = "Private One As Watch\nPrivate Two As Watch\nPublic Sub Orders()\n Set One = New Watch\n One.Tag = \"one\"\n Set Two = New Watch\n Two.Tag = \"two\"\n Set One.Sheet = Worksheets(1)\n Set Two.Sheet = Worksheets(1)\n Worksheets(1).Range(\"A1\").Value = 1\n History = History & \"|\"\n Set One.Sheet = Worksheets(1)\n Worksheets(1).Range(\"A1\").Value = 2\n History = History & \"|\"\n Set Two.Sheet = Worksheets(1)\n Set One.Sheet = Nothing\n Set One.Sheet = Worksheets(1)\n Worksheets(1).Range(\"A1\").Value = 3\nEnd Sub\n";
+    let orders = [calc_vba::Backend::Interpreter, calc_vba::Backend::Jit]
+        .map(|backend| run_book(backend, api, watch, "Api.Orders"));
+    assert_eq!(orders, ["two;one;|one;two;|one;two;"; 2]);
+}

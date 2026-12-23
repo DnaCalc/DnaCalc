@@ -80,11 +80,15 @@ pub(crate) fn read(package: &Package, part: &str, sheet: SheetId) -> SheetReview
             note.editable = false;
         }
     }
-    let shown = shown_notes(package, part);
+    let boxes = note_boxes(package, part);
     for note in &mut review.notes {
-        note.shown = !note.compatibility
-            && !note.source.as_ref().is_some_and(ReviewSource::threaded)
-            && shown.contains(&(note.at.row(), note.at.column()));
+        if note.compatibility || note.source.as_ref().is_some_and(ReviewSource::threaded) {
+            continue;
+        }
+        if let Some(held) = boxes.get(&(note.at.row(), note.at.column())) {
+            note.shown = held.shown;
+            note.frame = held.anchor.map(|anchor| calc_doc_model::NoteFrame::of_anchor(note.at, anchor, held.fill.clone()));
+        }
     }
     let parts = review
         .notes
@@ -224,50 +228,113 @@ fn notes(package: &Package, part: &str, sheet: SheetId) -> Result<Vec<ReviewNote
             annotated: false,
             compatibility: false,
             shown: false,
+            frame: None,
         })
         .collect())
 }
-/// The cells of a worksheet whose note boxes stand open (`x:Visible` in the box's client data). A drawing that cannot be
-/// read opens none.
-fn shown_notes(package: &Package, part: &str) -> std::collections::BTreeSet<(u32, u32)> {
+/// A note's box in the sheet's VML drawing.
+struct NoteShape {
+    /// It stands open (`x:Visible` in its client data).
+    shown: bool,
+    anchor: Option<[u32; 8]>,
+    fill: Option<String>,
+}
+
+/// The note boxes of a worksheet by the row and column of their cells. A drawing that cannot be read holds none.
+fn note_boxes(package: &Package, part: &str) -> std::collections::BTreeMap<(u32, u32), NoteShape> {
     let drawings = package.relationships_of(Some(part)).into_iter().flat_map(|rels| rels.items());
     drawings
         .filter(|rel| rel.kind.ends_with("/vmlDrawing") && rel.mode == TargetMode::Internal)
         .filter_map(|rel| rel.resolved.as_deref())
-        .filter_map(|part| shown_boxes(&read_xml(package, part).ok()?).ok())
+        .filter_map(|part| boxes_of(&read_xml(package, part).ok()?).ok())
         .flatten()
         .collect()
 }
 
-fn shown_boxes(xml: &crate::xml::XmlPart) -> Result<Vec<(u32, u32)>, LoadError> {
+fn boxes_of(xml: &crate::xml::XmlPart) -> Result<Vec<((u32, u32), NoteShape)>, LoadError> {
     const EXCEL: &str = "urn:schemas-microsoft-com:office:excel";
-    let mut shown = Vec::new();
+    let mut boxes = Vec::new();
     let mut events = Events::new(xml);
+    // The fill of the shape the client data belongs to.
+    let mut fill = None;
     while let Some(event) = events.next()? {
         let XmlEvent::Start(client) = event else { continue };
+        if client.name.is("urn:schemas-microsoft-com:vml", "shape") {
+            fill = match client.attribute("filled") {
+                Some("f" | "false") => Some("none".to_owned()),
+                // The color of a new note is not stated apart.
+                _ => client.attribute("fillcolor").and_then(vml_color).filter(|color| color != "FFFFE1"),
+            };
+            continue;
+        }
         if !client.name.is(EXCEL, "ClientData") || client.attribute("ObjectType") != Some("Note") {
             continue;
         }
-        let (mut row, mut column, mut open) = (None, None, false);
+        let (mut row, mut column) = (None, None);
+        let mut held = NoteShape { shown: false, anchor: None, fill: fill.take() };
         loop {
             match events.next()? {
                 Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Visible") => {
-                    open = !matches!(events.text()?.trim(), "False" | "false" | "f");
+                    held.shown = !matches!(events.text()?.trim(), "False" | "false" | "f");
                 }
                 Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Row") => row = events.text()?.trim().parse::<u32>().ok(),
                 Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Column") => {
                     column = events.text()?.trim().parse::<u32>().ok();
                 }
+                Some(XmlEvent::Start(e)) if e.name.is(EXCEL, "Anchor") => held.anchor = box_anchor(&events.text()?),
                 Some(XmlEvent::Start(_)) => events.skip()?,
                 Some(XmlEvent::End(_)) | None => break,
                 Some(XmlEvent::Text(_)) => {}
             }
         }
-        if open && let (Some(row), Some(column)) = (row, column) {
-            shown.push((row.saturating_add(1), column.saturating_add(1)));
+        if let (Some(row), Some(column)) = (row, column) {
+            boxes.push(((row.saturating_add(1), column.saturating_add(1)), held));
         }
     }
-    Ok(shown)
+    Ok(boxes)
+}
+
+/// The eight numbers of `x:Anchor`, when they are a box on the worksheet.
+fn box_anchor(text: &str) -> Option<[u32; 8]> {
+    use calc_doc_model::value::{MAX_COLUMNS, MAX_ROWS};
+    let numbers = text.split(',').map(|number| number.trim().parse().ok()).collect::<Option<Vec<u32>>>()?;
+    let anchor: [u32; 8] = numbers.try_into().ok()?;
+    let [left, dx, top, dy, right, dx2, bottom, dy2] = anchor;
+    (right < MAX_COLUMNS && bottom < MAX_ROWS && (left, dx) < (right, dx2) && (top, dy) < (bottom, dy2)).then_some(anchor)
+}
+
+/// A VML color as `RRGGBB`: `#rgb`, `#rrggbb` or one of the sixteen names of HTML 4, each perhaps with an index in
+/// brackets after it. `None` for a system color, such as the `infoBackground` of a new note.
+fn vml_color(text: &str) -> Option<String> {
+    let text = text.split_whitespace().next()?.to_ascii_lowercase();
+    if let Some(hex) = text.strip_prefix('#') {
+        let hex: String = match hex.len() {
+            3 => hex.chars().flat_map(|digit| [digit, digit]).collect(),
+            6 => hex.to_owned(),
+            _ => return None,
+        };
+        return hex.bytes().all(|digit| digit.is_ascii_hexdigit()).then(|| hex.to_ascii_uppercase());
+    }
+    let named = match text.as_str() {
+        "black" => "000000",
+        "silver" => "C0C0C0",
+        "gray" => "808080",
+        "white" => "FFFFFF",
+        "maroon" => "800000",
+        "red" => "FF0000",
+        "purple" => "800080",
+        "fuchsia" => "FF00FF",
+        "green" => "008000",
+        "lime" => "00FF00",
+        "olive" => "808000",
+        "yellow" => "FFFF00",
+        "navy" => "000080",
+        "blue" => "0000FF",
+        "teal" => "008080",
+        "aqua" => "00FFFF",
+        _ => return None,
+    };
+    Some(named.to_owned())
 }
 /// Authors are read by relationship, never by assuming a package path.
 pub(crate) fn persons(package: &Package) -> std::collections::BTreeMap<String, String> {
@@ -368,6 +435,7 @@ fn threaded(package: &Package, part: &str, sheet: SheetId) -> Result<Vec<ReviewN
                     annotated: !editable,
                     compatibility: false,
                     shown: false,
+                    frame: None,
                 },
             ));
         }
@@ -487,11 +555,36 @@ mod shown_tests {
             let text = format!(
                 r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:x="urn:schemas-microsoft-com:office:excel"><v:shape id="a"><x:ClientData ObjectType="{object}"><x:Row>0</x:Row>{state}<x:Column>2</x:Column></x:ClientData></v:shape></xml>"#
             );
-            super::shown_boxes(&crate::xml::XmlPart::from_bytes("xl/drawings/vmlDrawing1.vml", text.into_bytes())).unwrap()
+            super::boxes_of(&crate::xml::XmlPart::from_bytes("xl/drawings/vmlDrawing1.vml", text.into_bytes())).unwrap()
+                .into_iter().filter(|(_, held)| held.shown).map(|(at, _)| at).collect::<Vec<_>>()
         };
         assert_eq!(drawing("Note", "<x:Visible/>"), [(1, 3)]);
         assert_eq!(drawing("Note", "<x:Visible>True</x:Visible>"), [(1, 3)]);
         assert_eq!(drawing("Note", ""), []);
         assert_eq!(drawing("Checkbox", "<x:Visible/>"), []);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_971p_57__a_note_box_has_its_place_and_color() {
+        let read = |look: &str, anchor: &str| {
+            let text = format!(
+                r#"<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:x="urn:schemas-microsoft-com:office:excel"><v:shape id="a" {look}><v:fill color2="infoBackground [80]"/><x:ClientData ObjectType="Note"><x:Anchor>
+    {anchor}</x:Anchor><x:Row>7</x:Row><x:Column>0</x:Column></x:ClientData></v:shape></xml>"#
+            );
+            let boxes = super::boxes_of(&crate::xml::XmlPart::from_bytes("xl/drawings/vmlDrawing1.vml", text.into_bytes())).unwrap();
+            let [((8, 1), held)] = <[_; 1]>::try_from(boxes).ok().unwrap() else { panic!("one box at A8") };
+            (held.anchor, held.fill)
+        };
+        let excel = "1, 15, 6, 10, 2, 95, 10, 9";
+        assert_eq!(read("fillcolor=\"infoBackground [80]\"", excel), (Some([1, 15, 6, 10, 2, 95, 10, 9]), None));
+        assert_eq!(read("fillcolor=\"#fc9\"", excel).1.as_deref(), Some("FFCC99"));
+        assert_eq!(read("fillcolor=\"#cfc [42]\"", excel).1.as_deref(), Some("CCFFCC"));
+        assert_eq!(read("fillcolor=\"yellow\"", excel).1.as_deref(), Some("FFFF00"));
+        assert_eq!(read("fillcolor=\"yellow\" filled=\"f\"", excel).1.as_deref(), Some("none"));
+        // A box without a size, or off the worksheet, is none.
+        for wrong in ["1, 15, 6, 10", "2, 0, 6, 10, 2, 0, 10, 9", "1, 15, 6, 10, 16384, 0, 10, 9"] {
+            assert_eq!(read("", wrong).0, None, "{wrong}");
+        }
     }
 }

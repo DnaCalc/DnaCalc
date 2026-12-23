@@ -443,10 +443,9 @@
 .dna-invalid-circle { position: absolute; box-sizing: border-box; border: 1.5px solid #f00; border-radius: 50%; }
 .dna-open-notes { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .dna-open-note {
-  position: absolute; width: 144px; min-height: 79px; max-height: 300px; overflow: hidden; padding: 2px 4px; box-sizing: border-box;
-  border: 1px solid #000; background: #ffffe1; color: #000; font: 9pt/1.25 Tahoma, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere;
+  position: absolute; overflow: hidden; padding: 2px 4px; box-sizing: border-box;
+  border: 1px solid #000; color: #000; font: 9pt/1.2 Tahoma, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.dna-open-note b { display: block; }
 .dna-open-note-line { position: absolute; height: 1px; background: #000; transform-origin: 0 0; }
 .dna-sheet-traces { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .dna-sheet-trace-arrow {

@@ -26,14 +26,116 @@ pub(crate) struct Script {
 }
 
 pub(crate) struct Presenter(pub(crate) Rc<Script>);
-struct View(Rc<Script>);
+struct View(Rc<Script>, Option<Person>);
+
+/// Whether these tests run with the project's forms on CalcForms: the same cases again, as the
+/// module of `integration.rs` that has this name.
+fn on_calcforms() -> bool {
+    module_path!().ends_with("userforms_on_calcforms")
+}
+
+thread_local! {
+    /// Where the controls are that the scripted person clicks, by name: middle, or a list's top.
+    static PLACES: RefCell<BTreeMap<String, [i32; 2]>> = const { RefCell::new(BTreeMap::new()) };
+}
+
+/// [`calc_host_vba::prepare_with_forms`] on the forms under test.
+fn prepare_with_forms(
+    placement: &calc_host_vba::Placement,
+    host: &calc_host::HostState,
+    name: &str,
+    modules: &[ModuleSource],
+    designs: &BTreeMap<String, FormDesign>,
+    max_steps: u64,
+    backend: Option<calc_vba::Backend>,
+) -> Result<Rc<calc_host_vba::WorkbookEvents>, String> {
+    let mut placement = placement.clone();
+    if on_calcforms() {
+        let controls = designs.values().flat_map(|design| &design.controls);
+        PLACES.with(|places| {
+            *places.borrow_mut() = controls
+                .map(|control| {
+                    let down = if control.kind == ControlKind::ListBox { 6.0 } else { control.height / 2.0 };
+                    (control.name.clone(), [control.left as i32 + 20, (control.top + down) as i32])
+                })
+                .collect()
+        });
+        placement = placement.with_context(calc_vba::LoadContext::default().with_calcforms());
+    }
+    calc_host_vba::prepare_with_forms(&placement, host, name, modules, designs, max_steps, backend)
+}
+
+/// The scripted input as a person's mouse and keys, for a form that is only drawn.
+#[derive(Default)]
+struct Person {
+    turns: RefCell<VecDeque<Turn>>,
+    /// The row of a list that a click chose, for a double click there.
+    row: Cell<i32>,
+}
+
+enum Turn {
+    Input(String),
+    /// Click the control unless the form answers that it has the focus.
+    ClickUnlessFocused(String),
+}
+
+impl Person {
+    fn next(&self, inputs: &RefCell<VecDeque<String>>) -> Option<String> {
+        loop {
+            match self.turns.borrow_mut().pop_front() {
+                Some(Turn::Input(turn)) => return Some(turn),
+                Some(Turn::ClickUnlessFocused(name)) => {
+                    if calc_vba::calcforms::take_answer().as_deref() == Some(name.as_str()) {
+                        continue;
+                    }
+                    let [x, y] = PLACES.with(|places| places.borrow()[&name]);
+                    return Some(format!("mouse\tmousedown\t{x}\t{y}\t1\t0"));
+                }
+                None => {}
+            }
+            let input: serde_json::Value = serde_json::from_str(&inputs.borrow_mut().pop_front()?).unwrap();
+            let text = |key: &str| input[key].as_str().unwrap_or_default().to_owned();
+            let mouse = |kind: &str, name: &str, row: i32| {
+                let [x, y] = PLACES.with(|places| places.borrow()[name]);
+                Turn::Input(format!("mouse\t{kind}\t{x}\t{}\t1\t0", y + 10 * row))
+            };
+            let key = |code: i32, shift: i32| Turn::Input(format!("key\tkeydown\t{code}\t{shift}"));
+            let name = text("control");
+            self.turns.borrow_mut().extend(match text("event").as_str() {
+                "change" => vec![
+                    Turn::Input("focus".into()),
+                    Turn::ClickUnlessFocused(name),
+                    key(65, 2),
+                    Turn::Input(format!("char\t{}", text("value"))),
+                ],
+                // The press moves the focus; the click that follows it in the script is another.
+                "focus" => vec![mouse("mousedown", &text("focus"), 0)],
+                "click" => vec![mouse("mousedown", &name, 0), mouse("mouseup", &name, 0)],
+                "select" => {
+                    self.row.set(input["index"].as_i64().unwrap() as i32);
+                    vec![mouse("mousedown", &name, self.row.get()), mouse("mouseup", &name, self.row.get())]
+                }
+                "dblclick" => vec![mouse("dblclick", &name, self.row.get()), mouse("mouseup", &name, self.row.get())],
+                "key" => vec![match text("key").as_str() {
+                    "Escape" => key(27, 0),
+                    "Enter" => key(13, 0),
+                    "o" => key(79, if input["alt"] == true { 4 } else { 0 }),
+                    other => panic!("no key code for {other}"),
+                }],
+                "close" => vec![Turn::Input("close".into())],
+                other => panic!("no input for {other}"),
+            });
+        }
+    }
+}
 
 impl FormPresenter for Presenter {
     fn present(&self, form: &FormWindow) -> Result<Rc<dyn FormView>, String> {
         self.0.models.borrow_mut().push(form.model.clone().unwrap_or_default());
         self.0.places.borrow_mut().push((form.start_up_position, form.geometry[0], form.geometry[1]));
         self.0.open.set(true);
-        Ok(Rc::new(View(self.0.clone())))
+        assert_eq!(form.drawn, on_calcforms());
+        Ok(Rc::new(View(self.0.clone(), form.drawn.then(Person::default))))
     }
 }
 
@@ -58,9 +160,15 @@ impl FormView for View {
         self.0.corner.get()
     }
     fn next_input(&self) -> Result<Option<String>, String> {
+        if let Some(person) = &self.1 {
+            return Ok(person.next(&self.0.inputs));
+        }
         Ok(self.0.inputs.borrow_mut().pop_front())
     }
     fn try_input(&self) -> Result<Option<String>, String> {
+        if let Some(person) = &self.1 {
+            return Ok(person.next(&self.0.inputs));
+        }
         Ok(self.0.inputs.borrow_mut().pop_front())
     }
 }
@@ -179,7 +287,7 @@ fn run_from(inputs: &[&str], backend: calc_vba::Backend, from: From) -> (HostSes
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Forms.xlsm", &modules, &designs, 1_000_000, Some(backend),
     )
     .unwrap();
@@ -216,7 +324,7 @@ fn dc_3ir9d_typing_and_clicking_runs_the_form_handlers_and_the_macro_goes_on() {
         assert!(failures.failures.is_empty(), "{backend:?}: {failures:?}");
         let [model] = script.models.borrow().clone().try_into().unwrap();
         for name in ["NameLabel", "NameBox", "RushCheck", "ColourList", "OkButton", "CancelButton"] {
-            assert!(model.contains(&format!("\"name\":\"{name}\"")), "{model}");
+            assert!(on_calcforms() || model.contains(&format!("\"name\":\"{name}\"")), "{model}");
         }
         assert_eq!(
             (1..=5).map(|row| cell(&session, row)).collect::<Vec<_>>(),
@@ -226,7 +334,11 @@ fn dc_3ir9d_typing_and_clicking_runs_the_form_handlers_and_the_macro_goes_on() {
         );
         // The window saw Initialize's list and the label the Change handler wrote.
         let posts = script.posts.borrow();
-        assert!(posts.iter().any(|post| post.contains("\"Hello Ada\"")), "{posts:?}");
+        if on_calcforms() {
+            assert!(posts.len() > 4 && posts.iter().all(|post| post.contains("\"scene\"")), "{posts:?}");
+        } else {
+            assert!(posts.iter().any(|post| post.contains("\"Hello Ada\"")), "{posts:?}");
+        }
         assert!(!script.open.get());
     }
 }
@@ -343,7 +455,7 @@ fn dc_3ir9d_values_set_from_code_raise_change_and_click_as_excel_does() {
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("UserForm1".to_owned(), design)]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Events.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
     )
     .unwrap();
@@ -446,7 +558,7 @@ fn the_close_box_and_unload_me_end_the_form_and_hide_keeps_it(backend: calc_vba:
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Life.xlsm", &modules, &designs, 1_000_000, Some(backend),
     )
     .unwrap();
@@ -531,7 +643,7 @@ fn dc_3ir9d_row_source_and_control_source_bind_controls_to_cells() {
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), design)]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Bound.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
     )
     .unwrap();
@@ -547,7 +659,7 @@ fn dc_3ir9d_row_source_and_control_source_bind_controls_to_cells() {
         )
     );
     let posts = script.posts.borrow();
-    assert!(script.models.borrow()[0].contains("\"Red\""), "{:?}", script.models.borrow());
+    assert!(on_calcforms() || script.models.borrow()[0].contains("\"Red\""), "{:?}", script.models.borrow());
     drop(posts);
 }
 
@@ -572,7 +684,7 @@ fn dc_3ir9d_a_member_of_an_unloaded_form_loads_it_first() {
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Load.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
     )
     .unwrap();
@@ -621,7 +733,7 @@ End Function
         let runtime = calc_host::automation::HostRuntime::new();
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
         let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
-        let project = calc_host_vba::prepare_with_forms(
+        let project = prepare_with_forms(
             &placement, session.host(), "Default.xlsm", &modules, &designs, 1_000_000, Some(backend),
         )
         .unwrap();
@@ -681,7 +793,7 @@ End Function
         let runtime = calc_host::automation::HostRuntime::new();
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
         let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
-        let project = calc_host_vba::prepare_with_forms(
+        let project = prepare_with_forms(
             &placement, session.host(), "ByRef.xlsm", &modules, &designs, 1_000_000, Some(backend),
         )
         .unwrap();
@@ -761,7 +873,7 @@ End Function
         let runtime = calc_host::automation::HostRuntime::new();
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
         let designs = BTreeMap::from([("OrderForm".to_owned(), design.clone())]);
-        let project = calc_host_vba::prepare_with_forms(
+        let project = prepare_with_forms(
             &placement, session.host(), "Heard.xlsm", &modules, &designs, 1_000_000, Some(backend),
         )
         .unwrap();
@@ -799,7 +911,7 @@ fn dc_3ir9d_a_failed_macro_ends_its_modeless_form() {
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Fail.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
     )
     .unwrap();
@@ -855,7 +967,7 @@ fn dc_3ir9d_query_close_can_keep_the_form_up() {
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Query.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
     )
     .unwrap();
@@ -949,7 +1061,7 @@ fn dc_3ir9d_focus_runs_enter_exit_and_the_update_events_as_excel_does() {
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), design)]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Focus.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
     )
     .unwrap();
@@ -966,7 +1078,7 @@ fn dc_3ir9d_focus_runs_enter_exit_and_the_update_events_as_excel_does() {
     );
     assert_eq!(cell(&session, 2).as_deref(), Some("TRUE"));
     // The window was told the focus stayed in the box whose BeforeUpdate cancelled.
-    assert!(script.posts.borrow().iter().any(|post| post.contains("\"focus\":\"NameBox\"")), "{:?}", script.posts.borrow());
+    assert!(on_calcforms() || script.posts.borrow().iter().any(|post| post.contains("\"focus\":\"NameBox\"")), "{:?}", script.posts.borrow());
 }
 
 /// What Excel 20625 does after `Unload Me` inside a handler (frm1 windows-answers-2 item 7): the
@@ -1021,7 +1133,7 @@ fn a_handler_goes_on_with_the_form_it_unloaded(backend: calc_vba::Backend) {
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Dead.xlsm", &modules, &designs, 1_000_000, Some(backend),
     )
     .unwrap();
@@ -1105,7 +1217,7 @@ fn dc_3ir9d_a_control_source_takes_the_text_when_the_focus_leaves() {
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), design)]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Source.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
     )
     .unwrap();
@@ -1113,10 +1225,13 @@ fn dc_3ir9d_a_control_source_takes_the_text_when_the_focus_leaves() {
     let record = project.run_procedure(&mut session, "Module1.Go", &[]);
     calc_vba::forms::set_form_presenter(None);
     assert!(matches!(record.outcome, calc_host_vba::Outcome::Success(_)), "{:?} {:?}", record.outcome, cell(&session, 1));
+    // Escape takes the typed text back. CalcForms raises Change for that, as Excel answered in
+    // CalcForms' oxforms-jbjp.123; DNA Calc's own forms do not.
+    let back = if on_calcforms() { "Change(5:5) " } else { "" };
     assert_eq!(
-        cell(&session, 1).as_deref(),
-        Some(
-            "Change(57:5) Cancel(5) Change(cell:cell) Change(77:cell) QueryClose(cell) BeforeUpdate(77) \
+        cell(&session, 1).unwrap(),
+        format!(
+            "Change(57:5) {back}Cancel(5) Change(cell:cell) Change(77:cell) QueryClose(cell) BeforeUpdate(77) \
              Change(88:77) BeforeUpdate(88) QueryClose(88) "
         )
     );
@@ -1156,7 +1271,7 @@ fn a_macro_loads_and_unloads_a_form_it_never_shows() {
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Load.xlsm", &modules, &designs, 1_000_000, Some(calc_vba::Backend::Interpreter),
     )
     .unwrap();
@@ -1220,7 +1335,7 @@ End Sub
     let runtime = calc_host::automation::HostRuntime::new();
     let placement = calc_host_vba::Placement::new_book_in(&runtime);
     let designs = BTreeMap::from([("OrderForm".to_owned(), order_form())]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Forms.xlsm", &modules, &designs, 1_000_000, Some(backend),
     )
     .unwrap();
@@ -1308,7 +1423,7 @@ End Sub
     let mut design = order_form();
     design.start_up_position = 2;
     let designs = BTreeMap::from([("OrderForm".to_owned(), design)]);
-    let project = calc_host_vba::prepare_with_forms(
+    let project = prepare_with_forms(
         &placement, session.host(), "Place.xlsm", &modules, &designs, 1_000_000, Some(backend),
     )
     .unwrap();
@@ -1342,6 +1457,9 @@ End Sub
         ],
         "{backend:?}"
     );
+    if on_calcforms() {
+        return;
+    }
     let opened: Vec<serde_json::Value> =
         script.models.borrow().iter().map(|model| serde_json::from_str(model).unwrap()).collect();
     let positions: Vec<_> = opened.iter().filter_map(|model| model["startUp"].as_i64()).collect();

@@ -1,0 +1,46 @@
+{
+  "case": "undo-shows-the-value-again",
+  "description": "after step 4 [\"undo\"]: S!B2 =1 shows None, stale, never calculated (AwaitingRecalc)",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "change/by-hand",
+    "case": "undo-shows-the-value-again",
+    "detail": "after step 4 [\"undo\"]: S!B2 =1 shows None, stale, never calculated (AwaitingRecalc)",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "settled",
+    "seed": 777,
+    "signature": "settled | no value under manual calculation | calc-mode calculate set undo | =N"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "S!B2",
+      1
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "undo"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "B2": "=1"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

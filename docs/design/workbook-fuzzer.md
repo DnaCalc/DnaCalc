@@ -33,8 +33,8 @@ as it is, and a case whose right answer only Excel knows goes to Excel without b
 | Property | What must hold | What it catches |
 |---|---|---|
 | sound | No panic, no failed recalculation, no step that ends the process | Crashes, broken scheduling |
-| settled | After an automatic recalculation no formula is stale or without a value | Lost invalidations |
-| refusal | A refused step changes nothing | Half-made edits |
+| settled | After an automatic recalculation, and after Calculate, no formula is stale or without a value; under manual calculation a formula always shows a value | Lost invalidations, values lost by an edit or an undo |
+| refusal | A refused step changes nothing, and steps Excel always takes (a sheet deleted, moved or renamed, a calculation) are not refused | Half-made edits, missing features |
 | fresh | After each step the values are those of the same workbook built anew | Incremental recalculation |
 | threads | Four calculation threads give what one gives | Races, order in the parallel scheduler |
 | slices | A calculation stopped after every cell gives what an unbroken one gives | Suspended and resumed work |
@@ -42,7 +42,7 @@ as it is, and a case whose right answer only Excel knows goes to Excel without b
 | order | Entering cells one by one gives what entering them at once gives | Dependencies on cells entered later |
 | save | The saved file opens, and calculates to the same values and formulas | Writer and reader |
 | followed | A client sent only changes holds what one that asks for every cell gets | The grid's updates |
-| undo | Undoing every step gives each earlier state, redoing gives each later one | History |
+| undo | Undoing every step gives each earlier state, redoing gives each later one, and no cell loses its value on the way | History |
 | there-and-back | Inserting and deleting a row, or renaming a sheet and back, changes nothing | Structural edits, formula text |
 | reentry | The formula text a cell shows, entered again, gives the same formula and value | The formula bar, parser and printer |
 | modelled | Each step the recalculation's scheduler takes is one the TLA+ model of the scheduler allows | Scheduling the model rules out |
@@ -52,7 +52,7 @@ arrays that feed themselves. These are counted as `left_out`.
 
 ## How it searches
 
-- **Making.** Sixteen kinds of formula and twenty-six kinds of step (undo and redo among them), with few cells, few sheets and small numbers, so that
+- **Making.** Sixteen kinds of formula and thirty-one kinds of step (undo and redo among them), with few cells, few sheets and small numbers, so that
   things meet: ranges overlap, spills hit constants, a deleted row holds a precedent.
 - **Manual calculation.** A quarter of the cases run some of their steps under manual calculation, so that values stay
   out of date through many edits.
