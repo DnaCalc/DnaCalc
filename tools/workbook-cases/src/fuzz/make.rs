@@ -217,7 +217,7 @@ const FORMS: [(&str, &[&str]); 16] = [
 ];
 
 /// The kinds of step, and how often each is taken in a case made around something else.
-const STEPS: [(&str, u32); 24] = [
+const STEPS: [(&str, u32); 26] = [
     ("set", 30),
     ("formula", 18),
     ("clear", 6),
@@ -239,12 +239,15 @@ const STEPS: [(&str, u32); 24] = [
     ("rename-name", 1),
     ("table-resize", 2),
     ("calc-mode", 2),
+    ("undo", 6),
+    ("redo", 3),
     ("calculate", 2),
     ("calculate-sheet", 1),
     ("calculate-range", 1),
 ];
 
-const CHANGES: [&str; 6] = [
+const CHANGES: [&str; 7] = [
+    "by-hand",
     "add-step",
     "drop-steps",
     "repeat-steps",
@@ -756,13 +759,34 @@ pub(crate) fn make(arm: &str, held: Option<(&Case, &Case)>, rng: &mut Rng) -> Ca
         let step = maker.step();
         case.steps.push(step);
     }
+    if maker.rng.percent(25) {
+        by_hand(&mut case.steps, maker.rng);
+    }
     case
+}
+
+/// Puts a run of the steps under manual calculation, with a calculation now and then: what is out of date
+/// then lives through many edits, which it does not under automatic calculation.
+fn by_hand(steps: &mut Vec<Vec<Value>>, rng: &mut Rng) {
+    let from = rng.below(steps.len() / 2 + 1);
+    let mut after = steps.split_off(from);
+    steps.push(vec![json!("calc-mode"), json!("manual")]);
+    for step in after.drain(..) {
+        steps.push(step);
+        if rng.percent(20) {
+            steps.push(vec![json!("calculate")]);
+        }
+    }
+    if rng.percent(40) {
+        steps.push(vec![json!("calc-mode"), json!("automatic")]);
+    }
 }
 
 fn changed(change: &str, case: &Case, other: &Case, rng: &mut Rng) -> Case {
     let mut next = case.clone();
     let steps = next.steps.len();
     match change {
+        "by-hand" => by_hand(&mut next.steps, rng),
         "drop-steps" if steps > 1 => {
             let first = rng.below(steps);
             let count = 1 + rng.below((steps - first).min(4));

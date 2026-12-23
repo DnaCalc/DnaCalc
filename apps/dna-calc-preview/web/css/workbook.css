@@ -1491,6 +1491,15 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
     background: var(--dna-paper);
     color: var(--dna-ink);
 }
+/* A view's own menu at the point of a right click: one open menu, without the bar and the button that hold it. */
+.dna-context-menu { position: fixed; z-index: 60; }
+.dna-context-menu > .dna-bar { display: block; min-block-size: 0; padding: 0; border: 0; background: none; }
+.dna-context-menu > .dna-bar > .dna-bar-entry { display: block; }
+.dna-workbook .dna-context-menu > .dna-bar > .dna-bar-entry > .dna-bar-item { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.dna-context-menu > .dna-bar > .dna-bar-entry > .dna-bar-menu { inset-block-start: 0; }
+.dna-workbook .dna-context-menu .dna-bar-menu { padding: 0.2rem; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
+.dna-workbook .dna-context-menu .dna-bar-menu .dna-bar-item { border-color: transparent; background: none; color: var(--dna-ink); }
+.dna-workbook .dna-context-menu .dna-bar-menu .dna-bar-item:is(:hover, :focus-visible), .dna-workbook .dna-context-menu .dna-bar-menu [data-open=true] > .dna-bar-item { background: var(--dna-paper-2); }
 /* A menu of colors: what applies none of them, then the colors eight to a row. */
 .dna-bar-menu[data-palette] { grid-template-columns: repeat(8, max-content); gap: 0.1rem; min-inline-size: 0; }
 /* Excel's ten standard colors in one row. */

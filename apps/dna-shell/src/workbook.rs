@@ -696,6 +696,7 @@ pub fn probe(session: Session) -> serde_json::Value {
         "companion": session.staged(Slot::Companion).map(|view| view.0),
         "arrangement": arrangement::probe(session),
         "quick_access": quick_access::probe(session),
+        "context_menu": dna_kit::command_bar::view_menu_probe(session),
         "composition": start_check::probe(session),
         "selection_targets": session.selection_targets(),
         "arranging": arranging::probe(session),
@@ -1207,6 +1208,7 @@ pub fn workbook(
             {file_control}
             {file_page::view(session, stage_node)}
             {dna_kit::workbook_open::mount(session)}
+            {dna_kit::command_bar::view_menu(session)}
             {dna_kit::dialog::mount(session)}
             {chrome.macros.mount(session)}
             {dna_kit::dialog::mount_prompts(session)}

@@ -10,7 +10,7 @@ use calc_doc::blank_package_for_sheets;
 use calc_host::value::CellKey;
 use calc_host::{
     CalcMode, CellEdit, HostOptions, HostSession, HostState, MemorySource, OpenPolicy, PackageRead,
-    SkinIntent, TableChange, WorkBudget, WorkbookCommand,
+    SavePolicy, SkinIntent, TableChange, WorkBudget, WorkbookCommand,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -27,6 +27,8 @@ pub(crate) struct Way {
     pub one_by_one: bool,
     /// Everything calculated again, dependencies included, after every step.
     pub rebuild: bool,
+    /// The workbook built, saved and opened again before the steps, as a user comes to it.
+    pub loaded: bool,
 }
 
 /// The workbook after a step.
@@ -40,7 +42,7 @@ pub(crate) struct State {
     /// What stopped a calculation.
     pub trouble: Option<String>,
     /// The workbook holds a circular reference, or an array whose cells feed itself, which is refused when it does
-    /// not settle: what is then shown depends on the way there.
+    /// not settle, or its calculation failed: what is then shown depends on the way there.
     pub circular: bool,
     /// Undo entries.
     pub depth: usize,
@@ -93,7 +95,8 @@ pub(crate) fn state_of(
             .sheets
             .iter()
             .flat_map(|s| s.cells.values())
-            .any(unsettled);
+            .any(unsettled)
+        || drive.trouble.is_some();
     Ok(State {
         book,
         definitions,
@@ -302,6 +305,11 @@ pub(crate) fn start(case: &Case, way: Way) -> Result<Run, String> {
     if way.rebuild {
         take(&mut session, &[json!("calculate-rebuild")], &mut drive)?;
     }
+    let mut saved = Vec::new();
+    // A save that is refused is another property's to judge.
+    if way.loaded && session.save(&SavePolicy::default(), &mut saved).is_ok() {
+        session = open(saved, way)?;
+    }
     let states = vec![state_of(&session, drive, None)?];
     Ok(Run {
         session,
@@ -313,9 +321,15 @@ pub(crate) fn start(case: &Case, way: Way) -> Result<Run, String> {
 /// Runs the whole case.
 pub(crate) fn run(case: &Case, way: Way) -> Result<Run, String> {
     let mut run = start(case, way)?;
+    let built = run.session.history_depth().0;
     for step in &case.steps {
         let mut drive = Drive::default();
-        let refused = take(&mut run.session, step, &mut drive).err();
+        // The entries that built the workbook are no part of the user's history.
+        let refused = if step[0] == "undo" && run.session.history_depth().0 <= built {
+            Some("there is nothing to undo".to_owned())
+        } else {
+            take(&mut run.session, step, &mut drive).err()
+        };
         if way.rebuild && !run.states.last().is_some_and(|state| state.book.manual) {
             take(&mut run.session, &[json!("calculate-rebuild")], &mut drive)?;
         }
@@ -420,12 +434,13 @@ pub(crate) fn difference(a: &State, b: &State, except: Except) -> Result<Option<
             if except.values {
                 continue;
             }
+            // A value from a file is not marked when an edit under manual calculation leaves it behind.
             let shown = |cell: Option<&DnaCell>| match cell {
                 None => "nothing".to_owned(),
                 Some(cell) => match &cell.standing {
                     Standing::Refused(_) => "refused".to_owned(),
                     standing => {
-                        let held = matches!(standing, Standing::Held(_))
+                        let held = (matches!(standing, Standing::Held(_)) && !except.uncalculated)
                             .then_some(" (stale)")
                             .unwrap_or_default();
                         format!("{}{held}", cell.value.as_deref().unwrap_or("nothing"))

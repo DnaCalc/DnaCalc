@@ -478,7 +478,7 @@ fn hostile_xml_in_every_xml_part_of_the_rich_workbooks_costs_a_bounded_amount() 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_pun36_many_shared_string_cells_and_vba_code_names_stay_within_linear_budget() {
-    // Regression for case 62 hang found by `cargo xtask fuzz readers`: a sheet with thousands of
+    // Regression for case 62 hang found by the reader fuzzer (`cargo xtask workbook-fuzz files`): a sheet with thousands of
     // plain `t="s"` cells and namespace-rich `<worksheet>` previously rebuilt inherited-namespace
     // XML fragments and spun up a fresh XML reader per cell in `save::text_sources`, then re-parsed
     // every `<c>` in `LoadedWorkbook::vba_document_names`.

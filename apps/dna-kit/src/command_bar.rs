@@ -34,6 +34,8 @@ pub enum BarKind {
     Toolbar,
     /// A toolbar that keeps every entry: a ribbon group is as wide as what it holds and never folds.
     Group,
+    /// One menu that stands open at a point of the window, for a right click. It is gone when it closes.
+    Context,
 }
 
 impl BarKind {
@@ -41,11 +43,12 @@ impl BarKind {
         match self {
             Self::Menu | Self::ViewMenu => "menu-bar",
             Self::Toolbar | Self::Group => "toolbar",
+            Self::Context => "context-menu",
         }
     }
 
     fn menus(self) -> bool {
-        matches!(self, Self::Menu | Self::ViewMenu)
+        matches!(self, Self::Menu | Self::ViewMenu | Self::Context)
     }
 }
 
@@ -247,6 +250,93 @@ pub fn command_bar(session: Session, id: String, kind: BarKind, label: String, t
 pub fn command_bar_with(
     session: Session, id: String, kind: BarKind, label: String, tree: Vec<CommandNode>, checked: Checked,
 ) -> AnyView {
+    bar_view(session, id, kind, label, tree, checked, None)
+}
+
+/// The menu a view declares for something that was right-clicked, while it is open.
+#[derive(Clone, Copy, Default)]
+struct ViewMenu(RwSignal<Option<OpenViewMenu>>);
+
+#[derive(Clone, PartialEq)]
+struct OpenViewMenu {
+    serial: u64,
+    target: String,
+    at: (i32, i32),
+    entries: Vec<CommandNode>,
+}
+
+/// Opens the menu that the view with the keys declares for `target` (`cell`, `row`, `column`, `sheet-tab`) at a
+/// point of the window. False when it is a view the window was built with, or its document declares none: the
+/// caller then shows its own menu, or none.
+pub fn open_view_menu(session: Session, target: &str, at: (i32, i32)) -> bool {
+    let Some(entries) = untrack(|| session.document())
+        .and_then(|document| document.manifest.chrome.context_menus.get(target).cloned())
+        .filter(|entries| !entries.is_empty())
+    else {
+        return false;
+    };
+    let state = session.local::<ViewMenu>().0;
+    let serial = state.with_untracked(|open| open.as_ref().map_or(0, |open| open.serial)).wrapping_add(1);
+    state.set(Some(OpenViewMenu { serial, target: target.to_owned(), at, entries }));
+    true
+}
+
+/// What the probe says of the open menu of a view: its target, or nothing.
+pub fn view_menu_probe(session: Session) -> Value {
+    session.local::<ViewMenu>().0.with_untracked(|open| match open {
+        Some(open) => json!({ "target": open.target, "entries": open.entries.len() }),
+        None => Value::Null,
+    })
+}
+
+/// The place where a view's own context menu shows. The window mounts it once.
+pub fn view_menu(session: Session) -> impl IntoView {
+    let state = session.local::<ViewMenu>().0;
+    // Another view has other menus.
+    Effect::new(move |seen: Option<calc_skin::ViewId>| {
+        let view = session.view();
+        if seen.is_some_and(|seen| seen != view) {
+            state.set(None);
+        }
+        view
+    });
+    move || state.get().map(|open| {
+        let serial = open.serial;
+        let closed = Callback::new(move |()| {
+            if state.with_untracked(|now| now.as_ref().is_some_and(|now| now.serial == serial)) {
+                state.set(None);
+            }
+        });
+        context_menu(session, format!("view/{}", open.target), format!("Menu of a {}", open.target.replace('-', " ")), open.entries, open.at, closed)
+    })
+}
+
+/// The one entry of a context menu's bar: the menu itself, which is drawn open and without its own button.
+const CONTEXT_ROOT: &str = "context";
+
+/// A menu of command nodes at a point of the window, open from the start, with the keys on its first entry.
+/// `closed` runs once, when the menu closes: after a choice, Escape, or a press anywhere else. The keys go
+/// back to where they were.
+pub fn context_menu(
+    session: Session, id: String, label: String, entries: Vec<CommandNode>, at: (i32, i32), closed: Callback<()>,
+) -> AnyView {
+    let root = CommandNode { children: entries, ..CommandNode::of(CONTEXT_ROOT, NodeKind::Menu, &label) };
+    let (x, y) = at;
+    let name = id.clone();
+    view! {
+        <div class="dna-context-menu" data-dnacalc="view-context-menu" data-menu=name
+            style:left=format!("{x}px") style:top=format!("{y}px")
+            on:contextmenu=|event| event.prevent_default()>
+            {bar_view(session, id, BarKind::Context, label, vec![root], std::rc::Rc::new(|_| None), Some(closed))}
+        </div>
+    }
+    .into_any()
+}
+
+fn bar_view(
+    session: Session, id: String, kind: BarKind, label: String, tree: Vec<CommandNode>, checked: Checked,
+    closed: Option<Callback<()>>,
+) -> AnyView {
     let checked = StoredValue::new_local(checked);
     let all = StoredValue::new(tree);
     let fit = RwSignal::new(usize::MAX);
@@ -319,7 +409,7 @@ pub fn command_bar_with(
                 theme.with(|theme| with_theme(tree, theme)),
                 |tree, (gallery, styles)| style_gallery::with_styles(&tree, *gallery, styles),
             )),
-            BarKind::Menu | BarKind::ViewMenu => tree.clone(),
+            BarKind::Menu | BarKind::ViewMenu | BarKind::Context => tree.clone(),
         })
     });
     let root = NodeRef::<leptos::html::Div>::new();
@@ -430,6 +520,36 @@ pub fn command_bar_with(
         focus_current();
         true
     };
+    if let Some(closed) = closed {
+        // The menu opens as it is drawn. From then on, the first time nothing of it is open it is over.
+        let opened = StoredValue::new(false);
+        Effect::new(move |_| {
+            if root.get().is_none() || opened.get_value() {
+                return;
+            }
+            let tree = shown.get_untracked();
+            nav.update(|nav| {
+                nav.close_all();
+                nav.focus_node(&tree, CONTEXT_ROOT);
+                nav.descend(&tree);
+            });
+            opened.set_value(true);
+            focus_current();
+        });
+        let over = StoredValue::new(false);
+        Effect::new(move |_| {
+            let open = nav.with(|nav| !nav.open.is_empty());
+            if !open && opened.get_value() && !over.get_value() {
+                over.set_value(true);
+                // A dialog the choice opened may have the keys by now. They go back only from the menu itself.
+                let here = root.get_untracked().is_some_and(|bar| bar.contains(document().active_element().as_deref()));
+                if here && let Some(previous) = came_from.try_get_value().flatten() {
+                    let _ = previous.focus();
+                }
+                closed.run(());
+            }
+        });
+    }
     if kind == BarKind::ViewMenu {
         Effect::new(move |seen: Option<u64>| {
             let (count, letter) = session.menu_call();

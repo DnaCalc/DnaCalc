@@ -159,4 +159,12 @@ Excel 16.0.20625, 2026-12-23, `commands.tsv`. The ribbon's own commands (`Comman
 - Sort commands are grey without "Sort". With "Sort" ticked they are enabled: with all cells of the range unlocked the sort is done and
   Ctrl+Z takes it back; with all cells or a single one locked, the message. "Use AutoFilter" makes no difference.
 
-Not answered yet: the filter arrows, right-click > Filter, Format Painter on the protected sheet, and parts 2 to 5, 7 and 8.
+**The filter arrow** (`filter-arrow.tsv`; Alt+Down on the header, then the menu's letters; the same on a range and on a table)
+
+- With nothing ticked the arrow does nothing: no menu and no message.
+- With "Use AutoFilter" ticked the menu opens with the same items enabled as on an unprotected sheet, the sorts too. Clear Filter works, and Ctrl+Z is offered.
+- With "Use AutoFilter" but not "Sort", choosing a sort does nothing and says nothing.
+- With both ticked the sort is taken when all cells are unlocked (read from Undo; the visible values were equal). With one locked cell in the range: the message.
+
+Not answered yet: the value list and the Text, Number and color filters from the arrow, right-click > Filter, Format Painter on the protected
+sheet, and parts 2 to 5, 7 and 8.
