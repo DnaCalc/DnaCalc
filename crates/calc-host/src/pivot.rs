@@ -914,26 +914,33 @@ fn leave_label_formats(host: &HostState, before: &PivotState, cache: u32, format
 }
 
 /// The row labels of a PivotTable in compact form, each with its indent. Excel aligns them all left, a grand total and an
-/// empty line too, and indents a label once for each field outside its own (all 343 tables of the Excel-saved workbooks
-/// in tests/fixtures). Labels in outline or tabular form, and the only row of a table without row fields, have none.
+/// empty line too, and indents a label once for each field outside its own in the same column (all tables of the
+/// Excel-saved workbooks in tests/fixtures). Fields inside Values can have the next column. Without a row field of the
+/// source, or with one in outline or tabular form, no label is aligned.
 fn label_indents(table: &PivotTable) -> impl Iterator<Item = (CellKey, u32)> + '_ {
     let size = |name: &str| table.location.get(name).and_then(|size| size.parse::<u32>().ok()).unwrap_or(0);
     let on = |attributes: &BTreeMap<String, String>, name: &str| {
         attributes.get(name).is_none_or(|value| !matches!(value.as_str(), "0" | "false"))
     };
-    let compact = !table.row_fields.is_empty()
-        && size("firstDataCol") == 1
-        && table.row_fields.iter().filter_map(|&field| table.fields.get(usize::try_from(field).ok()?))
-            .all(|field| on(&field.attributes, "compact") && on(&field.attributes, "outline"));
+    let mut fields = table.row_fields.iter().filter_map(|&field| table.fields.get(usize::try_from(field).ok()?)).peekable();
+    let compact = size("firstDataCol") > 0 && fields.peek().is_some() && fields.all(|field| on(&field.attributes, "compact") && on(&field.attributes, "outline"));
+    // The first level that stands in the second column.
+    let values = table.row_fields.iter().position(|&field| field == -2);
+    let second = values.filter(|_| size("firstDataCol") > 1).map_or(u32::MAX, |at| at as u32 + 1);
     let first = table.area.first();
     let top = first.row() + size("firstDataRow");
-    table.row_items.iter().zip(top..).filter(move |_| compact).filter_map(move |(item, row)| {
-        let indent = match item.kind.as_str() {
+    table.row_items.iter().zip(top..).filter(move |_| compact).flat_map(move |(item, row)| {
+        let last = match item.kind.as_str() {
             "grand" | "blank" => 0,
             _ => (item.repeat + item.indexes.len() as u32).saturating_sub(1),
         };
-        let at = CellKey::new(first.sheet(), row, first.column()).ok()?;
-        table.area.contains(at).then_some((at, indent))
+        let inner = (last >= second).then(|| (1, last - second));
+        // Values and what is outside it stand on the line of the first item inside.
+        let outer = (last < second || item.repeat < second).then(|| (0, last.min(second.saturating_sub(1))));
+        [outer, inner].into_iter().flatten().filter_map(move |(column, indent)| {
+            let at = CellKey::new(first.sheet(), row, first.column() + column).ok()?;
+            table.area.contains(at).then_some((at, indent))
+        })
     })
 }
 
@@ -1249,7 +1256,7 @@ pub(crate) fn prepare_set_layout(
     if selected.page_fields.iter().any(|p| selected.fields.get(p.field as usize).is_none()) {
         return Err(fail("Invalid report filter field"));
     }
-    if !old_pages.is_empty()
+    if !old_pages.is_empty() && !selected.collapsed
         && (selected.location.get("rowPageCount") != Some(&old_pages.len().to_string())
             || selected.location.get("colPageCount").map(String::as_str) != Some("1")
             || selected
@@ -1277,7 +1284,6 @@ pub(crate) fn prepare_set_layout(
             ));
         }
     }
-    let pages_changed = pages != old_pages;
     let cache = before
         .caches
         .caches
@@ -1426,20 +1432,9 @@ pub(crate) fn prepare_set_layout(
             }
         }
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked)?;
     collapse(&mut after, &blocked);
-    let page_edits = if pages_changed {
-        if blocked.iter().any(|(blocked, _)| blocked.as_str() == part)
-            && !(old_pages.is_empty() && pages.is_empty())
-        {
-            return Err(unmeasured(
-                "A report filter on a pivot without room for its output is not modelled",
-            ));
-        }
-        page_block_edits(host, &after, selected, &old_pages, &pages, &cache)?
-    } else {
-        Vec::new()
-    };
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
         .check_pivot_state(&after)
@@ -2041,12 +2036,14 @@ pub(crate) fn relayout_styled(
             }
         }
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, let_through)?;
-    if !blocked.is_empty() {
+    let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, let_through)?;
+    if before.tables().any(|table| !table.page_fields.is_empty() && blocked.iter().any(|(part, _)| *part == table.part)) {
         return Err(unmeasured(
-            "Changing a pivot without room for its output is not modelled",
+            "Changing a pivot with report filters without room for its output is not modelled",
         ));
     }
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked)?;
+    collapse(&mut after, &blocked);
     if let Some(now) = after.tables().find(|now| now.part == table.part) {
         general_values(host, table, now, &mut formats);
     }
@@ -2059,6 +2056,7 @@ pub(crate) fn relayout_styled(
         .filter(|t| t.cache_id == cache.id)
         .map(|t| CellEdit::Clear { area: t.area })
         .collect::<Vec<_>>();
+    edits.extend(page_edits);
     append_layout_formats(host, before, &after, cache.id, formats, &BTreeSet::new(), styles, &mut edits)?;
     edits.push(CellEdit::Pivots(Arc::new(after)));
     Ok(edits)
@@ -2088,8 +2086,9 @@ fn below_pages(first: CellKey, count: usize) -> Result<CellKey, String> {
 
 /// The cells of a report filter block: for each page field a row holding its caption and `(All)` in the first two
 /// columns of the table, the last such row two rows above the table (m5 lay-clean-page-product). The old block is
-/// cleared and the new one written as the plain cells a saved workbook holds there. A block that would leave the
-/// sheet or meet any cell that is not blank is not measured and is refused.
+/// cleared and the new one written as the plain cells a saved workbook holds there.
+///
+/// `None` when other cells are in the way.
 fn page_block_edits(
     host: &HostState,
     after: &PivotState,
@@ -2097,8 +2096,7 @@ fn page_block_edits(
     old_pages: &[u32],
     pages: &[u32],
     cache: &PivotCache,
-) -> Result<Vec<CellEdit>, String> {
-    let unmeasured = |detail: &str| format!("{detail} (dc-8wp.15)");
+) -> Result<Option<Vec<CellEdit>>, String> {
     let placed = after.tables().find(|table| table.part == before.part);
     let first = placed.unwrap_or(before).area.first();
     let block = |first: CellKey, count: usize| -> Result<Option<GridArea>, String> {
@@ -2127,7 +2125,7 @@ fn page_block_edits(
         edits.push(CellEdit::Clear { area: old });
     }
     let Some(new) = new else {
-        return Ok(edits);
+        return Ok(Some(edits));
     };
     // The block and the blank row under it must be empty (or the old block being replaced) and lie in no pivot.
     if host
@@ -2157,9 +2155,7 @@ fn page_block_edits(
             .sheet(new.sheet())
             .is_some_and(|s| s.merged_areas().iter().any(|m| overlaps(new, *m)))
     {
-        return Err(unmeasured(
-            "Cells above this pivot are in the way of its report filter; that case is not modelled",
-        ));
+        return Ok(None);
     }
     let text = |value: &str| {
         calc_doc_model::CellText::new(calc_value::ExcelText::from_utf16_code_units(
@@ -2193,12 +2189,15 @@ fn page_block_edits(
             input: text(caption)?,
         });
         // A chosen item stays in the cell as it stands there.
-        let chosen = placed.is_some_and(|table| table.page_fields.iter().any(|page| page.field == field && page.selected_item.is_some()));
-        let input = if chosen {
-            old.zip(old_pages.iter().position(|&page| page == field))
+        let chosen = placed.and_then(|table| Some((table, table.page_fields.iter().find(|page| page.field == field)?.selected_item?)));
+        let input = if let Some((table, chosen)) = chosen {
+            let shown = old.zip(old_pages.iter().position(|&page| page == field))
                 .and_then(|(old, row)| CellKey::new(old.first().sheet(), old.first().row() + row as u32, old.last().column()).ok())
-                .and_then(|at| host.model().cells(GridArea::cell(at)).into_iter().flatten().next().map(|(_, input)| input.clone()))
-                .ok_or_else(|| fail("The chosen item of a report filter is not in its cell"))?
+                .and_then(|at| host.model().cells(GridArea::cell(at)).into_iter().flatten().next().map(|(_, input)| input.clone()));
+            match shown {
+                Some(shown) => shown,
+                None => text(&calc_engine::pivot::item_label(table, cache, field as usize, chosen as usize).map_err(|issue| fail(issue.detail))?)?,
+            }
         } else {
             let items = placed.and_then(|table| table.fields.get(field as usize)).map_or(&[][..], |field| &field.items);
             let mut shown = items.iter().enumerate().filter(|(_, item)| item.kind == "data" && !item.hidden);
@@ -2212,6 +2211,44 @@ fn page_block_edits(
             }
         };
         edits.push(CellEdit::Set { at: item, input });
+    }
+    Ok(Some(edits))
+}
+
+/// The cells of the report filters when the tables of `cache` go from `before` to `after`. A table named by `blocked`
+/// takes its filters off the sheet. One whose filters have no room joins them: Excel 16.0.20625 shows #SPILL! at once,
+/// asks nothing, and leaves the cells in the way as they are (dc-2y7n7). A table that comes back brings its filters.
+fn settle_pages(
+    host: &HostState,
+    before: &PivotState,
+    after: &mut PivotState,
+    cache: &PivotCache,
+    blocked: &mut Vec<(String, String)>,
+) -> Result<Vec<CellEdit>, String> {
+    let pages = |table: &PivotTable| table.page_fields.iter().map(|page| page.field).collect::<Vec<u32>>();
+    let mut edits = Vec::new();
+    for table in before.tables().filter(|table| table.cache_id == cache.id) {
+        let Some(now) = after.tables().find(|now| now.part == table.part) else { continue };
+        let old = if table.collapsed { Vec::new() } else { pages(table) };
+        let is_blocked = blocked.iter().any(|(part, _)| *part == table.part);
+        if !is_blocked && old == pages(now) {
+            continue;
+        }
+        let new = if is_blocked { Vec::new() } else { pages(now) };
+        match page_block_edits(host, after, table, &old, &new, cache)? {
+            Some(changed) => {
+                edits.extend(changed);
+                let part = &table.part;
+                if let Some(now) = after.sheets.values_mut().flat_map(|sheet| &mut sheet.tables).find(|now| now.part == *part && !new.is_empty()) {
+                    now.location.insert("rowPageCount".into(), new.len().to_string());
+                    now.location.insert("colPageCount".into(), "1".into());
+                }
+            }
+            None => {
+                blocked.push((table.part.clone(), fail("Cells above this pivot are in the way of its report filters")));
+                edits.extend(page_block_edits(host, after, table, &old, &[], cache)?.unwrap_or_default());
+            }
+        }
     }
     Ok(edits)
 }
@@ -2862,18 +2899,7 @@ pub(crate) fn refresh_from(
         }
     }
     let mut blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
-    // A pivot that comes back from its one cell brings its report filters, or stays there while they have no room.
-    let mut page_edits = Vec::new();
-    for table in before.tables().filter(|table| table.cache_id == cache.id && table.collapsed && !table.page_fields.is_empty()) {
-        if blocked.iter().any(|(part, _)| *part == table.part) {
-            continue;
-        }
-        let pages: Vec<u32> = table.page_fields.iter().map(|page| page.field).collect();
-        match page_block_edits(host, &after, table, &[], &pages, &cache) {
-            Ok(edits) => page_edits.extend(edits),
-            Err(reason) => blocked.push((table.part.clone(), reason)),
-        }
-    }
+    let page_edits = settle_pages(host, before, &mut after, &cache, &mut blocked)?;
     collapse(&mut after, &blocked);
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
@@ -3369,7 +3395,8 @@ pub(crate) fn prepare_create_layout(
             &[],
             pages,
             &cache,
-        )?);
+        )?
+        .ok_or("Cells above the new pivot are in the way of its report filters (dc-8wp.15)")?);
     }
     let mut number_formats = layout.number_formats;
     number_formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
@@ -3391,6 +3418,7 @@ mod label_tests {
     fn dc_2y7n7__row_labels_are_aligned_as_in_each_workbook_excel_saved() {
         let mut folders = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pivot"))];
         let (mut tables, mut labels) = (0, 0);
+        let mut wrong = Vec::new();
         while let Some(folder) = folders.pop() {
             for entry in std::fs::read_dir(folder).unwrap() {
                 let path = entry.unwrap().path();
@@ -3409,15 +3437,22 @@ mod label_tests {
                     let top = table.location.get("firstDataRow").and_then(|size| size.parse::<u32>().ok()).unwrap_or(0);
                     tables += 1;
                     for row in table.area.first().row() + top..=table.area.last().row() {
-                        let at = CellKey::new(table.area.sheet(), row, table.area.first().column()).unwrap();
-                        let alignment = host.styles().cell_formats[host.cell_style(at) as usize].alignment.clone()
-                            .filter(|alignment| alignment.horizontal.is_some());
-                        assert_eq!(alignment, expected.get(&at).map(|&indent| label_alignment(indent)), "{path:?} {} row {row}", table.name);
-                        labels += expected.contains_key(&at) as usize;
+                        for column in 0..table.location.get("firstDataCol").and_then(|size| size.parse::<u32>().ok()).unwrap_or(0).max(1) {
+                            let at = CellKey::new(table.area.sheet(), row, table.area.first().column() + column).unwrap();
+                            let alignment = host.styles().cell_formats[host.cell_style(at) as usize].alignment.clone()
+                                .filter(|alignment| alignment.horizontal.is_some());
+                            let (excel, ours) = (alignment, expected.get(&at).map(|&indent| label_alignment(indent)));
+                            if excel != ours {
+                                let say = |alignment: Option<calc_doc_model::Alignment>| alignment.map(|alignment| alignment.indent.unwrap_or_default());
+                                wrong.push(format!("{path:?} {} row {row} column {column}: Excel {:?}, DNA Calc {:?}", table.name, say(excel), say(ours)));
+                            }
+                            labels += expected.contains_key(&at) as usize;
+                        }
                     }
                 }
             }
         }
+        assert!(wrong.is_empty(), "{} differences\n{}", wrong.len(), wrong.join("\n"));
         assert!(tables > 200 && labels > 1000, "{tables} tables, {labels} labels");
     }
 }

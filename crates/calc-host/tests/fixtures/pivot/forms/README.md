@@ -10,3 +10,5 @@ Made by Excel 16.0.20625 on 23 December 2026, region en-ZA, through its object m
   every "Show values as".
 
 `tests/pivot_forms.rs` refreshes each one and compares every cell, its number format and what the file says of the table.
+- `forms3.xlsx`: "Show values as" over zero, missing and equal totals, formats after a calculation is taken away, and one of
+  two PivotTables of the same data after Change Data Source. The totals of South are zero, and those of Q3 and Q4 too.

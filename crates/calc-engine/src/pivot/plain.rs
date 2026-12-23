@@ -99,9 +99,8 @@ impl<'a> ShowAs<'a> {
         Ok(Some(show))
     }
 
-    /// What the cell of the total at `down` and `across` shows; `None` leaves it empty. Measured on 18 PivotTables
-    /// of Excel 16.0.20625 (tests/fixtures/pivot/forms, dc-2y7n7). Shares of zero or of a missing total and ranks of
-    /// equal totals were not among them, and are refused.
+    /// What the cell of the total at `down` and `across` shows; `None` leaves it empty. Measured on 34 PivotTables
+    /// of Excel 16.0.20625 (tests/fixtures/pivot/forms, dc-2y7n7).
     fn value(&self, totals: &Totals, kind: &str, down: &[usize], across: &[usize]) -> Result<Option<CalcValue>, &'static str> {
         let number = |down: &[usize], across: &[usize]| {
             match totals.get(&(down.to_vec(), across.to_vec(), self.measure))?.result(kind).core_ref() {
@@ -110,10 +109,19 @@ impl<'a> ShowAs<'a> {
             }
         };
         let finite = |number: f64| Ok(Some(if number.is_finite() { CalcValue::number(number) } else { CalcValue::error(WorksheetErrorCode::Num) }));
-        let share = |part: Option<f64>, whole: Option<f64>| match (part, whole) {
-            (_, None | Some(0.0)) => Err("A share of a zero or missing total is not modelled"),
-            (None, _) => finite(0.0),
-            (Some(part), Some(whole)) => finite(part / whole),
+        let divided = |part: f64, whole: f64| {
+            if whole == 0.0 { Ok(Some(CalcValue::error(WorksheetErrorCode::Div0))) } else { finite(part / whole) }
+        };
+        // A share of a zero grand total is an error, also where the part itself is missing.
+        let share = |part: Option<f64>, whole: Option<f64>| match whole {
+            None => Err("A share of a missing total is not modelled"),
+            Some(whole) if whole != 0.0 && part.is_none() => finite(0.0),
+            Some(whole) => divided(part.unwrap_or(0.0), whole),
+        };
+        // A share of a zero or missing parent stays empty.
+        let of_parent = |part: Option<f64>, whole: Option<f64>| match whole {
+            None | Some(0.0) => Ok(None),
+            Some(whole) => part.map_or_else(|| finite(0.0), |part| finite(part / whole)),
         };
         let above = |path: &[usize]| path[..path.len().saturating_sub(1)].to_vec();
         let own = number(down, across);
@@ -121,11 +129,12 @@ impl<'a> ShowAs<'a> {
             "percentOfTotal" => return share(own, number(&[], &[])),
             "percentOfRow" => return share(own, number(down, &[])),
             "percentOfCol" => return share(own, number(&[], across)),
-            "percentOfParentRow" => return share(own, number(&above(down), across)),
-            "percentOfParentCol" => return share(own, number(down, &above(across))),
+            "percentOfParentRow" => return of_parent(own, number(&above(down), across)),
+            "percentOfParentCol" => return of_parent(own, number(down, &above(across))),
             "index" => return match (own, number(&[], &[]), number(down, &[]), number(&[], across)) {
-                (own, Some(all), Some(row), Some(column)) if row != 0.0 && column != 0.0 => finite(own.unwrap_or(0.0) * all / row / column),
-                _ => Err("An index over a zero or missing total is not modelled"),
+                (_, Some(_), Some(row), Some(column)) if row == 0.0 || column == 0.0 => divided(0.0, 0.0),
+                (own, Some(all), Some(row), Some(column)) => finite(own.unwrap_or(0.0) * all / row / column),
+                _ => Err("An index over a missing total is not modelled"),
             },
             _ => {}
         }
@@ -141,20 +150,30 @@ impl<'a> ShowAs<'a> {
         };
         let Some(place) = shown.iter().position(|&group| group == here) else { return Ok(None) };
         match self.kind {
-            "percentOfParent" => share(own, along(&path[..=*depth])),
+            "percentOfParent" => of_parent(own, along(&path[..=*depth])),
             "runTotal" | "percentOfRunningTotal" => {
-                let sum = |groups: &[usize]| groups.iter().filter_map(|&group| instead(group)).fold(0.0, |sum, value| sum + value);
-                let running = sum(&shown[..=place]);
-                if self.kind == "runTotal" { finite(running) } else { share(Some(running), Some(sum(shown))) }
+                let values = |groups: &[usize]| groups.iter().filter_map(|&group| instead(group)).collect::<Vec<_>>();
+                let sum = |values: &[f64]| values.iter().fold(0.0, |sum, value| sum + value);
+                let so_far = values(&shown[..=place]);
+                if self.kind == "runTotal" {
+                    return finite(sum(&so_far));
+                }
+                let whole = sum(&values(shown));
+                // Over a zero total nothing shows before the first item that is not zero itself.
+                if whole == 0.0 && so_far.iter().all(|&value| value == 0.0) {
+                    return Ok(None);
+                }
+                divided(sum(&so_far), whole)
             }
             "rankAscending" | "rankDescending" => {
                 let Some(own) = own else { return Ok(None) };
-                let others: Vec<f64> = shown.iter().filter(|&&group| group != here).filter_map(|&group| instead(group)).collect();
-                if others.contains(&own) {
-                    return Err("Ranks of equal totals are not modelled");
-                }
-                let before = others.iter().filter(|&&other| if self.kind == "rankAscending" { other < own } else { other > own }).count();
-                finite(before as f64 + 1.0)
+                // Equal totals share a rank, and the next total has the next number.
+                let mut before: Vec<f64> = shown.iter().filter_map(|&group| instead(group))
+                    .filter(|&other| if self.kind == "rankAscending" { other < own } else { other > own })
+                    .collect();
+                before.sort_by(f64::total_cmp);
+                before.dedup();
+                finite(before.len() as f64 + 1.0)
             }
             _ => {
                 let base = match self.item {
@@ -170,9 +189,8 @@ impl<'a> ShowAs<'a> {
                     ("difference", own, base) => finite(own.unwrap_or(0.0) - base.unwrap_or(0.0)),
                     (_, None, _) if base != here => Ok(Some(CalcValue::error(WorksheetErrorCode::Null))),
                     (_, _, None) | (_, None, _) => Ok(None),
-                    (.., Some(0.0)) => Err("A percentage of a zero total is not modelled"),
-                    ("percent", Some(own), Some(base)) => finite(own / base),
-                    (_, Some(own), Some(base)) => finite((own - base) / base),
+                    ("percent", Some(own), Some(base)) => divided(own, base),
+                    (_, Some(own), Some(base)) => divided(own - base, base),
                 }
             }
         }

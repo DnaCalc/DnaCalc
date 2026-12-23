@@ -123,7 +123,45 @@ fn dc_2y7n7__report_filters_find_room_above_a_new_pivot_table_and_keep_the_item_
     reopens(&mut book);
 }
 
-const FORMS: [&[u8]; 2] = [include_bytes!("fixtures/pivot/forms/forms.xlsx"), include_bytes!("fixtures/pivot/forms/forms2.xlsx")];
+#[test]
+/// Native-only: opens a workbook file of the fixture set.
+fn dc_2y7n7__a_report_filter_without_room_leaves_one_cell_until_there_is_room() {
+    let mut book = started(&PivotFields { rows: vec![0], values: vec![(3, "sum".into())], ..Default::default() });
+    let laid = "Row Labels|Sum of Amount / North|90 / South|150 / West|120 / Grand Total|360";
+    assert_eq!(shown(&book), format!("A3:B7: {laid}"));
+    let sheet = book.host().model().definitions().pivots().tables().next().unwrap().area.first().sheet();
+    let [above, corner] = [1, 3].map(|row| CellKey::new(sheet, row, 1).unwrap());
+    assert!(book.dispatch(SkinIntent::EnterCell { at: above, text: "Mine".into() }).accepted());
+    let table = |book: &HostSession| book.host().model().definitions().pivots().tables().next().unwrap().clone();
+    let one_cell = |book: &HostSession| {
+        let table = table(book);
+        assert!(table.collapsed && table.area == GridArea::cell(corner), "{:?}", table.area);
+        assert_eq!((table.page_fields.len(), cell(book, above).as_str()), (1, "Mine"));
+        assert_eq!(cell(book, CellKey::new(sheet, 4, 1).unwrap()), "");
+    };
+    // Excel 16.0.20625 shows #SPILL! at once and leaves the text above alone.
+    lay(&mut book, &[0], &[], &[(Some(0), 3)], &[1]);
+    one_cell(&book);
+    // Another layout has no room either, and the text stays.
+    lay(&mut book, &[0, 2], &[], &[(Some(0), 3)], &[1]);
+    one_cell(&book);
+    lay(&mut book, &[0], &[], &[(Some(0), 3)], &[1]);
+    // With room again the next change brings the table back with its filter.
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![calc_host::CellEdit::Clear { area: GridArea::cell(above) }] }).accepted());
+    refresh(&mut book).unwrap();
+    assert_eq!(shown(&book), format!("A3:B7: Product|(All) / | / {laid}"));
+    reopens(&mut book);
+    // Without the filter there is room beside any text.
+    lay(&mut book, &[0], &[], &[(Some(0), 3)], &[]);
+    assert!(book.dispatch(SkinIntent::EnterCell { at: above, text: "Mine".into() }).accepted());
+    lay(&mut book, &[0], &[], &[(Some(0), 3)], &[1]);
+    one_cell(&book);
+    lay(&mut book, &[0], &[], &[(Some(0), 3)], &[]);
+    assert_eq!(shown(&book), format!("A3:B7: {laid}"));
+}
+
+const FORMS: [&[u8]; 3] = [include_bytes!("fixtures/pivot/forms/forms.xlsx"), include_bytes!("fixtures/pivot/forms/forms2.xlsx"),
+    include_bytes!("fixtures/pivot/forms/forms3.xlsx")];
 
 /// Every nonempty cell around the PivotTable with its number format, the table's place, and its rows and columns.
 fn drawn(book: &HostSession, name: &str) -> (Vec<String>, calc_doc_model::pivot::PivotTable) {
