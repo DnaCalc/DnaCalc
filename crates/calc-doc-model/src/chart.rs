@@ -309,6 +309,9 @@ pub struct Chart {
     /// The chart was made since the file was opened: its anchor and its references are those of the sheet as it is now
     /// (a row or column edit moves them in the model), while a chart of the file keeps what the file states.
     pub made: bool,
+    /// The part of the chart of the file this one was copied from. The save writes the copy from that part, so it keeps
+    /// what the model does not hold.
+    pub copy_of: Option<String>,
     /// The language (`a:rPr lang`) of the title run a chart this session made writes (Excel: the
     /// install/regional language, dc-piw0.10 Q15); `None` writes `en-US`.
     pub lang: Option<String>,

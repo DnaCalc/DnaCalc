@@ -1,13 +1,11 @@
 //! Insert > Charts: a new chart over the selected cells. The Chart Design tab: what it changes on the chart that is
 //! selected alone.
 
-use std::collections::BTreeSet;
-
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::{
     ChartChoice, ChartEdit, ChartSide, DrawingKind, DrawingObject, LabelPlace, LegendPlace, ModelChange, Selection, SourceRef, WorksheetObjects,
 };
-use dna_kit::charts::{ActiveChart, SelectedChart};
+use dna_kit::charts::{self, ActiveChart, SelectedChart};
 use dna_kit::commands::{Args, ChartState, StateBinding};
 use dna_kit::{Session, ViewCommand};
 use leptos::prelude::*;
@@ -62,15 +60,23 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
             insert(session, ChartChoice::Column)
         })
         .when("mode:ready && writable"),
+        ViewCommand::new(view, "grid.insert-chart-sheet", "Create Chart on a New Sheet", &["F11"], move |_| {
+            let areas = selected_areas(session);
+            let [selected] = areas[..] else { return Err("Select one range of cells for the chart.".into()) };
+            let stamp = session.stamp().ok_or("Select the cells for the chart.")?;
+            session.submit(model_batch(stamp, "Insert Chart Sheet", ModelChange::InsertChartSheet { selected, chart: ChartChoice::Column }));
+            Ok(())
+        })
+        .when("mode:ready && writable"),
         ViewCommand::new(view, "grid.chart-switch-rows", "Switch Row/Column", &[], move |_| {
             design(session, "Switch Row/Column", |_| ChartEdit::SwitchRowColumn)
         })
-        .when("mode:object && writable")
+        .when("!editing && writable")
         .state(StateBinding::Chart(ChartState::Any)),
     ];
     commands.extend(SETS.into_iter().chain(SHOWS).map(|(id, label, state)| {
         ViewCommand::new(view, id, label, &[], move |_| design(session, label, |chart| edit(state, chart)))
-            .when("mode:object && writable")
+            .when("!editing && writable")
             .state(StateBinding::Chart(state))
     }));
     commands
@@ -105,21 +111,6 @@ fn design(session: Session, label: &str, change: impl FnOnce(&SelectedChart) -> 
     Ok(())
 }
 
-/// The object that is asked for and not drawn yet: the objects there were before it, and the selection it comes from with
-/// its active cell.
-#[derive(Clone, Copy, Default)]
-struct NewObject(RwSignal<Option<(Sheet, BTreeSet<String>, SourceRef, Option<Key>)>>);
-
-/// The objects the sheet had when they were last read.
-#[derive(Clone, Copy)]
-struct Known(StoredValue<(Option<Sheet>, BTreeSet<String>)>);
-
-impl Default for Known {
-    fn default() -> Self {
-        Self(StoredValue::new((None, BTreeSet::new())))
-    }
-}
-
 fn names(objects: &WorksheetObjects) -> impl Iterator<Item = &String> {
     let charts = objects.charts.iter().filter_map(|chart| match &chart.source {
         SourceRef::Object { name, .. } => Some(name),
@@ -129,47 +120,35 @@ fn names(objects: &WorksheetObjects) -> impl Iterator<Item = &String> {
     charts.chain(drawings.map(|drawing| &drawing.name))
 }
 
-/// Notes the objects the sheet has, as they are drawn.
-pub(super) fn note(session: Session, sheet: Sheet, objects: &WorksheetObjects) {
-    session.mounted::<Known>().0.set_value((Some(sheet), names(objects).cloned().collect()));
-}
-
-/// Selects the next object that comes onto the sheet, unless the person goes on to something else first.
-pub(super) fn expect(session: Session, sheet: Sheet) {
-    let Some(selection) = session.selection() else { return };
-    let before = session.mounted::<Known>().0.with_value(|(on, names)| if *on == Some(sheet) { names.clone() } else { BTreeSet::new() });
-    session.mounted::<NewObject>().0.set(Some((sheet, before, selection.target, selection.active)));
-}
-
 fn insert(session: Session, chart: ChartChoice) -> Result<(), String> {
     let areas = selected_areas(session);
     let [selected] = areas[..] else { return Err("Select one range of cells for the chart.".into()) };
     let stamp = session.stamp().ok_or("Select the cells for the chart.")?;
     let shown = paging::in_view(session).ok_or("The worksheet is still loading.")?;
-    expect(session, Sheet(selected.0.0, selected.0.1));
+    charts::expect(session, Sheet(selected.0.0, selected.0.1));
     session.submit(model_batch(stamp, "Insert Chart", ModelChange::InsertChart { selected, chart, shown }));
     Ok(())
 }
 
-/// The sheet a new object is awaited on.
-pub(super) fn awaited(session: Session) -> Option<Sheet> {
-    session.mounted::<NewObject>().0.with(|awaited| awaited.as_ref().map(|(sheet, ..)| *sheet))
+/// Notes the objects the sheet has, as they are drawn.
+pub(super) fn note(session: Session, sheet: Sheet, objects: &WorksheetObjects) {
+    charts::note(session, sheet, names(objects).cloned().collect());
 }
 
-/// Takes in what the sheet draws now: an object that was just inserted is selected, as in Excel, unless the person went
-/// on to something else.
+/// Takes in what the sheet draws now: the objects that were just inserted are selected, as in Excel, unless the person
+/// went on to something else.
 pub(super) fn drawn(session: Session, sheet: Sheet, objects: &WorksheetObjects) {
-    let state = session.mounted::<NewObject>().0;
-    let awaited = state.get_untracked().filter(|(own, ..)| *own == sheet);
-    let new = awaited.and_then(|(own, before, from, active)| Some((own, from, active, names(objects).find(|name| !before.contains(*name))?.clone())));
-    let Some((own, from, active, name)) = new else { return };
-    state.set(None);
+    let Some(awaited) = charts::awaited(session).filter(|awaited| awaited.sheet == sheet) else { return };
+    let new: Vec<String> = names(objects).filter(|name| !awaited.before.contains(*name)).cloned().collect();
+    let Some(name) = new.first().cloned() else { return };
+    let charts::NewObjects { sheet: own, selected: from, active, .. } = awaited;
+    charts::arrived(session);
     // Objects that became one group are gone, and their selection with them: the cell is active that was before.
     let gone = from.object_names().is_some_and(|(_, held)| held.iter().any(|held| names(objects).all(|name| name != held)));
     if let Some(selection) = session.selection().filter(|now| now.target == from || (gone && now.active == active)) {
         session.select(Selection {
             seq: 0,
-            target: SourceRef::Object { sheet: own, name: name.clone() },
+            target: if new.len() == 1 { SourceRef::Object { sheet: own, name: name.clone() } } else { SourceRef::Objects { sheet: own, names: new } },
             active: selection.active,
             grouped: Vec::new(),
             item: None,
@@ -180,6 +159,15 @@ pub(super) fn drawn(session: Session, sheet: Sheet, objects: &WorksheetObjects) 
             object_draw::write_in(session, own, drawing);
         }
     }
+}
+
+/// The chart of a chart sheet, which its commands act on while the sheet is shown.
+pub(super) fn of_chart_sheet(objects: &WorksheetObjects, sheet: Sheet) -> Option<SelectedChart> {
+    let name = objects.charts.iter().find_map(|chart| match &chart.source {
+        SourceRef::Object { name, .. } => Some(name.clone()),
+        _ => None,
+    })?;
+    selected(objects, sheet, &[name])
 }
 
 /// The chart that is selected alone, with what the Chart Design tab shows of it.

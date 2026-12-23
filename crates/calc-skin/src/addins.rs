@@ -52,7 +52,7 @@ pub struct AddinFeatures {
     /// It adds buttons to the ribbon.
     #[serde(default)]
     pub ribbon: bool,
-    /// The names of its commands, macros that [`AddinCommand::Run`] runs (new in 1.51): the first
+    /// The names of its commands, macros that [`AddinCommand::Run`] runs (new in 1.53): the first
     /// [`AddinFeatures::NAMED`] of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
@@ -156,7 +156,7 @@ pub enum AddinCommand {
     Unload { id: String },
     /// Take one that is not loaded off the list. Its file stays.
     Remove { id: String },
-    /// Run one of a loaded add-in's [`AddinFeatures::commands`] on this workbook (new in 1.51). It can change
+    /// Run one of a loaded add-in's [`AddinFeatures::commands`] on this workbook (new in 1.53). It can change
     /// the workbook, so a page that may not is refused.
     Run { id: String, command: String },
 }

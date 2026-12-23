@@ -452,6 +452,16 @@ fn check_axis_edit(root: &ModelRoot, operation: usize, edit: AxisEdit) -> Result
     Ok(())
 }
 
+/// Whether the batch moves the chart of a chart sheet to another sheet and then removes the chart sheet.
+pub fn vacates_chart_sheet(model: &ModelRoot, batch: &OpBatch) -> bool {
+    let Some((WorkbookOp::EditSheet(calc_doc_model::SheetEdit::Remove { sheet }), moves)) = batch.operations.split_last() else {
+        return false;
+    };
+    !moves.is_empty()
+        && moves.iter().all(|op| matches!(op, WorkbookOp::SetCharts { .. }))
+        && model.sheet_by_id(*sheet).is_some_and(|entry| entry.kind() == calc_doc_model::SheetKind::Chart)
+}
+
 /// Applies worksheet lifecycle operations using the canonical model reference rewriter.
 /// Sheet identities are supplied by the host and retained across Undo and Redo.
 ///
@@ -467,7 +477,9 @@ pub fn prepare_sheet_edit(
     let initializing = (batch.operations.len() > 1
         && matches!(
             batch.operations.first(),
-            Some(WorkbookOp::EditSheet(calc_doc_model::SheetEdit::Insert { .. }))
+            Some(WorkbookOp::EditSheet(
+                calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::InsertChartSheet { .. }
+            ))
         ))
     .then(|| issue());
     for (operation, op) in batch.operations.iter().enumerate() {
@@ -489,6 +501,7 @@ pub fn prepare_sheet_edit(
             WorkbookOp::SetDataTable(table) => initializing == Some(table.area().sheet()),
             WorkbookOp::Clear { area } => initializing == Some(area.sheet()),
             WorkbookOp::EditAxis(_) => false,
+            WorkbookOp::SetCharts { .. } => initializing.is_some() || vacates_chart_sheet(model, batch),
             _ => initializing.is_some(),
         };
         if !allowed {

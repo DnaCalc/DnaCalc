@@ -39,18 +39,22 @@ pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), St
     } else {
         names.push(name);
     }
-    let Some(target) = object_selection(sheet, names) else {
-        session.navigate_cell(active);
-        return Ok(());
-    };
-    session.select(Selection {
-        seq: 0,
-        target,
-        active: Some(active),
-        grouped: Vec::new(),
-        item: None,
-    });
+    take_from(session, active, object_selection(sheet, names));
     Ok(())
+}
+
+/// Selects these objects of the sheet that is shown, or its active cell when there are none.
+pub(super) fn take(session: Session, sheet: Sheet, names: Vec<String>) {
+    if let Some(active) = session.active().filter(|at| Sheet(at.0, at.1) == sheet) {
+        take_from(session, active, object_selection(sheet, names));
+    }
+}
+
+fn take_from(session: Session, active: calc_skin::grid::Key, target: Option<SourceRef>) {
+    match target {
+        None => session.navigate_cell(active),
+        Some(target) => session.select(Selection { seq: 0, target, active: Some(active), grouped: Vec::new(), item: None }),
+    }
 }
 
 fn object_selection(sheet: Sheet, names: Vec<String>) -> Option<SourceRef> {

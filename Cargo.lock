@@ -646,6 +646,7 @@ dependencies = [
  "calc-skin",
  "calc-value",
  "calc-vba",
+ "calcvba-ovba",
  "cfb",
  "miniz_oxide 0.8.9",
  "serde_json",

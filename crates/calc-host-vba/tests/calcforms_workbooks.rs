@@ -21,6 +21,7 @@ use std::{
 #[derive(Default)]
 struct Window {
     turns: RefCell<VecDeque<String>>,
+    caption: RefCell<String>,
     open: Cell<bool>,
 }
 struct Presenter(Rc<Window>);
@@ -30,6 +31,7 @@ impl FormPresenter for Presenter {
     fn present(&self, form: &FormWindow) -> Result<Rc<dyn FormView>, String> {
         assert!(form.drawn && !form.modal);
         self.0.open.set(true);
+        self.0.caption.replace(form.caption.clone());
         Ok(Rc::new(View(self.0.clone())))
     }
 }
@@ -137,7 +139,7 @@ const PAGE_DOWN: Do = Turns(&["key\tkeydown\t34\t0", "key\tkeyup\t34\t0"]);
 
 /// Run `steps` in the workbook and compare each with Excel's answer: the state, and the trace, the
 /// error number and the focus where Excel's record has them.
-fn agrees(name: &str, file: &[u8], show: &str, [state, trace]: [&str; 2], steps: &[(&str, Do)]) {
+fn agrees(name: &str, file: &[u8], caption: &str, show: &str, [state, trace]: [&str; 2], steps: &[(&str, Do)]) {
     let excel: Value = serde_json::from_str(include_str!("fixtures/calcforms/excel.json")).unwrap();
     let answers = excel[name].as_array().unwrap();
     assert_eq!(
@@ -157,6 +159,7 @@ fn agrees(name: &str, file: &[u8], show: &str, [state, trace]: [&str; 2], steps:
     for backend in [Backend::Interpreter, Backend::Jit] {
         let mut book = Book::open(file, &module, backend);
         book.run(show);
+        assert_eq!(*book.window.caption.borrow(), caption, "{name}");
         for (at, ((step, action), answer)) in steps.iter().zip(answers).enumerate() {
             let place = format!("{name}, {step}, {backend:?}");
             match action {
@@ -184,6 +187,7 @@ fn the_order_entry_workbook_answers_as_excel() {
     agrees(
         "order-entry",
         include_bytes!("fixtures/calcforms/order-entry.xlsm"),
+        "CalcForms order entry",
         "OpenOrderEntry",
         ["OrderEntryState", "OrderEntryTrace"],
         &[
@@ -213,6 +217,7 @@ fn the_inventory_workbook_answers_as_excel() {
     agrees(
         "inventory",
         include_bytes!("fixtures/calcforms/inventory.xlsm"),
+        "CalcForms inventory",
         "OpenInventory",
         ["InventoryState", "InventoryTrace"],
         &[
@@ -245,6 +250,7 @@ fn the_planner_workbook_answers_as_excel() {
     agrees(
         "planner",
         include_bytes!("fixtures/calcforms/planner.xlsm"),
+        "CalcForms planner",
         "OpenPlanner",
         ["PlannerState", "PlannerTrace"],
         &[
@@ -270,6 +276,7 @@ fn the_greeter_workbook_answers_as_excel() {
     agrees(
         "workbook-greeter",
         include_bytes!("fixtures/calcforms/workbook-greeter.xlsm"),
+        "CalcForms workbook greeter",
         "ShowGreeter",
         ["GreeterState", ""],
         &[

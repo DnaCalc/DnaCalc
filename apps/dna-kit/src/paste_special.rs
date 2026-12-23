@@ -48,6 +48,13 @@ const PAINT: PasteContents = PasteContents::Special {
     arithmetic: None,
 };
 
+/// Cut and Paste also work while worksheet objects are selected.
+const WITH_OBJECTS: &str = "!editing && !mode:key-tips && !mode:notebook-command && writable";
+
+fn objects_selected(session: Session) -> bool {
+    session.mode() == crate::InputMode::Object
+}
+
 struct Destination {
     target: Target,
     copy: u64,
@@ -91,6 +98,13 @@ struct ForeignMark {
     cut: bool,
 }
 
+/// Charts, pictures and shapes this page copied or cut.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ObjectSource {
+    workbook: WorkbookId,
+    id: u64,
+}
+
 #[derive(Clone, Copy)]
 struct Painter {
     workbook: WorkbookId,
@@ -109,6 +123,8 @@ struct ClipboardState {
     /// The worksheets the cut was made on, when they were grouped.
     cut_sheets: Vec<Sheet>,
     foreign: Option<ForeignMark>,
+    /// The charts, pictures and shapes to paste. They and copied cells replace one another.
+    objects: Option<ObjectSource>,
     painter: Option<Painter>,
     /// The text the last copy or cut put on the system clipboard: `text` is `None` until the
     /// clipboard took it, and stays `None` when it refused.
@@ -225,6 +241,7 @@ impl Clipboard {
         self.0.update(|state| {
             state.sequence = id;
             state.foreign = Some(ForeignMark { workbook, id, area, cut });
+            state.objects = None;
             // The host holds one copy, and it is no longer the page's.
             state.copied = None;
             state.system = Some(SystemText { id, text: None });
@@ -262,6 +279,7 @@ impl Clipboard {
             state.outline = Some(copy.clone());
             state.cut = None;
             state.foreign = None;
+            state.objects = None;
             state.painter = paint.map(|locked| Painter { workbook, copy: id, locked });
             if paint.is_none() && matches!(operation, Operation::CopyCells { .. }) {
                 state.system = Some(SystemText { id, text: None });
@@ -346,6 +364,7 @@ impl Clipboard {
             state.cut = Some(CutSource { workbook, revision, id, area: *area, grouped, marked: false });
             state.cut_sheets = cut_sheets;
             state.foreign = None;
+            state.objects = None;
             state.painter = None;
             state.pending = None;
             state.copied = None;
@@ -366,15 +385,93 @@ impl Clipboard {
         Ok(())
     }
 
+    /// The number of the copied objects to paste next.
+    fn objects_for(self, stamp: Stamp) -> Option<u64> {
+        self.0.with(|state| state.objects.filter(|held| held.workbook == stamp.workbook).map(|held| held.id))
+    }
+
+    /// Copy the selected charts, pictures and shapes. Cut takes them off the sheet once the workbook holds them, and they
+    /// can be pasted more than once, as in Excel.
+    fn copy_objects(self, session: Session, cut: bool) -> Result<(), String> {
+        let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
+        let selection = session.selection().ok_or("Select a worksheet object first.")?;
+        let (sheet, names) = selection.target.object_names().ok_or("Select a worksheet object first.")?;
+        let names = names.to_vec();
+        let id = self.next_id()?;
+        let workbook = stamp.workbook;
+        // The workbook takes the copy before anything asked for after it, so a Paste right behind it finds it.
+        let before = self.0.try_update(|state| {
+            state.sequence = id;
+            (state.objects.replace(ObjectSource { workbook, id }), state.system.replace(SystemText { id, text: None }))
+        });
+        let copy = Operation::CopyObjects { workbook, copy: id, sheet, names: names.clone() };
+        let notice = (!cut).then(|| "Copied worksheet objects.".into());
+        session.operate_then(copy, notice, move |result| {
+            if self.0.with_untracked(|state| state.sequence != id) {
+                return;
+            }
+            if !result.is_ok_and(|stamp| stamp.workbook == workbook) {
+                if let Some((objects, system)) = before {
+                    self.0.update(|state| (state.objects, state.system) = (objects, system));
+                }
+                return;
+            }
+            let ended = self.0.try_update(|state| {
+                let marked = state.cut.is_some() || state.outline.is_some() || state.foreign.is_some();
+                (state.pending, state.copied, state.outline, state.cut, state.foreign, state.painter) = (None, None, None, None, None, None);
+                marked
+            });
+            if ended == Some(true) {
+                session.clear_copy_mark();
+            }
+            self.publish_objects(session, id, sheet, names.clone());
+            if cut && let Some(stamp) = untrack(|| session.stamp()) {
+                session.submit(crate::charts::batch(stamp, "Cut", ModelChange::DeleteObjects { sheet, names }));
+            }
+        });
+        Ok(())
+    }
+
+    /// Other programs get the text in the shapes, and the name of an object without any.
+    fn publish_objects(self, session: Session, id: u64, sheet: Sheet, names: Vec<String>) {
+        session.ask_once(calc_skin::query::Objects { sheet }, move |answer| {
+            let Ok(answer) = answer else { return };
+            let rows = names.into_iter().map(|name| {
+                let drawing = answer.body.drawings.iter().find(|drawing| drawing.name == name);
+                vec![drawing.and_then(|drawing| Some(drawing.text.as_ref()?.join("\n"))).filter(|text| !text.is_empty()).unwrap_or(name)]
+            }).collect();
+            crate::system_clipboard::publish_rows(session, id, rows, move |text| self.published(id, text));
+        });
+    }
+
+    /// Paste the copied objects: at the active cell, or beside the copied ones while an object is selected.
+    fn paste_objects(self, session: Session) -> Result<bool, String> {
+        let Some(stamp) = session.stamp() else { return Ok(false) };
+        let Some(copy) = self.objects_for(stamp) else { return Ok(false) };
+        let selection = session.selection().ok_or("Select a worksheet cell first.")?;
+        let (sheet, at) = match selection.target.object_names() {
+            Some((sheet, _)) => (sheet, None),
+            None => {
+                let at = selection.active.ok_or("Select a worksheet cell first.")?;
+                (Sheet(at.0, at.1), Some(at))
+            }
+        };
+        crate::charts::expect(session, sheet);
+        session.submit(crate::charts::batch(stamp, "Paste", ModelChange::PasteObjects { copy, sheet, at }));
+        Ok(true)
+    }
+
+    fn published(self, id: u64, text: String) {
+        self.0.update(|state| {
+            if let Some(system) = state.system.as_mut().filter(|system| system.id == id) {
+                system.text = Some(text);
+            }
+        });
+    }
+
     /// Copy and Cut also put the cells' shown text on the system clipboard, for other programs.
     fn publish(self, session: Session, id: u64, areas: Vec<Area>, quiet: bool) {
-        crate::system_clipboard::publish(session, id, areas, quiet, move |text| {
-            self.0.update(|state| {
-                if let Some(system) = state.system.as_mut().filter(|system| system.id == id) {
-                    system.text = Some(text);
-                }
-            });
-        });
+        crate::system_clipboard::publish(session, id, areas, quiet, move |text| self.published(id, text));
     }
 
     /// Paste the payload captured by the browser. A plain text match, or text received
@@ -397,7 +494,7 @@ impl Clipboard {
             // workbook snapshot only for our own unaltered table. A consumed
             // cut still goes through paste_all so it cannot be entered twice.
             if let Some(id) = args.get(COPY_ARG).and_then(|v| v.as_u64()) {
-                let active = self.cut_for(stamp).map(|cut| cut.id).or_else(|| self.copy_for(stamp).ok());
+                let active = self.objects_for(stamp).or_else(|| self.cut_for(stamp).map(|cut| cut.id)).or_else(|| self.copy_for(stamp).ok());
                 let ours = self.0.with_untracked(|state| {
                     let Some(system) = &state.system else { return false };
                     // A fast paste can still see this page's previous table
@@ -419,7 +516,7 @@ impl Clipboard {
             return self.paste_external(session, &rows, &styles);
         }
         let text = args.get(TEXT_ARG).and_then(|v| v.as_str()).ok_or("Missing clipboard text.")?;
-        let internal = self.cut_for(stamp).is_some() || self.copy_for(stamp).is_ok();
+        let internal = self.objects_for(stamp).is_some() || self.cut_for(stamp).is_some() || self.copy_for(stamp).is_ok();
         let ours = self.0.with_untracked(|state| match &state.system {
             // The browser can still return our cut text after the move consumed
             // the cut. Treat it as an internal paste so it cannot reinsert the
@@ -444,6 +541,7 @@ impl Clipboard {
             state.outline = None;
             state.cut = None;
             state.foreign = None;
+            state.objects = None;
             state.system = None;
         });
         session.clear_copy_mark();
@@ -452,7 +550,7 @@ impl Clipboard {
 
     /// Paste inside the workbook: the cut cells move, the copied cells are pasted.
     fn paste_all(self, session: Session) -> Result<(), String> {
-        if self.paste_cut(session)? {
+        if self.paste_objects(session)? || self.paste_cut(session)? {
             return Ok(());
         }
         let to = self.destination(session)?;
@@ -552,6 +650,9 @@ pub fn painter_active(session: Session) -> bool {
 pub fn can_paste(session: Session, special: bool) -> bool {
     let Some(stamp) = session.stamp() else { return false };
     let clipboard = session.local::<Clipboard>();
+    if clipboard.objects_for(stamp).is_some() {
+        return !special;
+    }
     if let Some(cut) = clipboard.cut_for(stamp) {
         return !special && cut.revision == stamp.model;
     }
@@ -706,7 +807,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14
                     state.system.as_ref().is_some_and(|system| system.text.is_some())
                 });
                 let internal = session.stamp().is_some_and(|stamp| {
-                    clipboard.cut_for(stamp).is_some() || clipboard.copy_for(stamp).is_ok()
+                    clipboard.objects_for(stamp).is_some() || clipboard.cut_for(stamp).is_some() || clipboard.copy_for(stamp).is_ok()
                 });
                 if !unread && (written || !internal) && read_then_paste(session) {
                     return Ok(());
@@ -721,7 +822,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14
                     Commit::Edit(paste_batch(&target, copy, label, contents)),
                 );
             }
-            if contents == PASTE_ALL && clipboard.paste_cut(session)? {
+            if contents == PASTE_ALL && (clipboard.paste_objects(session)? || clipboard.paste_cut(session)?) {
                 return Ok(());
             }
             let to = clipboard.destination(session)?;
@@ -729,7 +830,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14
             Ok(())
         })
             .args(crate::commands::Args::Any)
-        .when("mode:ready && writable")
+        .when(if contents == PASTE_ALL { WITH_OBJECTS } else { "mode:ready && writable" })
     };
     let special = |part| PasteContents::Special {
         part,
@@ -743,13 +844,13 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> [ViewCommand; 14
             "classic.copy-cells",
             "Copy cells",
             &["Ctrl+C"],
-            move |_| clipboard.copy(session, None),
+            move |_| if objects_selected(session) { clipboard.copy_objects(session, false) } else { clipboard.copy(session, None) },
         )
-        .when("mode:ready"),
+        .when("!editing && !mode:key-tips && !mode:notebook-command"),
         ViewCommand::new(view, "classic.cut-cells", "Cut cells", &["Ctrl+X"], move |_| {
-            clipboard.cut(session)
+            if objects_selected(session) { clipboard.copy_objects(session, true) } else { clipboard.cut(session) }
         })
-        .when("mode:ready && writable"),
+        .when(WITH_OBJECTS),
         ViewCommand::new(view, FORMAT_PAINTER, "Format Painter", &[], move |invocation| {
             let locked = invocation.args.get("click_count").and_then(|value| value.as_i64()) == Some(2);
             clipboard.toggle_painter(session, locked)

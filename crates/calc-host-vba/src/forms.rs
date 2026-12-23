@@ -1308,19 +1308,27 @@ fn add_controls(
     Ok(props)
 }
 
-/// The StartUpPosition in the text of the form's VBFrame stream (MS-OVBA 2.3.5):
-/// `StartUpPosition =   1  'CenterOwner`. Excel leaves the line out for 0 (cvmem1 windows/place-0.frm).
-fn start_up_position(compound: &mut cfb::CompoundFile<Cursor<&[u8]>>, module: &str) -> Option<i16> {
-    let text = read_stream(compound, &PathBuf::from(format!("/{module}/\u{3}VBFrame"))).ok()?;
-    let text = String::from_utf8_lossy(&text);
-    let Some((_, value)) = text
+/// The value of the property `name` in the text of a form's VBFrame stream (MS-OVBA 2.3.5).
+fn frame_property<'a>(frame: &'a str, name: &str) -> Option<&'a str> {
+    let (_, value) = frame
         .lines()
         .filter_map(|line| line.split_once('='))
-        .find(|(name, _)| name.trim().eq_ignore_ascii_case("StartUpPosition"))
-    else {
+        .find(|(property, _)| property.trim().eq_ignore_ascii_case(name))?;
+    Some(value.trim())
+}
+
+/// `StartUpPosition =   1  'CenterOwner`. Excel leaves the line out for 0 (cvmem1 windows/place-0.frm).
+fn start_up_position(frame: &str) -> Option<i16> {
+    let Some(value) = frame_property(frame, "StartUpPosition") else {
         return Some(0);
     };
     value.split('\'').next()?.trim().parse().ok().filter(|value| (0..=3).contains(value))
+}
+
+/// `Caption =   "Say ""yes"""`: the title Excel gives the window. The designer's own stream mostly has none.
+fn frame_caption(frame: &str) -> Option<String> {
+    let value = frame_property(frame, "Caption")?.strip_prefix('"')?.strip_suffix('"')?;
+    Some(value.replace("\"\"", "\""))
 }
 
 /// The saved form `module`: its own properties and every control the designer stored.
@@ -1338,8 +1346,15 @@ pub fn design_of(project: &[u8], module: &str, code_page: u16) -> Result<calc_vb
         design.inside_width = calc_vba::forms::himetric_to_points(width);
         design.inside_height = calc_vba::forms::himetric_to_points(height);
     }
-    if let Some(position) = start_up_position(&mut compound, module) {
-        design.start_up_position = position;
+    if let Ok(frame) = read_stream(&mut compound, &PathBuf::from(format!("/{module}/\u{3}VBFrame"))) {
+        let frame = calcvba_ovba::directory::decode(&frame, code_page)
+            .map_err(|error| FormReadError(format!("the frame of {module}: {error}")))?;
+        if let Some(position) = start_up_position(&frame) {
+            design.start_up_position = position;
+        }
+        if let Some(caption) = frame_caption(&frame) {
+            design.caption = caption;
+        }
     }
     if let Some(color) = props.back_color {
         design.back_color = color;
@@ -1542,13 +1557,13 @@ mod tests {
             .unwrap()
             .write_all(
                 b"VERSION 5.00\r\nBegin {C62A69F0-16DC-11CE-9E98-00AA00574A4F} OrderForm \r\n   \
-                  Caption         =   \"Order\"\r\n   StartUpPosition =   2  'CenterScreen\r\nEnd\r\n",
+                  Caption         =   \"The \"\"new\"\" order \x96 1\"\r\n   StartUpPosition =   2  'CenterScreen\r\nEnd\r\n",
             )
             .unwrap();
         let project = compound.into_inner().into_inner();
         let design = design_of(&project, "OrderForm", 1252).unwrap();
         assert_eq!(design.start_up_position, 2);
-        assert_eq!(design.caption, "Order");
+        assert_eq!(design.caption, "The \"new\" order – 1");
         assert_eq!((design.inside_width, design.inside_height), (270.0, 180.0));
         let [control] = design.controls.as_slice() else { panic!("{design:?}") };
         assert_eq!(control.name, "OkButton");

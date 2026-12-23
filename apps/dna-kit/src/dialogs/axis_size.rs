@@ -278,6 +278,8 @@ mod tests {
             table_bounds: Vec::new(), tables: Vec::new(),
             row_groups: Vec::new(),
             column_groups: Vec::new(),
+            summary_above: false,
+            summary_left: false,
         }
     }
 

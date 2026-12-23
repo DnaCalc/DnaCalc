@@ -780,6 +780,12 @@ pub struct WorksheetGeometry {
     /// Outline groups of columns, each with its summary column.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub column_groups: Vec<OutlineBand>,
+    /// The outline's summary rows are above their detail, not below it. New in 1.51.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub summary_above: bool,
+    /// The outline's summary columns are left of their detail, not right of it. New in 1.51.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub summary_left: bool,
 }
 
 impl WorksheetGeometry {
@@ -1748,6 +1754,9 @@ pub enum ModelChange {
     },
     /// Removes every outline group of the worksheet's rows and columns. Hidden rows and columns stay hidden.
     ClearOutline { sheet: Sheet },
+    /// Puts the summary rows of the worksheet's outline below or above their detail, and the summary columns
+    /// right or left of it.
+    OutlineSummary { sheet: Sheet, below: bool, right: bool },
     ToggleAutoFilter {
         selected: Area,
     },
@@ -1782,6 +1791,13 @@ pub enum ModelChange {
     InsertDrawing { sheet: Sheet, drawing: NewDrawing, frame: crate::ObjectFrame },
     /// Arrange and the Shape Format tab: changes the pictures and shapes of these names. New in 1.41.
     ChangeDrawings { sheet: Sheet, names: Vec<String>, change: DrawingEdit },
+    /// Pastes the objects of the page's [`Operation::CopyObjects`] with this number: the top left corner of all of them
+    /// at the cell `at`, or without one beside the copied ones. New in 1.51.
+    PasteObjects { copy: u64, sheet: Sheet, at: Option<Key> },
+    /// Copies the charts, pictures and shapes of these names a little beside them. New in 1.51.
+    DuplicateObjects { sheet: Sheet, names: Vec<String> },
+    /// Chart Design > Move Chart: the one chart of that name goes to another place. New in 1.51.
+    MoveChart { sheet: Sheet, name: String, to: ChartDestination },
     /// Insert > Charts: a new chart over the selected cells (the current region of a single cell), in the middle of
     /// `shown`, the cells the window shows. New in 1.32.
     InsertChart {
@@ -1789,6 +1805,9 @@ pub enum ModelChange {
         chart: ChartChoice,
         shown: Area,
     },
+    /// F11: a new chart over the selected cells, as [`ModelChange::InsertChart`] takes them, on a new chart sheet before
+    /// their worksheet. New in 1.51.
+    InsertChartSheet { selected: Area, chart: ChartChoice },
     /// Insert > Sparklines: a sparkline in each cell of `cells` (one row or one column) over its own row or column of
     /// `data`. New in 1.32.
     InsertSparklines {
@@ -2254,6 +2273,24 @@ pub enum DrawingEdit {
     Outline(Option<crate::FormatColor>),
     /// The width of the outline or the line, in quarters of a point.
     OutlineWidth(u16),
+    /// How the outline or the line is broken into dashes. New in 1.51.
+    OutlineDash(LineDash),
+    /// Whether lines and connectors have an arrowhead at their start and at their end. New in 1.51.
+    Arrows { start: bool, end: bool },
+}
+
+/// The preset dashes of a drawn line, by the names DrawingML gives them. New in 1.51.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LineDash {
+    Solid,
+    SysDot,
+    SysDash,
+    Dash,
+    DashDot,
+    LgDash,
+    LgDashDot,
+    LgDashDotDot,
 }
 
 /// What the Chart Design tab does to a chart.
@@ -2272,6 +2309,32 @@ pub enum ChartEdit {
     Gridlines { axis: ChartSide, minor: bool, shown: bool },
     Legend(Option<LegendPlace>),
     Labels(Option<LabelPlace>),
+    /// Change Chart Type > Combo: how each series is drawn and by which axes, in the order of
+    /// [`crate::ChartFacts::series`]. New in 1.52.
+    Series(Vec<SeriesLook>),
+}
+
+/// How one series of a combination chart is drawn. New in 1.52.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeriesLook {
+    pub kind: SeriesKind,
+    /// Its values are read on the axis at the right.
+    pub secondary: bool,
+}
+
+/// The kinds a series of a combination chart can have. New in 1.52.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SeriesKind {
+    Column,
+    ColumnStacked,
+    ColumnPercent,
+    Line,
+    LineStacked,
+    LinePercent,
+    Area,
+    AreaStacked,
+    AreaPercent,
 }
 
 /// A primary axis, by the way it lies in the chart.
@@ -2751,6 +2814,15 @@ pub enum FreezeBand {
     FirstColumn,
 }
 
+/// Where Move Chart puts a chart. New in 1.51.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartDestination {
+    /// On a new chart sheet with this name.
+    NewSheet(String),
+    /// As an object on that worksheet.
+    Object(Sheet),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Operation {
     Undo,
@@ -2812,6 +2884,9 @@ pub enum Operation {
     /// Capture areas that pack into one rectangle, or the same rectangle on
     /// grouped worksheets (one area per sheet, active sheet first).
     CopyAreas { workbook: WorkbookId, copy: u64, from: Vec<Area> },
+    /// Hold these charts, pictures and shapes as they are now, numbered with the page's copies, for
+    /// [`ModelChange::PasteObjects`]. New in 1.51.
+    CopyObjects { workbook: WorkbookId, copy: u64, sheet: Sheet, names: Vec<String> },
     /// Mark one rectangle as cut, numbered with the page's copies, so that macros and other faces see it. The page
     /// moves the cells itself with [`ModelChange::MoveRange`]. The mark ends with the next change to the workbook.
     CutCells { workbook: WorkbookId, copy: u64, from: Area },

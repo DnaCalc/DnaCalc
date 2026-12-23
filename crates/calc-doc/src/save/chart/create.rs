@@ -83,6 +83,15 @@ pub(super) fn gridlines(minor: bool, color: Option<&str>, paint: &calc_doc_model
     bytes
 }
 
+/// Whether the plots stand in one chart as a combination: upright columns, lines and areas, each kind once on a pair of
+/// axes, of which there are two.
+fn combination(plots: &[ChartPlot]) -> bool {
+    plots.len() > 1
+        && plots.iter().all(|plot| category_kind(&plot.kind) && (plot.kind != "barChart" || plot.bar_direction.as_deref() == Some("col")))
+        && plots.iter().map(|plot| &plot.axis_ids).collect::<BTreeSet<_>>().len() <= 2
+        && plots.iter().map(|plot| (&plot.kind, &plot.axis_ids)).collect::<BTreeSet<_>>().len() == plots.len()
+}
+
 /// New parts have no opaque source records. Validate everything the fresh serializer owns.
 pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     let fail = |s| invalid(&chart.part, s);
@@ -113,10 +122,10 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     if modern::is_modern(chart) {
         return modern::render(chart);
     }
-    let combo = category_combination(&chart.plots);
+    let combo = combination(&chart.plots);
     if chart.plots.len() != 1 && !combo {
         return Err(fail(
-            "Use one supported plot or up to three distinct vertical category plots (dc-zjsg)",
+            "Use one supported plot, or vertical column, line and area plots with one of each kind on an axis pair (dc-zjsg)",
         ));
     }
     if chart.plots.iter().map(|p| p.series.len()).sum::<usize>() > 255 {
@@ -194,7 +203,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 return Err(fail("Pie and doughnut plots have no axes"));
             }
         } else {
-            if chart.axes.len() != (if combo { 4 } else { 2 })
+            // A combination without a series on the secondary axis has no secondary axes.
+            let pairs: BTreeSet<_> = chart.plots.iter().map(|plot| &plot.axis_ids).collect();
+            if chart.axes.len() != 2 * pairs.len()
                 || p.axis_ids.len() != 2
                 || p.axis_ids[0] == p.axis_ids[1]
             {
@@ -646,7 +657,11 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
         }
     };
     let (width, height) = ext;
-    let open = format!("<xdr:{tag} xmlns:xdr=\"{XDR}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\">{anchor}");
+    let edit_as = match chart.edit_as.as_deref() {
+        Some(kind @ ("oneCell" | "absolute")) if tag == "twoCellAnchor" => format!(" editAs=\"{kind}\""),
+        _ => String::new(),
+    };
+    let open = format!("<xdr:{tag} xmlns:xdr=\"{XDR}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\"{edit_as}>{anchor}");
     let mut bytes = format!("<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=").into_bytes();
     super::super::text::attribute_value(&chart.name, &mut bytes);
     if chart.hidden {
@@ -726,6 +741,7 @@ fn empty(part: String) -> Chart {
         title: None,
         title_formula: None,
         made: true,
+        copy_of: None,
         auto_title_deleted: false,
         plot_visible_only: true,
         legend: None,
@@ -1065,13 +1081,13 @@ pub(crate) fn add_with(
         // A macro chart's series carry the caches Excel writes, read from the cells now (dc-piw0.9).
         let filled;
         let chart = match caches {
-            Some(source) if matches!(chart.anchor, ChartAnchor::TwoCell { .. }) => {
+            Some(source) if chart.copy_of.is_none() && matches!(chart.anchor, ChartAnchor::TwoCell { .. }) => {
                 filled = cache::filled(chart, source);
                 &filled
             }
             _ => chart,
         };
-        let mut bytes = render(chart)?;
+        let mut bytes = if chart.copy_of.is_some() { super::copied::render(package, base, chart)? } else { render(chart)? };
         // A chart of this session is already where the row and column edits moved it.
         let structural = structural.filter(|_| !chart.made);
         if let Some((edits, before)) = structural {
@@ -1101,7 +1117,9 @@ pub(crate) fn add_with(
                 "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
             },
         )?;
-        if modern::is_modern(chart) {
+        if chart.copy_of.is_some() {
+            super::copied::companions(package, chart, out)?;
+        } else if modern::is_modern(chart) {
             for companion in modern::companions(chart)? {
                 parts::put_part(package, out, &companion.part, companion.bytes);
                 parts::ensure_content_type(package, out, &companion.part, companion.content_type)?;
