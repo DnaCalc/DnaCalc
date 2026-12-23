@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "161247518c1a4d98",
+      "revision": "107fd199c0bca292",
       "tabs": [
         {
           "command": "file.page",
@@ -278,6 +278,7 @@
               ],
               "command": "grid.font-name",
               "id": "TabHome.GroupFont.Font",
+              "keytip": "F F",
               "kind": "combo",
               "label": "Font",
               "line": "first-of-two"
@@ -351,6 +352,7 @@
               ],
               "command": "grid.font-size",
               "id": "TabHome.GroupFont.FontSize",
+              "keytip": "F S",
               "kind": "combo",
               "label": "Font Size",
               "line": "first-of-two"
@@ -1257,6 +1259,7 @@
               ],
               "command": "grid.number-format",
               "id": "TabHome.GroupNumber.NumberFormatGallery",
+              "keytip": "N",
               "kind": "combo",
               "label": "Number Format",
               "line": "first-of-two"
@@ -3879,6 +3882,7 @@
               ],
               "command": "classic.fit-width",
               "id": "TabPageLayoutExcel.GroupPageLayoutScaleToFit.PageScaleToFitWidth",
+              "keytip": "W",
               "kind": "combo",
               "label": "Width",
               "line": "first-of-three"
@@ -3932,6 +3936,7 @@
               ],
               "command": "classic.fit-height",
               "id": "TabPageLayoutExcel.GroupPageLayoutScaleToFit.PageScaleToFitHeight",
+              "keytip": "H",
               "kind": "combo",
               "label": "Height",
               "line": "second-of-three"
@@ -3965,6 +3970,7 @@
               ],
               "command": "classic.print-scale",
               "id": "TabPageLayoutExcel.GroupPageLayoutScaleToFit.PageScaleToFitScale",
+              "keytip": "X",
               "kind": "combo",
               "label": "Scale",
               "line": "third-of-three"
@@ -4792,24 +4798,18 @@
             {
               "children": [
                 {
+                  "command": "classic.error-checking",
                   "id": "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu.ErrorChecking",
                   "keytip": "K",
                   "kind": "button",
-                  "label": "Error Checking...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Error Checking..."
                 },
                 {
+                  "command": "grid.trace-error",
                   "id": "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu.TraceError",
                   "keytip": "E",
                   "kind": "button",
-                  "label": "Trace Error",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Trace Error"
                 },
                 {
                   "id": "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu.CircularReferences",
@@ -5872,15 +5872,13 @@
               "line": "tall"
             },
             {
+              "command": "classic.subtotal",
+              "icon": "subtotal",
               "id": "TabData.GroupOutline.OutlineSubtotals",
               "keytip": "B",
               "kind": "button",
               "label": "Subtotal",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "command": "grid.show-detail",
@@ -6296,6 +6294,7 @@
             },
             {
               "id": "TabView.GroupNamedSheetView.SheetViewComboBox",
+              "keytip": "V C",
               "kind": "combo",
               "label": "Switch Sheet View",
               "line": "first-of-two",
