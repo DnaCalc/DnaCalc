@@ -310,21 +310,27 @@ pub(crate) fn enter_rows(session: Session, rows: &[Vec<String>], styles: &TableS
 /// it. Nothing happens on a page without a [`Bridge`]. Cells the person did not copy here (`quiet`) are left out
 /// without a word when they cannot go there.
 pub(crate) fn publish(session: Session, id: u64, areas: Vec<Area>, quiet: bool, written: impl FnOnce(String) + 'static) {
-    let Some(bridge) = bridge(session) else { return };
+    if bridge(session).is_none() {
+        return;
+    }
     gather(session, areas, move |result| match result {
-        Ok(rows) => {
-            let text = copy_text(&rows);
-            (bridge.write)(Output { id, text: text.clone(), rows }, Box::new(move |taken| {
-                if taken {
-                    written(text);
-                }
-            }));
-        }
+        Ok(rows) => publish_rows(session, id, rows, written),
         Err(_) if quiet => {}
         Err(reason) => session.refuse(Refusal::Invalid {
             reason: format!("The cells are copied inside the workbook only: {reason}"),
         }),
     });
+}
+
+/// These rows of text go to the system clipboard as the page's copy or cut `id`.
+pub(crate) fn publish_rows(session: Session, id: u64, rows: Vec<Vec<String>>, written: impl FnOnce(String) + 'static) {
+    let Some(bridge) = bridge(session) else { return };
+    let text = copy_text(&rows);
+    (bridge.write)(Output { id, text: text.clone(), rows }, Box::new(move |taken| {
+        if taken {
+            written(text);
+        }
+    }));
 }
 
 const ROWS: u32 = 1_048_576;

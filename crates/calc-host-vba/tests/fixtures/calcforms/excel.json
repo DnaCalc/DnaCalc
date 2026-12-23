@@ -1,0 +1,57 @@
+{
+ "order-entry": [
+  {"step": "initial", "state": "name=;team=Sales;product=Bolt;standard=True;priority=False;invoice=True;prepaid=False;page=0;notes=Leave at reception;saved=0;status=Ready;visible=True", "trace": "Initialize|Team.Change:Sales|Product.Change:Bolt|Product.Click:Bolt"},
+  {"step": "invalid_save", "state": "name=;team=Sales;product=Bolt;standard=True;priority=False;invoice=True;prepaid=False;page=0;notes=Leave at reception;saved=0;status=Name is required;visible=True", "trace": "Initialize|Team.Change:Sales|Product.Change:Bolt|Product.Click:Bolt|Save.Click|Save.Invalid"},
+  {"step": "name", "state": "name=Ada;team=Sales;product=Bolt;standard=True;priority=False;invoice=True;prepaid=False;page=0;notes=Leave at reception;saved=0;status=Name is required;visible=True", "trace": "Initialize|Team.Change:Sales|Product.Change:Bolt|Product.Click:Bolt|Save.Click|Save.Invalid|Name.Change:Ada"},
+  {"step": "team", "state": "name=Ada;team=Engineering;product=Bolt;standard=True;priority=False;invoice=True;prepaid=False;page=0;notes=Leave at reception;saved=0;status=Name is required;visible=True", "trace": "Initialize|Team.Change:Sales|Product.Change:Bolt|Product.Click:Bolt|Save.Click|Save.Invalid|Name.Change:Ada|Team.Change:Engineering"},
+  {"step": "product", "state": "name=Ada;team=Engineering;product=Washer;standard=True;priority=False;invoice=True;prepaid=False;page=0;notes=Leave at reception;saved=0;status=Name is required;visible=True", "trace": "Initialize|Team.Change:Sales|Product.Change:Bolt|Product.Click:Bolt|Save.Click|Save.Invalid|Name.Change:Ada|Team.Change:Engineering|Product.Change:Washer|Product.Click:Washer"},
+  {"step": "shipping", "state": "name=Ada;team=Engineering;product=Washer;standard=False;priority=True;invoice=True;prepaid=False;page=0;notes=Leave at reception;saved=0;status=Name is required;visible=True", "trace": "Initialize|Team.Change:Sales|Product.Change:Bolt|Product.Click:Bolt|Save.Click|Save.Invalid|Name.Change:Ada|Team.Change:Engineering|Product.Change:Washer|Product.Click:Washer"},
+  {"step": "payment", "state": "name=Ada;team=Engineering;product=Washer;standard=False;priority=True;invoice=False;prepaid=True;page=0;notes=Leave at reception;saved=0;status=Name is required;visible=True", "trace": "Initialize|Team.Change:Sales|Product.Change:Bolt|Product.Click:Bolt|Save.Click|Save.Invalid|Name.Change:Ada|Team.Change:Engineering|Product.Change:Washer|Product.Click:Washer"},
+  {"step": "review_page", "state": "name=Ada;team=Engineering;product=Washer;standard=False;priority=True;invoice=False;prepaid=True;page=1;notes=Leave at reception;saved=0;status=Name is required;visible=True", "trace": "Initialize|Team.Change:Sales|Product.Change:Bolt|Product.Click:Bolt|Save.Click|Save.Invalid|Name.Change:Ada|Team.Change:Engineering|Product.Change:Washer|Product.Click:Washer|Page.Change:1"},
+  {"step": "valid_save", "state": "name=Ada;team=Engineering;product=Washer;standard=False;priority=True;invoice=False;prepaid=True;page=1;notes=Leave at reception;saved=1;status=Saved Ada: Washer;visible=True", "trace": "Initialize|Team.Change:Sales|Product.Change:Bolt|Product.Click:Bolt|Save.Click|Save.Invalid|Name.Change:Ada|Team.Change:Engineering|Product.Change:Washer|Product.Click:Washer|Page.Change:1|Save.Click|Save.Valid"},
+  {"step": "cancel", "state": "name=Ada;team=Engineering;product=Washer;standard=False;priority=True;invoice=False;prepaid=True;page=1;notes=Leave at reception;saved=1;status=Saved Ada: Washer;visible=False", "trace": "Initialize|Team.Change:Sales|Product.Change:Bolt|Product.Click:Bolt|Save.Click|Save.Invalid|Name.Change:Ada|Team.Change:Engineering|Product.Change:Washer|Product.Click:Washer|Page.Change:1|Save.Click|Save.Valid|Cancel.Click"}
+ ],
+ "inventory": [
+  {"step": "initial", "state": "index=0;top=0;part=Part 1;qty=1;saved=0;total=0;status=Ready;visible=True", "trace": "Initialize|qty=1|part=0", "focus": "QtyInput"},
+  {"step": "initial_submit", "state": "index=0;top=0;part=Part 1;qty=1;saved=1;total=5;status=Saved Part 1;visible=True", "trace": "Initialize|qty=1|part=0|saved=5", "focus": "SubmitButton"},
+  {"step": "page_down_1", "state": "index=6;top=0;part=Part 7;qty=1;saved=1;total=5;status=Saved Part 1;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6", "focus": "PickList"},
+  {"step": "page_down_2", "state": "index=12;top=6;part=Part 13;qty=1;saved=1;total=5;status=Saved Part 1;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12", "focus": "PickList"},
+  {"step": "zero_quantity", "state": "index=12;top=6;part=Part 13;qty=0;saved=1;total=5;status=Saved Part 1;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0", "focus": "PickList"},
+  {"step": "reject_zero", "state": "index=12;top=6;part=Part 13;qty=0;saved=1;total=5;status=Enter 1 to 999;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid", "focus": "SubmitButton"},
+  {"step": "quantity_three", "state": "index=12;top=6;part=Part 13;qty=3;saved=1;total=5;status=Enter 1 to 999;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid|qty=3", "focus": "SubmitButton"},
+  {"step": "submit_three", "state": "index=12;top=6;part=Part 13;qty=3;saved=2;total=195;status=Saved Part 13;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid|qty=3|saved=195", "focus": "SubmitButton"},
+  {"step": "last_part", "state": "index=22;top=16;part=Part 23;qty=3;saved=2;total=195;status=Saved Part 13;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid|qty=3|saved=195|part=22", "focus": "SubmitButton"},
+  {"step": "repeat_last", "state": "index=22;top=16;part=Part 23;qty=3;saved=2;total=195;status=Saved Part 13;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid|qty=3|saved=195|part=22", "focus": "SubmitButton"},
+  {"step": "invalid_text", "state": "index=22;top=16;part=Part 23;qty=12a;saved=2;total=195;status=Saved Part 13;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid|qty=3|saved=195|part=22|qty=12a", "focus": "SubmitButton"},
+  {"step": "reject_text", "state": "index=22;top=16;part=Part 23;qty=12a;saved=2;total=195;status=Enter 1 to 999;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid|qty=3|saved=195|part=22|qty=12a|invalid", "focus": "SubmitButton"},
+  {"step": "quantity_two", "state": "index=22;top=16;part=Part 23;qty=2;saved=2;total=195;status=Enter 1 to 999;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid|qty=3|saved=195|part=22|qty=12a|invalid|qty=2", "focus": "SubmitButton"},
+  {"step": "submit_two", "state": "index=22;top=16;part=Part 23;qty=2;saved=3;total=230;status=Saved Part 23;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid|qty=3|saved=195|part=22|qty=12a|invalid|qty=2|saved=230", "focus": "SubmitButton"},
+  {"step": "cancel", "state": "index=22;top=16;part=Part 23;qty=2;saved=3;total=230;status=Saved Part 23;visible=False", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid|qty=3|saved=195|part=22|qty=12a|invalid|qty=2|saved=230|cancel", "focus": "CancelButton"},
+  {"step": "reshow", "state": "index=22;top=16;part=Part 23;qty=2;saved=3;total=230;status=Saved Part 23;visible=True", "trace": "Initialize|qty=1|part=0|saved=5|part=6|part=12|qty=0|invalid|qty=3|saved=195|part=22|qty=12a|invalid|qty=2|saved=230|cancel", "focus": "CancelButton"}
+ ],
+ "planner": [
+  {"step": "initial", "error": 0, "state": "day=1;hour=9;all-day=False;view=0;summary=Day 1 at 9;visible=True", "trace": "Initialize"},
+  {"step": "day-five", "error": 0, "state": "day=5;hour=9;all-day=False;view=0;summary=Day 5 at 9;visible=True", "trace": "Initialize|day=5"},
+  {"step": "same-day", "error": 0, "state": "day=5;hour=9;all-day=False;view=0;summary=Day 5 at 9;visible=True", "trace": "Initialize|day=5"},
+  {"step": "hour-fourteen", "error": 0, "state": "day=5;hour=14;all-day=False;view=0;summary=Day 5 at 14;visible=True", "trace": "Initialize|day=5|hour=14"},
+  {"step": "all-day", "error": 0, "state": "day=5;hour=14;all-day=True;view=0;summary=Day 5 all day;visible=True", "trace": "Initialize|day=5|hour=14|all-day-change=True|all-day-click=True"},
+  {"step": "same-all-day", "error": 0, "state": "day=5;hour=14;all-day=True;view=0;summary=Day 5 all day;visible=True", "trace": "Initialize|day=5|hour=14|all-day-change=True|all-day-click=True"},
+  {"step": "week", "error": 0, "state": "day=5;hour=14;all-day=True;view=1;summary=Week: Day 5 all day;visible=True", "trace": "Initialize|day=5|hour=14|all-day-change=True|all-day-click=True|view=1"},
+  {"step": "timed", "error": 0, "state": "day=5;hour=14;all-day=False;view=1;summary=Week: Day 5 at 14;visible=True", "trace": "Initialize|day=5|hour=14|all-day-change=True|all-day-click=True|view=1|all-day-change=False|all-day-click=False"},
+  {"step": "last-day", "error": 0, "state": "day=30;hour=14;all-day=False;view=1;summary=Week: Day 30 at 14;visible=True", "trace": "Initialize|day=5|hour=14|all-day-change=True|all-day-click=True|view=1|all-day-change=False|all-day-click=False|day=30"},
+  {"step": "last-hour", "error": 0, "state": "day=30;hour=23;all-day=False;view=1;summary=Week: Day 30 at 23;visible=True", "trace": "Initialize|day=5|hour=14|all-day-change=True|all-day-click=True|view=1|all-day-change=False|all-day-click=False|day=30|hour=23"},
+  {"step": "day-view", "error": 0, "state": "day=30;hour=23;all-day=False;view=0;summary=Day 30 at 23;visible=True", "trace": "Initialize|day=5|hour=14|all-day-change=True|all-day-click=True|view=1|all-day-change=False|all-day-click=False|day=30|hour=23|view=0"},
+  {"step": "day-out-of-range", "error": 380, "state": "day=30;hour=23;all-day=False;view=0;summary=Day 30 at 23;visible=True", "trace": "Initialize|day=5|hour=14|all-day-change=True|all-day-click=True|view=1|all-day-change=False|all-day-click=False|day=30|hour=23|view=0"},
+  {"step": "hour-out-of-range", "error": 380, "state": "day=30;hour=23;all-day=False;view=0;summary=Day 30 at 23;visible=True", "trace": "Initialize|day=5|hour=14|all-day-change=True|all-day-click=True|view=1|all-day-change=False|all-day-click=False|day=30|hour=23|view=0"}
+ ],
+ "workbook-greeter": [
+  {"step": "Prompt caption", "state": "Initialize;text=Ada;caption=(ready);loud=False"},
+  {"step": "Output caption", "state": "Initialize;text=Ada;caption=(changed);loud=False"},
+  {"step": "InputName text", "state": "Initialize|Change:Lin;text=Lin;caption=(changed);loud=False"},
+  {"step": "InputName select", "state": "Initialize|Change:Lin;text=Lin;caption=(changed);loud=False", "selection": {"start": 1, "length": 1, "text": "i"}},
+  {"step": "InputName replace", "state": "Initialize|Change:Lin|Change:Lan;text=Lan;caption=(changed);loud=False", "selection": {"start": 2, "length": 0, "text": ""}},
+  {"step": "Loud value", "state": "Initialize|Change:Lin|Change:Lan|Check:True;text=Lan;caption=(changed);loud=True"},
+  {"step": "Loud same-value", "state": "Initialize|Change:Lin|Change:Lan|Check:True;text=Lan;caption=(changed);loud=True"},
+  {"step": "Greet invoke", "state": "Initialize|Change:Lin|Change:Lan|Check:True|Click:HELLO, LAN;text=Lan;caption=HELLO, LAN;loud=True"}
+ ]
+}

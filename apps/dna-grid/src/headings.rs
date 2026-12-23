@@ -67,7 +67,7 @@ mod tests {
             default_digit_px: 7., normal_face: None, merges: Vec::new(), frozen_rows: 0, frozen_columns: 0, zoom: 100,
             show_grid_lines: None, hide_headings: false, page: None, hide_drawing_objects: false, show_outline_symbols: symbols, view_mode: None,
             page_breaks: None, page_bodies: Vec::new(), show_formulas: false, auto_filter_areas: Vec::new(), filtered_headers: Vec::new(), pivot_arrows: Vec::new(), pivot_tables: Vec::new(), table_bounds: Vec::new(), tables: Vec::new(),
-            row_groups: rows, column_groups: columns,
+            row_groups: rows, column_groups: columns, summary_above: false, summary_left: false,
         };
         let strips = |g: &WorksheetGeometry| {
             let layout = excel_headings(crate::worksheet_metrics(g), 7., 20, !g.hide_headings);

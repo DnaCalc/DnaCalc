@@ -83,6 +83,11 @@ pub(crate) fn read(session: Session, event: &leptos::ev::Event, done: impl FnOnc
     }
 }
 
+/// Gives the person a file with this window's carrier.
+pub(crate) fn give(session: Session, name: &str, bytes: &[u8]) -> Result<(), String> {
+    (carrier(session)?.download)(name, bytes)
+}
+
 /// Asks the program around the page, or says there is none.
 fn ask(session: Session, command: &'static str) -> Option<Result<(), String>> {
     match carrier(session) {

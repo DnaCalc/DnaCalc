@@ -83,7 +83,7 @@ fn steadied(from: (f64, f64), to: (f64, f64), line: bool) -> (f64, f64) {
 }
 
 /// The rectangle between two points, and whether they run to the left and up.
-fn between(from: (f64, f64), to: (f64, f64)) -> (ObjectRect, bool, bool) {
+pub(super) fn between(from: (f64, f64), to: (f64, f64)) -> (ObjectRect, bool, bool) {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
     (ObjectRect { x: from.0.min(to.0), y: from.1.min(to.1), width: dx.abs(), height: dy.abs() }, dx < 0.0, dy < 0.0)
 }
@@ -276,6 +276,7 @@ pub(super) fn write_in(session: Session, sheet: Sheet, object: &DrawingObject) {
 }
 
 fn take_up(session: Session, drawing: Drawing) {
+    super::object_select::cancel(session);
     // The same choice again puts the pen away.
     session.local::<ObjectPen>().0.update(|pen| *pen = (pen.as_ref() != Some(&drawing)).then_some(drawing));
 }
@@ -303,7 +304,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
             let (sheet, drawing, frame): (Sheet, NewDrawing, ObjectFrame) = serde_json::from_value(invocation.args.clone())
                 .map_err(|_| "Choose an object and its place.")?;
             let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
-            charts::expect(session, sheet);
+            dna_kit::charts::expect(session, sheet);
             session.submit(model_batch(stamp, "Insert Object", ModelChange::InsertDrawing { sheet, drawing, frame }));
             Ok(())
         })
