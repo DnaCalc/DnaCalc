@@ -10,7 +10,7 @@
 //! except a safety key, and every binding that changes what the view's profile does is counted.
 
 use calc_skin::grid::Area;
-use calc_skin::{CalculationMode, ChartFacts, ChartSide, LabelPlace, LegendPlace, TableOption, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
+use calc_skin::{CalculationMode, ChartFacts, ChartLines, ChartSide, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, TableOption, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
     CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Sparkline, SparklineEnd, SparklineKind, SparklinePoint, Stamp, TextOrientation, UnderlineStyle,
     VerticalAlignment, ViewId, WorksheetGeometry,
 };
@@ -1025,6 +1025,12 @@ pub enum ChartState {
     Legend(Option<LegendPlace>),
     /// The place of its labels. A place that its kind does not offer is left out.
     Labels(Option<LabelPlace>),
+    Lines(ChartLines),
+    UpDownBars(bool),
+    ErrorBars(Option<ErrorBars>),
+    /// It has no trendline, or one of its series can have one more.
+    NoTrendline,
+    Trendline,
 }
 
 impl ChartState {
@@ -1040,6 +1046,11 @@ impl ChartState {
             Self::Gridlines { axis, minor } => format!("chart-gridlines:{}-{}", if minor { "minor" } else { "major" }, name(&axis)),
             Self::Legend(place) => format!("chart-legend:{}", place.map_or("none".into(), |place| name(&place))),
             Self::Labels(place) => format!("chart-labels:{}", place.map_or("none".into(), |place| name(&place))),
+            Self::Lines(lines) => format!("chart-lines:{}", name(&lines)),
+            Self::UpDownBars(shown) => format!("chart-up-down-bars:{}", if shown { "shown" } else { "none" }),
+            Self::ErrorBars(bars) => format!("chart-error-bars:{}", bars.map_or("none".into(), |bars| name(&bars))),
+            Self::NoTrendline => "chart-trendline:none".into(),
+            Self::Trendline => "chart-trendline".into(),
         }
     }
 
@@ -1060,6 +1071,22 @@ impl ChartState {
             }
             Self::Legend(place) => Some(chart.legend == place),
             Self::Labels(place) => Some(chart.labels == place),
+            Self::Lines(ChartLines::None) if chart.line_choices.is_empty() => return Err("This kind of chart has no such lines."),
+            Self::Lines(lines) if lines != ChartLines::None && !chart.line_choices.contains(&lines) => {
+                return Err("This kind of chart has no such lines.");
+            }
+            Self::Lines(lines) => Some(chart.lines == Some(lines)),
+            Self::UpDownBars(shown) => {
+                Some(chart.up_down_bars.ok_or("Up/down bars need a line chart with two series or more.")? == shown)
+            }
+            Self::ErrorBars(bars) => {
+                Some(chart.error_bars.ok_or("This kind of chart has no error bars.")? == bars.map_or(ErrorBarFacts::None, ErrorBarFacts::All))
+            }
+            Self::NoTrendline | Self::Trendline => {
+                let mut held = chart.series.iter().filter_map(|series| series.trendlines).peekable();
+                held.peek().ok_or("This kind of chart has no trendlines.")?;
+                (self == Self::NoTrendline).then(|| held.all(|count| count == 0))
+            }
         })
     }
 

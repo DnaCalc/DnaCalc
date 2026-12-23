@@ -25384,10 +25384,79 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[],
     },
+    Case {
+        name: "Add Chart Element gives a line chart trendlines, error bars, high-low lines and up/down bars, and takes them away",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e007}East\u{e004}4\u{e004}6\u{e007}West\u{e004}9\u{e004}2\u{e007}North\u{e004}5\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "7")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.line"]),
+            Action::Wait(Check::Rendered("[data-worksheet-chart][data-object-selected=true]", true)),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=chart]", true)),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars.show",
+            ]),
+            Action::Wait(Check::Js("each area has a bar", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-up-down-bar') === 3; })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.high-low",
+            ]),
+            Action::Wait(Check::Js("and a line from the highest point to the lowest", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-high-low') === 3; })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.standard-error",
+            ]),
+            Action::Wait(Check::Js("every point has an error bar", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-error-bar') === 6; })()")),
+            // Of two series the dialog asks for one, with the kind of the menu.
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.moving-average",
+            ]),
+            Action::Wait(Check::Rendered("[data-dialog='chart-trendline'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("it is a moving average", "document.querySelector(\"[data-field='chart-trendline.kind']\").value === 'moving-average'")),
+            Action::Click("[data-field='chart-trendline.series'] option[value='1']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='chart-trendline']")),
+            Action::Wait(Check::Js("the second series has it, and the legend names it", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-trendline') === 1 && svg.includes('2 per. Mov. Avg. (Q2)'); })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.options",
+            ]),
+            Action::Wait(Check::Rendered("[data-dialog='chart-trendline'][data-dialog-ready='true']", true)),
+            Action::Choose("[data-field='chart-trendline.kind']", "Polynomial"),
+            Action::Into("[data-field='chart-trendline.order']", "9"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::TextContains("[data-dialog='chart-trendline']", "The order must be a whole number between 2 and 6.")),
+            Action::Into("[data-field='chart-trendline.order']", "2"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='chart-trendline']")),
+            Action::Wait(Check::Js("there are two trendlines", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-trendline') === 2; })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.none",
+            ]),
+            Action::Wait(Check::Js("both are gone", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-trendline') === 0; })()")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.none",
+            ]),
+            Action::Wait(Check::Js("and the error bars", "(() => { const svg = new TextDecoder().decode(Uint8Array.from(atob(document.querySelector('[data-worksheet-chart][data-object-selected=true] img').src.split(',')[1]), (byte) => byte.charCodeAt(0))); const count = (mark) => svg.split(`data-dnacalc=\"${mark}\"`).length - 1; return count('chart-error-bar') === 0; })()")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 668;
+const DIALOG_CASES: usize = 669;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29987,4 +30056,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-convert-notes", 665),
     dialog_single_case("classic-alt-text", 666),
     dialog_single_case("classic-auto-outline", 667),
+    dialog_single_case("classic-chart-elements", 668),
 ];

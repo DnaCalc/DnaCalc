@@ -3682,6 +3682,23 @@
   "ChartLegend": {
    "kind": "menu"
   },
+  "ChartErrorBars": {
+   "kind": "menu"
+  },
+  "ChartLines": {
+   "kind": "menu"
+  },
+  "ChartTrendline": {
+   "kind": "menu"
+  },
+  "ChartUpDownBars": {
+   "kind": "menu"
+  },
+  "ChartTrendlineOptionsDialog": {
+   "kind": "button",
+   "command": "classic.chart-trendline",
+   "state": "chart-trendline"
+  },
   "ChartSwitchRowColumn": {
    "kind": "button",
    "command": "grid.chart-switch-rows",
@@ -3841,6 +3858,90 @@
    "label": "Primary Minor Vertical",
    "command": "grid.chart-gridlines-minor-vertical",
    "state": "chart-gridlines:minor-horizontal"
+  },
+  "dna:chart-error-bars.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-error-bars-none",
+   "state": "chart-error-bars:none"
+  },
+  "dna:chart-error-bars.standard-error": {
+   "kind": "toggle",
+   "label": "Standard Error",
+   "command": "grid.chart-error-bars-standard-error",
+   "state": "chart-error-bars:standard-error"
+  },
+  "dna:chart-error-bars.percentage": {
+   "kind": "toggle",
+   "label": "Percentage",
+   "command": "grid.chart-error-bars-percentage",
+   "state": "chart-error-bars:percentage"
+  },
+  "dna:chart-error-bars.standard-deviation": {
+   "kind": "toggle",
+   "label": "Standard Deviation",
+   "command": "grid.chart-error-bars-standard-deviation",
+   "state": "chart-error-bars:standard-deviation"
+  },
+  "dna:chart-lines.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-lines-none",
+   "state": "chart-lines:none"
+  },
+  "dna:chart-lines.drop": {
+   "kind": "toggle",
+   "label": "Drop Lines",
+   "command": "grid.chart-lines-drop",
+   "state": "chart-lines:drop"
+  },
+  "dna:chart-lines.high-low": {
+   "kind": "toggle",
+   "label": "High-Low Lines",
+   "command": "grid.chart-lines-high-low",
+   "state": "chart-lines:high-low"
+  },
+  "dna:chart-trendline.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-trendline-none",
+   "state": "chart-trendline:none"
+  },
+  "dna:chart-trendline.linear": {
+   "kind": "button",
+   "label": "Linear",
+   "command": "grid.chart-trendline-linear",
+   "state": "chart-trendline"
+  },
+  "dna:chart-trendline.exponential": {
+   "kind": "button",
+   "label": "Exponential",
+   "command": "grid.chart-trendline-exponential",
+   "state": "chart-trendline"
+  },
+  "dna:chart-trendline.forecast": {
+   "kind": "button",
+   "label": "Linear Forecast",
+   "command": "grid.chart-trendline-forecast",
+   "state": "chart-trendline"
+  },
+  "dna:chart-trendline.moving-average": {
+   "kind": "button",
+   "label": "Moving Average",
+   "command": "grid.chart-trendline-moving-average",
+   "state": "chart-trendline"
+  },
+  "dna:chart-up-down-bars.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-up-down-bars-none",
+   "state": "chart-up-down-bars:none"
+  },
+  "dna:chart-up-down-bars.show": {
+   "kind": "toggle",
+   "label": "Up/Down Bars",
+   "command": "grid.chart-up-down-bars-show",
+   "state": "chart-up-down-bars:shown"
   },
   "dna:chart-legend.none": {
    "kind": "toggle",
@@ -6607,6 +6708,28 @@
            ]
           },
           {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars",
+           "ref": "ChartErrorBars",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.none",
+             "ref": "dna:chart-error-bars.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.standard-error",
+             "ref": "dna:chart-error-bars.standard-error"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.percentage",
+             "ref": "dna:chart-error-bars.percentage"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartErrorBars.standard-deviation",
+             "ref": "dna:chart-error-bars.standard-deviation"
+            }
+           ]
+          },
+          {
            "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery",
            "ref": "ChartGridlinesGallery",
            "children": [
@@ -6651,6 +6774,68 @@
             {
              "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend.bottom",
              "ref": "dna:chart-legend.bottom"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines",
+           "ref": "ChartLines",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.none",
+             "ref": "dna:chart-lines.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.drop",
+             "ref": "dna:chart-lines.drop"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLines.high-low",
+             "ref": "dna:chart-lines.high-low"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline",
+           "ref": "ChartTrendline",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.none",
+             "ref": "dna:chart-trendline.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.linear",
+             "ref": "dna:chart-trendline.linear"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.exponential",
+             "ref": "dna:chart-trendline.exponential"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.forecast",
+             "ref": "dna:chart-trendline.forecast"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.moving-average",
+             "ref": "dna:chart-trendline.moving-average"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.options",
+             "ref": "ChartTrendlineOptionsDialog"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars",
+           "ref": "ChartUpDownBars",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars.none",
+             "ref": "dna:chart-up-down-bars.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartUpDownBars.show",
+             "ref": "dna:chart-up-down-bars.show"
             }
            ]
           }

@@ -186,7 +186,7 @@ mod drawing_edit;
 mod object_copy;
 pub use object_copy::{ChartDestination, ObjectCopy};
 pub use drawing_edit::{DrawingChange, NewObject};
-pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_secondary, primary_axis};
+pub use chart_design::{ChartDesign, ObjectsChange, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 mod chart_source;
 mod command;
 mod domain;

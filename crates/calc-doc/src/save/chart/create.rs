@@ -410,6 +410,7 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
             if let Some(labels) = s.labels.as_ref() {
                 series.extend(super::labels_xml(labels, &[]));
             }
+            series.extend(analysis::fresh_series(s));
             for (slot, data) in [
                 (if scatter { "xVal" } else { "cat" }, s.categories.as_ref()),
                 (if scatter { "yVal" } else { "val" }, s.values.as_ref()),
@@ -442,6 +443,9 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
                 bytes.extend(b"<c:showLeaderLines val=\"1\"/>");
             }
             bytes.extend(b"</c:dLbls>");
+        }
+        bytes.extend(analysis::fresh_plot(p));
+        if excel {
             if p.kind == "lineChart" {
                 bytes.extend(fresh_number("smooth", "0"));
             }
@@ -452,12 +456,6 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         if bubble {
             bytes.extend(fresh_number("bubbleScale", &p.bubble_scale.unwrap_or(100).to_string()));
             bytes.extend(fresh_number("showNegBubbles", "0"));
-        }
-        if p.high_low_lines && stock {
-            bytes.extend(b"<c:hiLowLines/>");
-        }
-        if p.up_down_bars && stock {
-            bytes.extend(b"<c:upDownBars><c:gapWidth val=\"150\"/><c:upBars/><c:downBars/></c:upDownBars>");
         }
         if p.kind == "barChart" {
             bytes.extend(fresh_number("gapWidth", "150"));

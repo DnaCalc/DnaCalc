@@ -2336,6 +2336,66 @@ pub enum ChartEdit {
     /// Change Chart Type > Combo: how each series is drawn and by which axes, in the order of
     /// [`crate::ChartFacts::series`]. New in 1.52.
     Series(Vec<SeriesLook>),
+    /// Add Chart Element > Lines. New in 1.57.
+    Lines(ChartLines),
+    /// Bars between the first and the last series of a line chart. New in 1.57.
+    UpDownBars(bool),
+    /// Error bars for every series, or none. New in 1.57.
+    ErrorBars(Option<ErrorBars>),
+    /// One more trendline, or with none all of them go. New in 1.57.
+    Trendline(Option<Trendline>),
+}
+
+/// The lines a line or area chart draws from its points. New in 1.57.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChartLines {
+    None,
+    /// From each point down to the category axis.
+    Drop,
+    /// From the highest to the lowest point of each category.
+    HighLow,
+}
+
+/// How long the error bars are, with Excel's own amounts. New in 1.57.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ErrorBars {
+    StandardError,
+    /// Five percent of each value.
+    Percentage,
+    /// One standard deviation.
+    StandardDeviation,
+}
+
+/// A trendline to add to one series of a chart. New in 1.57.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trendline {
+    /// The place of the series in [`crate::ChartFacts::series`].
+    pub series: u32,
+    pub kind: TrendlineKind,
+    /// How far it goes on after the last point and before the first, in categories or units of X, and where it crosses
+    /// the value axis. Each is a number as text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forward: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backward: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intercept: Option<String>,
+}
+
+/// New in 1.57.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TrendlineKind {
+    Exponential,
+    Linear,
+    Logarithmic,
+    /// Of this order, from 2 to 6.
+    Polynomial(u32),
+    Power,
+    /// Over this many points, at least 2.
+    MovingAverage(u32),
 }
 
 /// How one series of a combination chart is drawn. New in 1.52.
