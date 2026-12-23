@@ -29,7 +29,6 @@ impl Page {
     }
 
     fn apply(self, session: Session, grid: &HtmlElement) {
-        align_pinned_rows(grid);
         let (left, top) = self.painted_scroll();
         lay(session, grid, Some((f64::from(left), f64::from(top))));
     }
@@ -236,7 +235,6 @@ pub(super) fn restore(session: Session, area: Area) {
                     return;
                 }
                 let Some(grid) = session.mounted::<super::autofit::GridElement>().0.get_untracked() else { return };
-                align_pinned_rows(&grid);
                 lay(session, &grid, None);
                 viewport.pending.try_set(None);
             });
@@ -274,40 +272,9 @@ pub(super) fn restore(session: Session, area: Area) {
         if viewport.pending.try_get_untracked().flatten().is_none()
             && let Some(grid) = session.mounted::<super::autofit::GridElement>().0.try_get_untracked().flatten()
         {
-            align_pinned_rows(&grid);
             lay(session, &grid, Some(window_scroll(session, &grid)));
         }
     });
-}
-
-fn align_pinned_rows(grid: &HtmlElement) {
-    let Some(head) = grid.query_selector("thead").ok().flatten() else {
-        return;
-    };
-    let mut top = head.get_bounding_client_rect().height();
-    let mut row = grid
-        .query_selector("tbody")
-        .ok()
-        .flatten()
-        .and_then(|body| body.first_element_child());
-    while let Some(element) = row {
-        let mut cell = element.first_element_child();
-        if !cell
-            .as_ref()
-            .is_some_and(|cell| cell.matches(".dna-frozen-row").unwrap_or(false))
-        {
-            break;
-        }
-        let inset = format!("{top}px");
-        while let Some(child) = cell {
-            if let Some(cell) = child.dyn_ref::<HtmlElement>() {
-                let _ = cell.style().set_property("inset-block-start", &inset);
-            }
-            cell = child.next_element_sibling();
-        }
-        top += element.get_bounding_client_rect().height();
-        row = element.next_element_sibling();
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -398,41 +365,6 @@ impl BandMeasurement<'_> {
     }
 }
 
-/// The browser can raise a short row to the line height of its cells. Use the
-/// painted minimum for paging, with the workbook's taller and hidden bands intact.
-pub(super) fn measure_rows(grid: &HtmlElement, geometry: &WorksheetGeometry, measures: &mut GridMetrics) {
-    let mut row = grid
-        .query_selector("tbody")
-        .ok()
-        .flatten()
-        .and_then(|body| body.first_element_child());
-    let mut minimum = f64::INFINITY;
-    while let Some(element) = row {
-        let index = element
-            .get_attribute("aria-rowindex")
-            .and_then(|index| index.parse::<u32>().ok());
-        if index.is_some_and(|index| measures.height(index) == measures.row_height) {
-            minimum = minimum.min(element.get_bounding_client_rect().height());
-        }
-        row = element.next_element_sibling();
-    }
-    if minimum.is_finite() && minimum > measures.row_height {
-        measures.rows = measures.rows.like(
-            minimum,
-            geometry.rows.iter().map(|&(index, _, _)| {
-                let authored = measures.height(index);
-                let displayed = if authored == 0.0 {
-                    authored
-                } else {
-                    authored.max(minimum)
-                };
-                (index, displayed)
-            }),
-        );
-        measures.row_height = minimum;
-    }
-}
-
 pub(super) fn scroll_band(session: Session, direction: Direction) -> Result<(), String> {
     let (axis, forward) = match direction {
         Direction::Up => (Axis::Row, false),
@@ -493,9 +425,8 @@ fn pan(session: Session, axis: Axis, forward: bool, distance: Distance, extend: 
         },
         |page| page.scroll,
     );
-    let mut measures =
+    let measures =
         super::display_metrics(&geometry);
-    measure_rows(&grid, &geometry, &mut measures);
     let lookup_heading = |selector| {
         grid.query_selector(selector)
             .ok()
@@ -657,8 +588,7 @@ impl Position {
         if shown_workbook != workbook || (shown.0.0, shown.0.1) != (at.0, at.1) {
             return None;
         }
-        let mut measures = super::display_metrics(&geometry);
-        measure_rows(&grid, &geometry, &mut measures);
+        let measures = super::display_metrics(&geometry);
         let column_scale = super::column_display_scale(geometry.show_formulas);
         let element = |selector| grid.query_selector(selector).ok().flatten()?.dyn_into::<HtmlElement>().ok();
         let heading_height = element("thead").map_or(measures.header_h, |head| f64::from(head.offset_height()));
@@ -1004,8 +934,7 @@ fn report_settled(session: Session) {
             && (area.0.0, area.0.1) == (at.0, at.1))
         .map(|(_, area)| area);
     let Area(first, _) = shown.unwrap_or_else(|| projected(session, at));
-    let mut measures = super::display_metrics(&geometry);
-    measure_rows(&grid, &geometry, &mut measures);
+    let measures = super::display_metrics(&geometry);
     let (row, column) = settled_top_left(
         &measures,
         super::column_display_scale(geometry.show_formulas),

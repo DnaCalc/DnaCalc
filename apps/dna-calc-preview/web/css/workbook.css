@@ -201,7 +201,19 @@
     inset-block-end: 100%;
     inset-inline-start: clamp(0px, var(--dna-sheet-thumb-position), 100% - 7rem);
 }
-.dna-sheet table { table-layout: fixed; border-spacing: 0; border-collapse: separate; user-select: none; }
+/* Rows and cells have the places that the layout gives them (dna-grid places.rs); nothing in a cell can move another. */
+.dna-sheet :is(table, thead, tbody) { display: block; }
+.dna-sheet table { user-select: none; }
+.dna-sheet tbody { position: relative; }
+.dna-sheet tr { display: flex; align-items: flex-start; block-size: var(--dna-sheet-row); }
+.dna-sheet :is(td, th), .dna-covered { display: block; flex: none; block-size: var(--dna-sheet-row); }
+.dna-sheet :is(td, th) { align-content: center; }
+.dna-sheet td.dna-waiting { flex: 1 1 0; }
+.dna-covered { pointer-events: none; }
+/* A frozen row reaches down to the end of the drawn rows, so that its cells can stay in view all the way. */
+.dna-sheet .dna-pinned-row { position: absolute; inset-inline: 0; inset-block-end: 0; block-size: auto; pointer-events: none; }
+.dna-pinned-row > * { pointer-events: auto; }
+.dna-sheet .dna-frozen-row { inset-block-start: var(--dna-pinned-top); }
 .dna-sheet-content {
     /* Its own block, so that the space before the drawn window stays inside it. */
     display: flow-root;
@@ -994,6 +1006,8 @@
 }
 .dna-sheet :is(.dna-align-center, .dna-align-across) { text-align: center; }
 .dna-sheet .dna-extend-across { overflow: visible; }
+/* Over the cells beside it, whose grid lines would else be drawn after its text. */
+.dna-sheet td:is(.dna-extend-across, :has(> .dna-incoming-text)):not(.dna-frozen-row, .dna-frozen-column) { position: relative; }
 .dna-across-text { display: block; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-overflow-text { display: flex; box-sizing: border-box; position: relative; z-index: 1; pointer-events: none; overflow: clip visible; }
 .dna-overflow-text > span { flex: none; }
@@ -1049,11 +1063,11 @@
     text-align-last: justify;
     padding-inline: calc(var(--dna-cell-pad, var(--dna-gap-1)) + var(--dna-cell-indent, 0px));
 }
-.dna-sheet :is(.dna-valign-top, .dna-valign-justify) { vertical-align: top; }
-.dna-sheet :is(.dna-valign-center, .dna-valign-distributed) { vertical-align: middle; }
+.dna-sheet :is(.dna-valign-top, .dna-valign-justify) { align-content: start; }
+.dna-sheet :is(.dna-valign-center, .dna-valign-distributed) { align-content: center; }
 .dna-sheet :is(.dna-valign-top, .dna-valign-justify) > .dna-wrapped-text { justify-content: flex-start; }
 .dna-sheet :is(.dna-valign-center, .dna-valign-distributed) > .dna-wrapped-text { justify-content: center; }
-.dna-sheet .dna-valign-bottom { vertical-align: bottom; }
+.dna-sheet .dna-valign-bottom { align-content: end; }
 .dna-sheet .dna-error { color: var(--dna-red-ink); }
 .dna-sheet[data-provenance-tints="true"] [data-provenance="literal"] {
     box-shadow: inset 3px 0 var(--dna-ink-3);

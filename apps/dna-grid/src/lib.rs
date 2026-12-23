@@ -32,6 +32,7 @@ mod autosum;
 mod axis_resize;
 mod cell_menu;
 mod clear;
+mod places;
 mod styles;
 mod tables;
 mod charts;
@@ -3313,15 +3314,11 @@ fn worksheet(
                     .then(|| pixels(layout.header_w + layout.col_start(column) * column_scale));
                 let table_width = pixels(layout.header_w + columns.iter()
                     .map(|&column| column_width(column)).sum::<f64>());
-                let column_widths = {
-                    let widths = columns.iter().map(|&column| {
-                        view! { <col style:width=pixels(column_width(column))/> }
-                    }).collect_view();
-                    view! { <colgroup><col style:width=pixels(layout.header_w)/>{widths}</colgroup> }
-                };
+                let column_class = places::widths(&std::iter::once((0, layout.header_w))
+                    .chain(columns.iter().map(|&column| (column, column_width(column)))).collect::<Vec<_>>());
                 let headings = columns.iter().copied().map(|column| {
                     let letters = address::column_letters(column);
-                    view! { <th scope="col" style:width=pixels(column_width(column))
+                    view! { <th scope="col" role="columnheader" class=places::class(column)
                         data-sheet-column=letters.clone()
                         class:dna-frozen-column=column <= frozen_columns
                         class:dna-frozen-column-edge=Some(column) == pane_column_edge
@@ -3596,7 +3593,10 @@ fn worksheet(
                         let key = Key(sheet.0, sheet.1, row, column);
                         let slot = merge_slots.get(&(row, column)).copied();
                         let piece = match slot {
-                            Some(merged::Slot::Covered) => continue,
+                            Some(merged::Slot::Covered) => {
+                                plain.covered(column);
+                                continue;
+                            }
                             Some(merged::Slot::Host(piece)) => Some(piece),
                             None => None,
                         };
@@ -3719,7 +3719,9 @@ fn worksheet(
                         let break_left = page_breaks.columns.iter().find(|b| page_left && b.0 == column).map(|b| b.1);
                         // Tachys supports at most 26 attributes per element (more panics the page at render, dc-56ph3),
                         // so the static classes of the cell are one class attribute.
+                        let place = places::class(column);
                         let cell_classes = [
+                            piece.is_none().then_some(place.as_str()),
                             outside.then_some("dna-outside-print "),
                             page_top.then_some("dna-page-top "),
                             page_bottom.then_some("dna-page-bottom "),
@@ -3753,8 +3755,13 @@ fn worksheet(
                         ].into_iter().flatten().collect::<String>();
                         // One attribute too, for the same reason. A face is worksheet data, escaped by `css`.
                         let cell_style = CssText::of([
-                            ("inset-block-start", pinned_top.clone()),
                             ("inset-inline-start", pinned_left(column)),
+                            // A merged cell stands over the places of the cells it covers.
+                            ("inline-size", piece.map(|_| pixels(columns.iter().filter(|at| (column..=drawn.1.3).contains(at))
+                                .map(|&column| column_width(column)).sum::<f64>()))),
+                            ("margin-inline-end", piece.map(|_| pixels(-columns.iter().filter(|&&at| column < at && at <= drawn.1.3)
+                                .map(|&column| column_width(column)).sum::<f64>()))),
+                            ("block-size", piece.map(|_| drawn_height.clone())),
                             ("color", ink),
                             ("--dna-sheet-cell-fill", fill),
                             ("--dna-cell-indent", indent),
@@ -3822,12 +3829,13 @@ fn worksheet(
                     }
                     contents.extend(plain.take());
                     if made < columns.len() {
-                        contents.push(view! { <td class="dna-waiting" colspan=(columns.len() - made).to_string()></td> }.into_any());
+                        contents.push(view! { <td class="dna-waiting"></td> }.into_any());
                     }
-                    view! { <tr node_ref=row_element aria-rowindex=row style:height=row_height.clone() style=("--dna-sheet-row", row_height)>
-                        <th scope="row" class:dna-frozen-row=row <= frozen_rows
+                    view! { <tr role="row" node_ref=row_element aria-rowindex=row class:dna-pinned-row=row <= frozen_rows
+                        style:inset-block-start=(row <= frozen_rows).then(|| pixels(layout.row_start(row)))
+                        style=("--dna-sheet-row", row_height) style=("--dna-pinned-top", pinned_top)>
+                        <th scope="row" role="rowheader" class="dna-c0" class:dna-frozen-row=row <= frozen_rows
                             class:dna-frozen-row-edge=Some(row) == pane_row_edge
-                            style:inset-block-start=pinned_top
                             on:click=move |event| {
                                 if editable { heading_click(session, event, Some((true, row))); }
                             }
@@ -3907,14 +3915,13 @@ fn worksheet(
                     <div class="dna-sheet-window" class:dna-painted=move || desk.is_some_and(painted::Desk::covers)
                         style:margin-inline-start=move || space.map(|space| pixels(space.get().0))
                         style:margin-block-start=move || space.map(|space| pixels(space.get().1))>
-                    <table role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
+                    <table class=column_class role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-headings-hidden=hide_headings class:dna-sheet-paned=paned
                         style=table_style data-view-mode=view_mode
                         data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>
-                        {column_widths}
-                        <thead><tr style:height=pixels(layout.header_h)>
-                            <th class="dna-sheet-corner" aria-label="Row headings"
+                        <thead role="rowgroup"><tr role="row" style=("--dna-sheet-row", pixels(layout.header_h))>
+                            <th class="dna-sheet-corner dna-c0" aria-label="Row headings"
                                 title=editable.then_some("Select all cells")
                                 on:pointerdown=move |event| {
                                     if editable {
@@ -3927,7 +3934,7 @@ fn worksheet(
                         </tr></thead>
                         // The cells' events are answered here: a listener on every cell costs more to put there and take
                         // away, at every row scrolled past, than the cell itself.
-                        <tbody
+                        <tbody role="rowgroup" style:padding-block-start=pixels(layout.row_start(frozen_rows + 1))
                         on:pointerdown=move |event: leptos::ev::PointerEvent| {
                             if let Some((row, column)) = waiting_cell(&event) {
                                 // A press right after a scroll, before the row has its cells: it selects at once, because the
