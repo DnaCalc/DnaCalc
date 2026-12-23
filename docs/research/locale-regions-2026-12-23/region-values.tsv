@@ -1,0 +1,10 @@
+region	country	decimal	thousands	list	currency	date_separator	time_separator	date_order	hour24	currency_before	currency_space	currency_negative	metric	day_code	month_code	year_code	m/d/yyyy as text	long date
+en-ZA	27	.	 	,	R	/	:	2	True	True	False	True	True	d	m	y	12/9/2025	9 December 2025
+en-US	1	.	,	,	$	/	:	0	False	True	False	False	False	d	m	y	12/9/2025	Tuesday, December 9, 2025
+en-GB	44	.	,	,	£	/	:	1	True	True	False	True	True	d	m	y	12/9/2025	09 December 2025
+en-IN	91	.	,	,	₹	-	:	1	True	True	True	True	True	d	m	y	12/9/2025	09 December 2025
+ja-JP	81	.	,	,	¥	/	:	2	True	True	False	True	True	d	m	y	12/9/2025	2025年12月9日
+de-CH	41	.	’	;	CHF	.	:	1	True	True	True	True	True	T	M	J	09.12.2025	Dienstag, 9. Dezember 2025
+de-DE	49	,	.	;	€	.	:	1	True	False	True	True	True	T	M	J	09.12.2025	-2146826273
+fr-FR	33	,	 	;	€	/	:	1	True	False	True	True	True	j	m	a	09/12/2025	-2146826273
+tr-TR	90	,	.	;	₺	.	:	1	True	True	False	True	True	g	a	y	9.12.2025	9 Aralık 2025 Salı
