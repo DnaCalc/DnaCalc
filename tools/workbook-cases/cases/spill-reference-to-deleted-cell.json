@@ -1,0 +1,35 @@
+{
+  "case": "spill-reference-to-deleted-cell",
+  "description": "Data!E2 shows =_xlfn.ANCHORARRAY(#REF!), which is refused: the entry was refused: there's a problem with this formula: a call of an operator's name",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "spill-reference-to-deleted-cell",
+    "detail": "Data!E2 shows =_xlfn.ANCHORARRAY(#REF!), which is refused: the entry was refused: there's a problem with this formula: a call of an operator's name",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "reentry",
+    "seed": 12,
+    "signature": "reentry | refused: the entry was refused: there's a problem with this formula: a call of an operator's name"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "delete-rows",
+      "Data",
+      3,
+      2
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "E2": "=B4#"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}

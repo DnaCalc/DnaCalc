@@ -86,12 +86,12 @@ pub const USAGE: &str =
 const EXIT_UNJUDGED: u8 = 1;
 const EXIT_USAGE: u8 = 2;
 
-const SCENARIO_FORMAT: &str = "dnacalc-engine-scenario/1";
+pub(crate) const SCENARIO_FORMAT: &str = "dnacalc-engine-scenario/1";
 const EXCEL_FORMAT: &str = "dnacalc-engine-scenario-excel/1";
 const SUMMARY_FORMAT: &str = "dnacalc-engine-scenario-summary/1";
 const CASE_FORMAT: &str = "dnacalc-engine-scenario-case/1";
 /// The cases' folder, under the repository root.
-const DEFAULT_ROOT: &str = "crates/calc-host/tests/fixtures/engine";
+pub(crate) const DEFAULT_ROOT: &str = "crates/calc-host/tests/fixtures/engine";
 /// The name DNA Calc opens every case's workbook under.
 const BOOK_NAME: &str = "book.xlsx";
 /// The most cells of one sheet the harness reads; a sheet that occupies more is not judged.
@@ -99,7 +99,7 @@ const CELL_LIMIT: u64 = 4_000_000;
 /// The most advances one step's calculation is given.
 const SETTLE_LIMIT: usize = 1_000_000;
 /// The clock of a case whose Excel reading records no time: 2025-12-09 12:00.
-const DEFAULT_CLOCK: f64 = 46_000.5;
+pub(crate) const DEFAULT_CLOCK: f64 = 46_000.5;
 const SECOND: f64 = 1.0 / 86_400.0;
 /// What a case's line says when its Excel reading records no locale.
 const NO_LOCALE: &str = "no locale recorded";
@@ -121,7 +121,7 @@ const KINDS: [&str; 13] = [
 ];
 
 /// A cell of a sheet: its 1-based row, then its 1-based column, so cells order row by row.
-type At = (u32, u32);
+pub(crate) type At = (u32, u32);
 
 fn column_name(mut column: u32) -> String {
     let mut letters = Vec::new();
@@ -134,12 +134,12 @@ fn column_name(mut column: u32) -> String {
 }
 
 /// `A1` for row 1 of column 1.
-fn cell_name((row, column): At) -> String {
+pub(crate) fn cell_name((row, column): At) -> String {
     format!("{}{row}", column_name(column))
 }
 
 /// The cell `A1` names, when it lies on Excel's grid.
-fn parse_cell(text: &str) -> Option<At> {
+pub(crate) fn parse_cell(text: &str) -> Option<At> {
     let letters = text.bytes().take_while(u8::is_ascii_alphabetic).count();
     let (name, digits) = text.split_at(letters);
     if !(1..=3).contains(&letters)
@@ -158,7 +158,7 @@ fn parse_cell(text: &str) -> Option<At> {
 }
 
 /// The corners of `A1:B2` (or of the one cell `A1`), top-left first.
-fn parse_range(text: &str) -> Option<(At, At)> {
+pub(crate) fn parse_range(text: &str) -> Option<(At, At)> {
     match text.split_once(':') {
         Some((first, last)) => {
             let (a, b) = (parse_cell(first)?, parse_cell(last)?);
@@ -168,23 +168,23 @@ fn parse_range(text: &str) -> Option<(At, At)> {
     }
 }
 
-fn range_name(first: At, last: At) -> String {
+pub(crate) fn range_name(first: At, last: At) -> String {
     format!("{}:{}", cell_name(first), cell_name(last))
 }
 
 /// A cell of a named sheet, as a step writes it: `Sheet!A1`.
 #[derive(Clone, Debug, PartialEq)]
-struct CellRef {
-    sheet: String,
-    at: At,
+pub(crate) struct CellRef {
+    pub(crate) sheet: String,
+    pub(crate) at: At,
 }
 
 /// An area of a named sheet, as a step writes it: `Sheet!A1:B2` or `Sheet!A1`.
 #[derive(Clone, Debug, PartialEq)]
-struct RangeRef {
-    sheet: String,
-    first: At,
-    last: At,
+pub(crate) struct RangeRef {
+    pub(crate) sheet: String,
+    pub(crate) first: At,
+    pub(crate) last: At,
 }
 
 fn split_sheet(text: &str) -> Result<(&str, &str), String> {
@@ -194,7 +194,7 @@ fn split_sheet(text: &str) -> Result<(&str, &str), String> {
     }
 }
 
-fn parse_cell_ref(text: &str) -> Result<CellRef, String> {
+pub(crate) fn parse_cell_ref(text: &str) -> Result<CellRef, String> {
     let (sheet, cell) = split_sheet(text)?;
     let at = parse_cell(cell).ok_or_else(|| format!("{text:?} names no cell (Sheet!A1)"))?;
     Ok(CellRef {
@@ -203,7 +203,7 @@ fn parse_cell_ref(text: &str) -> Result<CellRef, String> {
     })
 }
 
-fn parse_range_ref(text: &str) -> Result<RangeRef, String> {
+pub(crate) fn parse_range_ref(text: &str) -> Result<RangeRef, String> {
     let (sheet, range) = split_sheet(text)?;
     let (first, last) =
         parse_range(range).ok_or_else(|| format!("{text:?} names no range (Sheet!A1:B2)"))?;
@@ -263,7 +263,7 @@ fn value_class(text: Option<&String>) -> Option<&str> {
 
 /// What a `set` step puts into its cell.
 #[derive(Clone, Debug, PartialEq)]
-enum Entry {
+pub(crate) enum Entry {
     Clear,
     /// A number, by its binary64 bits.
     Number(u64),
@@ -276,7 +276,7 @@ enum Entry {
 
 /// One step of a script, read.
 #[derive(Clone, Debug, PartialEq)]
-enum Step {
+pub(crate) enum Step {
     Set {
         cell: CellRef,
         entry: Entry,
@@ -381,7 +381,7 @@ enum Step {
 }
 
 /// The kind the README's table gives an operation; `unknown` for one it does not list.
-fn kind_of(op: &str) -> &'static str {
+pub(crate) fn kind_of(op: &str) -> &'static str {
     match op {
         "open" => "open",
         "set" | "type" | "clear" => "edit-input",
@@ -457,7 +457,7 @@ fn whole_of(value: &Value) -> Option<u32> {
         .then_some(number as u32)
 }
 
-fn parse_entry(value: &Value) -> Result<Entry, String> {
+pub(crate) fn parse_entry(value: &Value) -> Result<Entry, String> {
     if let Some(number) = number_of(value) {
         return Ok(Entry::Number(number.to_bits()));
     }
@@ -490,7 +490,7 @@ fn parse_entry(value: &Value) -> Result<Entry, String> {
 }
 
 /// The step an operation and its arguments spell, or why they spell none.
-fn read_step(op: &str, args: &[Value]) -> Result<Step, String> {
+pub(crate) fn read_step(op: &str, args: &[Value]) -> Result<Step, String> {
     let arity = |wanted: usize| {
         if args.len() == wanted {
             Ok(())
@@ -1095,7 +1095,7 @@ fn serial_of(time: &str) -> Option<f64> {
 
 /// Where a value DNA Calc shows for a cell comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum Standing {
+pub(crate) enum Standing {
     /// An authored constant.
     Constant,
     /// The engine calculated it and it stands.
@@ -1113,7 +1113,7 @@ enum Standing {
 }
 
 impl Standing {
-    fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match self {
             Standing::Constant => "constant".to_owned(),
             Standing::Calculated => "calculated".to_owned(),
@@ -1128,35 +1128,35 @@ impl Standing {
 
 /// One cell as DNA Calc shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct DnaCell {
+pub(crate) struct DnaCell {
     /// The value, encoded as `excel.json` encodes one; `None` when the cell shows none.
-    value: Option<String>,
-    standing: Standing,
+    pub(crate) value: Option<String>,
+    pub(crate) standing: Standing,
     /// Whether the cell is a formula cell as Excel counts them (`HostState::formula_cells`).
-    holds_formula: bool,
+    pub(crate) holds_formula: bool,
     /// The formula's text as the formula bar shows it; a legacy array's for each of its cells.
-    formula: Option<String>,
+    pub(crate) formula: Option<String>,
     /// The range the cell's formula spills over, when it spills past the cell.
-    spill: Option<String>,
+    pub(crate) spill: Option<String>,
     /// The anchor of the spill that fills the cell, when the cell holds no formula of its own.
-    anchor: Option<At>,
+    pub(crate) anchor: Option<At>,
     /// Whether the step's calculation published the cell (or the anchor that fills it).
-    recalculated: bool,
+    pub(crate) recalculated: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct DnaSheet {
-    name: String,
-    cells: BTreeMap<At, DnaCell>,
+pub(crate) struct DnaSheet {
+    pub(crate) name: String,
+    pub(crate) cells: BTreeMap<At, DnaCell>,
 }
 
 /// One state of the workbook as DNA Calc shows it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct DnaBook {
-    sheets: Vec<DnaSheet>,
+pub(crate) struct DnaBook {
+    pub(crate) sheets: Vec<DnaSheet>,
     /// Whether the calculation mode is manual, in which a stale value of an earlier calculation
     /// is what Excel shows too.
-    manual: bool,
+    pub(crate) manual: bool,
 }
 
 impl DnaBook {
@@ -1222,7 +1222,7 @@ fn cells_of(area: GridArea) -> impl Iterator<Item = CellKey> {
 
 /// The whole workbook as DNA Calc shows it now. `published` are the cells the step's calculation
 /// published.
-fn read_dna(host: &HostState, published: &BTreeSet<CellKey>) -> Result<DnaBook, String> {
+pub(crate) fn read_dna(host: &HostState, published: &BTreeSet<CellKey>) -> Result<DnaBook, String> {
     let model = host.model();
     let definitions = model.definitions();
     let mut sheets = Vec::new();
@@ -1310,11 +1310,11 @@ fn read_dna(host: &HostState, published: &BTreeSet<CellKey>) -> Result<DnaBook, 
 
 /// What a step's calculations published and what stopped one of them.
 #[derive(Debug, Default)]
-struct Drive {
-    published: BTreeSet<CellKey>,
-    trouble: Option<String>,
+pub(crate) struct Drive {
+    pub(crate) published: BTreeSet<CellKey>,
+    pub(crate) trouble: Option<String>,
     /// The case's add-in stand-ins, which answer the asynchronous calls a calculation waits for.
-    addins: Option<Rc<AddIns>>,
+    pub(crate) addins: Option<Rc<AddIns>>,
 }
 
 impl Drive {
@@ -1334,7 +1334,7 @@ impl Drive {
 /// does, and hands it the returns of the asynchronous calls the case's add-in stand-ins owe, the
 /// earliest first (read through COM, Excel shows a step with the calls returned). A failure, a
 /// wait for a provider no stand-in answers or a cancellation ends it and is noted.
-fn settle(session: &mut HostSession, first: Option<HostProgress>, drive: &mut Drive) {
+pub(crate) fn settle(session: &mut HostSession, first: Option<HostProgress>, drive: &mut Drive) {
     let mut progress = first;
     for _ in 0..SETTLE_LIMIT {
         let mut waits = None;
@@ -1387,7 +1387,11 @@ fn settle(session: &mut HostSession, first: Option<HostProgress>, drive: &mut Dr
 
 /// Dispatches one intent through the session, as a skin does, and settles its calculation. The
 /// error is the session's refusal.
-fn send(session: &mut HostSession, intent: SkinIntent, drive: &mut Drive) -> Result<(), String> {
+pub(crate) fn send(
+    session: &mut HostSession,
+    intent: SkinIntent,
+    drive: &mut Drive,
+) -> Result<(), String> {
     let receipt = session.dispatch(intent);
     if let Some(error) = &receipt.error {
         return Err(error.to_string());
@@ -1396,7 +1400,7 @@ fn send(session: &mut HostSession, intent: SkinIntent, drive: &mut Drive) -> Res
     Ok(())
 }
 
-fn sheet_id(host: &HostState, name: &str) -> Result<SheetId, String> {
+pub(crate) fn sheet_id(host: &HostState, name: &str) -> Result<SheetId, String> {
     let spelled = |sheet: &&calc_host::SheetEntry| sheet.name().text().to_string_lossy();
     let sheets = host.sheets();
     sheets
@@ -1411,7 +1415,7 @@ fn sheet_id(host: &HostState, name: &str) -> Result<SheetId, String> {
         .ok_or_else(|| format!("the workbook holds no sheet {name:?}"))
 }
 
-fn key_at(sheet: SheetId, at: At) -> Result<CellKey, String> {
+pub(crate) fn key_at(sheet: SheetId, at: At) -> Result<CellKey, String> {
     CellKey::new(sheet, at.0, at.1).map_err(|error| error.to_string())
 }
 
@@ -1419,7 +1423,7 @@ fn key_of(host: &HostState, cell: &CellRef) -> Result<CellKey, String> {
     key_at(sheet_id(host, &cell.sheet)?, cell.at)
 }
 
-fn area_of(host: &HostState, range: &RangeRef) -> Result<GridArea, String> {
+pub(crate) fn area_of(host: &HostState, range: &RangeRef) -> Result<GridArea, String> {
     let sheet = sheet_id(host, &range.sheet)?;
     GridArea::new(key_at(sheet, range.first)?, key_at(sheet, range.last)?)
         .map_err(|error| error.to_string())
@@ -1449,9 +1453,32 @@ fn held_name(
         })
 }
 
+/// The input a constant entry makes; `None` for a clear and for a formula.
+pub(crate) fn constant_of(entry: &Entry) -> Result<Option<CellInput>, String> {
+    Ok(Some(match entry {
+        Entry::Clear | Entry::Formula(_) => return Ok(None),
+        Entry::Number(bits) => CellInput::Number(
+            FiniteNumber::from_bits(*bits).ok_or("a cell holds no NaN and no infinity")?,
+        ),
+        Entry::Text(text) => {
+            let units = text.encode_utf16().collect();
+            CellInput::Text(
+                CellText::new(ExcelText::from_utf16_code_units(units))
+                    .ok_or("the text is longer than a cell holds")?,
+            )
+        }
+        Entry::Logical(logical) => CellInput::Logical(*logical),
+        Entry::Error(code) => CellInput::Error(*code),
+    }))
+}
+
 /// Carries out one step as the same Excel object-model call does in `calc_host::automation`,
 /// through `HostSession::dispatch`. The error is why DNA Calc (or the harness) refuses the step.
-fn apply(session: &mut HostSession, step: &Step, drive: &mut Drive) -> Result<(), String> {
+pub(crate) fn apply(
+    session: &mut HostSession,
+    step: &Step,
+    drive: &mut Drive,
+) -> Result<(), String> {
     match step {
         // Range.Value2: a clear or a set of the constant; a formula is a typed entry.
         Step::Set { cell, entry } => {
@@ -1467,18 +1494,7 @@ fn apply(session: &mut HostSession, step: &Step, drive: &mut Drive) -> Result<()
                     let text = text.clone();
                     return send(session, SkinIntent::EnterCell { at, text }, drive);
                 }
-                Entry::Number(bits) => CellInput::Number(
-                    FiniteNumber::from_bits(*bits).ok_or("a cell holds no NaN and no infinity")?,
-                ),
-                Entry::Text(text) => {
-                    let units = text.encode_utf16().collect();
-                    CellInput::Text(
-                        CellText::new(ExcelText::from_utf16_code_units(units))
-                            .ok_or("the text is longer than a cell holds")?,
-                    )
-                }
-                Entry::Logical(logical) => CellInput::Logical(*logical),
-                Entry::Error(code) => CellInput::Error(*code),
+                constant => constant_of(constant)?.ok_or("the entry is no constant")?,
             };
             let edits = vec![CellEdit::Set { at, input }];
             send(session, SkinIntent::Edit { edits }, drive)
@@ -1773,6 +1789,11 @@ fn apply(session: &mut HostSession, step: &Step, drive: &mut Drive) -> Result<()
             Ok(())
         }
     }
+}
+
+/// The locale profile of a user culture with these separators.
+fn locale_profile(culture: &str, decimal: &str, thousands: &str) -> Option<FormatProfile> {
+    FormatProfile::for_culture(culture)?.with_separators(decimal, thousands)
 }
 
 /// The iteration settings after the one-property put `step` is (`Application.Iteration`,
@@ -2586,17 +2607,15 @@ fn judge_case(
     // The locale Excel read the workbook under, as a capture's is applied (compare.rs).
     let (profile, locale_note) = match &record.locale {
         None => (None, Some(NO_LOCALE.to_owned())),
-        Some([culture, decimal, thousands]) => {
-            match crate::compare::locale_profile(culture, decimal, thousands) {
-                Some(profile) => (Some(profile), None),
-                None => (
-                    None,
-                    Some(format!(
-                        "no profile for the recorded locale {culture} with {decimal:?} and {thousands:?}, so none applied"
-                    )),
-                ),
-            }
-        }
+        Some([culture, decimal, thousands]) => match locale_profile(culture, decimal, thousands) {
+            Some(profile) => (Some(profile), None),
+            None => (
+                None,
+                Some(format!(
+                    "no profile for the recorded locale {culture} with {decimal:?} and {thousands:?}, so none applied"
+                )),
+            ),
+        },
     };
     let setup = Setup {
         locale: profile,
@@ -3042,7 +3061,9 @@ fn parse_args(args: &[String]) -> Result<Request, String> {
 }
 
 fn default_root() -> PathBuf {
-    crate::corpus::repository_root().join(DEFAULT_ROOT)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(DEFAULT_ROOT)
 }
 
 fn write_json(path: &Path, value: &Value) -> Result<(), String> {
@@ -3133,7 +3154,7 @@ pub fn run(args: &[String]) -> ExitCode {
     ExitCode::from(run_code(args))
 }
 
-/// Native-only: xtask-harness is native-only; these tests drive calc-host sessions in memory and
+/// Native-only: the package is native-only; these tests drive calc-host sessions in memory and
 /// one reads the committed engine cases from the file system.
 #[cfg(test)]
 mod tests {
@@ -4133,7 +4154,7 @@ mod tests {
     const LOCALE: [&str; 3] = ["en-ZA", ".", ","];
 
     fn setup() -> Setup {
-        let locale = crate::compare::locale_profile(LOCALE[0], LOCALE[1], LOCALE[2]);
+        let locale = locale_profile(LOCALE[0], LOCALE[1], LOCALE[2]);
         assert!(locale.is_some());
         Setup {
             locale,
@@ -4770,7 +4791,8 @@ mod tests {
     /// What `cells` of the first sheet show after the open and after each step of a blank
     /// workbook's replay with the add-ins `xll` (a JSON array of ids).
     fn replayed_values(xll: &str, steps: &str, cells: &[&str]) -> Vec<Vec<Option<String>>> {
-        let scenario = scenario_text(steps).replace("\"steps\"", &format!("\"xll\": {xll}, \"steps\""));
+        let scenario =
+            scenario_text(steps).replace("\"steps\"", &format!("\"xll\": {xll}, \"steps\""));
         let script = parse_scenario(&scenario).unwrap();
         replay(&script, &calc_host::blank_package(), &setup(), &|_| false)
             .unwrap()
@@ -4825,11 +4847,15 @@ mod tests {
         // An error argument is #VALUE! without a call (Excel, case async-xll state 21).
         assert_eq!(values[9], values[8]);
         let value_error = Some("e:2015".to_owned());
-        assert_eq!(values[10], [value_error.clone(), value_error.clone(), value_error]);
+        assert_eq!(
+            values[10],
+            [value_error.clone(), value_error.clone(), value_error]
+        );
     }
 
     #[test]
-    fn the_rtd_stand_in_connects_updates_after_the_throttle_interval_and_ends_with_its_last_reader() {
+    fn the_rtd_stand_in_connects_updates_after_the_throttle_interval_and_ends_with_its_last_reader()
+    {
         let steps = r##"[
             ["formula", "Sheet1!A1", "=X5.RtdValue()"],
             ["formula", "Sheet1!B1", "=A1*2"],
@@ -4871,7 +4897,11 @@ mod tests {
             );
         }
         // Without add-ins the waits are steps that change nothing.
-        let plain = replayed_values("[]", r#"[["set", "Sheet1!A1", 2], ["wait-async"], ["wait", 50]]"#, &["A1"]);
+        let plain = replayed_values(
+            "[]",
+            r#"[["set", "Sheet1!A1", 2], ["wait-async"], ["wait", 50]]"#,
+            &["A1"],
+        );
         assert_eq!(plain[1..], [[number(2.0)], [number(2.0)], [number(2.0)]]);
     }
 

@@ -4886,11 +4886,8 @@ fn page_setup_reads_excels_defaults_and_commits_every_tab_in_one_undo_step() {
         draft_quality: Some(false),
         ..change.clone()
     });
-    // Printing must not silently omit the requested comments.
-    assert!(matches!(
-        operator.ask(query::PrintPreviewOf { sheet }.request(), BUDGET),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"
-    ));
+    // The sheet has no notes, so asking for them at its end adds no page.
+    assert!(ask(&operator, query::PrintPreviewOf { sheet }).plan.note_pages.is_empty());
     // The same settings again change nothing and are no error.
     assert_eq!(shown(), layout(&ask(&operator, request.clone())));
     assert_ne!(shown(), layout(&defaults));
@@ -7883,6 +7880,36 @@ fn now_and_today_typed_into_a_general_cell_show_a_date() {
     assert!(!widths().iter().any(|&(first, last, _, _)| first <= 2 && last >= 2));
 }
 
+/// The form controls that print come with the page, with what they show now. Draft leaves them out, as it does shapes.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__form_controls_print() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx"));
+    let operator = port(&host);
+    let shown = read_objects(&operator, sheet).controls;
+    assert!(!shown.is_empty());
+    let mut printed = shown.clone();
+    host.with_session(SelectionCause::Open, |session| {
+        let controls = session.host().model().definitions().controls(sheet.id());
+        printed.retain(|control| controls.iter().any(|held| held.id == control.id && held.prints));
+    });
+    let preview = ask(&operator, query::PrintPreviewOf { sheet });
+    assert_eq!(preview.controls, printed);
+    // The pages reach the last of them.
+    let layout = worksheet_metrics(&preview.geometry);
+    for control in &printed {
+        let rect = control.frame.unwrap().rect(&layout, 1.);
+        assert!(preview.plan.pages.iter().flat_map(|page| &page.regions).any(|region| rect.intersects(&layout, region)), "{}", control.name);
+    }
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let beside = Area(at(60, 1), at(61, 1));
+    assert!(ask(&operator, query::PrintSelectionOf { sheet, areas: vec![beside] }).controls.is_empty());
+    let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let draft = PageSettings { draft_quality: Some(true), ..Default::default() };
+    operator.commit(revised(1, stamp, ModelChange::PageSetup { sheet, settings: Box::new(draft) })).unwrap();
+    assert!(ask(&operator, query::PrintPreviewOf { sheet }).controls.is_empty());
+}
+
 /// Each sparkline comes with its cell, on the sheet and in print, with the ends of its axis and its group's colors, and
 /// it follows a number that changes elsewhere.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -7925,7 +7952,7 @@ fn dc_971p_57__sparklines_come_with_their_cells_and_print() {
 fn classic_print_confines_objects_to_the_selected_regions_and_repeated_titles() {
     for (bytes, column, row, omitted_in_draft, prints) in [
         (include_bytes!("../../calc-doc/tests/fixtures/drawing/sparklines.xlsx").as_slice(), 6, 2, false, true),
-        (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2, false, false),
+        (include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").as_slice(), 7, 2, false, true),
         (include_bytes!("../../calc-doc/tests/fixtures/drawing/shapes-paint4.xlsx").as_slice(), 2, 4, true, true),
     ] {
         let (host, sheet) = object_fixture(bytes);
@@ -7939,7 +7966,7 @@ fn classic_print_confines_objects_to_the_selected_regions_and_repeated_titles() 
         let layout = worksheet_metrics(&selection.geometry);
         assert_eq!(layout.width(1), selection.plan.pages[0].regions[0].width);
         assert!(selection.pictures.is_empty() && selection.charts.is_empty());
-        // Shapes and sparklines print. Controls are refused where they are in scope.
+        // Shapes, sparklines and controls print.
         let shapes = omitted_in_draft;
         let refused = |query| match operator.ask(query, BUDGET) {
             Err(Refusal::NotModelled { owner, what }) => {
@@ -7974,8 +8001,7 @@ fn classic_print_confines_objects_to_the_selected_regions_and_repeated_titles() 
         assert_eq!(stamp(), before);
 
         if !omitted_in_draft {
-            // The same scope applies to Draft. The controls
-            // are still unsupported when they appear in a body or title.
+            // The same scope applies to Draft.
             let draft = PageSettings { draft_quality: Some(true), ..Default::default() };
             operator.commit(revised(2, stamp(), ModelChange::PageSetup { sheet, settings: Box::new(draft) })).unwrap();
             let preview = ask(&operator, query::PrintPreviewOf { sheet });
@@ -8083,7 +8109,7 @@ fn classic_print_at_end_lists_each_legacy_note_once_after_the_worksheet() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn classic_print_notes_keep_entries_together_and_refuse_unsupported_content_in_scope() {
+fn classic_print_notes_keep_entries_together_wrap_and_refuse_threads() {
     let (host, sheet) = workbook();
     let at = |r| Key(sheet.0, sheet.1, r, 1);
     let long = "Line\n".repeat(30);
@@ -8103,14 +8129,31 @@ fn classic_print_notes_keep_entries_together_and_refuse_unsupported_content_in_s
     assert_eq!(preview.plan.note_pages, [vec![at(1)], vec![at(2)]]);
     assert_eq!(preview.notes, [long.clone(), long]);
     let before = stamp();
-    for row in [3, 4] {
-        assert!(matches!(operator.ask(selected(row, row).request(), BUDGET),
-            Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
-    }
-    assert_eq!(stamp().model, before.model);
-    setup(2, PrintComments::AsDisplayed);
-    assert!(matches!(operator.ask(selected(1, 2).request(), BUDGET),
+    // A long line wraps, and nothing of it is lost.
+    let wrapped = ask(&operator, selected(3, 3));
+    assert_eq!(wrapped.plan.note_pages, [vec![at(3)]]);
+    assert!(wrapped.notes[0].lines().count() > 1);
+    assert_eq!(wrapped.notes[0].replace('\n', ""), "W".repeat(100));
+    assert!(matches!(operator.ask(selected(4, 4).request(), BUDGET),
         Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    // A range without notes prints without a notes page.
+    let bare = ask(&operator, selected(5, 6));
+    assert!(bare.plan.note_pages.is_empty() && bare.notes.is_empty());
+    assert_eq!(stamp().model, before.model);
+    // A note longer than a page goes on over the next one, and the next note follows it.
+    let lines = (1..=100).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\n");
+    add_review_note(&host, at(7), &lines, false);
+    add_review_note(&host, at(8), "Short", false);
+    let split = ask(&operator, selected(7, 8));
+    let entries = split.plan.note_pages.concat();
+    assert!(split.plan.note_pages.len() > 2);
+    assert_eq!(entries.last(), Some(&at(8)));
+    assert!(entries[..entries.len() - 1].iter().all(|entry| *entry == at(7)));
+    assert_eq!(split.notes[..split.notes.len() - 1].join("\n"), lines);
+    // Closed notes print nothing on the sheet.
+    setup(2, PrintComments::AsDisplayed);
+    let closed = ask(&operator, selected(1, 2));
+    assert!(closed.plan.note_pages.is_empty() && closed.notes.is_empty());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -8142,8 +8185,8 @@ fn classic_print_draft_omits_graphics_but_keeps_cells_budgets_and_page_setup() {
     let emf = query::PrintSelectionOf { sheet, areas: vec![Area(at(26, 18), at(31, 21))] };
     assert!(ask(&operator, emf.clone()).pictures.is_empty());
     setup(3, PageSettings { comments: Some(PrintComments::AtEndOfSheet), ..Default::default() });
-    assert!(matches!(operator.ask(request.request(), BUDGET),
-        Err(Refusal::NotModelled { owner, .. }) if owner == "dc-971p.57"));
+    // There are no notes here, so there is no notes page.
+    assert!(ask(&operator, request.clone()).plan.note_pages.is_empty());
     operator.run(Operation::Undo).unwrap();
     assert!(ask(&operator, request.clone()).pictures.is_empty());
     operator.run(Operation::Undo).unwrap();

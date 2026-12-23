@@ -1,0 +1,42 @@
+{
+  "case": "pasted-value-not-sent",
+  "description": "after step 2 [\"copy\",\"T-2!A1:C2\",\"S!A10\"]: C10: sent Some(Formula(FormulaText { storage: Inline(ExcelText { units: [49] }), form: Legacy, explicit_form: true, unbound_sheets: None })) Stale(StaleValue { last_value: None, last_calculation: None, file_cache: None, cause: AwaitingRecalc }), shown Some(Formula(FormulaText { storage: Inline(ExcelText { units: [49] }), form: Legacy, explicit_form: true, unbound_sheets: None })) Stale(StaleValue { last_value: Some(CalcValue { core: Number(1.0), callable: None }), last_calculation: Some(Calculation { revision: AuthoredRevision(1), tick: CalcTick(1), mode: Fast, external_links: false, circular_rule: false, evaluated_hold: false, stamp: None, uncertified_rtd_reads: None }), file_cache: None, cause: AwaitingRecalc })",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "pasted-value-not-sent",
+    "detail": "after step 2 [\"copy\",\"T-2!A1:C2\",\"S!A10\"]: C10: sent Some(Formula(FormulaText { storage: Inline(ExcelText { units: [49] }), form: Legacy, explicit_form: true, unbound_sheets: None })) Stale(StaleValue { last_value: None, last_calculation: None, file_cache: None, cause: AwaitingRecalc }), shown Some(Formula(FormulaText { storage: Inline(ExcelText { units: [49] }), form: Legacy, explicit_form: true, unbound_sheets: None })) Stale(StaleValue { last_value: Some(CalcValue { core: Number(1.0), callable: None }), last_calculation: Some(Calculation { revision: AuthoredRevision(1), tick: CalcTick(1), mode: Fast, external_links: false, circular_rule: false, evaluated_hold: false, stamp: None, uncertified_rtd_reads: None }), file_cache: None, cause: AwaitingRecalc })",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "followed",
+    "seed": 22,
+    "signature": "followed | a change was not sent | calc-mode copy | =N"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "copy",
+      "T-2!A1:C2",
+      "S!A10"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C1": "=1"
+        },
+        "name": "T-2"
+      },
+      {
+        "cells": {},
+        "name": "S"
+      }
+    ]
+  }
+}

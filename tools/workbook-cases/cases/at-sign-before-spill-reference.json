@@ -1,0 +1,30 @@
+{
+  "case": "at-sign-before-spill-reference",
+  "description": "=B1# entered again in S!F40: value of S!F40: n:3ff0000000000000, not e:2015",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "at-sign-before-spill-reference",
+    "detail": "=B1# entered again in S!F40: value of S!F40: n:3ff0000000000000, not e:2015",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "reentry",
+    "seed": 9,
+    "signature": "reentry | value n for e:2015 |  | =@R# =SEQUENCE(R)"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A1": 4,
+          "B1": "=SEQUENCE(A1)",
+          "F40": "=@B1#"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

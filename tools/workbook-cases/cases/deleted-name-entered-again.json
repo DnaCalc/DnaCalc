@@ -1,0 +1,39 @@
+{
+  "case": "deleted-name-entered-again",
+  "description": "=Rate entered again in Data!C5: value of Data!C5: e:2050, not e:2029",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "deleted-name-entered-again",
+    "detail": "=Rate entered again in Data!C5: value of Data!C5: e:2050, not e:2029",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "reentry",
+    "seed": 9,
+    "signature": "reentry | value e:2050 for e:2029 | delete-name | =R =SUM(R)"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "delete-name",
+      "Rate"
+    ]
+  ],
+  "workbook": {
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=SUM(Data!$B$10:$B$12)"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "C5": "=Rate"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}
