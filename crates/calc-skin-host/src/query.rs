@@ -2485,6 +2485,8 @@ fn geometry_with_plan(
         tables: table_facts,
         row_groups: outline_bands(definitions, id, calc_doc_model::Axis::Rows),
         column_groups: outline_bands(definitions, id, calc_doc_model::Axis::Columns),
+        summary_above: !definitions.axis_layouts().summary_after(id, calc_doc_model::Axis::Rows),
+        summary_left: !definitions.axis_layouts().summary_after(id, calc_doc_model::Axis::Columns),
     }
 }
 

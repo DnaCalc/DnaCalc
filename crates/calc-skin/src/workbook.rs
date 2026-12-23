@@ -774,6 +774,12 @@ pub struct WorksheetGeometry {
     /// Outline groups of columns, each with its summary column.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub column_groups: Vec<OutlineBand>,
+    /// The outline's summary rows are above their detail, not below it. New in 1.50.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub summary_above: bool,
+    /// The outline's summary columns are left of their detail, not right of it. New in 1.50.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub summary_left: bool,
 }
 
 impl WorksheetGeometry {
@@ -1652,6 +1658,9 @@ pub enum ModelChange {
     },
     /// Removes every outline group of the worksheet's rows and columns. Hidden rows and columns stay hidden.
     ClearOutline { sheet: Sheet },
+    /// Puts the summary rows of the worksheet's outline below or above their detail, and the summary columns
+    /// right or left of it.
+    OutlineSummary { sheet: Sheet, below: bool, right: bool },
     ToggleAutoFilter {
         selected: Area,
     },

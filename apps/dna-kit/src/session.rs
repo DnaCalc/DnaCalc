@@ -2219,6 +2219,7 @@ impl Session {
             },
             watch_window: protected(|session| session.local::<crate::note_display::WatchDisplay>().beside(&session.view())),
             comments_pane: protected(|session| session.local::<crate::note_display::NoteDisplay>().comments_beside(&session.view())),
+            object_picker: protected(|session| session.local::<crate::shapes::ObjectPicker>().0.get()),
             focus_cell: protected(|session| session.local::<crate::focus_cell::FocusCell>().0.get()),
             format_stale_values: protected(|_| crate::stale_values::format_stale_values()),
             calculation: {

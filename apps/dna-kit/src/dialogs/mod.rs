@@ -74,6 +74,7 @@ pub const FAMILIES: &[&Family] = &[
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,
     &outline_group::HIDE_DETAIL_FAMILY,
+    &outline_group::SETTINGS_FAMILY,
     &pivot_detail::FAMILY,
     &pivot_filter::FAMILIES[0],
     &pivot_filter::FAMILIES[1],

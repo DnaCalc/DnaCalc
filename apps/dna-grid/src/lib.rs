@@ -52,6 +52,7 @@ mod invalid_circles;
 mod object_arrange;
 mod object_drag;
 mod object_draw;
+mod object_select;
 mod object_menu;
 mod objects;
 mod outline;
@@ -1938,6 +1939,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(paging::commands(view, session));
     commands.extend(selection_pane::commands(view, session));
     commands.extend(object_menu::commands(view, session));
+    commands.push(object_select::command(view, session));
     commands.extend(cell_menu::commands(view, session));
     commands
 }
@@ -1946,6 +1948,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
 pub fn cancel_interaction(session: Session) -> bool {
     if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
         || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session) || object_draw::cancel(session)
+        || object_select::cancel(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
         || cell_menu::escape(session) || border_pen::cancel(session)
     {
@@ -3816,6 +3819,10 @@ fn worksheet(
                 let drawing = move || object_draw::surface(session, objects::Viewport {
                     page: layer_page.get(), layout: &drawing_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
                 });
+                let pick_layout = layout.clone();
+                let picking = move || object_select::surface(session, objects::Viewport {
+                    page: layer_page.get(), layout: &pick_layout, column_scale, frozen_rows, frozen_columns, scroll: chart_scroll, range,
+                });
                 // As far as the browser scrolls by itself: the sheet's end, or the end of its scroll range.
                 let reach = range.map(|range| {
                     let frozen = (layout.col_start(frozen_columns + 1) * column_scale, layout.row_start(frozen_rows + 1));
@@ -4087,6 +4094,7 @@ fn worksheet(
                     </div>
                     {reach}
                     {selection}
+                    {picking}
                     {move || {
                         let watch = worksheet_objects?;
                         let query = show_drawing_objects.then_some(query::Objects { sheet });

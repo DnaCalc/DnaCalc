@@ -4357,6 +4357,14 @@
   "ChartDialogLauncherAll": {
    "kind": "button",
    "command": "classic.insert-chart"
+  },
+  "OutlineSettings": {
+   "kind": "button",
+   "command": "classic.outline-settings"
+  },
+  "ObjectsSelect": {
+   "kind": "toggle",
+   "command": "grid.select-objects"
   }
  },
  "images": {
@@ -6328,6 +6336,10 @@
       {
        "key": "a-h",
        "ref": "OutlineHideDetail"
+      },
+      {
+       "key": "TabData.GroupOutline.OutlineSettings",
+       "ref": "OutlineSettings"
       }
      ]
     }

@@ -246,6 +246,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "DuplicateObjects", minor: 50, feature: None },
     Added { family: "ModelChange", variant: "MoveChart", minor: 50, feature: None },
     Added { family: "ModelChange", variant: "InsertChartSheet", minor: 50, feature: None },
+    Added { family: "ModelChange", variant: "OutlineSummary", minor: 50, feature: None },
     Added { family: "Operation", variant: "CopyObjects", minor: 50, feature: None },
     Added { family: "DrawingEdit", variant: "OutlineDash", minor: 50, feature: None },
     Added { family: "DrawingEdit", variant: "Arrows", minor: 50, feature: None },

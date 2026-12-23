@@ -1752,6 +1752,15 @@ fn prepare_one(
                         edits.extend(prepare_outline(state, *sheet, rows, base.model, calc_host::OutlineChange::Clear)?);
                     }
                 }
+                ModelChange::OutlineSummary { sheet, below, right } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change the outline's settings as one workbook change"));
+                    }
+                    for (rows, after) in [(true, *below), (false, *right)] {
+                        edits.extend(prepare_outline(state, *sheet, rows, base.model, calc_host::OutlineChange::SummaryAfter(after))?);
+                    }
+                }
                 ModelChange::OutlineLevel { sheet, rows, level } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

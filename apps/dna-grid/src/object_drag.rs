@@ -61,6 +61,11 @@ impl Placed {
         Self { sheet: Some(sheet), layout: layout.clone(), column_scale, frames }
     }
 
+    /// The objects of `sheet` that can be moved, from the lowest to the topmost, each with its frame.
+    pub(super) fn frames(&self, sheet: Sheet) -> &[(String, ObjectRect)] {
+        if self.sheet == Some(sheet) { &self.frames } else { &[] }
+    }
+
     pub(super) fn rect(&self, sheet: Sheet, name: &str) -> Option<ObjectRect> {
         self.frames.iter().filter(|_| self.sheet == Some(sheet)).find(|(held, _)| held == name).map(|(_, rect)| *rect)
     }

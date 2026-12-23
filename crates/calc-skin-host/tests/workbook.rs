@@ -8029,6 +8029,20 @@ fn dc_sei2d__clear_outline_removes_the_groups_and_keeps_hidden_rows() {
     assert_eq!(hidden(), [3, 4]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!((geometry().row_groups.len(), geometry().column_groups.len()), (2, 1));
+    // The outline's settings move the summary bands to the other side of their detail.
+    let summaries = || {
+        let geometry = geometry();
+        let of = |bands: &[calc_skin::OutlineBand]| bands.iter().map(|band| (band.first, band.last, band.summary)).collect::<Vec<_>>();
+        (geometry.summary_above, geometry.summary_left, of(&geometry.row_groups), of(&geometry.column_groups))
+    };
+    let before = summaries();
+    assert!(!before.0 && !before.1 && before.2.iter().chain(&before.3).all(|(_, last, summary)| *summary == last + 1), "{before:?}");
+    operator.commit(revised(6, stamp(), ModelChange::OutlineSummary { sheet, below: false, right: true })).unwrap();
+    let after = summaries();
+    assert!(after.0 && !after.1 && after.2.iter().all(|(first, _, summary)| summary + 1 == *first), "{after:?}");
+    assert_eq!(after.3, before.3);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(summaries(), before);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
