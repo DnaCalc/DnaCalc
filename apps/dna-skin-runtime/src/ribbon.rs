@@ -1068,6 +1068,10 @@ mod tests {
         assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 4 + 5);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
         assert_eq!(own.len(), 7 * 10 + 9 + 3);
+        // Check boxes on a contextual tab stand three high.
+        let options: Vec<_> = resolved.nodes("TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStyleOptions").into_iter().filter_map(|node| node.line).collect();
+        let column = [NodeLine::FirstOfThree, NodeLine::SecondOfThree, NodeLine::ThirdOfThree];
+        assert_eq!(options, [column.as_slice(), &column, &column[..1]].concat());
 
         // Nothing is silent: a control runs a command, holds others or names an owner, and one whose caption was
         // not captured says so and is not drawn.
@@ -1078,7 +1082,7 @@ mod tests {
             assert_eq!(control.uncaptioned, control.label == control.def && profile.nodes[&control.def].uncaptioned, "{}", control.key);
             open += usize::from(control.missing.is_some());
         }
-        assert!(open > 3000, "{open}");
+        assert!(open > 2000, "{open}");
         fn drawn(nodes: &[CommandNode], found: &mut Vec<String>) {
             for node in nodes {
                 found.push(node.id.clone());

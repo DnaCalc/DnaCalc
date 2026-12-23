@@ -110,6 +110,8 @@ fn define(nodes: &mut BTreeMap<String, ControlDef>, row: &Row<'_>, owner: &str) 
 fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &str, mut stated: Vec<Placement>, owner: &str) -> Vec<Placement> {
     let mut out = Vec::new();
     let published = |place: &Placement| rows.iter().any(|row| row.id == place.def);
+    // The size of the controls on contextual tabs is not captured. Excel stacks a group of check boxes three high.
+    let stacked = rows.len() > 1 && rows.iter().all(|row| row.kind == "checkBox" && row.look.is_none());
     let order: Vec<String> = stated.iter().skip_while(|place| published(place)).map(|place| place.def.clone()).collect();
     for row in rows {
         // The publisher left some rows without a name: nothing can refer to them.
@@ -140,6 +142,7 @@ fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &s
             Some("3") => Some(NodeLine::ThirdOfThree),
             Some("a") => Some(NodeLine::FirstOfTwo),
             Some("b") => Some(NodeLine::SecondOfTwo),
+            _ if stacked => Some([NodeLine::FirstOfThree, NodeLine::SecondOfThree, NodeLine::ThirdOfThree][out.len() % 3]),
             _ => None,
         };
         place.launcher = row.kind.ends_with("(dialogBoxLauncher)");
