@@ -375,6 +375,7 @@ impl WorkbookAutomation {
         on("Shape", "Visible", Put, Self::shape_put_visible);
         on("Shape", "TopLeftCell", Get, Self::shape_top_left_cell);
         on("Shape", "ID", Get, Self::shape_id);
+        on("Shape", "ZOrderPosition", Get, Self::shape_z_order_position);
         on("Shape", "Delete", Method, Self::shape_delete);
         on("Shape", "TextFrame2", Get, Self::shape_text_frame);
         on("Shape", "Fill", Get, Self::shape_fill);

@@ -359,7 +359,7 @@ pub use calc_doc_model::{
     ShapeGradient, ShapeKind, ShapeLine, ShapePattern, ShapePicture, ShapeShadow, ShapeStyle,
     ShapeStyleRef, ShapeTextRun, Sparkline, SparklineGroup,
 };
-pub use shapes::{Points, ShapeChange, ShapeOrder};
+pub use shapes::{DrawingItem, Points, ShapeChange, ShapeOrder, shape_layers};
 pub use sparkline_styles::{SPARKLINE_COLORS, SparklineStyle, sparkline_style_of, sparkline_styles};
 pub use sparklines::{DisplayedFormControl, FormControlView, SparklineChange, SparklineSources, SparklineView};
 mod review;
