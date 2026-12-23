@@ -8,7 +8,7 @@ pub fn picture(name: &str) -> Option<&'static str> {
     PICTURES.iter().find(|(known, _)| *known == name).map(|(_, inside)| *inside)
 }
 
-pub const PICTURES: [(&str, &str); 58] = [
+pub const PICTURES: [(&str, &str); 61] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),
     ("save", r#"<path d="M1.5 1.5h11l2 2v11h-13z M4.5 1.5v4h6v-4 M4 14.5v-5h8v5"/>"#),
@@ -54,6 +54,9 @@ pub const PICTURES: [(&str, &str); 58] = [
     ("decrease-indent", r#"<path d="M1.5 2.5h13 M8 6.2h6.5 M8 9.8h6.5 M1.5 13.5h13 M4.5 6l-3 2 3 2"/>"#),
     ("fill-color", r#"<path d="M3 6.5l4.5-4.5 4.5 4.5-4.5 4.5z M13.5 7.5c1.5 2 1 3 0 3s-1.5-1 0-3"/><path class="dna-bar-chosen" stroke-width="3" d="M1.5 14h13"/>"#),
     ("font-color", r#"<path d="M4 10.5l4-9 4 9 M5.5 7.5h5"/><path class="dna-bar-chosen" stroke-width="3" d="M1.5 14h13"/>"#),
+    ("draw-border", r#"<path stroke-dasharray="1 1.6" d="M1.5 14.5v-13h13"/><path d="M5 11l7-7 2 2-7 7-2.5.5z"/><path stroke-width="1.5" d="M1 14.5h14"/>"#),
+    ("draw-border-grid", r#"<path d="M1.5 1.5h13v13h-13z M8 1.5v13 M1.5 8h13"/><path d="M7 11.5l6-6 1.5 1.5-6 6-2 .5z"/>"#),
+    ("erase-border", r#"<path d="M2 10l7-7 5 5-6 6h-3z M5.5 6.5l5 5 M8 14.5h7"/>"#),
     ("border-none", r#"<path stroke-dasharray="1 1.6" d="M1.5 1.5h13v13h-13z M8 1.5v13 M1.5 8h13"/>"#),
     ("border-bottom", r#"<path stroke-dasharray="1 1.6" d="M1.5 14v-12.5h13v12.5 M8 1.5v12 M1.5 8h13"/><path stroke-width="1.5" d="M1 14.5h14"/>"#),
     ("border-double-bottom", r#"<path stroke-dasharray="1 1.6" d="M1.5 12v-10.5h13v10.5 M8 1.5v10 M1.5 7h13"/><path d="M1 12.5h14 M1 14.5h14"/>"#),

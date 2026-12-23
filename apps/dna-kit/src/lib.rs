@@ -2,6 +2,7 @@
 
 pub mod arrange;
 mod assistant;
+pub mod border_pen;
 pub mod command_bar;
 pub mod dialog;
 pub mod dialogs;

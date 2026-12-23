@@ -23062,10 +23062,72 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Classic's Insert and Delete menus change a table's rows and columns, only inside the table",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Item\u{e007}a\u{e007}b\u{e007}\u{e007}under\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A5]", "under")),
+            Action::Ribbon("h", &["h-i"]),
+            Action::Wait(Check::Rendered("[data-command='grid.insert-table-rows']", false)),
+            Action::Wait(Check::Rendered("[data-command='classic.insert-rows']", true)),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("h", &["h-t"]),
+            Action::Click("[data-node='h-t.style.TableStyleMedium2']"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='create-table.range']", "\u{e007}"),
+            Action::Wait(Check::Js("the table is there", "getComputedStyle(document.querySelector('[data-cell=A1]')).color === 'rgb(255, 255, 255)'")),
+            Action::Click("[data-cell=A3]"),
+            Action::Wait(Check::Attr("[data-cell=A3]", "aria-selected", "true")),
+            Action::Ribbon("h", &["h-i", "TabHome.GroupCells.InsertCellstMenu.TableRowsInsertAboveExcel"]),
+            Action::Wait(Check::Text("[data-cell=A4]", "b")),
+            Action::Wait(Check::Text("[data-cell=A6]", "under")),
+            Action::Wait(Check::Text("[data-cell=A3]", "")),
+            Action::Ribbon("h", &["h-i", "TabHome.GroupCells.InsertCellstMenu.TableColumnsInsertRightExcel"]),
+            Action::Wait(Check::TextContains("[data-cell=B1]", "Column1")),
+            Action::Ribbon("h", &["h-d", "TabHome.GroupCells.TableDeleteRowsAndColumnsMenu.TableRowsDeleteExcel"]),
+            Action::Wait(Check::Text("[data-cell=A3]", "b")),
+            Action::Wait(Check::Text("[data-cell=A5]", "under")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Draw Border, Draw Border Grid and Erase Border work on the cells the pointer covers, until Escape",
+        actions: &[
+            Action::Click("[data-cell=F9]"),
+            Action::Ribbon("h", &["h-b", "h-b-y", "h-b-y.medium"]),
+            Action::Wait(Check::TextContains("border-pen", "Draw Border.")),
+            Action::Ribbon("h", &["h-b", "h-b-i", "h-b-i.red"]),
+            Action::Drag("[data-cell=B2]", "[data-cell=C3]"),
+            Action::Wait(Check::Js("a medium red line lies around B2:C3, not inside it", BORDERS_AROUND)),
+            Action::Ribbon("h", &["h-b", "h-b-g"]),
+            Action::Wait(Check::TextContains("border-pen", "Draw Border Grid.")),
+            Action::Drag("[data-cell=B2]", "[data-cell=C3]"),
+            Action::Wait(Check::Js("B2 has the line on its right too",
+                "getComputedStyle(document.querySelector('[data-cell=B2]')).borderInlineEndColor === 'rgb(255, 0, 0)'")),
+            Action::Ribbon("h", &["h-b", "h-b-e"]),
+            Action::Drag("[data-cell=B2]", "[data-cell=C3]"),
+            Action::Wait(Check::Js("no red line is left",
+                "['B1', 'A2', 'B2', 'C2', 'B3', 'C3'].every(cell => { const style = getComputedStyle(document.querySelector(`[data-cell=${cell}]`)); return style.borderInlineEndColor !== 'rgb(255, 0, 0)' && style.borderBlockEndColor !== 'rgb(255, 0, 0)'; })")),
+            Action::Wait(Check::Value("name-box", "F9")),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Text("border-pen", "")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Value("name-box", "B2")),
+        ],
+        checks: &[
+            Check::Js("three edits were made", "__dnaProbe().stamp.model === 3"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
+const BORDERS_AROUND: &str = "(() => { const line = (cell, side) => getComputedStyle(document.querySelector(`[data-cell=${cell}]`))[`border${side}Color`] === 'rgb(255, 0, 0)'; \
+    return line('B1', 'BlockEnd') && line('C1', 'BlockEnd') && line('A2', 'InlineEnd') && line('A3', 'InlineEnd') && line('C2', 'InlineEnd') \
+        && line('C3', 'InlineEnd') && line('B3', 'BlockEnd') && line('C3', 'BlockEnd') && !line('B2', 'InlineEnd') && !line('B2', 'BlockEnd') && !line('C2', 'BlockEnd'); })()";
+
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 600;
+const DIALOG_CASES: usize = 602;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27597,4 +27659,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("protected-filter", 597),
     dialog_single_case("start-check", 598),
     dialog_single_case("classic-style-galleries", 599),
+    dialog_single_case("classic-table-shifts", 600),
+    dialog_single_case("classic-border-pen", 601),
 ];

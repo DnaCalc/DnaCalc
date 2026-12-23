@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 
 mod alignment;
 mod autofit;
+mod border_pen;
 mod borders;
 mod cell_icons;
 mod css_text;
@@ -32,6 +33,7 @@ mod axis_resize;
 mod cell_menu;
 mod clear;
 mod styles;
+mod tables;
 mod column_completion;
 mod column_entries;
 mod edit_cell;
@@ -1900,6 +1902,8 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(formatting::commands(view, session));
     commands.extend(clear::commands(view, session));
     commands.extend(styles::commands(view, session));
+    commands.extend(tables::commands(view, session));
+    commands.extend(border_pen::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
     commands.extend(range_drop::commands(view, session));
@@ -1916,7 +1920,7 @@ pub fn cancel_interaction(session: Session) -> bool {
     if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
         || range_drop::cancel(session) || range_drag::cancel_active(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
-        || cell_menu::escape(session)
+        || cell_menu::escape(session) || border_pen::cancel(session)
     {
         return true;
     }
@@ -2793,14 +2797,21 @@ fn worksheet(
     });
     let fill_preview = Memo::new(move |_| editable.then(|| fill_handle::preview(session)).flatten());
     let move_preview = Memo::new(move |_| editable.then(|| range_drag::preview(session)).flatten());
+    let border_preview = Memo::new(move |_| {
+        editable.then(|| border_pen::preview(session)).flatten()
+            .map(|area| range_drag::Preview { source: area, target: area, copy: false, insert: None })
+    });
+    let move_preview = Memo::new(move |_| move_preview.get().or_else(|| border_preview.get()));
     if editable {
         let release = window_event_listener(leptos::ev::pointerup, move |event| {
             range_drag::release_outside(session, &event);
+            border_pen::finish(session, &event);
         });
         on_cleanup(move || {
             release.remove();
             fill_handle::cancel_active(session);
             range_drag::unmount(session);
+            border_pen::drop_stroke(session);
             range_drop::cancel(session);
             column_entries::cancel(session);
             object_menu::cancel(session);
@@ -3705,7 +3716,7 @@ fn worksheet(
                         // away, at every row scrolled past, than the cell itself.
                         <tbody
                         on:pointerdown=move |event: leptos::ev::PointerEvent| {
-                            let Some(CellHit { key, drawn, link, .. }) = hit(&event) else { return };
+                            let Some(CellHit { key, drawn, merge, link, .. }) = hit(&event) else { return };
                             let (has_hyperlink, row, column) = (link.is_some(), key.2, key.3);
                             if excerpt.is_some() {
                                 return;
@@ -3740,6 +3751,13 @@ fn worksheet(
                                     event.prevent_default();
                                     return;
                                 }
+                            }
+                            if editable && mode == InputMode::Ready
+                                && border_pen::begin(session, merge.unwrap_or(Area(key, key)), &event)
+                            {
+                                link_press.set(None);
+                                event.prevent_default();
+                                return;
                             }
                             if mode != InputMode::Ready || editable
                                 && !dna_kit::paste_special::painter_active(session)
@@ -3780,12 +3798,15 @@ fn worksheet(
                             if event.buttons() & 1 == 0 {
                                 return;
                             }
-                            let Some(CellHit { key, element, .. }) = hit(&event) else { return };
+                            let Some(CellHit { key, element, merge, .. }) = hit(&event) else { return };
                             let (row, column) = (key.2, key.3);
                             // Only on the way into the cell, not from one part of it to another.
                             if event.related_target().and_then(|from| from.dyn_into::<leptos::web_sys::Node>().ok())
                                 .is_some_and(|from| element.contains(Some(&from)))
                             {
+                                return;
+                            }
+                            if editable && border_pen::over(session, merge.unwrap_or(Area(key, key))) {
                                 return;
                             }
                             if link_press.get_untracked().is_some_and(|(source, _)| source != key) {
@@ -3820,6 +3841,10 @@ fn worksheet(
                                 None => session.select_cell(key),
                             };
                             if excerpt.is_some() || editable && session.mode() == InputMode::Point {
+                                return;
+                            }
+                            if editable && session.mode() == InputMode::Ready && border_pen::active(session) {
+                                if let Some(grid) = focus.get() { let _ = grid.focus(); }
                                 return;
                             }
                             if editable && session.defer_grid_click(select_drawn) {

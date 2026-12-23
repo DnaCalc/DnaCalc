@@ -2121,6 +2121,15 @@ fn print_preview(
     })
 }
 
+/// A table's rectangle and its data rows, without the header and totals.
+pub(crate) fn table_bounds(table: &calc_doc_model::Table) -> (Area, Option<Area>) {
+    let whole = Area::of(table.area);
+    let Area(mut first, mut last) = whole;
+    first.2 = first.2.saturating_add(table.header_rows);
+    last.2 = last.2.saturating_sub(table.totals_rows);
+    (whole, (first.2 <= last.2).then_some(Area(first, last)))
+}
+
 fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometry {
     let paged = matches!(host.sheet_view(id).and_then(|v| v.mode),
         Some(calc_host::SheetViewMode::PageBreakPreview | calc_host::SheetViewMode::PageLayout));
@@ -2144,13 +2153,7 @@ fn geometry_with_plan(
     let definitions = host.model().definitions();
     let panes = definitions.frozen_panes(id);
     let tables = definitions.tables().iter().filter(|table| table.sheet == id);
-    let table_bounds = tables.clone().map(|table| {
-        let whole = Area::of(table.area);
-        let Area(mut first, mut last) = whole;
-        first.2 = first.2.saturating_add(table.header_rows);
-        last.2 = last.2.saturating_sub(table.totals_rows);
-        (whole, (first.2 <= last.2).then_some(Area(first, last)))
-    }).collect();
+    let table_bounds = tables.clone().map(table_bounds).collect();
     let filters = definitions.auto_filter(id).into_iter().chain(tables.filter_map(|table| table.filter.as_ref()));
     let mode = view.as_ref().and_then(|v| v.mode);
     let page_breaks = plan.filter(|_| mode == Some(calc_host::SheetViewMode::PageBreakPreview)).map(|plan| {

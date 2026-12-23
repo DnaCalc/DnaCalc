@@ -1508,7 +1508,9 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-style-table { inline-size: 3.6rem; block-size: 2.5rem; background: #fff; shape-rendering: crispEdges; }
 .dna-style-cell { display: block; font-size: 0.8rem; overflow: hidden; padding: 0.15rem 0.3rem; background: #fff; color: #000; text-align: start; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
 .dna-style-table[data-chosen], .dna-style-cell[data-chosen] { outline: 2px solid var(--dna-accent-ink); }
+.dna-bar-line { display: block; block-size: 7px; inline-size: 80px; margin: 0.2rem 0.3rem; }
 .dna-bar-menu .dna-bar-entry { display: flex; }
+.dna-bar-menu .dna-bar-entry[hidden] { display: none; }
 .dna-bar-menu .dna-bar-item { flex: 1; }
 .dna-bar-menu .dna-bar-separator { border-inline-start: 0; border-block-start: 1px solid var(--dna-ink-3); margin: 0.2rem 0; }
 .dna-bar-menu .dna-bar-menu { inset-block-start: 0; inset-inline-start: 100%; }
