@@ -593,7 +593,10 @@ pub(crate) fn with_inserted_sheet(
     insert: &CellEdit,
 ) -> Result<(HostState, calc_value::SheetId), CommandError> {
     let refuse = |message: String| CommandError::Document(EditError::SheetOperation(message));
-    let CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { key, .. }) = insert else {
+    let CellEdit::Sheet(
+        calc_doc_model::SheetEdit::Insert { key, .. } | calc_doc_model::SheetEdit::InsertChartSheet { key, .. },
+    ) = insert
+    else {
         return Err(refuse("A new sheet begins with its insertion".to_owned()));
     };
     let sheet = match host.sheet_identities.get(key) {
@@ -681,7 +684,9 @@ fn stage_slice<T>(
     // single entry with view parts keeps the shorter route.
     let filled = if matches!(
         batch.operations.first(),
-        Some(WorkbookOp::EditSheet(calc_doc_model::SheetEdit::Insert { .. }))
+        Some(WorkbookOp::EditSheet(
+            calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::InsertChartSheet { .. },
+        ))
     ) && batch.operations[1..].iter().any(|op| {
         !matches!(op, WorkbookOp::SetCell { .. } | WorkbookOp::SetArray { .. } | WorkbookOp::EditView(_))
     }) {
@@ -1404,13 +1409,14 @@ fn stage_slice<T>(
         && matches!(
             batch.operations.first(),
             Some(WorkbookOp::EditSheet(
-                calc_doc_model::SheetEdit::Insert { .. }
+                calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::InsertChartSheet { .. }
             ))
         );
+    let vacates_sheet = calc_doc::vacates_chart_sheet(&host.model, &batch);
     let mut next_identity = None;
     let mut inserted = None;
     let document = if let Some(edit) = sheet_edit {
-        if batch.operations.len() != 1 && !initializes_sheet {
+        if batch.operations.len() != 1 && !initializes_sheet && !vacates_sheet {
             return Err(CommandError::Document(EditError::SheetOperation("Submit one worksheet operation per command".to_owned())));
         }
         if host.structure_protected() {
@@ -1485,10 +1491,9 @@ fn stage_slice<T>(
     // The engine stages only the structural part of a batch that also fills the worksheet.
     let fills_rows = !axis_edits.is_empty() && axis_edits.len() < batch.operations.len();
     let moved_first = if initializes_sheet { 1 } else { axis_edits.len() };
-    let insertion = (initializes_sheet || fills_rows).then(|| OpBatch {
-        base,
-        operations: batch.operations[..moved_first].to_vec(),
-    });
+    let insertion = (initializes_sheet || fills_rows).then(|| &batch.operations[..moved_first])
+        .or_else(|| vacates_sheet.then(|| &batch.operations[batch.operations.len() - 1..]))
+        .map(|operations| OpBatch { base, operations: operations.to_vec() });
     let engine = calc_engine::prepare_edit(
         &mut host.engine,
         &host.model,

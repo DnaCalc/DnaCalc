@@ -4,11 +4,13 @@
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session};
-use calc_skin::{CellFormatting, FormatColor, ModelChange, PaletteColor, SparklineEdit, SparklinePoint, query};
+use calc_skin::{CellFormatting, DrawingEdit, FormatColor, ModelChange, PaletteColor, SparklineEdit, SparklinePoint, query};
 use dna_skin_runtime::client::Watch;
 use leptos::prelude::*;
 
 const COLOR: FieldId = "colors.color";
+/// The names of the selected objects as JSON. The dialog does not show them.
+const OBJECTS: FieldId = "colors.objects";
 
 /// The text of a color of the palette.
 pub fn value(color: &PaletteColor, rgb: &str) -> String {
@@ -159,6 +161,48 @@ pub(super) static SPARKLINES: [Family; 7] = [
         ..family("sparkline-last-colors", "classic.sparkline-last-colors", "More Last Point Colors", false)
     },
 ];
+
+/// The colors of the selected shapes, and of the outlines of shapes and pictures.
+pub(super) static OBJECT_COLORS: [Family; 2] = [
+    Family {
+        spec: |_| object_spec("shape-fill-colors", "Shape Fill", "No Fill"),
+        commit: |state, target| object(state, target, "Shape Fill", DrawingEdit::Fill),
+        ..object_family("shape-fill-colors", "classic.shape-fill-colors", "More Fill Colors")
+    },
+    Family {
+        spec: |_| object_spec("shape-outline-colors", "Shape Outline", "No Outline"),
+        commit: |state, target| object(state, target, "Shape Outline", DrawingEdit::Outline),
+        ..object_family("shape-outline-colors", "classic.shape-outline-colors", "More Outline Colors")
+    },
+];
+
+const fn object_family(id: &'static str, command: &'static str, label: &'static str) -> Family {
+    Family {
+        when: "mode:object && writable",
+        target: Target::sheet,
+        poll: |session, target, state| {
+            let selection = session.selection();
+            let names = selection.as_ref().and_then(|selection| selection.target.object_names()).map(|(_, names)| names);
+            state.set_text(OBJECTS, serde_json::to_string(&names.unwrap_or_default()).unwrap_or_default());
+            poll(session, target, state)
+        },
+        shown: |_, field| field != OBJECTS,
+        ..family(id, command, label, false)
+    }
+}
+
+fn object_spec(id: &'static str, title: &'static str, none: &'static str) -> Spec {
+    let mut spec = spec(id, title, none);
+    spec.tabs[0].fields.push(Field::new(OBJECTS, "", Kind::Note));
+    spec
+}
+
+fn object(state: &State, target: &Target, label: &str, edit: fn(Option<FormatColor>) -> DrawingEdit) -> Result<Commit, String> {
+    let Some(color) = picked(state)? else { return Ok(Commit::Nothing) };
+    let names = serde_json::from_str(state.text(OBJECTS)).map_err(|_| "Select the objects again.")?;
+    let change = edit(Some(color).filter(|color| *color != FormatColor::Automatic));
+    Ok(Commit::Edit(target.batch(label, ModelChange::ChangeDrawings { sheet: target.sheet, names, change })))
+}
 
 fn sparkline(state: &State, target: &Target, label: &'static str, point: Option<SparklinePoint>) -> Result<Commit, String> {
     let Some(color) = picked(state)? else { return Ok(Commit::Nothing) };

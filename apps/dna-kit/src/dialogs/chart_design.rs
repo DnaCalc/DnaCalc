@@ -1,19 +1,27 @@
-//! The dialogs of the Chart Design tab: Change Chart Type, Select Data Source and the titles.
+//! The dialogs of the Chart Design tab: Change Chart Type, Select Data Source, the titles and Move Chart.
 
 use crate::charts::ActiveChart;
 use crate::commands::{ChartState, StateBinding};
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session, ViewCommand};
-use calc_skin::{ChartChoice, ChartEdit, ChartFacts, ModelChange};
+use calc_skin::{ChartChoice, ChartDestination, ChartEdit, ChartFacts, ModelChange, SeriesKind, SeriesLook};
 use leptos::prelude::GetUntracked;
 
 /// The chart the dialog opened on. The dialog does not show it.
 const NAME: FieldId = "chart.name";
 const KIND: FieldId = "chart.kind";
+const SERIES: FieldId = "chart.series";
+const SERIES_KIND: FieldId = "chart.series-kind";
+const SECONDARY: FieldId = "chart.secondary";
+/// Never shown: the series and how each is drawn.
+const LOOKS: FieldId = "chart.looks";
 const RANGE: FieldId = "chart.range";
 const TITLE: FieldId = "chart.title";
 const HORIZONTAL: FieldId = "chart.horizontal-title";
 const VERTICAL: FieldId = "chart.vertical-title";
+const PLACE: FieldId = "move-chart.place";
+const NEW_SHEET: FieldId = "move-chart.new-sheet";
+const WORKSHEET: FieldId = "move-chart.worksheet";
 
 /// The kinds a chart can change to, by the names that Insert > Charts gives them.
 pub const KINDS: [(ChartChoice, &str); 28] = [
@@ -47,6 +55,10 @@ pub const KINDS: [(ChartChoice, &str); 28] = [
     (ChartChoice::Combo, "Clustered Column - Line on Secondary Axis"),
 ];
 
+pub fn kind_choices() -> Vec<Choice> {
+    KINDS.iter().map(|(_, label)| Choice::new(*label, *label)).collect()
+}
+
 fn facts(session: Session) -> Result<ChartFacts, String> {
     Ok(session.local::<ActiveChart>().0.get_untracked().ok_or("Select one chart.")?.facts.clone())
 }
@@ -57,7 +69,7 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, sp
         command,
         label,
         chords: &[],
-        when: "mode:object && writable",
+        when: "!editing && writable",
         target: |session| {
             facts(session)?;
             Target::sheet(session)
@@ -80,7 +92,7 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, sp
         },
         end: Family::no_end,
         enabled: Family::always,
-        shown: |_, field| field != NAME,
+        shown: |_, field| field != NAME && field != LOOKS,
         changed: Family::unlinked,
         press: Family::unlinked,
         custom: Family::no_custom,
@@ -101,15 +113,125 @@ fn one_tab(id: &'static str, title: &'static str, mut fields: Vec<Field>) -> Spe
     Spec { id, title, accept: "OK", tabs: vec![Tab { id, label: title, fields }] }
 }
 
-pub static FAMILIES: [Family; 3] = [
+/// The kinds a series of a combination can have, by Excel's names.
+const SERIES_KINDS: [(SeriesKind, &str); 9] = [
+    (SeriesKind::Column, "Clustered Column"),
+    (SeriesKind::ColumnStacked, "Stacked Column"),
+    (SeriesKind::ColumnPercent, "100% Stacked Column"),
+    (SeriesKind::Line, "Line"),
+    (SeriesKind::LineStacked, "Stacked Line"),
+    (SeriesKind::LinePercent, "100% Stacked Line"),
+    (SeriesKind::Area, "Area"),
+    (SeriesKind::AreaStacked, "Stacked Area"),
+    (SeriesKind::AreaPercent, "100% Stacked Area"),
+];
+const COMBO: &str = "combo";
+
+/// All Charts for one kind, and Combo for a kind and an axis per series. OK takes the tab on show.
+fn kind_spec(_: &Target) -> Spec {
+    let mut spec = one_tab("chart-kind", "Change Chart Type", vec![Field::new(KIND, "&Chart type:", Kind::List(kind_choices(), 10))]);
+    spec.tabs[0].label = "All Charts";
+    spec.tabs.push(Tab {
+        id: COMBO,
+        label: "Combo",
+        fields: vec![
+            Field::new(SERIES, "Choose the chart type and axis for your data &series:", Kind::List(Vec::new(), 6)),
+            Field::new(SERIES_KIND, "Chart &type:", Kind::DropDown(SERIES_KINDS.iter().map(|(_, label)| Choice::new(*label, *label)).collect())),
+            Field::new(SECONDARY, "Secondary &axis", Kind::Check),
+            Field::new(LOOKS, "", Kind::Edit { max_length: 0 }),
+        ],
+    });
+    spec
+}
+
+fn family_of(kind: SeriesKind) -> SeriesKind {
+    match kind {
+        SeriesKind::Column | SeriesKind::ColumnStacked | SeriesKind::ColumnPercent => SeriesKind::Column,
+        SeriesKind::Line | SeriesKind::LineStacked | SeriesKind::LinePercent => SeriesKind::Line,
+        SeriesKind::Area | SeriesKind::AreaStacked | SeriesKind::AreaPercent => SeriesKind::Area,
+    }
+}
+
+fn combining(state: &State) -> bool {
+    state.spec.tabs.get(state.tab).is_some_and(|tab| tab.id == COMBO)
+}
+
+fn looks(state: &State) -> Vec<(String, SeriesLook)> {
+    serde_json::from_str(state.text(LOOKS)).unwrap_or_default()
+}
+
+/// The series as the dialog opens: as they are where all can be in a combination, else columns and, for the last
+/// of several, a line, as the first combination of Insert > Charts has them.
+fn opening(facts: &ChartFacts) -> Vec<(String, SeriesLook)> {
+    let known = facts.series.iter().all(|series| series.look.is_some());
+    let last = facts.series.len().saturating_sub(1);
+    facts.series.iter().enumerate().map(|(at, series)| {
+        let kind = if at == last && at > 0 { SeriesKind::Line } else { SeriesKind::Column };
+        (series.name.clone(), series.look.filter(|_| known).unwrap_or(SeriesLook { kind, secondary: false }))
+    }).collect()
+}
+
+fn show_series(state: &mut State, looks: &[(String, SeriesLook)], at: usize) {
+    let name = |look: &SeriesLook| SERIES_KINDS.iter().find(|(kind, _)| *kind == look.kind).map_or("", |(_, label)| *label);
+    let rows = looks.iter().enumerate().map(|(row, (series, look))| {
+        let axis = if look.secondary { ", secondary axis" } else { "" };
+        Choice::new(row.to_string(), format!("{}: {}{axis}", series.replace('&', "&&"), name(look)))
+    }).collect();
+    state.set_text(LOOKS, serde_json::to_string(looks).unwrap_or_default());
+    state.set_choices(SERIES, rows);
+    if let Some((_, look)) = looks.get(at) {
+        state.set_choice(SERIES, at.to_string());
+        state.set_choice(SERIES_KIND, name(look));
+        state.set_flag(SECONDARY, look.secondary);
+    }
+}
+
+pub static FAMILIES: [Family; 4] = [
     Family {
         commit: |state, target| {
-            let kind = KINDS.iter().find(|(_, label)| state.choice(KIND) == Some(*label)).ok_or("Choose a chart type.")?.0;
-            Ok(edit(state, target, "Change Chart Type", ChartEdit::Kind(kind)))
+            let kind = KINDS.iter().find(|(_, label)| state.choice(KIND) == Some(*label)).map(|(kind, _)| *kind).ok_or("Choose a chart type.");
+            if combining(state) {
+                let looks = looks(state).into_iter().map(|(_, look)| look).collect::<Vec<_>>();
+                if looks.iter().all(|look| look.secondary) {
+                    return Err("At least one series must be on the primary axis.".into());
+                }
+                return Ok(edit(state, target, "Change Chart Type", ChartEdit::Series(looks)));
+            }
+            Ok(edit(state, target, "Change Chart Type", ChartEdit::Kind(kind?)))
         },
-        ..family("chart-kind", "classic.chart-kind", "Change Chart Type", |_| one_tab("chart-kind", "Change Chart Type", vec![
-            Field::new(KIND, "&Chart type:", Kind::List(KINDS.iter().map(|(_, label)| Choice::new(*label, *label)).collect(), 10)),
-        ]))
+        poll: |session, target, state| {
+            let plain = family("chart-kind", "classic.chart-kind", "Change Chart Type", kind_spec);
+            let ready = (plain.poll)(session, target, state);
+            if ready == Live::Ready(()) && let Ok(facts) = facts(session) {
+                show_series(state, &opening(&facts), 0);
+                state.tab = usize::from(facts.kind.is_none_or(|kind| kind == ChartChoice::Combo));
+            }
+            ready
+        },
+        enabled: |state, field| match field {
+            SERIES_KIND | SECONDARY => state.choice(SERIES).is_some(),
+            _ => true,
+        },
+        changed: |state, field| {
+            let (Some(at), mut looks) = (state.choice(SERIES).and_then(|at| at.parse::<usize>().ok()), looks(state)) else { return };
+            let Some((_, look)) = looks.get_mut(at) else { return };
+            let was = *look;
+            match field {
+                SERIES_KIND => if let Some((kind, _)) = SERIES_KINDS.iter().find(|(_, label)| state.choice(SERIES_KIND) == Some(*label)) {
+                    look.kind = *kind;
+                },
+                SECONDARY => look.secondary = state.flag(SECONDARY) == Some(true),
+                SERIES => {}
+                _ => return,
+            }
+            // The columns of one axis are all stacked in the same way, and so are its lines and areas.
+            let look = *look;
+            for (_, other) in looks.iter_mut().filter(|(_, other)| look != was && other.secondary == look.secondary && family_of(other.kind) == family_of(look.kind)) {
+                other.kind = look.kind;
+            }
+            show_series(state, &looks, at);
+        },
+        ..family("chart-kind", "classic.chart-kind", "Change Chart Type", kind_spec)
     },
     Family {
         commit: |state, target| {
@@ -132,7 +254,54 @@ pub static FAMILIES: [Family; 3] = [
             Field::new(VERTICAL, "&Vertical axis title:", Kind::Edit { max_length: 255 }),
         ]))
     },
+    Family {
+        poll: poll_place,
+        enabled: |state, field| match field {
+            NEW_SHEET => state.choice(PLACE) == Some("new"),
+            WORKSHEET => state.choice(PLACE) == Some("object"),
+            _ => true,
+        },
+        commit: |state, target| {
+            let to = if state.choice(PLACE) == Some("new") {
+                ChartDestination::NewSheet(state.text(NEW_SHEET).to_owned())
+            } else {
+                let sheet = state.choice(WORKSHEET).and_then(super::sheet_tabs::parse_sheet).ok_or("Choose a worksheet.")?;
+                if sheet == target.sheet {
+                    return Ok(Commit::Nothing);
+                }
+                ChartDestination::Object(sheet)
+            };
+            let name = state.text(NAME).to_owned();
+            Ok(Commit::Edit(target.batch("Move Chart", ModelChange::MoveChart { sheet: target.sheet, name, to })))
+        },
+        ..family("move-chart", "classic.move-chart", "Move Chart", |_| one_tab("move-chart", "Move Chart", vec![
+            Field::new(PLACE, "Choose where you want the chart to be placed:", Kind::Options(vec![
+                Choice::new("new", "New &sheet"), Choice::new("object", "&Object in"),
+            ])),
+            Field::new(NEW_SHEET, "Sheet &name:", Kind::Edit { max_length: 31 }),
+            Field::new(WORKSHEET, "&Worksheet:", Kind::DropDown(Vec::new())),
+        ]))
+    },
 ];
+
+fn poll_place(session: Session, target: &Target, state: &mut State) -> Live<()> {
+    let Some(chart) = session.local::<ActiveChart>().0.get_untracked() else { return Live::Loading };
+    let Some(book) = session.summary() else { return Live::Loading };
+    state.set_text(NAME, chart.name.clone());
+    let taken = |name: &String| book.sheets.iter().any(|entry| entry.name.eq_ignore_ascii_case(name));
+    let own = book.sheets.iter().find(|entry| entry.sheet == target.sheet && entry.chart);
+    let next = || (1..).map(|number| format!("Chart{number}")).find(|name| !taken(name)).unwrap_or_default();
+    state.set_text(NEW_SHEET, own.map_or_else(next, |own| own.name.clone()));
+    let worksheets = book.sheets.iter().filter(|entry| entry.worksheet && entry.visible);
+    let first = worksheets.clone().next().map(|entry| entry.sheet);
+    state.set_choices(WORKSHEET, worksheets.map(|entry| Choice::new(super::sheet_tabs::sheet_value(entry.sheet), entry.name.clone())).collect());
+    if let Some(sheet) = if own.is_some() { first } else { Some(target.sheet) } {
+        state.set_choice(WORKSHEET, super::sheet_tabs::sheet_value(sheet));
+    }
+    state.set_choice(PLACE, if own.is_some() { "new" } else { "object" });
+    state.settle();
+    Live::Ready(())
+}
 
 /// These commands are for one chart.
 pub(super) fn stated(command: ViewCommand) -> ViewCommand {

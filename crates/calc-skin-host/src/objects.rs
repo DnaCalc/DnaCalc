@@ -58,7 +58,7 @@ pub(crate) fn worksheet_objects(
             // A chart keeps its name but not its id. Its frame is no drawing the reader holds.
             let layer = layer(&|(id, name)| *name == chart.name && !shape_ids.contains(id));
             let design = print.is_none().then(|| definitions.charts(id).iter().find(|held| held.part == chart.part)).flatten()
-                .map(|held| Box::new(crate::chart_design::facts(host, id, &host.current_chart(id, held))));
+                .map(|held| Box::new(crate::chart_design::facts(host, id, &host.current_chart(id, held), &chart)));
             let plots = chart
                 .plots
                 .into_iter()

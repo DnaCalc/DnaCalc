@@ -431,7 +431,8 @@ fn draw(session: Session, place: Place, items: Memo<Vec<StripItem>>, item: Strip
         .into_any(),
         StripItem::Clipboard => view! { <span>{move || dna_kit::paste_special::clipboard_notice(session)}</span>
             <span data-dnacalc="border-pen">{move || session.local::<dna_kit::border_pen::BorderPen>().notice()}</span>
-            <span data-dnacalc="object-pen">{move || session.local::<dna_kit::shapes::ObjectPen>().notice()}</span> }.into_any(),
+            <span data-dnacalc="object-pen">{move || session.local::<dna_kit::shapes::ObjectPen>().notice()}</span>
+            <span data-dnacalc="object-picker">{move || session.local::<dna_kit::shapes::ObjectPicker>().notice()}</span> }.into_any(),
         StripItem::Notice => {
             claim_notice(session);
             view! { <span data-dnacalc="notice">{move || session.notice()}</span> }.into_any()

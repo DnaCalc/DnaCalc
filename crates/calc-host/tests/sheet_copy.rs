@@ -556,3 +556,97 @@ fn dc_e0v7r_1__a_batch_that_fills_a_new_sheet_reaches_no_other_sheet() {
     }));
     assert!(receipt.accepted(), "{receipt:?}");
 }
+
+/// dc-sei2d: a chart the file holds is copied with everything its part says, also what the model does not hold (a
+/// surface, trend lines, drop lines), with its style and colors as parts of its own.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__a_chart_of_the_file_is_copied_with_all_its_part_holds() {
+    let file = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-kinds.xlsx").to_vec();
+    let mut book = open(file.clone());
+    let source = book.host().sheets()[0].id();
+    let held = book.host().model().definitions().charts(source).to_vec();
+    let names: Vec<String> = held.iter().map(|chart| chart.name.clone()).collect();
+    assert!(held.len() > 20, "{names:?}");
+    let copied = book.copy_objects(source, &names).unwrap();
+    let edits = book.prepare_paste_objects(&copied, source, None).unwrap();
+    book.preview_edits(&edits).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    // The copy does not need its source any more.
+    let edits = book.prepare_objects(source, &calc_host::ObjectsChange::Delete(vec![names[0].clone(), names[20].clone()])).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+
+    let bytes = |document: &calc_doc::OpenedDocument, part: &str| document.package().read_part(part).unwrap();
+    let document = |bytes| calc_doc::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default()).unwrap();
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let (original, stored) = (document(file), document(saved.clone()));
+    let again = open(saved);
+    let charts = again.host().model().definitions().charts(again.host().sheets()[0].id()).to_vec();
+    assert_eq!(charts.len(), 2 * held.len() - 2);
+    let mut copies: Vec<_> = charts.iter().filter(|chart| !held.iter().any(|was| was.part == chart.part)).collect();
+    assert_eq!(copies.len(), held.len());
+    let mut own = std::collections::BTreeSet::new();
+    for was in &held {
+        let same = |copy: &&calc_doc::model::Chart| bytes(&original, &was.part) == bytes(&stored, &copy.part);
+        let copy = copies.remove(copies.iter().position(same).unwrap_or_else(|| panic!("no copy has the bytes of {}", was.name)));
+        assert_ne!(was.name, copy.name);
+        let uses = |document: &calc_doc::OpenedDocument, part: &str| -> Vec<(String, String, String)> {
+            document.package().relationships_of(Some(part)).map_or_else(Vec::new, |rels| rels.items().iter()
+                .map(|used| (used.id.clone(), used.kind.clone(), used.resolved.clone().unwrap())).collect())
+        };
+        let (before, after) = (uses(&original, &was.part), uses(&stored, &copy.part));
+        assert_eq!(before.len(), after.len());
+        for (before, after) in before.iter().zip(&after) {
+            assert_eq!((&before.0, &before.1), (&after.0, &after.1));
+            assert!(own.insert(after.2.clone()), "{} is used by one copy", after.2);
+            assert_eq!(bytes(&original, &before.2), bytes(&stored, &after.2));
+        }
+    }
+    assert!(own.len() >= 14, "{own:?}");
+}
+
+/// dc-sei2d: the copy of a chart of the file reads the cells as they are now, changes on its own, and goes with a copy of
+/// its sheet.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__the_copy_of_a_chart_of_the_file_follows_the_cells_and_changes_on_its_own() {
+    use calc_host::{Axis, AxisChange, AxisEdit};
+    let mut book = open(include_bytes!("fixtures/dc_6yw/charts.xlsx").to_vec());
+    let source = book.host().sheets().iter().map(|entry| entry.id())
+        .find(|id| !book.host().model().definitions().charts(*id).is_empty()).unwrap();
+    let charts = |book: &HostSession, sheet| book.host().model().definitions().charts(sheet).to_vec();
+    let formulas = |chart: &calc_doc::model::Chart| chart.clone().formulas_mut().map(|formula| formula.clone()).collect::<Vec<_>>();
+    let first = charts(&book, source).remove(0);
+    let count = charts(&book, source).len();
+    let before = formulas(&first);
+    assert!(book.dispatch(SkinIntent::EditAxis(AxisEdit::new(source, Axis::Rows, AxisChange::Insert, 1, 1).unwrap())).accepted());
+    let copied = book.copy_objects(source, &[first.name.clone()]).unwrap();
+    let edits = book.prepare_paste_objects(&copied, source, Some(at(source, 30, 2))).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    let copy = charts(&book, source).pop().unwrap();
+    let moved = formulas(&copy);
+    assert_ne!(moved, before);
+    let edits = book.prepare_chart_design(source, &copy.name, &calc_host::ChartDesign::Title(Some("Mine".into())));
+    // Two objects of one name cannot be told apart here: the copy has a name of its own.
+    assert_ne!(copy.name, first.name);
+    assert!(book.dispatch(SkinIntent::Edit { edits: edits.unwrap() }).accepted());
+    let name = book.host().model().sheet_by_id(source).unwrap().name().text().to_string_lossy();
+    let added = self::copy(&mut book, &name, None);
+    let twin = book.host().model().sheet_by_id(added).unwrap().name().text().to_string_lossy();
+    assert_eq!(charts(&book, added).len(), count + 1);
+
+    let again = reopened(&mut book);
+    let (source, added) = (sheet(&again, &name), sheet(&again, &twin));
+    let kept = charts(&again, source);
+    assert_eq!((kept[0].title.clone(), formulas(&kept[0])), (first.title.clone(), moved.clone()));
+    assert_eq!((kept[count].title.as_deref(), formulas(&kept[count])), (Some("Mine"), moved.clone()));
+    let on_twin = charts(&again, added);
+    assert_eq!(on_twin.len(), count + 1);
+    assert_eq!(on_twin[count].title.as_deref(), Some("Mine"));
+    for (one, two) in kept.iter().zip(&on_twin) {
+        let (one, two) = (formulas(one), formulas(two));
+        assert!(one.iter().zip(&two).all(|(one, two)| one != two || !one.contains(name.as_str())), "{one:?} {two:?}");
+        assert!(two.iter().all(|formula| formula.contains(twin.as_str())), "{two:?}");
+    }
+}

@@ -82,17 +82,20 @@ struct Work {
     /// The last word on each place, by key.
     visible: BTreeMap<String, bool>,
     faults: Vec<Fault>,
+    /// The layer in hand is the person's own.
+    person: bool,
 }
 
 /// The profile with the layers applied in order.
 pub fn apply(base: &RibbonProfile, layers: &[Layer]) -> Applied {
     let mut profile = base.clone();
-    let mut work = Work { nodes: std::mem::take(&mut profile.nodes), visible: BTreeMap::new(), faults: Vec::new() };
+    let mut work = Work { nodes: std::mem::take(&mut profile.nodes), visible: BTreeMap::new(), faults: Vec::new(), person: false };
     if layers.iter().any(|layer| layer.from_scratch) {
         work.visible.extend(profile.tabs.iter().map(|tab| (tab.key.clone(), false)));
     }
     for (index, layer) in layers.iter().enumerate() {
         let at = format!("layers[{index}] {}", layer.provider);
+        work.person = layer.provider == super::settings::PERSON;
         work.place(base, &mut profile.tabs, &layer.tabs, "", ControlKind::Tab, &format!("{at}.tabs"));
         for (set, tabs) in &layer.contextual {
             let at = format!("{at}.contextual.{set}");
@@ -102,7 +105,7 @@ pub fn apply(base: &RibbonProfile, layers: &[Layer]) -> Applied {
             }
         }
     }
-    let Work { nodes, visible, mut faults } = work;
+    let Work { nodes, visible, mut faults, .. } = work;
     fn prune(places: &mut Vec<Placement>, visible: &BTreeMap<String, bool>) {
         places.retain(|place| visible.get(&place.key).copied().unwrap_or(true));
         for place in places {
@@ -173,6 +176,18 @@ impl Work {
         let built_in = source(&entry.id) == Source::BuiltIn;
         let known = places.iter().position(|place| place.def == entry.id);
         let index = match known {
+            // Only the person moves what is there already: Excel's dialog lets them, and writes it so.
+            Some(index) if self.person && entry.at.as_ref().is_some_and(|anchor| places.iter().any(|place| place.def == anchor.id())) => {
+                let place = places.remove(index);
+                let to = match &entry.at {
+                    Some(Anchor::Before(id)) => places.iter().position(|place| place.def == *id),
+                    Some(Anchor::After(id)) => places.iter().position(|place| place.def == *id).map(|at| at + 1),
+                    None => None,
+                };
+                let to = to.unwrap_or(index.min(places.len()));
+                places.insert(to, place);
+                to
+            }
             Some(index) => index,
             None => {
                 let Some(mut place) = self.new_place(base, entry, parent, kind, at) else { return };
@@ -195,6 +210,10 @@ impl Work {
         let place = &mut places[index];
         if let Some(visible) = entry.visible {
             self.visible.insert(place.key.clone(), visible);
+            // A tab that is hidden until someone asks for it, as Developer is, shows for the person who ticks it.
+            if visible && self.person && kind == ControlKind::Tab {
+                place.hidden = false;
+            }
         }
         if let Some(label) = &entry.label {
             place.label = Some(label.clone());

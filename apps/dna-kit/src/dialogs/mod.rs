@@ -11,6 +11,9 @@ pub mod column_filter;
 pub mod conditional_formatting;
 mod create_names;
 pub mod custom_lists;
+pub mod customize_ribbon;
+pub mod customize_toolbar;
+pub mod settings_file;
 pub mod data_validation;
 pub mod define_name;
 pub mod fill_series;
@@ -31,6 +34,7 @@ mod workbook_statistics;
 pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
+mod insert_chart;
 pub(crate) mod insert_function;
 pub mod merge;
 pub mod create_table;
@@ -68,10 +72,12 @@ pub const FAMILIES: &[&Family] = &[
     &chart_design::FAMILIES[0],
     &chart_design::FAMILIES[1],
     &chart_design::FAMILIES[2],
+    &chart_design::FAMILIES[3],
     &outline_group::GROUP_FAMILY,
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,
     &outline_group::HIDE_DETAIL_FAMILY,
+    &outline_group::SETTINGS_FAMILY,
     &pivot_detail::FAMILY,
     &pivot_filter::FAMILIES[0],
     &pivot_filter::FAMILIES[1],
@@ -113,6 +119,8 @@ pub const FAMILIES: &[&Family] = &[
     &fill_series::FAMILY,
     &zoom::FAMILY,
     &custom_lists::FAMILY,
+    &customize_toolbar::FAMILY,
+    &customize_ribbon::FAMILY,
     &sheet_tabs::MOVE_COPY_FAMILY,
     &sheet_tabs::UNHIDE_FAMILY,
     &sheet_tabs::TAB_COLOR_FAMILY,
@@ -126,6 +134,8 @@ pub const FAMILIES: &[&Family] = &[
     &colors::SPARKLINES[4],
     &colors::SPARKLINES[5],
     &colors::SPARKLINES[6],
+    &colors::OBJECT_COLORS[0],
+    &colors::OBJECT_COLORS[1],
     &insert_function::FAMILY,
     &goal_seek::FAMILY,
     &data_table::FAMILY,
@@ -167,6 +177,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.extend(page_setup::page_commands(view, session));
     commands.push(find_replace::repeat_command(view, session));
     commands.push(crate::functions::command(view, session));
+    commands.push(insert_chart::command(view, session));
     commands.push(paste_name::command(view, session));
     commands.push(crate::circular::command(view, session));
     commands.extend(name_manager::commands(view, session));

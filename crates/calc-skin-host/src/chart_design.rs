@@ -2,9 +2,9 @@
 
 use calc_doc_model::{Chart, ChartAxis};
 use calc_host::value::SheetId;
-use calc_host::{ChartDesign, HostState, label_places, primary_axis};
+use calc_host::{ChartDesign, HostState, SeriesPlot, label_places, on_secondary, primary_axis};
 use calc_skin::grid::Area;
-use calc_skin::{ChartAxisFacts, ChartChoice, ChartEdit, ChartFacts, ChartSide, LabelPlace, LegendPlace, Refusal};
+use calc_skin::{ChartAxisFacts, ChartChoice, ChartEdit, ChartFacts, ChartSide, ChartSeriesFacts, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook};
 
 const LEGENDS: [(LegendPlace, &str); 5] = [
     (LegendPlace::Right, "r"),
@@ -31,6 +31,35 @@ pub(crate) fn kind_name(chart: ChartChoice) -> String {
     serde_json::to_value(chart).ok().and_then(|name| name.as_str().map(str::to_owned)).expect("a chart choice is a name")
 }
 
+/// The kinds of a combination's series, by the plot that draws each.
+const SERIES: [(SeriesKind, &str, &str); 9] = [
+    (SeriesKind::Column, "barChart", "clustered"),
+    (SeriesKind::ColumnStacked, "barChart", "stacked"),
+    (SeriesKind::ColumnPercent, "barChart", "percentStacked"),
+    (SeriesKind::Line, "lineChart", "standard"),
+    (SeriesKind::LineStacked, "lineChart", "stacked"),
+    (SeriesKind::LinePercent, "lineChart", "percentStacked"),
+    (SeriesKind::Area, "areaChart", "standard"),
+    (SeriesKind::AreaStacked, "areaChart", "stacked"),
+    (SeriesKind::AreaPercent, "areaChart", "percentStacked"),
+];
+
+/// The series in their order, each by its shown name.
+fn series(chart: &Chart, view: &calc_host::ChartView) -> Vec<ChartSeriesFacts> {
+    let mut found: Vec<_> = chart.plots.iter().enumerate().flat_map(|(at, plot)| {
+        let look = (plot.bar_direction.as_deref() != Some("bar")).then(|| {
+            let grouping = plot.grouping.as_deref().unwrap_or(if plot.kind == "barChart" { "clustered" } else { "standard" });
+            SERIES.iter().find(|(_, kind, grouped)| *kind == plot.kind && *grouped == grouping)
+        }).flatten().map(|(kind, ..)| SeriesLook { kind: *kind, secondary: on_secondary(chart, plot) });
+        plot.series.iter().enumerate().map(move |(place, series)| {
+            let name = view.plots.get(at).and_then(|plot| plot.series.get(place)).map(|series| series.name.clone()).unwrap_or_default();
+            (series.index, ChartSeriesFacts { name, look })
+        })
+    }).collect();
+    found.sort_by_key(|(index, _)| *index);
+    found.into_iter().map(|(_, facts)| facts).collect()
+}
+
 pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
     let vertical = |axis: &ChartSide| *axis == ChartSide::Vertical;
     let title = |title: &Option<String>| title.clone().filter(|title| !title.is_empty());
@@ -53,6 +82,10 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
         ChartEdit::Labels(place) => ChartDesign::Labels(place.map(|place| {
             LABELS.iter().find(|(own, _)| *own == place).map(|(_, name)| (*name).to_owned())
         })),
+        ChartEdit::Series(looks) => ChartDesign::Series(looks.iter().map(|look| {
+            let (_, plot, grouping) = SERIES.iter().find(|(kind, ..)| *kind == look.kind).expect("every kind is listed");
+            SeriesPlot { plot, grouping, secondary: look.secondary }
+        }).collect()),
     })
 }
 
@@ -104,7 +137,7 @@ fn axis(axis: &ChartAxis) -> ChartAxisFacts {
     }
 }
 
-pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart) -> ChartFacts {
+pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc_host::ChartView) -> ChartFacts {
     let place = |name: &str| LABELS.iter().find(|(_, own)| *own == name).map(|(place, _)| *place);
     let plot = chart.plots.first();
     let grouping = plot.and_then(|plot| plot.grouping.as_deref());
@@ -137,5 +170,6 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart) -> ChartFac
         legend: chart.legend.as_deref().and_then(|at| LEGENDS.iter().find(|(_, own)| *own == at)).map(|(place, _)| *place),
         labels,
         label_places: places.iter().filter_map(|name| place(name)).collect(),
+        series: series(chart, view),
     }
 }

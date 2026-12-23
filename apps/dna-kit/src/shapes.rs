@@ -66,6 +66,17 @@ pub fn drawing(name: &str) -> Option<Drawing> {
 #[derive(Clone, Copy, Default)]
 pub struct ObjectPen(pub RwSignal<Option<Drawing>>);
 
+/// Select Objects is on: the pointer takes hold of objects and not of cells.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectPicker(pub RwSignal<bool>);
+
+impl ObjectPicker {
+    /// What the status bar says meanwhile.
+    pub fn notice(self) -> Option<&'static str> {
+        self.0.get().then_some("Select Objects. Drag around objects to select them. Press Esc to stop.")
+    }
+}
+
 impl ObjectPen {
     /// What the status bar says meanwhile.
     pub fn notice(self) -> Option<String> {

@@ -61,6 +61,11 @@ impl Placed {
         Self { sheet: Some(sheet), layout: layout.clone(), column_scale, frames }
     }
 
+    /// The objects of `sheet` that can be moved, from the lowest to the topmost, each with its frame.
+    pub(super) fn frames(&self, sheet: Sheet) -> &[(String, ObjectRect)] {
+        if self.sheet == Some(sheet) { &self.frames } else { &[] }
+    }
+
     pub(super) fn rect(&self, sheet: Sheet, name: &str) -> Option<ObjectRect> {
         self.frames.iter().filter(|_| self.sheet == Some(sheet)).find(|(held, _)| held == name).map(|(_, rect)| *rect)
     }
@@ -308,6 +313,15 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
             let (sheet, names) = selection.target.object_names().ok_or("Select a worksheet object first.")?;
             let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
             session.submit(model_batch(stamp, "Delete Objects", ModelChange::DeleteObjects { sheet, names: names.to_vec() }));
+            Ok(())
+        })
+        .when("mode:object && writable"),
+        ViewCommand::new(view, "grid.duplicate-objects", "Duplicate Objects", &["Ctrl+D"], move |_| {
+            let selection = session.selection().ok_or("Select a worksheet object first.")?;
+            let (sheet, names) = selection.target.object_names().ok_or("Select a worksheet object first.")?;
+            let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
+            dna_kit::charts::expect(session, sheet);
+            session.submit(model_batch(stamp, "Duplicate", ModelChange::DuplicateObjects { sheet, names: names.to_vec() }));
             Ok(())
         })
         .when("mode:object && writable"),

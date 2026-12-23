@@ -101,6 +101,8 @@ pub enum Commit {
     Function(String),
     /// Draw borders in this color from now on.
     LineColor(calc_skin::FormatColor),
+    /// Runs a command with its argument once the dialog is closed.
+    Command(&'static str, serde_json::Value),
     /// OK presses this button and the dialog stays open, as Find Next does.
     Press(FieldId),
     /// Select the cells of one kind, as Go To Special does. The workbook finds them.
@@ -506,6 +508,10 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::Function(function) => crate::functions::enter(session, insertion, &function)?,
         Commit::LineColor(color) => session.local::<crate::border_pen::BorderPen>().choose(|stroke| stroke.color = color),
         Commit::Press(_) => {}
+        Commit::Command(command, args) => {
+            // The command says in the status bar why it refused.
+            let _ = session.run(&crate::commands::Invocation { command: command.into(), args });
+        }
         Commit::SelectSpecial { areas, active, kind } =>
             session.select_special(calc_skin::query::SpecialCellsOf { areas, active, kind }),
     }

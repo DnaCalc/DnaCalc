@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 51;
+pub const CONTRACT_MINOR: u32 = 53;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,8 +210,8 @@ pub const ADDED: &[Added] = &[
     Added { family: "PivotSort", variant: "*", minor: 43, feature: None },
     Added { family: "ModelChange", variant: "FilterPivotBy", minor: 47, feature: None },
     Added { family: "PivotRule", variant: "*", minor: 47, feature: None },
-    Added { family: "PivotRule", variant: "Date", minor: 51, feature: None },
-    Added { family: "PivotRule", variant: "Period", minor: 51, feature: None },
+    Added { family: "PivotRule", variant: "Date", minor: 53, feature: None },
+    Added { family: "PivotRule", variant: "Period", minor: 53, feature: None },
     Added { family: "PivotTest", variant: "*", minor: 47, feature: None },
     Added { family: "PivotTop", variant: "*", minor: 47, feature: None },
     Added { family: "ModelChange", variant: "FilterColumn", minor: 39, feature: None },
@@ -245,6 +245,18 @@ pub const ADDED: &[Added] = &[
     Added { family: "WorkbookQuery", variant: "WatchedCells", minor: 48, feature: None },
     Added { family: "SparklineEdit", variant: "Style", minor: 50, feature: None },
     Added { family: "WorkbookQuery", variant: "SparklineStyles", minor: 50, feature: None },
+    Added { family: "ChartDestination", variant: "*", minor: 51, feature: None },
+    Added { family: "ModelChange", variant: "PasteObjects", minor: 51, feature: None },
+    Added { family: "ModelChange", variant: "DuplicateObjects", minor: 51, feature: None },
+    Added { family: "ModelChange", variant: "MoveChart", minor: 51, feature: None },
+    Added { family: "ModelChange", variant: "InsertChartSheet", minor: 51, feature: None },
+    Added { family: "ModelChange", variant: "OutlineSummary", minor: 51, feature: None },
+    Added { family: "Operation", variant: "CopyObjects", minor: 51, feature: None },
+    Added { family: "DrawingEdit", variant: "OutlineDash", minor: 51, feature: None },
+    Added { family: "DrawingEdit", variant: "Arrows", minor: 51, feature: None },
+    Added { family: "LineDash", variant: "*", minor: 51, feature: None },
+    Added { family: "ChartEdit", variant: "Series", minor: 52, feature: None },
+    Added { family: "SeriesKind", variant: "*", minor: 52, feature: None },
     surface("Message", "Surface"),
     surface("WorkbookRequest", "AnswerSurface"),
     surface("WorkbookRequest", "SurfaceInput"),

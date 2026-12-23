@@ -141,7 +141,7 @@ pub enum WorkspaceSchema {
 }
 
 /// A person's own views and the arrangement they chose, kept with the program and never in a workbook.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Workspace {
     pub schema: WorkspaceSchema,
     /// Goes up with every save, so that a window sees when another one saved.
@@ -156,6 +156,9 @@ pub struct Workspace {
     /// The person's Quick Access Toolbar. Absent while they have not changed the ordinary one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub qat: Option<crate::qat::Qat>,
+    /// What the person changed of the Excel ribbon. Absent while it is as it came.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ribbon: Option<crate::ribbon::customize::Layer>,
 }
 
 /// Saved settings that could not be read.
@@ -228,8 +231,14 @@ impl Workspace {
                 Err(fault) => lost.push(format!("qat.{fault}")),
             }
         }
+        if let Some(ribbon) = members.get("ribbon").filter(|ribbon| !ribbon.is_null()) {
+            match strict::typed(ribbon) {
+                Ok(ribbon) => repaired.ribbon = Some(ribbon),
+                Err(fault) => lost.push(format!("ribbon.{fault}")),
+            }
+        }
         for name in members.keys() {
-            if !["schema", "revision", "views", "arrangement", "deployment", "qat"].contains(&name.as_str()) {
+            if !["schema", "revision", "views", "arrangement", "deployment", "qat", "ribbon"].contains(&name.as_str()) {
                 lost.push(format!("{name} · Nothing reads this member"));
             }
         }
