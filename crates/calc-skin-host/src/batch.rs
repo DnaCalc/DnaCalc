@@ -1907,7 +1907,7 @@ fn prepare_one(
                     let mut ranges = Vec::new();
                     for text in sources {
                         let wrong = || Refusal::Excel { reason: format!("Consolidation reference is not valid: {text}") };
-                        let source = SourceRef::parse(text, calc_skin::address::Notation::A1, &crate::query::address_book(state))
+                        let source = SourceRef::parse(text, calc_skin::Notation::A1, &crate::query::address_book(state))
                             .map_err(|_| wrong())?;
                         ranges.extend(crate::query::source_areas(state, &source).map_err(|_| wrong())?);
                     }
