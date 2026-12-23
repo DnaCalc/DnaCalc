@@ -817,7 +817,7 @@
     inline-size: max-content;
     padding: 0.125rem 0.375rem;
     color: var(--dna-paper);
-    background: var(--dna-ink-1);
+    background: var(--dna-ink);
     pointer-events: none;
 }
 
@@ -835,9 +835,9 @@
     padding: 0.25rem;
     border: 1px solid var(--dna-ink-3);
     background: var(--dna-paper);
-    color: var(--dna-ink-1);
+    color: var(--dna-ink);
 }
-.dna-worksheet-menu [role^="menuitem"] {
+.dna-worksheet-menu :is([role^="menuitem"], [role="option"]) {
     position: relative;
     padding: 0.2rem 0.55rem;
     border: 1px solid transparent;
@@ -846,8 +846,8 @@
     color: inherit;
     text-align: start;
 }
-.dna-worksheet-menu [role^="menuitem"]:is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) { background: var(--dna-paper-2); }
-.dna-worksheet-menu [role^="menuitem"]:disabled { opacity: 0.5; }
+.dna-worksheet-menu :is([role^="menuitem"], [role="option"]):is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) { background: var(--dna-paper-2); }
+.dna-worksheet-menu :is([role^="menuitem"], [role="option"]):disabled { opacity: 0.5; }
 .dna-worksheet-menu [aria-haspopup="menu"]::after { content: "▸"; float: right; margin-inline-start: 1rem; }
 /* The first command of each group of the cell menu has a line above it. */
 .dna-worksheet-menu > :is([data-command="classic.insert"], [data-command="grid.quick-analysis"], [data-command="grid.get-data-from-table"], [data-command="classic.cell-comment"], [data-command="classic.format-cells"], [data-command="classic.hyperlink"]):not(:first-child) {
@@ -865,8 +865,9 @@
     max-inline-size: min(22rem, 100vw);
     overflow: auto;
 }
-.dna-column-entry-list button[aria-selected="true"] {
-    background: var(--dna-ink-1);
+.dna-worksheet-menu.dna-column-entry-list:focus { outline: none; }
+.dna-worksheet-menu.dna-column-entry-list [role="option"][aria-selected="true"] {
+    background: var(--dna-ink);
     color: var(--dna-paper);
 }
 .dna-filter-menu { max-block-size: calc(100vh - 1px); max-inline-size: min(22rem, 100vw - 1px); overflow: auto; }
