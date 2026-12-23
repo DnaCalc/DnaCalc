@@ -2881,7 +2881,7 @@ fn worksheet(
                     _ => None,
                 }
             });
-            if let Some(sheet) = charts::awaited(session)
+            if let Some(sheet) = dna_kit::charts::awaited(session).map(|awaited| awaited.sheet)
                 && let Live::Ready(answer) = watch.at(Some(query::Objects { sheet }))
             {
                 charts::drawn(session, sheet, &answer.body);

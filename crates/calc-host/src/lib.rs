@@ -180,6 +180,8 @@ pub use names::{inspection_reason, NameDiagnosticEvaluation, NameEdit, NameInvoc
 pub mod chart;
 mod chart_design;
 mod drawing_edit;
+mod object_copy;
+pub use object_copy::{ChartDestination, ObjectCopy};
 pub use drawing_edit::{DrawingChange, NewObject};
 pub use chart_design::{ChartDesign, ObjectsChange, label_places, primary_axis};
 mod chart_source;

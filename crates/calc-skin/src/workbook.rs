@@ -1683,6 +1683,13 @@ pub enum ModelChange {
     InsertDrawing { sheet: Sheet, drawing: NewDrawing, frame: crate::ObjectFrame },
     /// Arrange and the Shape Format tab: changes the pictures and shapes of these names. New in 1.41.
     ChangeDrawings { sheet: Sheet, names: Vec<String>, change: DrawingEdit },
+    /// Pastes the objects of the page's [`Operation::CopyObjects`] with this number: the top left corner of all of them
+    /// at the cell `at`, or without one beside the copied ones. New in 1.48.
+    PasteObjects { copy: u64, sheet: Sheet, at: Option<Key> },
+    /// Copies the charts, pictures and shapes of these names a little beside them. New in 1.48.
+    DuplicateObjects { sheet: Sheet, names: Vec<String> },
+    /// Chart Design > Move Chart: the one chart of that name goes to another place. New in 1.48.
+    MoveChart { sheet: Sheet, name: String, to: ChartDestination },
     /// Insert > Charts: a new chart over the selected cells (the current region of a single cell), in the middle of
     /// `shown`, the cells the window shows. New in 1.32.
     InsertChart {
@@ -2648,6 +2655,15 @@ pub enum FreezeBand {
     FirstColumn,
 }
 
+/// Where Move Chart puts a chart. New in 1.48.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartDestination {
+    /// On a new chart sheet with this name.
+    NewSheet(String),
+    /// As an object on that worksheet.
+    Object(Sheet),
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Operation {
     Undo,
@@ -2709,6 +2725,9 @@ pub enum Operation {
     /// Capture areas that pack into one rectangle, or the same rectangle on
     /// grouped worksheets (one area per sheet, active sheet first).
     CopyAreas { workbook: WorkbookId, copy: u64, from: Vec<Area> },
+    /// Hold these charts, pictures and shapes as they are now, numbered with the page's copies, for
+    /// [`ModelChange::PasteObjects`]. New in 1.48.
+    CopyObjects { workbook: WorkbookId, copy: u64, sheet: Sheet, names: Vec<String> },
     /// Mark one rectangle as cut, numbered with the page's copies, so that macros and other faces see it. The page
     /// moves the cells itself with [`ModelChange::MoveRange`]. The mark ends with the next change to the workbook.
     CutCells { workbook: WorkbookId, copy: u64, from: Area },

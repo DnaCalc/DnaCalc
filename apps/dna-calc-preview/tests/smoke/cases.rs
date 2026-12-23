@@ -24493,7 +24493,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Upload("insert-picture", "crates/calc-doc/tests/fixtures/drawing/pictures/card.png"),
             Action::Wait(Check::Rendered("[data-worksheet-picture][data-object-selected=true]", true)),
             Action::Wait(Check::Rendered("[data-ribbon-tab=picture-format]", true)),
-            Action::Ribbon("picture-format", &[]),
+            Action::Click("[data-ribbon-tab=picture-format]"),
             Action::Into("[data-node='TabSetPictureTools.TabPictureToolsFormat.GroupPictureSize.ShapeHeight']", "1\u{e007}"),
             Action::Wait(Check::Js("the picture is one inch high", "(() => { const at = document.querySelector('[data-worksheet-picture]').getBoundingClientRect(); window.__left = at.left; return Math.abs(at.height - 96) < 2; })()")),
             Action::Keys("grid", "\u{e014}"),
@@ -24767,8 +24767,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Formulas > Define Name > Apply Names writes a name in the selected formula",
         actions: &[
-            Action::Into("name-box", "H20"),
-            Action::Keys("name-box", "\u{e007}"),
+            Action::Click("[data-cell=H20]"),
             Action::Wait(Check::Attr("[data-cell=H20]", "aria-selected", "true")),
             Action::Keys("grid", "5\u{e007}=H20*2\u{e007}"),
             Action::Wait(Check::Text("[data-cell=H21]", "10")),
@@ -24788,8 +24787,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Data > What-If Analysis > Data Table fills a range with what a formula gives for the values beside it",
         actions: &[
-            Action::Into("name-box", "H12"),
-            Action::Keys("name-box", "\u{e007}"),
+            Action::Click("[data-cell=H12]"),
             Action::Wait(Check::Attr("[data-cell=H12]", "aria-selected", "true")),
             Action::Keys("grid", "3\u{e007}"),
             Action::Click("[data-cell=H14]"),
@@ -24818,8 +24816,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Formulas > Watch Window follows a cell from another worksheet",
         actions: &[
-            Action::Into("name-box", "H12"),
-            Action::Keys("name-box", "\u{e007}"),
+            Action::Click("[data-cell=H12]"),
             Action::Wait(Check::Attr("[data-cell=H12]", "aria-selected", "true")),
             Action::Keys("grid", "3\u{e007}=H12*10\u{e007}"),
             Action::Wait(Check::Text("[data-cell=H13]", "30")),
@@ -24847,10 +24844,59 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=watch-window]"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "Shapes and a chart are copied, pasted, duplicated and cut, and Move Chart puts the chart on its own sheet",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertIllustrations.ShapesInsertGallery", "TabInsert.GroupInsertIllustrations.ShapesInsertGallery.ellipse"]),
+            Action::Wait(Check::TextContains("[data-dnacalc=object-pen]", "Oval")),
+            Action::Drag("[data-cell=B3]", "[data-cell=D8]"),
+            Action::Wait(Check::Rendered("[data-worksheet-shape^='Oval'][data-object-selected=true]", true)),
+            Action::Wait(Check::Absent("[data-dnacalc=draw-surface]")),
+            Action::KeyChord("\u{e009}", "c"),
+            Action::KeyChord("\u{e009}", "v"),
+            Action::Wait(Check::Js("the copy lies beside the oval and is selected", "(() => { const shapes = [...document.querySelectorAll('[data-worksheet-shape]')]; if (shapes.length !== 2) return false; const [one, two] = shapes.map((shape) => shape.getBoundingClientRect()); return Math.abs(two.left - one.left - 16) < 2 && Math.abs(two.top - one.top - 16) < 2 && Math.abs(two.width - one.width) < 2 && shapes[1].dataset.objectSelected === 'true' && shapes[0].dataset.objectSelected !== 'true'; })()")),
+            Action::Click("[data-cell=F12]"),
+            Action::KeyChord("\u{e009}", "v"),
+            Action::Wait(Check::Js("the next copy is at the cell", "(() => { const shapes = [...document.querySelectorAll('[data-worksheet-shape]')]; if (shapes.length !== 3) return false; const cell = document.querySelector('[data-cell=F12]').getBoundingClientRect(); const at = shapes[2].getBoundingClientRect(); return Math.abs(at.left - cell.left) < 3 && Math.abs(at.top - cell.top) < 3 && shapes[2].dataset.objectSelected === 'true'; })()")),
+            Action::KeyChord("\u{e009}", "d"),
+            Action::Wait(Check::Js("the duplicate is selected", "(() => { const shapes = [...document.querySelectorAll('[data-worksheet-shape]')]; return shapes.length === 4 && shapes[3].dataset.objectSelected === 'true'; })()")),
+            Action::KeyChord("\u{e009}", "x"),
+            Action::Wait(Check::Js("the cut took it off the sheet", "document.querySelectorAll('[data-worksheet-shape]').length === 3")),
+            Action::Click("[data-cell=H2]"),
+            Action::KeyChord("\u{e009}", "v"),
+            Action::Wait(Check::Js("the cut shape is back", "document.querySelectorAll('[data-worksheet-shape]').length === 4")),
+            Action::ContextClick("[data-worksheet-shape][data-object-selected=true]", false),
+            Action::Click("[data-dnacalc=worksheet-object-menu] [data-command='classic.paste-all']"),
+            Action::Wait(Check::Js("the menu pasted another", "document.querySelectorAll('[data-worksheet-shape]').length === 5")),
+            Action::KeyChord("\u{e009}", "a"),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Js("all are gone", "!document.querySelector('[data-worksheet-shape]')")),
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e007}East\u{e004}4\u{e007}West\u{e004}9\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column"]),
+            Action::Wait(Check::Rendered("[data-worksheet-chart][data-object-selected=true]", true)),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=chart]", true)),
+            Action::KeyChord("\u{e009}", "c"),
+            Action::KeyChord("\u{e009}", "v"),
+            Action::Wait(Check::Js("two charts", "document.querySelectorAll('[data-worksheet-chart]').length === 2 && document.querySelectorAll('[data-object-selected=true]').length === 1")),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartLocation.ChartPlacement"]),
+            Action::Wait(Check::Value("[data-field='move-chart.new-sheet']", "Chart1")),
+            Action::Click("[name='move-chart.place'][value='new']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the chart sheet is before the worksheet", "[...document.querySelectorAll('.dna-book-sheets [aria-label=Worksheets] button')].map((tab) => tab.textContent.trim()).join() === 'Chart1,Sheet1'")),
+            Action::Wait(Check::Absent("[data-cell=A1]")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Js("two charts are on the worksheet again", "document.querySelectorAll('[data-worksheet-chart]').length === 2")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 656;
+const DIALOG_CASES: usize = 657;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29438,4 +29484,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-apply-names", 653),
     dialog_single_case("classic-data-table", 654),
     dialog_single_case("classic-watch-window", 655),
+    dialog_single_case("classic-object-clipboard", 656),
 ];

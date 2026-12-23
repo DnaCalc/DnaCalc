@@ -127,14 +127,7 @@ impl WorkbookAutomation {
 
     /// A new chart sheet is named `Chart<n>`, n the lowest not in use (an assumption until the Windows run).
     pub(super) fn new_chart_sheet_name(model: &ModelRoot) -> String {
-        (1u32..)
-            .map(|n| format!("Chart{n}"))
-            .find(|name| {
-                !model.sheets().iter().any(|s| {
-                    calc_value::workbook_names_equal(&s.name().text().to_string_lossy(), name)
-                })
-            })
-            .expect("a free sheet name")
+        new_chart_sheet_name(model)
     }
 
     /// Excel names a new sheet `Sheet<n>`, n starting one above the sheet count and rising past names in use.
@@ -771,4 +764,16 @@ impl WorkbookAutomation {
         reply?;
         result
     }
+}
+
+/// The name of a new chart sheet: `Chart` and the first free number.
+pub(crate) fn new_chart_sheet_name(model: &ModelRoot) -> String {
+    (1u32..)
+        .map(|n| format!("Chart{n}"))
+        .find(|name| {
+            !model.sheets().iter().any(|s| {
+                calc_value::workbook_names_equal(&s.name().text().to_string_lossy(), name)
+            })
+        })
+        .expect("a free sheet name")
 }

@@ -303,7 +303,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
             let (sheet, drawing, frame): (Sheet, NewDrawing, ObjectFrame) = serde_json::from_value(invocation.args.clone())
                 .map_err(|_| "Choose an object and its place.")?;
             let stamp = session.stamp().ok_or("The workbook is unavailable.")?;
-            charts::expect(session, sheet);
+            dna_kit::charts::expect(session, sheet);
             session.submit(model_batch(stamp, "Insert Object", ModelChange::InsertDrawing { sheet, drawing, frame }));
             Ok(())
         })

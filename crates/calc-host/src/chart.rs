@@ -1154,6 +1154,12 @@ impl HostState {
         edits.copied().try_fold(anchor.clone(), |anchor, edit| calc_doc_model::moved_anchor(edit, &anchor, edit_as))
     }
 
+    /// A chart's left, top, width and height in points as it stands now.
+    pub(crate) fn frame_rectangle(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> (f64, f64, f64, f64) {
+        let anchor = self.current_anchor(sheet, &chart.anchor, chart.edit_as.as_deref(), chart.made);
+        self.anchor_rectangle(sheet, anchor.as_ref().unwrap_or(&chart.anchor))
+    }
+
     /// The chart with its formulas as they read now: those of a chart the file holds are moved through the session's row
     /// and column inserts and deletes.
     pub fn current_chart<'a>(&self, sheet: SheetId, chart: &'a calc_doc_model::Chart) -> std::borrow::Cow<'a, calc_doc_model::Chart> {
@@ -3015,7 +3021,7 @@ pub(crate) fn is_chart_sheet(host: &HostState, sheet: SheetId) -> bool {
         .is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart)
 }
 
-fn editable(host: &HostState, sheet: SheetId, fail: &dyn Fn(&str) -> String) -> Result<(), String> {
+pub(crate) fn editable(host: &HostState, sheet: SheetId, fail: &dyn Fn(&str) -> String) -> Result<(), String> {
     // A sheet added since the file was opened has no loaded part; the saver writes it from the model.
     let source = host.loaded().sheet(sheet);
     if source.is_none() && host.model().sheet_by_id(sheet).is_none() {

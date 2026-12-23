@@ -1,10 +1,10 @@
-//! The dialogs of the Chart Design tab: Change Chart Type, Select Data Source and the titles.
+//! The dialogs of the Chart Design tab: Change Chart Type, Select Data Source, the titles and Move Chart.
 
 use crate::charts::ActiveChart;
 use crate::commands::{ChartState, StateBinding};
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session, ViewCommand};
-use calc_skin::{ChartChoice, ChartEdit, ChartFacts, ModelChange};
+use calc_skin::{ChartChoice, ChartDestination, ChartEdit, ChartFacts, ModelChange};
 use leptos::prelude::GetUntracked;
 
 /// The chart the dialog opened on. The dialog does not show it.
@@ -14,6 +14,9 @@ const RANGE: FieldId = "chart.range";
 const TITLE: FieldId = "chart.title";
 const HORIZONTAL: FieldId = "chart.horizontal-title";
 const VERTICAL: FieldId = "chart.vertical-title";
+const PLACE: FieldId = "move-chart.place";
+const NEW_SHEET: FieldId = "move-chart.new-sheet";
+const WORKSHEET: FieldId = "move-chart.worksheet";
 
 /// The kinds a chart can change to, by the names that Insert > Charts gives them.
 pub const KINDS: [(ChartChoice, &str); 19] = [
@@ -92,7 +95,7 @@ fn one_tab(id: &'static str, title: &'static str, mut fields: Vec<Field>) -> Spe
     Spec { id, title, accept: "OK", tabs: vec![Tab { id, label: title, fields }] }
 }
 
-pub static FAMILIES: [Family; 3] = [
+pub static FAMILIES: [Family; 4] = [
     Family {
         commit: |state, target| {
             let kind = KINDS.iter().find(|(_, label)| state.choice(KIND) == Some(*label)).ok_or("Choose a chart type.")?.0;
@@ -123,7 +126,49 @@ pub static FAMILIES: [Family; 3] = [
             Field::new(VERTICAL, "&Vertical axis title:", Kind::Edit { max_length: 255 }),
         ]))
     },
+    Family {
+        poll: poll_place,
+        enabled: |state, field| match field {
+            NEW_SHEET => state.choice(PLACE) == Some("new"),
+            WORKSHEET => state.choice(PLACE) == Some("object"),
+            _ => true,
+        },
+        commit: |state, target| {
+            let to = if state.choice(PLACE) == Some("new") {
+                ChartDestination::NewSheet(state.text(NEW_SHEET).to_owned())
+            } else {
+                let sheet = state.choice(WORKSHEET).and_then(super::sheet_tabs::parse_sheet).ok_or("Choose a worksheet.")?;
+                if sheet == target.sheet {
+                    return Ok(Commit::Nothing);
+                }
+                ChartDestination::Object(sheet)
+            };
+            let name = state.text(NAME).to_owned();
+            Ok(Commit::Edit(target.batch("Move Chart", ModelChange::MoveChart { sheet: target.sheet, name, to })))
+        },
+        ..family("move-chart", "classic.move-chart", "Move Chart", |_| one_tab("move-chart", "Move Chart", vec![
+            Field::new(PLACE, "Choose where you want the chart to be placed:", Kind::Options(vec![
+                Choice::new("new", "New &sheet"), Choice::new("object", "&Object in"),
+            ])),
+            Field::new(NEW_SHEET, "Sheet &name:", Kind::Edit { max_length: 31 }),
+            Field::new(WORKSHEET, "&Worksheet:", Kind::DropDown(Vec::new())),
+        ]))
+    },
 ];
+
+fn poll_place(session: Session, target: &Target, state: &mut State) -> Live<()> {
+    let Some(chart) = session.local::<ActiveChart>().0.get_untracked() else { return Live::Loading };
+    let Some(book) = session.summary() else { return Live::Loading };
+    state.set_text(NAME, chart.name.clone());
+    let taken = |name: &String| book.sheets.iter().any(|entry| entry.name.eq_ignore_ascii_case(name));
+    state.set_text(NEW_SHEET, (1..).map(|number| format!("Chart{number}")).find(|name| !taken(name)).unwrap_or_default());
+    let worksheets = book.sheets.iter().filter(|entry| entry.worksheet && entry.visible);
+    state.set_choices(WORKSHEET, worksheets.map(|entry| Choice::new(super::sheet_tabs::sheet_value(entry.sheet), entry.name.clone())).collect());
+    state.set_choice(WORKSHEET, super::sheet_tabs::sheet_value(target.sheet));
+    state.set_choice(PLACE, "object");
+    state.settle();
+    Live::Ready(())
+}
 
 /// These commands are for one chart.
 pub(super) fn stated(command: ViewCommand) -> ViewCommand {

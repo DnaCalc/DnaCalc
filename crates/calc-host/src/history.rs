@@ -341,6 +341,7 @@ pub(crate) fn inverse(
                     | CellEdit::Layout(_)
                     | CellEdit::Sheet(
                         calc_doc_model::SheetEdit::Insert { .. }
+                            | calc_doc_model::SheetEdit::InsertChartSheet { .. }
                             | calc_doc_model::SheetEdit::Rename { .. }
                             | calc_doc_model::SheetEdit::Move { .. }
                             | calc_doc_model::SheetEdit::Remove { .. }

@@ -240,7 +240,7 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
             return Err("Select two or more objects.".into());
         }
         // Excel selects the new group.
-        charts::expect(session, sheet);
+        dna_kit::charts::expect(session, sheet);
         change(session, "Group", DrawingEdit::Group)
     })
     .when(object));

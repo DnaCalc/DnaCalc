@@ -593,7 +593,10 @@ pub(crate) fn with_inserted_sheet(
     insert: &CellEdit,
 ) -> Result<(HostState, calc_value::SheetId), CommandError> {
     let refuse = |message: String| CommandError::Document(EditError::SheetOperation(message));
-    let CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { key, .. }) = insert else {
+    let CellEdit::Sheet(
+        calc_doc_model::SheetEdit::Insert { key, .. } | calc_doc_model::SheetEdit::InsertChartSheet { key, .. },
+    ) = insert
+    else {
         return Err(refuse("A new sheet begins with its insertion".to_owned()));
     };
     let sheet = match host.sheet_identities.get(key) {
@@ -681,7 +684,9 @@ fn stage_slice<T>(
     // single entry with view parts keeps the shorter route.
     let filled = if matches!(
         batch.operations.first(),
-        Some(WorkbookOp::EditSheet(calc_doc_model::SheetEdit::Insert { .. }))
+        Some(WorkbookOp::EditSheet(
+            calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::InsertChartSheet { .. },
+        ))
     ) && batch.operations[1..].iter().any(|op| {
         !matches!(op, WorkbookOp::SetCell { .. } | WorkbookOp::SetArray { .. } | WorkbookOp::EditView(_))
     }) {
@@ -1404,7 +1409,7 @@ fn stage_slice<T>(
         && matches!(
             batch.operations.first(),
             Some(WorkbookOp::EditSheet(
-                calc_doc_model::SheetEdit::Insert { .. }
+                calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::InsertChartSheet { .. }
             ))
         );
     let mut next_identity = None;

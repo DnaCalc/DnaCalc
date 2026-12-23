@@ -74,6 +74,7 @@ mod select;
 mod shortcut;
 mod sheet_copy;
 mod structure;
+pub(crate) use structure::new_chart_sheet_name;
 mod value;
 
 /// The arguments of `Application.InputBox`. An argument the call omits is `None`.

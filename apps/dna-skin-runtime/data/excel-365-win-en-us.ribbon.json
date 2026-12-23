@@ -3658,6 +3658,11 @@
    "command": "grid.chart-switch-rows",
    "state": "chart"
   },
+  "ChartPlacement": {
+   "kind": "button",
+   "command": "classic.move-chart",
+   "state": "chart"
+  },
   "ChartEditDataSource": {
    "kind": "button",
    "command": "classic.chart-data",

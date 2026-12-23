@@ -467,7 +467,9 @@ pub fn prepare_sheet_edit(
     let initializing = (batch.operations.len() > 1
         && matches!(
             batch.operations.first(),
-            Some(WorkbookOp::EditSheet(calc_doc_model::SheetEdit::Insert { .. }))
+            Some(WorkbookOp::EditSheet(
+                calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::InsertChartSheet { .. }
+            ))
         ))
     .then(|| issue());
     for (operation, op) in batch.operations.iter().enumerate() {

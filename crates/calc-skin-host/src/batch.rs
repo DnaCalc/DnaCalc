@@ -1899,6 +1899,46 @@ fn prepare_one(
                     edits.extend(state.session().prepare_new_object(id, &object, place)
                         .map_err(|reason| Refusal::Excel { reason })?);
                 }
+                ModelChange::PasteObjects { copy, sheet, at } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Paste objects as one workbook change"));
+                    }
+                    let id = crate::query::checked_sheet(state.session().host(), *sheet)?;
+                    let at = at.map(cell).transpose()?;
+                    let held = state.copied_objects.as_ref().filter(|(_, held, _)| held == copy);
+                    let (.., objects) = held.ok_or_else(|| invalid("Copy the objects again before pasting."))?;
+                    edits.extend(state.session().prepare_paste_objects(objects, id, at).map_err(|reason| Refusal::Excel { reason })?);
+                }
+                ModelChange::DuplicateObjects { sheet, names } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Duplicate objects as one workbook change"));
+                    }
+                    let id = crate::query::checked_sheet(state.session().host(), *sheet)?;
+                    let session = state.session();
+                    edits.extend(session.copy_objects(id, names).and_then(|copy| session.prepare_paste_objects(&copy, id, None))
+                        .map_err(|reason| Refusal::Excel { reason })?);
+                }
+                ModelChange::MoveChart { sheet, name, to } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Move a chart as one workbook change"));
+                    }
+                    let id = crate::query::checked_sheet(state.session().host(), *sheet)?;
+                    let to = match to {
+                        calc_skin::ChartDestination::NewSheet(name) => calc_host::ChartDestination::NewSheet(name.clone()),
+                        calc_skin::ChartDestination::Object(to) => {
+                            calc_host::ChartDestination::Object(crate::query::checked_sheet(state.session().host(), *to)?)
+                        }
+                    };
+                    let (on, planned) = state.session().prepare_move_chart(id, name, &to).map_err(|reason| Refusal::Excel { reason })?;
+                    if let calc_host::ChartDestination::NewSheet(name) = to {
+                        inserted = Some((Sheet::of(on), name));
+                    }
+                    show = (on != id).then_some(on);
+                    edits.extend(planned);
+                }
                 ModelChange::ChangeDrawings { sheet, names, change } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -3216,6 +3256,7 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
             | ModelChange::InsertWorksheetAfter { .. }
             | ModelChange::CopySheet { .. }
             | ModelChange::ShowPivotDetail { .. }
+            | ModelChange::MoveChart { to: calc_skin::ChartDestination::NewSheet(_), .. }
             | ModelChange::RenameSheet { .. }
             | ModelChange::MoveSheet { .. }
             | ModelChange::DeleteSheet { .. }

@@ -339,7 +339,7 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
 }
 
 /// The one chart of that name. Two of one name leave the change without a target.
-fn named<'a>(host: &'a HostState, sheet: SheetId, name: &str) -> Option<&'a Chart> {
+pub(crate) fn named<'a>(host: &'a HostState, sheet: SheetId, name: &str) -> Option<&'a Chart> {
     let mut found = host.model().definitions().charts(sheet).iter().filter(|chart| chart.name == name);
     found.next().filter(|_| found.next().is_none())
 }
