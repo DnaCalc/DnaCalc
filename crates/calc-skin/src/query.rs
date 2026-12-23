@@ -218,6 +218,9 @@ query!(
     /// The cells that have a comment or a note.
     AllReviewedCells {} => crate::ReviewedCells, |_: &AllReviewedCells| WorkbookQuery::ReviewedCells);
 query!(
+    /// The cells that Watch Window follows.
+    WatchedCellsOf {} => crate::WatchedCells, |_: &WatchedCellsOf| WorkbookQuery::WatchedCells);
+query!(
     /// The comments of a worksheet with their replies.
     CommentsOf { sheet: Sheet } => crate::SheetComments, |q: &CommentsOf| WorkbookQuery::Comments { sheet: q.sheet });
 query!(
@@ -623,6 +626,15 @@ pub struct PivotFilterChoices {
     /// The value fields the items can be sorted by, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub measures: Vec<String>,
+    /// Whether `FilterPivotBy` can filter the field by its labels. New in 1.47, as the fields after it.
+    #[serde(default)]
+    pub by_label: bool,
+    /// Whether it can filter the field by a value field.
+    #[serde(default)]
+    pub by_value: bool,
+    /// The filters the field has now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<crate::PivotRule>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

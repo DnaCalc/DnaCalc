@@ -29775,6 +29775,36 @@ fn dc_971p_56__page_setup_commands_keep_scoped_print_names_atomic_and_reject_sta
     assert!(book.dispatch(SkinIntent::Redo).accepted());
 }
 
+/// Excel 16.0.20625, 23 December 2026: a chart far below the values adds pages while it shows, and none when it, or
+/// every object of the workbook, is hidden or its "Print object" is off.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__a_chart_that_does_not_print_adds_no_pages() {
+    let pages = |rewrite: &dyn Fn(String) -> String, all: calc_host::DisplayObjects| {
+        let bytes = package_with_part_from(include_bytes!("fixtures/dc_6yw/charts.xlsx"), "xl/drawings/drawing1.xml", |xml| {
+            rewrite(xml.replacen("<xdr:row>14</xdr:row>", "<xdr:row>400</xdr:row>", 1))
+        });
+        let mut book = session(&bytes);
+        book.set_display_objects(all);
+        // The flag stays in a workbook saved again.
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let book = session(&saved);
+        let sheet = book.host().sheets()[0].id();
+        let drawn = book.host().printed_charts(sheet).0.len();
+        (calc_host::print_plan::page_count(book.host(), sheet).unwrap(), drawn)
+    };
+    use calc_host::DisplayObjects::{All, Hidden, Placeholders};
+    let (long, drawn) = pages(&|xml| xml, All);
+    let (short, fewer) = pages(&|xml| xml.replacen("<xdr:clientData/>", "<xdr:clientData fPrintsWithSheet=\"0\"/>", 1), All);
+    assert!(long > short && fewer + 1 == drawn, "{long} {short} {drawn} {fewer}");
+    assert_eq!(pages(&|xml| xml.replacen("name=\"Chart 1\"", "name=\"Chart 1\" hidden=\"1\"", 1), All), (short, fewer));
+    assert_eq!(pages(&|xml| xml, Placeholders).0, long);
+    // The other charts of the sheet reach beyond the first page too.
+    assert!(short > 1);
+    assert_eq!(pages(&|xml| xml, Hidden).0, 1);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_57__print_inspection_keeps_charts_and_refuses_unrendered_drawing_objects() {
@@ -29797,10 +29827,9 @@ fn dc_971p_57__print_inspection_keeps_charts_and_refuses_unrendered_drawing_obje
     });
     let book = session(&no_print);
     let sheet = book.host().sheets()[0].id();
-    assert!(
-        book.host().loaded().check_print_objects(sheet).is_err(),
-        "A chart with an unmodelled print-object flag cannot be silently included"
-    );
+    assert!(book.host().loaded().check_print_objects(sheet).is_ok());
+    let charts = book.host().model().definitions().charts(sheet);
+    assert_eq!(charts.iter().filter(|chart| !chart.prints).count(), 1);
     let grouped = package_with_part_from(chart_bytes, "xl/drawings/drawing1.xml", |xml| {
         xml.replacen("<xdr:graphicFrame", "<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"900\" name=\"Grouped print object\"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr/><xdr:graphicFrame",1).replacen("</xdr:graphicFrame>","</xdr:graphicFrame><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"901\" name=\"Text box\"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp></xdr:grpSp>",1)
     });
@@ -35391,4 +35420,130 @@ fn dc_6c98a__only_a_cell_beside_an_unknown_call_makes_a_circle() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// dc-1u7pt: a data table made in the session calculates, is undone and made again, keeps its cells together, moves
+/// with inserted rows, and is saved as Excel writes it; one that is cleared leaves the file.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_1u7pt__a_data_table_is_made_saved_and_cleared() {
+    let settled = |book: &mut HostSession| while book.has_pending_calculation() {
+        book.advance_calculation();
+    };
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    let area = |sheet, first, last| GridArea::new(at(sheet, first), at(sheet, last)).unwrap();
+    for (cell, text) in [("A1", "3"), ("A2", "5"), ("C1", "=A1*100+A2"), ("C2", "1"), ("C3", "2"), ("D1", "7"), ("E1", "8"), ("D3", "old"), ("G1", "=SUM(D2:E3)")] {
+        enter(&mut book, at(s, cell), text);
+    }
+    let numbers = |book: &HostSession, sheet, cells: &[&str]| -> Vec<Option<CalcValue>> {
+        cells.iter().map(|cell| session_calculated(book, at(sheet, cell))).collect()
+    };
+    let these = |values: &[f64]| -> Vec<Option<CalcValue>> { values.iter().map(|value| Some(CalcValue::number(*value))).collect() };
+    let prepare = |book: &HostSession, row, column| calc_host::prepare_data_table(book.host(), area(s, "C1", "E3"), row, column);
+    assert!(prepare(&book, None, None).is_err());
+    assert!(prepare(&book, Some(at(s, "D2")), None).is_err(), "an input cell among the results");
+    let edits = prepare(&book, Some(at(s, "A2")), Some(at(s, "A1"))).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits }).accepted());
+    settled(&mut book);
+    let filled = ["D2", "E2", "D3", "E3", "G1"];
+    assert_eq!(numbers(&book, s, &filled), these(&[107.0, 108.0, 207.0, 208.0, 630.0]));
+    assert_eq!(calc_host::shown_formula(book.host().model(), at(s, "D3")).as_deref(), Some("=TABLE(A2,A1)"));
+
+    // One of its cells alone cannot change.
+    let refused = book.dispatch(SkinIntent::EnterCell { at: at(s, "E2"), text: "9".into() });
+    assert!(format!("{refused:?}").contains("DataTablePart"), "{refused:?}");
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    settled(&mut book);
+    assert!(matches!(book.host().model().cell(at(s, "D3")), Some(CellInput::Text(text)) if text.text().to_string_lossy() == "old"));
+    assert_eq!(numbers(&book, s, &["G1"]), these(&[0.0]));
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    settled(&mut book);
+    enter(&mut book, at(s, "C3"), "4");
+    settled(&mut book);
+    assert_eq!(numbers(&book, s, &filled), these(&[107.0, 108.0, 407.0, 408.0, 1030.0]));
+
+    // Saved over a cell that the file did not hold, and read back as the same table.
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(part.contains(r#"<c r="D2"><f t="dataTable" ref="D2:E3" dt2D="1" dtr="1" r1="A2" r2="A1"/><v>107</v></c><c r="E2"><v>108</v></c>"#), "{part}");
+    let mut again = session(&saved);
+    let r = again.host().sheets()[0].id();
+    let table = again.host().model().definitions().data_tables()[0];
+    assert_eq!((table.area(), table.inputs()), (area(r, "D2", "E3"), calc_doc_model::DataTableInputs::Both { row: at(r, "A2"), column: at(r, "A1") }));
+    enter(&mut again, at(r, "A3"), "1");
+    enter(&mut again, at(r, "D1"), "6");
+    settled(&mut again);
+    assert_eq!(numbers(&again, r, &["D2", "E3"]), these(&[106.0, 408.0]));
+
+    // Another table in the place of the one in the file, then none.
+    let edits = calc_host::prepare_data_table(again.host(), area(r, "C1", "E3"), None, Some(at(r, "A2"))).unwrap();
+    assert!(again.dispatch(SkinIntent::Edit { edits }).accepted());
+    settled(&mut again);
+    let mut saved = Vec::new();
+    again.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(part.contains(r#"<f t="dataTable" ref="D2:E3" dt2D="0" dtr="0" r1="A2"/>"#), "{part}");
+    assert!(again.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Clear { area: area(r, "C1", "F9") }] }).accepted());
+    settled(&mut again);
+    assert_eq!(numbers(&again, r, &["G1"]), these(&[0.0]));
+    let mut saved = Vec::new();
+    again.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(!part.contains("dataTable") && !part.contains("r=\"D2\""), "{part}");
+
+    // A copy of the worksheet has its own table, which reads the copy's cells.
+    let plan = book.prepare_sheet_copy(s, None).unwrap();
+    let copy = plan.sheet();
+    assert!(book.dispatch(SkinIntent::Edit { edits: plan.edits().to_vec() }).accepted());
+    book.finish_sheet_copy(&plan);
+    settled(&mut book);
+    enter(&mut book, at(copy, "D1"), "0");
+    settled(&mut book);
+    assert_eq!((numbers(&book, copy, &["D2"]), numbers(&book, s, &["D2"])), (these(&[100.0]), these(&[107.0])));
+
+    // Rows put in above it move it, and the save writes it where it is.
+    let insert = AxisEdit::new(s, Axis::Rows, AxisChange::Insert, 1, 2).unwrap();
+    assert!(book.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Axis(insert)] }).accepted());
+    settled(&mut book);
+    assert_eq!(numbers(&book, s, &["D4", "E5"]), these(&[107.0, 408.0]));
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(part.contains(r#"ref="D4:E5" dt2D="1" dtr="1" r1="A4" r2="A3"/>"#), "{part}");
+}
+
+/// dc-sei2d: the cells that Watch Window follows stay in the workbook, and move with the rows.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__watched_cells_are_saved_and_move_with_the_rows() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    enter(&mut book, at(s, "B2"), "=1+1");
+    let watch = |cells: &[&str], sheet| vec![CellEdit::Watches { sheet, cells: cells.iter().map(|cell| at(sheet, cell)).collect() }];
+    assert!(book.dispatch(SkinIntent::Edit { edits: watch(&["B2", "A9"], s) }).accepted());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert!(book.host().model().definitions().watches(s).is_empty());
+    assert!(book.dispatch(SkinIntent::Redo).accepted());
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    assert!(part.contains(r#"<cellWatches><cellWatch r="B2"/><cellWatch r="A9"/></cellWatches>"#), "{part}");
+    assert!(part.find("<pageMargins").unwrap_or(0) < part.find("<cellWatches").unwrap(), "{part}");
+
+    let mut again = session(&saved);
+    let r = again.host().sheets()[0].id();
+    assert_eq!(again.host().model().definitions().watches(r), [at(r, "B2"), at(r, "A9")]);
+    for edit in [AxisEdit::new(r, Axis::Rows, AxisChange::Delete, 9, 1).unwrap(), AxisEdit::new(r, Axis::Rows, AxisChange::Insert, 1, 3).unwrap()] {
+        assert!(again.dispatch(SkinIntent::Edit { edits: vec![CellEdit::Axis(edit)] }).accepted());
+    }
+    assert_eq!(again.host().model().definitions().watches(r), [at(r, "B5")]);
+    let mut saved = Vec::new();
+    again.save(&SavePolicy::default(), &mut saved).unwrap();
+    assert!(part_text(&saved, "xl/worksheets/sheet1.xml").contains(r#"<cellWatches><cellWatch r="B5"/></cellWatches>"#));
+    assert!(again.dispatch(SkinIntent::Edit { edits: watch(&[], r) }).accepted());
+    let mut saved = Vec::new();
+    again.save(&SavePolicy::default(), &mut saved).unwrap();
+    assert!(!part_text(&saved, "xl/worksheets/sheet1.xml").contains("cellWatch"));
 }

@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "d74ca5d138e9893f",
+      "revision": "b6cc846850a5f6f3",
       "tabs": [
         {
           "command": "file.page",
@@ -4878,14 +4878,11 @@
                   "label": "Define Name..."
                 },
                 {
+                  "command": "classic.apply-names",
                   "id": "TabFormulas.GroupNamedCells.NameDefineMenu.NamesApply",
                   "keytip": "A",
                   "kind": "button",
-                  "label": "Apply Names...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Apply Names..."
                 }
               ],
               "icon": "define-name",
@@ -5047,16 +5044,13 @@
             },
             {
               "captioned": true,
+              "command": "grid.watch-window",
               "icon": "watch-window",
               "id": "TabFormulas.GroupFormulaAuditing.WatchWindow",
               "keytip": "W",
               "kind": "toggle",
               "label": "Watch Window",
-              "line": "tall",
-              "unavailable": {
-                "owner": "dc-sei2d",
-                "reason": "No command is bound to it yet"
-              }
+              "line": "tall"
             },
             {
               "id": "TabFormulas.GroupCalculation",
@@ -6047,14 +6041,11 @@
                   "label": "Goal Seek..."
                 },
                 {
-                  "id": "TabData.GroupForecast.WhatIfAnalysisMenu.DataTable",
+                  "command": "classic.data-table",
+                  "id": "a-w-t",
                   "keytip": "T",
                   "kind": "button",
-                  "label": "Data Table...",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "label": "Data Table..."
                 }
               ],
               "icon": "what-if",

@@ -1,7 +1,7 @@
 //! The filter arrows of a PivotTable: which cells have one, what each list shows, and a choice from it.
 use crate::{CellEdit, HostState, pivot::relayout_one};
 use crate::ColumnContent;
-use calc_doc_model::pivot::{PivotCache, PivotItem, PivotTable};
+use calc_doc_model::pivot::{PivotCache, PivotCondition, PivotFilter, PivotFilterKind, PivotItem, PivotTable, PivotTop};
 use calc_value::{CellKey, SheetId};
 
 /// A cell of a PivotTable with a filter arrow.
@@ -28,6 +28,103 @@ pub struct PivotFieldChoices {
     pub sort: Option<PivotSort>,
     /// The value fields the items can be sorted by, by name.
     pub measures: Vec<String>,
+    /// Whether the items can be filtered by their labels. Dates have filters of their own.
+    pub by_label: bool,
+    /// Whether the items can be filtered by a value field.
+    pub by_value: bool,
+    /// The field's filters by labels and values.
+    pub rules: Vec<PivotRule>,
+}
+
+/// A filter of a PivotTable's field by its labels, or by the totals of the value field at `measure`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PivotRule {
+    /// By the labels of the items.
+    Label(PivotCondition),
+    /// By the items' totals, compared with numbers.
+    Value {
+        /// The place of the value field among the table's value fields.
+        measure: u32,
+        /// What the total is compared with.
+        condition: PivotCondition,
+    },
+    /// The items with the largest or smallest totals.
+    Top {
+        /// The place of the value field among the table's value fields.
+        measure: u32,
+        /// What `amount` counts.
+        by: PivotTop,
+        /// Keep the smallest totals.
+        smallest: bool,
+        /// How many items, what percentage or what total to keep.
+        amount: String,
+    },
+}
+
+impl PivotRule {
+    fn of(filter: &PivotFilter) -> Option<Self> {
+        Some(match (&filter.kind, filter.measure) {
+            (PivotFilterKind::Label(condition), _) => Self::Label(condition.clone()),
+            (PivotFilterKind::Value(condition), Some(measure)) => Self::Value { measure, condition: condition.clone() },
+            (PivotFilterKind::Top { by, smallest, amount }, Some(measure)) => {
+                Self::Top { measure, by: *by, smallest: *smallest, amount: amount.clone() }
+            }
+            _ => return None,
+        })
+    }
+
+    fn is_label(&self) -> bool {
+        matches!(self, Self::Label(_))
+    }
+
+    /// The rule as the file holds it, its numbers read in the workbook's region.
+    fn checked(self, host: &HostState, measures: usize) -> Result<(Option<u32>, PivotFilterKind), String> {
+        let number = |text: &str| {
+            let environment = host.entry_environment();
+            let units: Vec<u16> = text.trim().encode_utf16().collect();
+            calc_func::read_number_text(&units, &environment).ok().flatten()
+                .or_else(|| text.trim().parse().ok())
+                .filter(|number: &f64| number.is_finite())
+                .ok_or("Enter a number")
+        };
+        let known = |measure: u32| {
+            ((measure as usize) < measures).then_some(measure).ok_or("The PivotTable has no such value field")
+        };
+        Ok(match self {
+            Self::Label(condition) => {
+                if condition.operand.is_empty() || condition.upper.as_ref().is_some_and(String::is_empty) {
+                    return Err("Enter the text to compare the labels with".into());
+                }
+                if condition.test.is_range() != condition.upper.is_some() {
+                    return Err("Between needs two ends".into());
+                }
+                (None, PivotFilterKind::Label(condition))
+            }
+            Self::Value { measure, mut condition } => {
+                if condition.test.is_pattern() || condition.test.is_range() != condition.upper.is_some() {
+                    return Err("The value filter does not fit its test".into());
+                }
+                condition.operand = number(&condition.operand)?.to_string();
+                condition.upper = condition.upper.as_deref().map(number).transpose()?.map(|upper| upper.to_string());
+                (Some(known(measure)?), PivotFilterKind::Value(condition))
+            }
+            Self::Top { measure, by, smallest, amount } => {
+                let amount = number(&amount)?;
+                let fits = match by {
+                    PivotTop::Items => amount.fract() == 0.0 && (1.0..=2_147_483_647.0).contains(&amount),
+                    PivotTop::Percent => (0.0..=100.0).contains(&amount),
+                    PivotTop::Sum => true,
+                };
+                if !fits {
+                    return Err(match by {
+                        PivotTop::Percent => "Enter a percentage from 0 to 100",
+                        _ => "Enter a whole number of items, from 1",
+                    }.into());
+                }
+                (Some(known(measure)?), PivotFilterKind::Top { by, smallest, amount: amount.to_string() })
+            }
+        })
+    }
 }
 
 /// How a PivotTable orders the items of a field.
@@ -153,14 +250,19 @@ pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) 
         let chosen = page.and_then(|page| page.selected_item).is_none_or(|only| only as usize == position);
         items.push((position, text, chosen && !item.hidden));
     }
-    let measures = table.data_fields.iter()
+    let measures: Vec<String> = table.data_fields.iter()
         .map(|data| data.name.clone().unwrap_or_else(|| named(data.field as usize)))
         .collect();
+    let content = content(table, cache, field);
+    let dated = cache.fields[field].group.as_ref().is_some_and(|group| group.range.is_some() && group.numeric_items.is_none());
     Ok(PivotFieldChoices {
+        by_label: page.is_none() && !dated && content != ColumnContent::Date,
+        by_value: page.is_none() && !measures.is_empty(),
+        rules: table.filters.iter().filter(|filter| filter.field as usize == field).filter_map(PivotRule::of).collect(),
         fields: arrow.fields.iter().map(|&field| (field, named(field))).collect(),
         field,
         items,
-        content: content(table, cache, field),
+        content,
         sort: page.is_none().then(|| PivotSort::of(saved)),
         measures,
     })
@@ -227,6 +329,84 @@ pub fn prepare_pivot_sort(
     }).map(Some)
 }
 
+/// Drops the filters of `field` that `keep` refuses, and adds one.
+fn set_rules(
+    table: &mut PivotTable,
+    field: usize,
+    keep: impl Fn(&PivotRule) -> bool,
+    added: Option<(Option<u32>, PivotFilterKind)>,
+) {
+    table.filters.retain(|filter| {
+        filter.field as usize != field || PivotRule::of(filter).as_ref().is_some_and(&keep)
+    });
+    if let Some((measure, kind)) = added {
+        let id = table.filters.iter().map(|filter| filter.id).max().unwrap_or(0) + 1;
+        table.filters.push(PivotFilter { field: field as u32, measure, id, kind });
+    }
+    let measured = table.filters.iter().any(|filter| filter.field as usize == field && filter.measure.is_some());
+    let attributes = &mut table.fields[field].attributes;
+    if measured {
+        attributes.insert("measureFilter".into(), "1".into());
+    } else {
+        attributes.remove("measureFilter");
+    }
+}
+
+/// Filter `field` by its labels or by a value field, from the arrow at `at`. Without a rule, clear all the field's
+/// filters, and show the items that were hidden in its list. Unless the table allows several filters for a field, the
+/// rule takes the place of the others. `None` when nothing changes.
+pub fn prepare_pivot_rule(
+    host: &HostState,
+    at: CellKey,
+    field: usize,
+    rule: Option<PivotRule>,
+) -> Result<Option<Vec<CellEdit>>, String> {
+    if host.protection_refuses(at.sheet(), crate::ProtectedEdit::PivotFilter)? {
+        return Err("The worksheet is protected without Use PivotTable reports".into());
+    }
+    let choices = pivot_field_choices(host, at, Some(field))?;
+    let Some(rule) = rule else {
+        if choices.rules.is_empty() {
+            let all: Vec<_> = choices.items.iter().map(|item| item.0).collect();
+            return prepare_pivot_filter(host, at, field, &all);
+        }
+        return changed_rules(host, at, |table| {
+            set_rules(table, field, |_| false, None);
+            show_all(table, field);
+        });
+    };
+    if !(if rule.is_label() { choices.by_label } else { choices.by_value }) {
+        return Err("The PivotTable's field has no such filter".into());
+    }
+    let label = rule.is_label();
+    let checked = rule.checked(host, choices.measures.len())?;
+    changed_rules(host, at, |table| {
+        let several = on(&table.attributes, "multipleFieldFilters", true);
+        set_rules(table, field, |other| several && other.is_label() != label, Some(checked));
+        if !several {
+            show_all(table, field);
+        }
+    })
+}
+
+fn show_all(table: &mut PivotTable, field: usize) {
+    for item in &mut table.fields[field].items {
+        item.hidden = false;
+    }
+}
+
+fn changed_rules(
+    host: &HostState,
+    at: CellKey,
+    change: impl FnOnce(&mut PivotTable),
+) -> Result<Option<Vec<CellEdit>>, String> {
+    let (table, _) = arrow_at(host, at).ok_or("Select a PivotTable's filter arrow first")?;
+    relayout_one(host, host.model().definitions().pivots(), table, Some(at.sheet()), None, |changed, _| {
+        change(changed);
+        Ok(())
+    }).map(Some)
+}
+
 /// Show the items of `field` at the positions `shown` and hide its others, from the arrow at `at`. The table is laid
 /// out again from the records it was last refreshed with, as Excel does. `None` when nothing changes.
 pub fn prepare_pivot_filter(
@@ -255,6 +435,9 @@ pub fn prepare_pivot_filter(
     // A report filter with one item keeps it as its choice; with several it hides the others.
     let single = (page.is_some() && !all && shown.len() == 1).then(|| shown[0]);
     let mut edits = relayout_one(host, host.model().definitions().pivots(), table, Some(at.sheet()), None, |changed, _| {
+        if !on(&changed.attributes, "multipleFieldFilters", true) {
+            set_rules(changed, field, |_| false, None);
+        }
         let saved = &mut changed.fields[field];
         for (position, item) in saved.items.iter_mut().enumerate().filter(|(_, item)| item.kind == "data") {
             item.hidden = single.is_none() && !shown.contains(&position);

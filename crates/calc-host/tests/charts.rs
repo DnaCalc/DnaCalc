@@ -1293,10 +1293,10 @@ fn dc_971p_49__created_chart_edits_and_row_insertion_save() {
     );
 }
 
-/// Newly authored references receive the same rename/remove protection as imported charts.
+/// The references of a chart made this session follow another name of their sheet, and the chart goes with its sheet.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_49__new_chart_blocks_unmodelled_sheet_rename_and_remove() {
+fn dc_971p_49__a_new_chart_follows_a_renamed_sheet_and_goes_with_a_removed_one() {
     let mut book = HostSession::open(
         Arc::new(MemorySource::new(calc_host::blank_package())),
         &OpenPolicy::default(),
@@ -1323,23 +1323,29 @@ fn dc_971p_49__new_chart_blocks_unmodelled_sheet_rename_and_remove() {
     let command = create_command(&book, "A1", "column", false, false, false);
     assert!(book.dispatch(SkinIntent::Command(command)).accepted());
     let charts = book.host().charts(sheet).0;
-    let revision = book.host().revision();
-    let history = book.history_depth();
-    for change in [
-        calc_host::SheetChange::Rename {
-            name: "Renamed".into(),
-        },
-        calc_host::SheetChange::Remove,
-    ] {
-        let outcome = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet {
-            sheet: Some(sheet),
-            change,
-        }));
-        assert!(!outcome.accepted());
-        assert_eq!(book.host().revision(), revision);
-        assert_eq!(book.history_depth(), history);
-        assert_eq!(book.host().charts(sheet).0, charts);
-    }
+    let formulas = |book: &HostSession| -> Vec<String> {
+        let held = book.host().model().definitions().charts(sheet).to_vec();
+        held.into_iter().flat_map(|mut chart| chart.formulas_mut().map(|formula| formula.clone()).collect::<Vec<_>>()).collect()
+    };
+    let before = formulas(&book);
+    assert!(!before.is_empty());
+    let change = |book: &mut HostSession, change| {
+        book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Sheet { sheet: Some(sheet), change })).accepted()
+    };
+    assert!(change(&mut book, calc_host::SheetChange::Rename { name: "Renamed".into() }));
+    let renamed: Vec<String> = before.iter().map(|formula| formula.replace("Sheet1!", "Renamed!")).collect();
+    assert_ne!(renamed, before);
+    assert_eq!(formulas(&book), renamed);
+    let again = reopened(&mut book);
+    assert_eq!((again.host().charts(sheet).0, formulas(&again)), (book.host().charts(sheet).0, renamed));
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+    assert_eq!((book.host().charts(sheet).0, formulas(&book)), (charts.clone(), before));
+
+    assert!(change(&mut book, calc_host::SheetChange::Remove));
+    assert_eq!(book.host().sheets().len(), 1);
+    let again = reopened(&mut book);
+    assert!(again.host().model().definitions().all_charts().next().is_none());
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
     assert_eq!(reopened(&mut book).host().charts(sheet).0, charts);
 }
 

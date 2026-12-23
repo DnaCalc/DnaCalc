@@ -139,7 +139,7 @@ fn poll(session: Session, target: &Target, state: &mut State) -> Live<()> {
     }
 }
 
-fn names_on_sheet(items: Vec<InventoryItem>, sheet: Sheet) -> Vec<(String, String)> {
+pub(super) fn names_on_sheet(items: Vec<InventoryItem>, sheet: Sheet) -> Vec<(String, String)> {
     let mut names: Vec<_> = items
         .into_iter()
         .filter_map(|item| match item {

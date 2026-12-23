@@ -82,6 +82,9 @@ mod numbers_at_the_edges;
 #[path = "pivot_detail.rs"]
 mod pivot_detail;
 
+#[path = "pivot_filters.rs"]
+mod pivot_filters;
+
 #[path = "pivot_m5.rs"]
 mod pivot_m5;
 

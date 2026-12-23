@@ -859,9 +859,7 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
     let mut page_fields = Vec::new();
     let mut filters = Vec::<PivotFilter>::new();
     let mut invalid_filters = Vec::<bool>::new();
-    let mut filter_type = String::new();
-    let mut auto_filters = 0usize;
-    let mut filter_columns = 0usize;
+    let mut reading = SavedFilter::default();
     let mut data_fields = Vec::new();
     let mut path = Vec::<String>::new();
     // The supported scope selects a single data field over the whole opposite axis.
@@ -962,7 +960,11 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                                 | (["filters", "filter", "autoFilter"], "filterColumn")
                                 | (
                                     ["filters", "filter", "autoFilter", "filterColumn"],
-                                    "top10" | "customFilters"
+                                    "top10" | "customFilters" | "filters"
+                                )
+                                | (
+                                    ["filters", "filter", "autoFilter", "filterColumn", "filters"],
+                                    "filter"
                                 )
                                 | (
                                     [
@@ -1155,21 +1157,25 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                             })
                         }
                         (["filters"], "filter") => {
-                            filter_type = e.attribute("type").unwrap_or("").into();
-                            auto_filters = 0;
-                            filter_columns = 0;
                             invalid_filters.push(
                                 e.attributes.iter().any(|a| {
                                     !matches!(
                                         a.name.local.as_str(),
                                         "fld" | "type" | "evalOrder" | "id" | "iMeasureFld"
+                                            | "stringValue1" | "stringValue2"
                                     )
                                 }) || e.attribute("evalOrder").is_some_and(|v| v != "-1"),
                             );
+                            let text = |name| e.attribute(name).map(|text| decoded(text, &events)).transpose();
+                            reading = SavedFilter {
+                                kind: e.attribute("type").unwrap_or("").into(),
+                                texts: (text("stringValue1")?, text("stringValue2")?),
+                                ..SavedFilter::default()
+                            };
                             filters.push(PivotFilter {
                                 field: integer(&e, "fld", &events)?,
-                                measure: optional_integer(&e, "iMeasureFld", &events)?
-                                    .unwrap_or(u32::MAX),
+                                measure: optional_integer(&e, "iMeasureFld", &events)?,
+                                id: optional_integer(&e, "id", &events)?.unwrap_or_default(),
                                 kind: PivotFilterKind::Unsupported,
                             });
                         }
@@ -1177,98 +1183,49 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                             unsupported.push("unsupported pivot filter element".into())
                         }
                         (["filters", "filter"], "autoFilter") => {
-                            auto_filters += 1;
-                            if auto_filters != 1
-                                || e.attributes.iter().any(|a| a.name.local != "ref")
-                            {
-                                if let Some(invalid) = invalid_filters.last_mut() {
-                                    *invalid = true;
-                                }
-                            }
+                            reading.auto_filters += 1;
+                            reading.odd |= e.attributes.iter().any(|a| a.name.local != "ref");
                         }
                         (["filters", "filter", "autoFilter"], "filterColumn") => {
-                            filter_columns += 1;
-                            if filter_columns != 1
-                                || e.attribute("colId") != Some("0")
-                                || e.attributes.iter().any(|a| a.name.local != "colId")
-                            {
-                                if let Some(invalid) = invalid_filters.last_mut() {
-                                    *invalid = true;
-                                }
-                            }
+                            reading.columns += 1;
+                            reading.odd |= e.attribute("colId") != Some("0")
+                                || e.attributes.iter().any(|a| a.name.local != "colId");
                         }
                         (["filters", "filter", "autoFilter", "filterColumn"], "customFilters") => {
-                            if e.attributes.iter().any(|a| a.name.local != "and")
-                                || matches!(e.attribute("and"), Some("1" | "true"))
-                            {
-                                if let Some(invalid) = invalid_filters.last_mut() {
-                                    *invalid = true;
-                                }
-                            }
+                            reading.both = matches!(e.attribute("and"), Some("1" | "true"));
+                            reading.odd |= e.attributes.iter().any(|a| a.name.local != "and");
+                        }
+                        (["filters", "filter", "autoFilter", "filterColumn"], "filters") => {
+                            reading.odd |= !e.attributes.is_empty();
                         }
                         (["filters", "filter", "autoFilter", "filterColumn"], "top10") => {
-                            if e.attributes.iter().any(|a| {
-                                !matches!(
-                                    a.name.local.as_str(),
-                                    "val" | "filterVal" | "top" | "percent"
-                                )
-                            }) {
-                                if let Some(invalid) = invalid_filters.last_mut() {
-                                    *invalid = true;
-                                }
-                            }
-                            if filters
-                                .last()
-                                .is_some_and(|f| !matches!(f.kind, PivotFilterKind::Unsupported))
-                            {
-                                if let Some(invalid) = invalid_filters.last_mut() {
-                                    *invalid = true;
-                                }
-                            }
-                            if filter_type == "count"
-                                && !matches!(e.attribute("top"), Some("0" | "false"))
-                                && !matches!(e.attribute("percent"), Some("1" | "true"))
-                            {
-                                if let (Some(filter), Some(count)) = (
-                                    filters.last_mut(),
-                                    e.attribute("val")
-                                        .and_then(|v| v.parse::<u32>().ok())
-                                        .filter(|n| *n > 0),
-                                ) {
-                                    filter.kind = PivotFilterKind::TopCount(count);
-                                }
-                            }
+                            let on = |name, default| e.attribute(name).map_or(default, |v| matches!(v, "1" | "true"));
+                            reading.odd |= reading.top.is_some()
+                                || e.attributes.iter().any(|a| {
+                                    !matches!(a.name.local.as_str(), "val" | "filterVal" | "top" | "percent")
+                                });
+                            reading.top = Some((
+                                e.attribute("val").unwrap_or("").into(),
+                                on("top", true),
+                                on("percent", false),
+                            ));
                         }
                         (
-                            [
-                                "filters",
-                                "filter",
-                                "autoFilter",
-                                "filterColumn",
-                                "customFilters",
-                            ],
+                            ["filters", "filter", "autoFilter", "filterColumn", "customFilters"],
                             "customFilter",
                         ) => {
-                            if e.attributes
-                                .iter()
-                                .any(|a| !matches!(a.name.local.as_str(), "operator" | "val"))
-                                || filters.last().is_some_and(|f| {
-                                    !matches!(f.kind, PivotFilterKind::Unsupported)
-                                })
-                            {
-                                if let Some(invalid) = invalid_filters.last_mut() {
-                                    *invalid = true;
-                                }
-                            }
-                            if filter_type == "valueGreaterThan"
-                                && e.attribute("operator") == Some("greaterThan")
-                            {
-                                if let (Some(filter), Some(value)) =
-                                    (filters.last_mut(), e.attribute("val"))
-                                {
-                                    filter.kind = PivotFilterKind::ValueGreaterThan(value.into());
-                                }
-                            }
+                            reading.odd |= e.attributes.iter()
+                                .any(|a| !matches!(a.name.local.as_str(), "operator" | "val"));
+                            reading.criteria.push((
+                                e.attribute("operator").unwrap_or("equal").into(),
+                                e.attribute("val").unwrap_or("").into(),
+                            ));
+                        }
+                        (
+                            ["filters", "filter", "autoFilter", "filterColumn", "filters"],
+                            "filter",
+                        ) => {
+                            reading.odd |= e.attributes.iter().any(|a| a.name.local != "val");
                         }
                         (["dataFields", "dataField"], "extLst") => {
                             if data_extension.is_some()
@@ -1325,6 +1282,11 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
                         _ => unsupported.push("unsupported value sort".into()),
                     }
                 }
+                if path.iter().map(String::as_str).eq(["filters", "filter"])
+                    && let Some(filter) = filters.last_mut()
+                {
+                    filter.kind = std::mem::take(&mut reading).read(filter.measure.is_some());
+                }
                 if path.pop().is_none() {
                     break;
                 }
@@ -1367,6 +1329,70 @@ fn read_table(package: &Package, part: &str, sheet: SheetId) -> Result<PivotTabl
         formats,
         unsupported,
     })
+}
+
+/// A `filter` element of a PivotTable as it is read. What it filters by stands in its small autoFilter, and a label
+/// filter's operands in `stringValue1` and `stringValue2` too (Excel 16.0.20625, dc-2y7n7).
+#[derive(Default)]
+struct SavedFilter {
+    kind: String,
+    texts: (Option<String>, Option<String>),
+    auto_filters: usize,
+    columns: usize,
+    /// `and` of the custom filters.
+    both: bool,
+    /// Each custom filter's operator and value.
+    criteria: Vec<(String, String)>,
+    /// `val`, `top` and `percent` of the Top 10 filter.
+    top: Option<(String, bool, bool)>,
+    /// It holds something else that is not understood.
+    odd: bool,
+}
+
+impl SavedFilter {
+    fn read(self, has_measure: bool) -> PivotFilterKind {
+        self.understood(has_measure).unwrap_or(PivotFilterKind::Unsupported)
+    }
+
+    fn understood(self, has_measure: bool) -> Option<PivotFilterKind> {
+        if self.odd || self.auto_filters != 1 || self.columns != 1 {
+            return None;
+        }
+        let number = |text: &str| text.parse::<f64>().is_ok_and(f64::is_finite);
+        if let Some(by) = [("count", PivotTop::Items), ("percent", PivotTop::Percent), ("sum", PivotTop::Sum)]
+            .iter().find(|(name, _)| *name == self.kind).map(|(_, by)| *by)
+        {
+            let (amount, top, percent) = self.top?;
+            return (has_measure && self.criteria.is_empty() && number(&amount) && percent == (by == PivotTop::Percent))
+                .then_some(PivotFilterKind::Top { by, smallest: !top, amount });
+        }
+        if self.top.is_some() {
+            return None;
+        }
+        let test = |name: &str| PivotTest::NAMES.iter().find(|(_, known)| *known == name).map(|(test, _)| *test);
+        if let Some(name) = self.kind.strip_prefix("caption") {
+            let test = test(name)?;
+            let (operand, upper) = (self.texts.0?, self.texts.1);
+            return (!has_measure && test.is_range() == upper.is_some())
+                .then_some(PivotFilterKind::Label(PivotCondition { test, operand, upper }));
+        }
+        let test = test(self.kind.strip_prefix("value")?)?;
+        let criteria: Vec<_> = self.criteria.iter().map(|(operator, value)| (operator.as_str(), value.as_str())).collect();
+        let (operand, upper) = match (test, self.both, criteria.as_slice()) {
+            (PivotTest::Equal, false, [("equal", value)])
+            | (PivotTest::NotEqual, false, [("notEqual", value)])
+            | (PivotTest::Greater, false, [("greaterThan", value)])
+            | (PivotTest::GreaterOrEqual, false, [("greaterThanOrEqual", value)])
+            | (PivotTest::Less, false, [("lessThan", value)])
+            | (PivotTest::LessOrEqual, false, [("lessThanOrEqual", value)]) => (*value, None),
+            (PivotTest::Between, true, [("greaterThanOrEqual", low), ("lessThanOrEqual", high)])
+            | (PivotTest::NotBetween, false, [("lessThan", low), ("greaterThan", high)]) => (*low, Some(*high)),
+            _ => return None,
+        };
+        (has_measure && number(operand) && upper.is_none_or(number)).then(|| {
+            PivotFilterKind::Value(PivotCondition { test, operand: operand.into(), upper: upper.map(str::to_owned) })
+        })
+    }
 }
 
 fn item(e: &XmlElement, events: &Events<'_>) -> Result<PivotItem, LoadError> {

@@ -192,6 +192,13 @@ impl WorkbookAutomation {
                         at = array.anchor();
                         input = root.cell(at);
                     }
+                    // What a data table fills reads `=TABLE(,A1)` (its Formula2: Excel 16.0.20625, engine case data-table).
+                    if input.is_none() && !r1c1 && !local
+                        && let Some(root) = root
+                        && root.definitions().data_table_containing(at).is_some()
+                    {
+                        return Ok(AutoValue::text(&crate::shown_formula(root, at).unwrap_or_default()));
+                    }
                     let Some(CellInput::Formula(formula)) = input else {
                         return if formula2 && !local {
                             match (cell.spill(), cell.value()) {

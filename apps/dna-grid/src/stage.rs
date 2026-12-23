@@ -263,6 +263,7 @@ pub fn install_blocks(registry: &mut Registry) {
     // The selection pane goes with the worksheet: a view that places it may take the pane as its own panel.
     registry.block_panel("grid", crate::selection_dock());
     registry.block_dock(crate::comments_pane::spec());
+    registry.block_dock(crate::watch_pane::spec());
 }
 
 #[cfg(test)]

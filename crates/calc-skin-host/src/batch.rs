@@ -228,6 +228,7 @@ fn range_properties(
                 before.conditional_rules(sheet) != after.conditional_rules(sheet),
             ),
             (ModelProperty::DataValidation, before.validations(sheet) != after.validations(sheet)),
+            (ModelProperty::WatchedCells, before.watches(sheet) != after.watches(sheet)),
             (ModelProperty::Notes, before.review_notes(sheet) != after.review_notes(sheet)),
             (ModelProperty::Hyperlinks, before.review_links(sheet) != after.review_links(sheet)),
         ];
@@ -245,6 +246,15 @@ fn range_properties(
             properties.push(ModelPropertyDiff::Scope {
                 source: source_area(area),
                 property: ModelProperty::ArrayFormulas,
+            });
+        }
+        let tables = |held: &calc_doc_model::Definitions| -> Vec<_> {
+            held.data_tables().iter().filter(|table| table.area().intersection(area).is_some()).copied().collect()
+        };
+        if tables(before) != tables(after) {
+            properties.push(ModelPropertyDiff::Scope {
+                source: source_area(area),
+                property: ModelProperty::DataTables,
             });
         }
         let old_text = before.text_sources()
@@ -1506,6 +1516,42 @@ fn prepare_one(
                     let keep = !painted && host.sheet_contents_protected(to.sheet());
                     edits.extend(if keep { calc_host::keep_locks(host, pasted) } else { pasted });
                 }
+                ModelChange::Watch { add, remove } => {
+                    require_current_model(request, base.model)?;
+                    let add = add.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
+                    let remove = remove.iter().copied().map(cell).collect::<Result<Vec<_>, _>>()?;
+                    let changed = crate::watched::change(state.session().host(), &add, &remove)?;
+                    if changed.is_empty() {
+                        return Err(invalid("The cells are watched already"));
+                    }
+                    ranges_with_metadata.extend(add.iter().copied().chain(remove.iter().copied().map(GridArea::cell)));
+                    edits.extend(changed);
+                }
+                ModelChange::DataTable { area, row_input, column_input } => {
+                    require_current_model(request, base.model)?;
+                    let area = grid_area(*area)?;
+                    let input = |at: &Option<Key>| at.map(cell).transpose();
+                    let made = calc_host::prepare_data_table(state.session().host(), area, input(row_input)?, input(column_input)?)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(made);
+                    areas.push(area);
+                    ranges_with_metadata.push(area);
+                }
+                ModelChange::ApplyNames { areas: within, names, absolute_only } => {
+                    require_current_model(request, base.model)?;
+                    let within = within.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
+                    if within.iter().any(|area| area.sheet() != within[0].sheet()) {
+                        return Err(invalid("Select the cells of one worksheet to apply names to"));
+                    }
+                    let named = calc_host::prepare_apply_names(state.session().host(), &within, names, *absolute_only)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    areas.extend(named.iter().filter_map(|edit| match edit {
+                        CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
+                        CellEdit::SetArray { array, .. } => Some(array.area()),
+                        _ => None,
+                    }));
+                    edits.extend(named);
+                }
                 ModelChange::FillAcross { areas: from, sheets, what } => {
                     require_current_model(request, base.model)?;
                     let from = from.iter().copied().map(grid_area).collect::<Result<Vec<_>, _>>()?;
@@ -2437,6 +2483,24 @@ fn prepare_one(
                     allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
                     let shown: Vec<_> = shown.iter().map(|&position| position as usize).collect();
                     if let Some(filtered) = calc_host::prepare_pivot_filter(host, at, *field as usize, &shown)
+                        .map_err(|reason| Refusal::Excel { reason })?
+                    {
+                        edits.extend(filtered);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = calc_host::pivot_cache_at(host, at);
+                    }
+                }
+                ModelChange::FilterPivotBy { at, field, rule } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Filter the PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
+                    let rule = rule.as_ref().map(crate::pivot_rule::to_host);
+                    if let Some(filtered) = calc_host::prepare_pivot_rule(host, at, *field as usize, rule)
                         .map_err(|reason| Refusal::Excel { reason })?
                     {
                         edits.extend(filtered);

@@ -90,7 +90,7 @@ Excel-measured behavior across all 6 modes and 3 origins.
 
 `elementwise-when-lifted` means a lazy IF or CHOOSE branch participates only when the selector
 lifts. In a legacy aggregate placement, a scalar selector can return a whole range from the
-branch. A lifted selector gives a typed fault for that range (`refused-when-lifted`). IFERROR
+branch, and a lifted selector takes each element of that range (`=SUM(IF({1;1;1},A1:A3))` 6). IFERROR
 and IFNA can also lift on a demanded fallback. IFS and SWITCH use the `whole-result` column to decide
 when scalar selection keeps the chosen result whole. Use CalcFml's argument preparation and
 dispatch for these value-dependent decisions.

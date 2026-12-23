@@ -1581,6 +1581,7 @@ pub(crate) fn validate_cells(
                 writes.insert(*at, (index, input));
             }
             O::Clear { area } => clears.push((index, *area)),
+            O::SetDataTable(table) => clears.push((index, table.area())),
             _ => {}
         }
     }
@@ -1684,6 +1685,7 @@ pub(crate) fn validate_cells(
                 let touches = batch.operations.iter().any(|op| match op {
                     O::SetCell { at: key, .. } => *key == at,
                     O::Clear { area } => area.contains(at),
+                    O::SetDataTable(table) => table.area().contains(at),
                     _ => false,
                 });
                 if !touches && authored.is_none() {

@@ -54,7 +54,7 @@ use crate::load::sheet::{ERRORS, collapsed};
 use crate::load::{LoadedSheet, MAIN_NAMESPACE};
 use crate::xml::{XmlElement, XmlEvent, XmlPart};
 use calc_doc_model::value::CellKey;
-use calc_doc_model::{ArrayKind, CachedValue, CellInput, ModelRoot};
+use calc_doc_model::{ArrayKind, CachedValue, CellInput, DataTable, DataTableInputs, ModelRoot};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What one sheet's rewrite reads beside its part.
@@ -324,6 +324,43 @@ enum Change<'c> {
     /// A calculated TABLE output; retain the existing master/attributes, or add its cache
     /// when the source omitted that child cell entirely.
     TableCache,
+    /// The first cell of a what-if data table, which holds the table's `<f>`. A cell of the part
+    /// that holds the same one keeps it, as for [`Change::TableCache`].
+    TableMaster(DataTable),
+}
+
+/// The attributes of the `<f>` of a data table, in the order of the schema (ISO/IEC 29500-1, 18.3.1.40).
+fn table_attributes(table: DataTable) -> [(&'static str, Option<String>); 6] {
+    let (first, last) = (table.area().first(), table.area().last());
+    let cell = |at: CellKey| Some(a1(at.row(), at.column()));
+    let flag = |on: bool| Some(u8::from(on).to_string());
+    let (two, row, r1, r2) = match table.inputs() {
+        DataTableInputs::Row(input) => (false, true, cell(input), None),
+        DataTableInputs::Column(input) => (false, false, cell(input), None),
+        DataTableInputs::Both { row, column } => (true, true, cell(row), cell(column)),
+    };
+    [
+        ("t", Some("dataTable".into())),
+        ("ref", Some(area_text((first.row(), first.column(), last.row(), last.column())))),
+        ("dt2D", flag(two)),
+        ("dtr", flag(row)),
+        ("r1", r1),
+        ("r2", r2),
+    ]
+}
+
+/// Whether the part's `<f>` is the one of `table`.
+fn holds_table(held: &XmlElement, table: DataTable) -> bool {
+    let flag = |text: Option<&str>| matches!(text.map(collapsed), Some("1" | "true"));
+    let [_, area, two, row, r1, r2] = table_attributes(table);
+    let same = |name, wanted: &Option<String>| held.attribute(name).map(collapsed) == wanted.as_deref();
+    let two_inputs = two.1.as_deref() == Some("1");
+    held.attribute("t") == Some("dataTable")
+        && same("ref", &area.1)
+        && flag(held.attribute("dt2D")) == two_inputs
+        && (two_inputs || flag(held.attribute("dtr")) == (row.1.as_deref() == Some("1")))
+        && same("r1", &r1.1)
+        && (!two_inputs || same("r2", &r2.1))
 }
 
 /// A cell's changes, by column, of one row.
@@ -791,24 +828,30 @@ impl<'j> Rewrite<'_, 'j> {
             };
             rows.entry(row).or_default().insert(column, change);
         }
-        // The cells beside each written anchor that the caller gives a value.
-        if let Some(values) = self.job.values {
-            for &(row, column) in values.keys() {
-                let at = CellKey::new(self.job.loaded.id(), row, column)
-                    .expect("a result cell is in the grid");
-                if self
-                    .job
-                    .model
-                    .definitions()
-                    .data_table_containing(at)
-                    .is_some()
-                {
-                    rows.entry(row)
-                        .or_default()
-                        .entry(column)
-                        .or_insert(Change::TableCache);
+        // The cells of the sheet's data tables: the first with the table's formula, the others with
+        // their values alone.
+        for table in self.job.model.definitions().data_tables() {
+            if table.area().sheet() != self.job.loaded.id() {
+                continue;
+            }
+            for at in table.cells() {
+                let (row, column) = (at.row(), at.column());
+                let valued = self.job.values.is_some_and(|values| values.contains_key(&(row, column)));
+                let master = at == table.area().first();
+                if !master && !valued {
+                    continue;
+                }
+                let cells = rows.entry(row).or_default();
+                let emptied = matches!(cells.get(&column), Some(Change::Emptied));
+                match (master, emptied) {
+                    (true, _) => drop(cells.insert(column, Change::TableMaster(*table))),
+                    (false, true) => drop(cells.insert(column, Change::Spilled)),
+                    (false, false) => drop(cells.entry(column).or_insert(Change::TableCache)),
                 }
             }
+        }
+        // The cells beside each written anchor that the caller gives a value.
+        if let Some(values) = self.job.values {
             for (&anchor, &(top, left, bottom, right)) in self.job.spills {
                 for (&(row, column), _) in values.range((top, left)..=(bottom, right)) {
                     if (left..=right).contains(&column)
@@ -960,6 +1003,9 @@ impl<'j> Rewrite<'_, 'j> {
             }
             Change::Spilled | Change::TableCache => {
                 return self.spilled_cell(source, prefix, row, column, out);
+            }
+            Change::TableMaster(table) => {
+                return self.table_master(source, prefix, table, out);
             }
         };
         if matches!(input, CellInput::Text(_))
@@ -1231,6 +1277,47 @@ impl<'j> Rewrite<'_, 'j> {
         self.bounds.add(row, column);
     }
 
+    /// Appends the first cell of a data table: the table's `<f>`, and the caller's value for the cell.
+    fn table_master(&mut self, source: Option<&RawTag<'_>>, prefix: &[u8], table: DataTable, out: &mut Vec<u8>) {
+        let first = table.area().first();
+        let (row, column) = (first.row(), first.column());
+        let cache = self
+            .job
+            .values
+            .and_then(|values| values.get(&(row, column)))
+            .and_then(|value| cache_xml(value, self.job.error_vm, self.job.image_vm));
+        let (kind, vm) = cache.as_ref().map_or((None, None), |(kind, _, vm)| (*kind, vm.map(|vm| vm.to_string())));
+        let at = a1(row, column);
+        let style = self.job.style(row, column, source.is_some_and(|tag| tag.has("s")));
+        let empty = RawTag::parse(b"<c>");
+        let tag = source.unwrap_or(&empty);
+        let prefix = source.map_or(prefix, |tag| tag.prefix());
+        let mut start = tag.rebuilt(
+            &with_style(&[("r", Some(&at)), ("t", kind), ("cm", None), ("vm", vm.as_deref())], &style),
+            false,
+        );
+        if source.is_none() {
+            start.splice(1..1, prefix.iter().copied());
+        }
+        out.append(&mut start);
+        out.push(b'<');
+        out.extend_from_slice(prefix);
+        out.extend_from_slice(b"f");
+        for (name, value) in table_attributes(table) {
+            if let Some(value) = value {
+                out.extend_from_slice(format!(" {name}=\"{value}\"").as_bytes());
+            }
+        }
+        out.extend_from_slice(b"/>");
+        if let Some((_, text, _)) = &cache {
+            start_tag(prefix, b"v", out);
+            out.extend_from_slice(text);
+            end_tag(prefix, b"v", out);
+        }
+        end_tag(prefix, b"c", out);
+        self.bounds.add(row, column);
+    }
+
     /// Rewrites one row of the part, whose start tag, read as `element`, is `tag` and spans
     /// `span`.
     fn row(
@@ -1364,8 +1451,11 @@ impl<'j> Rewrite<'_, 'j> {
         let shared_string = element.attribute("t") == Some("s");
         let at = a1(row, column);
         // A cell whose format alone changed is written as an unchanged one, with its `s`.
-        let change =
-            change.filter(|change| !matches!(change, Change::Restyle | Change::TableCache));
+        let change = change.filter(|change| match change {
+            Change::Restyle | Change::TableCache => false,
+            Change::TableMaster(table) => !formula.as_ref().is_some_and(|held| holds_table(&held.read, *table)),
+            _ => true,
+        });
         let style = self
             .job
             .style(row, column, element.attribute("s").is_some());
@@ -1389,7 +1479,11 @@ impl<'j> Rewrite<'_, 'j> {
         };
         match change {
             Some(
-                change @ (Change::Set(_) | Change::Spilled | Change::Restyle | Change::TableCache),
+                change @ (Change::Set(_)
+                | Change::Spilled
+                | Change::Restyle
+                | Change::TableCache
+                | Change::TableMaster(_)),
             ) => {
                 let mut bytes = Vec::new();
                 self.new_cell(Some(tag), b"", row, column, change, &mut bytes);

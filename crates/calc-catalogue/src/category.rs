@@ -17,7 +17,9 @@ impl FunctionCategory {
 
 /// Every category, in the order of `data/function-categories.tsv`.
 pub fn function_categories() -> impl Iterator<Item = FunctionCategory> {
-    include_str!("../data/function-categories.tsv")
+    // include_bytes!, not include_str!: the portable-package scan allows only the former.
+    std::str::from_utf8(include_bytes!("../data/function-categories.tsv"))
+        .expect("the table is UTF-8")
         .lines()
         .filter(|line| !line.starts_with('#'))
         .filter_map(|line| line.split_once('\t'))

@@ -178,7 +178,8 @@ impl WorkbookAutomation {
     }
 
     fn charts_of(session: &HostSession, sheet: SheetId) -> Vec<calc_doc_model::Chart> {
-        session.host().model().definitions().charts(sheet).to_vec()
+        let host = session.host();
+        host.model().definitions().charts(sheet).iter().map(|chart| host.current_chart(sheet, chart).into_owned()).collect()
     }
 
     /// A read of the chart the object denotes; a chart that is gone is Excel's "Object required".
@@ -203,7 +204,7 @@ impl WorkbookAutomation {
                 .charts(sheet)
                 .iter()
                 .find(|c| c.part == part)
-                .map(|chart| read(s.host(), sheet, chart))
+                .map(|chart| read(s.host(), sheet, &s.host().current_chart(sheet, chart)))
                 .ok_or_else(|| AutoError::excel(424, "Object required"))
         })
     }
@@ -343,7 +344,8 @@ impl WorkbookAutomation {
                 host.row_top(sheet, p.row) + p.row_offset as f64 / EMU_PER_POINT,
             )
         };
-        Ok(match chart.anchor {
+        let anchor = host.current_anchor(sheet, &chart.anchor, chart.edit_as.as_deref(), chart.made);
+        Ok(match anchor.unwrap_or_else(|| chart.anchor.clone()) {
             ChartAnchor::TwoCell { from, to } => {
                 let (l, t) = corner(&from);
                 let (r, b) = corner(&to);

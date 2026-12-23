@@ -76,23 +76,25 @@ pub fn print_areas(
     let (mut bottom, mut right) = extent;
     // Charts, pictures, shapes and controls can extend beyond the last populated cell.
     // Read only the frames so break queries need no rendering or calculation.
+    // Objects hidden in the whole workbook, one by one or from printing add no pages (Excel, dc-971p.57).
+    let shown = host.display_objects() != crate::DisplayObjects::Hidden;
     let charts = host.model().definitions().charts(sheet).iter()
-        .filter(|c| !c.hidden).map(|c| (&c.anchor, c.edit_as.as_deref()));
+        .filter(|c| c.prints && !c.hidden).map(|c| (&c.anchor, c.edit_as.as_deref(), c.made));
     let shapes = host.shapes(sheet).iter()
         .filter(|s| s.prints && !s.hidden)
-        .map(|s| (&s.anchor, s.edit_as.as_deref()));
+        .map(|s| (&s.anchor, s.edit_as.as_deref(), s.made));
     let controls = host.model().definitions().controls(sheet).iter()
         .filter(|c| c.prints && !c.hidden)
-        .map(|c| (&c.anchor, None));
-    let mut frames = charts.chain(shapes).chain(controls).peekable();
+        .map(|c| (&c.anchor, None, false));
+    let mut frames = charts.chain(shapes).chain(controls).filter(|_| shown).peekable();
     if frames.peek().is_some() {
         let metrics = calc_session_types::metrics::sheet_metrics(Some(geometry.bands()));
         let corner = |point: crate::ChartCorner| (
             metrics.col_start(point.cell.column()) + point.dx,
             metrics.row_start(point.cell.row()) + point.dy,
         );
-        for (anchor, edit_as) in frames {
-            let Some(place) = host.frame_place(sheet, anchor, edit_as) else {
+        for (anchor, edit_as, made) in frames {
+            let Some(place) = host.frame_place(sheet, anchor, edit_as, made) else {
                 continue;
             };
             let (x, y) = match place {
@@ -308,8 +310,8 @@ fn cell_lines(notes: &[&crate::ReviewNote], width: f64) -> Vec<NoteLine> {
 }
 
 /// The notes pages of the cells `prints` chooses, by row and then by column, laid out as Excel does (dc-971p.57,
-/// 23 December 2026): the address line, the text beside its label, and an empty line between two cells. What is longer
-/// than a page goes on over the next one, without its labels. Excel stops after 79 lines of a note (seen on Letter) and
+/// 23 December 2026): the address line, the text beside its label, and an empty line between two cells. What does not
+/// fit on the rest of a page goes on over the next one, without its labels. Excel stops after 79 lines of a note (seen on Letter) and
 /// says nothing of the rest; here the whole note prints.
 pub fn note_pages(
     host: &HostState,
@@ -350,7 +352,7 @@ pub fn note_pages(
         let mut continued = false;
         while lines.peek().is_some() {
             let address = usize::from(!continued);
-            if continued || address + lines.len() > remaining {
+            if continued || address >= remaining {
                 if plan.pages.len() + pages.len() >= MAX_PRINT_PAGES {
                     return Err("Notes exceed the 200-page print limit (dc-971p.57)".into());
                 }

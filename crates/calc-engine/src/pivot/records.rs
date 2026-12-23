@@ -225,6 +225,30 @@ pub(super) fn show_all_rows_mode(table: &PivotTable) -> bool {
             })
     })
 }
+/// Orders `items` by their totals as Excel 16.0.20625 does, which matters where totals are equal: a quicksort with the
+/// middle item as its pivot. Going up, an item stands before the pivot when its total is smaller; going down, when it
+/// is larger or equal. It reproduces all 29 orders taken on 23 December 2026 (dc-2y7n7).
+pub(super) fn by_value<T>(items: &mut [T], total: impl Fn(&T) -> f64, descending: bool) {
+    let mut ranges = vec![(0, items.len())];
+    while let Some((from, end)) = ranges.pop() {
+        if end - from < 2 {
+            continue;
+        }
+        items.swap(from, (from + end - 1) / 2);
+        let pivot = total(&items[from]);
+        let mut last = from;
+        for at in from + 1..end {
+            let item = total(&items[at]);
+            if if descending { item >= pivot } else { item < pivot } {
+                last += 1;
+                items.swap(last, at);
+            }
+        }
+        items.swap(from, last);
+        ranges.extend([(from, last), (last + 1, end)]);
+    }
+}
+
 /// The distinct labels of one row field in their final order (hidden items included and
 /// flagged), each with the totals of its records. The order is the saved manual order, or the
 /// shared text comparator ascending or descending.
@@ -299,7 +323,6 @@ pub(super) fn field_groups(
                 total: Total::default(),
                 old: usize::MAX,
                 hidden: false,
-                excluded: false,
                 caption: None,
             });
         }
@@ -348,7 +371,6 @@ pub(super) fn field_groups(
                     total: Total::default(),
                     old: usize::MAX,
                     hidden: false,
-                    excluded: false,
                     caption: None,
                 });
             }
@@ -403,50 +425,8 @@ pub(super) fn field_groups(
             ));
         }
     }
-    if let Some(filter) = table
-        .filters
-        .iter()
-        .find(|filter| filter.field as usize == row)
-    {
-        let kind = table
-            .data_fields
-            .get(filter.measure as usize)
-            .ok_or_else(|| bad("Invalid value-filter measure"))?
-            .subtotal
-            .as_str();
-        let mut scores = Vec::new();
-        for (i, group) in groups.iter().enumerate().filter(|(_, group)| !group.hidden) {
-            match group.total.result(kind).core_ref() {
-                calc_value::CoreRef::Number(n) if n.is_finite() => scores.push((i, n)),
-                _ => return Err(bad("A nonnumeric value-filter total is not modelled")),
-            }
-        }
-        match &filter.kind {
-            PivotFilterKind::TopCount(count) => {
-                scores.sort_by(|a, b| b.1.total_cmp(&a.1));
-                let n = (*count as usize).min(scores.len());
-                if n > 0 && n < scores.len() && scores[n - 1].1 == scores[n].1 {
-                    return Err(bad("A tie at the top-count boundary is not modelled"));
-                }
-                for &(i, _) in scores.iter().skip(n) {
-                    groups[i].excluded = true;
-                }
-            }
-            PivotFilterKind::ValueGreaterThan(value) => {
-                let threshold = value
-                    .parse::<f64>()
-                    .ok()
-                    .filter(|n| n.is_finite())
-                    .ok_or_else(|| bad("Invalid value-filter threshold"))?;
-                for (i, score) in scores {
-                    groups[i].excluded = score <= threshold;
-                }
-            }
-            PivotFilterKind::Unsupported => return Err(bad("This pivot filter is not modelled")),
-        }
-    }
     if let Some(index) = field.sort_measure {
-        if groups.iter().any(|group| group.hidden || group.excluded) {
+        if groups.iter().any(|group| group.hidden) {
             return Err(bad("Value sorting hidden items is not modelled"));
         }
         let kind = table
@@ -470,16 +450,9 @@ pub(super) fn field_groups(
             Some("descending") => false,
             _ => return Err(bad("Invalid value-sort direction")),
         };
-        scored.sort_by(|a, b| {
-            if ascending {
-                a.1.total_cmp(&b.1)
-            } else {
-                b.1.total_cmp(&a.1)
-            }
-        });
-        if scored.windows(2).any(|pair| pair[0].1 == pair[1].1) {
-            return Err(bad("Ties in value sorts are not modelled"));
-        }
+        // The saved item list keeps the order of a field sorted by hand, and every sort by value starts from it.
+        scored.sort_by_key(|(group, _)| (group.old, group.first));
+        by_value(&mut scored, |(_, score)| *score, !ascending);
         return Ok(scored.into_iter().map(|(group, _)| group).collect());
     }
     let sort = field
@@ -694,4 +667,29 @@ pub(super) fn page_allows(
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Orders that Excel 16.0.20625 gave on 23 December 2026 (dc-2y7n7).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_2y7n7__equal_totals_stand_in_the_order_of_excel() {
+        for (hand, totals, up, down) in [
+            ("abcde", "35559", "acdbe", "edbca"),
+            ("edcba", "95553", "acbde", "ebdca"),
+            ("caebd", "53955", "acdbe", "ebdca"),
+            ("abcdefghijkl", "555555555555", "fgbhdiajekcl", "hljbgcidkeaf"),
+            ("abcdefghij", "4241241241", "djgebhcifa", "faichbedjg"),
+        ] {
+            let items: Vec<(char, f64)> = hand.chars().zip(totals.chars().map(|digit| f64::from(digit as u32))).collect();
+            for (descending, expected) in [(false, up), (true, down)] {
+                let mut sorted = items.clone();
+                by_value(&mut sorted, |item| item.1, descending);
+                assert_eq!(sorted.iter().map(|item| item.0).collect::<String>(), expected, "{hand} {descending}");
+            }
+        }
+    }
 }

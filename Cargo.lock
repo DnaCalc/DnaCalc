@@ -475,12 +475,12 @@ dependencies = [
 name = "calc-com-host"
 version = "0.1.0"
 dependencies = [
- "calc-doc",
  "calc-func",
  "calc-host",
  "calc-object-model",
  "calc-value",
  "calc-xll-host",
+ "calc-xml",
  "serde",
  "serde_json",
  "windows",
@@ -496,6 +496,7 @@ dependencies = [
  "calc-fml",
  "calc-func",
  "calc-vba",
+ "calc-xml",
  "calcvba-ovba",
  "encoding_rs",
  "miniz_oxide 0.8.9",
@@ -908,6 +909,14 @@ dependencies = [
  "calc-fml",
  "calc-func",
  "calc-value",
+ "wasm-bindgen-test",
+]
+
+[[package]]
+name = "calc-xml"
+version = "0.1.0"
+dependencies = [
+ "quick-xml",
  "wasm-bindgen-test",
 ]
 

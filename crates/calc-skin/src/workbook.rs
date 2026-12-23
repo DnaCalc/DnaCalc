@@ -364,6 +364,8 @@ pub enum WorkbookQuery {
     ReviewedCells,
     /// The comments of one worksheet with their replies, row by row. New in 1.46.
     Comments { sheet: Sheet },
+    /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.48.
+    WatchedCells,
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
     DuplicateRows { selected: Area, columns: Vec<u32>, header: Option<bool> },
@@ -1176,6 +1178,21 @@ pub struct ReviewedCell {
     pub threaded: bool,
 }
 
+/// The cells that the workbook watches.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedCells {
+    pub cells: Vec<WatchedCell>,
+}
+
+/// One cell of Watch Window: its name when a defined name stands for it, its value as the cell shows it, and its formula.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatchedCell {
+    pub at: Key,
+    pub name: Option<String>,
+    pub value: String,
+    pub formula: Option<String>,
+}
+
 /// The comments of one worksheet, row by row. Notes are not among them.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SheetComments {
@@ -1549,6 +1566,15 @@ pub enum ModelChange {
         selected: Area,
         direction: FillDirection,
     },
+    /// Formulas > Define Name > Apply Names: in the formulas of `areas`, all on one worksheet, each reference that stands for
+    /// the cells of one of `names` becomes that name. With `absolute_only` the relative references stay. New in 1.48.
+    ApplyNames { areas: Vec<Area>, names: Vec<String>, absolute_only: bool },
+    /// Data > What-If Analysis > Data Table: `area`'s first row and first column hold the values and the formulas, and
+    /// the table fills the rest. The values of the first row go into `row_input`, those of the first column into
+    /// `column_input`; at least one is given. New in 1.48.
+    DataTable { area: Area, row_input: Option<Key>, column_input: Option<Key> },
+    /// Watch Window: the cells of `add` are watched too, those of `remove` no longer. New in 1.48.
+    Watch { add: Vec<Area>, remove: Vec<Key> },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
     /// New in 1.46.
     FillAcross {
@@ -1763,6 +1789,10 @@ pub enum ModelChange {
     FilterPivot { at: Key, field: u32, shown: Vec<u32> },
     /// Order the items of `field` on its axis, from the PivotTable arrow at `at`. New in 1.43.
     SortPivot { at: Key, field: u32, sort: crate::PivotSort },
+    /// Filter `field` by its labels or a value field, from the PivotTable arrow at `at`. The rule takes the place of
+    /// the field's other filters, unless the table allows several for a field. None clears all the field's filters.
+    /// New in 1.47.
+    FilterPivotBy { at: Key, field: u32, rule: Option<crate::PivotRule> },
     /// Filter a column by a condition, its highest or lowest numbers, its average or a date period, at its exact
     /// worksheet or table header.
     FilterColumn {
@@ -2426,6 +2456,10 @@ pub enum ModelProperty {
     Shapes,
     /// New in 1.32.
     Sparklines,
+    /// What-if data tables. New in 1.48.
+    DataTables,
+    /// The cells that Watch Window follows. New in 1.48.
+    WatchedCells,
     /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
     Worksheets,
 }

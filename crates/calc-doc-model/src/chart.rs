@@ -299,11 +299,16 @@ pub struct Chart {
     pub name: String,
     /// Whether the frame's `xdr:cNvPr` carries `hidden="1"` (`ChartObject.Visible = False`, dc-oxh8w.3).
     pub hidden: bool,
+    /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.
+    pub prints: bool,
     pub anchor: ChartAnchor,
     /// The shape identity (`xdr:cNvPr id`) a chart this session made is written with: Excel's
     /// default name `Chart N` is its id less one, and the sheet's charts and shapes share one
     /// counter. `None` for a chart read from a file and for charts the user interface made.
     pub drawing_id: Option<u32>,
+    /// The chart was made since the file was opened: its anchor and its references are those of the sheet as it is now
+    /// (a row or column edit moves them in the model), while a chart of the file keeps what the file states.
+    pub made: bool,
     /// The language (`a:rPr lang`) of the title run a chart this session made writes (Excel: the
     /// install/regional language, dc-piw0.10 Q15); `None` writes `en-US`.
     pub lang: Option<String>,
@@ -339,6 +344,14 @@ pub struct Chart {
 }
 
 impl Chart {
+    /// The chart's formulas: its title's and those of its series.
+    pub fn formulas_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        let series = self.plots.iter_mut().flat_map(|plot| &mut plot.series).flat_map(|series| {
+            [&mut series.name, &mut series.categories, &mut series.values, &mut series.bubble_sizes]
+        });
+        self.title_formula.iter_mut().chain(series.flatten().filter_map(|data| data.formula.as_mut()))
+    }
+
     /// Whether Excel writes the title's text itself.
     pub fn automatic_title(&self) -> bool {
         self.looks.titled && !self.auto_title_deleted && self.title.is_none() && self.title_formula.is_none()

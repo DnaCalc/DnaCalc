@@ -145,7 +145,7 @@ impl HostState {
             });
         }
         let data = ChartData {
-            formula: Some(line.data.clone()),
+            formula: Some(data_text),
             cache: Vec::new(),
             numeric: true,
         };
@@ -827,11 +827,12 @@ pub(crate) fn prepare(
     if revision != host.revision().get() {
         return Err(refusal("The workbook changed; read the sparklines again"));
     }
-    let source = host
-        .loaded()
-        .sheet(sheet)
-        .ok_or_else(|| refusal("Save and reopen the new worksheet before adding sparklines"))?;
-    if source.is_macro_sheet() || host.sheet_edit_refused(sheet) {
+    // A worksheet added since the file was opened has no loaded part; the save writes it from the model.
+    let source = host.loaded().sheet(sheet);
+    if source.is_none() && host.model().sheet_by_id(sheet).is_none_or(|s| s.kind() != calc_doc_model::SheetKind::Worksheet) {
+        return Err(refusal("Sparklines need an editable worksheet"));
+    }
+    if source.is_some_and(|source| source.is_macro_sheet()) || host.sheet_edit_refused(sheet) {
         return Err(refusal("Sparklines need an editable worksheet"));
     }
     if host.loaded().workbook_part().ends_with(".bin") {

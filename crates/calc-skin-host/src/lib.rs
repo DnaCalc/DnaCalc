@@ -31,6 +31,7 @@ mod page_setup;
 mod palette;
 mod properties;
 mod picture;
+mod pivot_rule;
 mod objects;
 mod placement;
 mod proposal;
@@ -51,6 +52,7 @@ mod tables;
 mod validation;
 mod validation_rule;
 mod waiting_macro;
+mod watched;
 mod wire_session;
 
 pub use addins::{

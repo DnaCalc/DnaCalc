@@ -160,10 +160,7 @@ pub(crate) fn check_copyable(
     if defs.pivots().tables().any(|table| table.area.sheet() == source) {
         return refuse("PivotTables");
     }
-    if defs.data_tables().iter().any(|table| table.area().sheet() == source) {
-        return refuse("data tables");
-    }
-    if defs.unloaded_cells().any(|(at, _)| at.sheet() == source) {
+    if defs.unloaded_cells().any(|(at, _)| at.sheet() == source && defs.data_table_containing(at).is_none()) {
         return refuse("cells that could not be read");
     }
     let links = defs.review_links(source);
@@ -269,6 +266,9 @@ pub(crate) fn prepare(
             }
             _ => CellEdit::Set { at: moved(at), input: input.clone() },
         });
+    }
+    for table in defs.data_tables().iter().filter(|table| table.area().sheet() == source) {
+        edits.extend(table.moved(|area| Some(on_sheet(area, added)), |at| Some(moved(at))).map(CellEdit::SetDataTable));
     }
     // The original rich and phonetic text of cells, after the cells it belongs to.
     let texts = defs.text_sources();
@@ -515,23 +515,11 @@ fn retarget_chart(
     mut chart: calc_doc_model::Chart,
     copied: &impl Fn(&str) -> Option<String>,
 ) -> calc_doc_model::Chart {
-    let swap = |formula: &mut Option<String>| {
-        if let Some(text) = formula
-            && let Some(next) = copied(text)
-        {
-            *text = next;
-        }
-    };
-    swap(&mut chart.title_formula);
-    for plot in &mut chart.plots {
-        for series in &mut plot.series {
-            for data in [&mut series.name, &mut series.categories, &mut series.values]
-                .into_iter()
-                .flatten()
-            {
-                swap(&mut data.formula);
-            }
+    for formula in chart.formulas_mut() {
+        if let Some(next) = copied(formula) {
+            *formula = next;
         }
     }
+    chart.made = true;
     chart
 }

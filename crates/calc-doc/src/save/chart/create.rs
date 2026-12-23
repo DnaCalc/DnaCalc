@@ -675,7 +675,8 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
     if modern {
         bytes = modern::alternatives(chart, &String::from_utf8_lossy(&bytes), (width, height)).into_bytes();
     }
-    Ok([open.as_bytes(), &bytes, format!("<xdr:clientData/></xdr:{tag}>").as_bytes()].concat())
+    let prints = if chart.prints { "" } else { " fPrintsWithSheet=\"0\"" };
+    Ok([open.as_bytes(), &bytes, format!("<xdr:clientData{prints}/></xdr:{tag}>").as_bytes()].concat())
 }
 
 /// Whether a chart sheet would be saved without a chart. Excel does not open such a workbook, nor repair it
@@ -706,12 +707,14 @@ fn empty(part: String) -> Chart {
         part,
         name: "Chart 1".into(),
         hidden: false,
+        prints: true,
         anchor: ChartAnchor::Absolute { x: 0, y: 0, width: 9_293_678, height: 6_000_000 },
         drawing_id: Some(2),
         lang: None,
         unique_next: 0,
         title: None,
         title_formula: None,
+        made: true,
         auto_title_deleted: false,
         plot_visible_only: true,
         legend: None,
@@ -1058,6 +1061,8 @@ pub(crate) fn add_with(
             _ => chart,
         };
         let mut bytes = render(chart)?;
+        // A chart of this session is already where the row and column edits moved it.
+        let structural = structural.filter(|_| !chart.made);
         if let Some((edits, before)) = structural {
             for &edit in edits.edits() {
                 let xml = crate::xml::XmlPart::new(
@@ -1160,7 +1165,7 @@ pub(crate) fn add_with(
     let mut shape_frames = Vec::new();
     for shape in new_shapes {
         let body = super::super::shapes::frame(shape, &remap, &media, &stored_element)?;
-        shape_frames.push(finish_body(body, &drawing, source, structural)?);
+        shape_frames.push(finish_body(body, &drawing, source, structural.filter(|_| !shape.made))?);
     }
     match plan.and_then(|p| p.layout.as_deref()) {
         Some(layout) => xml = xml.with_bytes(super::stored::arrange(&xml, layout, &shape_frames, &frames)?),
