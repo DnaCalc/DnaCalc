@@ -70,7 +70,7 @@ pub use calc_vba::{
 };
 pub use calc_vba::files;
 /// UserForm windows: the presenter an application installs and the form model it draws (dc-3ir9d).
-pub use calc_vba::forms as userforms;
+pub use calc_vba::{calcforms, forms as userforms};
 mod command;
 mod book;
 pub use book::{ApplicationOptions, install_application, install_application_in, prepare_plain_workbook};
@@ -1007,7 +1007,12 @@ fn prepare_project(
         && modules
             .iter()
             .filter(is_form)
-            .all(|module| form_designs.get(&module.name).is_some_and(|(_, others)| others.is_empty()));
+            .all(|module| form_designs.get(&module.name).is_some_and(|(design, others)| {
+                // The pages and tabs are part of their control's design, and so is the tab strip
+                // without a name that the designer saves inside a MultiPage.
+                let pages = design.controls.iter().flat_map(|control| &control.pages);
+                others.iter().all(|other| other.is_empty() || pages.clone().any(|page| page.name.eq_ignore_ascii_case(other)))
+            }));
     let mut sheets = BTreeSet::new();
     let mut documents = Vec::new();
     let mut workbook = false;

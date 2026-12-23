@@ -18,7 +18,11 @@ pub(super) struct BrowserForms {
     inputs: mpsc::Receiver<String>,
     /// Input for a form other than the one being waited on (a modeless form under a modal one).
     stash: RefCell<VecDeque<(u64, String)>>,
+    next_drawn: Cell<u64>,
 }
+
+/// Forms on CalcForms count from here, and DNA Calc's own forms from 1.
+const FIRST_DRAWN: u64 = 1 << 40;
 
 impl BrowserForms {
     pub(super) fn new(inputs: mpsc::Receiver<String>) -> Rc<Self> {
@@ -26,6 +30,7 @@ impl BrowserForms {
             outlet: RefCell::new(None),
             inputs,
             stash: RefCell::new(VecDeque::new()),
+            next_drawn: Cell::new(FIRST_DRAWN),
         })
     }
 
@@ -81,7 +86,28 @@ struct BrowserForm {
     forms: Rc<BrowserForms>,
     id: u64,
     outlet: mpsc::Sender<Out>,
+    /// The form runs on CalcForms: the page gets drawings and answers with turns.
+    drawn: bool,
     open: Cell<bool>,
+}
+
+impl BrowserForm {
+    fn send(&self, message: serde_json::Value) -> Result<(), String> {
+        self.outlet.send(Out::Form(message.to_string())).map_err(|_| "the browser page closed".into())
+    }
+
+    /// The person's input as the form's runtime reads it.
+    fn turn(&self, input: String) -> Result<String, String> {
+        if !self.drawn {
+            return Ok(input);
+        }
+        let input: serde_json::Value = serde_json::from_str(&input).map_err(|error| error.to_string())?;
+        // The window's own close button says so as it does for every form.
+        Ok(match input["turn"].as_str() {
+            Some(turn) => turn.into(),
+            None => calc_host_vba::calcforms::FormInput::Close.turn(),
+        })
+    }
 }
 
 impl FormPresenter for Presenter {
@@ -102,6 +128,15 @@ impl FormPresenter for Presenter {
                 "font": {"name": "Tahoma", "size": 10.67, "bold": false, "italic": false, "underline": false, "strike": false},
             }),
         };
+        if form.drawn {
+            model["form"] = self.0.next_drawn.replace(self.0.next_drawn.get() + 1).into();
+            model["drawn"] = true.into();
+            for (at, side) in ["width", "height"].into_iter().enumerate() {
+                if let Some(size) = form.geometry[at + 2] {
+                    model[side] = (size * 4.0 / 3.0).into();
+                }
+            }
+        }
         model["modal"] = serde_json::Value::Bool(form.modal);
         model["startUp"] = form.start_up_position.into();
         let id = model["form"].as_u64().unwrap_or(0);
@@ -112,6 +147,7 @@ impl FormPresenter for Presenter {
             forms: self.0.clone(),
             id,
             outlet,
+            drawn: form.drawn,
             open: Cell::new(true),
         }))
     }
@@ -130,7 +166,10 @@ impl FormView for BrowserForm {
         }
     }
 
-    fn set_caption(&self, _caption: &str) -> Result<(), String> {
+    fn set_caption(&self, caption: &str) -> Result<(), String> {
+        if self.drawn {
+            return self.send(serde_json::json!({ "state": { "form": self.id, "caption": caption } }));
+        }
         // The caption travels with the form's next state.
         Ok(())
     }
@@ -147,10 +186,11 @@ impl FormView for BrowserForm {
     }
 
     fn post(&self, state: &str) -> Result<(), String> {
-        let state: serde_json::Value = serde_json::from_str(state).map_err(|error| error.to_string())?;
-        self.outlet
-            .send(Out::Form(serde_json::json!({ "state": state }).to_string()))
-            .map_err(|_| "the browser page closed".into())
+        let mut state: serde_json::Value = serde_json::from_str(state).map_err(|error| error.to_string())?;
+        if self.drawn {
+            state["form"] = self.id.into();
+        }
+        self.send(serde_json::json!({ "state": state }))
     }
 
     fn next_input(&self) -> Result<Option<String>, String> {
@@ -158,10 +198,10 @@ impl FormView for BrowserForm {
         if input.is_none() {
             self.open.set(false);
         }
-        Ok(input)
+        input.map(|input| self.turn(input)).transpose()
     }
 
     fn try_input(&self) -> Result<Option<String>, String> {
-        self.forms.input(self.id, &self.outlet, false)
+        self.forms.input(self.id, &self.outlet, false)?.map(|input| self.turn(input)).transpose()
     }
 }

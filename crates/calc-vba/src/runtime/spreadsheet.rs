@@ -584,6 +584,7 @@ impl SpreadsheetHost {
 impl HostServices for SpreadsheetHost {
     fn is_host_class(&self, target: &str) -> bool {
         target.eq_ignore_ascii_case(descriptor::GLOBAL_GUID_TEXT)
+            || self.calcforms && crate::calcforms::is_own_class(target)
     }
     fn permits_com_activation(&self) -> bool {
         self.com.is_some()

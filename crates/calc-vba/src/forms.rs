@@ -63,8 +63,8 @@ pub struct FormWindow {
     /// [`FormView::next_input`].
     pub model: Option<String>,
     /// The form runs on CalcForms ([`crate::calcforms`]). There is no `model`: the window gets the
-    /// form as drawings through [`FormView::post`] (JSON: `width`, `height` in points and a
-    /// CalcForms `scene`), and gives its input as [`crate::calcforms::FormInput::turn`] writes it.
+    /// form as drawings through [`FormView::post`] (JSON: `width`, `height` in points and the
+    /// drawing's `steps`, see `calcforms/drawing.rs`), and gives its input as [`crate::calcforms::FormInput::turn`] writes it.
     pub drawn: bool,
 }
 
