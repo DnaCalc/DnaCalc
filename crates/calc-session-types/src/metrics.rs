@@ -8,9 +8,26 @@ pub struct Sizes {
     sized: Vec<(u32, f64)>,
     /// `before[i]`: the sum of (size - default) over `sized[..i]`.
     before: Vec<f64>,
+    /// The bands `sized` doesn't name are hidden, whatever the default size is.
+    rest_hidden: bool,
 }
 
 impl Sizes {
+    /// The sizes of the bands `bands` names (index, size); every other band is hidden.
+    pub fn over_hidden(bands: impl IntoIterator<Item = (u32, f64)>) -> Sizes {
+        Sizes { rest_hidden: true, ..Sizes::new(0.0, bands) }
+    }
+
+    /// `bands` over the default, or over hidden bands as these sizes are.
+    pub fn like(&self, default: f64, bands: impl IntoIterator<Item = (u32, f64)>) -> Sizes {
+        if self.rest_hidden { Sizes::over_hidden(bands) } else { Sizes::new(default, bands) }
+    }
+
+    /// The size of a band `sized` doesn't name.
+    fn unnamed(&self, default: f64) -> f64 {
+        if self.rest_hidden { 0.0 } else { default }
+    }
+
     /// The sizes of the bands `bands` names (index, size), over `default`; a band whose size is
     /// the default, or not finite, or negative, is left at the default.
     pub fn new(default: f64, bands: impl IntoIterator<Item = (u32, f64)>) -> Sizes {
@@ -25,12 +42,14 @@ impl Sizes {
         let mut sizes = Sizes {
             sized,
             before: Vec::new(),
+            rest_hidden: false,
         };
         sizes.rebuild(default);
         sizes
     }
 
     fn rebuild(&mut self, default: f64) {
+        let default = self.unnamed(default);
         let mut total = 0.0;
         self.before = self
             .sized
@@ -52,6 +71,7 @@ impl Sizes {
                 .map(|&(index, size)| (index, size * factor))
                 .collect(),
             before: Vec::new(),
+            rest_hidden: self.rest_hidden,
         };
         sizes.rebuild(default * factor);
         sizes
@@ -61,11 +81,12 @@ impl Sizes {
     pub fn size(&self, default: f64, index: u32) -> f64 {
         match self.sized.binary_search_by_key(&index, |&(at, _)| at) {
             Ok(at) => self.sized[at].1,
-            Err(_) => default,
+            Err(_) => self.unnamed(default),
         }
     }
 
     fn visible(&self, default: f64, index: u32, forward: bool, limit: u32) -> u32 {
+        let default = self.unnamed(default);
         let start = index.clamp(1, limit);
         if default <= 0.0 {
             let visible: Vec<_> = self
@@ -111,6 +132,7 @@ impl Sizes {
 
     /// The content offset of band `index`'s near edge (band 1 starts at 0).
     pub fn start(&self, default: f64, index: u32) -> f64 {
+        let default = self.unnamed(default);
         let before = self.sized.partition_point(|&(at, _)| at < index);
         let delta = match before {
             0 => 0.0,
@@ -222,11 +244,11 @@ impl GridMetrics {
         };
         let row_height = snap(out.row_height);
         let col_width = snap(out.col_width);
-        out.rows = Sizes::new(
+        out.rows = out.rows.like(
             row_height,
             out.rows.sized.iter().map(|&(i, size)| (i, snap(size))),
         );
-        out.cols = Sizes::new(
+        out.cols = out.cols.like(
             col_width,
             out.cols.sized.iter().map(|&(i, size)| (i, snap(size))),
         );
@@ -275,7 +297,8 @@ impl GridMetrics {
     pub fn row_at(&self, offset: f64, limit: u32) -> u32 {
         self.rows
             .band_at(self.row_height, offset.max(0.0), limit)
-            .unwrap_or(limit)
+            // Below the last visible row of a sheet whose rows are hidden to the end.
+            .unwrap_or_else(|| if self.rows.rest_hidden { self.visible_row(limit, false, limit) } else { limit })
     }
 }
 
@@ -292,6 +315,8 @@ pub struct SheetBands<'a> {
     pub row_outline_levels: u8,
     pub columns: &'a [ColumnBand],
     pub rows: &'a [RowBand],
+    /// Whether the rows that `rows` doesn't name are hidden.
+    pub rows_hidden: bool,
 }
 
 pub fn sheet_metrics(geometry: Option<SheetBands<'_>>) -> GridMetrics {
@@ -353,7 +378,28 @@ pub fn sheet_metrics(geometry: Option<SheetBands<'_>>) -> GridMetrics {
         col_width,
         header_h: 22.0 + geometry.map_or(0., |g| f64::from(g.column_outline_levels) * 16.),
         header_w: 64.0 + geometry.map_or(0., |g| f64::from(g.row_outline_levels) * 16.),
-        rows: Sizes::new(row_height, rows),
+        rows: if geometry.is_some_and(|g| g.rows_hidden) { Sizes::over_hidden(rows) } else { Sizes::new(row_height, rows) },
         cols: Sizes::new(col_width, columns),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_pybuk__rows_a_sheet_does_not_name_take_no_room_where_they_are_hidden() {
+        const END: u32 = 1_048_576;
+        let rows = [(1, None, false), (2, Some(30.0), false), (3, None, true), (4, None, false), (50, None, true)];
+        let bands = SheetBands { default_row_height: Some(15.0), rows: &rows, rows_hidden: true, ..Default::default() };
+        let plain = sheet_metrics(Some(bands));
+        for metrics in [plain.clone(), plain.scaled(1.0), plain.scaled_for_display(1.0, 1.0)] {
+            assert_eq!([1, 2, 3, 4, 5, 50, END].map(|row| metrics.height(row)), [20.0, 40.0, 0.0, 20.0, 0.0, 0.0, 0.0]);
+            assert_eq!([4, 5, END + 1].map(|row| metrics.row_start(row)), [60.0, 80.0, 80.0]);
+            assert_eq!([0.0, 25.0, 60.0, 79.0, 80.0, 5000.0].map(|y| metrics.row_at(y, END)), [1, 2, 4, 4, 4, 4]);
+            assert_eq!((metrics.visible_row(5, true, END), metrics.visible_row(END, false, END)), (4, 4));
+            assert_eq!(metrics.row_height, 20.0);
+        }
     }
 }

@@ -362,7 +362,7 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
-    /// The comments of one worksheet with their replies, row by row. New in 1.45.
+    /// The comments of one worksheet with their replies, row by row. New in 1.46.
     Comments { sheet: Sheet },
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
@@ -707,6 +707,9 @@ pub struct PageBreaks {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorksheetGeometry {
     pub rows: Vec<(u32, Option<f64>, bool)>,
+    /// The rows that `rows` doesn't name are hidden. New in 1.45.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rows_hidden: bool,
     pub columns: Vec<(u32, u32, Option<f64>, bool)>,
     pub default_row_height: f64,
     pub default_column_width: f64,
@@ -1545,7 +1548,7 @@ pub enum ModelChange {
         direction: FillDirection,
     },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
-    /// New in 1.45.
+    /// New in 1.46.
     FillAcross {
         areas: Vec<Area>,
         sheets: Vec<Sheet>,
@@ -2792,6 +2795,7 @@ pub fn worksheet_metrics(geometry: &WorksheetGeometry) -> crate::metrics::GridMe
     metrics::sheet_metrics(Some(SheetBands {
         rows: &geometry.rows,
         columns: &geometry.columns,
+        rows_hidden: geometry.rows_hidden,
         default_row_height: Some(geometry.default_row_height),
         default_column_width: Some(geometry.default_column_width),
         default_digit_px: Some(geometry.default_digit_px),

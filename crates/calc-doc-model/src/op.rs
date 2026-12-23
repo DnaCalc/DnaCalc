@@ -160,6 +160,9 @@ pub enum WorkbookOp {
         sheet: SheetId,
         height: Option<crate::FiniteNumber>,
     },
+    /// Hide or show the rows of a sheet that have no entry of their own ([`crate::AxisLayouts::rows_hidden_by_default`]).
+    /// It comes before the batch's [`WorkbookOp::SetAxisFormat`]s, which list the rows that differ.
+    SetRowsHiddenByDefault { sheet: SheetId, hidden: bool },
     /// Set the width of a sheet's columns that have none of their own. Undo can restore the imported default.
     SetDefaultColumnWidth {
         sheet: SheetId,

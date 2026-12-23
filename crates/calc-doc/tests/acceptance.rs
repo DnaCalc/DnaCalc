@@ -551,6 +551,7 @@ fn describe(op: &WorkbookOp) -> String {
         } => format!("name {name} {scope:?} {formula:?}"),
         WorkbookOp::RestoreNames(names) => format!("retained names {names:?}"),
         WorkbookOp::SetAxisFormat(edit) => format!("axis format {edit:?}"),
+        WorkbookOp::SetRowsHiddenByDefault { sheet, hidden } => format!("rows hidden by default {sheet:?} {hidden}"),
         WorkbookOp::SetDefaultColumnWidth { sheet, width } => format!("default column width {sheet:?} {width:?}"),
         WorkbookOp::SetDefaultRowHeight { sheet, height } => {
             format!("default row height {sheet:?} {height:?}")
@@ -726,6 +727,7 @@ fn features(op: &WorkbookOp, out: &mut BTreeSet<String>) {
         WorkbookOp::SetFrozenPanes { .. } => "op:set_frozen_panes".to_owned(),
         // Wire version 1 has no physical-dimension form (EncodeError::AxisFormat).
         WorkbookOp::SetAxisFormat(_) => "op:set_axis_format".to_owned(),
+        WorkbookOp::SetRowsHiddenByDefault { .. } => "op:set_rows_hidden_by_default".to_owned(),
         WorkbookOp::SetDefaultRowHeight { .. } => "op:set_default_row_height".to_owned(),
         WorkbookOp::SetDefaultColumnWidth { .. } => "op:set_default_column_width".to_owned(),
         WorkbookOp::EditAxis(edit) => {

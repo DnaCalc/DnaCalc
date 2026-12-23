@@ -417,7 +417,7 @@ pub(super) fn measure_rows(grid: &HtmlElement, geometry: &WorksheetGeometry, mea
         row = element.next_element_sibling();
     }
     if minimum.is_finite() && minimum > measures.row_height {
-        measures.rows = Sizes::new(
+        measures.rows = measures.rows.like(
             minimum,
             geometry.rows.iter().map(|&(index, _, _)| {
                 let authored = measures.height(index);

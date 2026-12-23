@@ -24626,6 +24626,39 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-pybuk: the rows below a finished sheet are hidden to its end, as in many dashboards.
+    Case {
+        name: "Rows hidden to the end of the sheet stay out of the grid, Ctrl+End stops above them, and Unhide brings them back",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Into("name-box", "C30"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=C30]", "aria-selected", "true")),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Into("name-box", "A20:XFD1048576"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A20]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e009}9\u{e000}"),
+            Action::WaitWorkbook(Check::Absent("[data-cell=A20]")),
+            Action::Into("name-box", "A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Rendered("[data-cell=A19]", true)),
+            Action::Wait(Check::Js("the last row on the sheet is row 19", r#"[...document.querySelectorAll('[data-cell]')].every(cell => Number(cell.dataset.cell.replace(/\D/g, '')) <= 19)"#)),
+            Action::Keys("grid", "\u{e009}\u{e010}\u{e000}"),
+            Action::Wait(Check::Js("Ctrl+End goes to the last visible row", "document.querySelector('[data-dnacalc=name-box]').value === 'C19'")),
+            Action::Into("name-box", "A19:XFD1048576"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=A19]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e009}\u{e008}(\u{e000}"),
+            Action::Into("name-box", "C30"),
+            Action::Keys("name-box", "\u{e007}"),
+        ],
+        checks: &[
+            Check::Text("[data-cell=C30]", "7"),
+            Check::Rendered("[data-cell=C31]", true),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
     Case {
         name: "Fill > Across Worksheets copies the contents to the other selected worksheet",
         actions: &[
@@ -24681,7 +24714,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 651;
+const DIALOG_CASES: usize = 652;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29262,6 +29295,7 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("pivot-column-label", 646),
     dialog_single_case("classic-print-threads", 647),
     dialog_single_case("pivot-sort", 648),
-    dialog_single_case("classic-fill-across", 649),
-    dialog_single_case("classic-comments-pane", 650),
+    dialog_single_case("classic-rows-hidden-to-the-end", 649),
+    dialog_single_case("classic-fill-across", 650),
+    dialog_single_case("classic-comments-pane", 651),
 ];

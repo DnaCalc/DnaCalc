@@ -277,6 +277,10 @@ fn axis_properties(
             let width = |root: &calc_doc_model::Definitions| root.axis_layouts().default_column_width(*sheet);
             sheets.entry(*sheet).or_default().1.1 |= width(before) != width(after);
         }
+        if let CellEdit::RowsHiddenByDefault { sheet, .. } = edit {
+            let hidden = |root: &calc_doc_model::Definitions| root.axis_layouts().rows_hidden_by_default(*sheet);
+            sheets.entry(*sheet).or_default().0.0 |= hidden(before) != hidden(after);
+        }
         let CellEdit::AxisFormat(edit) = edit else { continue };
         let layout = |root: &calc_doc_model::Definitions| {
             root.axis_layouts().get(edit.sheet(), edit.axis(), edit.index())
