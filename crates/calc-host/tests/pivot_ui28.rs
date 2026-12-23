@@ -1663,7 +1663,7 @@ fn dc_8wp__m1_calculation_stages_against_excel() {
 
 #[test]
 /// Native-only: edits the captured source and refreshes through the host command.
-fn dc_8wp__value_sort_ties_stand_in_the_order_of_excel_and_other_ties_refuse_refresh() {
+fn dc_8wp__equal_and_zero_totals_sort_and_show_as_in_excel() {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(
         include_bytes!("fixtures/pivot/m1-calculation/built.xlsx").to_vec(),
     ));
@@ -1713,15 +1713,18 @@ fn dc_8wp__value_sort_ties_stand_in_the_order_of_excel_and_other_ties_refuse_ref
     let table = pivots.tables.iter().find(|table| table.part == part).unwrap();
     let order: Vec<u32> = table.row_items.iter().filter(|item| item.kind != "grand").map(|item| item.indexes[0]).collect();
     assert_eq!(order, [3, 0, 4, 1, 2]);
-    for name in [
-        "pvt_show_two_data_fields",
-        "pvt_show_rank_ascending",
-        "pvt_show_rank_descending",
-        "pvt_show_percent_running_total",
-        "pvt_show_percent_of_parent_row",
-        "pvt_show_percent_of_parent_column",
-        "pvt_show_percent_of_parent",
-        "pvt_show_percent_of_parent_product",
+    // With every total zero: a share of the grand total is an error, a share of a parent and of a running total stays
+    // empty, and equal totals share the first rank (measured on `forms3.xlsx`, dc-2y7n7).
+    let (error, rank) = (Cell::Error("#DIV/0!".into()), Cell::Number(1.0));
+    for (name, first, count, value) in [
+        ("pvt_show_two_data_fields", "B4", 6, Some(&error)),
+        ("pvt_show_rank_ascending", "B5", 15, Some(&rank)),
+        ("pvt_show_rank_descending", "B5", 15, Some(&rank)),
+        ("pvt_show_percent_running_total", "B5", 0, None),
+        ("pvt_show_percent_of_parent_row", "B5", 0, None),
+        ("pvt_show_percent_of_parent_column", "B5", 0, None),
+        ("pvt_show_percent_of_parent", "C4", 0, None),
+        ("pvt_show_percent_of_parent_product", "C4", 0, None),
     ] {
         let (sheet, part) = book
             .host()
@@ -1745,10 +1748,13 @@ fn dc_8wp__value_sort_ties_stand_in_the_order_of_excel_and_other_ties_refuse_ref
                 part,
             },
         ));
-        assert!(
-            !receipt.accepted(),
-            "unmeasured ties or zero denominators must refuse for {name}: {receipt:?}"
-        );
+        assert!(receipt.accepted(), "{name}: {:?}", receipt.error);
+        let shown = held(&book, sheet, 12, 30);
+        assert_eq!(shown.get(first), value, "{name}");
+        assert_eq!(shown.values().filter(|&cell| Some(cell) == value).count(), count, "{name}: {shown:?}");
+        // Only the running total of the second value field shows other numbers.
+        let numbers = shown.values().filter(|&cell| matches!(cell, Cell::Number(_)) && Some(cell) != value).count();
+        assert_eq!(numbers, if name == "pvt_show_two_data_fields" { 5 } else { 0 }, "{name}: {shown:?}");
     }
 }
 
@@ -2252,7 +2258,7 @@ fn dc_8wp_10__pivot_precision_uses_the_same_path_in_both_numeric_modes() {
 
 #[test]
 /// Native-only: checks refusal through a captured workbook and the host refresh command.
-fn dc_8wp_10__relative_percentage_with_zero_base_refuses_without_writing() {
+fn dc_8wp_10__relative_percentage_of_a_zero_base_is_an_error() {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(
         include_bytes!("fixtures/pivot/m1-calculation/built.xlsx").to_vec(),
     ));
@@ -2293,7 +2299,6 @@ fn dc_8wp_10__relative_percentage_with_zero_base_refuses_without_writing() {
                 .map(|table| (*sheet, table.part.clone()))
         })
         .unwrap();
-    let before = held(&book, sheet, 6, 12);
     let receipt = book.dispatch(SkinIntent::Command(
         calc_host::WorkbookCommand::PivotRefresh {
             sheet,
@@ -2301,8 +2306,20 @@ fn dc_8wp_10__relative_percentage_with_zero_base_refuses_without_writing() {
             part,
         },
     ));
-    assert!(!receipt.accepted(), "{receipt:?}");
-    assert_eq!(held(&book, sheet, 6, 12), before);
+    assert!(receipt.accepted(), "{:?}", receipt.error);
+    // East has zero for Alpha and Beta and nothing for Gamma. A total over zero is #DIV/0!, a missing one #NULL!, and
+    // nothing shows where only the base is missing (measured on `P_zpercentof` in `forms3.xlsx`, dc-2y7n7).
+    let after = held(&book, sheet, 6, 12);
+    for (row, shown) in [(5, "//-/"), (6, "//0/"), (7, "//0/"), (8, "//-/"), (9, "/00/")] {
+        for (column, shown) in "BCDE".chars().zip(shown.chars()) {
+            let error = match shown {
+                '/' => Some(Cell::Error("#DIV/0!".into())),
+                '0' => Some(Cell::Error("#NULL!".into())),
+                _ => None,
+            };
+            assert_eq!(after.get(&format!("{column}{row}")), error.as_ref(), "{column}{row}");
+        }
+    }
 }
 
 #[test]

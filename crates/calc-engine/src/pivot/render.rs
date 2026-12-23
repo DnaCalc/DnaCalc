@@ -12,6 +12,35 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
             "Grouped, calculated, filtered or extended pivot layouts are not modelled",
         ));
     }
+    if table.is_frame() {
+        return plain::frame(table, cache, snapshot);
+    }
+    let mut layout = match measured(table, cache, snapshot) {
+        Ok(layout) => layout,
+        // What the measured shapes leave is laid out field by field.
+        Err(issue) => plain::layout(table, cache, snapshot).map_err(|_| issue)?,
+    };
+    if truthy(table.attributes.get("showError"), false) {
+        let caption = table
+            .attributes
+            .get("errorCaption")
+            .ok_or_else(|| bad("An error caption is required for this display setting"))?;
+        for value in layout.cells.values_mut() {
+            if matches!(value.core_ref(), calc_value::CoreRef::Error(_)) {
+                *value = CalcValue::text(ExcelText::from_utf16_code_units(
+                    caption.encode_utf16().collect(),
+                ));
+            }
+        }
+    }
+    Ok(layout)
+}
+
+/// The shapes that were measured one by one.
+fn measured(table: &PivotTable, cache: &PivotCache, snapshot: &PivotSnapshot) -> Result<PivotLayout, PivotIssue> {
+    if !truthy(table.attributes.get("showHeaders"), true) {
+        return Err(refusal(&table.part, "Hidden field headers are laid out field by field"));
+    }
     // M7 captures a compact labels-only report with one field on each axis.
     if table.data_fields.is_empty()
         && (table.row_fields.len() != 1
@@ -30,23 +59,9 @@ pub fn layout(table: &PivotTable, cache: &PivotCache) -> Result<PivotLayout, Piv
                 field.sort_measure.is_some() || field.items.iter().any(|item| item.hidden)
             }))
     {
-        return Err(bad("This labels-only pivot layout is not modelled"));
+        return Err(refusal(&table.part, "This labels-only pivot layout is not modelled"));
     }
-    let mut layout = render_axes(table, cache, snapshot)?;
-    if truthy(table.attributes.get("showError"), false) {
-        let caption = table
-            .attributes
-            .get("errorCaption")
-            .ok_or_else(|| bad("An error caption is required for this display setting"))?;
-        for value in layout.cells.values_mut() {
-            if matches!(value.core_ref(), calc_value::CoreRef::Error(_)) {
-                *value = CalcValue::text(ExcelText::from_utf16_code_units(
-                    caption.encode_utf16().collect(),
-                ));
-            }
-        }
-    }
-    Ok(layout)
+    render_axes(table, cache, snapshot)
 }
 
 pub(super) fn truthy(value: Option<&String>, default: bool) -> bool {

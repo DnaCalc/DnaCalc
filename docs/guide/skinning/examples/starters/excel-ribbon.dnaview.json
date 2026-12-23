@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "ce37455b66427df5",
+      "revision": "f5b27a0d22d25002",
       "tabs": [
         {
           "command": "file.page",
@@ -5742,18 +5742,24 @@
               "captioned": true,
               "children": [
                 {
-                  "command": "calc.refresh-all",
                   "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.RefreshAll",
                   "keytip": "A",
                   "kind": "button",
-                  "label": "Refresh All"
+                  "label": "Refresh All",
+                  "unavailable": {
+                    "owner": "dc-sei2d",
+                    "reason": "No command is bound to it yet"
+                  }
                 },
                 {
-                  "command": "inspector.refresh-pivot",
                   "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.Refresh",
                   "keytip": "R",
                   "kind": "button",
-                  "label": "Refresh"
+                  "label": "Refresh",
+                  "unavailable": {
+                    "owner": "dc-sei2d",
+                    "reason": "No command is bound to it yet"
+                  }
                 },
                 {
                   "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu.RefreshStatus",
@@ -5786,11 +5792,10 @@
                   }
                 }
               ],
-              "command": "calc.refresh-all",
               "icon": "refresh",
               "id": "TabData.GroupDataQueriesAndConnectionsWorkbookLinks.RefreshAllMenu",
               "keytip": "R",
-              "kind": "split",
+              "kind": "menu",
               "label": "Refresh All",
               "line": "tall"
             },
