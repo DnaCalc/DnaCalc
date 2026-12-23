@@ -948,7 +948,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 334);
+        assert_eq!(profile.office_ids().len(), 356);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1141,6 +1141,9 @@ mod tests {
         assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 8 + 4 + 4);
         let (pictures, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPictureToolsFormat/"));
         assert_eq!(pictures.len(), 11 + 9 + 8 + 4);
+        // The PivotTable styles that are drawn.
+        let (pivots, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPivotTableToolsDesign/GroupPivotTableStyles/"));
+        assert_eq!(pivots.len(), 5 + 5 + 3);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
         assert_eq!(own.len(), 1 + 7 * 10 + 9 + 3);
         // Check boxes on a contextual tab stand three high.

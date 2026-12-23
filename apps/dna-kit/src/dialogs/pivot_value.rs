@@ -140,7 +140,7 @@ mod tests {
         };
         let mut state = State::new((FAMILY.spec)(&target), []);
         state.set_text(HELD, serde_json::to_string(&(facts, 0usize)).unwrap());
-        state.set_text(NAME, "Sum of Amount".into());
+        state.set_text(NAME, "Sum of Amount");
         state.set_choice(SUMMARY, "average");
         (FAMILY.changed)(&mut state, SUMMARY);
         assert_eq!(state.text(NAME), "Average of Amount");
@@ -154,11 +154,11 @@ mod tests {
         let average = PivotValue { held: Some(0), field: 1, summary: PivotSummary::Average, caption: String::new() };
         assert_eq!(asked(&state), Ok(average.clone()));
         // A name of the person's own stays.
-        state.set_text(NAME, "Typical".into());
+        state.set_text(NAME, "Typical");
         state.set_choice(SUMMARY, "max");
         (FAMILY.changed)(&mut state, SUMMARY);
         assert_eq!(asked(&state), Ok(PivotValue { summary: PivotSummary::Max, caption: "Typical".into(), ..average }));
-        state.set_text(NAME, "amount".into());
+        state.set_text(NAME, "amount");
         assert_eq!(asked(&state), Err::<_, String>("PivotTable field name already exists.".into()));
     }
 }

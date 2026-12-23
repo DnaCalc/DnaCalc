@@ -188,7 +188,7 @@ mod tests {
         };
         let mut state = State::new((FAMILY.spec)(&target), []);
         state.set_text(SHEETS, format!("{}\tData\n{}\tBob's place", sheet_value(Sheet(0, 1)), sheet_value(Sheet(1, 1))));
-        state.set_text(RANGE, "Data!$A$1:$C$9".into());
+        state.set_text(RANGE, "Data!$A$1:$C$9");
         state.set_choice(PLACE, NEW);
         let asked = |state: &State| match (FAMILY.commit)(state, &target)? {
             Commit::Edit(batch) => match &batch.changes[..] {
@@ -201,11 +201,11 @@ mod tests {
         assert_eq!(asked(&state), Ok((source, None)));
         state.set_choice(PLACE, HERE);
         assert_eq!(asked(&state), Err::<_, String>("Reference isn't valid.".into()));
-        state.set_text(LOCATION, "'bob''s place'!$E$3".into());
+        state.set_text(LOCATION, "'bob''s place'!$E$3");
         assert_eq!(asked(&state), Ok((source, Some(Key(1, 1, 3, 5)))));
-        state.set_text(LOCATION, "E3:F4".into());
+        state.set_text(LOCATION, "E3:F4");
         assert_eq!(asked(&state), Err::<_, String>("Reference isn't valid.".into()));
-        state.set_text(RANGE, "Nowhere!A1:B2".into());
+        state.set_text(RANGE, "Nowhere!A1:B2");
         assert_eq!(asked(&state), Err::<_, String>("Data source reference is not valid.".into()));
     }
 }
