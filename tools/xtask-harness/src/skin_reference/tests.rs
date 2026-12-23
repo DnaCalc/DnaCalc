@@ -59,11 +59,13 @@ fn dc_ceqxn__every_installed_block_slot_command_and_panel_is_in_the_catalogue() 
         }
     }
     // The catalogue adds one member to what the installation says of a command: the line from the notes file.
+    // Every command has one.
     let notes = read_json(&root, NOTES).unwrap();
     for (theirs, ours) in installed["commands"].as_array().unwrap().iter().zip(catalogue["commands"].as_array().unwrap()) {
         let mut ours = ours.clone();
         let does = ours.as_object_mut().unwrap().remove("does").unwrap_or(Value::Null);
         assert_eq!(*theirs, ours);
+        assert!(does.as_str().is_some_and(|line| !line.trim().is_empty()), "{theirs} says nothing of what it does");
         assert_eq!(does, notes[theirs["id"].as_str().unwrap()], "{theirs}");
         assert!(readable.contains(&format!("| `{}` |", theirs["id"].as_str().unwrap())), "{theirs}");
     }

@@ -122,30 +122,30 @@ A browser and the system keep some chords for themselves, and those never reach 
 
 ## Commands
 
-488 of 640 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
+640 of 640 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
 
 | Command | Label | What it does | Arguments | Runs when | State | Keys (layer) | Office | Needs |
 |---|---|---|---|---|---|---|---|---|
-| `app.apply-inputs` | Apply inputs |  |  | view:app && writable |  |  |  |  |
-| `app.close-print` | Close print options |  |  | view:app |  |  |  |  |
-| `app.commit-input` | Apply this input |  | `{}` | view:app && writable |  |  |  |  |
-| `app.discard-inputs` | Discard input drafts |  |  | view:app |  |  |  |  |
-| `app.discard-preview` | Discard the App preview |  |  | view:app |  |  |  |  |
-| `app.draft-from-file` | Draft App from file |  |  | view:app && writable |  |  |  |  |
-| `app.draft-input` | Draft an input |  | `{}` | view:app && writable |  |  |  |  |
-| `app.keep-preview` | Keep the App page for file |  |  | view:app && !editing && writable |  |  |  |  |
-| `app.pin-baseline` | Pin current as baseline |  |  | view:app |  |  |  |  |
-| `app.preview-inputs` | Calculate trial inputs |  |  | view:app && !editing |  |  |  |  |
-| `app.print-options` | Print executive summary |  |  | view:app && !editing |  | Ctrl+P (view) |  |  |
-| `app.print-report` | Print report |  |  | view:app |  |  |  |  |
-| `app.refresh-print` | Refresh print preview |  |  | view:app |  |  |  |  |
-| `app.report-annual` | Include annual summary |  |  | view:app |  |  |  |  |
-| `app.report-full` | Include full schedule |  |  | view:app |  |  |  |  |
-| `app.report-summary` | Executive summary only |  |  | view:app |  |  |  |  |
-| `app.reset-inputs` | Reset to opening inputs |  |  | view:app && writable |  |  |  |  |
-| `app.review-scenario` | Review saved scenario |  | `{}` | view:app && writable |  |  |  |  |
-| `app.save-scenario` | Save as scenario |  | `{}` | view:app && writable |  |  |  |  |
-| `app.try-page` | Try on an App page |  | `{}` | !editing |  |  |  |  |
+| `app.apply-inputs` | Apply inputs | Enters every drafted input of the page into the workbook. |  | view:app && writable |  |  |  |  |
+| `app.close-print` | Close print options | Closes the report's print preview. |  | view:app |  |  |  |  |
+| `app.commit-input` | Apply this input | Enters the draft of the page input named in the argument into its cell. | `{}` | view:app && writable |  |  |  |  |
+| `app.discard-inputs` | Discard input drafts | Drops the drafted inputs of the page. |  | view:app |  |  |  |  |
+| `app.discard-preview` | Discard the App preview | Drops the App page that is tried on. The workbook is not changed. |  | view:app |  |  |  |  |
+| `app.draft-from-file` | Draft App from file | Reads the workbook for cells that are certainly inputs and opens the Forms maker with a draft page made from them. |  | view:app && writable |  |  |  |  |
+| `app.draft-input` | Draft an input | Holds a value typed into a page input as a draft. The arguments name the input and the text. | `{}` | view:app && writable |  |  |  |  |
+| `app.keep-preview` | Keep the App page for file | Saves the App page that is tried on into the workbook. |  | view:app && !editing && writable |  |  |  |  |
+| `app.pin-baseline` | Pin current as baseline | Keeps the current values of the page's outputs and charts as the baseline they are compared with. |  | view:app |  |  |  |  |
+| `app.preview-inputs` | Calculate trial inputs | Calculates what the trial values typed into a tried-on page would give, without changing the workbook. |  | view:app && !editing |  |  |  |  |
+| `app.print-options` | Print executive summary | Opens the print preview of the page's report, as the executive summary. |  | view:app && !editing |  | Ctrl+P (view) |  |  |
+| `app.print-report` | Print report | Prints the report that the preview shows. |  | view:app |  |  |  |  |
+| `app.refresh-print` | Refresh print preview | Draws the report's print preview again from the page as it is now. |  | view:app |  |  |  |  |
+| `app.report-annual` | Include annual summary | In the print preview, includes the annual summary in the report. |  | view:app |  |  |  |  |
+| `app.report-full` | Include full schedule | In the print preview, includes the full schedule in the report. |  | view:app |  |  |  |  |
+| `app.report-summary` | Executive summary only | In the print preview, prints the executive summary only. |  | view:app |  |  |  |  |
+| `app.reset-inputs` | Reset to opening inputs | Puts the page's worksheet inputs back to the values the workbook was opened with, and drops the input drafts. |  | view:app && writable |  |  |  |  |
+| `app.review-scenario` | Review saved scenario | Proposes showing the saved scenario given as the argument. The change waits for review; input drafts must be applied or discarded first. | `{}` | view:app && writable |  |  |  |  |
+| `app.save-scenario` | Save as scenario | Proposes saving the page's inputs as a scenario under the name given as the argument. The change waits for review. | `{}` | view:app && writable |  |  |  |  |
+| `app.try-page` | Try on an App page | Tries on the App page given as the argument, a dna.page/1 declaration, without saving it, and shows the App view. Refused when the page is not valid or a change is in progress. | `{}` | !editing |  |  |  |  |
 | `arrange.apply` | Apply the arranged views | Saves the draft made in the Arrange views editor, and the window follows it. |  | !editing |  |  |  |  |
 | `arrange.cancel` | Cancel arranging the views | Forgets the draft made in the Arrange views editor. Nothing it changed was in the window or the settings. |  |  |  |  |  |  |
 | `arrange.close-window` | Close the window | Closes the window, where the program that started it can. A browser page says to close the tab. |  |  |  |  |  |  |
@@ -311,28 +311,28 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `file.replace-workbook` | Discard changes and open the selected workbook | Answers the question asked before an edited workbook is replaced: its changes are dropped and the other workbook opens. |  | !editing |  |  |  |  |
 | `file.save` | Save | Saves to the file the workbook came from. A browser page cannot and says so; Save As downloads a copy there. |  | mode:ready |  | Ctrl+S (view) | FileSave |  |
 | `file.save-as` | Save As | Saves under a name the person gives. In a browser page it downloads a copy. |  | mode:ready |  | F12 (view) | FileSaveAs |  |
-| `forms.add-cell` | Add selected cell to page |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.add-chart` | Add chart to App page |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.add-excerpt` | Add notebook excerpt |  |  | view:forms && writable |  |  |  |  |
-| `forms.add-prose` | Add report prose |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.add-scenario-picker` | Add scenario picker |  |  | view:forms && writable |  |  |  |  |
-| `forms.add-table` | Add table to App page |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.bind-annual-summary` | Bind annual summary range |  |  | view:forms && writable |  |  |  |  |
-| `forms.create` | Create App page |  |  | view:forms && writable |  |  |  |  |
-| `forms.discard-draft` | Discard App draft |  |  | view:forms |  |  |  |  |
-| `forms.keep-draft` | Keep App draft |  |  | view:forms && writable |  |  |  |  |
-| `forms.label-part` | Set control label |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.move-part-down` | Move control later |  |  | view:forms && writable |  |  |  |  |
-| `forms.move-part-up` | Move control earlier |  |  | view:forms && writable |  |  |  |  |
-| `forms.pick-cell` | Pick worksheet cell |  | `{}` | view:forms |  |  |  |  |
-| `forms.prefer-app` | Suggest App with this workbook |  |  | view:forms && writable |  |  |  |  |
-| `forms.prefer-classic` | Stop suggesting App with this workbook |  |  | view:forms && writable |  |  |  |  |
-| `forms.rebind-part` | Bind to selected cell |  |  | view:forms && writable |  |  |  |  |
-| `forms.remove-part` | Remove control |  |  | view:forms && writable |  |  |  |  |
-| `forms.select-part` | Select a control |  | `{}` | view:forms |  |  |  |  |
-| `forms.title` | Set page title |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.toggle-input` | Change input behaviour |  |  | view:forms && writable |  |  |  |  |
-| `forms.toggle-picker` | Classic Companion |  |  | view:forms |  |  |  |  |
+| `forms.add-cell` | Add selected cell to page | Adds a control for the selected cell to the App page, with the label given as the argument; or for the cell that the rail offers, given as an object. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.add-chart` | Add chart to App page | Adds the worksheet chart given as the argument to the App page. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.add-excerpt` | Add notebook excerpt | Adds the one selected range of Notebook output cells to the App page. |  | view:forms && writable |  |  |  |  |
+| `forms.add-prose` | Add report prose | Adds report text to the App page, given as text in the arguments. With bind_selected, {=value} in the text shows the active cell's result. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.add-scenario-picker` | Add scenario picker | Adds a scenario picker to the App page. |  | view:forms && writable |  |  |  |  |
+| `forms.add-table` | Add table to App page | Adds the worksheet table given as the argument to the App page. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.bind-annual-summary` | Bind annual summary range | Binds the chosen data frame's annual summary to the one selected range. |  | view:forms && writable |  |  |  |  |
+| `forms.create` | Create App page | Gives the workbook an empty App page. Refused when it already has one. |  | view:forms && writable |  |  |  |  |
+| `forms.discard-draft` | Discard App draft | Drops the drafted App page. |  | view:forms |  |  |  |  |
+| `forms.keep-draft` | Keep App draft | Saves the drafted App page into the workbook. |  | view:forms && writable |  |  |  |  |
+| `forms.label-part` | Set control label | Gives the chosen control the label in the argument. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.move-part-down` | Move control later | Moves the chosen control one place later in its layout. |  | view:forms && writable |  |  |  |  |
+| `forms.move-part-up` | Move control earlier | Moves the chosen control one place earlier in its layout. |  | view:forms && writable |  |  |  |  |
+| `forms.pick-cell` | Pick worksheet cell | Selects the worksheet cell given as the argument, from the Forms maker's worksheet beside the page. | `{}` | view:forms |  |  |  |  |
+| `forms.prefer-app` | Suggest App with this workbook | Makes the workbook suggest the App view to whoever opens it. |  | view:forms && writable |  |  |  |  |
+| `forms.prefer-classic` | Stop suggesting App with this workbook | Stops the workbook suggesting the App view. |  | view:forms && writable |  |  |  |  |
+| `forms.rebind-part` | Bind to selected cell | Binds the chosen input or value control to the selected cell. |  | view:forms && writable |  |  |  |  |
+| `forms.remove-part` | Remove control | Takes the chosen control off the App page. |  | view:forms && writable |  |  |  |  |
+| `forms.select-part` | Select a control | Chooses the control of the App page named in the argument, for the commands that change one control. | `{}` | view:forms |  |  |  |  |
+| `forms.title` | Set page title | Sets the title of the App page to the text given as the argument. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.toggle-input` | Change input behaviour | Switches the App page between entering each input at once and holding inputs until Apply. Refused while input drafts are pending in App. |  | view:forms && writable |  |  |  |  |
+| `forms.toggle-picker` | Classic Companion | Shows a Classic worksheet beside the Forms maker, to pick cells from, or hides it. |  | view:forms |  |  |  |  |
 | `grid.add-selection` | Add cell to selection | Extends the selection to the cell given as the argument. | `{}` | block:grid && mode:ready |  |  |  |  |
 | `grid.add-selection-mode` | Add to Selection | Turns Add to Selection on or off. While it is on, the keys move a second range that is added to what is selected. |  | block:grid && mode:ready |  | Shift+F8 (view) |  |  |
 | `grid.align-bottom` | Bottom Align | Aligns the selected cells to the bottom. |  | block:grid && mode:ready && writable | vertical:bottom |  | AlignBottomExcel |  |
@@ -583,117 +583,117 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.zoom` | Zoom | Sets the zoom of the active sheet: a whole percentage from 10 to 400, as a number or as text with or without %. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | zoom |  | ZoomClassic, ZoomCurrent100 |  |
 | `grid.zoom-in` | Zoom Worksheet In | Steps the zoom of the active sheet inward. |  | block:grid && mode:ready && writable | zoom |  |  |  |
 | `grid.zoom-out` | Zoom Worksheet Out | Steps the zoom of the active sheet outward. |  | block:grid && mode:ready && writable | zoom |  |  |  |
-| `inspector.atlas` | Toggle Sheet Atlas |  |  |  |  |  |  |  |
-| `inspector.audit-print` | Print audit |  |  | !editing |  | Ctrl+P (view) |  |  |
-| `inspector.back` | Previous inspected cell |  |  | !editing |  | Alt+ArrowLeft (view) |  |  |
-| `inspector.calculate-observed` | Calculate and record order |  |  |  |  |  |  |  |
-| `inspector.calculation` | Calculation |  |  |  |  |  |  |  |
-| `inspector.clear-capture` | Clear signal recording |  |  |  |  |  |  |  |
-| `inspector.clear-filter` | Clear Trace filter |  |  |  |  |  |  |  |
-| `inspector.close-export` | Close export |  |  |  |  |  |  |  |
-| `inspector.copy-evidence` | Copy evidence |  |  | !editing |  | Ctrl+Shift+C (view) |  |  |
-| `inspector.copy-report` | Copy report |  | `{}` |  |  |  |  |  |
-| `inspector.dependency-close` | Collapse dependency |  | `{}` | !editing && !mode:key-tips |  | ArrowLeft (component) |  |  |
-| `inspector.dependency-next` | Next dependency sibling |  | `{}` | !editing && !mode:key-tips |  | ArrowDown (component) |  |  |
-| `inspector.dependency-open` | Expand dependency |  | `{}` | !editing && !mode:key-tips |  | ArrowRight (component) |  |  |
-| `inspector.dependency-previous` | Previous dependency sibling |  | `{}` | !editing && !mode:key-tips |  | ArrowUp (component) |  |  |
-| `inspector.dependency-reveal` | Reveal dependency source |  | `{}` | !editing && !mode:key-tips |  | Enter (component) |  |  |
-| `inspector.dependency-toggle` | Toggle dependency branch |  | `{}` | !editing && !mode:key-tips |  |  |  |  |
-| `inspector.dependents` | Dependents |  |  |  |  |  |  |  |
-| `inspector.details` | Cell details |  |  |  |  |  |  |  |
-| `inspector.dock` | Inspector panel |  |  |  |  |  |  |  |
-| `inspector.dock-side` | Move Inspector panel |  |  |  |  |  |  |  |
-| `inspector.enlarge` | Enlarge Inspector |  |  |  |  |  |  |  |
-| `inspector.filter` | Show rows from Trace |  | `{}` |  |  |  |  |  |
-| `inspector.filter-page` | Change Trace rows |  | `{}` |  |  |  |  |  |
-| `inspector.full-dossier` | Full Workbook Audit Dossier |  |  |  |  |  |  |  |
-| `inspector.inspect-pivot` | Inspect PivotTable cache |  | `{}` |  |  |  |  |  |
-| `inspector.live` | Live |  |  |  |  |  |  |  |
-| `inspector.note-put` | Save finding |  | `{}` | !editing && writable |  |  |  |  |
-| `inspector.notes` | Inspector notes |  |  |  |  |  |  |  |
-| `inspector.overview` | Overview |  |  |  |  |  |  |  |
-| `inspector.pause-capture` | Pause signal capture |  |  |  |  |  |  |  |
-| `inspector.pin-signal` | Watch selected cell |  |  |  |  |  |  |  |
-| `inspector.precedents` | Precedents |  |  |  |  |  |  |  |
-| `inspector.print-report` | Print report |  | `{}` |  |  |  |  |  |
-| `inspector.record` | Record signal |  |  |  |  |  |  |  |
-| `inspector.refresh-pivot` | Refresh PivotTable |  | `{}` | writable && !editing |  | Alt+F5 (view) |  |  |
-| `inspector.repair` | Preview single-cell repair |  | `{}` | !editing && writable |  |  |  |  |
-| `inspector.repair-run` | Preview matching formula repairs |  | `{}` | !editing && writable |  |  |  |  |
-| `inspector.replay` | Replay signal |  | `{}` |  |  |  |  |  |
-| `inspector.reveal` | Reveal source |  | `{}` |  |  |  |  |  |
-| `inspector.trace` | Trace contributions |  |  | !editing |  | Alt+Shift+T (view) |  |  |
-| `inspector.trace.visibility` | Set Trace panel visibility |  | `{}` | !editing |  |  |  |  |
-| `inspector.watch-topic` | Watch RTD topic |  | `{}` |  |  |  |  |  |
+| `inspector.atlas` | Toggle Sheet Atlas | Opens the Sheet Dependency Atlas in the Inspector, or closes it. |  |  |  |  |  |  |
+| `inspector.audit-print` | Print audit | Gathers the evidence for the selected source as a report to print. The Inspector must be on show. |  | !editing |  | Ctrl+P (view) |  |  |
+| `inspector.back` | Previous inspected cell | Selects the cell that was inspected before the last Reveal, in the same workbook. |  | !editing |  | Alt+ArrowLeft (view) |  |  |
+| `inspector.calculate-observed` | Calculate and record order | Asks the workbook to calculate and record the order in which cells were calculated. |  |  |  |  |  |  |
+| `inspector.calculation` | Calculation | Shows the Inspector's Calculation tab. Opens the panel when it is not on show. |  |  |  |  |  |  |
+| `inspector.clear-capture` | Clear signal recording | Clears what was recorded for the watched signal. |  |  |  |  |  |  |
+| `inspector.clear-filter` | Clear Trace filter | Closes the list of rows opened from the trace. |  |  |  |  |  |  |
+| `inspector.close-export` | Close export | Closes the open evidence report. |  |  |  |  |  |  |
+| `inspector.copy-evidence` | Copy evidence | Gathers the evidence for the selected source, to copy as text. The Inspector must be on show. |  | !editing |  | Ctrl+Shift+C (view) |  |  |
+| `inspector.copy-report` | Copy report | Copies the report text given as the argument to the clipboard. | `{}` |  |  |  |  |  |
+| `inspector.dependency-close` | Collapse dependency | In the dependency tree, closes the branch at the focus; on a closed one it moves to its parent. | `{}` | !editing && !mode:key-tips |  | ArrowLeft (component) |  |  |
+| `inspector.dependency-next` | Next dependency sibling | In the dependency tree, moves to the next entry on the same level. | `{}` | !editing && !mode:key-tips |  | ArrowDown (component) |  |  |
+| `inspector.dependency-open` | Expand dependency | In the dependency tree, opens the branch at the focus; on an open branch it moves to its first entry. | `{}` | !editing && !mode:key-tips |  | ArrowRight (component) |  |  |
+| `inspector.dependency-previous` | Previous dependency sibling | In the dependency tree, moves to the entry before on the same level. | `{}` | !editing && !mode:key-tips |  | ArrowUp (component) |  |  |
+| `inspector.dependency-reveal` | Reveal dependency source | In the dependency tree, goes to the source of the entry at the focus. | `{}` | !editing && !mode:key-tips |  | Enter (component) |  |  |
+| `inspector.dependency-toggle` | Toggle dependency branch | In the dependency tree, opens or closes the branch at the focus, or the one named in the argument. | `{}` | !editing && !mode:key-tips |  |  |  |  |
+| `inspector.dependents` | Dependents | Shows the Inspector's Dependents tab: what reads the inspected cell. Opens the panel when it is not on show. |  |  |  |  |  |  |
+| `inspector.details` | Cell details | Opens the cell details in the Inspector, or closes them. |  |  |  |  |  |  |
+| `inspector.dock` | Inspector panel | Opens the Inspector as a panel beside the view, or closes that panel. |  |  |  |  |  |  |
+| `inspector.dock-side` | Move Inspector panel | Moves the Inspector panel to the other side; opens it on the right when it is closed. |  |  |  |  |  |  |
+| `inspector.enlarge` | Enlarge Inspector | Switches to the Inspector view, which fills the stage. |  |  |  |  |  |  |
+| `inspector.filter` | Show rows from Trace | Lists the rows behind one line of the contributions trace. The arguments name the inspected cell and the line; refused when the inspected cell changed. | `{}` |  |  |  |  |  |
+| `inspector.filter-page` | Change Trace rows | Shows the trace's rows from the offset given as the argument. | `{}` |  |  |  |  |  |
+| `inspector.full-dossier` | Full Workbook Audit Dossier | Widens the open report to the Full Workbook Audit Dossier. |  |  |  |  |  |  |
+| `inspector.inspect-pivot` | Inspect PivotTable cache | Shows the cache of the PivotTable at the cell given as the argument, or hides it when it is the one on show. | `{}` |  |  |  |  |  |
+| `inspector.live` | Live | Shows the Inspector's Live tab, for live sources. Opens the panel when it is not on show. |  |  |  |  |  |  |
+| `inspector.note-put` | Save finding | Saves a finding about the inspected cell, new or changed, with the workbook's presentation. Refused when the cell or the workbook changed since the note was opened, or the text is empty. | `{}` | !editing && writable |  |  |  |  |
+| `inspector.notes` | Inspector notes | Opens the Inspector's notes, or closes them. |  |  |  |  |  |  |
+| `inspector.overview` | Overview | Shows the Inspector's Overview tab, opening the Inspector panel on the right when it is not on show. |  |  |  |  |  |  |
+| `inspector.pause-capture` | Pause signal capture | Pauses the recording of the watched signal. What was recorded stays. |  |  |  |  |  |  |
+| `inspector.pin-signal` | Watch selected cell | Chooses the active cell as the signal that the Live tab watches. |  |  |  |  |  |  |
+| `inspector.precedents` | Precedents | Shows the Inspector's Precedents tab: what the inspected cell reads. Opens the panel when it is not on show. |  |  |  |  |  |  |
+| `inspector.print-report` | Print report | Prints the report text given as the argument. | `{}` |  |  |  |  |  |
+| `inspector.record` | Record signal | Starts recording the watched signal; with none chosen it takes the active cell. |  |  |  |  |  |  |
+| `inspector.refresh-pivot` | Refresh PivotTable | Refreshes the PivotTable at the active cell, or the one named in the arguments with the revision it was read at. | `{}` | writable && !editing |  | Alt+F5 (view) |  |  |
+| `inspector.repair` | Preview single-cell repair | Proposes replacing the formula of the inspected cell: the arguments give the cell, the formula it has, the new one and the revision. The change waits for review. | `{}` | !editing && writable |  |  |  |  |
+| `inspector.repair-run` | Preview matching formula repairs | Proposes the same formula replacement for the run of matching formulas given in the arguments. The change waits for review. | `{}` | !editing && writable |  |  |  |  |
+| `inspector.replay` | Replay signal | Shows the recorded sample at the position given as the argument; with no position it returns to the present. | `{}` |  |  |  |  |  |
+| `inspector.reveal` | Reveal source | Selects the cell given as the argument and remembers where the selection was, for Back. | `{}` |  |  |  |  |  |
+| `inspector.trace` | Trace contributions | Shows how the inspected cell's value is made up, on the Precedents tab. Opens the panel when it is not on show. |  | !editing |  | Alt+Shift+T (view) |  |  |
+| `inspector.trace.visibility` | Set Trace panel visibility | With the argument true, shows the contributions trace; with false, closes the Inspector panel when the trace is what it shows. | `{}` | !editing |  |  |  |  |
+| `inspector.watch-topic` | Watch RTD topic | Chooses the RTD topic given in the arguments as the signal that the Live tab watches. | `{}` |  |  |  |  |  |
 | `macro.review` | Run macro… | Opens the macro card on a procedure, to be reviewed before it runs. The argument is Module.Procedure, or null to ask for one. | `{"type":["null","string"]}` | !editing |  |  |  |  |
-| `map.back` | Zoom out of map |  |  | view:map && mode:ready |  | - (view) |  |  |
-| `map.companion` | Classic companion |  |  | view:map |  | Ctrl+Alt+0 (view), Alt+Shift+0 (view) |  |  |
-| `map.connections` | Show connections list |  |  | view:map |  |  |  |  |
-| `map.drill` | Drill into map |  |  | view:map && mode:ready |  | Enter (view), + (view) |  |  |
-| `map.expand-all` | Expand all formulas |  |  | view:map |  |  |  |  |
-| `map.inventory` | Show sheet inventory |  |  | view:map |  |  |  |  |
-| `map.node-page` | Page through map items |  | `{}` | view:map |  |  |  |  |
-| `map.open` | Open map scope |  | `{}` | view:map |  |  |  |  |
-| `map.replace` | Preview port rewire |  | `{}` | view:map && mode:ready && writable |  |  |  |  |
-| `map.rewire` | Choose formula operand |  |  | view:map && mode:ready && writable |  | W (view) |  |  |
-| `map.select` | Select worksheet cell |  | `{}` | view:map |  |  |  |  |
-| `map.wire-page` | Page through connections |  | `{}` | view:map |  |  |  |  |
-| `notebook.add-chart` | Add linked chart |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.add-control` | Add linked input |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.anchor-reference` | Cycle reference anchors |  | `{}` | view:notebook && editing && writable |  | F4 (view) |  |  |
-| `notebook.author` | Add formula |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.author-columns` | Set array lane width |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.author-lambda` | Define function |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.blank` | Blank notebook |  | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.cancel-formula` | Cancel new formula |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.cancel-function` | Cancel new function |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.cancel-prose` | Cancel Markdown edit |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.chart-sheet` | Choose chart worksheet |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.code` | Convert cell to formula |  | `{}` | view:notebook && mode:notebook-command && writable |  | Y (view) |  |  |
-| `notebook.complete` | Show formula completions |  | `{}` | view:notebook && editing && writable |  | Ctrl+Space (view) |  |  |
-| `notebook.copy` | Copy cell |  | `{}` | view:notebook && mode:notebook-command |  | C (view) |  |  |
-| `notebook.cut` | Cut cell |  | `{}` | view:notebook && mode:notebook-command && writable |  | X (view) |  |  |
-| `notebook.delete` | Delete cell |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.delete-key` | Delete cell (press D twice) |  | `{}` | view:notebook && mode:notebook-command && writable |  | D (view) |  |  |
-| `notebook.draft` | Draft from workbook structure |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.edit` | Edit cell |  | `{}` | view:notebook && mode:notebook-command && writable |  | Enter (view), F2 (view) |  |  |
-| `notebook.evaluate-part` | Evaluate formula selection |  | `{}` | view:notebook && editing && writable |  | F9 (view) |  |  |
-| `notebook.focus` | Focus notebook cell |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.fold` | Fold or unfold output |  | `{}` | view:notebook && mode:notebook-command && writable |  | O (view) |  |  |
-| `notebook.follow-source` | Go to workbook source |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.insert-above` | Insert formula slot above |  | `{}` | view:notebook && mode:notebook-command && writable |  | A (view) |  |  |
-| `notebook.insert-below` | Insert formula slot below |  | `{}` | view:notebook && mode:notebook-command && writable |  | B (view) |  |  |
-| `notebook.inserter` | Open or close block inserter |  | `{}` | view:notebook && mode:notebook-command && writable |  | / (view) |  |  |
-| `notebook.jump` | Go to an inline value source |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.keep` | Keep notebook draft |  | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.layout` | Switch Vertical or Pipeline layout |  | `{}` | view:notebook && writable |  | Alt+P (view) |  |  |
-| `notebook.lines` | Toggle line numbers |  | `{}` | view:notebook && mode:notebook-command && writable |  | L (view) |  |  |
-| `notebook.link` | Start with selected cells |  | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.markdown` | Convert cell to Markdown |  | `{}` | view:notebook && mode:notebook-command && writable |  | M (view) |  |  |
-| `notebook.move-down` | Move cell down |  | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowDown (view) |  |  |
-| `notebook.move-lane` | Review spill lane move |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.move-obstruction` | Review spill obstruction move |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.move-up` | Move cell up |  | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowUp (view) |  |  |
-| `notebook.name-output` | Name formula output |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.new-formula` | New formula |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.new-function` | New function |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.next` | Next cell |  | `{}` | view:notebook && mode:notebook-command |  | ArrowDown (view), J (view) |  |  |
-| `notebook.paste` | Paste cell below |  | `{}` | view:notebook && mode:notebook-command && writable |  | V (view) |  |  |
-| `notebook.previous` | Previous cell |  | `{}` | view:notebook && mode:notebook-command |  | ArrowUp (view), K (view) |  |  |
-| `notebook.prose-above` | Insert Markdown above |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.prose-below` | Insert Markdown below |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.reveal` | Reveal cell in Classic |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.revert` | Revert cell |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.rows-limit` | Change rows per page |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.rows-page` | Show another page of rows |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.rows-sort` | Sort the displayed rows |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.run` | Run cell |  | `{}` | view:notebook && editing && writable |  | Ctrl+Enter (view) |  |  |
-| `notebook.run-all` | Run all held drafts |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.run-insert` | Run and insert below |  | `{}` | view:notebook && editing && writable |  | Alt+Enter (view) |  |  |
-| `notebook.run-next` | Run and advance |  | `{}` | view:notebook && editing && writable |  | Shift+Enter (view) |  |  |
-| `notebook.save-prose` | Save Markdown |  | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.set-control` | Change linked input |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.tree` | Toggle expression structure |  | `{}` | view:notebook |  |  |  |  |
+| `map.back` | Zoom out of map | Goes one level out in the map, or closes the choice of a formula's reference when that is open. |  | view:map && mode:ready |  | - (view) |  |  |
+| `map.companion` | Classic companion | Shows a Classic worksheet beside the map, or hides it. |  | view:map |  | Ctrl+Alt+0 (view), Alt+Shift+0 (view) |  |  |
+| `map.connections` | Show connections list | Shows the list of connections in the map, or hides it. |  | view:map |  |  |  |  |
+| `map.drill` | Drill into map | Goes one level deeper in the map: from the workbook to the active sheet, then to the selected block, then to an excerpt around the active cell. |  | view:map && mode:ready |  | Enter (view), + (view) |  |  |
+| `map.expand-all` | Expand all formulas | Shows every formula of the map in full. |  | view:map |  |  |  |  |
+| `map.inventory` | Show sheet inventory | Shows the sheet inventory in the map, or hides it. |  | view:map |  |  |  |  |
+| `map.node-page` | Page through map items | Shows the page of map items given as the argument. | `{}` | view:map |  |  |  |  |
+| `map.open` | Open map scope | Shows the map at the scope given as the argument: the workbook, a sheet, a block of cells or a small excerpt. For a sheet or a block the selection goes there too. | `{}` | view:map |  |  |  |  |
+| `map.replace` | Preview port rewire | Proposes replacing one reference in the selected formula with another, as the arguments say. The change waits for review. | `{}` | view:map && mode:ready && writable |  |  |  |  |
+| `map.rewire` | Choose formula operand | For the one selected formula cell, opens the choice of a reference to rewire, or closes it. |  | view:map && mode:ready && writable |  | W (view) |  |  |
+| `map.select` | Select worksheet cell | Selects the worksheet cell given as the argument. | `{}` | view:map |  |  |  |  |
+| `map.wire-page` | Page through connections | Shows the page of connections given as the argument. | `{}` | view:map |  |  |  |  |
+| `notebook.add-chart` | Add linked chart | Adds a block that shows a chart of the workbook, named in the argument. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.add-control` | Add linked input | Adds a linked input to the Notebook: a label, the address of one cell and the kind of control, given as arguments. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.anchor-reference` | Cycle reference anchors | While editing a formula, cycles the reference at the caret through its absolute and relative forms. | `{}` | view:notebook && editing && writable |  | F4 (view) |  |  |
+| `notebook.author` | Add formula | Adds the formula typed in the new formula form, at the place the workbook offers for it. The text must begin with =. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.author-columns` | Set array lane width | In the new formula form, sets how many columns are kept free for the formula's result. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.author-lambda` | Define function | Defines a function: adds a Notebook cell for it below the chosen one, with the name and formula given as arguments. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.blank` | Blank notebook | Starts the workbook's Notebook with no cells. | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.cancel-formula` | Cancel new formula | Closes the new formula form without adding anything. | `{}` | view:notebook |  |  |  |  |
+| `notebook.cancel-function` | Cancel new function | Closes the new function form without adding anything. | `{}` | view:notebook |  |  |  |  |
+| `notebook.cancel-prose` | Cancel Markdown edit | Closes the Markdown editor without saving. | `{}` | view:notebook |  |  |  |  |
+| `notebook.chart-sheet` | Choose chart worksheet | In the open block inserter, picks the worksheet whose charts are offered. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.code` | Convert cell to formula | Turns the chosen cell into a formula cell, or an empty slot when it has no worksheet source. | `{}` | view:notebook && mode:notebook-command && writable |  | Y (view) |  |  |
+| `notebook.complete` | Show formula completions | While editing a formula, shows the completions for what is being typed. | `{}` | view:notebook && editing && writable |  | Ctrl+Space (view) |  |  |
+| `notebook.copy` | Copy cell | Copies the chosen Notebook cell, for a paste in this Notebook. | `{}` | view:notebook && mode:notebook-command |  | C (view) |  |  |
+| `notebook.cut` | Cut cell | Cuts the chosen Notebook cell: takes it out and keeps it for a paste. | `{}` | view:notebook && mode:notebook-command && writable |  | X (view) |  |  |
+| `notebook.delete` | Delete cell | Deletes the chosen cell from the Notebook. A worksheet cell or name that the Notebook itself made for it is cleared too. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.delete-key` | Delete cell (press D twice) | Deletes the chosen cell on the second press in a row; the first press only arms it. | `{}` | view:notebook && mode:notebook-command && writable |  | D (view) |  |  |
+| `notebook.draft` | Draft from workbook structure | Reads the workbook's formulas and shows a draft Notebook made from them. Nothing is saved until it is kept. | `{}` | view:notebook |  |  |  |  |
+| `notebook.edit` | Edit cell | Starts editing the chosen cell: its formula, its Markdown, or the new formula form for an empty slot. A linked range is edited on its worksheet. | `{}` | view:notebook && mode:notebook-command && writable |  | Enter (view), F2 (view) |  |  |
+| `notebook.evaluate-part` | Evaluate formula selection | While editing a formula, replaces the selected part with its value. | `{}` | view:notebook && editing && writable |  | F9 (view) |  |  |
+| `notebook.focus` | Focus notebook cell | Chooses the Notebook cell named in the argument. | `{}` | view:notebook |  |  |  |  |
+| `notebook.fold` | Fold or unfold output | Folds the output of the chosen cell, or unfolds it. | `{}` | view:notebook && mode:notebook-command && writable |  | O (view) |  |  |
+| `notebook.follow-source` | Go to workbook source | Goes to the source given as the argument: the Notebook cell bound to it when there is one, otherwise the place in the workbook. | `{}` | view:notebook |  |  |  |  |
+| `notebook.insert-above` | Insert formula slot above | Adds an empty formula slot above the chosen cell. | `{}` | view:notebook && mode:notebook-command && writable |  | A (view) |  |  |
+| `notebook.insert-below` | Insert formula slot below | Adds an empty formula slot below the chosen cell. | `{}` | view:notebook && mode:notebook-command && writable |  | B (view) |  |  |
+| `notebook.inserter` | Open or close block inserter | Opens the block inserter of the Notebook, or closes it. | `{}` | view:notebook && mode:notebook-command && writable |  | / (view) |  |  |
+| `notebook.jump` | Go to an inline value source | Goes to the address given as the argument, the source of a value shown in the text. | `{}` | view:notebook |  |  |  |  |
+| `notebook.keep` | Keep notebook draft | Saves the draft as the workbook's Notebook. When the workbook changed since the draft was read, it reads again and asks for a second look first. | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.layout` | Switch Vertical or Pipeline layout | Switches the Notebook between the Vertical and the Pipeline layout. | `{}` | view:notebook && writable |  | Alt+P (view) |  |  |
+| `notebook.lines` | Toggle line numbers | Shows or hides line numbers in the chosen cell. | `{}` | view:notebook && mode:notebook-command && writable |  | L (view) |  |  |
+| `notebook.link` | Start with selected cells | Puts the selected cells, and what they read directly, into the Notebook. | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.markdown` | Convert cell to Markdown | Turns the chosen cell into a Markdown cell. | `{}` | view:notebook && mode:notebook-command && writable |  | M (view) |  |  |
+| `notebook.move-down` | Move cell down | Moves the chosen cell one place down in the Notebook. | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowDown (view) |  |  |
+| `notebook.move-lane` | Review spill lane move | Proposes moving a spilling formula to another place. The arguments name its cell and where it goes; the move waits for review. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.move-obstruction` | Review spill obstruction move | Proposes moving a cell that blocks a spilled result out of the way. The arguments name the formula's cell, the blocking cell and where it goes; the move waits for review. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.move-up` | Move cell up | Moves the chosen cell one place up in the Notebook. | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowUp (view) |  |  |
+| `notebook.name-output` | Name formula output | Gives the result of the chosen formula a defined name, when the Notebook placed that formula's cell. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.new-formula` | New formula | Opens the form for a new formula in the Notebook. Refused while another change is in progress. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.new-function` | New function | Opens the form for a new function in the Notebook. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.next` | Next cell | Chooses the next Notebook cell and scrolls to it. | `{}` | view:notebook && mode:notebook-command |  | ArrowDown (view), J (view) |  |  |
+| `notebook.paste` | Paste cell below | Puts the copied or cut Notebook cell below the chosen one. | `{}` | view:notebook && mode:notebook-command && writable |  | V (view) |  |  |
+| `notebook.previous` | Previous cell | Chooses the Notebook cell before and scrolls to it. | `{}` | view:notebook && mode:notebook-command |  | ArrowUp (view), K (view) |  |  |
+| `notebook.prose-above` | Insert Markdown above | Adds an empty Markdown cell above the chosen cell. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.prose-below` | Insert Markdown below | Adds an empty Markdown cell below the chosen cell. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.reveal` | Reveal cell in Classic | Switches to the Classic view and goes to the worksheet source of the cell named in the argument. | `{}` | view:notebook |  |  |  |  |
+| `notebook.revert` | Revert cell | Throws away the formula change that was not yet entered, for the chosen cell or the cell named in the argument. | `{}` | view:notebook |  |  |  |  |
+| `notebook.rows-limit` | Change rows per page | Switches the table output of the cell named in the argument between 20 and 200 rows a page. | `{}` | view:notebook |  |  |  |  |
+| `notebook.rows-page` | Show another page of rows | Shows the rows of a table output from the offset given; the arguments name the cell and the offset. | `{}` | view:notebook |  |  |  |  |
+| `notebook.rows-sort` | Sort the displayed rows | Sorts the rows shown in a table output by the column given; again on the same column reverses the order. The worksheet is not sorted. | `{}` | view:notebook |  |  |  |  |
+| `notebook.run` | Run cell | Enters the formula being edited. | `{}` | view:notebook && editing && writable |  | Ctrl+Enter (view) |  |  |
+| `notebook.run-all` | Run all held drafts | Enters, one after another, every formula of the Notebook that was changed and not yet entered. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.run-insert` | Run and insert below | Enters the formula being edited and adds an empty slot below. In a formula of several lines it adds a line instead. | `{}` | view:notebook && editing && writable |  | Alt+Enter (view) |  |  |
+| `notebook.run-next` | Run and advance | Enters the formula being edited and chooses the next cell, or adds an empty slot after the last. | `{}` | view:notebook && editing && writable |  | Shift+Enter (view) |  |  |
+| `notebook.save-prose` | Save Markdown | Saves the Markdown given in the arguments into the cell they name, and closes its editor. | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.set-control` | Change linked input | Enters a value into the cell of a linked input. The arguments name the input and the value. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.tree` | Toggle expression structure | Shows the structure of the chosen formula, or of the cell named in the argument, or hides it again. | `{}` | view:notebook |  |  |  |  |
 | `page.apply-inputs` | Apply page inputs | Writes all drafted inputs of a page together. | `{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"}` | writable |  |  |  |  |
 | `page.commit-input` | Apply this page input | Writes one drafted input of a page to its cell. | `{"additionalProperties":false,"properties":{"place":{"type":"string"},"source":{"type":"object"}},"required":["place","source"],"type":"object"}` | writable |  |  |  |  |
 | `page.discard-inputs` | Discard page input drafts | Drops the drafts of a page. | `{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"}` |  |  |  |  |  |
