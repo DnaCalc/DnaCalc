@@ -212,6 +212,13 @@ impl AddinProvider for PageAddins<'_> {
     }
 }
 
+/// Whether a file is an archive with a .NET runtime in it: an Excel-DNA add-in published for a browser. The
+/// archive's list of names, at its end, holds them as they are.
+fn holds_dotnet(content: &[u8]) -> bool {
+    const RUNTIME: &[u8] = b"_framework/dotnet.js";
+    content.starts_with(b"PK") && content.windows(RUNTIME.len()).rev().any(|part| part == RUNTIME)
+}
+
 /// The kind an add-in's file name says it is.
 pub fn addin_kind(name: &str) -> Option<AddinKind> {
     let name = name.to_ascii_lowercase();
@@ -368,7 +375,8 @@ impl AddinDesk {
     /// Take an add-in's file from a page, to list it and load it.
     pub fn offer(&self, name: String, content: Vec<u8>, policy: MacroPolicy) -> Result<(), String> {
         let kind = addin_kind(&name)
-            .ok_or_else(|| format!("{name} is not an add-in file. Choose a file that ends in .xlam or .xla, an Office Add-in's .zip, or an add-in rebuilt as a .wasm file."))?;
+            .map(|kind| if kind == AddinKind::Office && holds_dotnet(&content) { AddinKind::Xll } else { kind })
+            .ok_or_else(|| format!("{name} is not an add-in file. Choose a file that ends in .xlam or .xla, an Office Add-in's .zip, or an add-in rebuilt for a browser as a .wasm or .zip file."))?;
         let mut books = self.books.borrow_mut();
         match books.routes.iter().find(|route| route.kind == kind).map(|route| &route.way) {
             // A page runs an XLL that was rebuilt for a browser, and its Windows form can only be refused.
@@ -573,5 +581,22 @@ impl Connection {
         }
         let desk = state.addins.as_ref().ok_or_else(|| invalid("This program cannot load add-ins."))?;
         ask(desk, state.macros.policy()).map_err(invalid)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::holds_dotnet;
+
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn an_archive_with_a_dotnet_runtime_is_a_rebuilt_excel_dna_add_in() {
+        assert!(holds_dotnet(b"PK\x03\x04...PK\x01\x02 _framework/dotnet.js PK\x05\x06"));
+        assert!(!holds_dotnet(b"PK\x03\x04...PK\x01\x02 manifest.xml PK\x05\x06"));
+        assert!(!holds_dotnet(b"\0asm _framework/dotnet.js"));
+        assert!(!holds_dotnet(b""));
     }
 }

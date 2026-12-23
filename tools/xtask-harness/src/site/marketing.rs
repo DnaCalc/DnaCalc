@@ -383,7 +383,7 @@ pub(super) fn stage_assets(ws: &Workspace, staging: &Path) -> Result<(), String>
         &web_bindgen()?,
         "calc-func",
         ["--example", "number-text-wasm"],
-        None,
+        &[],
         &staging.join("fun"),
     )
 }

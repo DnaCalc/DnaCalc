@@ -78,7 +78,7 @@ impl CellFace {
 
     /// The width in whole pixels of a digit in a font `pixels` high. Calibri's hinted digits are narrower than their
     /// outline at two sizes (Excel's pictures at 75, 100 and 150%, dc-a5pyx).
-    fn digit(&self, pixels: f64) -> Option<f64> {
+    pub fn digit(&self, pixels: f64) -> Option<f64> {
         let shape = self.shape();
         let digit = shape.digit? * pixels;
         Some(if shape.line != 1.2207 {

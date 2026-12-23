@@ -128,6 +128,7 @@ pub(super) fn layer(
         // The rows drawn and the sizes of rows and columns move the notes too.
         page.track();
         let all = all.get();
+        session.mounted::<super::rows::Filled>().0.track();
         let noted: Vec<_> = worksheet.with(|shown| {
             shown.iter().flat_map(|shown| &shown.window.cells)
                 .filter_map(|cell| Some((cell.at, cell.review.as_deref().filter(|review| !review.threaded && (all || review.shown))?.clone())))
