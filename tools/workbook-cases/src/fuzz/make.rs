@@ -14,6 +14,10 @@ const ROWS: u32 = 12;
 const COLUMNS: u32 = 8;
 const SHEET_NAMES: [&str; 5] = ["S", "Data", "My Sheet", "Q1", "T-2"];
 const NAMES: [&str; 3] = ["Rate", "Block", "Calc_1"];
+/// The name of the generated table. A name such as `Tab1` is also a cell address (column TAB): Excel saves that
+/// table as `Tab1_`, and formulas that name it cannot be entered.
+const TABLE_NAME: &str = "Stock";
+
 const TABLE_COLUMNS: [&str; 3] = ["Qty", "Price", "Total"];
 
 /// The kinds of formula. The text is a pattern: `@` a cell, `%` a range, `~` a small number, `^` another
@@ -626,7 +630,7 @@ impl Maker<'_> {
                     .tables
                     .first()
                     .cloned()
-                    .unwrap_or_else(|| "Tab1".to_owned());
+                    .unwrap_or_else(|| TABLE_NAME.to_owned());
                 step.extend([json!(table), json!(format!("{sheet}!E1:G{last}"))]);
             }
             "calc-mode" => step.push(json!(*self.rng.pick(&["manual", "automatic", "automatic"]))),
@@ -649,7 +653,7 @@ impl Maker<'_> {
         let tables =
             self.form == Some("table") || self.step == Some("table-resize") || self.rng.percent(15);
         if tables {
-            self.tables.push("Tab1".to_owned());
+            self.tables.push(TABLE_NAME.to_owned());
         }
         for index in 0..self.sheets.len() {
             let mut sheet = Sheet {
@@ -674,7 +678,7 @@ impl Maker<'_> {
                         sheet.cells.insert((row, 5 + column as u32), value);
                     }
                 }
-                sheet.tables.push(("Tab1".to_owned(), "E1:G4".to_owned()));
+                sheet.tables.push((TABLE_NAME.to_owned(), "E1:G4".to_owned()));
             }
             for _ in 0..2 + self.rng.below(9) {
                 let at = self.at();

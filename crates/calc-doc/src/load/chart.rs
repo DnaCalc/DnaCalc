@@ -338,6 +338,8 @@ fn read_chart_xml_within(
         element_text: Default::default(),
         area_fill: None,
         plot_fill: None,
+        area_paint: Default::default(),
+        plot_paint: Default::default(),
         area_border: Default::default(),
         plot_border: Default::default(),
         element_text_complex: Default::default(),
@@ -716,6 +718,7 @@ fn read_chart_xml_within(
                 layer.color = val.clone();
             }
         }
+        read_paint(&mut chart, &names, series_depth, &element, &local, val.as_deref());
         let mut plot = chart.plots.last_mut();
         // The outline of a series (dc-oxh8w.67).
         if names.len() >= 2 && names[names.len() - 2..] == ["ser", "spPr"] && local == "ln" {
@@ -1417,6 +1420,42 @@ mod tests {
     }
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__the_paint_of_a_charts_parts_is_read() {
+        let text = format!(r#"<c:chartSpace xmlns:c="{CHART_NAMESPACE}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><c:chart><c:plotArea>
+            <c:lineChart><c:ser><c:idx val="0"/><c:spPr><a:ln w="19050"><a:solidFill><a:schemeClr val="accent2"><a:lumMod val="75000"/></a:schemeClr></a:solidFill><a:prstDash val="dash"/></a:ln></c:spPr>
+              <c:marker><c:symbol val="square"/><c:size val="9"/><c:spPr><a:solidFill><a:srgbClr val="FFFF00"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:marker>
+              <c:dPt><c:idx val="2"/><c:spPr><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></c:spPr></c:dPt><c:smooth val="1"/></c:ser>
+              <c:marker val="1"/><c:axId val="1"/><c:axId val="2"/></c:lineChart>
+            <c:catAx><c:axId val="1"/><c:delete val="1"/></c:catAx>
+            <c:valAx><c:axId val="2"/><c:majorGridlines><c:spPr><a:ln w="9525"><a:solidFill><a:schemeClr val="tx1"><a:lumMod val="15000"/><a:lumOff val="85000"/></a:schemeClr></a:solidFill></a:ln></c:spPr></c:majorGridlines><c:minorGridlines/><c:minorUnit val="2"/></c:valAx>
+            <c:spPr><a:noFill/></c:spPr></c:plotArea></c:chart>
+            <c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="112233"/></a:gs><a:gs pos="100000"><a:srgbClr val="445566"/></a:gs></a:gsLst></a:gradFill><a:ln><a:noFill/></a:ln></c:spPr></c:chartSpace>"#);
+        let xml = XmlPart::from_bytes("xl/charts/chart1.xml", text.into_bytes());
+        let anchor = ChartAnchor::Absolute { x: 0, y: 0, width: 1, height: 1 };
+        let chart = read_chart_xml(&xml, "xl/charts/chart1.xml", "Chart 1".into(), anchor).unwrap();
+        let plot = &chart.plots[0];
+        assert!(plot.markers);
+        let series = &plot.series[0];
+        assert!(series.smooth);
+        assert_eq!(series.paint.line.as_deref(), Some("accent2+lumMod=75000"));
+        assert_eq!((series.paint.width, series.paint.dash.as_deref()), (Some(19050), Some("dash")));
+        let marker = series.marker.as_ref().unwrap();
+        assert_eq!((marker.symbol.as_deref(), marker.size), (Some("square"), Some(9)));
+        assert_eq!(marker.paint.fill.as_deref(), Some("FFFF00"));
+        assert!(marker.paint.no_line);
+        assert_eq!((series.points[0].0, series.points[0].1.fill.as_deref()), (2, Some("FF0000")));
+        assert!(chart.axes[0].deleted && chart.axes[0].major_gridlines.is_none());
+        let value = &chart.axes[1];
+        assert_eq!(value.major_gridlines.as_ref().unwrap().line.as_deref(), Some("tx1+lumMod=15000+lumOff=85000"));
+        assert_eq!(value.minor_gridlines, Some(Default::default()));
+        assert_eq!(value.minor_unit.as_deref(), Some("2"));
+        assert!(chart.plot_paint.no_fill);
+        assert_eq!(chart.area_paint.fill.as_deref(), Some("112233"));
+        assert!(chart.area_paint.no_line);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn axis_major_gridline_color_requires_one_simple_rgb_line() {
         for (contents, expected) in [
             (r#"<c:spPr><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr>"#, Some("FF0000")),
@@ -1598,6 +1637,98 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+/// One start tag of what a chart's parts are painted with: the chart and plot areas, the axes and their gridlines,
+/// and a series with its marker and its points (dc-zjsg.6). `names` is the path to the tag below `chartSpace`.
+fn read_paint(
+    chart: &mut Chart,
+    names: &[&str],
+    series_depth: Option<usize>,
+    element: &XmlElement,
+    local: &str,
+    val: Option<&str>,
+) {
+    let on = !matches!(val, Some("0" | "false"));
+    let (paint, rest) = if let Some(depth) = series_depth {
+        let Some(series) = chart.plots.last_mut().and_then(|plot| plot.series.last_mut()) else { return };
+        match (names.get(depth..).unwrap_or_default(), local) {
+            ([], "smooth") => return series.smooth = on,
+            ([], "marker") => return series.marker = Some(Default::default()),
+            ([], "dPt") => return series.points.push(Default::default()),
+            (["marker"], "symbol") => {
+                if let Some(marker) = &mut series.marker {
+                    marker.symbol = val.map(str::to_owned);
+                }
+                return;
+            }
+            (["marker"], "size") => {
+                if let Some(marker) = &mut series.marker {
+                    marker.size = val.and_then(|v| v.trim().parse().ok());
+                }
+                return;
+            }
+            (["dPt"], "idx") => {
+                if let (Some((index, _)), Some(value)) = (series.points.last_mut(), val.and_then(|v| v.trim().parse().ok())) {
+                    *index = value;
+                }
+                return;
+            }
+            (["spPr", rest @ ..], _) => (Some(&mut series.paint), rest),
+            (["marker", "spPr", rest @ ..], _) => (series.marker.as_mut().map(|marker| &mut marker.paint), rest),
+            (["dPt", "spPr", rest @ ..], _) => (series.points.last_mut().map(|(_, paint)| paint), rest),
+            _ => return,
+        }
+    } else {
+        match (names, local) {
+            (["chart", "plotArea", kind], "marker") if kind.ends_with("Chart") => {
+                if let Some(plot) = chart.plots.last_mut() {
+                    plot.markers = on;
+                }
+                return;
+            }
+            (["chart", "plotArea", axis], "majorGridlines" | "minorGridlines" | "minorUnit") if axis.ends_with("Ax") => {
+                if let Some(axis) = chart.axes.last_mut() {
+                    match local {
+                        "majorGridlines" => axis.major_gridlines = Some(Default::default()),
+                        "minorGridlines" => axis.minor_gridlines = Some(Default::default()),
+                        _ => axis.minor_unit = val.map(str::to_owned),
+                    }
+                }
+                return;
+            }
+            (["spPr", rest @ ..], _) => (Some(&mut chart.area_paint), rest),
+            (["chart", "plotArea", "spPr", rest @ ..], _) => (Some(&mut chart.plot_paint), rest),
+            (["chart", "plotArea", axis, "spPr", rest @ ..], _) if axis.ends_with("Ax") => {
+                (chart.axes.last_mut().map(|axis| &mut axis.paint), rest)
+            }
+            (["chart", "plotArea", axis, lines @ ("majorGridlines" | "minorGridlines"), "spPr", rest @ ..], _)
+                if axis.ends_with("Ax") =>
+            {
+                let axis = chart.axes.last_mut();
+                (axis.and_then(|axis| if *lines == "majorGridlines" { axis.major_gridlines.as_mut() } else { axis.minor_gridlines.as_mut() }), rest)
+            }
+            _ => return,
+        }
+    };
+    let Some(paint) = paint else { return };
+    if element.name.namespace.as_deref() != Some("http://schemas.openxmlformats.org/drawingml/2006/main") {
+        return;
+    }
+    let color = || {
+        val.filter(|c| local == "schemeClr" || c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit())).map(str::to_owned)
+    };
+    match (rest, local) {
+        ([], "noFill") => paint.no_fill = true,
+        (["solidFill"], "srgbClr" | "schemeClr") => paint.fill = color(),
+        // A gradient is drawn in its first color.
+        (["gradFill", "gsLst", "gs"], "srgbClr" | "schemeClr") if paint.fill.is_none() => paint.fill = color(),
+        ([], "ln") => paint.width = element.attribute("w").and_then(|w| w.parse().ok()),
+        (["ln"], "noFill") => paint.no_line = true,
+        (["ln"], "prstDash") => paint.dash = val.map(str::to_owned),
+        (["ln", "solidFill"], "srgbClr" | "schemeClr") => paint.line = color(),
+        _ => {}
     }
 }
 

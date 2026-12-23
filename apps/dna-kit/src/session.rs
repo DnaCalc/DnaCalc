@@ -2135,9 +2135,18 @@ impl Session {
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
             format: fact(&format, |facts| Some(facts.active) == active),
             geometry: fact(&geometry, |_| on_sheet),
+            selected: match cells.as_ref().map(|(areas, _)| areas.as_slice()) { Some([one]) => Some(*one), _ => None },
             sheet_protected: protected(crate::dialogs::protection::sheet_protected),
             structure_protected: protected(crate::dialogs::protection::structure_protected),
             formula_bar: protected(|session| session.local::<crate::formula_bar::FormulaBar>().shown()),
+            calculation: {
+                let mode = || self.summary().and_then(|book| book.calculation);
+                if aim { mode() } else { untrack(mode) }
+            },
+            border_tool: {
+                let tool = || self.local::<crate::border_pen::BorderPen>().tool.get();
+                if aim { tool() } else { untrack(tool) }
+            },
             permissions: match fact(&permissions, |_| true) {
                 Fact::Known(permissions) => Fact::Known(*permissions),
                 Fact::Pending => Fact::Pending,

@@ -92,7 +92,7 @@ fn name_of(settings: &Value) -> String {
 
 /// Why a case is not sent, or None.
 fn held_back(case: &Case) -> Option<String> {
-    if crate::fuzz::deep::excel_hang_risk(&case.function, &case.args) {
+    if crate::fuzz::known::excel_hang_risk(&case.function, &case.args) {
         return Some("a pattern that has kept Excel busy".to_owned());
     }
     match case.alone() {
@@ -103,7 +103,7 @@ fn held_back(case: &Case) -> Option<String> {
 
 /// The route of a case through our code, whatever the number of turns of its loops.
 fn route(case: &Case, context: &calc_verdict::WitnessInvocation) -> u64 {
-    let mut places: Vec<u64> = look(case, context).behaviours.into_iter().filter(|b| b >> 63 == 0).map(|b| b / 8).collect();
+    let mut places: Vec<u64> = look(case, context).behaviours.into_iter().filter(|b| b >> 63 == 0).map(smart_fuzz::cover::place).collect();
     places.dedup();
     let bytes: Vec<u8> = places.iter().flat_map(|place| place.to_le_bytes()).collect();
     hash64(&bytes)

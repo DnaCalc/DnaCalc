@@ -1,0 +1,58 @@
+{"format":"dnacalc-engine-scenario-excel/1","case":"fuzz-97476d8bb8809c2a",
+ "scenario_sha256":"829706bf5c12e1a513064e5d50adce390de49e436ecd14fcd4eac721f9f6f712","book_sha256":"99ef548d1ce21830950af85a9f0185782150afaca196bfd9f9481e45d123ad58",
+ "environment":{"excel_version":"16.0","excel_build":"20625","excel_file_version":"16.0.20625.20232","calculation_version":191029,"channel":"current","mtc_enabled":true,"mtc_threads":16,"cpu":"AMD Ryzen 7 4800H with Radeon Graphics","os":"Microsoft Windows NT 10.0.26300.0","user_culture":"en-ZA","decimal_separator":".","thousands_separator":" ","list_separator":",","assigned_at_open":[],"lane":"eg2","time":"2026-12-23T01:38:40Z"},
+ "states":[
+  {"step":0,"op":["open"],"calculation_state":0,"sheets":[
+   {"name":"My Sheet","cells":{"A1":"n:0000000000000000","B1":"b:1","A2":"s:Qty","A3":"n:4014000000000000","B3":"n:0000000000000000","A4":"n:3fb999999999999a","B4":"e:2045","C4":"n:0000000000000000","A5":"n:4010000000000000","B5":"b:1","A6":"b:0","A7":"n:4010000000000000","A8":"n:4043000000000000","C11":"n:0000000000000000"},"formulas":{"B4":"=C2:$D$6=C9","C4":"=MIN(E3:G8,$G$7)%","B5":"=NOT('T-2'!$F$2)","A6":"=4-B6=0.1","C11":"=SUM(D:E)"},"spills":{}},
+   {"name":"Q1","cells":{"A1":"e:2007","B1":"n:4010000000000000","A2":"n:4000000000000000","B2":"n:4000000000000000","A3":"n:4000000000000000","B3":"s:0a","C3":"n:4000000000000000","B4":"n:0000000000000000","B5":"n:0000000000000000","D7":"n:4010000000000000","B11":"n:0000000000000000","C11":"e:2015"},"formulas":{"B2":"=COUNTIF('My Sheet'!B3:D8,'My Sheet'!C$2)","B3":"=COUNT(H2#)&\"a\"","C3":"=A2","B4":"=SUM(OFFSET('T-2'!C2,1,0,1,3))","B5":"=SUM(F1:F$3)","D7":"='Q1'!C3:$C3*2","B11":"=A4","C11":"=LET(x,'My Sheet'!A2,x+x)"},"spills":{}},
+   {"name":"T-2","cells":{"A1":"n:4202a05f20000000","B1":"n:4028000000000000","E1":"n:0000000000000000","A2":"n:4008000000000000","B2":"n:403d000000000000","E2":"n:0000000000000000","A3":"n:3ff0000000000000","B3":"n:0000000000000000","C3":"n:0000000000000000","A4":"e:2015","B4":"n:0000000000000000","C4":"n:0000000000000000","A5":"e:2007","B5":"n:0000000000000000","C5":"e:2042","E5":"n:0000000000000000"},"formulas":{"E1":"=LET(x,'My Sheet'!B10:B10,y,SUM(x),y+$C4)","E2":"=COUNTIF(A5:B9,\">\"&B3)","B3":"=WRAPROWS(F1:$F$5,2)","A4":"=FILTER('T-2'!$B2:B4,$A$7:A8>3,0)","E5":"=COUNTIF('Q1'!$B9:D9,\">\"&$C4)"},"spills":{"B3":"B3:C5"}}],
+   "counts":{"cells":42,"formulas":18,"spills":1},"digest":"875e51d40403fbda9d243db82b8bc163ca2f1243d5fec5429b4db9f4d37a48d5"},
+  {"step":1,"op":["delete-rows","T-2",2,1],"calculation_state":0,"sheets":[
+   {"name":"My Sheet","cells":{"B5":"e:2023"},"cells_gone":[],"formulas":{"B5":"=NOT('T-2'!#REF!)"},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"Q1","cells":{"B4":"e:2023"},"cells_gone":[],"formulas":{"B4":"=SUM(OFFSET('T-2'!#REF!,1,0,1,3))"},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"T-2","cells":{"A2":"n:3ff0000000000000","B2":"n:0000000000000000","C2":"n:0000000000000000","A3":"n:0000000000000000","A4":"e:2007","E4":"n:0000000000000000"},"cells_gone":["E2","B4","C4","A5","B5","C5","E5"],"formulas":{"E1":"=LET(x,'My Sheet'!B10:B10,y,SUM(x),y+$C3)","B2":"=WRAPROWS(F1:$F$4,2)","A3":"=FILTER('T-2'!$B2:B3,$A$6:A7>3,0)","E4":"=COUNTIF('Q1'!$B9:D9,\">\"&$C3)"},"formulas_gone":["E2","B3","A4","E5"],"spills":{"B2":"B2:C3"},"spills_gone":["B3"]}],
+   "counts":{"cells":37,"formulas":17,"spills":1},"digest":"a32aa0c257001ecfe27b48d7db3d07c8769315a01369793f1488cc506dcdfdb8"},
+  {"step":2,"op":["delete-sheet","My Sheet"],"calculation_state":0,"sheets":[
+   {"name":"Q1","cells":{"B2":"e:2023","C11":"e:2023"},"cells_gone":[],"formulas":{"B2":"=COUNTIF(#REF!B3:D8,#REF!C$2)","C11":"=LET(x,#REF!A2,x+x)"},"formulas_gone":[],"spills":{},"spills_gone":[]},
+   {"name":"T-2","cells":{"E1":"e:2023"},"cells_gone":[],"formulas":{"E1":"=LET(x,#REF!B10:B10,y,SUM(x),y+$C3)"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":23,"formulas":12,"spills":1},"digest":"4d55b9662a8032a583655ec51af5262792b2daf90db885a9dd690f8673234a88"},
+  {"step":3,"op":["delete-sheet","T-2"],"calculation_state":0,"sheets":[
+   {"name":"Q1","cells":{},"cells_gone":[],"formulas":{"B4":"=SUM(OFFSET(#REF!#REF!,1,0,1,3))"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":12,"formulas":8,"spills":0},"digest":"c9af777c1bbceeaaa1537be5d037bb5899f8518960753703d2e177ddf989b990"},
+  {"step":4,"op":["copy","Q1!A10:C15","Q1!F12"],"calculation_state":0,"sheets":[
+   {"name":"Q1","cells":{"G13":"n:0000000000000000","H13":"e:2023"},"cells_gone":[],"formulas":{"G13":"=F6","H13":"=LET(x,#REF!A2,x+x)"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":14,"formulas":10,"spills":0},"digest":"8bcc5d1dab3bc0e7c08e5f08d0dc7b333c53dbfa9a843c06b518f106fdbb9d4e"},
+  {"step":5,"op":["set","Q1!C5",40],"calculation_state":0,"sheets":[
+   {"name":"Q1","cells":{"C5":"n:4044000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":10,"spills":0},"digest":"53353bbc21caa90e0736e08e93773cb8389973b3bb9b7c5798b86b6a062792e3"},
+  {"step":6,"op":["calc-mode","manual"],"calculation_state":0,"sheets":[
+   {"name":"Q1","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":10,"spills":0},"digest":"53353bbc21caa90e0736e08e93773cb8389973b3bb9b7c5798b86b6a062792e3"},
+  {"step":7,"op":["delete-sheet","Q1"],"error":"A workbook must contain at least one visible worksheet. \u000a\u000aTo hide, delete, or move the selected sheet(s), you must first insert a new sheet or unhide a sheet that is already hidden.","calculation_state":0,"sheets":[
+   {"name":"Q1","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":10,"spills":0},"digest":"53353bbc21caa90e0736e08e93773cb8389973b3bb9b7c5798b86b6a062792e3"},
+  {"step":8,"op":["set","Q1!C5",5],"calculation_state":2,"sheets":[
+   {"name":"Q1","cells":{"C5":"n:4014000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":10,"spills":0},"digest":"d7a10511e1739d8adecdad9a78c1a3ad69018dbe00f0ac03f8cde4a81327b6e7"},
+  {"step":9,"op":["formula","Q1!C3","=LEN(A1)"],"calculation_state":2,"sheets":[
+   {"name":"Q1","cells":{"C3":"e:2007"},"cells_gone":[],"formulas":{"C3":"=LEN(A1)"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":10,"spills":0},"digest":"2c0ce09e129b30dba629e98c0c1409226252b8737173f4447aebb54efe45dfc7"},
+  {"step":10,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Q1","cells":{"D7":"e:2007"},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":10,"spills":0},"digest":"d053e9eeb63c539a4be8cc47663835ccc553243a11b707dc4b5008f6aa7014cd"},
+  {"step":11,"op":["delete-sheet","Q1"],"error":"A workbook must contain at least one visible worksheet. \u000a\u000aTo hide, delete, or move the selected sheet(s), you must first insert a new sheet or unhide a sheet that is already hidden.","calculation_state":0,"sheets":[
+   {"name":"Q1","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":10,"spills":0},"digest":"d053e9eeb63c539a4be8cc47663835ccc553243a11b707dc4b5008f6aa7014cd"},
+  {"step":12,"op":["set","Q1!B5",3],"calculation_state":2,"sheets":[
+   {"name":"Q1","cells":{"B5":"n:4008000000000000"},"cells_gone":[],"formulas":{},"formulas_gone":["B5"],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":9,"spills":0},"digest":"2934855870a4940567a0d58a41d24eb663ad66a31300620c04654d5573664b8a"},
+  {"step":13,"op":["delete-sheet","Q1"],"error":"A workbook must contain at least one visible worksheet. \u000a\u000aTo hide, delete, or move the selected sheet(s), you must first insert a new sheet or unhide a sheet that is already hidden.","calculation_state":2,"sheets":[
+   {"name":"Q1","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":15,"formulas":9,"spills":0},"digest":"2934855870a4940567a0d58a41d24eb663ad66a31300620c04654d5573664b8a"},
+  {"step":14,"op":["formula","Q1!B7","=ISREF(D5)"],"calculation_state":2,"sheets":[
+   {"name":"Q1","cells":{"B7":"b:1"},"cells_gone":[],"formulas":{"B7":"=ISREF(D5)"},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":16,"formulas":10,"spills":0},"digest":"ab07831d367ae3fbdafabc197b5ecc1c928dc6443429f85e72d070f5bbca1d77"},
+  {"step":15,"op":"calculate","calculation_state":0,"sheets":[
+   {"name":"Q1","cells":{},"cells_gone":[],"formulas":{},"formulas_gone":[],"spills":{},"spills_gone":[]}],
+   "counts":{"cells":16,"formulas":10,"spills":0},"digest":"ab07831d367ae3fbdafabc197b5ecc1c928dc6443429f85e72d070f5bbca1d77"}
+ ]}

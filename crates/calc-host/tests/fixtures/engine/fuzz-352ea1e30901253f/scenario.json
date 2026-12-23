@@ -1,0 +1,123 @@
+{
+  "case": "fuzz-352ea1e30901253f",
+  "description": "made by the workbook fuzzer",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "delete-rows",
+      "S",
+      3,
+      1
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "delete-rows",
+      "S",
+      2,
+      2
+    ],
+    [
+      "type",
+      "S!A12",
+      "$3.00"
+    ],
+    [
+      "clear",
+      "My Sheet!C4:C4"
+    ],
+    [
+      "rename-name",
+      "Rate",
+      "Block"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "set",
+      "S!A5",
+      2
+    ],
+    [
+      "formula",
+      "S!A1",
+      "=SUM('Data:Data'!C$12:$C$14)"
+    ]
+  ],
+  "workbook": {
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=S!$B$7:$B$7"
+      },
+      {
+        "name": "Block",
+        "refers_to": "=OFFSET(Data!$C$1,1,0)"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "A1": 1,
+          "A2": "=IF(G10:G10>2,E9:E14,0)",
+          "A3": {
+            "e": "#DIV/0!"
+          },
+          "B2": "=$C$2",
+          "B3": {
+            "e": "#DIV/0!"
+          },
+          "B5": "=IFERROR(Rate*2,$B5)",
+          "C1": "=AND($G$2:H6)",
+          "C4": "=SUBTOTAL(9,A1:A5)",
+          "C5": "=S!A9",
+          "C6": "=MATCH(B6,B:B,0)",
+          "E4": "=LOOKUP(E$9,A4:B5)"
+        },
+        "name": "S"
+      },
+      {
+        "cells": {
+          "A1": "=Block+1&IF(C3,S!E4)",
+          "A2": 8,
+          "A3": 1,
+          "A4": "=SEQUENCE(C3)",
+          "B1": {
+            "e": "#N/A"
+          },
+          "B3": 18,
+          "B4": "=BYCOL($B$6:B$7,LAMBDA(c,MAX(c)))",
+          "F1": "=Block+1",
+          "G12": "=ISFORMULA('My Sheet'!$B$1)"
+        },
+        "name": "Data"
+      },
+      {
+        "cells": {
+          "A1": 35,
+          "A2": "=IF(G1:G6>2,$C10:C$13,0)",
+          "A3": 1,
+          "A4": 2,
+          "A5": 0.1,
+          "A6": 2,
+          "A7": 2,
+          "B2": "=BYCOL(B12:D$17,LAMBDA(c,MAX(c)))",
+          "B3": "=SCAN(0,B8:B12,LAMBDA(a,v,a+N(v)))",
+          "C1": "=SUM(A:A)",
+          "C6": "=AVERAGE(D6:D10)",
+          "E1": "=MAXIFS(C2:E2,H4:H5,\">0\")",
+          "E9": "=SUM(OFFSET(H2,1,0,2,2))",
+          "F2": "=AVERAGE('My Sheet'!A3:B4)+Data!C1:C4&\"a\"",
+          "H7": "=LARGE(S!G4:$G$9,4)"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}

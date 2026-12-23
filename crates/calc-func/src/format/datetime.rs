@@ -17,6 +17,8 @@ use super::NumberingStyle;
 enum DateTimeTokenKind {
     Year,
     Month,
+    /// A month in a region that writes the minute with another letter (region_codes.rs): never a minute.
+    MonthAlone,
     Minute,
     Day,
     Hour,
@@ -190,7 +192,19 @@ fn invalid_elapsed(parts: &[DateTimePart]) -> bool {
 /// section. For example, [ss]:ss writes total seconds twice and [ss]:hh
 /// writes ordinary seconds followed by elapsed hours. A short m following
 /// the bracket is a minute until consumed, and an hour starts it again.
-fn clock_fields(mut parts: Vec<DateTimePart>) -> Vec<DateTimePart> {
+fn clock_fields(parts: Vec<DateTimePart>) -> Vec<DateTimePart> {
+    let mut parts = clock_letters(parts);
+    for part in &mut parts {
+        if let DateTimePart::Token { kind, .. } = part
+            && *kind == DateTimeTokenKind::MonthAlone
+        {
+            *kind = DateTimeTokenKind::Month;
+        }
+    }
+    parts
+}
+
+fn clock_letters(mut parts: Vec<DateTimePart>) -> Vec<DateTimePart> {
     use DateTimeTokenKind::*;
     let Some(at) = parts.iter().position(|part| token_kind(part).and_then(elapsed_unit).is_some()) else {
         classify_minute_tokens(&mut parts);
@@ -253,7 +267,7 @@ pub(crate) fn classify_datetime_format(section: &str, decimal: char) -> DateTime
         matches!(
             part,
             DateTimePart::Token {
-                kind: DateTimeTokenKind::Day | DateTimeTokenKind::Month,
+                kind: DateTimeTokenKind::Day | DateTimeTokenKind::Month | DateTimeTokenKind::MonthAlone,
                 width: 3..,
                 ..
             }
@@ -616,7 +630,7 @@ pub(super) fn render_with_datetime_tokens(
                             format!("{calendar_year:04}")
                         }
                     }
-                    DateTimeTokenKind::Month => {
+                    DateTimeTokenKind::Month | DateTimeTokenKind::MonthAlone => {
                         let (year, month, _) = date.ok_or(NotModelled)?;
                         if let Some(id) = own
                             && width >= 3
@@ -703,7 +717,7 @@ pub(super) fn render_with_datetime_tokens(
                                 .then(|| super::names::windows_long_month(sublanguage, month_name_lcid, month, plain))
                                 .flatten();
                             from_windows.unwrap_or_else(|| {
-                                let name = month_name(&names_profile, month, false, name_locale.is_some(), month_name_lcid);
+                                let name = month_name(&names_profile, month, false, month_name_lcid);
                                 if packed_gregorian == Some(GregorianNames::French) {
                                     super::names::french_long_month(&name, sublanguage)
                                 } else {
@@ -714,7 +728,7 @@ pub(super) fn render_with_datetime_tokens(
                         match width {
                             1 => month.to_string(),
                             2 => format!("{month:02}"),
-                            3 => month_name(&names_profile, month, true, name_locale.is_some(), month_name_lcid),
+                            3 => month_name(&names_profile, month, true, month_name_lcid),
                             // mmmmm is the month name's first letter (measured, Excel 16.0 build
                             // 20527, dc-0f1k formats oracle).
                             5 => long_name()?.chars().next().map(String::from).unwrap_or_default(),
@@ -785,7 +799,7 @@ pub(super) fn render_with_datetime_tokens(
                             if arabic_fallback {
                                 rendered.push_str(HIJRI_ARABIC.weekdays[weekday]);
                             } else {
-                                rendered.push_str(&weekday_name(&names_profile, weekday, width == 3, true, lcid));
+                                rendered.push_str(&weekday_name(&names_profile, weekday, width == 3, lcid));
                             }
                             continue;
                         }
@@ -814,7 +828,7 @@ pub(super) fn render_with_datetime_tokens(
                                     lcid = Some(0x0401);
                                 }
                             }
-                            rendered.push_str(&weekday_name(&names_profile, weekday, width == 3, true, lcid));
+                            rendered.push_str(&weekday_name(&names_profile, weekday, width == 3, lcid));
                             continue;
                         }
                         match width {
@@ -824,14 +838,12 @@ pub(super) fn render_with_datetime_tokens(
                                 &names_profile,
                                 weekday_index.ok_or(NotModelled)?,
                                 true,
-                                name_locale.is_some(),
                                 date_name_lcid,
                             ),
                             _ => weekday_name(
                                 &names_profile,
                                 weekday_index.ok_or(NotModelled)?,
                                 false,
-                                name_locale.is_some(),
                                 date_name_lcid,
                             ),
                         }
@@ -1249,6 +1261,8 @@ fn tokenize_datetime_format(
         let kind = match lower {
             'y' => Some(DateTimeTokenKind::Year),
             'm' => Some(DateTimeTokenKind::Month),
+            super::region_codes::MONTH => Some(DateTimeTokenKind::MonthAlone),
+            super::region_codes::MINUTE => Some(DateTimeTokenKind::Minute),
             'd' => Some(DateTimeTokenKind::Day),
             'h' => Some(DateTimeTokenKind::Hour),
             's' => Some(DateTimeTokenKind::Second),
@@ -1372,6 +1386,7 @@ fn push_literal(parts: &mut Vec<DateTimePart>, literal: &mut String) {
 fn render_datetime_literal(profile: &FormatProfile, text: &str) -> String {
     text.replace('/', profile.date_separator)
         .replace(':', profile.time_separator)
+        .replace(super::region_codes::SLASH, "/")
 }
 
 fn format_elapsed(value: f64, magnitude: i64, width: usize, units_per_day: f64) -> super::Rendered {
