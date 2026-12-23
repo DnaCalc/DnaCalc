@@ -664,6 +664,10 @@ fn frame(chart: &Chart, id: u32, rel: &str) -> Result<Vec<u8>, SaveRefusal> {
     let open = format!("<xdr:{tag} xmlns:xdr=\"{XDR}\" xmlns:a=\"{A}\" xmlns:r=\"{REL}\"{edit_as}>{anchor}");
     let mut bytes = format!("<xdr:graphicFrame macro=\"\"><xdr:nvGraphicFramePr><xdr:cNvPr id=\"{id}\" name=").into_bytes();
     super::super::text::attribute_value(&chart.name, &mut bytes);
+    if let Some(text) = &chart.description {
+        bytes.extend(b" descr=");
+        super::super::text::attribute_value(text, &mut bytes);
+    }
     if chart.hidden {
         bytes.extend(b" hidden=\"1\"");
     }
@@ -732,6 +736,7 @@ fn empty(part: String) -> Chart {
         looks: Default::default(),
         part,
         name: "Chart 1".into(),
+        description: None,
         hidden: false,
         prints: true,
         anchor: ChartAnchor::Absolute { x: 0, y: 0, width: 9_293_678, height: 6_000_000 },
@@ -832,7 +837,7 @@ pub(super) fn finish(
             .iter()
             .copied()
             .zip(kept.iter().copied())
-            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden)
+            .filter(|(old, now)| old.anchor != now.anchor || old.name != now.name || old.hidden != now.hidden || old.description != now.description)
             .collect();
         let plan = super::stored::plan(before.definitions().shapes(sheet), after.definitions().shapes(sheet))?;
         if new.is_empty() && plan.is_empty() && chart_anchors.is_empty() && moved_in.is_empty() && removed.is_empty() {
@@ -970,6 +975,7 @@ pub(crate) fn add_with(
                     anchor: (old.anchor != now.anchor).then_some(now.anchor),
                     name: (old.name != now.name).then(|| now.name.clone()),
                     hidden: (old.hidden != now.hidden).then_some(now.hidden),
+                    description: (old.description != now.description).then(|| now.description.clone().unwrap_or_default()),
                 },
             );
         }

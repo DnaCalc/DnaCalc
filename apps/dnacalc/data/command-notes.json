@@ -50,6 +50,7 @@
   "classic.add-print-area": "Adds the selection to the print area of the active sheet.",
   "classic.add-watch": "Opens Add Watch, which gives cells to Watch Window to follow.",
   "classic.advanced-filter": "Opens Advanced Filter, which shows only the rows of a list that meet a range of criteria, or copies them to another place.",
+  "classic.alt-text": "Describes the selected shape, picture or chart for someone who cannot see it.",
   "classic.apply-names": "Opens Apply Names: references in the selected formulas, or in all of the worksheet when one cell is selected, become the chosen names.",
   "classic.border-colors": "Opens the full palette for the color of the borders drawn with the pointer.",
   "classic.cell-comment": "Opens a dialog to add a comment to the active cell, or a reply to its comment.",

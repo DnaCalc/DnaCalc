@@ -7032,6 +7032,62 @@ fn dc_sei2d__shapes_text_boxes_lines_and_pictures_are_inserted_and_changed() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__alt_text_of_shapes_pictures_and_charts_stays_in_the_file() {
+    use calc_skin::{DrawingEdit, NewDrawing};
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/layers.xlsx"));
+    let connection = port(&host);
+    let batch = std::cell::Cell::new(0);
+    let run = |change| {
+        batch.set(batch.get() + 1);
+        let stamp = connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = connection.commit(revised(batch.get(), stamp, change));
+        while host.advance() {}
+        done
+    };
+    let described = |host: &SkinHost, sheet| {
+        let objects = read_objects(&port(host), sheet);
+        let charts = objects.charts.into_iter().map(|chart| match chart.source {
+            SourceRef::Object { name, .. } => (name, chart.description),
+            other => panic!("{other:?}"),
+        });
+        charts.chain(objects.drawings.into_iter().map(|drawing| (drawing.name, drawing.description))).collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let describe = |names: &[&str], text: &str| {
+        let names = names.iter().map(|name| (*name).to_owned()).collect();
+        run(ModelChange::ChangeDrawings { sheet, names, change: DrawingEdit::AltText(text.into()) })
+    };
+    let chart = read_objects(&connection, sheet).charts.into_iter().find_map(|chart| match chart.source {
+        SourceRef::Object { name, .. } => Some(name),
+        _ => None,
+    }).unwrap();
+    let frame = ObjectFrame::Absolute { x: 10.0, y: 40.0, width: 96.0, height: 48.0 };
+    run(ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "ellipse".into(), caption: "Oval".into() }, frame }).unwrap();
+    let oval = described(&host, sheet).into_keys().find(|name| name.starts_with("Oval ")).unwrap();
+
+    // An object of the file, a chart of the file and a new object.
+    let text = "Sales \"up\" & <rising>\nsince March";
+    for name in ["Badge", &chart, &oval] {
+        describe(&[name], text).unwrap();
+        assert_eq!(described(&host, sheet)[name].as_deref(), Some(text), "{name}");
+    }
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!(described(&host, sheet)[&oval], None);
+    connection.run(Operation::Redo).unwrap();
+    assert!(describe(&["Badge", &oval], "two").is_err());
+    assert!(describe(&["Nothing"], "none").is_err());
+
+    let mut saved = Vec::new();
+    host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+    let (again, own) = object_fixture(&saved);
+    let kept = described(&again, own);
+    assert!(["Badge", &chart, &oval].iter().all(|name| kept[*name].as_deref() == Some(text)), "{kept:?}");
+    // Empty text takes it away.
+    describe(&["Badge"], "").unwrap();
+    assert_eq!(described(&host, sheet)["Badge"], None);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__a_typed_formula_gets_the_closing_parentheses_it_lacks() {
     let (host, sheet) = workbook();
     let operator = port(&host);

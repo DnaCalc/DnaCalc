@@ -710,6 +710,9 @@
   "GroupAlignmentExcel": {
    "kind": "group"
   },
+  "GroupAltText": {
+   "kind": "group"
+  },
   "GroupClipboard": {
    "kind": "group"
   },
@@ -2666,6 +2669,10 @@
    "kind": "button",
    "command": "grid.previous-note"
   },
+  "AltTextPaneRibbon": {
+   "kind": "button",
+   "command": "classic.alt-text"
+  },
   "ConvertComments": {
    "kind": "button",
    "command": "classic.convert-notes"
@@ -4441,6 +4448,7 @@
   "LineageShowChanges": "changes",
   "MacroPlay": "macros",
   "MacroRecord": "macro-record",
+  "AltTextPaneRibbon": "accessibility",
   "MenuAccessibility": "accessibility",
   "MenuMacros": "macros",
   "NameCreateFromSelection": "names-from-selection",
@@ -6649,6 +6657,17 @@
      "ref": "TabChartToolsFormatNew",
      "children": [
       {
+       "key": "TabSetChartTools.TabChartToolsFormatNew.GroupAltText",
+       "ref": "GroupAltText",
+       "children": [
+        {
+         "key": "TabSetChartTools.TabChartToolsFormatNew.GroupAltText.AltTextPaneRibbon",
+         "ref": "AltTextPaneRibbon",
+         "line": "tall"
+        }
+       ]
+      },
+      {
        "key": "TabSetChartTools.TabChartToolsFormatNew.GroupArrange",
        "ref": "GroupArrange",
        "children": [
@@ -6983,6 +7002,17 @@
        ]
       },
       {
+       "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupAltText",
+       "ref": "GroupAltText",
+       "children": [
+        {
+         "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupAltText.AltTextPaneRibbon",
+         "ref": "AltTextPaneRibbon",
+         "line": "tall"
+        }
+       ]
+      },
+      {
        "key": "TabSetDrawingTools.TabDrawingToolsFormat.GroupArrangeWith3DEditor",
        "ref": "GroupArrangeWith3DEditor",
        "children": [
@@ -7203,6 +7233,17 @@
            ]
           }
          ]
+        }
+       ]
+      },
+      {
+       "key": "TabSetPictureTools.TabPictureToolsFormat.GroupAltText",
+       "ref": "GroupAltText",
+       "children": [
+        {
+         "key": "TabSetPictureTools.TabPictureToolsFormat.GroupAltText.AltTextPaneRibbon",
+         "ref": "AltTextPaneRibbon",
+         "line": "tall"
         }
        ]
       },

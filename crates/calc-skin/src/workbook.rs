@@ -2286,6 +2286,8 @@ pub enum DrawingEdit {
     Ungroup,
     /// The text of one shape or text box, one line for each paragraph.
     Text(String),
+    /// The alternative text of one object, a chart too. Empty text takes it away. New in 1.54.
+    AltText(String),
     /// The color inside, or none.
     Fill(Option<crate::FormatColor>),
     /// The color of the outline or the line, or none.

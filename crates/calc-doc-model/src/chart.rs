@@ -297,6 +297,8 @@ pub struct Chart {
     pub part: String,
     /// The frame's name (`xdr:cNvPr name`, e.g. `Chart 1`).
     pub name: String,
+    /// The alternative text of the frame, `xdr:cNvPr descr`.
+    pub description: Option<String>,
     /// Whether the frame's `xdr:cNvPr` carries `hidden="1"` (`ChartObject.Visible = False`, dc-oxh8w.3).
     pub hidden: bool,
     /// The anchor's `xdr:clientData fPrintsWithSheet` (true when absent): printed with the sheet.

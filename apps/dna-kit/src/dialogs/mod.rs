@@ -3,7 +3,8 @@
 pub mod add_ins;
 pub mod advanced_filter;
 mod add_watch;
-pub mod apply_names;
+pub mod alt_text;
+mod apply_names;
 pub mod axis_size;
 pub mod colors;
 mod cell_read;
@@ -165,6 +166,7 @@ pub const FAMILIES: &[&Family] = &[
     &column_filter::FAMILIES[0],
     &column_filter::FAMILIES[1],
     &convert_notes::FAMILY,
+    &alt_text::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
