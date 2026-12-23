@@ -53,8 +53,8 @@ fn place(session: Session) -> &'static str {
 fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> {
     let mut found = Vec::new();
     if session.arrangement().is_none_or(|now| now.can_amend()) {
-        found.push((arranging::OPEN, "Arrange views…", "Which views and tools this window offers, and in which order"));
-        found.push((studio::OPEN, "Customise", "Colors, fonts and spacing"));
+        found.push((arranging::OPEN, "Manage views…", "Which views and tools this window offers, and in which order"));
+        found.push((studio::OPEN, "Colors and spacing…", "The look of the window, as a skin"));
     }
     found.push((
         dna_kit::dialogs::custom_lists::OPEN,

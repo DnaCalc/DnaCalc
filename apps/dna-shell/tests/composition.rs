@@ -59,17 +59,16 @@ fn dc_bvceo__classic_and_retro_pass_the_same_layout_check_in_one_window() {
     assert_eq!(classic.stage, ["grid", "chart-sheet", "print-preview"]);
     assert!(classic.ribbon);
     assert_eq!(classic.panel.as_deref(), Some("selection-pane"));
-    // Classic's two contributions and the nine commands the shell's Deck stands for.
+    // Classic is its ribbon and adds no button. The shell's own bars stand for four commands.
     let deck = dna_shell::workbook::deck_commands();
-    assert_eq!((classic.commands.len(), deck.len()), (11, 9));
-    assert_eq!(classic.commands[0], ("contributions[0].command".to_owned(), "classic.print-preview".to_owned()));
-    assert_eq!(classic.commands[2], ("shell.deck[0]".to_owned(), "file.page".to_owned()));
+    assert_eq!((classic.commands.len(), deck.len()), (4, 4));
+    assert_eq!(classic.commands[0], ("shell.deck[0]".to_owned(), "file.page".to_owned()));
 
     // Retro came from a document. The window holds the same kind of layout for it and checks it the same way.
     let retro = session.composed(&ViewId(RETRO.into()));
     assert_eq!(retro.profile, "excel-365-win-en-us");
     assert_eq!(retro.stage, ["grid", "chart-sheet", "print-preview"]);
-    assert_eq!((retro.panel, retro.commands.len()), (None, 9));
+    assert_eq!((retro.panel, retro.commands.len()), (None, 4));
 
     assert_eq!(faults(&page, "classic"), Vec::<String>::new());
     assert_eq!(faults(&page, RETRO), Vec::<String>::new());
@@ -84,7 +83,7 @@ fn dc_bvceo__classic_is_made_of_the_published_catalogue_alone() {
     classic.commands.extend(
         dna_shell::workbook::deck_commands().into_iter().enumerate().map(|(index, command)| (format!("shell.deck[{index}]"), command.to_owned())),
     );
-    assert_eq!(classic.commands.len(), 12);
+    assert_eq!(classic.commands.len(), 5);
     let found: Vec<String> = composed_faults(&classic, installed.known()).iter().map(ToString::to_string).collect();
     assert_eq!(found, Vec::<String>::new());
 
@@ -138,7 +137,7 @@ fn dc_bvceo__an_unknown_command_and_a_hidden_shell_button_are_found_in_a_window(
     deck.push("shell.secret");
     page.session.install_shell_controls("shell.deck", &deck);
     for view in ["classic", "custom.ledger"] {
-        assert_eq!(faults(&page, view), ["shell.deck[9] · command shell.secret is not available"], "{view}");
+        assert_eq!(faults(&page, view), ["shell.deck[4] · command shell.secret is not available"], "{view}");
     }
 }
 
