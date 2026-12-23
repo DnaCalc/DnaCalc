@@ -362,9 +362,9 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
-    /// The comments of one worksheet with their replies, row by row. New in 1.44.
+    /// The comments of one worksheet with their replies, row by row. New in 1.45.
     Comments { sheet: Sheet },
-    /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.45.
+    /// The cells that Watch Window follows, in tab order, with what they hold. New in 1.46.
     WatchedCells,
     /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
     /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
@@ -1562,16 +1562,16 @@ pub enum ModelChange {
         direction: FillDirection,
     },
     /// Formulas > Define Name > Apply Names: in the formulas of `areas`, all on one worksheet, each reference that stands for
-    /// the cells of one of `names` becomes that name. With `absolute_only` the relative references stay. New in 1.45.
+    /// the cells of one of `names` becomes that name. With `absolute_only` the relative references stay. New in 1.46.
     ApplyNames { areas: Vec<Area>, names: Vec<String>, absolute_only: bool },
     /// Data > What-If Analysis > Data Table: `area`'s first row and first column hold the values and the formulas, and
     /// the table fills the rest. The values of the first row go into `row_input`, those of the first column into
-    /// `column_input`; at least one is given. New in 1.45.
+    /// `column_input`; at least one is given. New in 1.46.
     DataTable { area: Area, row_input: Option<Key>, column_input: Option<Key> },
-    /// Watch Window: the cells of `add` are watched too, those of `remove` no longer. New in 1.45.
+    /// Watch Window: the cells of `add` are watched too, those of `remove` no longer. New in 1.46.
     Watch { add: Vec<Area>, remove: Vec<Key> },
     /// Home > Fill > Across Worksheets: the cells of `areas`, all on one worksheet, copied to the same place on `sheets`.
-    /// New in 1.44.
+    /// New in 1.45.
     FillAcross {
         areas: Vec<Area>,
         sheets: Vec<Sheet>,
@@ -2447,9 +2447,9 @@ pub enum ModelProperty {
     Shapes,
     /// New in 1.32.
     Sparklines,
-    /// What-if data tables. New in 1.45.
+    /// What-if data tables. New in 1.46.
     DataTables,
-    /// The cells that Watch Window follows. New in 1.45.
+    /// The cells that Watch Window follows. New in 1.46.
     WatchedCells,
     /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
     Worksheets,
