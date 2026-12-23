@@ -6463,6 +6463,54 @@ fn dc_s9mzo__format_as_table_and_cell_styles() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__consolidate_brings_ranges_together_by_position_or_by_label() {
+    use calc_skin::SubtotalFunction;
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    // A1:C3 and E1:G3 share the label East and the column Q2, in other places.
+    let rows = [
+        ["Area", "Q1", "Q2", "", "Area", "Q2", "Q3"],
+        ["East", "1", "2", "", "West", "5", "6"],
+        ["North", "3", "", "", "east", "7", "8"],
+    ];
+    let mut cells = Vec::new();
+    for (row, texts) in (1..).zip(rows) {
+        for (column, text) in (1..).zip(texts).filter(|(_, text)| !text.is_empty()) {
+            cells.push(enter(at(row, column), text));
+        }
+    }
+    let mut data = batch(1, cells);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let consolidate = |number, to, sources: &[&str], function, labels| {
+        let done = operator.commit(revised(number, stamp(), ModelChange::Consolidate {
+            to, sources: sources.iter().map(|text| text.to_string()).collect(), function, top_labels: labels, left_labels: labels,
+        }));
+        while host.advance() {}
+        done
+    };
+    let shown = |first, last| {
+        let page = ask(&operator, query::Cells { interest: Interest::Area(Area(first, last)) }).cells;
+        (first.2..=last.2).map(|row| (first.3..=last.3).map(|column| {
+            page.iter().find(|cell| cell.at == at(row, column)).map(|cell| cell.text.clone()).unwrap_or_default()
+        }).collect::<Vec<_>>().join("|")).collect::<Vec<_>>()
+    };
+    consolidate(2, at(10, 1), &["A1:C3", "$E$1:$G$3"], SubtotalFunction::Sum, true).unwrap();
+    assert_eq!(shown(at(10, 1), at(13, 4)), ["|Q1|Q2|Q3", "East|1|9|8", "North|3||", "West||5|6"]);
+    // By position the texts bring nothing, and a cell without numbers stays empty.
+    consolidate(3, at(20, 1), &["B2:C3", "F2:G3"], SubtotalFunction::Average, false).unwrap();
+    assert_eq!(shown(at(20, 1), at(21, 2)), ["3|4", "5|8"]);
+    assert!(consolidate(4, at(30, 1), &["Nowhere!A1"], SubtotalFunction::Sum, false).is_err());
+    assert!(consolidate(5, at(30, 1), &["A30:B31"], SubtotalFunction::Sum, false).is_err(), "nothing to bring together");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(shown(at(20, 1), at(21, 2)), ["|", "|"]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__insert_chart_plots_the_selection_in_the_middle_of_the_window() {
     let (host, sheet) = workbook();
     let operator = port(&host);

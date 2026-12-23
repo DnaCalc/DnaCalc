@@ -17,6 +17,7 @@ mod goal_seek;
 mod remove_duplicates;
 mod error_checking;
 mod new_cell_style;
+mod consolidate;
 mod subtotal;
 mod symbol;
 mod text_to_columns;
@@ -110,6 +111,7 @@ pub const FAMILIES: &[&Family] = &[
     &subtotal::FAMILY,
     &error_checking::FAMILY,
     &new_cell_style::FAMILY,
+    &consolidate::FAMILY,
     &symbol::FAMILY,
     &text_to_columns::FAMILY,
     &workbook_statistics::FAMILY,

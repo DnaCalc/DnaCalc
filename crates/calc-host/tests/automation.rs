@@ -19878,7 +19878,7 @@ fn dc_1g3je__text_to_columns_of_a_range() {
     };
     let array = |values: Vec<AutoValue>| AutoValue::Array(Box::new(calc_object_model::AutoArray::vector(0, values)));
     let info = |pairs: &[(i32, i32)]| array(pairs.iter().map(|(a, b)| array(vec![AutoValue::I4(*a), AutoValue::I4(*b)])).collect());
-    for (cell, text) in [("A1", "007,Ann,x,3"), ("A2", "\"8,5\",Bo,y,4"), ("A3", "9,below")] {
+    for (cell, text) in [("A1", "007,Ann,x,3"), ("A2", "\"x,5\",Bo,y,4"), ("A3", "9,below")] {
         put_value(&model, &sub(cell), AutoValue::text(text)).unwrap();
     }
     let missing = || AutoValue::Missing;
@@ -19889,7 +19889,7 @@ fn dc_1g3je__text_to_columns_of_a_range() {
     let run = |args| invoke_kind(&model, &sub("A1:A2"), "TextToColumns", InvokeKind::Method, args);
     run(delimited(AutoValue::Object(sub("C1")), info(&[(1, 2), (3, 9)]))).unwrap();
     assert_eq!([shown("C1"), shown("D1"), shown("E1"), shown("F1")], ["007", "Ann", "3", ""]);
-    assert_eq!([shown("C2"), shown("E2"), shown("A1"), shown("C3")], ["8,5", "4", "007,Ann,x,3", ""]);
+    assert_eq!([shown("C2"), shown("E2"), shown("A1"), shown("C3")], ["x,5", "4", "007,Ann,x,3", ""]);
     // Without a destination the fields begin in the cells themselves.
     run(delimited(missing(), missing())).unwrap();
     assert_eq!([shown("A1"), shown("B1"), shown("D1"), shown("A3")], ["7", "Ann", "3", "9,below"]);

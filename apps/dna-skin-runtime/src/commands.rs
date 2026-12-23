@@ -968,6 +968,10 @@ pub enum StateBinding {
     FormulaBar,
     /// Checked while every note on the sheet is shown.
     AllNotes,
+    /// Checked while the row and the column of the active cell stand out.
+    FocusCell,
+    /// Checked while values that are out of date are struck through.
+    StaleValues,
     Zoom,
     /// Checked while the sheet is protected. The command is then called Unprotect Sheet.
     SheetProtected,
@@ -1143,6 +1147,8 @@ impl StateBinding {
             Self::Headings => "headings".into(),
             Self::FormulaBar => "formula-bar".into(),
             Self::AllNotes => "all-notes".into(),
+            Self::FocusCell => "focus-cell".into(),
+            Self::StaleValues => "stale-values".into(),
             Self::Zoom => "zoom".into(),
             Self::SheetProtected => "sheet-protected".into(),
             Self::StructureProtected => "structure-protected".into(),
@@ -1169,6 +1175,7 @@ impl StateBinding {
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
         !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::Zoom
+            | Self::FocusCell | Self::StaleValues
             | Self::SheetProtected | Self::StructureProtected | Self::Page(_) | Self::Table(_) | Self::Sparkline(_))
     }
 }
@@ -1257,6 +1264,8 @@ pub struct StateFacts<'a> {
     /// The window shows the formula bar.
     pub formula_bar: bool,
     pub all_notes: bool,
+    pub focus_cell: bool,
+    pub format_stale_values: bool,
     /// The tool that draws on the cells.
     pub border_tool: Option<BorderTool>,
     pub calculation: Option<CalculationMode>,
@@ -1360,6 +1369,8 @@ impl CommandSpec {
             StateBinding::Headings => state.checked = geometry(&|geometry| !geometry.hide_headings),
             StateBinding::FormulaBar => state.checked = Reading::Known(facts.formula_bar),
             StateBinding::AllNotes => state.checked = Reading::Known(facts.all_notes),
+            StateBinding::FocusCell => state.checked = Reading::Known(facts.focus_cell),
+            StateBinding::StaleValues => state.checked = Reading::Known(facts.format_stale_values),
             StateBinding::SheetProtected => {
                 state.checked = Reading::Known(facts.sheet_protected);
                 state.caption = facts.sheet_protected.then_some("Unprotect Sheet...");
@@ -2055,7 +2066,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, all_notes: false, sheet_protected: false, structure_protected: false, formula_bar: true }
+        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, all_notes: false, focus_cell: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

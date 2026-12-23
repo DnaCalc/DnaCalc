@@ -144,6 +144,8 @@ pub use filter::{
 };
 mod clear;
 mod duplicates;
+mod consolidate;
+pub use consolidate::Consolidation;
 mod split_text;
 pub use split_text::SplitField;
 mod subtotals;

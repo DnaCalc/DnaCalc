@@ -44,6 +44,7 @@ mod fill_handle;
 mod formatting;
 mod grid_text;
 mod headings;
+mod focus_cell;
 mod invalid_circles;
 mod object_menu;
 mod objects;
@@ -1914,6 +1915,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.push(reviews::show_all(view, session));
     commands.push(reviews::show_one(view, session));
     commands.extend(invalid_circles::commands(view, session));
+    commands.push(focus_cell::command(view, session));
     commands.extend(border_pen::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
@@ -4036,6 +4038,7 @@ fn worksheet(
             })}
             {editable.then(|| trace::layer(session, content, page))}
             {editable.then(|| reviews::layer(session, content, page, worksheet_window))}
+            {focus_cell::layer(session, content, page, worksheet_window)}
             {editable.then(|| invalid_circles::layer(session, content, page, worksheet_window))}
             // The draft's one in-cell editor. Its cell's slot adopts it ([`EditorSlot`]); it waits
             // here only while that cell is not drawn.

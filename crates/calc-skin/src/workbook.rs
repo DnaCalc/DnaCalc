@@ -1596,6 +1596,15 @@ pub enum ModelChange {
         reads: Vec<crate::SplitColumn>,
         replace: bool,
     },
+    /// Consolidate: the ranges that `sources` names, brought together from the cell `to` on, by position or by the
+    /// labels in their first row or column. New in 1.37.
+    Consolidate {
+        to: Key,
+        sources: Vec<String>,
+        function: crate::SubtotalFunction,
+        top_labels: bool,
+        left_labels: bool,
+    },
     /// New Cell Style: a style `name` with `parts` of the format of the cell at `at`. The cell does not get the style.
     /// New in 1.37.
     AddCellStyle {

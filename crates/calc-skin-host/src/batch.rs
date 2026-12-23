@@ -1898,6 +1898,32 @@ fn prepare_one(
                     edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                     areas.extend(selected);
                 }
+                ModelChange::Consolidate { to, sources, function, top_labels, left_labels } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Consolidate as one workbook change"));
+                    }
+                    let to = cell(*to)?;
+                    let mut ranges = Vec::new();
+                    for text in sources {
+                        let wrong = || Refusal::Excel { reason: format!("Consolidation reference is not valid: {text}") };
+                        let source = SourceRef::parse(text, calc_skin::address::Notation::A1, &crate::query::address_book(state))
+                            .map_err(|_| wrong())?;
+                        ranges.extend(crate::query::source_areas(state, &source).map_err(|_| wrong())?);
+                    }
+                    let asked = calc_host::Consolidation {
+                        function: *function, sources: ranges, top_labels: *top_labels, left_labels: *left_labels,
+                    };
+                    let session = state.session();
+                    let prepared = session.prepare_consolidate(to, &asked).map_err(|reason| Refusal::Excel { reason })?;
+                    for edit in &prepared {
+                        if let CellEdit::Set { at, .. } = edit {
+                            rules(&session, *at)?;
+                            areas.push(GridArea::cell(*at));
+                        }
+                    }
+                    edits.extend(prepared);
+                }
                 ModelChange::AddCellStyle { at, name, parts } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

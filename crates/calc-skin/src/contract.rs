@@ -162,6 +162,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "WorkbookQuery", variant: "Statistics", minor: 35, feature: None },
     Added { family: "ModelChange", variant: "Subtotal", minor: 36, feature: None },
     Added { family: "ModelChange", variant: "AddCellStyle", minor: 37, feature: None },
+    Added { family: "ModelChange", variant: "Consolidate", minor: 37, feature: None },
     Added { family: "StyleParts", variant: "*", minor: 37, feature: None },
     Added { family: "ModelChange", variant: "RemoveSubtotals", minor: 36, feature: None },
     Added { family: "SubtotalFunction", variant: "*", minor: 36, feature: None },

@@ -23946,10 +23946,49 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    Case {
+        name: "Focus Cell colors the row and column of the active cell and follows it",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("w", &["TabView.GroupViewShowHide.FocusActiveCell"]),
+            Action::Wait(Check::Js("a band over row 2 and one over column B", "window.bandsAt = name => { \
+                const at = sel => document.querySelector(sel)?.getBoundingClientRect(); \
+                const cell = at(`[data-cell=${name}]`), row = at('[data-focus-band=row]'), column = at('[data-focus-band=column]'); \
+                return !!cell && !!row && !!column && Math.abs(row.top - cell.top) < 1.5 && Math.abs(row.height - cell.height) < 1.5 \
+                    && Math.abs(column.left - cell.left) < 1.5 && Math.abs(column.width - cell.width) < 1.5 \
+                    && row.right > cell.right && column.bottom > cell.bottom; }, window.bandsAt('B2')")),
+            Action::Click("[data-cell=D5]"),
+            Action::Wait(Check::Js("the bands follow", "window.bandsAt('D5')")),
+            Action::Ribbon("w", &["TabView.GroupViewShowHide.FocusActiveCell"]),
+        ],
+        checks: &[Check::Js("chosen again, the bands go", "!document.querySelector('[data-focus-band]')")],
+    },
+    Case {
+        name: "Data > Consolidate adds up two ranges by their labels",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "East\u{e007}West\u{e007}East\u{e007}"),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "1\u{e007}2\u{e007}4\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "4")),
+            Action::Click("[data-cell=D1]"),
+            Action::Ribbon("a", &["TabData.GroupDataTools.Consolidate"]),
+            Action::Wait(Check::Rendered("[data-dialog='consolidate'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='consolidate.reference']", "$A$1:$B$2"),
+            Action::Click("[data-field='consolidate.add']"),
+            Action::Wait(Check::Value("[data-field='consolidate.reference']", "")),
+            Action::Into("[data-field='consolidate.reference']", "$A$3:$B$3"),
+            Action::Click("[data-field='consolidate.left']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='consolidate']")),
+            Action::Wait(Check::Text("[data-cell=E1]", "5")),
+        ],
+        checks: &[Check::Text("[data-cell=D1]", "East"), Check::Text("[data-cell=D2]", "West"), Check::Text("[data-cell=E2]", "2")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 632;
+const DIALOG_CASES: usize = 634;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28513,4 +28552,6 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-error-checking", 629),
     dialog_single_case("classic-name-box", 630),
     dialog_single_case("classic-new-cell-style", 631),
+    dialog_single_case("classic-focus-cell", 632),
+    dialog_single_case("classic-consolidate", 633),
 ];

@@ -389,6 +389,8 @@
     background: var(--dna-accent-soft);
 }
 
+.dna-focus-bands { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.dna-focus-band { position: absolute; box-sizing: border-box; background: rgb(33 115 70 / 14%); }
 .dna-invalid-circles { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .dna-invalid-circle { position: absolute; box-sizing: border-box; border: 1.5px solid #f00; border-radius: 50%; }
 .dna-open-notes { position: absolute; inset: 0; pointer-events: none; z-index: 2; }

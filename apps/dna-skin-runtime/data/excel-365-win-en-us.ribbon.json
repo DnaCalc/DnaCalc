@@ -2642,6 +2642,20 @@
    "kind": "button",
    "command": "grid.next-note"
   },
+  "Consolidate": {
+   "kind": "button",
+   "command": "classic.consolidate"
+  },
+  "FocusActiveCell": {
+   "kind": "toggle",
+   "command": "grid.focus-cell",
+   "state": "focus-cell"
+  },
+  "StaleValueNotification": {
+   "kind": "toggle",
+   "command": "calc.format-stale-values",
+   "state": "stale-values"
+  },
   "CellStyleNew": {
    "kind": "button",
    "command": "classic.new-cell-style"
