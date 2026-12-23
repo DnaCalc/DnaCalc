@@ -90,7 +90,34 @@ pub struct SkinCarrier {
     /// How long the last update sent to a page took to prepare. In a large workbook this is far
     /// longer than one tick's calculation, which then gets as much time (dc-sr88m).
     publish_cost: Cell<Duration>,
+    pace: Cell<Pace>,
     agents: AgentDoors,
+}
+
+/// How many formulas one step of a calculation evaluates. The window answers nothing during a step, so where formulas
+/// are slow, as an add-in's calls to a database are, a step takes fewer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Pace(usize);
+
+impl Default for Pace {
+    fn default() -> Self {
+        Self(Self::MOST)
+    }
+}
+
+impl Pace {
+    const MOST: usize = 64;
+
+    /// The next step's pace, after one that took `step`.
+    fn after(self, step: Duration) -> Self {
+        if step > Duration::from_millis(8) {
+            Self((self.0 / 2).max(1))
+        } else if step < Duration::from_millis(3) {
+            Self((self.0 * 2).min(Self::MOST))
+        } else {
+            self
+        }
+    }
 }
 
 /// The longest a tick calculates before the window handles its messages again.
@@ -239,7 +266,9 @@ impl SkinCarrier {
             let mut worked = ticked;
             while skin.host().has_pending_calculation() {
                 worked = true;
-                skin.advance();
+                let step = Instant::now();
+                skin.advance_at_most(self.pace.get().0);
+                self.pace.set(self.pace.get().after(step.elapsed()));
                 if started.elapsed() >= slice_budget {
                     break;
                 }
@@ -272,6 +301,22 @@ mod tests {
         Budget, Envelope, Interest, Message, WorkbookQuery, WorkbookReply,
         WorkbookRequest, WorkbookSummary, decode,
     };
+
+    /// Native-only: the pace of the desktop carrier's timer.
+    #[test]
+    fn slow_formulas_make_a_calculation_step_shorter_and_fast_ones_longer_again() {
+        let (slow, fast) = (Duration::from_millis(2), Duration::from_micros(4));
+        let mut pace = Pace::default();
+        for _ in 0..10 {
+            pace = pace.after(slow * pace.0 as u32);
+        }
+        assert_eq!(pace, Pace(4));
+        for _ in 0..10 {
+            pace = pace.after(fast * pace.0 as u32);
+        }
+        assert_eq!(pace, Pace::default());
+        assert_eq!(Pace(1).after(Duration::from_secs(1)), Pace(1));
+    }
 
     /// Native-only: a frame close crosses the desktop carrier twice.
     #[test]

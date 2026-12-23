@@ -2037,6 +2037,7 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 query::CalcActivity::Pending
             },
             circular: host.circular_reported().map(Key::of),
+            running: host.calculation_percent(),
         })?,
         WorkbookQuery::CalcChanges => {
             let evidence = match &state.calculation_changes {

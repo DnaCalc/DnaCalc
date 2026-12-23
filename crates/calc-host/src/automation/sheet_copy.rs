@@ -116,6 +116,14 @@ impl WorkbookAutomation {
                 "Application-defined or object-defined error",
             ));
         }
+        // Excel turns what stays behind into links to the new workbook. Those are not modelled, and a Move must not
+        // leave #REF! in their place (dc-oxh8w.43).
+        if remove && read_from_outside(session, sheets)? {
+            return Err(AutoError::excel(
+                1004,
+                "Move method of Worksheet class failed: other sheets or names read the sheets that leave, and links to another workbook are not modelled (dc-oxh8w.43)",
+            ));
+        }
         // A workbook with a VBA project cannot be written as .xlsx; its package carries the project, which the
         // new workbook does not run (the application gives it no macro grant).
         let mut bytes = Vec::new();
@@ -285,6 +293,31 @@ impl WorkbookAutomation {
         Self::settle(session, receipt.recalc, call)?;
         Ok(added)
     }
+}
+
+/// Whether a formula on another sheet, or a name that stays, reads one of `sheets` or a table on it.
+fn read_from_outside(session: &mut HostSession, sheets: &[SheetId]) -> Result<bool, AutoError> {
+    let remove = |&sheet: &SheetId| crate::CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { sheet });
+    let edits: Vec<_> = sheets.iter().map(remove).collect();
+    let after = session.preview_edits(&edits).map_err(|error| AutoError::excel(1004, error.to_string()))?;
+    let before = session.host().model();
+    let names = |model: &calc_doc_model::ModelRoot| {
+        model.definitions().names().iter().map(|name| (name.scope, name.name.clone(), name.formula.clone())).collect::<Vec<_>>()
+    };
+    let held = names(before);
+    if names(&after).iter().any(|name| !held.contains(name)) {
+        return Ok(true);
+    }
+    for sheet in after.sheets() {
+        let corner = |row, column| CellKey::new(sheet.id(), row, column);
+        let whole = corner(1, 1).and_then(|first| calc_doc_model::value::GridArea::new(first, corner(calc_doc_model::value::MAX_ROWS, calc_doc_model::value::MAX_COLUMNS)?));
+        let Ok(whole) = whole else { continue };
+        let (was, is) = (before.cells(whole).into_iter().flatten(), after.cells(whole).into_iter().flatten());
+        if !was.eq(is) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn copy_refusal(refusal: crate::SheetCopyRefusal) -> AutoError {

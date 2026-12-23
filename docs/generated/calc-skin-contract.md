@@ -3127,7 +3127,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `BoundaryParameter` | `name: String`, `kind: BoundaryType`, `description: String` | `crates/calc-skin/src/formula_tools.rs` |
 | `BoundaryType` | `code: String`, `crosses_as: String` | `crates/calc-skin/src/formula_tools.rs` |
 | `Budget` | `cells: u64`, `nodes: u64`, `edges: u64`, `bytes: u64`, `millis: u64` | `crates/calc-skin/src/workbook.rs` |
-| `CalcStatus` | `mode: CalcMode`, `activity: CalcActivity`, `circular?: Option<Key>` | `crates/calc-skin/src/query.rs` |
+| `CalcStatus` | `mode: CalcMode`, `activity: CalcActivity`, `circular?: Option<Key>`, `running?: Option<u8>` | `crates/calc-skin/src/query.rs` |
 | `CalculationNeed` | `kind: CalculationNeedKind`, `name: String`, `origin?: Option<String>`, `available: bool`, `cells: Vec<Area>` | `crates/calc-skin/src/calculation.rs` |
 | `CalculationObstacle` | `kind: CalculationObstacleKind`, `cells: Vec<Area>` | `crates/calc-skin/src/calculation.rs` |
 | `CalculationScope` | `inputs: Vec<ScopePort>`, `outputs: Vec<ScopePort>`, `formulas: u64`, `fixed: Vec<Area>`, `empty: Vec<Area>`, `needs: Vec<CalculationNeed>`, `obstacles: Vec<CalculationObstacle>` | `crates/calc-skin/src/calculation.rs` |

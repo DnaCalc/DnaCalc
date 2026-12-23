@@ -1250,11 +1250,44 @@ Public Function MoveRefusedAtSource() As String
  Set src = Workbooks.Add
  src.Worksheets.Add
  src.Worksheets(1).Range("A1:B2").Value = 1
- src.Worksheets(1).ListObjects.Add(1, src.Worksheets(1).Range("A1:B2"), , 1).Name = "T1"
- src.Worksheets(2).Range("A1").Formula = "=SUM(T1[Column1])"
+ src.Worksheets(1).ListObjects.Add(1, src.Worksheets(1).Range("A1:B2"), , 1).Name = "Stock"
+ src.Worksheets(2).Range("A1").Formula = "=SUM(Stock[Column1])"
  On Error Resume Next
  src.Worksheets(1).Move
  MoveRefusedAtSource = Err.Number & "/" & Workbooks.Count & "/" & ActiveWorkbook.Name & "/" & src.Name & "/" & src.Worksheets.Count
+End Function
+Public Function MoveReadByCell() As String
+ Dim src As Workbook
+ Set src = Workbooks.Add
+ src.Worksheets.Add
+ src.Worksheets(1).Range("A1").Value = 5
+ src.Worksheets(2).Range("A1").Formula = "=" & src.Worksheets(1).Name & "!A1"
+ On Error Resume Next
+ src.Worksheets(1).Move
+ MoveReadByCell = Err.Number & "/" & src.Worksheets.Count & "/" & src.Worksheets(2).Range("A1").Value
+ src.Close False
+End Function
+Public Function MoveUnreadTable() As String
+ Dim src As Workbook
+ Set src = Workbooks.Add
+ src.Worksheets.Add
+ src.Worksheets(1).Range("A1:B2").Value = 1
+ src.Worksheets(1).ListObjects.Add(1, src.Worksheets(1).Range("A1:B2"), , 1).Name = "Stock"
+ src.Worksheets(1).Move
+ MoveUnreadTable = src.Worksheets.Count & "/" & ActiveWorkbook.Worksheets.Count & "/" & ActiveWorkbook.Worksheets(1).ListObjects(1).Name
+ ActiveWorkbook.Close False
+ src.Close False
+End Function
+Public Function MoveFromProtected() As String
+ Dim src As Workbook, books As Long
+ Set src = Workbooks.Add
+ src.Worksheets.Add
+ src.Protect Structure:=True
+ books = Workbooks.Count
+ On Error Resume Next
+ src.Worksheets(1).Move
+ MoveFromProtected = Err.Number & "/" & (Workbooks.Count - books) & "/" & (ActiveWorkbook.Name = src.Name) & "/" & src.Worksheets.Count
+ src.Close False
 End Function
 Public Function CountBooks() As String
  CountBooks = Workbooks.Count & "/" & ActiveWorkbook.Name & "/" & ThisWorkbook.Name
@@ -1541,7 +1574,7 @@ End Function
         let nowhere = run(&mut session, &owner, &[AutoValue::text("RunBare"), AutoValue::text("NoSuchProcedure")]);
         assert!(matches!(&nowhere, Err(AutoError::Excel { number: 1004, description }) if description.contains("Cannot run the macro")), "{nowhere:?}");
         // A copy that fails leaves no orphan workbook behind and the active workbook as it was.
-        // dc-9spk9 (rw13 finding 7): a Move whose source cannot drop the sheet (it holds a table) leaves no
+        // dc-9spk9 (rw13 finding 7): a Move whose source cannot drop the sheet (a formula that stays reads its table) leaves no
         // orphan BookN behind: the workbooks are the caller's plus the source, the source stays active.
         let count = |s: String| s.split('/').next().unwrap().parse::<u32>().unwrap();
         let base = count(text(run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CountBooks")])));
@@ -1551,6 +1584,11 @@ End Function
         assert_eq!(parts[1].parse::<u32>().unwrap(), base + 1, "no orphan BookN after a refused Move: {refused}");
         assert_eq!(parts[2], parts[3], "the source workbook is active again: {refused}");
         assert_eq!(parts[4], "2", "{refused}");
+        // The same for a formula that reads a cell, which keeps its value; a table that nothing else reads goes along.
+        // A protected workbook refuses after the new workbook is made, and that one is gone again.
+        for (name, wanted) in [("MoveReadByCell", "1004/2/5"), ("MoveUnreadTable", "1/1/Stock"), ("MoveFromProtected", "1004/0/True/2")] {
+            assert_eq!(text(run(&mut session, &owner, &[AutoValue::text(&format!("Other.xlsm!{name}"))])), wanted, "{name}");
+        }
         let before = text(run(&mut session, &owner, &[AutoValue::text("Other.xlsm!CountBooks")]));
         // local.xlsm holds defined names; a sheet rename or removal rewrites them with the cells' formulas (dc-wvm8d),
         // so copying one of its two sheets to a new workbook succeeds as it does in Excel: one more open workbook.
