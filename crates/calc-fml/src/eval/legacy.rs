@@ -538,7 +538,8 @@ pub fn display_saved_reference_operators(text: &str) -> String {
     apply_readback_edits(text, edits).unwrap_or_else(|| text.to_owned())
 }
 
-/// Whether `operand#` reads as the operand's spill: one cell, a name, or a call of a function.
+/// Whether `operand#` reads as the operand's spill: one cell, a name, a call of a function, or `#REF!` where the
+/// cell was deleted, which Excel 16.0.20625 shows as `#REF!#` (dc-v3ikr.8).
 fn takes_spill_mark(operand: &SyntaxNode) -> bool {
     let mut last = operand;
     while last.kind() == SyntaxKind::QualifiedReferenceExpr {
@@ -546,6 +547,7 @@ fn takes_spill_mark(operand: &SyntaxNode) -> bool {
         last = inner;
     }
     match last.kind() {
+        SyntaxKind::ErrorLiteralExpr => last.text().eq_ignore_ascii_case("#REF!"),
         SyntaxKind::IdentifierExpr => !last.text().contains('['),
         SyntaxKind::CallExpr => !last.text().to_ascii_uppercase().starts_with("_XLFN."),
         _ => false,

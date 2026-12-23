@@ -782,6 +782,38 @@ fn mixed_name_site(
     (rewritten != text).then_some(rewritten)
 }
 
+/// The two ends of a range with its first row and its first column first, each `$` staying with its own row or
+/// column, as Excel writes a range: `D6:$C6` is `$C6:D6` and `H14:H$13` is `H$13:H14` (dc-v3ikr.6). `None` when the
+/// ends are not two cells, two rows or two columns.
+pub(super) fn ordered_ends(first: &str, last: &str) -> Option<(String, String)> {
+    let written = |end: &End<'_>| -> Option<(Option<u32>, Option<u32>)> {
+        let column = if end.letters.is_empty() { None } else { Some(column_number(end.letters)?) };
+        let row = if end.digits.is_empty() { None } else { Some(end.digits.parse::<u32>().ok()?) };
+        Some((column, row))
+    };
+    let (mut low, mut high) = (parse_end(first), parse_end(last));
+    let ((low_column, low_row), (high_column, high_row)) = (written(&low)?, written(&high)?);
+    if low_column.is_some() != high_column.is_some()
+        || low_row.is_some() != high_row.is_some()
+        || low_column.is_none() && low_row.is_none()
+    {
+        return None;
+    }
+    if low_column > high_column {
+        std::mem::swap(&mut low.letters, &mut high.letters);
+        std::mem::swap(&mut low.column_absolute, &mut high.column_absolute);
+    }
+    if low_row > high_row {
+        std::mem::swap(&mut low.digits, &mut high.digits);
+        std::mem::swap(&mut low.row_absolute, &mut high.row_absolute);
+    }
+    let text = |end: End<'_>| {
+        let dollar = |absolute| if absolute { "$" } else { "" };
+        format!("{}{}{}{}", dollar(end.column_absolute), end.letters, dollar(end.row_absolute), end.digits)
+    };
+    Some((text(low), text(high)))
+}
+
 /// The column number of letters (`A` 1, `AB` 28), case ignored; `None` past the grid.
 fn column_number(letters: &str) -> Option<u32> {
     let mut number: u32 = 0;
@@ -868,10 +900,11 @@ fn axis_site(
             let [first, last] = ends[..] else { return None };
             let (first_text, first_qualifier) = split_end(first);
             let (last_text, last_qualifier) = split_end(last);
+            let (first_text, last_text) = ordered_ends(first_text.trim(), last_text.trim())?;
             Some(format!(
                 "{qualifier}{first_qualifier}{}{operator}{last_qualifier}{}",
-                cell_text(first_text, moved.first().row(), moved.first().column()),
-                cell_text(last_text, moved.last().row(), moved.last().column())
+                cell_text(&first_text, moved.first().row(), moved.first().column()),
+                cell_text(&last_text, moved.last().row(), moved.last().column())
             ))
         }
         ReferenceShape::Rows { .. } | ReferenceShape::Columns { .. } => {
@@ -906,11 +939,10 @@ fn axis_site(
                     render(only, start),
                     render(only, end)
                 )),
-                [(a, qa), (b, qb)] => Some(format!(
-                    "{qualifier}{qa}{}{operator}{qb}{}",
-                    render(a, start),
-                    render(b, end)
-                )),
+                [(a, qa), (b, qb)] => {
+                    let (a, b) = ordered_ends(a.trim(), b.trim())?;
+                    Some(format!("{qualifier}{qa}{}{operator}{qb}{}", render(&a, start), render(&b, end)))
+                }
                 _ => None,
             }
         }
@@ -1279,6 +1311,12 @@ fn convert_notation_impl(
         let body = match to {
             ReferenceNotation::R1C1 => r1c1_text(shape),
             ReferenceNotation::A1 => a1_text(shape, at, placing != Placing::Formula),
+        };
+        let body = match body.split_once(':').and_then(|(first, last)| ordered_ends(first, last)) {
+            Some((first, last)) if to == ReferenceNotation::A1 && placing != Placing::Name => {
+                format!("{first}:{last}")
+            }
+            _ => body,
         };
         let body = match range_operator(selector) {
             ":" => body,
@@ -1696,8 +1734,11 @@ fn quoted_span(token: &Token) -> Option<(String, String)> {
 }
 
 /// Format an A1 sheet span without the trailing `!`. Quote the whole span when either sheet
-/// name needs quotes.
+/// name needs quotes. A span that begins and ends on one sheet is that sheet.
 pub fn format_sheet_span_qualifier(first: &str, last: &str) -> String {
+    if first == last {
+        return format_sheet_qualifier(first);
+    }
     let plain = format_sheet_qualifier(first) == first && format_sheet_qualifier(last) == last;
     if plain {
         format!("{first}:{last}")
@@ -1784,11 +1825,7 @@ fn sheet_removal(
                                 // The run keeps its direction: the end written first stays first.
                                 let (new_first, new_last) =
                                     if i <= j { (low, high) } else { (high, low) };
-                                let text = if kept.len() == 1 {
-                                    format_sheet_qualifier(new_first)
-                                } else {
-                                    format_sheet_span_qualifier(new_first, new_last)
-                                };
+                                let text = format_sheet_span_qualifier(new_first, new_last);
                                 out.push((TextSpan::covering(first.span(), bang.span()), format!("{text}!")));
                             }
                             _ => out.push((
@@ -1910,7 +1947,7 @@ fn sheet_move(
 }
 
 /// A qualifier token's sheet name, without its quotes and with each doubled quote one quote.
-fn unquoted(text: &str) -> String {
+pub(super) fn unquoted(text: &str) -> String {
     match text
         .strip_prefix('\'')
         .and_then(|rest| rest.strip_suffix('\''))
@@ -2332,6 +2369,7 @@ mod tests {
         assert_eq!(transform_formula(f, at, &remove(2), &catalog).as_deref(), Some("SUM(Cc:Dd!A1)"));
         assert_eq!(transform_formula("SUM(Bb:Cc!A1)", at, &remove(4), &catalog), None);
         assert_eq!(transform_formula("SUM(Bb:Cc!A1)", at, &remove(2), &catalog).as_deref(), Some("SUM(Cc!A1)"));
+        assert_eq!(transform_formula("SUM('Bb:Cc'!A1)", at, &remove(2), &catalog).as_deref(), Some("SUM(Cc!A1)"));
         // dc-6u6r3: an end sheet moved across the other end loses that end (Excel 16.0.20625.20108).
         let shift = |sheet: usize, to: usize| StructuralEdit::MoveSheet { sheet: names[sheet].1, order: order.clone(), to };
         assert_eq!(transform_formula(f, at, &shift(4, 2), &catalog).as_deref(), Some("SUM(Bb:Cc!A1)"));

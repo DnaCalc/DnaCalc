@@ -18,6 +18,7 @@ mod make;
 mod properties;
 mod run;
 mod search;
+mod waves;
 
 use case::Case;
 use properties::{Property, check, quiet_panics};
@@ -28,6 +29,7 @@ use std::process::ExitCode;
 pub const USAGE: &str = "usage: workbook-fuzz run [--seconds <S>] [--jobs <N>] [--seed <N>] [--out <dir>] [--corpus <dir>]...
        workbook-fuzz check <case.json>... [--property <name>]
        workbook-fuzz shrink <case.json> [--property <name>] [--out <case.json>]
+       workbook-fuzz traces <case.json>... --out <dir> [--most <formulas>]
        workbook-fuzz questions --corpus <dir>... --out <dir> [--count <N>]
        workbook-fuzz files [--target all|xlsx|xlsb|xls|vba] [--seconds <S>] ... (broken files, readers.rs)";
 
@@ -163,6 +165,26 @@ fn command(args: &[String]) -> Result<bool, String> {
                 None => print!("{text}"),
             }
             Ok(false)
+        }
+        "traces" => {
+            let out = PathBuf::from(given.all("out").last().ok_or("traces needs --out")?);
+            std::fs::create_dir_all(&out).map_err(|why| why.to_string())?;
+            let mut count = 0;
+            for path in &given.plain {
+                calc_host::record_schedule();
+                let ran = run::run(&read_case(path)?, run::Way::default());
+                let records = calc_host::take_schedule();
+                ran?;
+                for (trace, config) in waves::traces(&records, given.number("most", 7)? as usize) {
+                    count += 1;
+                    for (kind, text) in [("jsonl", trace), ("cfg", config)] {
+                        std::fs::write(out.join(format!("{count}.{kind}")), text)
+                            .map_err(|why| why.to_string())?;
+                    }
+                }
+            }
+            println!("{count} recalculations written to {}", out.display());
+            Ok(true)
         }
         "questions" => {
             let folders: Vec<PathBuf> = given.all("corpus").map(PathBuf::from).collect();

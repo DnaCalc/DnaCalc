@@ -187,16 +187,28 @@ impl Visitor<'_, '_> {
         }
     }
 
-    /// One of these kept Excel busy or ended it. Each is asked alone, those our own code was slowest on first,
-    /// until the one is found. That costs one more missed deadline, and the run ends there.
+    /// One of these kept Excel busy or ended it, unless the machine is under load, which an easy question shows.
+    /// Each is asked alone, those our own code was slowest on first, until one misses the deadline. It is
+    /// recorded when it does so twice with an easy question answered in between.
     fn find_costly(&mut self, part: &[Candidate]) {
         let mut order: Vec<&Candidate> = part.iter().collect();
         order.sort_by(|a, b| b.seconds.total_cmp(&a.seconds));
+        if !self.excel.quick() {
+            self.stop = Some(Stop::Service(Failure::Timeout));
+            return;
+        }
         self.stop = Some(Stop::Costly);
         for candidate in order {
             let Ok((cells, formula)) = candidate.case.alone() else { continue };
             let property = match self.excel.alone(&cells, &formula) {
-                Err(Failure::Deadline(_)) => "Excel answers in time",
+                Err(Failure::Deadline(_)) => {
+                    let again = candidate.case.alone_at(7);
+                    if !self.excel.quick() || !again.is_ok_and(|(cells, formula)| matches!(self.excel.alone(&cells, &formula), Err(Failure::Deadline(_)))) {
+                        self.stop = Some(Stop::Service(Failure::Timeout));
+                        return;
+                    }
+                    "Excel answers in time"
+                }
                 Err(Failure::ExcelEnded(_)) => "Excel stays alive",
                 Err(why) if why.of_the_service() => return,
                 _ => continue,
@@ -335,7 +347,10 @@ impl Visitor<'_, '_> {
                 break;
             }
             let candidates = proposed.iter().map(|(_, case)| Candidate { case: case.clone(), ..answered.candidate.clone() });
+            let before = self.visit.asked;
             let answers = self.ask(candidates.collect());
+            self.visit.cuts += self.visit.asked - before;
+            self.visit.asked = before;
             let verdicts: Vec<(u64, smart_fuzz::Verdict)> = proposed
                 .iter()
                 .map(|(ticket, case)| {
@@ -497,6 +512,9 @@ mod tests {
         hangs: fn(&[f64]) -> bool,
         spent: f64,
         alone: usize,
+        /// Whether it misses every deadline now.
+        loaded: bool,
+        misses: usize,
     }
 
     fn numbers(cells: &Map<String, Value>, row: usize) -> Vec<f64> {
@@ -513,7 +531,7 @@ mod tests {
 
     impl Pretend {
         fn new(differs: fn(&[f64]) -> bool, hangs: fn(&[f64]) -> bool) -> Self {
-            Self { settings: usual_settings(), differs, hangs, spent: 0.0, alone: 0 }
+            Self { settings: usual_settings(), differs, hangs, spent: 0.0, alone: 0, loaded: false, misses: 0 }
         }
 
         /// The numbers of a case, whether they stand in cells or in the formula.
@@ -525,7 +543,8 @@ mod tests {
     impl Excel for Pretend {
         fn sheet(&mut self, cases: &[Case]) -> Result<Vec<Result<Value, String>>, Failure> {
             self.spent += 0.1;
-            if cases.iter().any(|case| (self.hangs)(&Self::of(case))) {
+            if self.loaded || cases.iter().any(|case| (self.hangs)(&Self::of(case))) {
+                self.misses += 1;
                 return Err(Failure::Deadline("excel-deadline".to_owned()));
             }
             let answers = ours(cases, &self.settings).into_iter().zip(cases);
@@ -535,9 +554,11 @@ mod tests {
         fn alone(&mut self, cells: &Map<String, Value>, formula: &str) -> Result<Reading, Failure> {
             self.alone += 1;
             let mut given = numbers(cells, 1);
+            given.extend(numbers(cells, 7));
             let inside = formula.trim_end_matches(')').split(['(', ',']).filter_map(|word| word.parse().ok());
             given.extend(inside.collect::<Vec<f64>>());
             if (self.hangs)(&given) {
+                self.misses += 1;
                 return Err(Failure::Deadline("excel-deadline".to_owned()));
             }
             let answer = ours_alone(cells, formula, &self.settings);
@@ -545,6 +566,14 @@ mod tests {
             let reading = json!({"answer": answer, "book": "", "marked": true, "excel_build": "16.0.1",
                 "worker": "w1", "threading": "off", "answered_at": ""});
             Ok(serde_json::from_value(reading).unwrap())
+        }
+
+        fn quick(&mut self) -> bool {
+            !self.loaded
+        }
+
+        fn misses(&self) -> usize {
+            self.misses
         }
 
         fn settings(&self) -> &Value {
@@ -625,6 +654,17 @@ mod tests {
     }
 
     #[test]
+    fn no_question_is_blamed_while_the_machine_is_under_load() {
+        let store = a_store("load");
+        let mut excel = Pretend::new(|_| false, |_| false);
+        excel.loaded = true;
+        let (visit, stop) = go("SQRT", &store, &mut excel, 1);
+        assert!(matches!(stop, Some(Stop::Service(Failure::Timeout))), "{visit:?}");
+        assert!(store.findings().is_empty() && excel.misses == 1);
+        std::fs::remove_dir_all(&store.folder).unwrap();
+    }
+
+    #[test]
     fn a_question_that_keeps_excel_busy_is_found_recorded_and_ends_the_visit() {
         let store = a_store("busy");
         let mut excel = Pretend::new(|_| false, |n| n.first().is_some_and(|x| *x > 100.0));
@@ -633,6 +673,8 @@ mod tests {
         let findings = store.findings();
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].finding.property, "Excel answers in time");
+        // The sheet, the question alone, and once more.
+        assert_eq!(excel.misses, 3);
         std::fs::remove_dir_all(&store.folder).unwrap();
     }
 }
