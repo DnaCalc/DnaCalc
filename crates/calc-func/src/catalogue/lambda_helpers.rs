@@ -252,19 +252,7 @@ fn map_task(
         cols: sources.iter().map(|(shape, _)| shape.cols).max().unwrap_or(1),
     };
     let count = shape.rows * shape.cols;
-    let one_value = a[..inputs].iter().any(given_as_one_value);
-    // MAP over the one values: a later array given one value is a scalar there, which is #VALUE!,
-    // and a position a one value lacks is #N/A ([`HelperTask::over_one_value`]).
-    let over_one_value = if a[1..inputs].iter().any(given_as_one_value) {
-        None
-    } else {
-        Some(a[..inputs].iter().zip(&sources).fold(ArrayShape { rows: 1, cols: 1 }, |seen, (value, (shape, _))| {
-            let shape = if given_as_one_value(value) { ArrayShape { rows: 1, cols: 1 } } else { *shape };
-            ArrayShape { rows: seen.rows.max(shape.rows), cols: seen.cols.max(shape.cols) }
-        }))
-    };
-    let mut task = helper(site, f, HelperInput::Map(sources), shape, count, one_value, sv);
-    task.over_one_value = over_one_value;
+    let task = helper(site, f, HelperInput::Map(sources), shape, count);
     Ok(Box::new(task))
 }
 
@@ -301,7 +289,6 @@ fn reduce_task(
         // A reference stays a reference (`=SCAN(B1,B1:B3,LAMBDA(a,v,ISREF(a)))` begins TRUE).
         (a[0].clone(), 0, Vec::new())
     };
-    let first = (at == 1).then(|| accumulator.clone());
     let task = HelperTask {
         id: site.id(),
         callee: f.clone(),
@@ -316,11 +303,6 @@ fn reduce_task(
         arguments: None,
         returned: None,
         cells,
-        read: false,
-        one_value: given_as_one_value(&a[1]),
-        over_one_value: None,
-        first,
-        clock: sv.one_value_clock(),
     };
     Ok(Box::new(task))
 }
@@ -363,10 +345,9 @@ fn by_task(
         let (rows, cols) = (area.row_count() as usize, area.column_count() as usize);
         let count = if columns { cols } else { rows };
         let shape = if columns { ArrayShape { rows: 1, cols: count } } else { ArrayShape { rows: count, cols: 1 } };
-        return Ok(Box::new(helper(site, f, HelperInput::ByArea { area, columns }, shape, count, false, sv)));
+        return Ok(Box::new(helper(site, f, HelperInput::ByArea { area, columns }, shape, count)));
     }
     let source = prepared(site, a, 0, sv)?;
-    let one_value = given_as_one_value(&source);
     let f = lambda(a, 1, 1)?;
     // Direct errors were handled above. Fn5 helper018/019 keep held errors
     // inside the row/column argument so the LAMBDA can handle them.
@@ -375,9 +356,7 @@ fn by_task(
         _ => CalcArray::from_scalar(item(&source)),
     };
     let ArrayShape { rows, cols } = source.shape();
-    // Over one value standing for a whole array, one call more: the LAMBDA over that one value,
-    // which a function reading the result sees ([`HelperTask::first`]).
-    let count = if columns { cols } else { rows } + usize::from(one_value);
+    let count = if columns { cols } else { rows };
     let shape = if columns {
         ArrayShape {
             rows: 1,
@@ -395,8 +374,6 @@ fn by_task(
         HelperInput::By { source, columns },
         shape,
         count,
-        one_value,
-        sv,
     )))
 }
 
@@ -440,7 +417,7 @@ fn dimension(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<usize> {
 fn makearray_task(
     site: &Site<'_>,
     a: &[CalcValue],
-    sv: &mut EvalServices<'_>,
+    _: &mut EvalServices<'_>,
 ) -> Step<Box<dyn KernelTask>> {
     let rows = dimension(site, 0, &a[0])?;
     let cols = dimension(site, 1, &a[1])?;
@@ -461,8 +438,6 @@ fn makearray_task(
         HelperInput::MakeArray,
         ArrayShape { rows, cols },
         count,
-        false,
-        sv,
     )))
 }
 
@@ -500,32 +475,6 @@ struct HelperTask {
     /// What the current call gave, a reference to a cell that could not be read yet.
     returned: Option<CalcValue>,
     cells: Vec<CalcValue>,
-    /// A call read an element where one value is taken ([`crate::call::CallableInvoker::took_element_value`]).
-    read: bool,
-    /// The array the LAMBDA runs over was given on as one value ([`given_as_one_value`]).
-    one_value: bool,
-    /// MAP over the one values: the shape it has, or `None` when a later array is given one value.
-    over_one_value: Option<ArrayShape>,
-    /// What the helper gives over the one value: REDUCE's accumulator after its first item, and
-    /// BYROW's and BYCOL's LAMBDA over the first element (sweep280 whole r10 fr2, w standing for
-    /// 3,5;8,1: `=SUM(BYCOL(w,LAMBDA(c,SUM(c))))` and `=SUM(BYROW(w,LAMBDA(r,MAX(r))))` are 3).
-    first: Option<CalcValue>,
-    /// Where the evaluation's order of arrays given on as one value stood before the first call
-    /// ([`CalcArray::made_since`], [`EvalServices::one_value_clock`]).
-    clock: u64,
-}
-
-/// Whether `value` is an array given on as one value ([`CalcArray::given_as_one_value`]: TRANSPOSE or
-/// FILTER's fallback of an array taken out of a group's cell). MAP, BYROW, BYCOL, SCAN and REDUCE
-/// run their LAMBDA over the whole of it; what they give is again given on as one value unless the
-/// LAMBDA read its element where one value is taken, which works the result out element by
-/// element: a function reading it sees it whole then (Excel 16.0.20625, sweep280 stats r9 grp2,
-/// grp3, whole r10 lv1, money r11 OV2: with t standing for 5;3;8, `=MAP(t,LAMBDA(v,v))` spills 5;3;8
-/// while `=ROWS(..)` of it is 1 and `=SUM(..)` 5, `=ROWS(MAP(t,LAMBDA(v,v+1)))` is 3 and
-/// `=SUM(MAP(t,LAMBDA(v,v*1)))` 16; `=REDUCE(0,t,LAMBDA(a,v,a+v))` is 16, `=SCAN(0,t,..)` spills
-/// 5;8;16 and `=BYROW(u,LAMBDA(r,SUM(r)))` spills a row sum for each row of u).
-fn given_as_one_value(value: &CalcValue) -> bool {
-    value.callable_value().is_none() && value.as_array().is_some_and(CalcArray::is_one_value)
 }
 
 fn helper(
@@ -534,8 +483,6 @@ fn helper(
     input: HelperInput,
     shape: ArrayShape,
     count: usize,
-    one_value: bool,
-    sv: &EvalServices<'_>,
 ) -> HelperTask {
     HelperTask {
         id: site.id(),
@@ -547,11 +494,6 @@ fn helper(
         arguments: None,
         returned: None,
         cells: Vec::new(),
-        read: false,
-        one_value,
-        over_one_value: None,
-        first: None,
-        clock: sv.one_value_clock(),
     }
 }
 
@@ -579,10 +521,6 @@ impl KernelTask for HelperTask {
                 }
             }
             let (shape_cols, at) = (self.shape.cols, self.at);
-            // A new call: what was read before it is not this call's.
-            if self.arguments.is_none() {
-                sv.callables().ok_or_else(refused)?.took_element_value();
-            }
             let args = self.arguments.get_or_insert_with(|| match &self.input {
                 HelperInput::Map(sources) => sources
                     .iter()
@@ -606,10 +544,6 @@ impl KernelTask for HelperTask {
                 HelperInput::Reduce {
                     list, accumulator, ..
                 } => vec![accumulator.clone(), list[self.at].clone()],
-                HelperInput::By { source, .. } if self.one_value && self.at + 1 == self.count => {
-                    let one = source.get(0, 0).cloned().unwrap_or_else(CalcValue::empty);
-                    vec![array(ArrayShape { rows: 1, cols: 1 }, vec![one])]
-                }
                 HelperInput::By { source, columns } => {
                     let ArrayShape { rows, cols } = source.shape();
                     let (shape, line) = if *columns {
@@ -637,54 +571,32 @@ impl KernelTask for HelperTask {
                     CalcValue::number((self.at % self.shape.cols + 1) as f64),
                 ],
             });
-            // The elements MAP, BYROW, BYCOL and SCAN give are marked, so that the evaluator notes
-            // a LAMBDA reading one where one value is taken ([`Self::read`]).
-            if !matches!(self.input, HelperInput::MakeArray) {
-                let element = usize::from(matches!(self.input, HelperInput::Reduce { .. }));
-                for argument in args.iter_mut().skip(element) {
-                    *argument = std::mem::replace(argument, CalcValue::empty()).helper_element();
-                }
-            }
             // What the LAMBDA gave waits here while the cell it refers to is still to be read.
             let returned = if let Some(returned) = self.returned.take() {
                 returned
             } else {
                 let invoker = sv.callables().ok_or_else(refused)?;
-                let returned = match invoker.call_slice_keeping_reference(&self.callee, args) {
-                    Ok(Some(value)) => value.without_helper_mark(),
+                match invoker.call_slice_keeping_reference(&self.callee, args) {
+                    Ok(Some(value)) => value,
                     Ok(None) => return Ok(None),
                     Err(CallAbandoned) => return Err(refused()),
-                };
-                self.read |= invoker.took_element_value();
-                returned
+                }
             };
-            let keep = !matches!(self.input, HelperInput::Reduce { scan: false, .. });
-            let shown = if keep {
-                match read_one_cell(self.id, returned.clone(), sv) {
-                    Ok(value) => Some(value),
+            if !matches!(self.input, HelperInput::Reduce { scan: false, .. }) {
+                let shown = match read_one_cell(self.id, returned.clone(), sv) {
+                    Ok(value) => value,
                     Err(fault) => {
                         self.returned = Some(returned);
                         return Err(fault);
                     }
-                }
-            } else {
-                None
-            };
-            if let HelperInput::Reduce { accumulator, .. } = &mut self.input {
-                *accumulator = returned.clone();
-                if self.first.is_none() {
-                    self.first = Some(returned);
-                }
-            }
-            if let Some(value) = shown {
-                let Some(value) = cell(value) else {
+                };
+                let Some(shown) = cell(shown) else {
                     return Ok(Some(CalcValue::error(W::Calc)));
                 };
-                if matches!(self.input, HelperInput::By { .. }) && self.one_value && self.at + 1 == self.count {
-                    self.first = Some(value.without_helper_mark());
-                } else {
-                    self.cells.push(value.without_helper_mark());
-                }
+                self.cells.push(shown);
+            }
+            if let HelperInput::Reduce { accumulator, .. } = &mut self.input {
+                *accumulator = returned;
             }
             self.arguments = None;
             self.at += 1;
@@ -693,69 +605,11 @@ impl KernelTask for HelperTask {
             return Ok(None);
         }
         Ok(Some(match &self.input {
-            // Over one value standing for a whole array, a LAMBDA that read no element where one
-            // value is taken gives two answers: the whole array's, which shows, and its first
-            // item's, which a function reading it sees (sweep280 whole r10 fr1, t standing for
-            // 6;2;9;4: `=SUM(REDUCE(0,t,LAMBDA(a,v,MAX(a,v))))` is 6).
             HelperInput::Reduce {
                 accumulator,
                 scan: false,
                 ..
-            } => match &self.first {
-                Some(first) if self.one_value && !self.read && accumulator.callable_value().is_none() => {
-                    CalcValue::array(CalcArray::from_scalar(accumulator.clone()).given_as_one_value_seen_as(first.clone(), sv.one_value_made()))
-                }
-                // Over an ordinary array it gives an array its LAMBDA gave on as one value whole, unless
-                // that array was made before REDUCE ran and no call read an element where one value
-                // is taken (Excel 16.0.20625, sweep280 whole r14 vf5, r15 vf6, fr1, rd1-rd3, T
-                // written in place and t a LET name, each standing for a column such as 2;7;4;9:
-                // `=ROWS(REDUCE(0,{1},LAMBDA(a,v,T)))`, `..TAKE(T,2)..`, `..IF(TRUE,T)..`,
-                // `..TRANSPOSE(b)..` with b a group's cell named outside, and `..FILTER({1;2},{0;0},b)..`
-                // give the whole; `=LET(t,..,ROWS(REDUCE(0,{1;2},LAMBDA(a,v,t))))`, `..TAKE(t,2)..`,
-                // `..SORT(t)..`, `..IF(ISREF(v),0,t)..` and `=ROWS(REDUCE(T,{1;2},LAMBDA(a,v,TAKE(a,3))))`
-                // the one value, 1; `..IF(v>0,t,t)..`, `..IF(ISNUMBER(v),t)..`, `..LET(z,v+1,t)..` the
-                // whole again).
-                _ if !self.one_value
-                    && given_as_one_value(accumulator)
-                    && (self.read
-                        || accumulator.as_array().is_some_and(|array| array.made_since(self.clock))) =>
-                {
-                    CalcValue::array(accumulator.as_array().expect("an array given on as one value").clone().ordinary())
-                }
-                _ => accumulator.clone(),
-            },
-            // A LAMBDA that read an element where one value is taken worked its result out element
-            // by element: INDEX spills it out of a group's cell (Excel 16.0.20625, sweep280 money
-            // r10 X7-X9, r11 X10: in a GROUPBY LAMBDA, `MAP({5;6},LAMBDA(v,v+0))`, `ISNUMBER(v)`,
-            // `LEN(v)`, `T(v)`, `TYPE(v)`, `TRANSPOSE(v)`, `IF(v,v,v)` and `MATCH(v,{5;6},0)` spill,
-            // while `v`, `SUM(v)`, `COUNT(v)`, `INDEX(v,1)`, `VSTACK(v)`, `CHOOSE(1,v)` and
-            // `LAMBDA(a,a)(v)` show the first element).
-            _ if self.read => CalcValue::array(
-                CalcArray::new(self.shape, std::mem::take(&mut self.cells))
-                    .expect("one cell per item of the shape")
-                    .computed_for_group_index(),
-            ),
-            _ if self.one_value => {
-                let whole = CalcArray::new(self.shape, std::mem::take(&mut self.cells))
-                    .expect("one cell per item of the shape");
-                // MAP over the one values gives its first cell where every array has one and
-                // #N/A elsewhere (sweep280 whole r10 fr2, fr3: with t standing for 6;2;9;4,
-                // `=SUM(MAP(t,{1;1;1;1},LAMBDA(a,b,a)))` is #N/A and `=ROWS(MAP(t,t,LAMBDA(a,b,a)))`
-                // #VALUE!).
-                let seen = match (&self.input, self.over_one_value) {
-                    (HelperInput::Map(_), None) => Some(CalcValue::error(W::Value)),
-                    (HelperInput::Map(_), Some(shape)) if shape.rows * shape.cols > 1 => {
-                        let mut cells = vec![CalcValue::error(W::NA); shape.rows * shape.cols];
-                        cells[0] = whole.get(0, 0).cloned().unwrap_or_else(CalcValue::empty);
-                        Some(array(shape, cells))
-                    }
-                    _ => self.first.take(),
-                };
-                CalcValue::array(match seen {
-                    Some(seen) => whole.given_as_one_value_seen_as(seen, sv.one_value_made()),
-                    None => whole.given_as_one_value(sv.one_value_made()),
-                })
-            }
+            } => accumulator.clone(),
             _ => array(self.shape, std::mem::take(&mut self.cells)),
         }))
     }

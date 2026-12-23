@@ -874,7 +874,8 @@ fn exponential_regression_reads_invalid_observations_in_order() {
         ("=GROWTH({1,0,#DIV/0!,8},{1,2,3,4},5)", e(W::Num)),
         ("=GROWTH({1,#DIV/0!,0,8},{1,2,3,4},5)", e(W::Value)),
         (r#"=GROWTH({1;0;"bad";8},{1;2;3;4},5,"bad")"#, e(W::Value)),
-        ("=GROWTH({1;2;4;8},{1;2;3;4},5)", n(f64::from_bits(0x402f_ffff_ffff_fffe))),
+        // One prediction is an array of one element (eval1 q1: `=TYPE(GROWTH({1;2;4},{1;2;3},4))` is 64).
+        ("=GROWTH({1;2;4;8},{1;2;3;4},5)", rows(&[&[n(f64::from_bits(0x402f_ffff_ffff_fffe))]])),
     ] {
         assert_eq!(book.dynamic(formula), expected, "{formula}");
     }
