@@ -5303,7 +5303,8 @@ fn dc_qwlhk__sheet_commands_follow_the_host_and_unhide_never_lists_a_very_hidden
     enter(&page, 1, 1, "7");
     session.command(sheet_tabs::DELETE).unwrap();
     page.settle();
-    let question = Some("This sheet will be permanently deleted. Do you want to continue?".to_owned());
+    let question = Some((session.active_sheet().unwrap(),
+        "This sheet will be permanently deleted. Do you want to continue?".to_owned()));
     assert_eq!(session.reviewed_deletion(), question);
     assert_eq!(tabs(), "Sheet1|Sheet5|Chart1~|Away|Secret~");
     session.cancel();

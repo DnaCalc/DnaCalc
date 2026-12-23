@@ -1453,6 +1453,9 @@ pub enum ModelChange {
     InsertWorksheet {
         name: String,
         sheet: Sheet,
+        /// Make it a hidden sheet, for a view that keeps its cells there. New in 1.48.
+        #[serde(default)]
+        hidden: bool,
     },
     /// Shift+F11: create a worksheet named "SheetN" before `before`; the host picks the name and the identity.
     InsertWorksheetBefore { before: Sheet },
