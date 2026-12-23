@@ -2,11 +2,11 @@
 //! `Page`, `Tabs`, `Tab`). The pages live on their control's design; the selected one is the
 //! control's Value.
 
-use super::controls::{Control, fault, long_of, refused, text_of};
+use super::controls::{Control, fault, long_of, refused, selected, text_of};
 use calc_object_model::descriptor::Descriptor;
-use calcvba_host_api::object::{DynamicMemberCall, DynamicMemberKind, EarlyMemberCall, HostObjectServices};
-use calcvba_host_api::{HostObject, InterfaceId, TypedContext, TypedFault};
-use calcvba_runtime::{ObjectRef, Variant};
+use calcvba_host_api::object::{DynamicMemberCall, DynamicMemberKind, EarlyMemberCall, HostEnumerator, HostObjectServices};
+use calcvba_host_api::{HostObject, InterfaceId, TypedContext, TypedFault, Value};
+use calcvba_runtime::Variant;
 use std::rc::{Rc, Weak};
 
 use crate::descriptor::interface_iid_bytes;
@@ -63,6 +63,17 @@ impl PageList {
         found.map(|index| PageItem::variant(control, index)).ok_or_else(|| fault(-2_147_024_809))
     }
 
+    fn items(&self) -> Result<HostEnumerator, i32> {
+        let control = self.control.clone();
+        let mut at = 0;
+        Ok(HostEnumerator::new(move |_| {
+            let control = control.upgrade().ok_or(91)?;
+            let next = (at < control.state.borrow().pages.len()).then(|| PageItem::variant(&control, at));
+            at += 1;
+            Ok(next.map(Value::Variant))
+        }))
+    }
+
     fn invoke(&self, name: Option<&str>, kind: DynamicMemberKind, args: &[Variant]) -> Result<Variant, TypedFault> {
         use DynamicMemberKind::{Get, Method};
         let control = self.control.upgrade().ok_or_else(|| fault(91))?;
@@ -77,22 +88,16 @@ impl PageList {
             ))),
         }
     }
-
-    pub(crate) fn invoke_hal(
-        &self,
-        name: Option<&str>,
-        kind: DynamicMemberKind,
-        args: &[calcvba_com::DynamicCallArg],
-    ) -> Result<Variant, TypedFault> {
-        let (values, _) = crate::projection::unpack_dynamic_args(args);
-        self.invoke(name, kind, &values)
-    }
 }
 
 impl PageItem {
     pub(crate) fn variant(control: &Control, index: usize) -> Variant {
         let item = Rc::new_cyclic(|own| Self { own: own.clone(), control: control.own.clone(), index });
         host(&item, interface(if tabs(control) { "Tab" } else { "Page" }))
+    }
+
+    fn items(&self) -> Result<HostEnumerator, i32> {
+        Err(438)
     }
 
     fn invoke(&self, name: Option<&str>, kind: DynamicMemberKind, args: &[Variant]) -> Result<Variant, TypedFault> {
@@ -136,33 +141,16 @@ impl PageItem {
             ))),
         }
     }
-
-    pub(crate) fn invoke_hal(
-        &self,
-        name: Option<&str>,
-        kind: DynamicMemberKind,
-        args: &[calcvba_com::DynamicCallArg],
-    ) -> Result<Variant, TypedFault> {
-        let (values, _) = crate::projection::unpack_dynamic_args(args);
-        self.invoke(name, kind, &values)
-    }
-}
-
-/// The page list behind `reference`, for the interpreter's calls.
-pub(crate) fn lookup_pages(reference: &ObjectRef) -> Option<Rc<PageList>> {
-    let object = HostObject::from_object_ref(reference)?;
-    object.payload()?.downcast_ref::<PageList>()?.own.upgrade()
-}
-
-/// The page or tab behind `reference`.
-pub(crate) fn lookup_page(reference: &ObjectRef) -> Option<Rc<PageItem>> {
-    let object = HostObject::from_object_ref(reference)?;
-    object.payload()?.downcast_ref::<PageItem>()?.own.upgrade()
 }
 
 macro_rules! services {
     ($type:ty) => {
         impl HostObjectServices for $type {
+            /// Its members only read their arguments.
+            fn changes_arguments(&self) -> bool {
+                false
+            }
+
             fn resolve_interface(&self, interface: InterfaceId) -> Result<HostObject, i32> {
                 let own = self.own.upgrade().ok_or(91)?;
                 let identity = Rc::as_ptr(&own).cast();
@@ -176,8 +164,7 @@ macro_rules! services {
                 args: &mut [Variant],
                 _context: &mut TypedContext,
             ) -> Result<Variant, TypedFault> {
-                let name = (call.member_id != 0 || !call.name.is_empty()).then_some(call.name);
-                self.invoke(name, call.kind, args)
+                self.invoke(selected(call)?, call.kind, args)
             }
 
             fn invoke_dynamic(
@@ -187,6 +174,10 @@ macro_rules! services {
                 _context: &mut TypedContext,
             ) -> Result<Variant, TypedFault> {
                 self.invoke(call.name.as_deref(), call.kind, args)
+            }
+
+            fn enumerator(&self, _context: &mut TypedContext) -> Result<HostEnumerator, i32> {
+                self.items()
             }
         }
     };
