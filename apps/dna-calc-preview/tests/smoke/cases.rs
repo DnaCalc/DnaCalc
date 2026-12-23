@@ -4858,7 +4858,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::WaitWorkbook(Check::Rendered("[data-map-cycle='iteration']", true)),
         ],
         checks: &[
-            Check::Value("name-box", "B8"),
+            Check::Value("name-box", "Stock.Reserve"),
             Check::Value("formula-bar", "=0.5*(B8+B7)"),
             Check::TextContains("[data-map-cycle='iteration']", "Iteration enclosure"),
             Check::Js("Opening and drilling left the workbook model unchanged", "__dnaProbe().stamp.model === 0"),
@@ -21535,7 +21535,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("all four cells are drawn with what they hold", r#"
                 [...document.querySelectorAll('[data-map-node]')].map((node) =>
                     [node.dataset.mapNode, ...[...node.children].map((part) => part.textContent)].join(' ')).join('|')
-                    === 'port Start A1 · 1|input A2 2|formula A3 3 · =Start+A2|formula A4 6 · =A3*2'
+                    === 'port Start 1 A1|input A2 2 |formula A3 3 =Start+A2|formula A4 6 =A3*2'
             "#)),
             Action::Wait(Check::Js("each reader stands below what it reads", r#"(() => {
                 const top = (name) => document.querySelector(`[data-map-name='${name}']`).getBoundingClientRect().top;

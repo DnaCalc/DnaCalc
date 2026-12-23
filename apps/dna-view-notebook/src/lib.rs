@@ -329,6 +329,10 @@ impl State {
         let Ok(snapshot) = self.snapshot() else {
             return Located::Absent;
         };
+        // An empty Notebook has no cells for the selection to be missing from.
+        if snapshot.chain.cells.is_empty() {
+            return Located::Exact;
+        }
         if selection.active.is_some_and(|at| {
             snapshot.chain.cells.iter().any(|item| {
                 snapshot
