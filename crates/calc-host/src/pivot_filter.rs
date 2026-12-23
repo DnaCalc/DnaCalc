@@ -239,16 +239,10 @@ fn table_arrows(table: &PivotTable) -> Vec<PivotArrow> {
         }
     };
     let source = |fields: &[i32]| fields.iter().filter_map(|&field| usize::try_from(field).ok()).collect::<Vec<_>>();
-    // Report filters: one row each above the table and a blank row under them. Excel can also lay them out in
-    // several columns.
-    let pages = table.page_fields.len() as u32;
-    if pages > 0
-        && number(table, "colPageCount").is_none_or(|columns| columns == 1)
-        && number(table, "rowPageCount").is_none_or(|rows| rows == pages)
-    {
-        for (index, page) in table.page_fields.iter().enumerate() {
-            arrow(first.row().checked_sub(pages + 1 - index as u32), first.column() + 1, vec![page.field as usize]);
-        }
+    // Report filters: above the table with a blank row under them.
+    let (places, (rows, _)) = table.page_places(table.page_fields.len() as u32);
+    for ((row, column), page) in places.into_iter().zip(&table.page_fields) {
+        arrow((first.row() + row).checked_sub(rows + 1), first.column() + column * 3 + 1, vec![page.field as usize]);
     }
     let (Some(first_row), Some(labels)) = (number(table, "firstDataRow"), number(table, "firstDataCol")) else {
         return arrows;
