@@ -1657,9 +1657,12 @@ pub(super) fn plan(
         let bytes = super::protection::rewrite_workbook(current.as_ref().unwrap_or(&original), protection.as_ref())?;
         out.rewritten.insert(workbook_part.to_owned(), bytes);
     }
-    if let Some(views) = views.filter(|v| !v.protections.is_empty()) {
+    if let Some(views) = views.filter(|v| !v.protections.is_empty() || !v.edit_ranges.is_empty()) {
         for sheet in sheets.iter().filter(|s| model.sheet_by_id(s.id()).is_some()) {
-            let Some(protection) = views.protections.get(&sheet.id()) else { continue };
+            let (protection, ranges) = (views.protections.get(&sheet.id()), views.edit_ranges.get(&sheet.id()));
+            if protection.is_none() && ranges.is_none() {
+                continue;
+            }
             if super::sheets::is_chart_sheet_part(sheet.part().name()) {
                 continue;
             }
@@ -1670,10 +1673,17 @@ pub(super) fn plan(
                 return Err(SaveRefusal::PreservedSheetChanged { part: sheet.part().name().to_owned(), kind });
             }
             let original = super::sheets::read_sheet(package, sheet.part().name())?;
-            let current = out.rewritten.remove(sheet.part().name()).map(|bytes| original.with_bytes(bytes));
-            let xml = current.as_ref().unwrap_or(&original);
-            let bytes = super::protection::rewrite(xml, protection.as_ref())?;
-            out.rewritten.insert(sheet.part().name().to_owned(), bytes);
+            let mut xml = match out.rewritten.remove(sheet.part().name()) {
+                Some(bytes) => original.with_bytes(bytes),
+                None => original,
+            };
+            if let Some(protection) = protection {
+                xml = xml.with_bytes(super::protection::rewrite(&xml, protection.as_ref())?);
+            }
+            if let Some(ranges) = ranges {
+                xml = xml.with_bytes(super::protection::rewrite_ranges(&xml, ranges)?);
+            }
+            out.rewritten.insert(sheet.part().name().to_owned(), xml.bytes().to_vec());
         }
     }
     if conditional_changed {

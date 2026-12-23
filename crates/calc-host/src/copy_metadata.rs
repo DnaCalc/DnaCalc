@@ -35,7 +35,7 @@ fn tuples(areas: &[GridArea]) -> Vec<(u32, u32, u32, u32)> {
         })
         .collect()
 }
-fn subtract(area: GridArea, clip: GridArea) -> Vec<GridArea> {
+pub(crate) fn subtract(area: GridArea, clip: GridArea) -> Vec<GridArea> {
     let Some(i) = area.intersection(clip) else {
         return vec![area];
     };

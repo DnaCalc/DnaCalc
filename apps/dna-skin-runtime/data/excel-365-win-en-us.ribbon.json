@@ -1249,6 +1249,10 @@
    "command": "classic.print-headings",
    "state": "print-headings"
   },
+  "ReviewAllowUsersToEditRangesCoauth": {
+   "kind": "button",
+   "command": "classic.edit-ranges"
+  },
   "SheetProtect": {
    "kind": "button",
    "command": "classic.protect-sheet",

@@ -15,7 +15,7 @@ use calc_doc_model::{
     value::{CellKey, GridArea, SheetId},
 };
 
-fn sqref(areas: &[GridArea]) -> String {
+pub(super) fn sqref(areas: &[GridArea]) -> String {
     areas
         .iter()
         .map(|a| {

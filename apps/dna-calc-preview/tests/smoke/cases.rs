@@ -25479,10 +25479,60 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-x8cb5: ranges that may be changed on a protected sheet, by everyone or with a password.
+    Case {
+        name: "Allow Edit Ranges lets one range of a protected sheet be changed and asks for the password of another",
+        actions: &[
+            Action::Wait(Check::Attr("[data-cell=A1]", "aria-selected", "true")),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Attr("[data-cell=B2]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e03a}ru1"),
+            Action::Wait(Check::Rendered("[data-dialog='edit-ranges'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("nothing to modify yet", "document.querySelector(\"[data-field='edit-ranges.modify']\").disabled")),
+            Action::Click("[data-field='edit-ranges.new']"),
+            Action::Wait(Check::Rendered("[data-dialog='new-range'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the selection is offered",
+                "document.querySelector(\"[data-field='edit-range.title']\").value === 'Range1' && document.querySelector(\"[data-field='edit-range.cells']\").value === '=$B$2'")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='edit-ranges'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::TextContains("[data-field='edit-ranges.ranges']", "Range1")),
+            Action::Click("[data-field='edit-ranges.new']"),
+            Action::Wait(Check::Rendered("[data-dialog='new-range'][data-dialog-ready='true']", true)),
+            Action::Into("[data-field='edit-range.title']", "Prices"),
+            Action::Into("[data-field='edit-range.cells']", "=$C$2:$C$4"),
+            Action::Keys("[data-field='edit-range.password']", "Sesame"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='confirm-range-password'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='edit-range.again']", "Sesame"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='edit-ranges'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::TextContains("[data-field='edit-ranges.ranges']", "Prices")),
+            Action::Click("[data-field='edit-ranges.protect']"),
+            Action::Wait(Check::Rendered("[data-dialog='protect-sheet'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            // The open range takes an entry, and the guarded one asks first.
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B2]", "7")),
+            Action::Click("[data-cell=C3]"),
+            Action::Wait(Check::Attr("[data-cell=C3]", "aria-selected", "true")),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Rendered("[data-dialog='unlock-range'][data-dialog-ready='true']", true)),
+            Action::Keys("[data-field='edit-range.password']", "Sesame"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("dialog")),
+            Action::Click("[data-cell=C3]"),
+            Action::Keys("grid", "8\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C3]", "8")),
+            Action::Wait(Check::Js("no probe tells the password", "!JSON.stringify(__dnaProbe()).includes('Sesame')")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]"), Check::Absent("dialog")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 669;
+const DIALOG_CASES: usize = 670;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -30083,4 +30133,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-alt-text", 666),
     dialog_single_case("classic-auto-outline", 667),
     dialog_single_case("classic-chart-elements", 668),
+    dialog_single_case("classic-edit-ranges", 669),
 ];
