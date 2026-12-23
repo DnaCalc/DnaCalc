@@ -263,8 +263,16 @@ pub struct PlotView {
     pub bubble_width: bool,
     /// Whether a stock or line plot shows high-low lines.
     pub high_low_lines: bool,
+    /// Their outline, as the file states it.
+    pub high_low_paint: PaintView,
     /// Whether line or area points are connected to their category axis by drop lines.
     pub drop_lines: bool,
+    /// Their outline, as the file states it.
+    pub drop_paint: PaintView,
+    /// How the file paints the bars from the opening to a higher and to a lower closing price.
+    pub up_paint: PaintView,
+    /// The bars down to a lower closing price.
+    pub down_paint: PaintView,
     /// A waterfall's subtotal points, by index.
     pub subtotals: Vec<u32>,
     /// A box and whisker's quartile method (inclusive or exclusive) and what it shows: mean markers, mean line,
@@ -633,7 +641,11 @@ impl HostState {
                         },
                         bubble_width: plot.bubble_width,
                         high_low_lines: plot.high_low_lines,
+                        high_low_paint: painted(&plot.high_low_paint),
                         drop_lines: plot.drop_lines,
+                        drop_paint: painted(&plot.drop_paint),
+                        up_paint: painted(&plot.up_paint),
+                        down_paint: painted(&plot.down_paint),
                         subtotals: plot.subtotals.clone(),
                         box_inclusive: plot.box_inclusive,
                         binning: plot.binning.clone(),
@@ -782,6 +794,7 @@ impl HostState {
                                 let paint = framed(&series.paint, &series.fill, &series.line);
                                 let marked = match plot.kind.as_str() {
                                     "lineChart" => plot.markers || series.marker.is_some(),
+                                    "stockChart" => series.marker.is_some(),
                                     "scatterChart" => true,
                                     "radarChart" => plot.style.as_deref() == Some("marker"),
                                     _ => false,
@@ -1766,7 +1779,7 @@ pub struct AxisFit {
 impl AxisFit {
     /// The fit of a plot of `kind` in a chart `size` points across and high whose value axis labels are `font`
     /// points, as Excel 16.0 fits them (lane ww4's 145 readings, 2026-11-22;
-    /// docs/plan/windows-evidence/ww4-chart-axis): a column, line or area chart's vertical axis aims at
+    /// docs/plan/windows-evidence/ww4-chart-axis): a column, line, area or stock chart's vertical axis aims at
     /// one interval per one and a half label sizes of the chart's height less 38 pt, at most 10.1 (10 to 10.2 by the
     /// charts of docs/research/charts-2026-12-23, 7c and r3d; the rest is fitted to charts
     /// 100 to 360 pt high with labels of 10, 12 and 16 pt; every reading's window is met, the narrowest by about 1%,
@@ -1776,7 +1789,7 @@ impl AxisFit {
         let intervals = match (kind, size) {
             (ChartKind::Bar, _) => 6.7,
             (ChartKind::Radar, _) => 7.25,
-            (ChartKind::Column | ChartKind::Line | ChartKind::Area, Some((_, height))) => {
+            (ChartKind::Column | ChartKind::Line | ChartKind::Area | ChartKind::Stock, Some((_, height))) => {
                 ((height - 38.0) / (1.5 * font)).clamp(1.0, 10.1)
             }
             _ => 8.0,

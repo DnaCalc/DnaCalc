@@ -379,6 +379,7 @@
     if (state.caption !== undefined) { form.caption.textContent = state.caption; }
     if (form.drawing) {
       if (state.steps) { form.drawing.draw(state); }
+      if (state.controls) { form.drawing.describe(state.controls); }
       return;
     }
     css(form.client, { width: state.width + "px", height: state.height + "px", background: state.back, color: state.fore });

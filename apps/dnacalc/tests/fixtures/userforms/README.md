@@ -17,3 +17,7 @@ ScrollBar, an Image) as Excel's designer saved them. Tests replace its module co
 `pages.xlsm` is `all-controls.xlsm` with `Pages.bas` as the form's code and `PagesWorkbook.bas` as ThisWorkbook's
 (written through `vba_project::replace_sources`, which stores the package uncompressed): Workbook_Open shows the form;
 turning MultiPage1's page, TabStrip1's tab and SpinButton1 write A1:A3, and CommandButton1 unloads it.
+
+`messages.xlsm` is `all-controls.xlsm` with `Messages.bas` as the form's code and `PagesWorkbook.bas` as ThisWorkbook's:
+the form asks with a MsgBox while it is created and again when CommandButton1 is pressed. Each must go away when it is
+answered, while the form stays open. For the CalcForms route only.
