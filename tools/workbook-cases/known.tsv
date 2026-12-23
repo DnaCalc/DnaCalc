@@ -8,3 +8,10 @@ settled | out of date | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
 undo | value e:2045 for e:2045 (stale)*	dc-ccur7
 loaded | calculation: the recalculation failed: the read certificate for CellKey*	dc-v3ikr.2
 reentry | value n for refused | name | =LET(R,R+N,R+R) =N	dc-v3ikr.27
+order | value e:2045 for e:2045 (stale)*	dc-ccur7
+reentry | value e:2045 for e:2045 (stale)*	dc-ccur7
+save | value e:2045 for nothing | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
+there-and-back | value e:2045 (stale) for e:2045*	dc-ccur7
+slices | panic at crates/calc-fml/src/eval/run.rs:1735	dc-v3ikr.30
+loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
+loaded | value n for nothing | calc-mode set | =R	dc-v3ikr.32

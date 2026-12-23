@@ -1,0 +1,44 @@
+{
+  "case": "opened-sort-beside-a-blocked-spill",
+  "description": "after step 1 [\"sort\",\"S!C2:D5\",1,\"asc\",false]: Some(\"Sorting partly selected array formulas is not modelled (dc-971p); nothing was changed\"), not None",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/formula/array",
+    "case": "opened-sort-beside-a-blocked-spill",
+    "detail": "after step 1 [\"sort\",\"S!C2:D5\",1,\"asc\",false]: Some(\"Sorting partly selected array formulas is not modelled (dc-971p); nothing was changed\"), not None",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 336,
+    "signature": "loaded | refused one way: Sorting partly selected array formulas is not modelled (dc-#p); nothing was changed"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "sort",
+      "S!C2:D5",
+      1,
+      "asc",
+      false
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "arrays": [
+          [
+            "D6:D8",
+            "=$F$10:F13*2"
+          ]
+        ],
+        "cells": {
+          "C5": "=$B$4:C7"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}
