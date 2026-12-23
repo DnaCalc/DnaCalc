@@ -215,6 +215,13 @@
       if (!waiting) { setTimeout(move, Math.max(0, sentAt + MOVE_EVERY - performance.now())); }
       waiting = event;
     });
+    layer.addEventListener("pointerleave", function (event) {
+      // Nothing stays lit under a pointer that has gone.
+      if (event.buttons) { return; }
+      waiting = null;
+      last = null;
+      send(["mouse", "mousemove", -1, -1, 0, 0].join("\t"));
+    });
     function up(event) {
       window.removeEventListener("mouseup", up, true);
       move();
