@@ -1470,6 +1470,9 @@ pub enum ModelChange {
     InsertWorksheet {
         name: String,
         sheet: Sheet,
+        /// Make it a hidden sheet, for a view that keeps its cells there. New in 1.49.
+        #[serde(default)]
+        hidden: bool,
     },
     /// Shift+F11: create a worksheet named "SheetN" before `before`; the host picks the name and the identity.
     InsertWorksheetBefore { before: Sheet },
@@ -1684,11 +1687,11 @@ pub enum ModelChange {
     /// Arrange and the Shape Format tab: changes the pictures and shapes of these names. New in 1.41.
     ChangeDrawings { sheet: Sheet, names: Vec<String>, change: DrawingEdit },
     /// Pastes the objects of the page's [`Operation::CopyObjects`] with this number: the top left corner of all of them
-    /// at the cell `at`, or without one beside the copied ones. New in 1.49.
+    /// at the cell `at`, or without one beside the copied ones. New in 1.50.
     PasteObjects { copy: u64, sheet: Sheet, at: Option<Key> },
-    /// Copies the charts, pictures and shapes of these names a little beside them. New in 1.49.
+    /// Copies the charts, pictures and shapes of these names a little beside them. New in 1.50.
     DuplicateObjects { sheet: Sheet, names: Vec<String> },
-    /// Chart Design > Move Chart: the one chart of that name goes to another place. New in 1.49.
+    /// Chart Design > Move Chart: the one chart of that name goes to another place. New in 1.50.
     MoveChart { sheet: Sheet, name: String, to: ChartDestination },
     /// Insert > Charts: a new chart over the selected cells (the current region of a single cell), in the middle of
     /// `shown`, the cells the window shows. New in 1.32.
@@ -1698,7 +1701,7 @@ pub enum ModelChange {
         shown: Area,
     },
     /// F11: a new chart over the selected cells, as [`ModelChange::InsertChart`] takes them, on a new chart sheet before
-    /// their worksheet. New in 1.49.
+    /// their worksheet. New in 1.50.
     InsertChartSheet { selected: Area, chart: ChartChoice },
     /// Insert > Sparklines: a sparkline in each cell of `cells` (one row or one column) over its own row or column of
     /// `data`. New in 1.32.
@@ -2165,13 +2168,13 @@ pub enum DrawingEdit {
     Outline(Option<crate::FormatColor>),
     /// The width of the outline or the line, in quarters of a point.
     OutlineWidth(u16),
-    /// How the outline or the line is broken into dashes. New in 1.49.
+    /// How the outline or the line is broken into dashes. New in 1.50.
     OutlineDash(LineDash),
-    /// Whether lines and connectors have an arrowhead at their start and at their end. New in 1.49.
+    /// Whether lines and connectors have an arrowhead at their start and at their end. New in 1.50.
     Arrows { start: bool, end: bool },
 }
 
-/// The preset dashes of a drawn line, by the names DrawingML gives them. New in 1.49.
+/// The preset dashes of a drawn line, by the names DrawingML gives them. New in 1.50.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LineDash {
@@ -2680,7 +2683,7 @@ pub enum FreezeBand {
     FirstColumn,
 }
 
-/// Where Move Chart puts a chart. New in 1.49.
+/// Where Move Chart puts a chart. New in 1.50.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ChartDestination {
     /// On a new chart sheet with this name.
@@ -2751,7 +2754,7 @@ pub enum Operation {
     /// grouped worksheets (one area per sheet, active sheet first).
     CopyAreas { workbook: WorkbookId, copy: u64, from: Vec<Area> },
     /// Hold these charts, pictures and shapes as they are now, numbered with the page's copies, for
-    /// [`ModelChange::PasteObjects`]. New in 1.49.
+    /// [`ModelChange::PasteObjects`]. New in 1.50.
     CopyObjects { workbook: WorkbookId, copy: u64, sheet: Sheet, names: Vec<String> },
     /// Mark one rectangle as cut, numbered with the page's copies, so that macros and other faces see it. The page
     /// moves the cells itself with [`ModelChange::MoveRange`]. The mark ends with the next change to the workbook.

@@ -1,0 +1,34 @@
+# The worksheet that holds the Notebook's own formulas: hidden, shown with a tick, deleted as any sheet is
+view Notebook
+click "Blank notebook"
+click "New formula"
+expect focus "Formula"
+type "Flights = 4*850"
+press Enter
+expect "3400"
+click "New formula"
+type "Tax = Flights * 15%"
+press Enter
+expect "510"
+say The Notebook says where its formulas are, and offers to show that worksheet.
+view Classic
+expect "Sheet1"
+say The sheet is hidden, so Classic shows only the person's own.
+view Notebook
+click [data-command="notebook.show-sheet"]
+expect "Show the worksheet Notebook"
+view Classic
+right [data-sheet-tab][aria-current=true]
+click [data-dnacalc=worksheet-tab-menu] [data-command="classic.delete-sheet"]
+expect "2 Notebook entries use this sheet."
+say The question before the delete counts the Notebook's entries.
+click [data-dnacalc=delete-sheet-yes]
+view Notebook
+expect "#REF!"
+say The entries stay and show the broken reference.
+press Enter
+expect focus "Formula"
+type "=4*900"
+press Enter
+expect "3600"
+say Typed again, the formula keeps its name, on a new hidden worksheet.

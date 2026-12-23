@@ -56,6 +56,26 @@ impl CellFace {
         (self.shape().descent * self.pixels(zoom)).round()
     }
 
+    /// How far the font reaches above its baseline, in ems.
+    pub fn ascent_share(&self) -> f64 {
+        self.shape().ascent
+    }
+
+    /// How far the font reaches below its baseline, in ems.
+    pub fn descent_share(&self) -> f64 {
+        self.shape().descent
+    }
+
+    /// The width of a digit in ems, where it is known.
+    pub fn digit_share(&self) -> Option<f64> {
+        self.shape().digit
+    }
+
+    /// The faces that stand in for it, first choice first, as a CSS list.
+    pub fn stand_in(&self) -> &'static str {
+        self.shape().stand_in
+    }
+
     /// The width in whole pixels of a digit in a font `pixels` high. Calibri's hinted digits are narrower than their
     /// outline at two sizes (Excel's pictures at 75, 100 and 150%, dc-a5pyx).
     fn digit(&self, pixels: f64) -> Option<f64> {

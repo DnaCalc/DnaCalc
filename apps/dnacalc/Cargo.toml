@@ -15,6 +15,8 @@ portability = "native-only"
 # Every dependency is native: wasm32 reaches none of them, so cargo gets to this package's own compile_error! (lib.rs) instead of stopping
 # in a dependency's refusal (calc-platform-desktop) or in getrandom; the architecture check wasm-refusal wants the refusal from this package.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+calc-chart-render = { path = "../../crates/calc-chart-render" }
+calc-grid-draw = { path = "../../crates/calc-grid-draw" }
 calc-host = { path = "../../crates/calc-host" }
 calc-addin-host = { path = "../../crates/calc-addin-host" }
 calc-func = { path = "../../crates/calc-func" }
@@ -31,6 +33,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 toml = "=1.1.8"
 calc-platform-desktop = { path = "../../platform/calc-platform-desktop" }
 base64 = "=0.22.1"
+fontdb = "0.24.0"
 getrandom = "=0.4.3"
 httparse = "=1.10.1"
 percent-encoding = "=2.3.2"

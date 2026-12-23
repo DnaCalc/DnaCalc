@@ -3164,7 +3164,8 @@ fn notebook_authors_scalar_and_array_anchors_in_one_history_step_each() {
     let Live::Ready(authored) = session.read(part) else {
         panic!("Notebook view part");
     };
-    assert_eq!(authored.body.anchors.len(), 3);
+    // One for each formula, and one that marks their worksheet.
+    assert_eq!(authored.body.anchors.len(), 4);
     assert!(authored.body.anchors.iter().any(|anchor| {
         anchor.source == Some(SourceRef::Spill { anchor: at(10, 1) })
             && anchor.area == Some(Area(at(10, 1), at(12, 1)))
@@ -3177,7 +3178,7 @@ fn notebook_authors_scalar_and_array_anchors_in_one_history_step_each() {
     let Live::Ready(undone) = session.read(part) else {
         panic!("Notebook view part after undo");
     };
-    assert_eq!(undone.body.anchors.len(), 2);
+    assert_eq!(undone.body.anchors.len(), 3);
 }
 
 /// Native-only: drives owned-cell deletion and undo through the workbook service.
@@ -3213,7 +3214,8 @@ fn notebook_deletes_owned_spill_anchor_and_declaration_together() {
     let Live::Ready(deleted) = session.read(part) else {
         panic!("Notebook view part after delete");
     };
-    assert!(deleted.body.anchors.is_empty());
+    let marked: Vec<_> = deleted.body.anchors.iter().map(|anchor| anchor.id).collect();
+    assert_eq!(marked.len(), 1, "the mark on the Notebook's worksheet stays");
 
     session.command("edit.undo").unwrap();
     page.settle();
@@ -3221,12 +3223,12 @@ fn notebook_deletes_owned_spill_anchor_and_declaration_together() {
     let Live::Ready(undone) = session.read(part) else {
         panic!("Notebook view part after undo");
     };
-    assert_eq!(undone.body.anchors.len(), 1);
+    let entry = undone.body.anchors.iter().map(|anchor| anchor.id).find(|id| !marked.contains(id)).unwrap();
 
     session.command("view.classic").unwrap();
     session.select_cell(page.at(1, 2));
     page.settle();
-    session.edit_text("=Analysis!A10+1".into());
+    session.edit_text("=Notebook!A10+1".into());
     session.commit_edit();
     page.settle();
     assert_eq!(page.shown(page.at(1, 2)), "2");
@@ -3234,7 +3236,7 @@ fn notebook_deletes_owned_spill_anchor_and_declaration_together() {
     session
         .run(&dna_kit::Invocation {
             command: dna_kit::commands::CommandId::new("notebook.focus"),
-            args: serde_json::json!(undone.body.anchors[0].id),
+            args: serde_json::json!(entry),
         })
         .unwrap();
     page.settle();
@@ -3258,7 +3260,7 @@ fn notebook_deletes_owned_spill_anchor_and_declaration_together() {
 
 /// Native-only: drives the first Notebook formula, structural undo and redo by packets.
 #[test]
-fn notebook_creates_analysis_only_when_the_first_formula_commits() {
+fn notebook_creates_its_hidden_sheet_only_when_the_first_formula_commits() {
     let page = Page::open();
     let session = page.session;
     session.command("view.notebook").unwrap();
@@ -3286,14 +3288,14 @@ fn notebook_creates_analysis_only_when_the_first_formula_commits() {
 
     author("=21*2");
     let summary = session.summary().unwrap();
-    let analysis = summary.sheets.iter().find(|sheet| sheet.name == "Analysis").unwrap();
-    assert!(analysis.visible && analysis.worksheet);
-    let value = Key(analysis.sheet.0, analysis.sheet.1, 2, 2);
+    let own = summary.sheets.iter().find(|sheet| sheet.name == "Notebook").unwrap();
+    assert!(!own.visible && own.worksheet);
+    let value = Key(own.sheet.0, own.sheet.1, 2, 2);
     assert_eq!(page.shown(value), "42");
     assert_eq!(page.shown(page.at(2, 2)), "");
     let part = session.watch(query::ViewPartOf);
     page.settle();
-    assert!(matches!(session.read(part), Live::Ready(answer) if answer.body.anchors.len() == 1));
+    assert!(matches!(session.read(part), Live::Ready(answer) if answer.body.anchors.len() == 2));
 
     session.command("edit.undo").unwrap();
     page.settle();
@@ -3304,7 +3306,176 @@ fn notebook_creates_analysis_only_when_the_first_formula_commits() {
     page.settle();
     assert_eq!(session.summary().unwrap().sheets.len(), 2);
     assert_eq!(page.shown(value), "42");
-    assert!(matches!(session.read(part), Live::Ready(answer) if answer.body.anchors.len() == 1));
+    assert!(matches!(session.read(part), Live::Ready(answer) if answer.body.anchors.len() == 2));
+}
+
+/// Native-only: the Notebook's own worksheet is a sheet like any other, over the workbook service.
+#[test]
+fn notebook_breaks_when_its_sheet_is_deleted_and_types_its_formula_again() {
+    use dna_kit::dialog::sheet_uses;
+
+    let page = Page::open();
+    let session = page.session;
+    let run = |command, args| {
+        session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+        page.settle();
+    };
+    let add = |text: &str| {
+        session.command("notebook.new-formula").unwrap();
+        page.settle();
+        run("notebook.author", serde_json::json!(text));
+    };
+    let sheets = || session.summary().unwrap().sheets.iter()
+        .map(|sheet| format!("{}{}", sheet.name, if sheet.visible { "" } else { "~" })).collect::<Vec<_>>().join("|");
+    let first = page.at(1, 1);
+    let person = calc_skin::grid::Sheet(first.0, first.1);
+    session.select_cell(first);
+    session.edit_text("7".into());
+    session.commit_edit();
+    page.settle();
+    session.command("view.notebook").unwrap();
+    page.settle();
+    add("Cost = 4 * 850");
+    let cost = session.active().unwrap();
+    add("Twice = Cost * 2");
+    add("Seven = Sheet1!A1");
+    let seven = session.active().unwrap();
+    let own = calc_skin::grid::Sheet(cost.0, cost.1);
+    assert_eq!((sheets().as_str(), page.shown(seven).as_str()), ("Sheet1|Notebook~", "7"));
+
+    // The question before a delete counts the entries on the sheet, and the formulas that read it.
+    let uses = |sheet| {
+        let _ = sheet_uses(session, sheet);
+        page.settle();
+        sheet_uses(session, sheet)
+    };
+    assert_eq!(uses(person), ["1 Notebook entry uses this sheet. Its reference to it will break."]);
+    assert_eq!(uses(own), ["3 Notebook entries use this sheet. Their references to it will break."]);
+
+    // Classic opens on the person's sheet, not on the hidden one.
+    session.command("view.classic").unwrap();
+    page.settle();
+    assert_eq!(session.active_sheet(), Some(person));
+    session.command("view.notebook").unwrap();
+    page.settle();
+    run("notebook.show-sheet", serde_json::json!(true));
+    assert_eq!(sheets(), "Sheet1|Notebook");
+    run("notebook.show-sheet", serde_json::Value::Null);
+    assert_eq!(sheets(), "Sheet1|Notebook~");
+    let part = session.watch(query::ViewPartOf);
+    page.settle();
+    let Live::Ready(facts) = session.read(part) else { panic!("Notebook view part") };
+    let entry = facts.body.anchors.iter().find(|anchor| anchor.area.is_some_and(|area| area.0 == cost)).unwrap().id;
+    // Showing the cell in Classic shows its sheet.
+    run("notebook.reveal", serde_json::json!(entry));
+    assert_eq!(sheets(), "Sheet1|Notebook");
+    assert_eq!((session.view().0.as_str(), session.active()), ("classic", Some(cost)));
+
+    session.command("classic.delete-sheet").unwrap();
+    page.settle();
+    assert!(session.reviewed_deletion().is_some_and(|(sheet, _)| sheet == own));
+    session.apply_review();
+    page.settle();
+    assert_eq!(sheets(), "Sheet1");
+
+    // The entries stay. One is typed again and keeps its name.
+    session.command("view.notebook").unwrap();
+    page.settle();
+    let kept = || {
+        let Live::Ready(facts) = session.read(part) else { panic!("Notebook view part") };
+        (facts.body.anchors.len(), facts.body.anchors.iter().filter(|anchor| anchor.source.is_some()).count())
+    };
+    assert_eq!(kept(), (4, 0));
+    run("notebook.focus", serde_json::json!(entry));
+    session.command("notebook.edit").unwrap();
+    page.settle();
+    run("notebook.author", serde_json::json!("=5*5"));
+    assert_eq!(sheets(), "Sheet1|Notebook~", "{}", session.notice());
+    assert_eq!(kept(), (4, 2));
+    add("Again = Cost + 1");
+    assert_eq!(page.shown(session.active().unwrap()), "26");
+    assert_eq!(kept(), (5, 3));
+
+    // A broken entry can be deleted, and its name with it.
+    let Live::Ready(facts) = session.read(part) else { panic!("Notebook view part") };
+    let broken = facts.body.anchors.iter().find(|anchor| anchor.source.is_none()).unwrap().id;
+    run("notebook.focus", serde_json::json!(broken));
+    session.command("notebook.delete").unwrap();
+    page.settle();
+    assert_eq!(kept(), (4, 3), "{}", session.notice());
+}
+
+/// Native-only: a person's sheets keep their names and stay in sight, over the workbook service.
+#[test]
+fn notebook_leaves_a_persons_sheets_alone_and_keeps_using_an_older_analysis_sheet() {
+    use calc_skin::{Batch, Change, ModelChange};
+
+    for owned in [false, true] {
+        let page = Page::open();
+        let session = page.session;
+        let run = |command, args| {
+            session.run(&dna_kit::Invocation { command: dna_kit::commands::CommandId::new(command), args }).unwrap();
+            page.settle();
+        };
+        let first = page.at(1, 1);
+        let sheet = calc_skin::grid::Sheet(first.0, first.1);
+        let stamp = session.stamp().unwrap();
+        session.submit(Batch {
+            id: String::new(),
+            workbook: Some(stamp.workbook),
+            base: Some(stamp.model),
+            expects: vec![],
+            selection_seq: None,
+            label: None,
+            changes: vec![Change::Model(ModelChange::RenameSheet {
+                sheet,
+                name: if owned { "Analysis" } else { "notebook" }.into(),
+            })],
+        });
+        page.settle();
+        if owned {
+            // A Notebook from before its sheet was marked: only its entries say where their cells are.
+            let part = session.watch(query::ViewPartOf);
+            page.settle();
+            let Live::Ready(facts) = session.read(part) else { panic!("Notebook view part") };
+            let id = calc_skin::AnchorId(std::num::NonZeroU128::new(1).unwrap());
+            session.submit(Batch {
+                id: String::new(),
+                workbook: Some(stamp.workbook),
+                base: Some(session.stamp().unwrap().model),
+                expects: vec![],
+                selection_seq: None,
+                label: None,
+                changes: vec![
+                    Change::Model(ModelChange::Enter { at: page.at(2, 2), text: "=6*7".into(), over: false }),
+                    Change::Presentation(calc_skin::PresentationChange::Bind {
+                        anchor: id,
+                        source: calc_skin::SourceRef::Cells { sheet, areas: vec![calc_skin::grid::Area(page.at(2, 2), page.at(2, 2))] },
+                    }),
+                    Change::Presentation(calc_skin::PresentationChange::CreateDoc {
+                        doc: calc_skin::DocId(std::num::NonZeroU128::new(2).unwrap()),
+                        expect_view_rev: Some(facts.stamp.view),
+                        view: calc_skin::ViewId("notebook".into()),
+                        sheet: None,
+                        schema: 1,
+                        body: serde_json::json!({ "cells": [{ "id": id, "kind": "formula", "owned": true }] }),
+                    }),
+                ],
+            });
+            page.settle();
+        }
+        session.command("view.notebook").unwrap();
+        session.command("notebook.new-formula").unwrap();
+        page.settle();
+        run("notebook.author", serde_json::json!("=1+1"));
+        let sheets: Vec<_> = session.summary().unwrap().sheets.into_iter().map(|entry| (entry.name, entry.visible)).collect();
+        if owned {
+            assert_eq!(sheets, [("Analysis".to_owned(), true)], "{}", session.notice());
+            assert_eq!(page.shown(page.at(2, 2)), "42");
+        } else {
+            assert_eq!(sheets, [("notebook".to_owned(), true), ("Notebook (2)".to_owned(), false)]);
+        }
+    }
 }
 
 /// Native-only: names and callable LAMBDAs are read and invoked through the workbook service.
@@ -3340,7 +3511,7 @@ fn notebook_names_a_spill_renames_its_callers_and_defines_a_lambda() {
     };
     assert!(
         created.body.iter().any(|record| matches!(record, InventoryItem::Name { scope: NameScope::Workbook, name, formula, .. }
-            if name == "scopeOrders" && formula == "=Analysis!$A$10#")),
+            if name == "scopeOrders" && formula == "=Notebook!$A$10#")),
         "Workbook names: {:?}; {}",
         created.body,
         session.notice()
@@ -3448,7 +3619,7 @@ fn notebook_preview_moves_a_named_spill_obstruction_without_overwriting() {
             change: NameChange::Define {
                 comment: None,
                 name: "reviewNote".into(),
-                formula: "=Analysis!$A$12".into(),
+                formula: "=Notebook!$A$12".into(),
             },
         })],
     });

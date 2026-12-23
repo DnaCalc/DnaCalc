@@ -966,7 +966,7 @@ fn prepare_one(
                     edits.extend(prepared);
                     names.push(plan);
                 }
-                ModelChange::InsertWorksheet { name, sheet } => {
+                ModelChange::InsertWorksheet { name, sheet, hidden } => {
                     if !edits.is_empty() || inserted.is_some() {
                         return Err(invalid("Insert the worksheet before entering its cells"));
                     }
@@ -983,6 +983,12 @@ fn prepare_one(
                     }
                     inserted = Some((*sheet, name.clone()));
                     edits.push(edit);
+                    if *hidden {
+                        edits.push(CellEdit::Sheet(calc_doc_model::SheetEdit::SetVisibility {
+                            sheet: id,
+                            visibility: calc_doc_model::SheetVisibility::Hidden,
+                        }));
+                    }
                 }
                 ModelChange::InsertWorksheetBefore { .. } | ModelChange::InsertWorksheetAfter { .. } => {
                     if !edits.is_empty() || inserted.is_some() {
@@ -1101,7 +1107,9 @@ fn prepare_one(
                     let deleting = matches!(change, ModelChange::DeleteSheet { .. });
                     let chart = model.sheet_by_id(sheet).is_some_and(|tab| tab.kind() == calc_doc_model::SheetKind::Chart);
                     let dialog = session.host().loaded().sheet(sheet).is_some_and(|tab| tab.preserved_kind() == Some("dialog sheet"));
-                    if deleting && (chart || dialog || session.host().used_area(sheet).is_some()) {
+                    // A view may show blank cells of it, which are lost to the view all the same.
+                    let read = model.view_part().anchors().any(|anchor| anchor.area().is_some_and(|area| area.sheet() == sheet));
+                    if deleting && (chart || dialog || read || session.host().used_area(sheet).is_some()) {
                         // Excel asks before it deletes a worksheet that holds a value and any chart sheet. A dialog
                         // sheet's contents are not shown here, so it asks too.
                         unconfirmed = !matches!(change, ModelChange::DeleteSheet { confirmed: true, .. });

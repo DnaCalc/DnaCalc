@@ -41,6 +41,7 @@ mod office_addins;
 mod office_connection;
 mod office_page;
 mod portability;
+mod print;
 #[cfg(target_os = "linux")]
 mod sandbox;
 mod session;
@@ -79,6 +80,8 @@ pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
              \"msgbox_default_button\":true chooses the default button for unmatched MsgBox prompts.
              \"userform_close\":[\"FormName\"] closes those UserForms after their activation.
          --sandbox  confine the run to its mounted folders, with no network, sockets or signals to other processes (Linux, Landlock ABI 6 or later)
+  print  <book> --out <file.pdf|file.png> [--sheet <name>] [--dpi <n>]   recalculate and print the visible sheets, or one sheet
+         a PNG is one page: more pages are written as file-1.png, file-2.png and so on, at --dpi pixels in an inch (default 150)
   portability <book> [--host windows|macos|linux|server|web-hosted|web-wasm|wasi|all]   inspect VBA procedures and references
          --jit-report  compile the project for the JIT, running nothing, and list each procedure it refuses
 workbook options: --json  one JSON document on stdout;  --macro-level off|guarded|unguarded  (default off)
@@ -141,6 +144,8 @@ pub(crate) struct Cli {
     pub(crate) mounts: Option<String>,
     pub(crate) addins: Vec<String>,
     pub(crate) sandbox: bool,
+    pub(crate) sheet: Option<String>,
+    pub(crate) dpi: Option<f64>,
     #[cfg(target_os = "linux")]
     pub(crate) sandbox_plan: Option<sandbox::Prepared>,
 }
@@ -171,6 +176,8 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
         mounts: None,
         addins: Vec::new(),
         sandbox: false,
+        sheet: None,
+        dpi: None,
         #[cfg(target_os = "linux")]
         sandbox_plan: None,
     };
@@ -214,6 +221,12 @@ fn parse(args: &[String]) -> Result<Cli, Failure> {
             "--arg" => cli.macro_args.push(value("a value")?),
             "--locale" => cli.locale = value("a culture such as en-US")?,
             "--host" if cli.command == "portability" => cli.portability_host = Some(value("a host kind or all")?),
+            "--sheet" if cli.command == "print" => cli.sheet = Some(value("a sheet's name")?),
+            "--dpi" if cli.command == "print" => {
+                let text = value("a number of pixels")?;
+                cli.dpi = Some(text.parse().ok().filter(|dpi| (36. ..=1200.).contains(dpi))
+                    .ok_or_else(|| fail(format!("--dpi {text:?}: expected a number from 36 to 1200")))?);
+            }
             "--answers" if cli.command == "run" => cli.dialog_answers = Some(value("a JSON file")?),
             "--mounts" => cli.mounts = Some(value("a TOML file")?),
             "--addin" if matches!(cli.command.as_str(), "run" | "recalc" | "diff") => {
@@ -360,6 +373,7 @@ fn workbook_command(cli: Cli) -> Result<(bool, bool, Value, u8), Failure> {
         "get" => cells::get(&cli)?,
         "set" => cells::set(&cli)?,
         "run" => cells::run_macro(&cli)?,
+        "print" => print::print(&cli)?,
         "portability" => portability::inspect(&cli)?,
         other => return Err(fail(format!("unknown command {other:?}\n{USAGE}"))),
     };
