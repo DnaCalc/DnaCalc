@@ -211,6 +211,12 @@ impl Painter {
         Some(place)
     }
 
+    /// Forgets which characters the atlas holds.
+    pub fn forget(&mut self) {
+        self.places.clear();
+        self.shelf = (0, 0, 0);
+    }
+
     /// Fills [`Self::instances`] with the list's characters. `None` when the atlas has no room for one.
     fn set(&mut self, list: &List, characters: &Characters) -> Option<()> {
         self.instances.clear();
@@ -252,18 +258,20 @@ impl Painter {
             // Full of characters that may not be shown any more: it starts again with those of this list.
             self.gl.active_texture(Gl::TEXTURE0 + 3);
             self.gl.bind_texture(Gl::TEXTURE_2D, Some(&self.atlas));
-            self.places.clear();
-            self.shelf = (0, 0, 0);
+            self.forget();
             self.set(list, characters)?;
         }
         let text = std::mem::take(&mut self.instances);
-        let mut boxes = Vec::with_capacity(list.fills.len() * 16);
-        for fill in &list.fills {
-            let Bounds(left, top, right, bottom) = fill.at;
-            short(&mut boxes, [left, top, right - left, bottom - top]);
-            let [r, g, b] = fill.colour.unwrap_or_default();
-            boxes.extend([r, g, b, if fill.colour.is_some() { 255 } else { 0 }, 0, 0, 0, 0]);
-        }
+        let boxes = |fills: &mut dyn Iterator<Item = (Bounds, Option<[u8; 3]>)>| {
+            let mut boxes = Vec::new();
+            for (Bounds(left, top, right, bottom), colour) in fills {
+                short(&mut boxes, [left, top, right - left, bottom - top]);
+                let [r, g, b] = colour.unwrap_or_default();
+                boxes.extend([r, g, b, if colour.is_some() { 255 } else { 0 }, 0, 0, 0, 0]);
+            }
+            boxes
+        };
+        let under = boxes(&mut list.fills.iter().chain(&list.buttons).map(|fill| (fill.at, fill.colour)));
         let gl = &self.gl;
         let ([plain, steps, colours], _, _) = self.targets.as_ref()?;
         let whole = (list.width as f32, list.height as f32);
@@ -273,8 +281,8 @@ impl Painter {
         gl.use_program(Some(&self.boxes.0));
         gl.uniform2f(self.boxes.2.as_ref(), whole.0, whole.1);
         gl.bind_vertex_array(Some(&self.boxes.1));
-        gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, &boxes, Gl::STREAM_DRAW);
-        gl.draw_arrays_instanced(Gl::TRIANGLE_STRIP, 0, 4, list.fills.len() as i32);
+        gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, &under, Gl::STREAM_DRAW);
+        gl.draw_arrays_instanced(Gl::TRIANGLE_STRIP, 0, 4, (list.fills.len() + list.buttons.len()) as i32);
         let count = (text.len() / 16) as i32;
         gl.use_program(Some(&self.text.0));
         gl.uniform2f(self.text.2.as_ref(), whole.0, whole.1);
@@ -291,6 +299,14 @@ impl Painter {
         gl.bind_framebuffer(Gl::FRAMEBUFFER, Some(colours));
         gl.uniform1i(self.text.3.as_ref(), 1);
         gl.draw_arrays_instanced(Gl::TRIANGLE_STRIP, 0, 4, count);
+        if !list.buttons.is_empty() {
+            // No text over a button.
+            gl.bind_framebuffer(Gl::FRAMEBUFFER, Some(steps));
+            gl.use_program(Some(&self.boxes.0));
+            gl.bind_vertex_array(Some(&self.boxes.1));
+            gl.buffer_data_with_u8_array(Gl::ARRAY_BUFFER, &boxes(&mut list.buttons.iter().map(|fill| (fill.at, None))), Gl::STREAM_DRAW);
+            gl.draw_arrays_instanced(Gl::TRIANGLE_STRIP, 0, 4, list.buttons.len() as i32);
+        }
         gl.bind_framebuffer(Gl::FRAMEBUFFER, None);
         gl.use_program(Some(&self.mix));
         gl.draw_arrays(Gl::TRIANGLES, 0, 3);

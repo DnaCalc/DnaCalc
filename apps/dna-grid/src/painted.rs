@@ -12,6 +12,7 @@ pub(crate) mod cells;
 mod characters;
 mod drawn;
 pub(crate) mod list;
+mod report;
 mod webgl;
 
 use super::rows::Row;
@@ -55,7 +56,13 @@ pub(super) struct Desk {
     waking: StoredValue<bool>,
     /// The row under the pointer.
     pointed: StoredValue<u32>,
+    /// What the present frame drew, for [`report`].
+    drawn: StoredValue<Option<DrawnReport>, LocalStorage>,
+    /// Whether the next picture keeps nothing of the last one.
+    anew: StoredValue<bool>,
 }
+
+type DrawnReport = Box<dyn Fn() -> serde_json::Value>;
 
 /// How long a scroll rests before the table's rows are made (ms).
 const REST: f64 = 120.;
@@ -71,7 +78,8 @@ impl Desk {
     pub fn new() -> Self {
         let desk = Self { held: StoredValue::new_local(Rc::default()), arrived: RwSignal::new(0), look: RwSignal::new(0),
             covers: RwSignal::new(false), scrolled: StoredValue::new(f64::NEG_INFINITY), wake: RwSignal::new(0),
-            waking: StoredValue::new(false), pointed: StoredValue::new(0) };
+            waking: StoredValue::new(false), pointed: StoredValue::new(0),
+            drawn: StoredValue::new_local(None), anew: StoredValue::new(false) };
         // Once, when the page is there.
         Effect::new(move |_| desk.begin());
         desk
@@ -127,7 +135,13 @@ impl Desk {
         self.wake.update(|wake| *wake += 1);
     }
 
+    fn redraw(self) {
+        self.anew.set_value(true);
+        self.look.update(|look| *look += 1);
+    }
+
     fn begin(self) {
+        report::offer(self);
         let choice = choice();
         if choice.as_deref() == Some("table") {
             return;
@@ -200,6 +214,12 @@ struct Pane {
     frozen_columns: bool,
 }
 
+impl Pane {
+    fn name(self) -> &'static str {
+        PANES.iter().find(|(pane, _)| *pane == self).map_or("", |(_, name)| name)
+    }
+}
+
 const PANES: [(Pane, &str); 4] = [
     (Pane { frozen_rows: false, frozen_columns: false }, "scrolling"),
     (Pane { frozen_rows: true, frozen_columns: false }, "top"),
@@ -211,6 +231,8 @@ const PANES: [(Pane, &str); 4] = [
 struct Block {
     canvas: HtmlCanvasElement,
     shows: Option<Shows>,
+    rows: report::Places,
+    columns: report::Places,
 }
 
 #[derive(Clone, PartialEq)]
@@ -244,6 +266,14 @@ fn theme(host: &HtmlElement, grid: bool) -> Option<Theme> {
         frozen: child("[data-colour=frozen]")?, grid: if grid { Some(child("[data-colour=line]")?) } else { None } })
 }
 
+/// Where each of the sizes starts when they stand side by side.
+fn places(sizes: impl Iterator<Item = (u32, f64)>) -> report::Places {
+    sizes.scan(0., |end, (number, size)| {
+        *end += size;
+        Some((number, *end - size, size))
+    }).collect()
+}
+
 /// The picture over the table's cells, one part for each pane. `rows` are the rows drawn; `beside` is the text that comes in from the
 /// left of the drawn columns; `editing` is the cell in edit; `whole` says whether the view shows nothing that only the table does.
 pub(super) fn layer(
@@ -260,7 +290,7 @@ pub(super) fn layer(
     on_cleanup(move || {
         blocks.try_update_value(|blocks| std::mem::take(blocks).into_values().for_each(|block| block.canvas.remove()));
     });
-    let plain = frame.plain();
+    let (plain, zoom) = (frame.plain(), frame.layout.scale);
     let paint = move || -> Option<()> {
         let host = host.get()?;
         desk.look.track();
@@ -280,6 +310,11 @@ pub(super) fn layer(
             *painter = Some(new);
         }
         let painter = painter.as_mut()?;
+        if desk.anew.get_value() {
+            desk.anew.set_value(false);
+            painter.forget();
+            blocks.update_value(|blocks| blocks.values_mut().for_each(|block| block.shows = None));
+        }
         let characters = &held.characters;
         if characters.refused() {
             return None;
@@ -319,7 +354,7 @@ pub(super) fn layer(
                         std::collections::btree_map::Entry::Vacant(place) => {
                             let canvas: HtmlCanvasElement = document().create_element("canvas").ok()?.dyn_into().ok()?;
                             host.append_child(&canvas).ok()?;
-                            place.insert(Block { canvas, shows: None })
+                            place.insert(Block { canvas, shows: None, rows: Vec::new(), columns: Vec::new() })
                         }
                     };
                     let same = block.shows.as_ref().is_some_and(|held| {
@@ -339,6 +374,8 @@ pub(super) fn layer(
                         let _ = style.set_property("height", &format!("{}px", f64::from(list.height) / ratio));
                         block.shows = Some(shows);
                     }
+                    block.rows = places(rows.iter().map(|row| (row.row, layout.height(row.row))));
+                    block.columns = places(columns.iter().map(|&column| (column, layout.width(column))));
                     // The headings before it can become wider while it shows the same.
                     let _ = HtmlElement::style(&block.canvas).set_property("left", &format!("{left}px"));
                     let _ = HtmlElement::style(&block.canvas).set_property("top", &format!("{top}px"));
@@ -357,6 +394,12 @@ pub(super) fn layer(
         characters.fetch(move || { desk.arrived.try_update(|arrived| *arrived += 1); });
         done.filter(|()| characters.contrast().is_some())
     };
+    desk.drawn.set_value(Some(Box::new(move || blocks.try_with_value(|blocks| serde_json::json!({
+        "zoom": zoom,
+        "complete": blocks.values().all(|block| block.shows.as_ref().is_some_and(|shows| shows.lacking.is_none())),
+        "editing": blocks.values().find_map(|block| block.shows.as_ref()?.editing).map(|at| [at.2, at.3]),
+        "blocks": report::blocks(blocks.iter()),
+    })).unwrap_or_default())));
     Effect::new(move |_| {
         let covers = paint().is_some();
         if desk.covers.get_untracked() != covers {

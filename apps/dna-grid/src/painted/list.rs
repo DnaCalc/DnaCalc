@@ -39,11 +39,12 @@ pub(crate) struct Text {
     pub text: String,
 }
 
-/// A block, in the order it is painted: the boxes, then the text over them.
+/// A block, in the order it is painted: the boxes, then the text over them, then the buttons over both.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct List {
     pub width: i32,
     pub height: i32,
     pub fills: Vec<Fill>,
     pub texts: Vec<Text>,
+    pub buttons: Vec<Fill>,
 }

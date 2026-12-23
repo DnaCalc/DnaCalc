@@ -3608,6 +3608,7 @@ fn worksheet(
                             None => cells.get(&key).copied(),
                         };
                         let drawn_height = pixels((row..=drawn.1.2).map(|row| layout.height(row)).sum::<f64>());
+                        let merged_height = piece.map(|_| drawn_height.clone());
                         let hyperlink = editable.then(|| cell.and_then(|cell| cell.hyperlink.clone())).flatten();
                         let has_hyperlink = hyperlink.is_some();
                         let review = cell.and_then(|cell| cell.review.as_deref());
@@ -3761,7 +3762,7 @@ fn worksheet(
                                 .map(|&column| column_width(column)).sum::<f64>()))),
                             ("margin-inline-end", piece.map(|_| pixels(-columns.iter().filter(|&&at| column < at && at <= drawn.1.3)
                                 .map(|&column| column_width(column)).sum::<f64>()))),
-                            ("block-size", piece.map(|_| drawn_height.clone())),
+                            ("block-size", merged_height),
                             ("color", ink),
                             ("--dna-sheet-cell-fill", fill),
                             ("--dna-cell-indent", indent),

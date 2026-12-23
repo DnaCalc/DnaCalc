@@ -1,6 +1,6 @@
 //! Turns rows of cells into a drawing list, with Excel's measures. No part of it knows a browser.
 //!
-//! A cell that this does not draw yet (turned, wrapped or filled text, icons, bars, sparklines, patterns, scripts that
+//! A cell that this does not draw yet (turned or filled text, icons, bars, sparklines, patterns, scripts that
 //! need shaping) stays a gap in the list, where the table under the picture shows it.
 
 use super::list::{Bounds, Fill, Font, List, Text};
@@ -232,19 +232,37 @@ impl Sheet<'_> {
                     self.incoming(list, source, &landing, at);
                 }
             }
-            let Some(cell) = cell else {
+            let Some(cell) = cell.filter(|cell| self.editing != Some(cell.at)) else {
                 if (self.arrow)(row, column) {
-                    list.fills.push(Fill { at, colour: None });
+                    self.button(list, at);
                 }
                 continue;
             };
-            if self.editing == Some(cell.at) {
-                continue;
-            }
             let room = self.room(cell, piece.is_some(), &cells, content, width_of);
-            if (self.arrow)(row, column) || self.text(list, cell, at, piece.is_some(), room.as_ref()).is_none() {
+            if self.text(list, cell, at, piece.is_some(), room.as_ref()).is_none() {
                 let (before, after) = room.map_or((0, 0), |room| (room.left as i32, room.right as i32));
                 list.fills.push(Fill { at: Bounds(at.0 - before, at.1, at.2 + after, at.3), colour: None });
+            } else if (self.arrow)(row, column) {
+                self.button(list, at);
+            }
+        }
+    }
+
+    /// The filter's arrow on its own paper, over the end of its cell. The stylesheet draws the table's alike.
+    fn button(&self, list: &mut List, at: Bounds) {
+        const EDGE: [u8; 3] = [0xab; 3];
+        const ARROW: [u8; 3] = [0x44; 3];
+        let side = (16. * self.scale()).round() as i32;
+        let whole = Bounds(at.2 - 2 - side, at.3 - 2 - side.min(at.3 - at.1 - 3), at.2 - 2, at.3 - 2);
+        let one = (self.scale().floor() as i32).max(1);
+        let boxes = [(whole, EDGE), (Bounds(whole.0 + one, whole.1 + one, whole.2 - one, whole.3 - one), [255; 3])];
+        list.buttons.extend(boxes.into_iter().filter_map(|(part, colour)| Some(Fill { at: part.within(at)?, colour: Some(colour) })));
+        let reach = side / 4;
+        let (middle, top) = ((whole.0 + whole.2 - 1) / 2, (whole.1 + whole.3 - reach) / 2);
+        for down in 0..reach {
+            let half = reach - 1 - down;
+            if let Some(at) = Bounds(middle - half, top + down, middle + half + 1, top + down + 1).within(at) {
+                list.buttons.push(Fill { at, colour: Some(ARROW) });
             }
         }
     }
@@ -354,6 +372,56 @@ impl Sheet<'_> {
         }
     }
 
+    /// The width that a cell `own` pixels wide leaves its text.
+    fn space(&self, cell: &WorkbookCell, font: &Measured<'_>, own: i32) -> i32 {
+        own - 1 - 2 * Self::pad(font) - (9. * f64::from(cell.alignment.indent) * self.scale()).round() as i32
+    }
+
+    /// Makes the font smaller until the cell's text fits in its cell.
+    fn shrink(&self, cell: &WorkbookCell, font: &mut Measured<'_>, own: i32) -> Option<()> {
+        loop {
+            let (wide, space) = (self.text_width(&font.font, &cell.text)?, self.space(cell, font, own).max(1));
+            if wide <= space || font.font.pixels <= 1 {
+                return Some(());
+            }
+            let pixels = f64::from(font.font.pixels);
+            let less = (pixels * f64::from(space) / f64::from(wide)).floor().clamp(1., pixels - 1.);
+            font.font.pixels = less as u16;
+            font.ascent = (font.face.ascent_share() * less).round() as i32;
+            font.descent = (font.face.descent_share() * less).round() as i32;
+        }
+    }
+
+    /// Text on as many lines as its cell's width asks for. A cell too low for them shows those at the edge that the text is
+    /// aligned to.
+    fn wrapped(&self, list: &mut List, cell: &WorkbookCell, font: &Measured<'_>, align: H, at: Bounds) -> Option<()> {
+        if matches!(cell.alignment.vertical, V::Justify | V::Distributed) {
+            return None;
+        }
+        // All of them are asked for at once.
+        self.text_width(&font.font, &cell.text.replace(['\n', '\r'], ""))?;
+        let width = |c| self.widths.width(&font.font, c).unwrap_or(0);
+        let own = at.2 - at.0;
+        let lines = lines(&cell.text, self.space(cell, font, own), &width);
+        let step = (font.face.line() * self.scale()).round() as i32;
+        let after = lines.len() as i32 - 1;
+        let first = self.baseline(cell, font, at.1, at.3) - match cell.alignment.vertical {
+            V::Top | V::Justify => 0,
+            V::Center | V::Distributed => after * step / 2,
+            V::Bottom => after * step,
+        };
+        let clip = Bounds(at.0, at.1, at.2 - 1, at.3 - 1);
+        for (line, y) in lines.into_iter().zip((0..).map(|index| first + index * step)) {
+            if y - font.ascent >= at.3 || y + font.descent < at.1 {
+                continue;
+            }
+            let wide = line.chars().map(width).sum();
+            let x = self.pen(cell, align, font, at.0, own, wide);
+            self.write(list, cell, font, line.into(), x, wide, y, clip)?;
+        }
+        Some(())
+    }
+
     /// Writes the cell's text. `None` leaves the cell to the page.
     fn text(&self, list: &mut List, cell: &WorkbookCell, at: Bounds, merged: bool, room: Option<&alignment::Overflow>) -> Option<()> {
         if cell.mark.is_some() || cell.fill_art.is_some() && cell.conditional_fill.is_none()
@@ -366,20 +434,25 @@ impl Sheet<'_> {
         }
         let align = alignment::horizontal(cell.alignment.horizontal, Some(&cell.shown.value));
         let is_text = matches!(cell.shown.value, RawValue::Text(_));
-        if cell.alignment.rotation != 0 || cell.alignment.shrink || cell.wrap_text && is_text || !matches!(align, H::Left | H::Center | H::Right)
+        if cell.alignment.rotation != 0 || !matches!(align, H::Left | H::Center | H::Right)
             || !matches!(cell.font_effects.underline, None | Some(UnderlineStyle::None | UnderlineStyle::Single | UnderlineStyle::Double))
         {
             return None;
         }
-        let font = self.measured(cell)?;
+        let mut font = self.measured(cell)?;
         let mut text = cell.text.clone();
         let own = at.2 - at.0;
+        if cell.wrap_text && is_text {
+            return self.wrapped(list, cell, &font, align, at);
+        }
+        if cell.alignment.shrink && !merged {
+            self.shrink(cell, &mut font, own)?;
+        }
         let mut wide = self.text_width(&font.font, &text);
         if matches!(cell.shown.value, RawValue::Number { .. }) {
             let fit = alignment::NumberFit { general: cell.general_number, digit: self.digit, zoom: self.scale(),
                 slack: font.face.number_slack(), icon: 0. };
-            let indent = (9. * f64::from(cell.alignment.indent) * self.scale()).round() as i32;
-            let content = f64::from(own - 1 - 2 * Self::pad(&font) - indent).max(1.);
+            let content = f64::from(self.space(cell, &font, own)).max(1.);
             let known = wide?;
             if f64::from(known) > content + fit.slack || fit.minimum(&text) > fit.available(content) || text == "#####" {
                 // Narrower forms use the same characters, and these.
@@ -401,6 +474,38 @@ impl Sheet<'_> {
         }
         self.write(list, cell, &font, text, x, wide, self.baseline(cell, &font, at.1, at.3), clip)
     }
+}
+
+/// Whether a line may end between two characters: after a space, after a hyphen in a word, and beside an ideograph.
+fn breaks(before: char, after: char) -> bool {
+    let ideograph = |c| matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ff60}');
+    let closing = |c| matches!(c, '、' | '。' | '，' | '．' | '」' | '』' | '）' | '】' | '！' | '？' | '：' | '；' | ')' | ',' | '.');
+    let opening = |c| matches!(c, '「' | '『' | '（' | '【' | '(');
+    after != ' ' && (before == ' ' || before == '-' && after.is_alphabetic()
+        || (ideograph(before) || ideograph(after)) && !closing(after) && !opening(before))
+}
+
+/// Cuts text into lines at most `space` wide. The spaces at a line's end stand outside it, and a word wider than a line is cut.
+fn lines<'t>(text: &'t str, space: i32, width: &dyn Fn(char) -> i32) -> Vec<&'t str> {
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n').map(|paragraph| paragraph.strip_suffix('\r').unwrap_or(paragraph)) {
+        let (mut start, mut wide, mut last) = (0, 0, None);
+        let mut before = None;
+        for (at, c) in paragraph.char_indices() {
+            if before.is_some_and(|before| breaks(before, c)) {
+                last = Some((at, wide));
+            }
+            if c != ' ' && wide + width(c) > space && at > start {
+                let (end, used) = last.take().unwrap_or((at, wide));
+                lines.push(paragraph[start..end].trim_end_matches(' '));
+                (start, wide) = (end, wide - used);
+            }
+            wide += width(c);
+            before = Some(c);
+        }
+        lines.push(paragraph[start..].trim_end_matches(' '));
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -482,6 +587,21 @@ mod tests {
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_bh2hz_wrapped_text_has_as_many_lines_as_it_needs() {
+        let cut = |text| lines(text, 35, &|_| 7).join("|");
+        assert_eq!(cut("one two three"), "one|two|three");
+        assert_eq!(cut("a b c d"), "a b c|d");
+        assert_eq!(cut("abcdefg\nh  "), "abcde|fg|h");
+        assert_eq!(cut("ab-cdef"), "ab-|cdef");
+        assert_eq!(cut("中文字中文。字"), "中文字中|文。字");
+        assert_eq!(cut("a\r\n\nb"), "a||b");
+        // The last line stands where a single one does, and those over the cell's top are left out.
+        let list = draw(&[vec![WorkbookCell { wrap_text: true, ..text(1, 1, "one long wrapped line") }]], &[]);
+        assert_eq!(list.texts.iter().map(|line| (line.text.as_str(), line.y)).collect::<Vec<_>>(), [("line", 15)]);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn dc_bh2hz_centred_text_stands_on_excels_pixel() {
         // Excel 16.0.20625's pictures at 75 and 100% (dc-a5pyx): the grid line is not part of the cell, a half pixel goes to
         // the right, and the marks of a number without room are centred.
@@ -512,7 +632,6 @@ mod tests {
     fn dc_bh2hz_what_the_painter_does_not_draw_stays_the_tables() {
         // Text that may run over the empty cells beside it leaves those too.
         for (cell, beside) in [
-            (WorkbookCell { wrap_text: true, ..text(1, 1, "wrapped") }, Some([255; 3])),
             (WorkbookCell { alignment: calc_skin::CellAlignment { rotation: 45, ..Default::default() }, ..text(1, 1, "turned") }, Some([255; 3])),
             (text(1, 1, "ابجد"), None),
         ] {
