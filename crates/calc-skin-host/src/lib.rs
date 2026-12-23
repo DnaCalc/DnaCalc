@@ -844,15 +844,49 @@ impl SkinHost {
         !state.runtime.macro_waits() && state.session().has_pending_calculation()
     }
 
+    /// What the calculation in progress is at, in words for a diagnostic log; empty while there is none. The
+    /// part after `;` changes as it goes on.
+    pub fn describe_calculation(&self) -> String {
+        let state = self.state.borrow();
+        let session = state.session();
+        if !session.has_unfinished_calculation() {
+            return String::new();
+        }
+        let host = session.host();
+        let yes = |held: bool| if held { "yes" } else { "no" };
+        format!(
+            "active, can go on: {}, a macro waits: {}, waits for outside answers: {}; {}%",
+            yes(host.has_pending_calculation()),
+            yes(state.runtime.macro_waits()),
+            yes(!host.pending_async().is_empty()),
+            host.calculation_percent().map_or("?".into(), |percent| percent.to_string()),
+        )
+    }
+
     /// Drive one host calculation slice. A carrier calls this while work remains.
     pub fn advance(&self) -> bool {
+        self.advance_within(None)
+    }
+
+    /// [`Self::advance`] with at most `formulas` evaluated, for a carrier that measures how long they take.
+    pub fn advance_at_most(&self, formulas: usize) -> bool {
+        self.advance_within(Some(calc_host::WorkBudget::evaluations(formulas)))
+    }
+
+    fn advance_within(&self, budget: Option<calc_host::WorkBudget>) -> bool {
         let mut state = self.state.borrow_mut();
         if state.runtime.macro_waits() {
             return false;
         }
         if state.session().has_pending_calculation() {
             let before = state.stamp();
-            let progress = state.session_mut().advance_calculation();
+            let progress = {
+                let mut session = state.session_mut();
+                match budget {
+                    Some(budget) => session.advance_calculation_within(budget),
+                    None => session.advance_calculation(),
+                }
+            };
             state.record_calculation(before, Some(&progress));
         }
         let pending = state.session().has_pending_calculation();
@@ -1028,6 +1062,48 @@ struct CopiedCells {
     workbook: WorkbookId,
     id: u64,
     snapshots: Rc<[CopySnapshot]>,
+}
+
+/// Carries out one command of the page and records what it touched, for the connections to hear.
+fn dispatch(state: &mut State, intent: SkinIntent) -> Result<Stamp, Refusal> {
+    let before = state.stamp();
+    let definitions = state.session().host().model().definitions().clone();
+    let audit = match &intent {
+        SkinIntent::Undo => proposal::history_trail_event(state, false),
+        SkinIntent::Redo => proposal::history_trail_event(state, true),
+        _ => None,
+    };
+    if let Some(source) = state.wall_clock
+        && matches!(intent, SkinIntent::Recalculate | SkinIntent::Calculate { .. } | SkinIntent::Rebuild)
+    {
+        state.session_mut().set_clock(source());
+    }
+    let receipt = state.session_mut().dispatch(intent);
+    if let Some(error) = receipt.error {
+        return Err(batch::refusal(error));
+    }
+    if let Some(audit) = audit {
+        state.session_mut().record_trail(vec![audit]).map_err(batch::refusal)?;
+    }
+    if state.selection_moved() {
+        state.update_selection(SelectionCause::History);
+    }
+    let pending = receipt
+        .committed
+        .as_ref()
+        .map_or_else(Vec::new, |commit| commit.pending().to_vec());
+    state.record_calculation(before, receipt.recalc.as_ref());
+    // Undo can restore names and cells together, so a cell-only footprint would hide the name change.
+    let same_definitions = Arc::ptr_eq(&definitions, state.session().host().model().definitions());
+    state.record_touch(
+        before,
+        receipt.committed.and_then(|change| {
+            (same_definitions && !change.input_writes().is_empty())
+                .then(|| change.input_writes().to_vec())
+        }),
+        pending,
+    );
+    Ok(state.stamp())
 }
 
 /// What a page's Copy left on the runtime's clipboard (the one owner of the marked copy): `None` once anything cleared it
@@ -1710,6 +1786,27 @@ impl WorkbookPort for Connection {
                     CalculationMode::Manual => calc_host::CalcMode::Manual,
                 })
             }
+            Operation::RefreshAll { workbook } => {
+                self.check_write(&state)?;
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                // The PivotTables that share a cache are refreshed with the first of them. Each cache is a step of Undo.
+                let mut caches = std::collections::BTreeSet::new();
+                let tables: Vec<_> = state.session().host().model().definitions().pivots().tables()
+                    .filter(|table| caches.insert(table.cache_id)).map(|table| (table.area, table.part.clone())).collect();
+                let mut refused = Ok(());
+                for (area, part) in tables {
+                    let allowed = batch::allowed(state.session().host(), area, calc_host::ProtectedEdit::Sheet);
+                    let done = allowed.and_then(|()| {
+                        let revision = state.session().host().revision().get();
+                        dispatch(&mut state, SkinIntent::Command(calc_host::WorkbookCommand::PivotRefresh { sheet: area.sheet(), revision, part }))
+                    });
+                    // One that cannot be refreshed does not hold the others up.
+                    refused = refused.and(done.map(|_| ()));
+                }
+                return refused.map(|()| state.stamp());
+            }
             Operation::CalculateRebuild => SkinIntent::Rebuild,
             Operation::CalculateObserved => SkinIntent::CalculateObserved,
             Operation::Revert(_) => {
@@ -1920,43 +2017,7 @@ impl WorkbookPort for Connection {
                 return Ok(before);
             }
         };
-        let definitions = state.session().host().model().definitions().clone();
-        let audit = match &intent {
-            SkinIntent::Undo => proposal::history_trail_event(&state, false),
-            SkinIntent::Redo => proposal::history_trail_event(&state, true),
-            _ => None,
-        };
-        if let Some(source) = state.wall_clock
-            && matches!(intent, SkinIntent::Recalculate | SkinIntent::Calculate { .. } | SkinIntent::Rebuild)
-        {
-            state.session_mut().set_clock(source());
-        }
-        let receipt = state.session_mut().dispatch(intent);
-        if let Some(error) = receipt.error {
-            return Err(batch::refusal(error));
-        }
-        if let Some(audit) = audit {
-            state.session_mut().record_trail(vec![audit]).map_err(batch::refusal)?;
-        }
-        if state.selection_moved() {
-            state.update_selection(SelectionCause::History);
-        }
-        let pending = receipt
-            .committed
-            .as_ref()
-            .map_or_else(Vec::new, |commit| commit.pending().to_vec());
-        state.record_calculation(before, receipt.recalc.as_ref());
-        // Undo can restore names and cells together, so a cell-only footprint would hide the name change.
-        let same_definitions = Arc::ptr_eq(&definitions, state.session().host().model().definitions());
-        state.record_touch(
-            before,
-            receipt.committed.and_then(|change| {
-                (same_definitions && !change.input_writes().is_empty())
-                    .then(|| change.input_writes().to_vec())
-            }),
-            pending,
-        );
-        Ok(state.stamp())
+        dispatch(&mut state, intent)
     }
 
     fn next_frame(&self) -> Result<Option<Frame>, Refusal> {

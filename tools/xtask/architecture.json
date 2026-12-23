@@ -593,6 +593,21 @@
       "reason": "dc-oxh8w.22: the chart renderer draws calc-host's ChartView and is called by the applications; it knows no application, skin or macro host"
     },
     {
+      "package": "calc-glyphs",
+      "scope": "closure",
+      "forbidden": [
+        "calc-doc",
+        "calc-engine",
+        "calc-host",
+        "calc-skin",
+        "calc-skin-host",
+        "dna-grid",
+        "leptos",
+        "web-sys"
+      ],
+      "reason": "Characters for a painter pass between the host, the page and a native window as plain data."
+    },
+    {
       "package": "calc-grid-draw",
       "scope": "closure",
       "forbidden": [

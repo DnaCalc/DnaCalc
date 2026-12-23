@@ -195,6 +195,8 @@ impl SiteHeaders {
         let mut headers = SiteHeaders::default();
         let mut matchers: BTreeMap<String, Matcher> = BTreeMap::new();
         let mut in_block = false;
+        // The name of an open `@name {` block and its path line.
+        let mut file_block: Option<(String, Option<Vec<String>>)> = None;
         // Inside `encode ... {`: 1, and 2 inside its `match {`.
         let mut encode_depth = 0;
         for raw in text.lines() {
@@ -240,8 +242,27 @@ impl SiteHeaders {
                 }
                 continue;
             }
+            if let Some((name, paths)) = &mut file_block {
+                // `path ...` then `file`: the local serve answers a path without a file with its own 404, which
+                // carries none of these headers, so the path alone decides.
+                match (line, paths.is_some()) {
+                    ("file", true) => {}
+                    ("}", true) => {
+                        let paths = paths.take().unwrap_or_default();
+                        matchers.insert(name.clone(), Matcher { outside: false, paths });
+                        file_block = None;
+                    }
+                    (_, false) if line.starts_with("path ") => {
+                        *paths = Some(line.split_whitespace().skip(1).map(str::to_owned).collect());
+                    }
+                    _ => return Err(format!("a line in a matcher block the local serve does not read: {line:?}")),
+                }
+                continue;
+            }
             if line == "header {" {
                 in_block = true;
+            } else if let Some(name) = line.strip_prefix('@').and_then(|rest| rest.strip_suffix(" {")) {
+                file_block = Some((name.to_owned(), None));
             } else if let Some(rest) = line.strip_prefix('@') {
                 let mut words = rest.split_whitespace();
                 let name = words.next().unwrap_or_default().to_owned();
@@ -272,8 +293,8 @@ impl SiteHeaders {
                 ));
             }
         }
-        if in_block {
-            return Err("the header block is not closed".to_owned());
+        if in_block || file_block.is_some() {
+            return Err("a header or matcher block is not closed".to_owned());
         }
         if encode_depth > 0 {
             return Err("the encode block is not closed".to_owned());
@@ -876,12 +897,6 @@ fn site_apps(site: &Site) -> Vec<&'static App> {
     }
 }
 
-/// The project's own repository that has no licence file yet, as cargo writes its source.
-const OWN_CALCFORMS: &str = "git+https://github.com/DnaCalc/CalcForms.git?";
-/// What the notices say of it: whose code it is, and no licence that nobody has given.
-const OWN_CALCFORMS_NOTICE: &str = "CalcForms is the DNA Calc project's own code, from its public repository
-https://github.com/DnaCalc/CalcForms. That repository carries no licence file yet.";
-
 /// THIRD-PARTY-NOTICES.txt: the ported-code notices, then the licence texts of every
 /// crate compiled into the apps' wasm (cargo metadata for wasm32: the app's normal dependencies, not
 /// build scripts or procedural macros, which run at build time), each text once with the crates
@@ -998,13 +1013,7 @@ fn notices(ws: &Workspace, apps: &[&App]) -> Result<String, String> {
                 found += 1;
             }
         }
-        if found == 0 && package["source"].as_str().unwrap_or_default().starts_with(OWN_CALCFORMS) {
-            texts
-                .entry(sha256_hex(OWN_CALCFORMS_NOTICE.as_bytes()))
-                .or_insert_with(|| (OWN_CALCFORMS_NOTICE.to_owned(), BTreeSet::new()))
-                .1
-                .insert(name.clone());
-        } else if found == 0 {
+        if found == 0 {
             // A crate that ships no licence file: under MIT (alone or as a choice), the MIT text
             // with the authors its manifest names as the copyright holders.
             let expression = package["license"].as_str().unwrap_or_default();
@@ -1777,7 +1786,7 @@ mod tests {
         let ws = Workspace::load(&crate::corpus::repository_root()).unwrap();
         let text = notices(&ws, &site_apps(&site("content").unwrap())).unwrap();
         assert!(text.contains("Part 2. Crates compiled into the modules"));
-        assert!(text.contains(OWN_CALCFORMS_NOTICE) == text.contains("no licence expression"));
+        assert!(!text.contains("no licence expression"));
     }
 
     /// Native-only: reads the repository's own snippet from the file system.
@@ -1796,7 +1805,8 @@ mod tests {
         assert!(page.iter().any(|h| h.starts_with(
             "Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval';"
         )));
-        assert!(page.contains(&"Cache-Control: no-cache".to_owned()));
+        let fresh = "Cache-Control: no-cache, no-transform".to_owned();
+        assert!(page.contains(&fresh));
         let asset = names("/assets/0123456789abcdef/boot.js");
         assert!(asset.contains(&"Cache-Control: public, max-age=31536000, immutable".to_owned()));
         assert!(asset.contains(&"X-Content-Type-Options: nosniff".to_owned()));
@@ -1817,11 +1827,10 @@ mod tests {
         for part in ["sandbox allow-scripts;", "default-src 'none';", "frame-ancestors 'self'"] {
             assert!(policies[0].contains(part), "{part}");
         }
-        assert!(
-            !names("/other")
-                .iter()
-                .any(|h| h.starts_with("Cache-Control"))
-        );
+        assert!(names("/sample.xlsx").contains(&fresh));
+        assert!(!asset.contains(&fresh));
+        assert!(SiteHeaders::parse("header {\n X-A \"1\"\n}\n@a {\n path /a\n").is_err());
+        assert!(SiteHeaders::parse("header {\n X-A \"1\"\n}\n@a {\n method GET\n}").is_err());
         // The engine is compressed with the scripts (dc-iopjy: 24 MB went out uncompressed).
         assert!(headers.compresses("application/wasm"));
         assert!(headers.compresses("text/javascript; charset=utf-8"));

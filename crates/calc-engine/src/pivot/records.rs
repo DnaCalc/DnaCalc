@@ -579,7 +579,7 @@ pub(super) fn page_field_items(
     table: &PivotTable,
     cache: &PivotCache,
     snapshot: &PivotSnapshot,
-    measure: usize,
+    measure: Option<usize>,
     next: &mut PivotTable,
 ) -> Result<(), PivotIssue> {
     for selection in &table.page_fields {
@@ -629,7 +629,7 @@ pub(super) fn page_field_items(
                 "A filtered or invalid page field is not modelled",
             ));
         }
-        let groups = field_groups(table, cache, snapshot, page, Some(measure))?;
+        let groups = field_groups(table, cache, snapshot, page, measure)?;
         let mut items = groups
             .iter()
             .filter(|g| !g.hidden)

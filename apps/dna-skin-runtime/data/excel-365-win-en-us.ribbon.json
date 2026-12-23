@@ -2794,6 +2794,18 @@
    "kind": "button",
    "command": "grid.clear-validation-circles"
   },
+  "RefreshAllMenu": {
+   "kind": "split",
+   "command": "calc.refresh-all"
+  },
+  "RefreshAll": {
+   "kind": "button",
+   "command": "calc.refresh-all"
+  },
+  "Refresh": {
+   "kind": "button",
+   "command": "calc.refresh-pivot"
+  },
   "OutlineAuto": {
    "kind": "button",
    "command": "grid.auto-outline"

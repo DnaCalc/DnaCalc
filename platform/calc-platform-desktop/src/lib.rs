@@ -11,6 +11,7 @@
 //! - [`winhttp`]: one GET over WinHTTP, and [`Background`]: work on a thread whose result is
 //!   announced to the thread that asked (`winhttp.rs`, `background.rs`);
 //! - [`dialogs`]: the native file open and save dialogs (`dialogs.rs`);
+//! - [`characters`]: a worksheet's characters, drawn by Windows as Excel's are (`characters.rs`);
 //! - [`origin`]: a file's Mark of the Web and whether its path is on the network (`origin.rs`).
 //! - [`com_registration`]: mode 1 COM registration, the per-user keys that let `CreateObject("DnaCalc.Application")` start the desktop (`com_registration.rs`).
 //! - [`deployment`]: the installation's own statement of what its windows show (`deployment.rs`);
@@ -37,6 +38,8 @@ pub mod surrogate;
 #[cfg(windows)]
 mod background;
 #[cfg(windows)]
+pub mod characters;
+#[cfg(windows)]
 pub mod dialogs;
 #[cfg(windows)]
 pub mod form_window;
@@ -44,6 +47,8 @@ pub mod form_window;
 mod shell;
 #[cfg(windows)]
 mod startup_paint;
+#[cfg(windows)]
+mod timer_watch;
 #[cfg(windows)]
 mod webview;
 #[cfg(windows)]
@@ -56,6 +61,8 @@ pub use shell::{
     CloseHandler, ObjectHandler, Placement, Shell, client_size, placement_of, pump_pending,
     pump_window_messages, set_window_title, show_window, window_visible,
 };
+#[cfg(windows)]
+pub use timer_watch::TimerWatch;
 #[cfg(windows)]
 pub use webview::{
     RUNTIME_DOWNLOAD, SEPARATOR, ThreadMessage, ThreadTimer, WebView, WebViewOptions, base64,

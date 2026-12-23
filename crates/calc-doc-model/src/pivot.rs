@@ -126,6 +126,25 @@ pub struct PivotTable {
     pub formats: Vec<PivotFormat>,
     pub unsupported: Vec<String>,
 }
+impl PivotTable {
+    /// Where each of `count` report filters stands, as row and column of a block of filters, and the block's size:
+    /// Page Wrap is the length of a column, or of a row when they go over and then down (0 for no end; Excel
+    /// 16.0.20625, dc-2y7n7).
+    pub fn page_places(&self, count: u32) -> (Vec<(u32, u32)>, (u32, u32)) {
+        let set = |name: &str| self.attributes.get(name).map(String::as_str);
+        let over = matches!(set("pageOverThenDown"), Some("1" | "true"));
+        let wrap = set("pageWrap").and_then(|wrap| wrap.parse::<u32>().ok()).filter(|&wrap| wrap > 0).unwrap_or(count.max(1));
+        let places: Vec<_> = (0..count).map(|index| if over { (index / wrap, index % wrap) } else { (index % wrap, index / wrap) }).collect();
+        let size = places.iter().fold((0, 0), |size, place| (size.0.max(place.0 + 1), size.1.max(place.1 + 1)));
+        (places, size)
+    }
+
+    /// No field stands in the rows, the columns or the values: the table is the empty frame that Excel draws for a new
+    /// PivotTable, whose cells hold nothing.
+    pub fn is_frame(&self) -> bool {
+        self.row_fields.is_empty() && self.column_fields.is_empty() && self.data_fields.is_empty()
+    }
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PivotStyle {
     pub attributes: BTreeMap<String, String>,

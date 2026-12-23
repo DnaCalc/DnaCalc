@@ -12,7 +12,7 @@
 use crate::commands::InputMode;
 use crate::journal::Draft;
 use crate::workbook::FrameStore;
-use crate::workbook_tiles::TileFrames;
+use crate::workbook_tiles::{Finished, TileFrames};
 use crate::Live;
 use calc_skin::grid::{Area, Key, Sheet};
 use calc_skin::query::{self, Query};
@@ -1823,22 +1823,20 @@ impl Client {
             Message::Failure(Refusal::Transport(_)) if greeting.is_some() && request == 0 => {
                 self.unwelcome(Refusal::ContractMismatch { expected: self.offer.major, received: 0 })
             }
-            Message::Frame(frame) => match self.tiles.finish(frame) {
-                Ok((frame, transaction)) => {
-                    if let Some(transaction) = transaction {
-                        self.send(
-                            WorkbookRequest::AcknowledgeTiles { transaction },
-                            None,
-                            Pending::Quiet,
-                        );
-                    }
-                    self.frame(frame)
-                }
-                Err(reason) => {
+            Message::Frame(frame) => {
+                let Finished { frame, transaction, lost } = self.tiles.finish(frame);
+                if lost {
+                    // The host sends every window again, so there is nothing to tell the person.
                     self.send(WorkbookRequest::ResetTiles, None, Pending::Quiet);
-                    self.refuse(reason)
+                } else if let Some(transaction) = transaction {
+                    self.send(
+                        WorkbookRequest::AcknowledgeTiles { transaction },
+                        None,
+                        Pending::Quiet,
+                    );
                 }
-            },
+                self.frame(frame)
+            }
             Message::Tile(stamp) => {
                 let result = packet
                     .bytes
@@ -2734,6 +2732,7 @@ mod tests {
             mode: CalcMode::Automatic,
             activity: CalcActivity::Pending,
             circular: None,
+            running: None,
         };
         let changes = client.deliver(frame(
             stamp(1, 0),
