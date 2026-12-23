@@ -11,7 +11,7 @@
         'Invoke-DnaFormula', 'Get-DnaFormulaStep',
         'New-DnaWorkbook', 'Open-DnaWorkbook', 'Save-DnaWorkbook', 'Close-DnaWorkbook',
         'Get-DnaCell', 'Set-DnaCell', 'Import-DnaTable', 'Export-DnaTable',
-        'New-DnaExcel')
+        'New-DnaApplication')
     CmdletsToExport = @()
     VariablesToExport = @('dna')
     AliasesToExport = @()

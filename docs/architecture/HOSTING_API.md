@@ -28,9 +28,10 @@ owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, 
 - **VBA** reaches the library through `Declare` (`vba/DnaCalc.bas`), in Excel's VBA, in CalcVBA and in a
   program that CalcVBA compiles. The module stays within what CalcVBA's `Exe` target compiles: no
   `LSet` of records and no ByRef elements. `dna_copy` and `dna_copy_error` exist for it.
-- **VBA through a reference** is not built. Plan: `dnacalc.dll` becomes the in-process COM server of
-  `calc-com-host`, with its type library, rather than the C# library through .NET's COM host, which
-  needs the .NET runtime on the machine and generates no type library.
+- **VBA through a reference** (owner, 2026-12-24: yes): `dnacalc.dll` becomes an in-process COM server from
+  `calc-com-host`, with its type library. Not built. It is activated only as DNA Calc: ProgID
+  `DnaCalc.Application`, our own CLSID, LIBID and type library name. It never registers, answers to or
+  shadows `Excel.Application` or any other Excel key, in PowerShell or elsewhere (owner, 2026-12-24).
 - **PowerShell** (`powershell/DnaCalc`) needs PowerShell 7.6 and stands on the C# wrapper.
 - **Open:** the COM server in `dnacalc.dll`; a run on real Windows and with the Microsoft compiler, and a
   macOS build; Excel's VBA with `DnaCalc.bas`; in the functions library, EDATE and its like refuse an array

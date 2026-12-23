@@ -259,7 +259,7 @@ function Import-DnaTable {
     [CmdletBinding()]
     param([Parameter(Mandatory, Position = 0)][DnaCalc.Book]$Workbook, [Parameter(Mandatory, Position = 1)][string]$Address)
     $cells = $Workbook.get_Item($Address)
-    $dated = (New-DnaExcel $Workbook).Range($Address).Value()
+    $dated = (New-DnaApplication $Workbook).Range($Address).Value()
     for ($r = 1; $r -lt $cells.GetLength(0); $r++) {
         $row = [ordered]@{}
         for ($c = 0; $c -lt $cells.GetLength(1); $c++) {
@@ -296,7 +296,7 @@ function Export-DnaTable {
         # The table fills the cells from Address to this one.
         $last = $dna.Formula("=ADDRESS(ROW($Address)+$($rows.Count),COLUMN($Address)+$($heads.Count - 1),4)").Value
         $Workbook.set_Item("${Address}:$last", $cells)
-        $area = (New-DnaExcel $Workbook).Range("${Address}:$last")
+        $area = (New-DnaApplication $Workbook).Range("${Address}:$last")
         for ($c = 0; $c -lt $heads.Count; $c++) {
             if ($rows[0].($heads[$c]) -is [datetime]) { $area.Columns.Item($c + 1).NumberFormat = 'yyyy-mm-dd hh:mm:ss' }
         }
@@ -305,18 +305,18 @@ function Export-DnaTable {
 
 <#
 .SYNOPSIS
-Gives Excel's object model, as New-Object -ComObject Excel.Application does, without Excel.
+Gives DNA Calc's own Application object, with the member names of Excel's object model. It never starts or replaces Excel.
 .DESCRIPTION
 A script written for Excel's Application object runs on this one where DNA Calc has the member. The classes are those of
 Microsoft.Office.Interop.Excel.
 .PARAMETER Workbook
 The workbook the application holds; a new one by default.
 .EXAMPLE
-$excel = New-DnaExcel
-$excel.Range('A1').Value2 = 5
-$excel.Range('A2').Formula = '=A1*2'
+$app = New-DnaApplication
+$app.Range('A1').Value2 = 5
+$app.Range('A2').Formula = '=A1*2'
 #>
-function New-DnaExcel {
+function New-DnaApplication {
     [CmdletBinding()]
     param([Parameter(Position = 0)][DnaCalc.Book]$Workbook = $dna.New())
     [DnaCalc.ExcelObjectModel]::Application($Workbook)
