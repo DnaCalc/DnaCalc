@@ -33,7 +33,7 @@ as it is, and a case whose right answer only Excel knows goes to Excel without b
 | Property | What must hold | What it catches |
 |---|---|---|
 | sound | No panic, no failed recalculation, no step that ends the process | Crashes, broken scheduling |
-| settled | After an automatic recalculation, and after Calculate, no formula is stale or without a value; under manual calculation a formula always shows a value | Lost invalidations, values lost by an edit or an undo |
+| settled | After an automatic recalculation, and after Calculate, no formula is stale or without a value; under manual calculation a formula always shows a value; no spill covers a merged cell or one with content | Lost invalidations, values lost by an edit or an undo |
 | refusal | A refused step changes nothing, and steps Excel always takes (a sheet deleted, moved or renamed, a calculation) are not refused | Half-made edits, missing features |
 | fresh | After each step the values are those of the same workbook built anew | Incremental recalculation |
 | threads | Four calculation threads give what one gives | Races, order in the parallel scheduler |

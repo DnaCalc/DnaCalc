@@ -100,7 +100,8 @@ fn trace(begin: &ScheduleRecord, rest: &[ScheduleRecord], most: usize) -> Option
     if begin.outside.is_some()
         || matches!(rest.first()?.step, Stage(_))
         || rest.iter().any(|r| {
-            r.outside.is_some() || matches!(r.step, Stuck(_) | Skip(_) | Refuse(_) | Reject(_) | Repair)
+            r.outside.is_some()
+                || matches!(r.step, Stuck(_) | Skip(_) | Refuse(_) | Reject(_) | Repair)
         })
         || rest
             .iter()
@@ -508,7 +509,12 @@ mod tests {
         assert_eq!(follow(&records).verdict, Ok(()));
         let most = records
             .split(|record| record.step == ScheduleStep::Begin)
-            .map(|steps| steps.iter().filter(|r| r.step == ScheduleStep::Wave).count())
+            .map(|steps| {
+                steps
+                    .iter()
+                    .filter(|r| r.step == ScheduleStep::Wave)
+                    .count()
+            })
             .max();
         assert!(most.is_some_and(|waves| waves <= 3), "{most:?} waves");
     }
