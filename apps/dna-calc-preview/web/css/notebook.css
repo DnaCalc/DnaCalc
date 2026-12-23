@@ -60,7 +60,7 @@
     margin-block-end: var(--dna-gap-2);
 }
 
-.dna-notebook-input pre {
+.dna-notebook-input > pre {
     margin: 0 0 var(--dna-gap-2);
     padding: var(--dna-gap-2);
     white-space: pre-wrap;
