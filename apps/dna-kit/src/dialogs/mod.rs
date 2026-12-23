@@ -15,6 +15,7 @@ pub mod go_to;
 pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
+pub(crate) mod insert_function;
 pub mod merge;
 pub mod create_table;
 pub mod outline_group;
@@ -83,6 +84,8 @@ pub const FAMILIES: &[&Family] = &[
     &sheet_tabs::TAB_COLOR_FAMILY,
     &colors::FILL,
     &colors::FONT,
+    &colors::BORDER,
+    &insert_function::FAMILY,
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
@@ -95,6 +98,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.extend(sort_dialog::commands(view, session));
     commands.extend(page_setup::page_commands(view, session));
     commands.push(find_replace::repeat_command(view, session));
+    commands.push(crate::functions::command(view, session));
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));
     commands.extend(sheet_tabs::commands(view, session));

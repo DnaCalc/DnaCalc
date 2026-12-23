@@ -621,6 +621,9 @@ pub struct WorkbookSummary {
     /// How the workbook's structure is protected; `None` when it is not. New in 1.20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<crate::StructureProtection>,
+    /// When the workbook calculates by itself. New in 1.30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calculation: Option<CalculationMode>,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -630,6 +633,15 @@ pub struct WorkbookSummary {
     #[serde(default)]
     pub pending_proposals: u64,
     pub capabilities: Capabilities,
+}
+
+/// When the workbook calculates by itself. New in 1.30.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalculationMode {
+    Automatic,
+    /// Excel's Partial: every change but those of data tables.
+    ExceptTables,
+    Manual,
 }
 
 /// Authored changes compared with the open workbook.
@@ -1350,6 +1362,11 @@ pub enum ModelChange {
         at: Key,
         style: String,
     },
+    /// The table entries of Home's Insert and Delete menus, on the rows and columns that `selected` covers. New in 1.30.
+    ShiftTable {
+        selected: Area,
+        shift: TableShift,
+    },
     /// Cell Styles: the cells get the cell style `style`. New in 1.27.
     ApplyCellStyle {
         areas: Vec<Area>,
@@ -1639,6 +1656,61 @@ pub enum PasteArithmetic {
     Subtract,
     Multiply,
     Divide,
+}
+
+/// What happens to the rows or columns of a table. The rest of the table's cells move, not the whole worksheet's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TableShift {
+    /// As many rows or columns as are selected, before them.
+    RowsAbove,
+    ColumnsLeft,
+    /// One row after the last data row, one column after the last.
+    RowBelow,
+    ColumnRight,
+    DeleteRows,
+    DeleteColumns,
+}
+
+impl TableShift {
+    /// The cells that go or are added when `selected` lies in the table `whole` with the data rows `data`.
+    /// `None` where Excel does not offer it.
+    pub fn cells(self, selected: Area, (whole, data): &(Area, Option<Area>)) -> Option<Area> {
+        let data = (*data)?;
+        let ends = |area: Area| {
+            let Area(a, b) = area;
+            ((a.2.min(b.2), a.2.max(b.2)), (a.3.min(b.3), a.3.max(b.3)))
+        };
+        let ((top, bottom), (left, right)) = ends(selected);
+        let ((whole_top, whole_bottom), (first, last)) = ends(*whole);
+        let ((data_top, data_bottom), _) = ends(data);
+        let in_columns = first <= left && right <= last;
+        let on_rows = in_columns && data_top <= top && bottom <= data_bottom;
+        let on_columns = in_columns && whole_top <= top && bottom <= whole_bottom;
+        if (selected.0.0, selected.0.1) != (whole.0.0, whole.0.1) {
+            return None;
+        }
+        let across = |top, bottom| Area(Key(whole.0.0, whole.0.1, top, first), Key(whole.0.0, whole.0.1, bottom, last));
+        let down = |left, right| Area(Key(whole.0.0, whole.0.1, whole_top, left), Key(whole.0.0, whole.0.1, whole_bottom, right));
+        match self {
+            Self::RowsAbove if on_rows => Some(across(top, bottom)),
+            Self::RowBelow if on_rows && bottom == data_bottom => Some(across(bottom + 1, bottom + 1)),
+            Self::DeleteRows if on_rows && bottom - top < data_bottom - data_top => Some(across(top, bottom)),
+            Self::ColumnsLeft if on_columns => Some(down(left, right)),
+            Self::ColumnRight if on_columns && right == last => Some(down(right + 1, right + 1)),
+            Self::DeleteColumns if on_columns && right - left < last - first => Some(down(left, right)),
+            _ => None,
+        }
+    }
+
+    /// Whether the change adds cells. Otherwise it takes them away.
+    pub fn inserts(self) -> bool {
+        !matches!(self, Self::DeleteRows | Self::DeleteColumns)
+    }
+
+    /// Whether it is about rows. Otherwise it is about columns.
+    pub fn rows(self) -> bool {
+        matches!(self, Self::RowsAbove | Self::RowBelow | Self::DeleteRows)
+    }
 }
 
 /// The Insert dialog's four choices.
@@ -2015,6 +2087,8 @@ pub enum Operation {
     /// Recalculate the workbook with execution observation on for this command.
     CalculateObserved,
     CancelCalculation,
+    /// Formulas > Calculation Options. New in 1.30.
+    SetCalculation(CalculationMode),
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },
     /// Show or hide the sheet view's row and column headings. New in 1.24.
     ToggleHeadings { workbook: WorkbookId, sheet: Sheet },
