@@ -254,7 +254,7 @@ mod tests {
     fn facts(arrangement: PivotArrangement) -> PivotFacts {
         let fields = ["Region", "Product", "Amount"].map(|name| PivotFieldFacts { name: name.into(), numeric: name == "Amount", filtered: false });
         PivotFacts {
-            name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 20, 3)), source: None, fields: fields.to_vec(), arrangement, fixed: None,
+            name: "PivotTable1".into(), area: Area(Key(0, 1, 3, 1), Key(0, 1, 20, 3)), source: None, fields: fields.to_vec(), arrangement, style: None, options: Vec::new(), fixed: None,
         }
     }
 
