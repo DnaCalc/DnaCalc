@@ -23,7 +23,7 @@ const DOWN: FieldId = "toolbar.down";
 const RESET: FieldId = "toolbar.reset";
 const BELOW: FieldId = "toolbar.below";
 
-const POPULAR: &str = "popular";
+pub(super) const POPULAR: &str = "popular";
 const ALL: &str = "all";
 const SEPARATOR: &str = "<Separator>";
 
@@ -37,11 +37,11 @@ fn fits(control: &Control) -> bool {
         && control.command.is_some() && control.missing.is_none() && !control.hidden && !control.label.is_empty()
 }
 
-/// Its caption, and the menu it is in where there is one: `Red (Font Color)`. A list reads `&` as a key's mark.
+/// Its caption, and the menu it is in where there is one: `Red (Font Color)`.
 fn caption(ribbon: &Resolved, control: &Control) -> String {
     let menu = control.parent.as_deref().and_then(|parent| ribbon.control(parent))
         .filter(|parent| matches!(parent.kind, ControlKind::Menu | ControlKind::Split | ControlKind::Gallery) && parent.label != control.label);
-    menu.map_or_else(|| control.label.clone(), |menu| format!("{} ({})", control.label, menu.label)).replace('&', "&&")
+    menu.map_or_else(|| control.label.clone(), |menu| format!("{} ({})", control.label, menu.label))
 }
 
 fn choice(command: &str, args: &Value, label: String) -> Choice {
@@ -63,35 +63,51 @@ fn tab_of<'a>(ribbon: &'a Resolved, mut control: &'a Control) -> Option<&'a Cont
     (control.kind == ControlKind::Tab).then_some(control)
 }
 
+/// The categories to choose commands from.
+pub(super) fn categories() -> Vec<Choice> {
+    [(POPULAR.to_owned(), "Popular Commands".to_owned()), (ALL.to_owned(), "All Commands".to_owned())]
+        .into_iter().chain(tabs()).map(|(value, label)| Choice::new(value, label)).collect()
+}
+
+/// A command that can be put on the toolbar or into a group.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Offer {
+    pub command: String,
+    pub args: Value,
+    /// The ribbon control that runs it, where one does.
+    pub def: Option<String>,
+    pub label: String,
+}
+
 /// The commands of a category by their captions.
-fn commands(category: &str) -> Vec<Choice> {
-    let mut found = vec![Choice::new(SEPARATOR, SEPARATOR)];
+pub(super) fn offers(category: &str) -> Vec<Offer> {
+    let popular = || LISTED.iter()
+        .map(|(command, label)| Offer { command: (*command).into(), args: Value::Null, def: None, label: (*label).into() });
     if category == POPULAR {
-        found.extend(LISTED.iter().map(|(command, label)| choice(command, &Value::Null, (*label).into())));
-        return found;
+        return popular().collect();
     }
-    let Some(ribbon) = profile() else { return found };
-    let mut own: Vec<Choice> = Vec::new();
-    for control in ribbon.controls.iter().filter(|control| control.section == Section::Tabs && fits(control)) {
-        if category != ALL && tab_of(ribbon, control).is_none_or(|tab| tab.key != category) {
-            continue;
-        }
-        let made = choice(control.command.as_deref().unwrap_or_default(), &control.args, caption(ribbon, control));
-        if !own.iter().any(|other| other.value == made.value) {
-            own.push(made);
-        }
-    }
-    if category == ALL {
-        for (command, label) in LISTED {
-            let made = choice(command, &Value::Null, label.into());
-            if !own.iter().any(|other| other.value == made.value) {
-                own.push(made);
-            }
+    let Some(ribbon) = profile() else { return Vec::new() };
+    let on_ribbon = ribbon.controls.iter().filter(|control| control.section == Section::Tabs && fits(control))
+        .filter(|control| category == ALL || tab_of(ribbon, control).is_some_and(|tab| tab.key == category))
+        .map(|control| Offer {
+            command: control.command.clone().unwrap_or_default(),
+            args: control.args.clone(),
+            def: Some(control.def.clone()),
+            label: caption(ribbon, control),
+        });
+    let mut own: Vec<Offer> = Vec::new();
+    for offer in on_ribbon.chain(popular().filter(|_| category == ALL)) {
+        if !own.iter().any(|other| other.command == offer.command && other.args == offer.args) {
+            own.push(offer);
         }
     }
-    own.sort_by_key(|choice| choice.label.to_lowercase());
-    found.extend(own);
-    found
+    own.sort_by_key(|offer| offer.label.to_lowercase());
+    own
+}
+
+fn commands(category: &str) -> Vec<Choice> {
+    std::iter::once(Choice::new(SEPARATOR, SEPARATOR))
+        .chain(offers(category).into_iter().map(|offer| choice(&offer.command, &offer.args, offer.label.replace('&', "&&")))).collect()
 }
 
 /// What a place is called: its name in the toolbar's own menu, on the ribbon, or in the list of commands.
@@ -106,8 +122,10 @@ fn name(session: Session, place: &QatPlacement) -> String {
         .and_then(|ribbon| ribbon.controls.iter()
             .find(|control| fits(control) && control.command.as_deref() == Some(place.command.as_str()) && control.args == place.args)
             .map(|control| caption(ribbon, control)))
-        .or_else(|| Some(session.command_label(&CommandId::from(place.command.as_str()))?.replace('&', "&&")))
+        .or_else(|| session.command_label(&CommandId::from(place.command.as_str())))
         .unwrap_or_else(|| place.command.clone())
+        // A list reads `&` as the mark of a key.
+        .replace('&', "&&")
 }
 
 fn held(choice: &Choice) -> Option<QatPlacement> {
@@ -211,10 +229,7 @@ pub(super) static FAMILY: Family = Family {
             id: "customize-toolbar",
             label: "Quick Access Toolbar",
             fields: vec![
-                Field::new(FROM, "&Choose commands from:", Kind::DropDown(
-                    [(POPULAR.to_owned(), "Popular Commands".to_owned()), (ALL.to_owned(), "All Commands".to_owned())]
-                        .into_iter().chain(tabs()).map(|(value, label)| Choice::new(value, label)).collect(),
-                )),
+                Field::new(FROM, "&Choose commands from:", Kind::DropDown(categories())),
                 Field::new(COMMANDS, "C&ommands:", Kind::List(commands(POPULAR), 12)),
                 Field::new(ADD, "&Add >>", Kind::Button),
                 Field::new(REMOVE, "<< &Remove", Kind::Button),

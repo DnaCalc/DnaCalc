@@ -7,7 +7,7 @@ use calc_skin::nodes::CommandNode;
 use dna_kit::arrange::qat;
 use dna_kit::command_bar::{self, BarKind, command_bar_with};
 use dna_kit::commands::CommandId;
-use dna_kit::dialogs::customize_toolbar;
+use dna_kit::dialogs::{customize_ribbon, customize_toolbar};
 use dna_kit::Session;
 use dna_skin_runtime::qat::{LISTED, QatPosition, QatScope};
 use dna_skin_runtime::ribbon::{ControlKind, RibbonProfile};
@@ -87,6 +87,7 @@ fn entries(session: Session, own: bool, place: Option<&str>, profile: &str, fold
     entries.push(position(session, ["Show Quick Access Toolbar Below the Ribbon", "Show Quick Access Toolbar Above the Ribbon"]));
     if let Some(folded) = folded {
         entries.push(CommandNode::separator("toolbar.line"));
+        entries.push(CommandNode::button("toolbar.ribbon", "Customize the Ribbon…", customize_ribbon::COMMAND));
         let label = if folded { "Expand the Ribbon" } else { "Collapse the Ribbon" };
         entries.push(CommandNode::button("toolbar.fold", label, command_bar::FOLD_RIBBON));
     }

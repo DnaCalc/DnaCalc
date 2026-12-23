@@ -11,6 +11,7 @@ pub mod column_filter;
 pub mod conditional_formatting;
 mod create_names;
 pub mod custom_lists;
+pub mod customize_ribbon;
 pub mod customize_toolbar;
 pub mod data_validation;
 pub mod define_name;
@@ -117,6 +118,7 @@ pub const FAMILIES: &[&Family] = &[
     &zoom::FAMILY,
     &custom_lists::FAMILY,
     &customize_toolbar::FAMILY,
+    &customize_ribbon::FAMILY,
     &sheet_tabs::MOVE_COPY_FAMILY,
     &sheet_tabs::UNHIDE_FAMILY,
     &sheet_tabs::TAB_COLOR_FAMILY,

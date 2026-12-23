@@ -1190,6 +1190,11 @@ pub fn workbook(
                 {move || own_ribbon.get().then(|| {
                     let profile = chrome.views.with_value(|views| views.iter()
                         .find(|view| view.spec().id == session.view()).map(|view| view.spec().profile))?;
+                    // With what the person changed of it, and its key tips with it.
+                    let profile = dna_kit::arrange::ribbon::profile(session, &profile);
+                    if let Some(tips) = dna_kit::ribbon::key_tips(&profile) {
+                        untrack(|| session.set_key_tips(session.view(), tips));
+                    }
                     let tabs = dna_kit::command_bar::profile_tabs(&profile)?;
                     let of = profile.clone();
                     Some(view! {

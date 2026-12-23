@@ -6,6 +6,7 @@ use dna_skin_runtime::nodes::{CommandNode, NodeKind};
 use dna_kit::arrange::qat;
 use dna_kit::command_bar::{BarKind, command_bar};
 use dna_kit::commands::{Args, CommandId};
+use dna_kit::dialogs::customize_ribbon;
 use dna_kit::dialogs::customize_toolbar::ARRANGE;
 use dna_kit::{Session, ViewCommand};
 use dna_skin_runtime::qat::{QatPlacement, QatPosition, QatScope, QatSlot};
@@ -146,6 +147,11 @@ pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
                 *toolbar = next;
                 Ok(())
             })
+        })
+        .args(Args::Any),
+        ViewCommand::global(customize_ribbon::ARRANGE, "Arrange the Ribbon", &[], move |invocation| {
+            let layer = serde_json::from_value(invocation.args.clone()).map_err(|error| error.to_string())?;
+            dna_kit::arrange::ribbon::change(session, layer)
         })
         .args(Args::Any),
         ViewCommand::global(RESET, "Reset the Quick Access Toolbar", &[], move |_| qat::reset(session)),

@@ -25078,10 +25078,53 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Rendered("[data-dnacalc=quick-access] [data-command='file.save']", true), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-gfmgq: the person's ribbon.
+    Case {
+        name: "Customize the Ribbon shows the Developer tab, makes a tab with a command, and Reset puts the ribbon back",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Wait(Check::Absent("[data-ribbon-tab=l]")),
+            Action::ContextClick("[data-ribbon-tab=n]", false),
+            Action::Wait(Check::Rendered("[data-node='toolbar.ribbon']", true)),
+            Action::Click("[data-node='toolbar.ribbon']"),
+            Action::Wait(Check::Rendered("[data-dialog='customize-ribbon'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='ribbon.rows'] option[value='8']"),
+            Action::Wait(Check::Value("[data-field='ribbon.name']", "Developer")),
+            Action::Click("[data-field='ribbon.shown']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='customize-ribbon']")),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=l]", true)),
+            Action::ContextClick("[data-ribbon-tab=n]", false),
+            Action::Wait(Check::Rendered("[data-node='toolbar.ribbon']", true)),
+            Action::Click("[data-node='toolbar.ribbon']"),
+            Action::Wait(Check::Rendered("[data-dialog='customize-ribbon'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='ribbon.new-tab']"),
+            Action::Wait(Check::Value("[data-field='ribbon.name']", "New Tab")),
+            Action::Into("[data-field='ribbon.name']", "Mine"),
+            Action::Click("[data-field='ribbon.rows'] option[value='1.0']"),
+            Action::Click("[data-field='ribbon.commands'] option:nth-child(3)"),
+            Action::Click("[data-field='ribbon.add']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='customize-ribbon']")),
+            Action::Wait(Check::Js("the tab stands after Home", "[...document.querySelectorAll('[data-ribbon-tab]')].map((tab) => tab.textContent.trim())[1] === 'Mine'")),
+            Action::Click("[data-ribbon-tab='person.tab-1']"),
+            Action::Wait(Check::Rendered("[data-node='person.tab-1.person.group-1.person.command-1'][data-command='file.save']", true)),
+            Action::ContextClick("[data-ribbon-tab=n]", false),
+            Action::Wait(Check::Rendered("[data-node='toolbar.ribbon']", true)),
+            Action::Click("[data-node='toolbar.ribbon']"),
+            Action::Wait(Check::Rendered("[data-dialog='customize-ribbon'][data-dialog-ready='true']", true)),
+            Action::Click("[data-field='ribbon.reset']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='customize-ribbon']")),
+            Action::Wait(Check::Absent("[data-ribbon-tab='person.tab-1']")),
+            Action::Wait(Check::Absent("[data-ribbon-tab=l]")),
+        ],
+        checks: &[Check::Rendered("[data-ribbon-tab=n]", true), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 659;
+const DIALOG_CASES: usize = 660;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29672,4 +29715,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-watch-window", 656),
     dialog_single_case("classic-object-clipboard", 657),
     dialog_single_case("classic-customize-toolbar", 658),
+    dialog_single_case("classic-customize-ribbon", 659),
 ];
