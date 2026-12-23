@@ -257,7 +257,15 @@ fn is_constant(formula: &str) -> bool {
         || (text.starts_with('"') && text.ends_with('"') && text.len() >= 2)
         || text.eq_ignore_ascii_case("TRUE")
         || text.eq_ignore_ascii_case("FALSE")
-        || text.starts_with('#')
+        || (text.starts_with('#') && !is_lost_area(text))
+}
+
+/// Whether a name's formula is a reference that has lost its sheet, `#REF!` or `#REF!$B$2:$C$3`. It makes a
+/// dynamic array formula as the area did. One cell, `#REF!$B$2`, does not, nor does another error (Excel
+/// 16.0.20625; dc-v3ikr.35).
+fn is_lost_area(text: &str) -> bool {
+    let head = text.get(..5).filter(|head| head.eq_ignore_ascii_case("#REF!"));
+    head.is_some_and(|_| cell(&text[5..].replace('$', "")).is_none())
 }
 
 /// Whether `name` starts with the first five letters of a file prefix ([`calc_catalogue::FILE_NAME_PREFIXES`]),
