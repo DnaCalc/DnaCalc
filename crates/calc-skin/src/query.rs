@@ -469,6 +469,16 @@ pub struct ViewPartFacts {
     pub documents: Vec<ViewDocumentFacts>,
 }
 
+impl ViewPartFacts {
+    /// Whether the anchor is bound to something on this sheet.
+    pub fn anchor_on(&self, id: crate::AnchorId, sheet: crate::grid::Sheet) -> bool {
+        self.anchors.iter().any(|anchor| anchor.id == id && match &anchor.source {
+            Some(SourceRef::Object { sheet: held, .. }) => *held == sheet,
+            _ => anchor.area.is_some_and(|area| crate::grid::Sheet(area.0.0, area.0.1) == sheet),
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ViewDocumentFacts {
     pub id: crate::DocId,

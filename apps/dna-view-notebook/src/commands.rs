@@ -293,6 +293,13 @@ pub(super) fn install(state: State) -> Vec<ViewCommand> {
         )
         .when("writable"),
         command(
+            "notebook.show-sheet",
+            "Show or hide the Notebook's worksheet",
+            &[],
+            |state, action| home::show(state, if action.args.is_null() { None } else { Some(argument(action)?) }),
+        )
+        .when("writable"),
+        command(
             "notebook.move-up",
             "Move cell up",
             &["Alt+ArrowUp"],
@@ -468,9 +475,7 @@ pub(super) fn install(state: State) -> Vec<ViewCommand> {
                 let source = snapshot
                     .source(id)
                     .ok_or("This item has no worksheet source.")?;
-                state.session.request_view(ViewId("classic".into()), dna_kit::session::ViewCause::Person)?;
-                state.session.navigate(Target::Source(source.clone()));
-                Ok(())
+                home::reveal(state, source.clone())
             },
         ),
     ]
@@ -883,6 +888,13 @@ impl State {
         if matches!(item.kind, Kind::CodeSlot) {
             return self.author.open_at(self, Some(item.id));
         }
+        if snapshot.is_broken(&item) {
+            return if item.owns_cell() && matches!(item.kind, Kind::Formula) {
+                self.author.open_at(self, Some(item.id))
+            } else {
+                Err("The cells this entry showed were deleted. Delete the entry, or link other cells.".into())
+            };
+        }
         if matches!(item.kind, Kind::Table { .. }) {
             return Err("Open the linked worksheet to edit this range.".into());
         }
@@ -974,6 +986,7 @@ impl State {
             .selected(&snapshot)
             .ok_or("Choose a Notebook cell first.")?;
         let item = chain.cells.remove(index);
+        let broken = snapshot.is_broken(&item);
         self.workspace
             .update_value(|state| state.delete_armed = None);
         let mut changes: Vec<_> = snapshot
@@ -988,7 +1001,7 @@ impl State {
             _ => None,
         }).flatten();
         if clear_cell || name.is_some() {
-            let at = if clear_cell {
+            let at = if clear_cell && !broken {
                 let at = snapshot.source(item.id).and_then(first_cell)
                     .ok_or("Resolve this cell's worksheet source before clearing it.")?;
                 changes.push(Change::Model(ModelChange::ClearContents { areas: vec![Area(at, at)] }));

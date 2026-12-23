@@ -12,6 +12,7 @@ members = [
     "crates/calc-session-types",
     "crates/calc-skin",
     "crates/calc-skin-host",
+    "crates/calc-grid-draw",
     "crates/calc-formula-kernel",
     "crates/calc-formula-host",
     "crates/calc-vba",

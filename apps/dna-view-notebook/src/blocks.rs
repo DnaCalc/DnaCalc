@@ -138,7 +138,7 @@ fn control_form(session: Session, numeric: bool) -> impl IntoView {
             }
         }>
             <label>"Label" <input required node_ref=label /></label>
-            <label>"Cell" <input required node_ref=address placeholder="Analysis!B2" /></label>
+            <label>"Cell" <input required node_ref=address placeholder="Sheet1!B2" /></label>
             {if numeric {
                 view! {
                     <label>"Minimum" <input type="number" required node_ref=min /></label>
@@ -215,7 +215,7 @@ fn chart_form(state: State) -> impl IntoView {
                 }}
             </select></label>
             <label>"Workbook chart" <input required node_ref=address
-                list="notebook-charts" placeholder="Analysis!\"SalesByRegion\"" /></label>
+                list="notebook-charts" placeholder="Sheet1!\"SalesByRegion\"" /></label>
             <datalist id="notebook-charts">
                 {move || charts.get().into_iter().map(|(address, label)| {
                     view! { <option value=address label=label /> }

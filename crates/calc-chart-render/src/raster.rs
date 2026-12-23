@@ -9,7 +9,8 @@ use calc_host::ChartView;
 use resvg::{tiny_skia, usvg};
 use std::sync::{Arc, OnceLock};
 
-const FONTS: [&[u8]; 4] = [
+/// Carlito, regular, bold, italic and bold italic, for what draws text where Calibri is missing.
+pub const FONTS: [&[u8]; 4] = [
     include_bytes!("../fonts/Carlito-Regular.ttf"),
     include_bytes!("../fonts/Carlito-Bold.ttf"),
     include_bytes!("../fonts/Carlito-Italic.ttf"),

@@ -94,8 +94,12 @@ pub(crate) fn inputs(
 ) -> Result<Vec<InputCandidate>, Refusal> {
     let held = state.session(); let host = held.host();
     let model = host.model();
+    // A hidden sheet counts when a view shows its cells: the Notebook keeps its formulas on one.
+    let shown: BTreeSet<_> = model.view_part().anchors()
+        .filter_map(calc_doc_model::ViewAnchor::area).map(|area| area.sheet()).collect();
     let visible = |sheet: &calc_doc_model::SheetEntry| {
-        sheet.kind() == SheetKind::Worksheet && sheet.visibility() == SheetVisibility::Visible
+        sheet.kind() == SheetKind::Worksheet
+            && (sheet.visibility() == SheetVisibility::Visible || shown.contains(&sheet.id()))
     };
     let areas: Vec<_> = source_areas(state, scope)?
         .into_iter()

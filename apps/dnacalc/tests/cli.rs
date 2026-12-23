@@ -2244,3 +2244,40 @@ fn dc_1vsn6_7_skin_validate_checks_a_deployment_with_the_views_it_brings() {
     assert_eq!(code, 0);
     assert_eq!(schema["title"], "dna.deployment/1");
 }
+
+/// The printed pages as a file for each kind, with real text in the PDF.
+#[test]
+fn print_writes_a_pdf_or_a_picture_of_each_page() {
+    let book = root().join("crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx").to_string_lossy().into_owned();
+    let pdf = temp("printed.pdf");
+    let (report, code, text) = dnacalc(&["print", &book, "--out", &pdf, "--json"]);
+    assert_eq!((code, count(&report, "pages")), (0, 3), "{text}");
+    let bytes = std::fs::read(&pdf).unwrap();
+    assert!(bytes.starts_with(b"%PDF-") && bytes.windows(9).any(|part| part == b"/FontFile"), "no font in the PDF");
+
+    let png = temp("printed.png");
+    let (report, code, text) = dnacalc(&["print", &book, "--out", &png, "--dpi", "48", "--json"]);
+    assert_eq!(code, 0, "{text}");
+    let files: Vec<_> = report["files"].as_array().unwrap().iter().map(|file| file.as_str().unwrap().to_owned()).collect();
+    assert_eq!(files, [1, 2, 3].map(|page| temp(&format!("printed-{page}.png"))));
+    for file in files {
+        // The size stands in the first part of a PNG: Letter at 48 pixels in an inch.
+        assert_eq!(std::fs::read(&file).unwrap()[16..24], [0, 0, 1, 152, 0, 0, 2, 16], "{file}");
+    }
+}
+
+#[test]
+fn print_says_what_it_needs() {
+    let book = root().join("crates/calc-host/tests/fixtures/dc_6yw/charts.xlsx").to_string_lossy().into_owned();
+    let out = temp("refused.pdf");
+    for (args, said) in [
+        (vec!["print", &book], "name it with --out"),
+        (vec!["print", &book, "--out", "pages.docx"], "print writes .pdf or .png"),
+        (vec!["print", &book, "--out", &out, "--dpi", "300"], "--dpi is for pictures"),
+        (vec!["print", &book, "--out", &out, "--sheet", "Nowhere"], "there is no sheet Nowhere"),
+    ] {
+        let (_, code, text) = dnacalc(&args);
+        assert!(code == 2 && text.contains(said), "{args:?}: {text}");
+    }
+    assert!(!Path::new(&out).exists());
+}
