@@ -5,11 +5,13 @@
 
 use crate::form::{Control, Event, FONT, FONT_SIZE, Form, Kind, Look, Value};
 use calc_form_drawing::PageLetters;
+use calcforms_calcvba_adapter::office;
 use calcforms_calcvba_adapter::surface::{self, SharedShaper, SurfaceFactory};
 use calcforms_pal::scene::{FontFace, TextKey, TextShaper};
 use calcvba_hal::adapters::builder::HostBuilder;
 use calcvba_hal::callbacks::HostCallbacks;
 use calcvba_hal::model::{HalProfileId, HostPolicy, WasmRuntimeClass};
+use calcvba_host::portability::Mode;
 use calcvba_host::{Backend, BoundProcedure, Module, OwnedSession};
 use calcvba_runtime::Variant;
 use calcvba_symbol::manifest as m;
@@ -21,7 +23,6 @@ use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, String>;
 
-const LIBRARY: &str = "MSForms";
 /// The radius of the corners of buttons and fields, in points.
 const CORNER: f64 = 2.25;
 
@@ -65,7 +66,20 @@ pub fn warm() -> Result<()> {
 
 /// Compile the library soon after the page has shown itself, so that the first form opens at once.
 pub fn warm_soon() {
-    leptos::prelude::set_timeout(|| drop(warm()), std::time::Duration::from_millis(1500));
+    leptos::prelude::set_timeout(
+        || {
+            // One form that no one sees: the browser then has the code of the usual controls ready too.
+            let text = Kind::Text { lines: false, secret: false, locked: false, most: 0 };
+            let kinds = [Kind::Label { wrap: false }, text, Kind::Check, Kind::Drop, Kind::Button { default: true }];
+            let controls = kinds.into_iter().enumerate().map(|(at, kind)| {
+                let place = crate::Place { x: 6.0, y: 24.0 * at as f64, w: 60.0, h: 18.0 };
+                Control { caption: "Text".into(), ..Control::new(format!("c{at}"), kind, place) }
+            });
+            let form = Form { title: String::new(), width: 100.0, height: 140.0, controls: controls.collect() };
+            let _ = Board::open(&form, Look::default()).and_then(|mut board| board.drawing());
+        },
+        std::time::Duration::from_millis(1500),
+    );
 }
 
 fn runtime() -> Result<Rc<Runtime>> {
@@ -131,44 +145,25 @@ fn flag(value: bool) -> Variant {
 
 impl Runtime {
     fn new(shaper: SharedShaper) -> Result<Self> {
-        let mut library = calcforms_calcvba_adapter::library_modules();
-        for module in &mut library {
-            if module.module_kind == m::ModuleKind::Class {
-                module.attributes.vb_exposed = true;
-                module.attributes.vb_creatable = true;
-            }
-        }
         let unit = |name: &str, module_kind, source: &str| m::ModuleUnit {
             module_name: name.into(),
             module_kind,
             attributes: m::ModuleAttributes::named(name),
             source: source.into(),
         };
-        let project = |name: &str, modules, references, reference_projects| m::SymbolProjectManifest {
-            project_name: name.into(),
+        let project = m::SymbolProjectManifest {
+            project_name: "DnaForms".into(),
             project_kind: m::ProjectKind::Library,
-            modules,
-            references,
-            reference_projects,
+            modules: vec![
+                unit("Watch", m::ModuleKind::Class, include_str!("../vba/Watch.cls")),
+                unit("Host", m::ModuleKind::Procedural, include_str!("../vba/Host.bas")),
+            ],
+            references: vec![office::library_reference()],
+            reference_projects: vec![office::library_declarations()],
             conditional_constants: Default::default(),
             conditional_compilation_target: Default::default(),
             codepage: None,
         };
-        let own = project(
-            "DnaForms",
-            vec![
-                unit("Watch", m::ModuleKind::Class, include_str!("../vba/Watch.cls")),
-                unit("Host", m::ModuleKind::Procedural, include_str!("../vba/Host.bas")),
-            ],
-            vec![m::ProjectReference::Project { referenced_project_name: LIBRARY.into() }],
-            vec![m::ReferencedProjectManifest {
-                project_name: LIBRARY.into(),
-                project_kind: m::ProjectKind::Library,
-                modules: library.clone(),
-                conditional_constants: Default::default(),
-                conditional_compilation_target: None,
-            }],
-        );
         let surface = Arc::new(SurfaceFactory::with_shaper(shaper));
         let objects = Arc::new(calcvba_com::PortableComProjection::new());
         surface::register_surface(&objects, surface.clone());
@@ -179,9 +174,14 @@ impl Runtime {
             .callbacks(Arc::new(Quiet))
             .portable_objects(objects)
             .build();
-        let graph = [project(LIBRARY, library, vec![], vec![]), own];
-        let session = Module::load_project_graph(&graph, &calcvba_symbol::CatalogTypeLibResolver)
-            .map_err(|error| format!("the forms library does not compile: {error}"))?
+        // The library comes compiled from the build.
+        let session = Module::load_project_with_compiled_references(
+            &project,
+            &[office::library_image()],
+            &calcvba_symbol::CatalogTypeLibResolver,
+            Mode::WindowsFaithful,
+        )
+        .map_err(|error| format!("DNA Calc's forms do not compile: {error}"))?
             .with_host(host)
             .into_session(Backend::Interpreter)
             .map_err(|error| format!("the forms library does not start: {error}"))?;
@@ -796,6 +796,23 @@ mod tests {
         drop(other);
         board.focus("text").unwrap();
         assert_eq!(board.focused().unwrap().as_deref(), Some("text"));
+    }
+
+    /// `cargo test --release -p dna-forms -- --ignored --nocapture time_of`
+    #[test]
+    #[ignore = "a measurement"]
+    fn time_of_the_first_form_and_of_the_next() {
+        let at = std::time::Instant::now();
+        warm().unwrap();
+        let compiled = at.elapsed();
+        let mut board = Board::open(&sample(), Look::default()).unwrap();
+        board.drawing().unwrap();
+        let opened = at.elapsed();
+        for _ in 0..10 {
+            click(&mut board, "check");
+            board.drawing().unwrap();
+        }
+        println!("compiled {compiled:?}, opened {:?}, a click {:?}", opened - compiled, (at.elapsed() - opened) / 10);
     }
 
     #[test]
