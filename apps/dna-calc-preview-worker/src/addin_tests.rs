@@ -100,7 +100,7 @@ impl Page {
                 None => value.as_number().map_or_else(|| format!("{value:?}"), |number| number.to_string()),
             };
             match page.cells()[0].value() {
-                ProjectedValue::Calculated { value, .. } => text(value),
+                ProjectedValue::Calculated { value, .. } | ProjectedValue::Literal(value) => text(value),
                 // It waits for an asynchronous function.
                 ProjectedValue::Stale(stale) => stale.displayed_value().as_ref().map_or_else(String::new, text),
                 other => panic!("{other:?}"),
@@ -391,6 +391,184 @@ mod office {
         page.ask(AddinCommand::Unload { id }).unwrap();
         page.hosted.serve_addins();
         assert!(page.shown(1).contains("#NAME?"), "{}", page.shown(1));
+    }
+
+    /// A page with `LIVE.TICKS(x)`, which streams. Excel's fixture gave 10x + 1, 10x + 2 and so on
+    /// (async-mechanisms-excel.md, ww11 and ww12); here the test pushes each value.
+    fn streaming() -> (Page, String) {
+        const TICKS: &str = r#"{"functions":[{"id":"TICKS","name":"TICKS","parameters":[{"name":"a"}],"result":{},
+            "options":{"stream":true}}]}"#;
+        CALLS.take();
+        CANCELLED.take();
+        let page = Page::open();
+        page.hosted.run_worker_addins(|| Box::new(Later), |_| Err("no Worker here".into()));
+        let id = page.load("Live.zip", &zip(&[("Live.js", ""), ("Live.json", TICKS)]));
+        assert_eq!(page.state(0), AddinState::Loaded, "{:?}", page.list());
+        (page, id)
+    }
+
+    fn push(page: &Page, argument: f64, values: &[f64]) {
+        let (request, _) = CALLS.with_borrow(|calls| *calls.iter().rfind(|call| call.1 == argument).expect("a stream runs"));
+        for value in values {
+            let result = Ok(CalcValue::number(*value));
+            SETTLED.with_borrow_mut(|settled| settled.push(JsSettled { request, result }));
+        }
+        page.hosted.deliver_addin_results();
+    }
+
+    fn ended(page: &Page) -> Vec<f64> {
+        page.hosted.tend_streams();
+        let argument = |request| CALLS.with_borrow(|calls| calls.iter().find(|call| call.0 == request).unwrap().1);
+        CANCELLED.take().into_iter().map(argument).collect()
+    }
+
+    #[test]
+    fn a_streaming_function_shows_each_value_and_ends_with_its_last_formula() {
+        let (page, id) = streaming();
+        let shows = |expected: [&str; 3]| assert_eq!([1, 2, 3].map(|row| page.shown(row)), expected);
+        // Cold: #BUSY!, also in the formula that reads it, until the first value.
+        page.enter(1, "=LIVE.TICKS(4)");
+        page.enter(2, "=A1+100");
+        page.enter(3, "=7");
+        shows(["#BUSY!", "#BUSY!", "7"]);
+        assert!(ended(&page).is_empty(), "a formula waits for it");
+        push(&page, 4., &[41.]);
+        shows(["41", "141", "7"]);
+        push(&page, 4., &[42.]);
+        shows(["42", "142", "7"]);
+        // Of several values since the last calculation only the last one shows.
+        push(&page, 4., &[43., 44., 46.]);
+        shows(["46", "146", "7"]);
+        assert!(ended(&page).is_empty());
+
+        // The same call in another cell shows the current value at once, and both go on.
+        page.enter(3, "=LIVE.TICKS(4)");
+        shows(["46", "146", "46"]);
+        push(&page, 4., &[47.]);
+        shows(["47", "147", "47"]);
+        page.enter(1, "456");
+        push(&page, 4., &[48.]);
+        shows(["456", "556", "48"]);
+        assert!(ended(&page).is_empty(), "A3 still reads it");
+
+        // A new argument: the old value stays until the first new one, and the old call's next value does not show.
+        page.enter(3, "=LIVE.TICKS(5)");
+        shows(["456", "556", "48"]);
+        push(&page, 4., &[49.]);
+        shows(["456", "556", "48"]);
+        push(&page, 5., &[51.]);
+        shows(["456", "556", "51"]);
+        assert_eq!(ended(&page), [4.]);
+        assert_eq!(CALLS.with_borrow(|calls| calls.iter().map(|call| call.1).collect::<Vec<_>>()), [4., 5.]);
+
+        // The last formula goes, and with it the call. A value that arrives late is for nobody.
+        page.enter(3, "");
+        assert_eq!(ended(&page), [5.]);
+        push(&page, 5., &[52.]);
+        page.enter(3, "=LIVE.TICKS(5)");
+        assert_eq!(page.shown(3), "#BUSY!", "a new call, and no value from the old one");
+        push(&page, 5., &[51.]);
+        assert_eq!(page.shown(3), "51");
+        page.ask(AddinCommand::Unload { id }).unwrap();
+        page.hosted.serve_addins();
+        assert!(page.shown(3).contains("#NAME?"), "{}", page.shown(3));
+        page.hosted.tend_streams();
+        assert!(page.hosted.office.borrow().streams.is_empty());
+    }
+
+    #[test]
+    fn streams_go_on_while_another_function_waits() {
+        let (page, _) = streaming();
+        page.enter(1, "=LIVE.TICKS(1)");
+        push(&page, 1., &[11.]);
+        page.enter(2, "=LIVE.TICKS(2)");
+        page.enter(3, "=LIVE.TICKS(1)+LIVE.TICKS(2)");
+        for value in [12., 13., 14.] {
+            push(&page, 1., &[value]);
+            assert_eq!([1, 2].map(|row| page.shown(row)), [value.to_string(), "#BUSY!".into()]);
+        }
+        assert!(ended(&page).is_empty());
+        push(&page, 2., &[21.]);
+        assert_eq!([1, 2, 3].map(|row| page.shown(row)), ["14", "21", "35"]);
+        push(&page, 1., &[15.]);
+        assert_eq!([1, 2, 3].map(|row| page.shown(row)), ["15", "21", "36"]);
+        assert_eq!(CALLS.with_borrow(Vec::len), 2, "nothing was called again");
+    }
+
+    #[test]
+    fn a_stream_of_arrays_fills_and_leaves_cells() {
+        let (page, _) = streaming();
+        let push = |rows: &[f64]| {
+            let (request, _) = CALLS.with_borrow(|calls| *calls.last().unwrap());
+            let shape = calc_host::value::ArrayShape { rows: rows.len(), cols: 1 };
+            let cells = rows.iter().copied().map(CalcValue::number).collect();
+            let result = Ok(CalcValue::array(calc_host::value::CalcArray::new(shape, cells).unwrap()));
+            SETTLED.with_borrow_mut(|settled| settled.push(JsSettled { request, result }));
+            page.hosted.deliver_addin_results();
+            page.shown(1);
+            page.session(|session| {
+                let sheet = session.host().sheets()[0].id();
+                let cells = (1..=4).map(|row| CellKey::new(sheet, row, 1).unwrap()).collect();
+                let shown = project(session.host(), &ProjectionRequest { cells }).unwrap();
+                shown.cells().iter().map(|cell| match cell.value() {
+                    ProjectedValue::Calculated { value, .. } => value.as_number(),
+                    ProjectedValue::Empty => None,
+                    other => panic!("{other:?}"),
+                }).collect::<Vec<_>>()
+            })
+        };
+        page.enter(1, "=LIVE.TICKS(3)");
+        assert_eq!(push(&[1.]), [Some(1.), None, None, None]);
+        assert_eq!(push(&[1., 2., 3.]), [Some(1.), Some(2.), Some(3.), None]);
+        assert_eq!(push(&[10., 20.]), [Some(10.), Some(20.), None, None]);
+    }
+
+    #[test]
+    fn in_manual_calculation_a_stream_waits_for_f9() {
+        let (page, _) = streaming();
+        let mode = |mode| page.send(R::Run(Operation::SetCalculation(mode)), None).unwrap();
+        page.enter(1, "=LIVE.TICKS(10)");
+        push(&page, 10., &[101.]);
+        assert_eq!(page.shown(1), "101");
+        mode(calc_skin::CalculationMode::Manual);
+        push(&page, 10., &[102.]);
+        push(&page, 10., &[103.]);
+        assert!(ended(&page).is_empty());
+        page.session(|session| {
+            let at = CellKey::new(session.host().sheets()[0].id(), 1, 1).unwrap();
+            let shown = project(session.host(), &ProjectionRequest { cells: vec![at] }).unwrap();
+            let ProjectedValue::Stale(held) = shown.cells()[0].value() else { panic!("{shown:?}") };
+            assert_eq!(held.displayed_value(), Some(CalcValue::number(101.)));
+            session.dispatch(SkinIntent::Recalculate);
+        });
+        assert_eq!(page.shown(1), "103");
+        push(&page, 10., &[104.]);
+        mode(calc_skin::CalculationMode::Automatic);
+        assert_eq!(page.shown(1), "104");
+    }
+
+    #[test]
+    fn calculating_everything_begins_each_stream_anew() {
+        let (page, _) = streaming();
+        page.enter(1, "=LIVE.TICKS(157)");
+        page.enter(2, "=A1+100");
+        page.enter(3, "=LIVE.TICKS(2)");
+        push(&page, 157., &[1571., 1576.]);
+        push(&page, 2., &[21.]);
+        assert_eq!([1, 2, 3].map(|row| page.shown(row)), ["1576", "1676", "21"]);
+        page.send(R::Run(Operation::CalculateFull), None).unwrap();
+        assert_eq!([1, 2, 3].map(|row| page.shown(row)), ["#BUSY!"; 3]);
+        assert_eq!(ended(&page), [157., 2.]);
+        // One gives its second value before the other has its first.
+        push(&page, 157., &[1571.]);
+        assert_eq!([1, 2, 3].map(|row| page.shown(row)), ["1571", "1671", "#BUSY!"]);
+        push(&page, 157., &[1572.]);
+        push(&page, 2., &[21.]);
+        page.shown(3);
+        page.hosted.tend_streams();
+        assert_eq!([1, 2, 3].map(|row| page.shown(row)), ["1572", "1672", "21"]);
+        assert_eq!(CALLS.with_borrow(Vec::len), 4, "each stream began once more");
+        assert!(ended(&page).is_empty());
     }
 
     #[test]

@@ -6,6 +6,10 @@ use std::{any::Any, fmt, rc::Rc};
 /// Provider key for the host-owned built-in real-time-data route.
 pub use calc_catalogue::unheld::RTD_PROVIDER;
 
+/// The ProgID of the topics that hold the values of an add-in's streaming functions. No server has it: the
+/// connector gives such a topic to the function's own call alone, which does not declare it.
+pub const ADDIN_STREAM_PROVIDER: &str = "dnacalc.stream";
+
 /// Neutral callable identity; CalcFml alone allocates tables, slots and generations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UserCallableIdentity {
@@ -252,6 +256,8 @@ pub struct UserInvocationFrame {
     /// entered on the owner too. Excel 16.0.20527 entered every `QU$` call on its main thread
     /// there, the status 64 attempt and its retry alike (x17).
     pub single_threaded: bool,
+    /// The calculation that calculates every formula again (Excel's `CalculateFull`) and makes this call.
+    pub full_calculation: Option<u64>,
 }
 impl UserInvocationFrame {
     /// Allocate an invocation identity with its parent and read snapshot.
@@ -270,6 +276,7 @@ impl UserInvocationFrame {
             read_view,
             formula_entry: false,
             single_threaded: false,
+            full_calculation: None,
         }
     }
     /// Set whether the activation runs during formula assignment.
@@ -280,6 +287,11 @@ impl UserInvocationFrame {
     /// Set whether the activation belongs to a single-threaded calculation.
     pub fn with_single_threaded(mut self, single: bool) -> Self {
         self.single_threaded = single;
+        self
+    }
+    /// Set the calculation of every formula that the activation belongs to.
+    pub fn with_full_calculation(mut self, calculation: Option<u64>) -> Self {
+        self.full_calculation = calculation;
         self
     }
     /// Whether native calls of this invocation stay on the owner thread.

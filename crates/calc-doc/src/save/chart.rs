@@ -1419,7 +1419,11 @@ fn labels_xml(labels: &calc_doc_model::ChartLabels, look: &[u8]) -> Vec<u8> {
         bytes.extend(label_format_xml(format));
     }
     if !labels.deleted {
-        bytes.extend_from_slice(look);
+        if look.is_empty() && labels.text != Default::default() {
+            bytes.extend(font::fresh(&labels.text));
+        } else {
+            bytes.extend_from_slice(look);
+        }
     }
     bytes.extend(labels_group(labels));
     bytes.extend_from_slice(b"</c:dLbls>");

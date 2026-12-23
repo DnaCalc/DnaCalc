@@ -9,7 +9,7 @@
 // then the cells). Arguments use the same values, with an error spelled as text.
 // A guest's reply has raw bytes after its kind, and it can ask the host something first (kind 5, raw bytes).
 // A call that names a request may give a Promise. Its result then goes by message, [request, the same bytes],
-// since the host no longer waits. A guest sends the result of a request it left open the same way.
+// since the host no longer waits. A streaming function sends such a message for each new value. A guest sends the result of a request it left open the same way.
 // When a guest asks, the host answers in the same buffer: flags[2] counts its answers, flags[3] is the length after the kind
 // at byte 16, which is 0 for an answer, 1 for another request to work on meanwhile, 2 for a failure's text.
 (() => {
@@ -21,6 +21,7 @@
     const makeUrl = URL.createObjectURL.bind(URL);
     const importModule = specifier => import(specifier);
     const Pending = Promise;
+    const settledPromise = Promise.resolve();
     const isFinite_ = Number.isFinite;
     const stringOf = String;
     const whenSettled = Function.prototype.call.bind(Promise.prototype.then);
@@ -187,11 +188,30 @@
         return typeof code === "string" ? CODES.indexOf(code) : -1;
     };
 
+    // Let the function send values from now on. Those of one turn of its code go as one message, the last.
+    const stream = (m, info) => {
+        let latest;
+        const send = () => {
+            const bytes = latest;
+            latest = undefined;
+            if (waiting.get(m.request) === info) tell([m.request, bytes]);
+        };
+        const push = (kind, fill) => {
+            if (waiting.get(m.request) !== info) return;
+            if (!latest) whenSettled(settledPromise, send);
+            latest = apart(kind, fill);
+        };
+        waiting.set(m.request, info);
+        info.setResult = value => push(0, () => writeOutput(value, m.matrix));
+        return push;
+    };
+
     const invoke = m => {
         const implementation = helpers.lookup(m.id);
         if (!implementation) return fail(1, "function is not associated");
         let value;
         const info = Object.create(null);
+        const push = m.stream && m.request !== undefined ? stream(m, info) : undefined;
         try {
             const args = readArguments(m.args);
             const given = parse(m.invocation);
@@ -201,9 +221,11 @@
             value = implementation(...args);
         } catch (e) {
             const index = errorIndex(e);
-            if (index >= 0) return finish(0, () => { u8(4); u8(index); });
-            return fail(1, e);
+            const [kind, fill] = index >= 0 ? [0, () => { u8(4); u8(index); }] : [1, () => text(describe(e))];
+            if (!push) return finish(kind, fill);
+            push(kind, fill);
         }
+        if (push) return finish(2);
         if (value instanceof Pending) {
             if (m.request !== undefined) {
                 waiting.set(m.request, info);

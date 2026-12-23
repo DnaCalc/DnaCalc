@@ -1,0 +1,52 @@
+{
+  "case": "formula-copied-over-an-array-under-manual-calculation",
+  "description": "while checking save: the save failed: the save was refused: xl/worksheets/sheet1.xml: a calculated value was given for row 3 column 3, which holds no formula",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "formula-copied-over-an-array-under-manual-calculation",
+    "detail": "while checking save: the save failed: the save was refused: xl/worksheets/sheet1.xml: a calculated value was given for row 3 column 3, which holds no formula",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "save",
+    "seed": 2,
+    "signature": "save | no run: the save failed: the save was refused: xl/worksheets/sheet#.xml: a calculated value was given for row # column #, which "
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "copy",
+      "S!B1:B6",
+      "S!C1"
+    ],
+    [
+      "formula",
+      "T!C3",
+      "=SEQUENCE(2)"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "name": "S",
+        "cells": {
+          "B2": "=T!C12",
+          "C2": "=T!G2:G$3"
+        }
+      },
+      {
+        "name": "T",
+        "cells": {
+          "C11": "=MAKEARRAY(2,3,LAMBDA(r,c,r*c+$E$12))"
+        }
+      }
+    ]
+  }
+}

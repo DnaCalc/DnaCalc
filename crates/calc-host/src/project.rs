@@ -38,6 +38,9 @@ pub enum StaleCause {
     /// that never had a value shows #BUSY! meanwhile, as its dependents do; the others keep theirs (Excel
     /// 16.0.20625, docs/research/async-mechanisms-excel.md, ww11).
     AwaitingPromise,
+    /// As [`Self::AwaitingPromise`], while everything is calculated again (`CalculateFull`): the cell shows
+    /// #BUSY! whatever value it had, as its dependents do (Excel 16.0.20625, ww12).
+    AwaitingPromiseAgain,
     /// A keyboard save interrupted a waiting async calculation. The held cache is still available.
     InterruptedAsync,
     /// The result last published for the cell is the package's cache for the formula the package
@@ -75,6 +78,9 @@ impl StaleValue {
     pub fn displayed_value(&self) -> Option<CalcValue> {
         if self.cause == StaleCause::InterruptedAsync {
             return Some(CalcValue::error(calc_value::WorksheetErrorCode::Calc));
+        }
+        if self.cause == StaleCause::AwaitingPromiseAgain {
+            return Some(CalcValue::error(calc_value::WorksheetErrorCode::Busy));
         }
         self.last_value
             .clone()
@@ -356,6 +362,7 @@ impl<'a> ValueProjection<'a> {
             .expect("the host keeps its authored revision and its engine state at one revision");
         let cause = match &host.last_failure {
             Some((revision, _)) if *revision == host.model.revision() => StaleCause::RecalcFailed,
+            _ if host.awaits_promise() && host.calculates_everything() => StaleCause::AwaitingPromiseAgain,
             _ if host.awaits_promise() => StaleCause::AwaitingPromise,
             _ => StaleCause::AwaitingRecalc,
         };

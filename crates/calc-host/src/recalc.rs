@@ -310,7 +310,7 @@ fn step_inner(
     // An RTD connection made during this step returned a value ConnectData supplied. Admit it
     // as its sequence before anything is published, so the result that showed it is certified.
     let was_current = work.live_inputs_current(&host.engine);
-    let admitted = host.admit_connected_rtd();
+    let admitted = host.admit_connected_rtd(&work);
     // The work saw exactly what was admitted (the value ConnectData returned to the read), so
     // it continues under the new cut and publishes in this step when it is complete.
     let adopted = admitted && was_current;
@@ -412,6 +412,15 @@ impl HostState {
         })
     }
 
+    /// Whether the calculation in progress calculates every formula again. New external inputs would start it
+    /// from the beginning, with every call that waits, so their owner holds them until it ends.
+    pub fn calculates_everything(&self) -> bool {
+        self.work.as_ref().is_some_and(|work| {
+            let admission = work.admission();
+            admission.scope == calc_engine::CalcScope::Workbook && admission.selection.forces_all()
+        })
+    }
+
     /// List the asynchronous return tokens owned by the current calculation.
     pub fn pending_async(&self) -> Vec<calc_engine::contract::AsyncToken> {
         self.work
@@ -477,6 +486,12 @@ impl calc_fml::RtdConnector for RecordingConnector {
         // workbook's Off does not deny what a person-loaded add-in does (dc-psyfa). Guarded
         // mediates both.
         let mut policy = self.policy.borrow_mut();
+        // An add-in's streaming function reads its own values: loading the add-in allowed that, and no
+        // server is started.
+        if !declared && topic.progid == calc_func::ADDIN_STREAM_PROVIDER {
+            drop(policy);
+            return self.connect_allowed(topic, caller, declared);
+        }
         // The model clock is the host's own, in process: no reach outside the workbook.
         let in_process = topic.server.is_empty()
             && topic.progid.eq_ignore_ascii_case(crate::model_clock::PROG_ID);
@@ -497,16 +512,7 @@ impl calc_fml::RtdConnector for RecordingConnector {
         if !allowed {
             return Err(format!("policy denied com.activate for RTD ({subject})"));
         }
-        let connection = self.inner.connect(topic, caller, declared)?;
-        if let Some((sequence, value)) = &connection.provisional {
-            self.queue.borrow_mut().push((
-                topic.clone(),
-                connection.lease,
-                *sequence,
-                value.clone(),
-            ));
-        }
-        Ok(connection)
+        self.connect_allowed(topic, caller, declared)
     }
     fn provisional_pending(
         &self,
@@ -518,6 +524,25 @@ impl calc_fml::RtdConnector for RecordingConnector {
             .borrow()
             .iter()
             .any(|(t, l, s, _)| t == topic && *l == lease && *s == sequence)
+    }
+}
+impl RecordingConnector {
+    fn connect_allowed(
+        &self,
+        topic: &calc_fml::TopicKey,
+        caller: calc_doc_model::value::CellKey,
+        declared: bool,
+    ) -> Result<calc_fml::RtdConnection, String> {
+        let connection = self.inner.connect(topic, caller, declared)?;
+        if let Some((sequence, value)) = &connection.provisional {
+            self.queue.borrow_mut().push((
+                topic.clone(),
+                connection.lease,
+                *sequence,
+                value.clone(),
+            ));
+        }
+        Ok(connection)
     }
 }
 impl HostState {
@@ -589,12 +614,12 @@ impl HostState {
     }
     /// Admit each provisional value the connector returned since the last call, as its
     /// sequence. Returns whether any admission changed the input cut.
-    pub(crate) fn admit_connected_rtd(&mut self) -> bool {
+    pub(crate) fn admit_connected_rtd(&mut self, work: &calc_engine::RecalcWork) -> bool {
         let connected = std::mem::take(&mut *self.rtd_connected.borrow_mut());
         let mut changed = false;
         for (topic, lease, sequence, value) in connected {
             changed |=
-                self.admit_rtd(topic, lease, sequence, value, false) == RtdDisposition::Accepted;
+                self.admit_rtd(topic, lease, sequence, value, Some(work)) == RtdDisposition::Accepted;
         }
         changed
     }
@@ -637,9 +662,9 @@ impl HostState {
         sequence: u64,
         value: calc_doc_model::value::CalcValue,
     ) -> RtdDisposition {
-        self.admit_rtd(topic, lease, sequence, value, true)
+        self.admit_rtd(topic, lease, sequence, value, None)
     }
-    /// [`Self::update_rtd`]; `refresh` is false for a connection's own provisional value (see
+    /// [`Self::update_rtd`]; `connected_by` is given for a connection's own provisional value (see
     /// `calc_engine::EngineState::invalidate_rtd_topic`).
     fn admit_rtd(
         &mut self,
@@ -647,7 +672,7 @@ impl HostState {
         lease: calc_fml::RtdLease,
         sequence: u64,
         value: calc_doc_model::value::CalcValue,
-        refresh: bool,
+        connected_by: Option<&calc_engine::RecalcWork>,
     ) -> RtdDisposition {
         let admitted_value = value.clone();
         let (next, disposition) = calc_fml::rtd::admit(
@@ -662,7 +687,7 @@ impl HostState {
         if disposition == RtdDisposition::Accepted {
             self.rtd_inputs = std::rc::Rc::new(next);
             self.engine
-                .invalidate_rtd_topic(&self.model, &topic, lease, sequence, refresh);
+                .invalidate_rtd_topic(&self.model, &topic, lease, sequence, connected_by);
             self.published = None;
             let (held, receipt) = self
                 .rtd_receipts
@@ -686,6 +711,12 @@ impl HostState {
             });
         }
         disposition
+    }
+
+    /// Whether a formula's current value rests on this connection of `topic`. While nothing calculates, one
+    /// that no formula reads can end.
+    pub fn reads_rtd_topic(&self, topic: &calc_fml::TopicKey, lease: calc_fml::RtdLease) -> bool {
+        self.engine.reads_rtd_topic(topic, lease)
     }
 
     /// Leases are never recycled. Disconnect removes the current input of that incarnation and
@@ -712,7 +743,7 @@ impl HostState {
                 self.rtd_receipts.remove(&topic);
             }
             self.engine
-                .invalidate_rtd_topic(&self.model, &topic, lease, 0, true);
+                .invalidate_rtd_topic(&self.model, &topic, lease, 0, None);
             self.published = None;
         }
         disposition

@@ -806,17 +806,18 @@ impl EngineState {
     /// published stamp read `topic` are dirtied (dc-snz.23.2): the reverse index names them, and
     /// each is checked against its current stamp before it counts.
     ///
-    /// `refresh` is false for the value a connection's own ConnectData returned, admitted in the
-    /// step that made the connection: the evaluation already read exactly that value, so it is
-    /// not a new epoch for volatile cells. Every other admission (a RefreshData value, a
-    /// retirement) is one.
+    /// `connected_by` is the work whose step made the connection, for the value the connection's own
+    /// ConnectData returned: the evaluation already read exactly that value, so it is not a new epoch
+    /// for volatile cells, and a formula that the work has yet to calculate, or calculated with that
+    /// value, is not dirtied by it again. Every other admission (a RefreshData value, a retirement)
+    /// is a new epoch.
     pub fn invalidate_rtd_topic(
         &mut self,
         inputs: &ModelRoot,
         topic: &calc_fml::TopicKey,
         lease: calc_fml::RtdLease,
         sequence: u64,
-        refresh: bool,
+        connected_by: Option<&crate::RecalcWork>,
     ) {
         let readers = self.rtd_readers.get(topic).cloned().unwrap_or_default();
         let (live, gone): (BTreeSet<_>, BTreeSet<_>) = readers.into_iter().partition(|node| {
@@ -832,7 +833,10 @@ impl EngineState {
                 }
             }
         }
-        let roots = live;
+        let mut roots = live;
+        if let Some(work) = connected_by {
+            roots.retain(|node| !work.reads_as_admitted(*node, topic, lease, sequence));
+        }
         let dirty = crate::recalc::dirty_closure(self, inputs, roots.clone(), &|n| {
             crate::recalc::invalidation_areas(self, inputs, n)
         })
@@ -848,7 +852,7 @@ impl EngineState {
             .external_inputs
             .checked_add(1)
             .expect("external input epoch exhausted");
-        if !refresh {
+        if connected_by.is_some() {
             return;
         }
         self.volatile_input_version = self
@@ -864,6 +868,17 @@ impl EngineState {
         self.contract
             .facility_roots
             .extend(self.volatile.iter().copied());
+    }
+
+    /// Whether a published result read this connection of `topic`.
+    pub fn reads_rtd_topic(&self, topic: &calc_fml::TopicKey, lease: calc_fml::RtdLease) -> bool {
+        self.rtd_readers.get(topic).is_some_and(|readers| {
+            readers.iter().any(|node| {
+                self.results
+                    .of(*node)
+                    .is_some_and(|result| result.rtd_reads().iter().any(|read| read.topic == *topic && read.lease == lease))
+            })
+        })
     }
 
     /// The state of the snapshot `inputs`, at its revision: one unbound, pending node for each
@@ -1646,6 +1661,12 @@ impl EngineState {
         self.results.publish(node, at, result.without_stamp(), None);
         // The shown value is a held cache like any other: a formula entered later reads it (dc-7fpkr).
         self.entered.remove(&node);
+        // The cells an array here filled are no part of the value shown now. Left, a circular reference would keep
+        // them, and a save would find values beside a formula that fills one cell (dc-v3ikr.47).
+        if let Some(spill) = self.spills.remove(at) {
+            self.released_spills.insert(at, spill);
+        }
+        self.cached_arrays.remove(at);
         true
     }
 

@@ -52,9 +52,14 @@ browser_cases!(
 
 /// A Worker with one function, `RUN(what)`, whose Promise `script` makes.
 async fn waiting_worker(script: &str) -> (BrowserWorker, impl Fn(&mut BrowserWorker, &str, u64) -> Result<JsStart, JsHostError>) {
+    worker_with(script, "cancelable").await
+}
+
+/// A Worker with one function, `RUN(what)`, that has this option.
+async fn worker_with(script: &str, option: &str) -> (BrowserWorker, impl Fn(&mut BrowserWorker, &str, u64) -> Result<JsStart, JsHostError>) {
     let mut worker = BrowserWorker::start(ExecLimits { time: Duration::from_millis(500), ..Default::default() }).await.unwrap();
-    let json = r#"{"functions":[{"id":"RUN","name":"RUN","parameters":[{"name":"what"}],"result":{},"options":{"cancelable":true}}]}"#;
-    let metadata = FunctionsMetadata::parse("Probe", json).unwrap();
+    let json = r#"{"functions":[{"id":"RUN","name":"RUN","parameters":[{"name":"what"}],"result":{},"options":{"OPTION":true}}]}"#;
+    let metadata = FunctionsMetadata::parse("Probe", &json.replace("OPTION", option)).unwrap();
     worker.load_module("probe", script).unwrap();
     worker.register_functions(&metadata).unwrap();
     let spec = metadata.functions[0].clone();
@@ -136,6 +141,48 @@ async fn a_worker_stopped_at_its_deadline_ends_the_calls_that_wait() {
     pause(300).await;
     start(&mut worker, "1", 3).unwrap();
     assert_eq!(settled(&mut worker, 1).await, [JsSettled { request: 3, result: Ok(CalcValue::number(1.)) }]);
+}
+
+#[wasm_bindgen_test::wasm_bindgen_test]
+async fn a_streaming_function_gives_values_until_it_is_cancelled() {
+    let script = "let ended = 'none';
+        CustomFunctions.associate('RUN', (what, invocation) => {
+            let count = 0;
+            if (what === 'ended') return invocation.setResult(ended);
+            if (what === 'throws') throw new CustomFunctions.Error(CustomFunctions.ErrorCode.notAvailable);
+            if (what === 'burst') { while (count < 1000) invocation.setResult(++count); return; }
+            if (what === 'mixed') {
+                invocation.setResult({});
+                setTimeout(() => invocation.setResult(new CustomFunctions.Error(CustomFunctions.ErrorCode.divisionByZero)), 5);
+                setTimeout(() => invocation.setResult(99), 10);
+                return;
+            }
+            const timer = setInterval(() => invocation.setResult(++count), 5);
+            invocation.onCanceled = () => { clearInterval(timer); ended = what; invocation.setResult(-1); throw new Error('late'); };
+        });";
+    let (mut worker, start) = worker_with(script, "stream").await;
+    let number = |value: f64| Ok(CalcValue::number(value));
+    assert_eq!(start(&mut worker, "ticks", 1).unwrap(), JsStart::Pending);
+    let ticks = settled(&mut worker, 3).await;
+    for (index, tick) in ticks.iter().enumerate() {
+        assert_eq!(*tick, JsSettled { request: 1, result: number(index as f64 + 1.) });
+    }
+    worker.cancel(1);
+    start(&mut worker, "ended", 2).unwrap();
+    pause(50).await;
+    let text = CalcValue::text(calc_value::ExcelText::from_interop_assignment("ticks"));
+    assert_eq!(settled(&mut worker, 1).await, [JsSettled { request: 2, result: Ok(text) }]);
+    // What one turn of the function gives arrives as one value, the last.
+    start(&mut worker, "burst", 3).unwrap();
+    pause(50).await;
+    assert_eq!(settled(&mut worker, 1).await, [JsSettled { request: 3, result: number(1000.) }]);
+    // An error is a value like another, and a value that no cell can hold is one too.
+    start(&mut worker, "mixed", 4).unwrap();
+    let mixed: Vec<_> = settled(&mut worker, 3).await.into_iter().map(|value| value.result).collect();
+    assert!(mixed[0].is_err(), "{mixed:?}");
+    assert_eq!(mixed[1..], [Ok(CalcValue::error(WorksheetErrorCode::Div0)), number(99.)]);
+    start(&mut worker, "throws", 5).unwrap();
+    assert_eq!(settled(&mut worker, 1).await, [JsSettled { request: 5, result: Ok(CalcValue::error(WorksheetErrorCode::NA)) }]);
 }
 
 /// An add-in's macro sets a formula, the host calculates it with the add-in's own function, and that function reads

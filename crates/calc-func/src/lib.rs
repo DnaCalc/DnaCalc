@@ -53,7 +53,7 @@ pub use calc_value as value;
 mod call;
 mod udf;
 pub use udf::{
-    MAX_TOPIC_STRINGS, RTD_CONNECT_FAILED, RTD_PROVIDER, ReferenceHandleError, ReferenceHandles,
+    ADDIN_STREAM_PROVIDER, MAX_TOPIC_STRINGS, RTD_CONNECT_FAILED, RTD_PROVIDER, ReferenceHandleError, ReferenceHandles,
     ReferenceRead, RtdCallRead, RtdConnection, RtdConnector, RtdCut, RtdEntry, RtdLease, RtdRead,
     RtdTopicRead, new_async_request, StoredReference, TopicKey, UserCallableIdentity, UserFunction,
     UserFunctionContext, UserFunctionInvocation, UserFunctionStep, UserInvocationFrame,
