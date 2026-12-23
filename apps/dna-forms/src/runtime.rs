@@ -510,9 +510,45 @@ impl Board {
             let focused = self.focused()?;
             return self.focus_beside(focused.as_deref(), shift & 1 == 0);
         }
+        let step = match code {
+            37 | 38 => Some(false),
+            39 | 40 => Some(true),
+            _ => None,
+        };
+        if let Some(forwards) = step.filter(|_| shift & 7 == 0)
+            && let Some(at) = self.focused()?.and_then(|id| self.form.controls.iter().position(|control| control.id == id))
+            && let Kind::Choice { group } = self.form.controls[at].kind.clone()
+        {
+            return if kind == "keydown" { self.choose_beside(at, &group, forwards) } else { Ok(Vec::new()) };
+        }
         self.choose()?;
         self.runtime.call("Key", &[text(kind), Variant::from_i16(code), Variant::from_i16(shift)])?;
         self.take()
+    }
+
+    /// The arrow keys go round the options of a set and choose the one they come to.
+    fn choose_beside(&mut self, at: usize, group: &str, forwards: bool) -> Result<Vec<Event>> {
+        let count = self.form.controls.len();
+        let next = (1..count).map(|step| if forwards { at + step } else { at + count - step } % count).find(|at| {
+            let control = &self.form.controls[*at];
+            control.takes_focus() && matches!(&control.kind, Kind::Choice { group: of } if of == group)
+        });
+        let Some(next) = next else { return Ok(Vec::new()) };
+        for control in &mut self.form.controls {
+            if matches!(&control.kind, Kind::Choice { group: of } if of == group) {
+                control.value = Value::Flag(Some(false));
+            }
+        }
+        let value = Value::Flag(Some(true));
+        self.form.controls[next].value = value.clone();
+        let id = self.form.controls[next].id.clone();
+        self.choose()?;
+        self.set(&self.form.controls[next])?;
+        let mut events = self.focus(&id)?;
+        self.runtime.call("Render", &[])?;
+        events.retain(|event| !matches!(event, Event::Changed { .. }));
+        events.push(Event::Changed { id, value });
+        Ok(events)
     }
 
     pub fn character(&mut self, letter: &str) -> Result<Vec<Event>> {
@@ -772,6 +808,12 @@ mod tests {
         assert_eq!(click(&mut board, "ok"), [Event::Pressed { id: "ok".into() }]);
         assert_eq!(click(&mut board, "check"), [Event::Changed { id: "check".into(), value: Value::Flag(Some(true)) }]);
         assert_eq!(click(&mut board, "kind=b"), [Event::Changed { id: "kind=b".into(), value: Value::Flag(Some(true)) }]);
+        assert_eq!(board.control("kind=a").unwrap().value, Value::Flag(Some(false)));
+
+        // The arrow keys go round the options.
+        assert_eq!(board.key("keydown", 38, 0).unwrap(), [Event::Changed { id: "kind=a".into(), value: Value::Flag(Some(true)) }]);
+        assert_eq!(board.focused().unwrap().as_deref(), Some("kind=a"));
+        assert_eq!(board.key("keydown", 37, 0).unwrap(), [Event::Changed { id: "kind=b".into(), value: Value::Flag(Some(true)) }]);
         assert_eq!(board.control("kind=a").unwrap().value, Value::Flag(Some(false)));
 
         // Tab: from the options to the text field, past the label; then typing.
