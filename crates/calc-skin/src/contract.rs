@@ -27,7 +27,7 @@ use serde::ser::{self, Serialize};
 /// The contract's major version. Sides with different majors do not talk.
 pub const CONTRACT_MAJOR: u32 = 1;
 /// The contract's minor version. Two sides use the lesser of their minors.
-pub const CONTRACT_MINOR: u32 = 46;
+pub const CONTRACT_MINOR: u32 = 47;
 
 /// A named, optional family of messages introduced after 1.0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,10 +208,10 @@ pub const ADDED: &[Added] = &[
     Added { family: "ModelChange", variant: "FilterPivot", minor: 38, feature: None },
     Added { family: "ModelChange", variant: "SortPivot", minor: 43, feature: None },
     Added { family: "PivotSort", variant: "*", minor: 43, feature: None },
-    Added { family: "ModelChange", variant: "FilterPivotBy", minor: 46, feature: None },
-    Added { family: "PivotRule", variant: "*", minor: 46, feature: None },
-    Added { family: "PivotTest", variant: "*", minor: 46, feature: None },
-    Added { family: "PivotTop", variant: "*", minor: 46, feature: None },
+    Added { family: "ModelChange", variant: "FilterPivotBy", minor: 47, feature: None },
+    Added { family: "PivotRule", variant: "*", minor: 47, feature: None },
+    Added { family: "PivotTest", variant: "*", minor: 47, feature: None },
+    Added { family: "PivotTop", variant: "*", minor: 47, feature: None },
     Added { family: "ModelChange", variant: "FilterColumn", minor: 39, feature: None },
     Added { family: "ColumnFilter", variant: "*", minor: 39, feature: None },
     Added { family: "FilterTest", variant: "*", minor: 39, feature: None },

@@ -623,7 +623,7 @@ pub struct PivotFilterChoices {
     /// The value fields the items can be sorted by, by name.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub measures: Vec<String>,
-    /// Whether `FilterPivotBy` can filter the field by its labels. New in 1.46, as the fields after it.
+    /// Whether `FilterPivotBy` can filter the field by its labels. New in 1.47, as the fields after it.
     #[serde(default)]
     pub by_label: bool,
     /// Whether it can filter the field by a value field.
