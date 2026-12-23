@@ -836,6 +836,8 @@
     {"args":null,"does":"Shows or hides the list of recovered edits.","id":"recovery.inspect","label":"Inspect recovered edits"},
     {"args":null,"does":"Applies the recovered edits to the workbook.","id":"recovery.restore","label":"Restore recovered edits"},
     {"args":{},"does":"Keeps a person's changes of the ribbon, or puts the ribbon back as it came with null.","id":"ribbon.arrange","label":"Arrange the Ribbon"},
+    {"args":null,"does":"Gives you a file with your ribbon and Quick Access Toolbar customizations, which Excel can import too.","id":"ribbon.export","label":"Export all customizations"},
+    {"args":{},"does":"Reads a customization file of Excel or DNA Calc and, after a question, puts it in place of your own customizations.","id":"ribbon.import","label":"Import customization file"},
     {"args":null,"chords":[{"chord":"Ctrl+PageDown","layer":"shell","when":"mode:ready"},{"chord":"Ctrl+Alt+PageDown","layer":"shell","when":"mode:ready"}],"does":"Shows the next visible sheet.","enabled_when":"mode:ready","id":"sheet.next","label":"Next worksheet"},
     {"args":null,"chords":[{"chord":"Ctrl+PageDown","layer":"editor","when":"block:grid && editing"},{"chord":"Ctrl+Alt+PageDown","layer":"editor","when":"block:grid && editing"}],"does":"While a formula is being typed in the grid, points it at the next worksheet. Refused when the caret is not where a reference can go.","enabled_when":"block:grid && editing","id":"sheet.next-reference","label":"Next worksheet"},
     {"args":null,"chords":[{"chord":"Ctrl+PageUp","layer":"shell","when":"mode:ready"},{"chord":"Ctrl+Alt+PageUp","layer":"shell","when":"mode:ready"}],"does":"Shows the previous visible sheet.","enabled_when":"mode:ready","id":"sheet.previous","label":"Previous worksheet"},
@@ -884,7 +886,7 @@
     {"args":null,"does":"Moves the focus between the view on the stage and the one beside it.","id":"view.other","label":"Go to the other view"},
     {"args":{"additionalProperties":false,"properties":{"id":{"type":"string"}},"required":["id"],"type":"object"},"does":"Puts the view with the given id on the stage. This is how a custom view is shown.","id":"view.show","label":"Show a view"}
   ],
-  "contract": "1.51",
+  "contract": "1.52",
   "examples": [
     {"file":"examples/calm-review.dnaskin.json","schema":"dna.skin/1"},
     {"file":"examples/classic-and-app.dnaarrangement.json","schema":"dna.arrangement/1"},
