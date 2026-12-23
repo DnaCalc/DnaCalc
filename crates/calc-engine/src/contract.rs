@@ -1286,10 +1286,10 @@ fn producer_version_in(
         .unwrap_or(0)
 }
 
-/// [`producer_version_at`] for the cells a spill reserves. No other spill can fill cells that all
-/// hold an entry, so a blocked spill over such cells does not depend on the formulas that may
-/// spill towards it, as their recalculation does not reach it ([`crate::recalc::may_hold_blank`],
-/// dc-c7fxk).
+/// [`producer_version_at`] for the cells a spill reserves. A spill that an entry in one of them blocks
+/// stays blocked whatever other formulas fill, so it does not depend on those that may spill towards it.
+/// Counting them left such a spill out of date after every recalculation of a volatile one (dc-c7fxk,
+/// dc-ccur7).
 pub(crate) fn reservation_producer_version_at(
     state: &EngineState,
     inputs: &ModelRoot,
@@ -1297,9 +1297,10 @@ pub(crate) fn reservation_producer_version_at(
     anchor: NodeId,
     cut: Option<&RequirementCut>,
 ) -> u64 {
+    let own = state.node(anchor).map(|node| node.anchor());
     match producer_version_at(state, region, anchor, cut) {
         0 => 0,
-        _ if !crate::recalc::may_hold_blank(inputs, region) => 0,
+        _ if inputs.cells(region).is_some_and(|mut cells| cells.any(|(at, _)| Some(at) != own)) => 0,
         version => version,
     }
 }

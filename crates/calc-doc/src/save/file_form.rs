@@ -39,7 +39,7 @@
 use calc_doc_model::{DefinedName, FormulaText};
 pub use calc_fml::array_form::FileFormError;
 use calc_fml::array_form::{Question, intersection_edits, walk};
-use calc_fml::syntax::{SyntaxChild, SyntaxKind, TokenKind, parse_formula};
+use calc_fml::syntax::parse_formula;
 
 /// A formula in file form.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -130,15 +130,7 @@ fn walked_file_form<'d>(
         return Err(FileFormError::Unreadable);
     };
     let walked = walk(expression, question, name_formula, &links)?;
-    // Whether the formula under a typed `@` is an array formula is the evaluator's question.
-    let typed_intersection = expression.kind() == SyntaxKind::PrefixExpr
-        && matches!(expression.children().first(), Some(SyntaxChild::Token(token)) if token.kind() == TokenKind::At);
-    let dynamic = if typed_intersection {
-        let asked = walk(expression, Question::ReadsWhole, name_formula, &links)?;
-        asked.inside || asked.several
-    } else {
-        walked.inside || walked.several
-    };
+    let dynamic = walked.inside || walked.several;
     // An ordinary formula intersects by itself where an implied `@` stands. An array formula does not,
     // so there it is written.
     let array = if formula.is_form_explicit() {

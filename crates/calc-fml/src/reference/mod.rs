@@ -48,9 +48,10 @@ pub use read::{
     read_cells, read_cells_with,
 };
 pub use structured::{
-    TableColumnContext, TableInfo, TableLookup, display_table_references, is_current_row_cell, quote_table_column,
-    rename_table, rename_table_column, stored_table_references, table_as_range,
+    TableColumnContext, TableInfo, TableLookup, display_table_references, quote_table_column, rename_table,
+    rename_table_column, stored_table_references, table_as_range,
 };
+pub(crate) use structured::structured_axes;
 pub use template::{FormulaTemplate, formula_template, template_key, template_key_of_chars};
 pub use text::{bind_text, bind_text_without_context};
 pub(crate) use text::bind_text_with_spill;

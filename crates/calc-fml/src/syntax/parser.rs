@@ -153,6 +153,30 @@ enum Qualifier {
     },
 }
 
+/// Whether `node` is a column (`E`, `Data!$E`) or a row (`7`), as one end of whole columns or rows.
+fn column_or_row(node: &SyntaxNode) -> Option<bool> {
+    let end = match node.kind() {
+        SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr => node.child_nodes().last()?,
+        _ => node,
+    };
+    match (end.kind(), end.children()) {
+        (SyntaxKind::IdentifierExpr | SyntaxKind::NumberLiteralExpr, [SyntaxChild::Token(token)]) => {
+            column_or_row_text(token.text())
+        }
+        _ => None,
+    }
+}
+
+/// `true` for a column's name and `false` for a row's number.
+fn column_or_row_text(text: &str) -> Option<bool> {
+    let name = text.strip_prefix('$').unwrap_or(text);
+    if crate::reference::a1_column(name) {
+        Some(true)
+    } else {
+        (!name.is_empty() && name.bytes().all(|b| b.is_ascii_digit())).then_some(false)
+    }
+}
+
 /// The precedence level of a binary operator, loosest 0; `None` for a token that is none.
 fn binary_level(kind: TokenKind) -> Option<usize> {
     match kind {
@@ -326,6 +350,7 @@ impl Parser {
             Resume::At { ats } => Step::Done(at_prefixed(ats, node)),
             Resume::SignedAt { ats, signs } => Step::Done(at_prefixed(ats, at_prefixed(signs, node))),
             Resume::RangeRight { left, colon } => {
+                let node = if column_or_row(&left).is_some() { node } else { self.whole_range(node) };
                 let range = SyntaxNode::new(
                     SyntaxKind::RangeExpr,
                     vec![
@@ -554,8 +579,60 @@ impl Parser {
         }
         let colon = self.bump();
         self.skip_whitespace();
+        if column_or_row(&left) == Some(true) && self.at_column_before_sheet() {
+            let last = SyntaxNode::new(SyntaxKind::IdentifierExpr, vec![SyntaxChild::Token(self.bump())]);
+            let columns = SyntaxNode::new(
+                SyntaxKind::RangeExpr,
+                vec![SyntaxChild::Node(left), SyntaxChild::Token(colon), SyntaxChild::Node(last)],
+            );
+            return self.parse_range_tail(columns, stack);
+        }
         stack.push(Resume::RangeRight { left, colon });
         Step::Start(Rule::Postfix)
+    }
+
+    /// Whether a column's name comes next that `:name!` follows: the second `E` of `E:E:Data!E:E`. After a
+    /// column and its colon it is that column, for no span of sheets is the end of a range (dc-qm205).
+    fn at_column_before_sheet(&mut self) -> bool {
+        let column = self.tokens.get(self.index).is_some_and(|token| {
+            token.kind() == TokenKind::Identifier && column_or_row_text(token.text()) == Some(true)
+        });
+        if !column {
+            return false;
+        }
+        self.index += 1;
+        let span = self.at_sheet_span_tail();
+        self.index -= 1;
+        span
+    }
+
+    /// The columns or rows `node` starts where it is one end of them behind a sheet and the other follows: the
+    /// right side of `Data!E:E:Data!E:E`, as Excel writes two whole columns, is `Data!E:E` (dc-qm205).
+    fn whole_range(&mut self, node: SyntaxNode) -> SyntaxNode {
+        if !matches!(node.kind(), SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr) {
+            return node;
+        }
+        let kind = |at: usize| self.tokens.get(self.index + at).map(Token::kind);
+        let follows = kind(0) == Some(TokenKind::Colon)
+            && !matches!(kind(2), Some(TokenKind::Bang | TokenKind::LParen | TokenKind::Dot | TokenKind::Hash));
+        let Some(last) = self.tokens.get(self.index + 1).filter(|_| follows) else {
+            return node;
+        };
+        let leaf = match last.kind() {
+            TokenKind::Identifier => SyntaxKind::IdentifierExpr,
+            TokenKind::Number => SyntaxKind::NumberLiteralExpr,
+            _ => return node,
+        };
+        let form = column_or_row(&node);
+        if form.is_none() || form != column_or_row_text(last.text()) {
+            return node;
+        }
+        let colon = self.bump();
+        let last = SyntaxNode::new(leaf, vec![SyntaxChild::Token(self.bump())]);
+        SyntaxNode::new(
+            SyntaxKind::RangeExpr,
+            vec![SyntaxChild::Node(node), SyntaxChild::Token(colon), SyntaxChild::Node(last)],
+        )
     }
 
     /// Whether the parser stands on a trim-range operator: `.:`, `:.` or `.:.` with no
@@ -1540,6 +1617,14 @@ mod tests {
             (
                 "=SUM('Annual Data'!A:'Annual Data'!C)",
                 "RangeExpr(QualifiedReferenceExpr('Annual Data' ! IdentifierExpr(A)) : QualifiedReferenceExpr('Annual Data' ! IdentifierExpr(C)))",
+            ),
+            (
+                "=SUM(Sheet1!E:E:Sheet1!E:E)",
+                "RangeExpr(RangeExpr(QualifiedReferenceExpr(Sheet1 ! IdentifierExpr(E)) : IdentifierExpr(E)) : RangeExpr(QualifiedReferenceExpr(Sheet1 ! IdentifierExpr(E)) : IdentifierExpr(E)))",
+            ),
+            (
+                "=SUM(E:E:Sheet1!E:E)",
+                "RangeExpr(RangeExpr(IdentifierExpr(E) : IdentifierExpr(E)) : RangeExpr(QualifiedReferenceExpr(Sheet1 ! IdentifierExpr(E)) : IdentifierExpr(E)))",
             ),
             (
                 "=SUM(Sheet1:Sheet3!A1:Sheet3!B2)",

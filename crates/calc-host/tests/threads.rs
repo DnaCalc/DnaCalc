@@ -19,6 +19,7 @@ use calc_host::{
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn open(bytes: &[u8], threads: usize) -> Option<HostState> {
     let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
@@ -179,39 +180,56 @@ fn dc_dxm__wide_levels_and_late_reads_keep_serial_values_and_certificates() {
     }
 }
 
+/// Compares one oracle workbook on one thread and on several; the number of formula cells compared, or `None` where
+/// the workbook does not open.
+fn recalculates_alike(path: &Path) -> Option<usize> {
+    let bytes = std::fs::read(path).expect("the workbook");
+    let mut one = open(&bytes, 1)?;
+    let published = recalculate(&mut one);
+    let first = shown(&one, &published);
+    calculate_full(&mut one);
+    recalculate(&mut one);
+    let full = shown(&one, &published);
+    for threads in [4, 8, 16] {
+        let mut several = open(&bytes, threads).expect("the workbook opens again");
+        let at = format!("{} on {threads} threads", path.display());
+        assert_eq!(recalculate(&mut several), published, "{at}");
+        assert_eq!(
+            shown(&several, &published),
+            first,
+            "{at}, the first recalculation"
+        );
+        calculate_full(&mut several);
+        recalculate(&mut several);
+        assert_eq!(
+            shown(&several, &published),
+            full,
+            "{at}, a full recalculation"
+        );
+    }
+    Some(published.len())
+}
+
+/// The workbooks do not depend on each other, so four are compared at a time.
 #[test]
 fn dc_2m0__oracle_workbooks_recalculate_alike_on_one_thread_and_several() {
-    let (mut compared, mut cells) = (0, 0);
-    for path in oracle_workbooks() {
-        let bytes = std::fs::read(&path).expect("the workbook");
-        let Some(mut one) = open(&bytes, 1) else {
-            continue;
-        };
-        let published = recalculate(&mut one);
-        let first = shown(&one, &published);
-        calculate_full(&mut one);
-        recalculate(&mut one);
-        let full = shown(&one, &published);
-        for threads in [4, 8, 16] {
-            let mut several = open(&bytes, threads).expect("the workbook opens again");
-            let at = format!("{} on {threads} threads", path.display());
-            assert_eq!(recalculate(&mut several), published, "{at}");
-            assert_eq!(
-                shown(&several, &published),
-                first,
-                "{at}, the first recalculation"
-            );
-            calculate_full(&mut several);
-            recalculate(&mut several);
-            assert_eq!(
-                shown(&several, &published),
-                full,
-                "{at}, a full recalculation"
-            );
+    let (paths, next) = (oracle_workbooks(), AtomicUsize::new(0));
+    let compare = || {
+        let (mut compared, mut cells) = (0, 0);
+        while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
+            if let Some(formulas) = recalculates_alike(path) {
+                compared += 1;
+                cells += formulas;
+            }
         }
-        compared += 1;
-        cells += published.len();
-    }
+        (compared, cells)
+    };
+    let parts: Vec<(usize, usize)> = std::thread::scope(|scope| {
+        let running: Vec<_> = (0..4).map(|_| scope.spawn(compare)).collect();
+        running.into_iter().map(|part| part.join().expect("the workbooks are compared")).collect()
+    });
+    let compared: usize = parts.iter().map(|part| part.0).sum();
+    let cells: usize = parts.iter().map(|part| part.1).sum();
     assert!(compared >= 10, "{compared} oracle workbooks compared");
     assert!(cells > 1000, "{cells} formula cells compared");
 }

@@ -323,12 +323,16 @@ fn qualified_table(text: &str, ours: &dyn Fn(&str) -> bool) -> Result<(), &'stat
     Ok(())
 }
 
-/// Whether `text` is a table selector for one cell of the formula's own row
-/// (`Sales[[#This Row],[Qty]]`). A formula of such cells is stored as an ordinary formula, not a
-/// dynamic array (Excel 16.0.20625, engine case tables).
-pub fn is_current_row_cell(text: &str) -> bool {
-    text.ends_with(']')
-        && parse(text).is_some_and(|parsed| parsed.sections == [Section::ThisRow] && parsed.columns.len() == 1)
+/// Whether the structured reference `text` has more than one row and more than one column, as far as
+/// its text says: a column is more than one row of one column, and the current row, the header row
+/// or the totals row is one row, so `Sales[[#This Row],[Qty]]` is one cell and a formula of such cells is
+/// stored as an ordinary formula (Excel 16.0.20625, engine case tables). `None` for anything else, and
+/// where it names no column.
+pub(crate) fn structured_axes(text: &str) -> Option<(bool, bool)> {
+    let parsed = text.ends_with(']').then(|| parse(text))??;
+    let one_row = matches!(parsed.sections[..], [Section::ThisRow | Section::Headers | Section::Totals]);
+    let (first, last) = (parsed.columns.first()?, parsed.columns.last()?);
+    Some((!one_row, !same_name(first, last)))
 }
 
 /// `text` with each unqualified identifier and bracket group replaced by what `change` gives.
