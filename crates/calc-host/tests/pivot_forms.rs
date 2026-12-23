@@ -480,6 +480,44 @@ fn dc_2y7n7__today_moves_with_a_refresh_of_the_other_table_on_the_same_data() {
     assert_eq!(today(&book), "46380", "a refresh of the other table brings it to the new day");
 }
 
+#[test]
+/// Native-only: opens an Excel-saved workbook file of the fixture set.
+fn dc_2y7n7__report_filters_stand_across_and_in_columns_as_excel_lays_them() {
+    for (name, all, two) in [
+        ("P_page3over", ["B6", "E6", "H6"], ["B6", "E6"]),
+        ("P_page3wrap2", ["B5", "B6", "E5"], ["B5", "B6"]),
+        ("P_page3overwrap2", ["B5", "E5", "B6"], ["B6", "E6"]),
+        ("P_page3full", ["B4", "B5", "B6"], ["B5", "B6"]),
+    ] {
+        let mut book = open(FORMS[0]);
+        let (cells, table) = drawn(&book, name);
+        let sheet = table.area.first().sheet();
+        let pages: Vec<u32> = table.page_fields.iter().map(|page| page.field).collect();
+        let arrows = |book: &HostSession| -> Vec<(String, usize)> {
+            calc_host::pivot_arrows(book.host(), sheet).into_iter().filter(|arrow| arrow.at.row() < table.area.first().row())
+                .map(|arrow| (format!("{}{}", char::from(b'A' + arrow.at.column() as u8 - 1), arrow.at.row()), arrow.fields[0])).collect()
+        };
+        let stand = |places: &[&str]| places.iter().zip(&pages).map(|(at, &field)| (at.to_string(), field as usize)).collect::<Vec<_>>();
+        assert_eq!(arrows(&book), stand(&all), "{name}");
+        let lay = |book: &mut HostSession, pages: &[u32]| {
+            let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotSetLayout {
+                sheet, revision: book.host().revision().get(), part: table.part.clone(),
+                rows: Vec::new(), columns: Vec::new(), pages: pages.to_vec(), values: None,
+            }));
+            assert!(receipt.accepted(), "{name}: {receipt:?}");
+        };
+        lay(&mut book, &pages[..2]);
+        assert_eq!(arrows(&book), stand(&two), "{name} with two");
+        assert_eq!(drawn(&book, name).0.iter().filter(|cell| cell.contains("(All)")).count(), 2, "{name}");
+        lay(&mut book, &pages);
+        for book in [&open(&saved(&mut book)), &book] {
+            let (now, again) = drawn(book, name);
+            assert_eq!(now, cells, "{name}");
+            assert_eq!((again.location, arrows(book)), (table.location.clone(), stand(&all)), "{name}");
+        }
+    }
+}
+
 fn lay_named(book: &mut HostSession, name: &str, rows: &[i32], columns: &[i32]) {
     let table = book.host().model().definitions().pivots().tables().find(|table| table.name == name).unwrap().clone();
     let receipt = book.dispatch(SkinIntent::Command(WorkbookCommand::PivotSetLayout {
