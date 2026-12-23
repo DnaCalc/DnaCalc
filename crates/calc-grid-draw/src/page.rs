@@ -37,12 +37,24 @@ pub struct Paper<'a> {
     /// The pages printed before this sheet, and the pages of everything that is printed together.
     pub before: usize,
     pub total: usize,
+    cells: BTreeMap<Key, &'a WorkbookCell>,
+    /// The rows and columns in the pixels of the screen, which the objects on the sheet are placed by.
+    layout: GridMetrics,
 }
 
 /// The Normal style's face of a workbook that does not say.
 static NORMAL: std::sync::LazyLock<CellFace> = std::sync::LazyLock::new(|| CellFace { name: "Aptos Narrow".into(), size: 11. });
 
-impl Paper<'_> {
+impl<'a> Paper<'a> {
+    /// The sheet alone, as the only thing that is printed.
+    pub fn new(print: &'a WorksheetPrint, bands: &'a GridMetrics, fonts: &'a Fonts, clock: &'a Clock<'a>, dpi: f64) -> Self {
+        Self {
+            print, bands, fonts, clock, dpi, before: 0, total: print.plan.page_count(),
+            cells: print.cells.cells.iter().map(|cell| (cell.at, cell)).collect(),
+            layout: calc_skin::worksheet_metrics(&print.geometry),
+        }
+    }
+
     pub(crate) fn normal(&self) -> &CellFace {
         self.print.geometry.normal_face.as_ref().unwrap_or(&NORMAL)
     }
@@ -99,8 +111,6 @@ pub fn page(paper: &Paper<'_>, index: usize) -> Result<DrawingList, String> {
 
 fn cells(paper: &Paper<'_>, page: &PrintPage, faces: &mut Vec<Arc<Face>>, out: &mut Vec<Item>) -> Result<(), String> {
     let print = paper.print;
-    let layout = calc_skin::worksheet_metrics(&print.geometry);
-    let cells: BTreeMap<Key, &WorkbookCell> = print.cells.cells.iter().map(|cell| (cell.at, cell)).collect();
     let bands = paper.bands;
     let headings = print.settings.flag("printOptions", "headings", false);
     let (left, top) = if headings { (bands.header_w, bands.header_h) } else { (0., 0.) };
@@ -128,7 +138,7 @@ fn cells(paper: &Paper<'_>, page: &PrintPage, faces: &mut Vec<Arc<Face>>, out: &
     );
     for at in &page.regions {
         let (x, y) = place(at);
-        let region = Region { paper, cells: &cells, layout: &layout, region: at, origin: (origin.0 + x, origin.1 + y) };
+        let region = Region { paper, cells: &paper.cells, layout: &paper.layout, region: at, origin: (origin.0 + x, origin.1 + y) };
         region.draw(faces, out);
         region.objects(faces, out)?;
         if headings {

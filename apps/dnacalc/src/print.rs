@@ -6,11 +6,8 @@ use calc_func::cell_text;
 use calc_func::locale::DateSystem;
 use calc_grid_draw::{Clock, DrawingList, Fonts, PRINTER_DPI, Paper, page, pdf, picture};
 use calc_host::{FormatProfile, SheetVisibility, value::CalcValue};
-use calc_skin::{Budget, Origin, WorkbookPort, WorksheetPrint, WritePolicy, grid::Sheet, metrics::GridMetrics, query::{self, Query}};
+use calc_skin::{WorksheetPrint, grid::Sheet, metrics::GridMetrics};
 use serde_json::{Value, json};
-
-/// A person who prints waits for it, so time and size have no limit here. The host keeps its own on cells and pages.
-const BUDGET: Budget = Budget { cells: u64::MAX, nodes: u64::MAX, edges: u64::MAX, bytes: u64::MAX, millis: u64::MAX };
 
 /// The fonts of this computer, with Carlito for one that has neither it nor Calibri.
 fn fonts() -> Result<Fonts, Failure> {
@@ -51,11 +48,10 @@ fn lay<T>(
         return Err(fail(format!("{}: there is no sheet {name}", cli.book)));
     }
     let host = calc_skin_host::SkinHost::with_read_only(session, true);
-    let port = host.connect(Origin::Automation, WritePolicy::Look);
     let mut printed: Vec<(WorksheetPrint, GridMetrics)> = Vec::new();
     for (id, name) in sheets {
-        let print = port.ask(query::PrintPreviewOf { sheet: Sheet::of(id) }.request(), BUDGET).and_then(query::PrintPreviewOf::decode)
-            .map_err(|reason| fail(format!("{name}: {}", dna_skin_runtime::client::refusal_text(reason))))?.body;
+        let print = host.print_sheet(Sheet::of(id))
+            .map_err(|reason| fail(format!("{name}: {}", dna_skin_runtime::client::refusal_text(reason))))?;
         let last = print.plan.pages.iter().flat_map(|page| &page.regions).map(|region| region.area.1.2).max();
         // A sheet with nothing on it has no page.
         let Some(last) = last else { continue };
@@ -77,17 +73,15 @@ fn lay<T>(
     let note = |utc: &str| serial(utc).map_or_else(|| utc.to_owned(), |at| format!("{} {}", write(at, profile.short_date_pattern), write(at, &clock_code)));
     let clock = Clock { date: write(now, profile.short_date_pattern), time: write(now, &clock_code), note: &note };
     let mut before = 0;
-    let mut pages = Vec::new();
-    for (print, bands) in &printed {
-        for index in 0..print.plan.page_count() {
-            pages.push((print, bands, before, index));
-        }
+    let papers: Vec<_> = printed.iter().map(|(print, bands)| {
+        let mut paper = Paper::new(print, bands, &fonts, &clock, dpi);
+        (paper.before, paper.total) = (before, total);
         before += print.plan.page_count();
-    }
+        paper
+    }).collect();
     let sheets = printed.iter().map(|(print, _)| (print.sheet.clone(), print.plan.page_count())).collect();
-    let mut lists = pages.into_iter().map(|(print, bands, before, index)| -> Result<DrawingList, String> {
-        page(&Paper { print, bands, fonts: &fonts, clock: &clock, dpi, before, total }, index).map_err(|reason| format!("{}: {reason}", print.sheet))
-    });
+    let mut lists = papers.iter().flat_map(|paper| (0..paper.print.plan.page_count()).map(move |index| (paper, index)))
+        .map(|(paper, index)| page(paper, index).map_err(|reason| format!("{}: {reason}", paper.print.sheet)));
     paint(sheets, &mut lists)
 }
 

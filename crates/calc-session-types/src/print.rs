@@ -6,6 +6,23 @@ use std::collections::BTreeMap;
 
 pub const MAX_PRINT_PAGES: usize = 200;
 pub const MAX_PRINT_CELLS: usize = 100_000;
+
+/// How much of one sheet prints before the plan is refused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrintLimits {
+    pub pages: usize,
+    /// The cells on the pages, blank ones and repeated titles among them.
+    pub cells: u64,
+    /// Whether a window draws all the pages at once, which a browser's canvas and memory bound further.
+    pub drawn_at_once: bool,
+}
+
+impl PrintLimits {
+    /// The print preview in a window.
+    pub const PREVIEW: Self = Self { pages: MAX_PRINT_PAGES, cells: 65_536, drawn_at_once: true };
+    /// Pages written one after another to a file.
+    pub const FILE: Self = Self { pages: 10_000, cells: 2_000_000, drawn_at_once: false };
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageBreak {
     pub id: u32,
