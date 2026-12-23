@@ -483,12 +483,22 @@ pub struct InterfaceId(
     pub u32,
 );
 
+/// Where the members of a type and of the interfaces it extends stand. The first of
+/// [`Descriptor::members`] with a key has it.
+struct MemberIndex {
+    by_dispid: HashMap<(i32, InvokeKind), (InterfaceId, usize)>,
+    /// By lower-case name.
+    by_name: HashMap<(String, InvokeKind), (InterfaceId, usize)>,
+}
+
 /// All described libraries, indexed by type name (case-insensitive) and GUID.
 pub struct Descriptor {
     /// Originating libraries in the order supplied to the descriptor.
     pub libraries: Vec<LibraryInfo>,
     enums: Vec<Vec<Enumeration>>,
     types: Vec<TypeInfo>,
+    /// The members of each type by what calls them, made when the type is first called.
+    member_indexes: Vec<OnceLock<MemberIndex>>,
     library_of: Vec<usize>,
     by_name: HashMap<String, InterfaceId>,
     by_guid: HashMap<Guid, InterfaceId>,
@@ -556,6 +566,7 @@ impl Descriptor {
             libraries: Vec::new(),
             enums: Vec::new(),
             types: Vec::new(),
+            member_indexes: Vec::new(),
             library_of: Vec::new(),
             by_name: HashMap::new(),
             by_guid: HashMap::new(),
@@ -581,6 +592,7 @@ impl Descriptor {
                     .entry((library, ty.name.to_ascii_lowercase()))
                     .or_insert(id);
                 descriptor.types.push(ty);
+                descriptor.member_indexes.push(OnceLock::new());
                 descriptor.library_of.push(library);
             }
         }
@@ -693,6 +705,9 @@ impl Descriptor {
     }
     /// Members of `id`, including those of its non-IDispatch base interfaces (base first).
     pub fn members(&self, id: InterfaceId) -> Vec<&Member> {
+        self.placed_members(id).map(|(_, member)| member).collect()
+    }
+    fn placed_members(&self, id: InterfaceId) -> impl Iterator<Item = ((InterfaceId, usize), &Member)> {
         let mut chain = Vec::new();
         let mut current = Some(id);
         while let Some(at) = current {
@@ -704,17 +719,28 @@ impl Descriptor {
                 .filter(|base| !base.eq_ignore_ascii_case("IDispatch") && !base.eq_ignore_ascii_case("IUnknown"))
                 .and_then(|base| self.id_near(at, base));
         }
-        chain.iter().rev().flat_map(|at| self.ty(*at).members.iter()).collect()
+        chain.into_iter().rev().flat_map(|at| self.ty(at).members.iter().enumerate().map(move |(n, m)| ((at, n), m)))
+    }
+    fn member_index(&self, id: InterfaceId) -> &MemberIndex {
+        self.member_indexes[id.0 as usize].get_or_init(|| {
+            let mut index = MemberIndex { by_dispid: HashMap::new(), by_name: HashMap::new() };
+            for (place, member) in self.placed_members(id) {
+                index.by_dispid.entry((member.dispid, member.invoke)).or_insert(place);
+                index.by_name.entry((member.name.to_ascii_lowercase(), member.invoke)).or_insert(place);
+            }
+            index
+        })
+    }
+    fn member_at(&self, place: Option<&(InterfaceId, usize)>) -> Option<&Member> {
+        place.map(|(at, n)| &self.ty(*at).members[*n])
     }
     /// Find a member by case-insensitive name and invocation kind, including inherited members.
     pub fn member(&self, id: InterfaceId, name: &str, kind: InvokeKind) -> Option<&Member> {
-        self.members(id)
-            .into_iter()
-            .find(|m| m.invoke == kind && m.name.eq_ignore_ascii_case(name))
+        self.member_at(self.member_index(id).by_name.get(&(name.to_ascii_lowercase(), kind)))
     }
     /// Find a member by dispatch identifier and invocation kind, including inherited members.
     pub fn member_by_dispid(&self, id: InterfaceId, dispid: i32, kind: InvokeKind) -> Option<&Member> {
-        self.members(id).into_iter().find(|m| m.dispid == dispid && m.invoke == kind)
+        self.member_at(self.member_index(id).by_dispid.get(&(dispid, kind)))
     }
     /// Find the member occupying a vtable slot, including inherited slots.
     pub fn member_by_slot(&self, id: InterfaceId, slot: u16) -> Option<&Member> {
