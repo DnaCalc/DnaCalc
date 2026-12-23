@@ -30,7 +30,8 @@ Excel's time is the scarce part. Our side makes 18,000 to 47,000 calls a second 
 
    | Way | Cases |
    |---|---|
-   | `ordinary` | What people have in workbooks, by the meaning of each argument: money, rates, dates, series with a season, words, criteria |
+   | `ordinary` | What people have in workbooks, by the meaning of each argument: money, rates, dates, series with a season, words, criteria. Arguments fit together: a column the table has, a text that is in the other, units of one kind, a period within the loan |
+   | `block` | Ranges lookups and criteria go wrong on: rising with runs of the same number, falling, mixed kinds, sorted words, neighbouring doubles, blanks between, wildcards; what is sought is in the range or just beside |
    | `region`, `shape` | The regions, hint files and designed shapes of the older fuzzers |
    | `designed` | The rows of the designed batches, `tools/xtask-harness/fuzz/batches`, where earlier faults were |
    | `change` | A kept case with one thing changed |

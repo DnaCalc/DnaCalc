@@ -2,6 +2,7 @@
 //! teaches about a way passes to the others ([`smart_fuzz::Arms`]).
 
 use super::case::{Case, rows};
+use super::blocks;
 use super::ordinary;
 use crate::fuzz::deep::recipe_arg_to_json;
 use crate::fuzz::deep_shapes::{self, FAMILIES};
@@ -115,6 +116,9 @@ impl Maker<'_> {
         out.extend(families.map(|(family, _)| format!("shape/{family}/{function}")));
         let designed = self.designed.iter().filter(|batch| call_of(batch, function).is_some());
         out.extend(designed.map(|batch| format!("designed/{}/{function}", batch.name.replace('/', "-"))));
+        if blocks::takes_blocks(&self.spec.merged) {
+            out.extend(blocks::KINDS.iter().map(|kind| format!("block/{kind}/{function}")));
+        }
         if self.spec.max_arity > 0 {
             out.push(format!("border/kept/{function}"));
             if !self.constants.is_empty() {
@@ -138,6 +142,7 @@ impl Maker<'_> {
                 let region = spec.regions.iter().find(|r| r.name == detail)?;
                 spec.generate(region.kind, rng)
             }
+            "block" => blocks::arguments(&spec.merged, detail, rng),
             "shape" => deep_shapes::generate(detail, &spec.function, rng),
             "designed" => {
                 let batch = self.designed.iter().find(|b| b.name.replace('/', "-") == detail)?;

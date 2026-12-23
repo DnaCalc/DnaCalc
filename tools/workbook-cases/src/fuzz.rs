@@ -13,7 +13,6 @@
 //! | `status-<worker>.json` | counts, written every few seconds |
 
 mod case;
-mod cover;
 mod cuts;
 mod make;
 mod properties;

@@ -3,8 +3,8 @@
 //! folder of its own and leaves every other build as it is.
 //!
 //! Cargo calls the compiler for this workspace's packages through a wrapper, which is this launcher again
-//! ([`as_compiler`]): it adds the compiler's own coverage pass for the two crates and says to the harness that
-//! the counters are there. The pass works with the stable compiler. Only Linux builds are covered; elsewhere
+//! ([`as_compiler`]): it adds the compiler's own coverage pass for the two crates, whose counters
+//! `smart_fuzz::cover` reads. The pass works with the stable compiler. Only Linux builds are covered; elsewhere
 //! the fuzzer runs without counters.
 use crate::cargo::Workspace;
 use crate::harness;
@@ -26,7 +26,6 @@ fn added(args: &[String]) -> Vec<&'static str> {
         .and_then(|at| args.get(at + 1));
     match name.map(String::as_str) {
         Some(name) if COVERED.contains(&name) => COUNTERS.to_vec(),
-        Some("xtask_harness") => vec!["--cfg=calc_covered"],
         _ => Vec::new(),
     }
 }
@@ -84,7 +83,6 @@ mod tests {
     fn only_the_function_and_formula_crates_are_counted() {
         let args = |name: &str| ["--crate-name", name, "--edition=2024"].map(str::to_owned);
         assert_eq!(added(&args("calc_func")), COUNTERS);
-        assert_eq!(added(&args("xtask_harness")), ["--cfg=calc_covered"]);
-        assert!(added(&args("calc_value")).is_empty() && added(&[]).is_empty());
+        assert!(added(&args("xtask_harness")).is_empty() && added(&[]).is_empty());
     }
 }
