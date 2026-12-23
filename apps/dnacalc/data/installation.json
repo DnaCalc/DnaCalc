@@ -835,6 +835,8 @@
     {"id":"recovery.inspect","args":null,"label":"Inspect recovered edits"},
     {"id":"recovery.restore","args":null,"label":"Restore recovered edits"},
     {"id":"ribbon.arrange","args":{},"label":"Arrange the Ribbon"},
+    {"id":"ribbon.export","args":null,"label":"Export all customizations"},
+    {"id":"ribbon.import","args":{},"label":"Import customization file"},
     {"id":"sheet.next","args":null,"label":"Next worksheet","enabled_when":"mode:ready","chords":[{"chord":"Ctrl+PageDown","when":"mode:ready","layer":"shell"},{"chord":"Ctrl+Alt+PageDown","when":"mode:ready","layer":"shell"}]},
     {"id":"sheet.next-reference","args":null,"label":"Next worksheet","enabled_when":"block:grid && editing","chords":[{"chord":"Ctrl+PageDown","when":"block:grid && editing","layer":"editor"},{"chord":"Ctrl+Alt+PageDown","when":"block:grid && editing","layer":"editor"}]},
     {"id":"sheet.previous","args":null,"label":"Previous worksheet","enabled_when":"mode:ready","chords":[{"chord":"Ctrl+PageUp","when":"mode:ready","layer":"shell"},{"chord":"Ctrl+Alt+PageUp","when":"mode:ready","layer":"shell"}]},
