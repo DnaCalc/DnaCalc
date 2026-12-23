@@ -3341,6 +3341,15 @@ mod tests {
         assert!(matches!(&shown.body, calc_skin::SurfaceBody::Pane(pane) if pane.title == "Prices (live)" && shown.revision == 2));
         assert_eq!(client.take_surface_messages().len(), 2);
 
+        // What the host posts to its page waits for that page alone.
+        for (id, incarnation) in [(4, 9), (4, 10), (5, 9)] {
+            let text = format!("{id} {incarnation}");
+            client.deliver(surface_packet(SurfaceMessage::Posted { id: SurfaceId(id), incarnation, text }));
+        }
+        assert!(client.take_surface_messages().is_empty());
+        assert_eq!(client.take_pane_posts(SurfaceId(4)), ["4 9"]);
+        assert!(client.take_pane_posts(SurfaceId(4)).is_empty() && client.take_pane_posts(SurfaceId(5)).is_empty());
+
         // A pane has no one answer; its input carries the revision the page last saw.
         let answers = Answers::default();
         let seen = answers.clone();

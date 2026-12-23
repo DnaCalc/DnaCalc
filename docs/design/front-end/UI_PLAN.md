@@ -1416,6 +1416,13 @@ inside their isolated context. Retire the serve-only page injection for pane chr
 routes. A batch reads and edits the current book and one selection event arrives.
 A different origin, closed frame or replaced book cannot reuse the channel.
 
+*Built 2026-12-23, for the web page:* `calc-skin-host/src/office_panes.rs` opens a pane as a surface and
+answers its batches. The page asks for its files (`WorkbookRequest::PaneContent`, 1.55), and
+`dna-kit/src/office_panes.rs` runs them in `office-frame.html`, a sandboxed frame. Both sides post JSON text
+over the surface (`SurfaceInput::Posted`, `SurfaceMessage::Posted`). Buttons are in the Add-ins window. Not
+built: the add-in's dialogs, its buttons on the ribbon, and moving `dnacalc serve` and the desktop from their
+own path (`office_page.rs`, `host.js`) to this one.
+
 ### U3.14 Attach COM custom task panes
 
 **dc-bcr8l** · Needs U3.13

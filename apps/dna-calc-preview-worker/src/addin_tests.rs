@@ -762,8 +762,9 @@ mod office {
     #[test]
     fn the_manifest_names_files_beside_itself_only() {
         let page = page();
-        let manifest = String::from_utf8(
-            calc_doc::archive_files(PROBE.to_vec(), &Default::default()).unwrap().remove(0).1).unwrap();
+        let files = calc_doc::archive_files(PROBE.to_vec(), &Default::default()).unwrap();
+        let (_, manifest) = files.into_iter().find(|(name, _)| name.ends_with("manifest.xml")).unwrap();
+        let manifest = String::from_utf8(manifest).unwrap();
         for address in ["https://example.com/Probe.js", "../Probe.js", "/Probe.js"] {
             let id = page.load("Probe.zip", &zip(&[("manifest.xml", &manifest.replace("\"Probe.js\"", &format!("\"{address}\"")))]));
             let failed = page.list().addins.remove(0);
