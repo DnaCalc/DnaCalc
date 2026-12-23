@@ -70,7 +70,7 @@ use tables::*;
 
 /// The x87 hardware backend — the only site emitting x87 assembly, used on
 /// `x86_64` to reproduce Excel bit-for-bit. See the module docs for provenance.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 mod x87;
 
 /// The x87 in software (dc-8dg): the extended format and the x87 operations the chains below
@@ -170,60 +170,60 @@ pub(crate) struct SoftAmd;
 fpu_backend!(SoftAmd, exact: soft87, four: soft87::amd);
 
 /// The x87 instructions ([`x87::raw`]): the processor's own answer for everything.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub(crate) struct Hard;
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 fpu_backend!(Hard, exact: x87::raw, four: x87::raw);
 
 /// Hybrid-Intel: the hardware for the exactly specified operations, the software Intel model for
 /// the four. Intel's bits on any x86_64 processor at close to hardware speed.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub(crate) struct HybridIntel;
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 fpu_backend!(HybridIntel, exact: x87::raw, four: soft87::intel);
 
 /// Hybrid-AMD: the hardware for the exactly specified operations, the software AMD model for the
 /// four.
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 pub(crate) struct HybridAmd;
-#[cfg(target_arch = "x86_64")]
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 fpu_backend!(HybridAmd, exact: x87::raw, four: soft87::amd);
 
 /// The backend the entry points run.
 ///
 /// | Target | Features | Backend |
 /// |---|---|---|
-/// | x86_64 | none | [`Hard`]: the processor's own instructions, as Excel on that machine runs |
-/// | x86_64 | `x87-amd` | [`HybridAmd`] |
-/// | x86_64 | `x87-intel` | [`HybridIntel`] |
-/// | x86_64 | `soft-x87` | [`SoftAmd`], or [`SoftIntel`] with `x87-intel` |
+/// | x86 (64-bit and 32-bit) | none | [`Hard`]: the processor's own instructions, as Excel on that machine runs |
+/// | x86 (64-bit and 32-bit) | `x87-amd` | [`HybridAmd`] |
+/// | x86 (64-bit and 32-bit) | `x87-intel` | [`HybridIntel`] |
+/// | x86 (64-bit and 32-bit) | `soft-x87` | [`SoftAmd`], or [`SoftIntel`] with `x87-intel` |
 /// | wasm32, ARM, any other | none or `x87-amd` | [`SoftAmd`]: Excel's reference machine is AMD |
 /// | wasm32, ARM, any other | `x87-intel` | [`SoftIntel`] |
 ///
 /// With both vendor features on, `x87-amd` decides (features only add in Cargo).
 #[cfg(all(
-    target_arch = "x86_64",
+    any(target_arch = "x86", target_arch = "x86_64"),
     not(feature = "soft-x87"),
     not(feature = "x87-amd"),
     not(feature = "x87-intel")
 ))]
 pub(crate) type Chosen = Hard;
-#[cfg(all(target_arch = "x86_64", not(feature = "soft-x87"), feature = "x87-amd"))]
+#[cfg(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87"), feature = "x87-amd"))]
 pub(crate) type Chosen = HybridAmd;
 #[cfg(all(
-    target_arch = "x86_64",
+    any(target_arch = "x86", target_arch = "x86_64"),
     not(feature = "soft-x87"),
     feature = "x87-intel",
     not(feature = "x87-amd")
 ))]
 pub(crate) type Chosen = HybridIntel;
 #[cfg(all(
-    not(all(target_arch = "x86_64", not(feature = "soft-x87"))),
+    not(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87"))),
     any(feature = "x87-amd", not(feature = "x87-intel"))
 ))]
 pub(crate) type Chosen = SoftAmd;
 #[cfg(all(
-    not(all(target_arch = "x86_64", not(feature = "soft-x87"))),
+    not(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87"))),
     feature = "x87-intel",
     not(feature = "x87-amd")
 ))]
@@ -236,7 +236,7 @@ pub(crate) type Chosen = SoftIntel;
 /// such a test keeps its meaning while a vendor model learns (dc-gj1cr.11).
 #[cfg(all(
     test,
-    target_arch = "x86_64",
+    any(target_arch = "x86", target_arch = "x86_64"),
     not(feature = "soft-x87"),
     not(feature = "x87-amd"),
     not(feature = "x87-intel")
@@ -245,7 +245,7 @@ pub(crate) type SoftTwin = Soft;
 #[cfg(all(
     test,
     not(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-amd"),
         not(feature = "x87-intel")
@@ -264,7 +264,7 @@ pub(crate) type Native = Counting<Chosen>;
 
 /// The chosen backend's name, for reports: the operations' side, then who answers the four.
 pub(crate) fn backend_name() -> &'static str {
-    let hard_exact = cfg!(all(target_arch = "x86_64", not(feature = "soft-x87")));
+    let hard_exact = cfg!(all(any(target_arch = "x86", target_arch = "x86_64"), not(feature = "soft-x87")));
     let amd = cfg!(feature = "x87-amd");
     let intel = cfg!(feature = "x87-intel") && !amd;
     match (hard_exact, amd, intel) {
@@ -758,7 +758,7 @@ pub(crate) fn excel_tan(x: f64) -> f64 {
 /// on `x86_64`; elsewhere the same operation in the software x87.
 pub(crate) fn excel_x87_add(a: f64, b: f64) -> f64 {
     #[cfg(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-count")
     ))]
@@ -766,7 +766,7 @@ pub(crate) fn excel_x87_add(a: f64, b: f64) -> f64 {
         x87::add(a, b)
     }
     #[cfg(not(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-count")
     )))]
@@ -779,7 +779,7 @@ pub(crate) fn excel_x87_add(a: f64, b: f64) -> f64 {
 /// numerator). Bit-exact to 64-bit Excel on `x86_64`.
 pub(crate) fn excel_x87_sub(a: f64, b: f64) -> f64 {
     #[cfg(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-count")
     ))]
@@ -787,7 +787,7 @@ pub(crate) fn excel_x87_sub(a: f64, b: f64) -> f64 {
         x87::sub(a, b)
     }
     #[cfg(not(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-count")
     )))]
@@ -800,7 +800,7 @@ pub(crate) fn excel_x87_sub(a: f64, b: f64) -> f64 {
 /// spill-loop helper (the same op `POWER` uses internally via [`x87::mul`]).
 pub(crate) fn excel_x87_mul(a: f64, b: f64) -> f64 {
     #[cfg(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-count")
     ))]
@@ -808,7 +808,7 @@ pub(crate) fn excel_x87_mul(a: f64, b: f64) -> f64 {
         x87::mul(a, b)
     }
     #[cfg(not(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-count")
     )))]
@@ -874,7 +874,7 @@ pub(crate) fn excel_x87_pow10(k: u32) -> f64 {
 /// per-term `value / pow`). Bit-exact to 64-bit Excel on `x86_64`.
 pub(crate) fn excel_x87_div(a: f64, b: f64) -> f64 {
     #[cfg(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-count")
     ))]
@@ -882,7 +882,7 @@ pub(crate) fn excel_x87_div(a: f64, b: f64) -> f64 {
         x87::div(a, b)
     }
     #[cfg(not(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-count")
     )))]
@@ -896,7 +896,7 @@ pub(crate) fn excel_x87_div(a: f64, b: f64) -> f64 {
 /// reciprocal). Bit-exact to 64-bit Excel on `x86_64`.
 pub(crate) fn excel_x87_recip(x: f64) -> f64 {
     #[cfg(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-count")
     ))]
@@ -904,7 +904,7 @@ pub(crate) fn excel_x87_recip(x: f64) -> f64 {
         x87::recip(x)
     }
     #[cfg(not(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-count")
     )))]
@@ -919,7 +919,7 @@ pub(crate) fn excel_x87_recip(x: f64) -> f64 {
 pub(crate) fn excel_atan(x: f64) -> f64 {
     // FPATAN is one of the four: the processor answers it only where no vendor model is chosen.
     #[cfg(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-amd"),
         not(feature = "x87-intel"),
@@ -929,7 +929,7 @@ pub(crate) fn excel_atan(x: f64) -> f64 {
         x87::atan(x)
     }
     #[cfg(not(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-amd"),
         not(feature = "x87-intel"),
@@ -949,7 +949,7 @@ pub(crate) fn excel_atan_plus(ratio: f64, addend: f64) -> f64 {
 pub(crate) fn excel_atan_reduced(x: f64) -> f64 {
     // FPATAN is one of the four: the processor answers it only where no vendor model is chosen.
     #[cfg(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-amd"),
         not(feature = "x87-intel"),
@@ -959,7 +959,7 @@ pub(crate) fn excel_atan_reduced(x: f64) -> f64 {
         x87::atan_reduced(x)
     }
     #[cfg(not(all(
-        target_arch = "x86_64",
+        any(target_arch = "x86", target_arch = "x86_64"),
         not(feature = "soft-x87"),
         not(feature = "x87-amd"),
         not(feature = "x87-intel"),
@@ -1363,7 +1363,7 @@ mod tests {
     /// operation for operation, over random operands of mixed magnitudes, among which a few
     /// hundred per operation are the near-midpoint cases where the double rounding moves the
     /// result; and over operands at the ends of the binary64 range.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     /// Native-only: it runs the x87 hardware, which only x86_64 has.
     #[test]
     fn software_x87_arithmetic_matches_the_x87_hardware() {
@@ -1406,7 +1406,7 @@ mod tests {
 
     /// dc-8dg: the ATAN chains over [`Fpu`] on the hardware backend give the bits of the x87
     /// assembly they stand beside.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     /// Native-only: it runs the x87 hardware, which only x86_64 has.
     #[test]
     fn chains_on_the_hardware_backend_equal_the_x87_assembly() {
@@ -1429,7 +1429,7 @@ mod tests {
     /// dc-8dg: how often the software x87 and the hardware give different binary64 results, chain
     /// by chain, over random arguments (`SOFT87_N` per chain, 100,000 by default). Run with
     /// `cargo test -p calc-func --release --lib software_chains -- --ignored --nocapture`.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     /// Native-only: it runs the x87 hardware, which only x86_64 has.
     #[test]
     #[ignore]
@@ -1583,7 +1583,7 @@ mod tests {
         } else {
             assert!(ln_differ.is_empty(), "AMD LN differences: {ln_differ:x?}");
         }
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         for bits in LN_WITNESSES_EXACT_FYL2X_ROUNDS_THE_OTHER_WAY {
             let x = load(f64::from_bits(bits));
             let hard = Hard::fyl2x(&ext_ln2(), &x, CW);
@@ -1614,7 +1614,7 @@ mod tests {
     fn x87_cpu_expects_what_the_chosen_backend_answers() {
         let name = backend_name();
         let vendor: [u8; 12] = if name == "hard" {
-            #[cfg(target_arch = "x86_64")]
+            #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
             {
                 let leaf = core::arch::x86_64::__cpuid(0);
                 let mut vendor = [0; 12];
@@ -1623,7 +1623,7 @@ mod tests {
                 }
                 vendor
             }
-            #[cfg(not(target_arch = "x86_64"))]
+            #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
             unreachable!("Hard exists on x86_64 only")
         } else if name.ends_with("-intel") {
             *b"GenuineIntel"

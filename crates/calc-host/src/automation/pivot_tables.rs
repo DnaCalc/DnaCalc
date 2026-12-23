@@ -37,6 +37,10 @@ impl WorkbookAutomation {
         handlers.on("PivotTable", "Name", Get, Self::pivot_name);
         handlers.on("PivotTable", "PivotCache", Method, Self::pivot_cache);
         handlers.on("PivotTable", "RefreshTable", Method, Self::pivot_refresh);
+        handlers.on("PivotTable", "Location", Get, Self::pivot_location);
+        handlers.on("PivotTable", "Location", Put, Self::put_pivot_location);
+        handlers.on("PivotTable", "TableRange1", Get, |model, target, call| model.pivot_range(target, call, |table| table.area));
+        handlers.on("PivotTable", "TableRange2", Get, |model, target, call| model.pivot_range(target, call, crate::pivot::output_extent));
         handlers.on("PivotCache", "Refresh", Method, Self::pivot_refresh);
     }
 
@@ -198,6 +202,52 @@ impl WorkbookAutomation {
 
     fn pivot_name(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
         self.read_pivot(target, call, |_, table| Ok(AutoValue::text(&table.name)))
+    }
+
+    /// `PivotTable.TableRange1` and `TableRange2`: the table without and with its report filters.
+    fn pivot_range(&self, target: &ObjectRef, call: &Call<'_>, pick: impl Fn(&PivotTable) -> GridArea) -> Reply {
+        let mut area = None;
+        self.read_pivot(target, call, |_, table| {
+            area = Some(pick(table));
+            Ok(AutoValue::Empty)
+        })?;
+        let area = area.ok_or_else(gone)?;
+        self.with_target(target, |access, _| self.acquire(access, &ReferenceLike::area(area), RangeAxis::Cells))
+    }
+
+    /// Excel 16.0.20625 reads an empty text (dc-2y7n7).
+    fn pivot_location(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        self.read_pivot(target, call, |_, _| Ok(AutoValue::text("")))
+    }
+
+    /// `PivotTable.Location = "D10"` moves the table's own corner there, with its report filters above it. A text that
+    /// is not one cell in A1 form, such as `'Sheet'!R10C4`, fails with 1004 (Excel 16.0.20625, dc-2y7n7).
+    fn put_pivot_location(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [value] = call.args.as_slice() else {
+            return Err(geometry::bad_count());
+        };
+        let destination = report::text_arg(value)?;
+        self.mutate_with_owner(target, call, OWNER, |session, _| {
+            let (_, sheet, ReportItem::PivotTable(part)) = Self::report_key(target)? else {
+                return Err(geometry::type_mismatch());
+            };
+            let host = session.host();
+            let table = pivot_tables_on(host.model().definitions().pivots(), sheet)?
+                .iter()
+                .find(|table| table.part == part)
+                .ok_or_else(gone)?;
+            match host.resolve_reference_text(table.area.first(), &destination) {
+                calc_fml::reference::TextReference::Area(area) if area.cell_count() == 1 => {}
+                _ => return Err(AutoError::excel(1004, "Application-defined or object-defined error")),
+            }
+            Ok(SessionCommand::Command(WorkbookCommand::PivotMove {
+                sheet,
+                revision: host.revision().get(),
+                part: part.clone(),
+                destination: destination.clone(),
+            }))
+        })?;
+        Ok(AutoValue::Empty)
     }
 
     fn pivot_cache(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
