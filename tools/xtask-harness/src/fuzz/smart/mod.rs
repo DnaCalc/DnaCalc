@@ -11,10 +11,11 @@
 //! | [`queue`] | Which function is next |
 //! | [`store`] | What stays between runs |
 
+mod blocks;
 mod case;
-mod cover;
 mod excel;
 mod explore;
+mod fitting;
 mod make;
 mod ordinary;
 mod queue;
@@ -24,7 +25,7 @@ mod visit;
 
 use super::domain::DomainSpec;
 use make::{Maker, Taught};
-use smart_fuzz::Arms;
+use smart_fuzz::{Arms, cover};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

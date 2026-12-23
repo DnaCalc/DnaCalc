@@ -1,0 +1,97 @@
+//! The worksheet functions in the Formulas tab's menus, and entering one of them in the cell that is being typed.
+
+use crate::session::DraftInsertion;
+use crate::{Seam, Session, ViewCommand};
+use calc_catalogue::{DeclarationRef, function_categories, named};
+use dna_skin_runtime::commands::Args;
+use dna_skin_runtime::nodes::{CommandNode, NodeKind};
+use leptos::prelude::*;
+use serde_json::{Value, json};
+
+pub const ENTER: &str = "classic.enter-function";
+pub const RECENT: &str = "Recently Used";
+/// What a menu's own entry gives [`ENTER`] before its category.
+const CATEGORY: &str = "category:";
+const KEPT: usize = 10;
+
+/// The functions entered last in this window, newest first. It begins with those of the AutoSum menu.
+#[derive(Clone, Copy)]
+pub(crate) struct Recent(pub RwSignal<Vec<&'static str>>);
+
+impl Default for Recent {
+    fn default() -> Self {
+        Self(RwSignal::new(vec!["SUM", "AVERAGE", "COUNT", "MAX", "MIN"]))
+    }
+}
+
+/// The functions of a category by name, or of [`RECENT`].
+pub(crate) fn of(category: &str, recent: &[&'static str]) -> Vec<DeclarationRef> {
+    if category == RECENT {
+        return recent.iter().filter_map(|name| named(name)).collect();
+    }
+    function_categories().find(|one| one.name == category).map(|one| one.functions().collect()).unwrap_or_default()
+}
+
+fn category(node: &CommandNode) -> Option<&str> {
+    (node.command.as_deref() == Some(ENTER)).then(|| node.args.as_str()?.strip_prefix(CATEGORY)).flatten()
+}
+
+pub(crate) fn holds(tree: &[CommandNode]) -> bool {
+    tree.iter().any(|node| category(node).is_some() || holds(&node.children))
+}
+
+/// The tree with the functions of a category in place of the entry that names it.
+pub(crate) fn with_functions(tree: &[CommandNode], recent: &[&'static str]) -> Vec<CommandNode> {
+    tree.iter().map(|node| {
+        let mut node = node.clone();
+        node.children = with_functions(&node.children, recent);
+        if let Some((place, name)) = node.children.iter().enumerate().find_map(|(place, child)| Some((place, category(child)?.to_owned()))) {
+            let functions = of(&name, recent).into_iter().map(|function| CommandNode {
+                command: Some(ENTER.into()),
+                args: Value::String(function.spelling().into()),
+                ..CommandNode::of(&format!("{}.{}", node.id, function.spelling()), NodeKind::Button, function.spelling())
+            });
+            node.children.splice(place..=place, functions);
+        }
+        node
+    }).collect()
+}
+
+/// Enters a call of `function` at the caret of the draft, or starts one in the active cell. It is left open for
+/// its arguments.
+pub(crate) fn enter(session: Session, draft: Option<DraftInsertion>, function: &str) -> Result<(), String> {
+    let function = named(function).ok_or("Choose a worksheet function.")?;
+    let name = function.spelling();
+    let call = if function.arity().max == 0 { format!("{name}()") } else { format!("{name}(") };
+    match draft {
+        Some(draft) => {
+            let empty = session.edit().is_some_and(|edit| edit.text.is_empty());
+            draft.insert(session, &if empty { format!("={call}") } else { call })?;
+        }
+        None => {
+            let at = session.active().ok_or("Select a worksheet cell.")?;
+            session.begin_edit(at, Some(format!("={call}")));
+        }
+    }
+    session.local::<Recent>().0.update(|recent| {
+        recent.retain(|one| *one != name);
+        recent.insert(0, name);
+        recent.truncate(KEPT);
+    });
+    Ok(())
+}
+
+pub(crate) fn command(view: &crate::view::Scope, session: Session) -> ViewCommand {
+    ViewCommand::new(view, ENTER, "Insert a Function", &[], move |invocation| {
+        let name = invocation.args.as_str().unwrap_or_default();
+        if let Some(category) = name.strip_prefix(CATEGORY) {
+            return crate::dialogs::insert_function::open_at(session, category);
+        }
+        if !matches!(session.seam(), Seam::Idle) {
+            return Err("Finish the current edit first.".into());
+        }
+        enter(session, session.draft_insertion(), name)
+    })
+    .when(crate::dialogs::insert_function::WHEN)
+    .args(Args::Schema(json!({ "type": "string" })))
+}

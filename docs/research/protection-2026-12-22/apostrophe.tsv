@@ -1,0 +1,16 @@
+case	PrefixCharacter
+A1	[']
+A2	[]
+A1:A2	Null
+A3	[']
+A1,A3	[']
+A2:A3	Null
+empty A9	[]
+A1:A9	Null
+style Good	['] then ['], value 5 String, style Good
+style Normal	['] then ['], value 5 String, style Normal
+number format 0.00	['] then ['], value 5 String, style Normal
+number format Text	['] then ['], value 5 String, style Normal
+bold	['] then ['], value 5 String, style Normal
+ClearFormats	['] then [], value 5 String, style Normal
+copied	[']

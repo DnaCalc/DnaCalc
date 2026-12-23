@@ -41,6 +41,8 @@ struct Editing {
     draft: Option<Draft>,
     asks: Option<Asks>,
     said: Vec<String>,
+    /// The draft follows an arrangement taken from a file: at Apply the window opens on its first view.
+    from_file: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -97,7 +99,7 @@ fn would(session: Session, draft: &Draft) -> Result<WindowArrangement, String> {
 
 pub fn shown(session: Session) -> Option<Shown> {
     session.local::<Arranging>().settings.track();
-    let Editing { draft, asks, said } = state(session).get();
+    let Editing { draft, asks, said, .. } = state(session).get();
     let draft = draft?;
     let would = would(session, &draft).ok()?;
     let (stages, given, tools, changed) = held(session, |held| {
@@ -142,7 +144,8 @@ fn step(session: Session, change: impl FnOnce(&mut Draft, &WindowArrangement) ->
     let now = untrack(|| would(session, &draft))?;
     match change(&mut draft, &now) {
         Ok(said) => {
-            state.set(Editing { draft: Some(draft), asks: None, said });
+            let from_file = state.with_untracked(|now| now.from_file);
+            state.set(Editing { draft: Some(draft), asks: None, said, from_file });
             Ok(())
         }
         Err(reason) => {
@@ -166,6 +169,7 @@ pub fn follow(session: Session, preset: Option<Arrangement>) -> Result<(), Strin
         draft.follow(preset);
         Ok(Vec::new())
     })
+    .inspect(|()| state(session).update(|now| now.from_file = false))
 }
 
 /// Leaves a view out of the window, or removes one of the person's own. Where the window opens on it, the
@@ -241,7 +245,8 @@ pub fn import(session: Session, source: &str) -> Result<(), String> {
         Document::Arrangement(arrangement) => step(session, |draft, _| {
             draft.follow(Some(arrangement));
             Ok(Vec::new())
-        }),
+        })
+        .inspect(|()| state(session).update(|now| now.from_file = true)),
         Document::Page(_) => Err("A page belongs to a workbook. Try it on in the Studio.".into()),
     });
     read.inspect_err(|reason| state(session).update(|now| now.said = vec![reason.clone()]))
@@ -266,9 +271,14 @@ pub fn export(session: Session, view: Option<&ViewId>) -> Result<String, String>
     text.map_err(|error| error.to_string())
 }
 
-/// Saves the draft in one step, and the window follows it.
+/// Saves the draft in one step, and the window follows it. An arrangement that came from a file says where the
+/// window opens, and a person who brings one expects to see it: the window goes to that view at once.
 pub fn apply(session: Session) -> Result<(), String> {
     let draft = state(session).with_untracked(|now| now.draft.clone()).ok_or(CLOSED)?;
+    let opens = state(session)
+        .with_untracked(|now| now.from_file)
+        .then(|| untrack(|| would(session, &draft)).ok().and_then(|would| would.resolved.first))
+        .flatten();
     let refuse = |reason: String| {
         state(session).update(|now| now.said = reason.lines().map(str::to_owned).collect());
         reason
@@ -288,7 +298,11 @@ pub fn apply(session: Session) -> Result<(), String> {
             session.define_view(view).map_err(|reason| refuse(format!("{} · {reason}", view.name)))?;
         }
         state(session).set(Editing::default());
-        return settings(session, |settings| settings.change(|workspace| *workspace = next));
+        settings(session, |settings| settings.change(|workspace| *workspace = next))?;
+        if let Some(first) = opens {
+            session.show(first);
+        }
+        return Ok(());
     }
     state(session).set(Editing::default());
     Ok(())

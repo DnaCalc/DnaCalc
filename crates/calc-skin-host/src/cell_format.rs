@@ -138,9 +138,6 @@ fn tint(color: Option<FormatColor>) -> Option<FiniteNumber> {
 
 fn edge(stroke: Option<EdgeStroke>) -> Result<Option<EdgeChange>, Refusal> {
     let Some(stroke) = stroke else { return Ok(None) };
-    if matches!(stroke.color, FormatColor::Theme { tint, .. } if tint != 0) {
-        return Err(unavailable(OWNER, "Format Cells: borders in a tinted theme color"));
-    }
     if stroke.line == BorderLine::None {
         return Ok(Some(EdgeChange {
             line: Some(EdgeLine::None),
@@ -153,6 +150,7 @@ fn edge(stroke: Option<EdgeStroke>) -> Result<Option<EdgeChange>, Refusal> {
         line: Some(line),
         weight,
         color: Some(fill_color(stroke.color)),
+        tint: tint(Some(stroke.color)),
     }))
 }
 
