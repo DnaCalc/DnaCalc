@@ -6,8 +6,9 @@
  *   Windows : cl /LD addin.c        (windows.h supplies the types below; Excel12v comes from the host)
  *   Linux   : cc -shared -fPIC -fshort-wchar -Icrates/calc-xll-abi/include addin.c xlcall.c
  * Where windows.h is absent this header defines the few windows.h names the XLL source leans on.
- * `-fshort-wchar` keeps wchar_t 16 bits, so XCHAR, L"..." literals and wcslen mean what they do on
- * Windows. A Windows PE .xll is never loaded off Windows; a recompiled source is.
+ * `-fshort-wchar` keeps wchar_t 16 bits, so XCHAR and L"..." literals mean what they do on Windows; the C
+ * library does not follow, so use xlcall_wcslen below and not wcslen.
+ * A Windows PE .xll is never loaded off Windows; a recompiled source is.
  */
 #ifndef DNACALC_XLCALL_H
 #define DNACALC_XLCALL_H
@@ -1088,10 +1089,14 @@ typedef int (*DnaCalcMdCallBack12)(int xlfn, int count, LPXLOPER12 *opers, LPXLO
 EXPORT void DnaCalcBindMdCallBack12(DnaCalcMdCallBack12 callback);
 #endif
 
-/* The C library's wcslen assumes a 32-bit wchar_t off Windows; this one counts XCHAR units. */
+/*
+ * The C library's wcslen assumes a 32-bit wchar_t off Windows; this one counts XCHAR units. The
+ * characters are read as volatile because Clang 22 and later otherwise turn the loop into a call of wcslen.
+ */
 static inline size_t xlcall_wcslen(const XCHAR *chars) {
+    const volatile XCHAR *each = chars;
     size_t length = 0;
-    while (chars[length]) length++;
+    while (each[length]) length++;
     return length;
 }
 

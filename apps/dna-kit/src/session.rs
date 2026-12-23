@@ -795,6 +795,12 @@ impl Session {
         self.peek(|client| client.seam().clone())
     }
 
+    /// The question that waits before a sheet is deleted. [`Self::apply_review`] deletes it, [`Self::cancel`] keeps it.
+    pub fn reviewed_deletion(self) -> Option<String> {
+        self.seam.track();
+        self.peek(Client::reviewed_deletion)
+    }
+
     pub fn notice(self) -> String {
         self.notice.track();
         self.edit.track();

@@ -152,3 +152,37 @@ fn the_c_addin_fixture_compiles_unchanged_for_this_platform() {
     assert!(build.status.success(), "{}", String::from_utf8_lossy(&build.stderr));
     assert!(library.is_file());
 }
+
+/// dc-abvpr: an optimising compiler must not turn the header's xlcall_wcslen into the C library's wcslen,
+/// which reads 4-byte characters here (Clang 22 and 23 did). Native-only: runs the system C compiler; `CC` picks another.
+#[test]
+fn the_length_of_a_text_is_counted_in_its_own_characters_when_optimised() {
+    let dir = std::env::temp_dir().join(format!("xlcall-length-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("length.c");
+    std::fs::write(
+        &source,
+        r#"#include "xlcall.h"
+size_t wcslen(const wchar_t *chars) { (void)chars; return 99; }
+__attribute__((noinline)) size_t count(const XCHAR *chars) { return xlcall_wcslen(chars); }
+int main(int argc, char **argv) {
+    (void)argv;
+    return argc == 1 && count(L"hello") == 5 && count(L"") == 0 && count(L"h\xe9llo\x4e2d") == 6 ? 0 : 1;
+}
+"#,
+    )
+    .unwrap();
+    for level in ["-O0", "-O2", "-O3"] {
+        let program = dir.join(format!("length{level}"));
+        let build = Command::new(compiler())
+            .args(["-std=c11", level, "-Wall", "-Wextra", "-Werror", "-fshort-wchar", "-I"])
+            .arg(include_dir())
+            .arg(&source)
+            .arg("-o")
+            .arg(&program)
+            .output()
+            .expect("a C compiler (cc) is required for the portable header test");
+        assert!(build.status.success(), "{level}: {}", String::from_utf8_lossy(&build.stderr));
+        assert!(Command::new(&program).status().unwrap().success(), "{level}");
+    }
+}
