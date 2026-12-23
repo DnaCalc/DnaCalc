@@ -117,11 +117,7 @@
    "image": "border-right"
   },
   "BorderStyle": {
-   "kind": "button",
-   "missing": {
-    "owner": "dc-coi23",
-    "reason": "Not modelled yet"
-   }
+   "kind": "menu"
   },
   "BorderThickBottom": {
    "kind": "button",
@@ -273,6 +269,11 @@
   "ConditionalFormattingClearSheet": {
    "kind": "button",
    "command": "grid.clear-sheet-rules"
+  },
+  "ConditionalFormattingClearTable": {
+   "kind": "button",
+   "command": "grid.clear-table-rules",
+   "state": "table"
   },
   "ConditionalFormattingColorScalesGallery": {
    "kind": "menu"
@@ -1314,12 +1315,42 @@
   "TabView": {
    "kind": "tab"
   },
+  "TableColumnsDeleteExcel": {
+   "kind": "button",
+   "command": "grid.delete-table-columns",
+   "state": "table-delete-columns"
+  },
+  "TableColumnsInsertLeftExcel": {
+   "kind": "button",
+   "command": "grid.insert-table-columns",
+   "state": "table-columns-left"
+  },
+  "TableColumnsInsertRightExcel": {
+   "kind": "button",
+   "command": "grid.insert-table-column-right",
+   "state": "table-column-right"
+  },
   "TableDeleteRowsAndColumnsMenu": {
    "kind": "menu"
   },
   "TableInsertExcel": {
    "kind": "button",
    "command": "classic.create-table"
+  },
+  "TableRowsDeleteExcel": {
+   "kind": "button",
+   "command": "grid.delete-table-rows",
+   "state": "table-delete-rows"
+  },
+  "TableRowsInsertAboveExcel": {
+   "kind": "button",
+   "command": "grid.insert-table-rows",
+   "state": "table-rows-above"
+  },
+  "TableRowsInsertBelowExcel": {
+   "kind": "button",
+   "command": "grid.insert-table-row-below",
+   "state": "table-row-below"
   },
   "TellMe": {
    "kind": "button",
@@ -2077,6 +2108,360 @@
    "label": "Table Style Medium 2",
    "command": "grid.table-style",
    "args": "TableStyleMedium2"
+  },
+  "BorderDrawLine": {
+   "kind": "toggle",
+   "command": "grid.draw-border",
+   "state": "draw-border",
+   "image": "draw-border"
+  },
+  "BorderDrawGrid": {
+   "kind": "toggle",
+   "command": "grid.draw-border-grid",
+   "state": "draw-border-grid",
+   "image": "draw-border-grid"
+  },
+  "BorderErase": {
+   "kind": "toggle",
+   "command": "grid.erase-border",
+   "state": "erase-border",
+   "image": "erase-border"
+  },
+  "BorderColorPickerExcel": {
+   "kind": "menu"
+  },
+  "dna:border-color.automatic": {
+   "kind": "button",
+   "label": "Automatic",
+   "command": "grid.border-line-color",
+   "args": "automatic"
+  },
+  "dna:border-color.dark-red": {
+   "kind": "button",
+   "label": "Dark Red",
+   "command": "grid.border-line-color",
+   "args": "#C00000",
+   "image": "#C00000"
+  },
+  "dna:border-color.red": {
+   "kind": "button",
+   "label": "Red",
+   "command": "grid.border-line-color",
+   "args": "#FF0000",
+   "image": "#FF0000"
+  },
+  "dna:border-color.orange": {
+   "kind": "button",
+   "label": "Orange",
+   "command": "grid.border-line-color",
+   "args": "#FFC000",
+   "image": "#FFC000"
+  },
+  "dna:border-color.yellow": {
+   "kind": "button",
+   "label": "Yellow",
+   "command": "grid.border-line-color",
+   "args": "#FFFF00",
+   "image": "#FFFF00"
+  },
+  "dna:border-color.light-green": {
+   "kind": "button",
+   "label": "Light Green",
+   "command": "grid.border-line-color",
+   "args": "#92D050",
+   "image": "#92D050"
+  },
+  "dna:border-color.green": {
+   "kind": "button",
+   "label": "Green",
+   "command": "grid.border-line-color",
+   "args": "#00B050",
+   "image": "#00B050"
+  },
+  "dna:border-color.light-blue": {
+   "kind": "button",
+   "label": "Light Blue",
+   "command": "grid.border-line-color",
+   "args": "#00B0F0",
+   "image": "#00B0F0"
+  },
+  "dna:border-color.blue": {
+   "kind": "button",
+   "label": "Blue",
+   "command": "grid.border-line-color",
+   "args": "#0070C0",
+   "image": "#0070C0"
+  },
+  "dna:border-color.dark-blue": {
+   "kind": "button",
+   "label": "Dark Blue",
+   "command": "grid.border-line-color",
+   "args": "#002060",
+   "image": "#002060"
+  },
+  "dna:border-color.purple": {
+   "kind": "button",
+   "label": "Purple",
+   "command": "grid.border-line-color",
+   "args": "#7030A0",
+   "image": "#7030A0"
+  },
+  "dna:border-line.none": {
+   "kind": "button",
+   "label": "No Border",
+   "command": "grid.border-line-style",
+   "args": "none"
+  },
+  "dna:border-line.hair": {
+   "kind": "button",
+   "label": "Hair",
+   "command": "grid.border-line-style",
+   "args": "hair",
+   "image": "line-hair"
+  },
+  "dna:border-line.dotted": {
+   "kind": "button",
+   "label": "Dotted",
+   "command": "grid.border-line-style",
+   "args": "dotted",
+   "image": "line-dotted"
+  },
+  "dna:border-line.dashDotDot": {
+   "kind": "button",
+   "label": "Dash Dot Dot",
+   "command": "grid.border-line-style",
+   "args": "dashDotDot",
+   "image": "line-dashDotDot"
+  },
+  "dna:border-line.dashDot": {
+   "kind": "button",
+   "label": "Dash Dot",
+   "command": "grid.border-line-style",
+   "args": "dashDot",
+   "image": "line-dashDot"
+  },
+  "dna:border-line.dashed": {
+   "kind": "button",
+   "label": "Dashed",
+   "command": "grid.border-line-style",
+   "args": "dashed",
+   "image": "line-dashed"
+  },
+  "dna:border-line.thin": {
+   "kind": "button",
+   "label": "Thin",
+   "command": "grid.border-line-style",
+   "args": "thin",
+   "image": "line-thin"
+  },
+  "dna:border-line.mediumDashDotDot": {
+   "kind": "button",
+   "label": "Medium Dash Dot Dot",
+   "command": "grid.border-line-style",
+   "args": "mediumDashDotDot",
+   "image": "line-mediumDashDotDot"
+  },
+  "dna:border-line.slantDashDot": {
+   "kind": "button",
+   "label": "Slant Dash Dot",
+   "command": "grid.border-line-style",
+   "args": "slantDashDot",
+   "image": "line-slantDashDot"
+  },
+  "dna:border-line.mediumDashDot": {
+   "kind": "button",
+   "label": "Medium Dash Dot",
+   "command": "grid.border-line-style",
+   "args": "mediumDashDot",
+   "image": "line-mediumDashDot"
+  },
+  "dna:border-line.mediumDashed": {
+   "kind": "button",
+   "label": "Medium Dashed",
+   "command": "grid.border-line-style",
+   "args": "mediumDashed",
+   "image": "line-mediumDashed"
+  },
+  "dna:border-line.medium": {
+   "kind": "button",
+   "label": "Medium",
+   "command": "grid.border-line-style",
+   "args": "medium",
+   "image": "line-medium"
+  },
+  "dna:border-line.thick": {
+   "kind": "button",
+   "label": "Thick",
+   "command": "grid.border-line-style",
+   "args": "thick",
+   "image": "line-thick"
+  },
+  "dna:border-line.double": {
+   "kind": "button",
+   "label": "Double",
+   "command": "grid.border-line-style",
+   "args": "double",
+   "image": "line-double"
+  },
+  "FunctionWizard": {
+   "kind": "button",
+   "command": "classic.insert-function",
+   "image": "insert-function"
+  },
+  "AutoSumMoreFunctions": {
+   "kind": "button",
+   "command": "classic.insert-function"
+  },
+  "FormulaMoreFunctionsMenu": {
+   "kind": "menu",
+   "image": "functions-more"
+  },
+  "FunctionsRecentlyUsedtInsertGallery": {
+   "kind": "menu",
+   "image": "functions-recent"
+  },
+  "dna:functions.recent": {
+   "kind": "button",
+   "label": "Recently Used Functions",
+   "command": "classic.enter-function",
+   "args": "category:Recently Used"
+  },
+  "FunctionsFinancialInsertGallery": {
+   "kind": "menu",
+   "image": "functions-financial"
+  },
+  "dna:functions.financial": {
+   "kind": "button",
+   "label": "Financial Functions",
+   "command": "classic.enter-function",
+   "args": "category:Financial"
+  },
+  "FunctionsLogicalInsertGallery": {
+   "kind": "menu",
+   "image": "functions-logical"
+  },
+  "dna:functions.logical": {
+   "kind": "button",
+   "label": "Logical Functions",
+   "command": "classic.enter-function",
+   "args": "category:Logical"
+  },
+  "FunctionsTextInsertGallery": {
+   "kind": "menu",
+   "image": "functions-text"
+  },
+  "dna:functions.text": {
+   "kind": "button",
+   "label": "Text Functions",
+   "command": "classic.enter-function",
+   "args": "category:Text"
+  },
+  "FunctionsDateTimeInsertGallery": {
+   "kind": "menu",
+   "image": "functions-date"
+  },
+  "dna:functions.date-time": {
+   "kind": "button",
+   "label": "Date & Time Functions",
+   "command": "classic.enter-function",
+   "args": "category:Date & Time"
+  },
+  "FunctionsLookupReferenceInsertGallery": {
+   "kind": "menu",
+   "image": "functions-lookup"
+  },
+  "dna:functions.lookup-reference": {
+   "kind": "button",
+   "label": "Lookup & Reference Functions",
+   "command": "classic.enter-function",
+   "args": "category:Lookup & Reference"
+  },
+  "FunctionsMathTrigInsertGallery": {
+   "kind": "menu",
+   "image": "functions-math"
+  },
+  "dna:functions.math-trig": {
+   "kind": "button",
+   "label": "Math & Trig Functions",
+   "command": "classic.enter-function",
+   "args": "category:Math & Trig"
+  },
+  "FunctionsStatisticalInsertGallery": {
+   "kind": "menu"
+  },
+  "dna:functions.statistical": {
+   "kind": "button",
+   "label": "Statistical Functions",
+   "command": "classic.enter-function",
+   "args": "category:Statistical"
+  },
+  "FunctionsEngineeringInsertGallery": {
+   "kind": "menu"
+  },
+  "dna:functions.engineering": {
+   "kind": "button",
+   "label": "Engineering Functions",
+   "command": "classic.enter-function",
+   "args": "category:Engineering"
+  },
+  "FunctionsCubeInsertGallery": {
+   "kind": "menu"
+  },
+  "dna:functions.cube": {
+   "kind": "button",
+   "label": "Cube Functions",
+   "command": "classic.enter-function",
+   "args": "category:Cube"
+  },
+  "FunctionsInformationInsertGallery": {
+   "kind": "menu"
+  },
+  "dna:functions.information": {
+   "kind": "button",
+   "label": "Information Functions",
+   "command": "classic.enter-function",
+   "args": "category:Information"
+  },
+  "FunctionsCompatibility": {
+   "kind": "menu"
+  },
+  "dna:functions.compatibility": {
+   "kind": "button",
+   "label": "Compatibility Functions",
+   "command": "classic.enter-function",
+   "args": "category:Compatibility"
+  },
+  "FunctionsWebInsertGallery": {
+   "kind": "menu"
+  },
+  "dna:functions.web": {
+   "kind": "button",
+   "label": "Web Functions",
+   "command": "classic.enter-function",
+   "args": "category:Web"
+  },
+  "CalculationOptionsAutomatically": {
+   "kind": "toggle",
+   "command": "calc.automatic",
+   "state": "calculation:automatic"
+  },
+  "CalculationOptionsAutomaticallyExceptDataTables": {
+   "kind": "toggle",
+   "command": "calc.partial",
+   "state": "calculation:partial"
+  },
+  "CalculationOptionsManuallly": {
+   "kind": "toggle",
+   "command": "calc.manual",
+   "state": "calculation:manual"
+  },
+  "CalculationOptionsMenu": {
+   "kind": "menu",
+   "image": "calculation-options"
+  },
+  "BorderMoreColorsDialog": {
+   "kind": "button",
+   "command": "classic.border-colors"
   }
  },
  "backstage": [
@@ -2276,6 +2661,138 @@
         {
          "key": "h-b-u",
          "ref": "BorderTopAndDoubleBottom"
+        },
+        {
+         "key": "h-b-w",
+         "ref": "BorderDrawLine"
+        },
+        {
+         "key": "h-b-g",
+         "ref": "BorderDrawGrid"
+        },
+        {
+         "key": "h-b-e",
+         "ref": "BorderErase"
+        },
+        {
+         "key": "h-b-i",
+         "ref": "BorderColorPickerExcel",
+         "children": [
+          {
+           "key": "h-b-i.automatic",
+           "ref": "dna:border-color.automatic"
+          },
+          {
+           "key": "h-b-i.dark-red",
+           "ref": "dna:border-color.dark-red"
+          },
+          {
+           "key": "h-b-i.red",
+           "ref": "dna:border-color.red"
+          },
+          {
+           "key": "h-b-i.orange",
+           "ref": "dna:border-color.orange"
+          },
+          {
+           "key": "h-b-i.yellow",
+           "ref": "dna:border-color.yellow"
+          },
+          {
+           "key": "h-b-i.light-green",
+           "ref": "dna:border-color.light-green"
+          },
+          {
+           "key": "h-b-i.green",
+           "ref": "dna:border-color.green"
+          },
+          {
+           "key": "h-b-i.light-blue",
+           "ref": "dna:border-color.light-blue"
+          },
+          {
+           "key": "h-b-i.blue",
+           "ref": "dna:border-color.blue"
+          },
+          {
+           "key": "h-b-i.dark-blue",
+           "ref": "dna:border-color.dark-blue"
+          },
+          {
+           "key": "h-b-i.purple",
+           "ref": "dna:border-color.purple"
+          },
+          {
+           "key": "h-b-i-m",
+           "ref": "BorderMoreColorsDialog"
+          }
+         ]
+        },
+        {
+         "key": "h-b-y",
+         "ref": "BorderStyle",
+         "children": [
+          {
+           "key": "h-b-y.none",
+           "ref": "dna:border-line.none"
+          },
+          {
+           "key": "h-b-y.hair",
+           "ref": "dna:border-line.hair"
+          },
+          {
+           "key": "h-b-y.dotted",
+           "ref": "dna:border-line.dotted"
+          },
+          {
+           "key": "h-b-y.dashDotDot",
+           "ref": "dna:border-line.dashDotDot"
+          },
+          {
+           "key": "h-b-y.dashDot",
+           "ref": "dna:border-line.dashDot"
+          },
+          {
+           "key": "h-b-y.dashed",
+           "ref": "dna:border-line.dashed"
+          },
+          {
+           "key": "h-b-y.thin",
+           "ref": "dna:border-line.thin"
+          },
+          {
+           "key": "h-b-y.mediumDashDotDot",
+           "ref": "dna:border-line.mediumDashDotDot"
+          },
+          {
+           "key": "h-b-y.slantDashDot",
+           "ref": "dna:border-line.slantDashDot"
+          },
+          {
+           "key": "h-b-y.mediumDashDot",
+           "ref": "dna:border-line.mediumDashDot"
+          },
+          {
+           "key": "h-b-y.mediumDashed",
+           "ref": "dna:border-line.mediumDashed"
+          },
+          {
+           "key": "h-b-y.medium",
+           "ref": "dna:border-line.medium"
+          },
+          {
+           "key": "h-b-y.thick",
+           "ref": "dna:border-line.thick"
+          },
+          {
+           "key": "h-b-y.double",
+           "ref": "dna:border-line.double"
+          }
+         ]
+        },
+        {
+         "key": "h-b-m",
+         "ref": "BordersMoreDialog"
         }
        ]
       },
@@ -2716,6 +3233,22 @@
         {
          "key": "h-i-c",
          "ref": "SheetColumnsInsert"
+        },
+        {
+         "key": "TabHome.GroupCells.InsertCellstMenu.TableRowsInsertAboveExcel",
+         "ref": "TableRowsInsertAboveExcel"
+        },
+        {
+         "key": "TabHome.GroupCells.InsertCellstMenu.TableRowsInsertBelowExcel",
+         "ref": "TableRowsInsertBelowExcel"
+        },
+        {
+         "key": "TabHome.GroupCells.InsertCellstMenu.TableColumnsInsertLeftExcel",
+         "ref": "TableColumnsInsertLeftExcel"
+        },
+        {
+         "key": "TabHome.GroupCells.InsertCellstMenu.TableColumnsInsertRightExcel",
+         "ref": "TableColumnsInsertRightExcel"
         }
        ]
       },
@@ -2734,6 +3267,14 @@
         {
          "key": "h-d-c",
          "ref": "SheetColumnsDelete"
+        },
+        {
+         "key": "TabHome.GroupCells.TableDeleteRowsAndColumnsMenu.TableRowsDeleteExcel",
+         "ref": "TableRowsDeleteExcel"
+        },
+        {
+         "key": "TabHome.GroupCells.TableDeleteRowsAndColumnsMenu.TableColumnsDeleteExcel",
+         "ref": "TableColumnsDeleteExcel"
         }
        ]
       },
@@ -3086,6 +3627,200 @@
    "key": "m",
    "ref": "TabFormulas",
    "children": [
+    {
+     "key": "TabFormulas.GroupFunctionLibrary",
+     "ref": "GroupFunctionLibrary",
+     "children": [
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsRecentlyUsedtInsertGallery",
+       "ref": "FunctionsRecentlyUsedtInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsRecentlyUsedtInsertGallery.recent",
+         "ref": "dna:functions.recent"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsRecentlyUsedtInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsFinancialInsertGallery",
+       "ref": "FunctionsFinancialInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsFinancialInsertGallery.financial",
+         "ref": "dna:functions.financial"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsFinancialInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsLogicalInsertGallery",
+       "ref": "FunctionsLogicalInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsLogicalInsertGallery.logical",
+         "ref": "dna:functions.logical"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsLogicalInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsTextInsertGallery",
+       "ref": "FunctionsTextInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsTextInsertGallery.text",
+         "ref": "dna:functions.text"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsTextInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsDateTimeInsertGallery",
+       "ref": "FunctionsDateTimeInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsDateTimeInsertGallery.date-time",
+         "ref": "dna:functions.date-time"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsDateTimeInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsLookupReferenceInsertGallery",
+       "ref": "FunctionsLookupReferenceInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsLookupReferenceInsertGallery.lookup-reference",
+         "ref": "dna:functions.lookup-reference"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsLookupReferenceInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery",
+       "ref": "FunctionsMathTrigInsertGallery",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.math-trig",
+         "ref": "dna:functions.math-trig"
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FunctionsMathTrigInsertGallery.FunctionWizard",
+         "ref": "FunctionWizard"
+        }
+       ]
+      },
+      {
+       "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu",
+       "ref": "FormulaMoreFunctionsMenu",
+       "children": [
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsStatisticalInsertGallery",
+         "ref": "FunctionsStatisticalInsertGallery",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsStatisticalInsertGallery.statistical",
+           "ref": "dna:functions.statistical"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsStatisticalInsertGallery.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsEngineeringInsertGallery",
+         "ref": "FunctionsEngineeringInsertGallery",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsEngineeringInsertGallery.engineering",
+           "ref": "dna:functions.engineering"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsEngineeringInsertGallery.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCubeInsertGallery",
+         "ref": "FunctionsCubeInsertGallery",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCubeInsertGallery.cube",
+           "ref": "dna:functions.cube"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCubeInsertGallery.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsInformationInsertGallery",
+         "ref": "FunctionsInformationInsertGallery",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsInformationInsertGallery.information",
+           "ref": "dna:functions.information"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsInformationInsertGallery.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCompatibility",
+         "ref": "FunctionsCompatibility",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCompatibility.compatibility",
+           "ref": "dna:functions.compatibility"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsCompatibility.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        },
+        {
+         "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsWebInsertGallery",
+         "ref": "FunctionsWebInsertGallery",
+         "children": [
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsWebInsertGallery.web",
+           "ref": "dna:functions.web"
+          },
+          {
+           "key": "TabFormulas.GroupFunctionLibrary.FormulaMoreFunctionsMenu.FunctionsWebInsertGallery.FunctionWizard",
+           "ref": "FunctionWizard"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
     {
      "key": "TabFormulas.GroupNamedCells",
      "ref": "GroupNamedCells",

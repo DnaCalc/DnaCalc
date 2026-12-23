@@ -5360,6 +5360,37 @@ fn dc_sei2d__hidden_headings_are_told_and_saved() {
     assert!(hidden(&opened, sheet));
 }
 
+/// Manual calculation leaves the total as it was until Automatic comes back, and the file keeps the choice.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__calculation_options_are_told_followed_and_saved() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    let mode = |host: &SkinHost| ask(&port(host), query::Summary).calculation;
+    let total = || ask(&operator, query::Cells { interest: Interest::Area(Area(at(2), at(2))) }).cells.remove(0).text;
+    assert_eq!(mode(&host), Some(calc_skin::CalculationMode::Automatic));
+    operator.commit(batch(1, vec![enter(at(1), "3"), enter(at(2), "=A1*2")])).unwrap();
+    for (id, chosen, entry, shown) in [
+        (2, calc_skin::CalculationMode::Manual, "4", "6"),
+        (3, calc_skin::CalculationMode::ExceptTables, "5", "10"),
+        (4, calc_skin::CalculationMode::Manual, "6", "10"),
+    ] {
+        operator.run(Operation::SetCalculation(chosen)).unwrap();
+        assert_eq!(mode(&host), Some(chosen));
+        operator.commit(batch(id, vec![enter(at(1), entry)])).unwrap();
+        assert_eq!(total(), shown, "{chosen:?}");
+    }
+    let saved = host.with_session(SelectionCause::Open, |session| {
+        let mut bytes = Vec::new();
+        session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+        bytes
+    });
+    assert_eq!(mode(&object_fixture(&saved).0), Some(calc_skin::CalculationMode::Manual));
+    operator.run(Operation::SetCalculation(calc_skin::CalculationMode::Automatic)).unwrap();
+    assert_eq!(total(), "12");
+}
+
 /// An opened rule's format is edited in one part, and the rest stays as the file has it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -5410,8 +5441,8 @@ fn editing_one_part_of_a_rules_format_keeps_the_others_and_its_neighbours() {
     assert_eq!((cell.display_fill(), cell.font_effects.bold), (Some([0x83, 0xCC, 0xEB]), true));
 }
 
-/// A color chosen from the theme's palette draws as its swatch, stays a theme color in the file, and a tinted one
-/// is refused for a border line.
+/// A color chosen from the theme's palette draws as its swatch, stays a theme color in the file, also on a
+/// border.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_coi23__a_theme_color_fills_a_cell_and_colors_its_text() {
@@ -5457,9 +5488,15 @@ fn dc_coi23__a_theme_color_fills_a_cell_and_colors_its_text() {
         },
         ..Default::default()
     };
-    operator.commit(format_cells(4, stamp(), vec![Area(at, at)], line(0))).unwrap();
-    let refused = operator.commit(format_cells(5, stamp(), vec![Area(at, at)], line(8191)));
-    assert!(matches!(refused, Err(Refusal::NotModelled { .. })), "{refused:?}");
+    let (tinted, _) = chosen(2, 4);
+    let FormatColor::Theme { tint, .. } = tinted else { panic!("a theme color") };
+    for (id, tint) in [(4, 0), (5, tint)] {
+        operator.commit(format_cells(id, stamp(), vec![Area(at, at)], line(tint))).unwrap();
+        let left = host.with_session(SelectionCause::Open, |session| {
+            session.host().styles().borders.iter().filter_map(|border| border.left.as_ref()?.color.clone()).next_back()
+        }).expect("a border color");
+        assert_eq!((left.theme.as_deref(), left.tint.is_some()), (Some("4"), tint != 0));
+    }
 }
 
 /// Each entry of the Clear menu takes only its own part of A1, leaves A2 as it is, and is one Undo.
@@ -6387,6 +6424,76 @@ fn dc_s9mzo__format_as_table_and_cell_styles() {
     assert!(apply(9, "No Such Style").is_err());
     operator.run(Operation::Undo).unwrap();
     assert_eq!(shown().2, "50%");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_coi23__table_rows_and_columns_come_and_go_in_the_table_alone() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    // A table in A1:C4 whose last column is calculated, a cell under it and one beside it.
+    let mut data = batch(1, vec![
+        enter(at(1, 1), "Item"), enter(at(1, 2), "Qty"), enter(at(1, 3), "Double"),
+        enter(at(2, 1), "a"), enter(at(2, 2), "1"), enter(at(3, 1), "b"), enter(at(3, 2), "2"),
+        enter(at(4, 1), "c"), enter(at(4, 2), "3"),
+        enter(at(6, 1), "under"), enter(at(3, 5), "beside"), enter(at(8, 5), "=B4"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(4, 3)), headers: true, style: None })).unwrap();
+    host.with_session(SelectionCause::Open, |session| {
+        let revision = session.host().revision().get();
+        let part = session.host().model().definitions().tables()[0].part.clone();
+        let change = calc_host::TableChange::CalculatedColumn { part, column: 3, formula: Some("[@Qty]*2".into()) };
+        let receipt = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Table { revision, change }));
+        assert!(receipt.accepted(), "{receipt:?}");
+    });
+    while host.advance() {}
+    let text = |row, column| {
+        while host.advance() {}
+        ask(&operator, query::Cells { interest: Interest::Area(Area(at(1, 1), at(12, 8))) })
+            .cells.into_iter().find(|cell| cell.at == at(row, column)).map(|cell| cell.text).unwrap_or_default()
+    };
+    let whole = || ask(&operator, query::Geometry { sheet }).table_bounds[0].0;
+    let shift = |number, top: (u32, u32), bottom: (u32, u32), shift| operator.commit(revised(number, stamp(), ModelChange::ShiftTable {
+        selected: Area(at(top.0, top.1), at(bottom.0, bottom.1)), shift,
+    }));
+    assert_eq!(text(4, 3), "6");
+
+    // Two rows above the second data row: the rows under the table's columns move, the cells beside it stay.
+    shift(3, (3, 1), (4, 2), TableShift::RowsAbove).unwrap();
+    assert_eq!(whole(), Area(at(1, 1), at(6, 3)));
+    assert_eq!([text(2, 1), text(3, 1), text(5, 1), text(6, 1), text(8, 1)], ["a", "", "b", "c", "under"]);
+    assert_eq!([text(3, 5), text(8, 5)], ["beside", "3"]);
+    // The new rows have the calculated column's formula.
+    assert_eq!([text(3, 3), text(4, 3), text(6, 3)], ["0", "0", "6"]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((whole(), text(3, 1), text(6, 1)), (Area(at(1, 1), at(4, 3)), "b".into(), "under".into()));
+
+    // One row under the last, and only from there.
+    assert!(shift(4, (3, 1), (3, 1), TableShift::RowBelow).is_err());
+    shift(5, (4, 1), (4, 1), TableShift::RowBelow).unwrap();
+    assert_eq!((whole(), text(5, 3), text(7, 1)), (Area(at(1, 1), at(5, 3)), "0".into(), "under".into()));
+    // Rows go, but never the header nor all of them.
+    shift(6, (4, 2), (5, 2), TableShift::DeleteRows).unwrap();
+    assert_eq!((whole(), text(3, 1), text(5, 1)), (Area(at(1, 1), at(3, 3)), "b".into(), "under".into()));
+    assert!(shift(7, (1, 1), (2, 1), TableShift::DeleteRows).is_err());
+    assert!(shift(8, (2, 1), (3, 1), TableShift::DeleteRows).is_err());
+
+    // Two columns to the left of Qty get names; the cell beside the table moves along in the table's rows.
+    shift(9, (2, 2), (2, 3), TableShift::ColumnsLeft).unwrap();
+    assert_eq!(whole(), Area(at(1, 1), at(3, 5)));
+    assert_eq!([text(1, 1), text(1, 2), text(1, 3), text(1, 4), text(1, 5)], ["Item", "Column1", "Column2", "Qty", "Double"]);
+    assert_eq!([text(3, 5), text(3, 7)], ["4", "beside"]);
+    assert!(shift(10, (2, 1), (2, 1), TableShift::ColumnRight).is_err());
+    shift(11, (2, 2), (2, 3), TableShift::DeleteColumns).unwrap();
+    assert_eq!((whole(), text(1, 2), text(3, 3), text(3, 5)), (Area(at(1, 1), at(3, 3)), "Qty".into(), "4".into(), "beside".into()));
+    shift(12, (2, 3), (2, 3), TableShift::ColumnRight).unwrap();
+    assert_eq!((whole(), text(1, 4)), (Area(at(1, 1), at(3, 4)), "Column1".into()));
+    assert!(shift(13, (2, 1), (2, 4), TableShift::DeleteColumns).is_err());
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1506,6 +1506,8 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-ribbon .dna-bar-menu[data-palette] { grid-template-columns: repeat(10, max-content); }
 .dna-bar-menu[data-palette] > .dna-bar-separator { grid-column: 1 / -1; font-size: 0.8rem; }
 .dna-bar-menu[data-palette] > .dna-bar-entry:not(:has(> .dna-bar-item > .dna-bar-swatch)) { grid-column: 1 / -1; }
+/* A menu of many entries, as the functions of a category, scrolls. */
+.dna-bar-menu[data-long] { max-block-size: min(34rem, 70vh); overflow-y: auto; }
 /* A gallery of styles: small pictures of tables seven to a row, or the names of the cell styles six to a row. */
 .dna-bar-menu[data-gallery] { gap: 0.15rem; min-inline-size: 0; max-block-size: min(34rem, 70vh); overflow-y: auto; }
 .dna-bar-menu[data-gallery=tables] { grid-template-columns: repeat(7, max-content); }
@@ -1517,7 +1519,9 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-style-table { inline-size: 3.6rem; block-size: 2.5rem; background: #fff; shape-rendering: crispEdges; }
 .dna-style-cell { display: block; font-size: 0.8rem; overflow: hidden; padding: 0.15rem 0.3rem; background: #fff; color: #000; text-align: start; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
 .dna-style-table[data-chosen], .dna-style-cell[data-chosen] { outline: 2px solid var(--dna-accent-ink); }
+.dna-bar-line { display: block; block-size: 7px; inline-size: 80px; margin: 0.2rem 0.3rem; }
 .dna-bar-menu .dna-bar-entry { display: flex; }
+.dna-bar-menu .dna-bar-entry[hidden] { display: none; }
 .dna-bar-menu .dna-bar-item { flex: 1; }
 .dna-bar-menu .dna-bar-separator { border-inline-start: 0; border-block-start: 1px solid var(--dna-ink-3); margin: 0.2rem 0; }
 .dna-bar-menu .dna-bar-menu { inset-block-start: 0; inset-inline-start: 100%; }

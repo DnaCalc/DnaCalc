@@ -47,6 +47,8 @@ pub struct EdgeChange {
     pub weight: Option<EdgeWeight>,
     /// New colour.
     pub color: Option<FillColor>,
+    /// The tint of a theme colour, from -1 to 1.
+    pub tint: Option<crate::FiniteNumber>,
 }
 
 /// Changes to individual cell edges, leaving other edges alone.
@@ -204,7 +206,10 @@ pub(crate) fn apply_edge(edge: &mut Option<BorderEdge>, change: &EdgeChange) -> 
         });
     }
     if let Some(color) = &change.color {
-        let color = color.style()?;
+        let mut color = color.style()?;
+        if let Some(tint) = change.tint {
+            crate::format::apply_color_tint(color.as_mut(), tint)?;
+        }
         edge.as_mut().expect("edge drawn").color = color;
     }
     Ok(())
