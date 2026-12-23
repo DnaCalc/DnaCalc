@@ -246,6 +246,7 @@ pub fn xltype_name(xltype: u32) -> String {
 pub fn callback_name(function: i32) -> String {
     let special = match function {
         XL_UDF => "xlUDF",
+        XL_DNA_OBJECT => "xlDnaObject",
         XL_FREE_FN => "xlFree",
         XL_STACK => "xlStack",
         XL_COERCE => "xlCoerce",

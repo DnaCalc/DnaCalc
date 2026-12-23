@@ -229,12 +229,15 @@
             const kind = shared[16], answer = shared.slice(17, 17 + A.load(flags, 3));
             if (kind === 0) return answer;
             if (kind === 2) throw new Error(new TextDecoder().decode(answer));
-            serve(answer);
+            // What this request asks for itself is answered in the same buffer, and is not the answer to wait for.
+            serve(answer, () => { seen = A.load(flags, 2); });
         }
     };
-    const serve = bytes => {
-        let reply;
-        try { reply = guest.request(bytes); } catch (e) { return fail(1, e); }
+    const serve = (bytes, replying) => {
+        let reply, fault;
+        try { reply = guest.request(bytes); } catch (e) { fault = [e]; }
+        replying?.();
+        if (fault) return fail(1, fault[0]);
         finish(0, () => raw(reply));
     };
 

@@ -119,6 +119,7 @@ mod actions;
 mod runtime;
 pub mod automation;
 pub mod c_api_commands;
+pub mod c_api_macros;
 mod formula_policy;
 mod navigation;
 mod page_setup;

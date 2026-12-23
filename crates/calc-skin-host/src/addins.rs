@@ -10,7 +10,7 @@ use calc_host::CallableTable;
 use calc_host_vba::{FileOrigin, LoadedVbaAddin, Placement, ProjectGrant, VbaAddinFile, VbaAddins, is_vba_addin};
 use calc_skin::{
     AddinCommand, AddinFeatures, AddinKind, AddinList, AddinOrigin, AddinRoute, AddinState, AddinSummary, AddinWay,
-    MacroPolicy, MacroSecurity, Origin, Refusal, WritePolicy,
+    MacroPolicy, MacroSecurity, Origin, Refusal, WorkbookId, WritePolicy,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -49,6 +49,10 @@ pub trait AddinProvider {
     fn browse(&mut self) -> Result<Option<AddinSummary>, String>;
     fn load(&mut self, load: AddinLoad<'_>) -> AddinLoaded;
     fn unload(&mut self, addin: &AddinSummary) -> AddinUnloaded;
+    /// Run one of its commands on the workbook a person asked from.
+    fn run(&mut self, _addin: &AddinSummary, command: &str, _workbook: WorkbookId) -> Result<(), String> {
+        Err(format!("This program cannot run {command}."))
+    }
     /// The person took it off the list.
     fn removed(&mut self, _addin: &AddinSummary) {}
 }
@@ -63,6 +67,7 @@ enum Ask {
     Load { id: String, approved: bool, policy: MacroPolicy },
     Unload(String),
     Remove(String),
+    Run { id: String, command: String, workbook: WorkbookId },
 }
 
 #[derive(Default)]
@@ -336,9 +341,25 @@ impl AddinDesk {
                 }
                 Ask::Remove(id)
             }
+            AddinCommand::Run { .. } => return Err("A command runs on a workbook: ask that workbook's page.".into()),
         };
         books.notice = None;
         books.asks.push_back(ask);
+        drop(books);
+        self.changed();
+        Ok(())
+    }
+
+    /// Take a command to run on `workbook`, as [`AddinDesk::ask`] takes the others.
+    pub fn ask_run(&self, id: String, command: String, workbook: WorkbookId) -> Result<(), String> {
+        let mut books = self.books.borrow_mut();
+        let entry = books.entry(&id)?;
+        let AddinSummary { label, state, features, .. } = &entry.summary;
+        if *state != AddinState::Loaded || !features.commands.contains(&command) {
+            return Err(format!("{label} has no command {command} now."));
+        }
+        entry.summary.error = None;
+        books.asks.push_back(Ask::Run { id, command, workbook });
         drop(books);
         self.changed();
         Ok(())
@@ -385,7 +406,8 @@ impl AddinDesk {
     }
 
     /// Carry out the next thing that was asked. The program calls this between its other work, with no
-    /// workbook borrowed. Returns whether an add-in was loaded or unloaded, or the list changed.
+    /// workbook borrowed. Returns whether an add-in was loaded or unloaded, a command ran, or the list
+    /// changed.
     pub fn serve(&self, provider: &mut dyn AddinProvider) -> bool {
         // An add-in's own code can pump the program's messages and so come back here.
         if self.serving.replace(true) {
@@ -468,6 +490,12 @@ impl AddinDesk {
                     }),
                 }
             }
+            Ask::Run { id, command, workbook } => {
+                let Some((addin, _)) = self.copy(&id) else { return };
+                // Also without a fault there is news: the page shows what the command did to the workbook.
+                let error = provider.run(&addin, &command, workbook).err();
+                self.update(&id, |summary| summary.error = error.map(|why| format!("{command}: {why}")));
+            }
             Ask::Remove(id) => {
                 let Some((addin, _)) = self.copy(&id) else { return };
                 provider.removed(&addin);
@@ -514,6 +542,11 @@ impl SkinHost {
     /// Show the program's add-ins to this workbook's pages, and take what a person asks of them there.
     pub fn offer_addins(&self, desk: Rc<AddinDesk>) {
         self.state.borrow_mut().addins = Some(desk);
+    }
+
+    /// The workbook it shows now.
+    pub fn workbook(&self) -> WorkbookId {
+        self.state.borrow().stamp().workbook
     }
 
     /// Whether a request, a calculation or a macro holds this workbook now, so that nothing else can use it.
