@@ -1,0 +1,704 @@
+{
+  "build": "16.0.20625",
+  "region": "ZA",
+  "cases": [
+    {
+      "case": "1",
+      "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+      "cell": "D6",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E3 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E3",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A1:E3 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false,
+        "cells": [
+          "A1\tRegion\tString Region\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B1\tQuarter\tString Quarter\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C1\tUnits\tString Units\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D1\tAmount\tString Amount\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E1\tDay\tString Day\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A2\tEast\tString East\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B2\tQ1\tString Q1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C2\t2\tDouble 2\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D2\t12\tDouble 12\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E2\t46027\tDouble 46027\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A3\tEast\tString East\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B3\tQ1\tString Q1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C3\t5\tDouble 5\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D3\t#N/A\tInt32 -2146826246\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E3\t46054\tDouble 46054\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0"
+        ],
+        "widths": [
+          "8.86",
+          "9.43",
+          "8.57",
+          "9.57",
+          "9.71",
+          "8.43"
+        ],
+        "gridlines": true,
+        "freeze": false,
+        "heights": [
+          "15",
+          "15",
+          "15",
+          "15"
+        ]
+      }
+    },
+    {
+      "case": "1 by mouse",
+      "mouse": "mouse on EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E5 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E5",
+        "rows": [
+          "Details for Sum of Units - Region: East, Quarter: Q1 |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A3:E5 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      },
+      "undone": "Undo ran",
+      "afterUndo": "Src, Out"
+    },
+    {
+      "case": "2",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E5 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E5",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01",
+          "East | Q2 | 6 | 4 | 2026/05/02",
+          "East | Q2 | 1 | 8.5 | 2026/04/02"
+        ],
+        "lists": [
+          "Table1 A1:E5 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "3",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E8 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E8",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01",
+          "East | Q2 | 1 | 8.5 | 2026/04/02",
+          "East | Q2 | 6 | 4 | 2026/05/02",
+          "West | =x | 7 | 1 | 2026/02/02",
+          "West | Q1 | 3 | 20 | 2026/01/06",
+          "West | Q2 |  | 22 | 2026/04/03"
+        ],
+        "lists": [
+          "Table1 A1:E8 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false,
+        "cells": [
+          "A1\tRegion\tString Region\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B1\tQuarter\tString Quarter\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C1\tUnits\tString Units\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D1\tAmount\tString Amount\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E1\tDay\tString Day\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A2\tEast\tString East\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B2\tQ1\tString Q1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C2\t2\tDouble 2\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D2\t12\tDouble 12\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E2\t46027\tDouble 46027\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A3\tEast\tString East\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B3\tQ1\tString Q1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C3\t5\tDouble 5\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D3\t#N/A\tInt32 -2146826246\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E3\t46054\tDouble 46054\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A4\tEast\tString East\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B4\tQ2\tString Q2\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C4\t1\tDouble 1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D4\t8.5\tDouble 8.5\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E4\t46114\tDouble 46114\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A5\tEast\tString East\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B5\tQ2\tString Q2\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C5\t6\tDouble 6\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D5\t4\tDouble 4\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E5\t46144\tDouble 46144\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A6\tWest\tString West\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B6\t=x\tString =x\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C6\t7\tDouble 7\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D6\t1\tDouble 1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E6\t46055\tDouble 46055\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A7\tWest\tString West\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B7\tQ1\tString Q1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C7\t3\tDouble 3\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D7\t20\tDouble 20\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E7\t46028\tDouble 46028\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A8\tWest\tString West\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B8\tQ2\tString Q2\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D8\t22\tDouble 22\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E8\t46115\tDouble 46115\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0"
+        ],
+        "widths": [
+          "8.86",
+          "9.43",
+          "8.57",
+          "9.57",
+          "9.71",
+          "8.43"
+        ],
+        "gridlines": true,
+        "freeze": false,
+        "heights": [
+          "15",
+          "15",
+          "15",
+          "15"
+        ]
+      }
+    },
+    {
+      "case": "4",
+      "cell": "C7",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E2 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E2",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "West | =x | 7 | 1 | 2026/02/02"
+        ],
+        "lists": [
+          "Table1 A1:E2 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false,
+        "cells": [
+          "A1\tRegion\tString Region\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B1\tQuarter\tString Quarter\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C1\tUnits\tString Units\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D1\tAmount\tString Amount\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E1\tDay\tString Day\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A2\tWest\tString West\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B2\t=x\tString =x\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C2\t7\tDouble 7\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D2\t1\tDouble 1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E2\t46055\tDouble 46055\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0"
+        ],
+        "widths": [
+          "8.86",
+          "9.43",
+          "8.57",
+          "9.57",
+          "9.71",
+          "8.43"
+        ],
+        "gridlines": true,
+        "freeze": false,
+        "heights": [
+          "15",
+          "15",
+          "15",
+          "15"
+        ]
+      }
+    },
+    {
+      "case": "5",
+      "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // North |  |  | 9 | 9 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 16 | 33 at B4:F9",
+      "cell": "C7 [] row North column =x",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E2 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E1",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day"
+        ],
+        "lists": [
+          "Table1 A1:E2 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false,
+        "cells": [
+          "A1\tRegion\tString Region\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B1\tQuarter\tString Quarter\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C1\tUnits\tString Units\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D1\tAmount\tString Amount\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E1\tDay\tString Day\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0"
+        ],
+        "widths": [
+          "8.71",
+          "9.29",
+          "8.43",
+          "9.43",
+          "8.43",
+          "8.43"
+        ],
+        "gridlines": true,
+        "freeze": false,
+        "heights": [
+          "15",
+          "15",
+          "15",
+          "15"
+        ]
+      }
+    },
+    {
+      "case": "5b West Q2, whose one source value is blank",
+      "cell": "E7 []",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E2 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E2",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "West | Q2 |  | 22 | 2026/04/03"
+        ],
+        "lists": [
+          "Table1 A1:E2 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false,
+        "cells": [
+          "A1\tRegion\tString Region\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B1\tQuarter\tString Quarter\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C1\tUnits\tString Units\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D1\tAmount\tString Amount\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E1\tDay\tString Day\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A2\tWest\tString West\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B2\tQ2\tString Q2\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D2\t22\tDouble 22\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E2\t46115\tDouble 46115\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0"
+        ],
+        "widths": [
+          "8.86",
+          "9.43",
+          "8.57",
+          "9.57",
+          "9.71",
+          "8.43"
+        ],
+        "gridlines": true,
+        "freeze": false,
+        "heights": [
+          "15",
+          "15",
+          "15",
+          "15"
+        ]
+      }
+    },
+    {
+      "case": "6",
+      "did": "done",
+      "first": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E3 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E3",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A1:E3 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      },
+      "did2": "done",
+      "second": {
+        "tabs": "Src, Sheet1, Sheet2, Out",
+        "active": "Sheet2",
+        "selection": "A1:E3 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E3",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table2 A1:E3 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "7",
+      "table": " | Column Labels |  |  |  |  |  |  |  //  | =x |  | Q1 |  | Q2 |  | Total Sum of Units | Total Average of Amount // Row Labels | Sum of Units | Average of Amount | Sum of Units | Average of Amount | Sum of Units | Average of Amount |  |  // East |  |  | 7 | #N/A | 7 | 6.25 | 14 | #N/A // West | 7 | 1 | 3 | 20 |  | 22 | 10 | 14.33333333 // Grand Total | 7 | 1 | 10 | #N/A | 7 | 11.5 | 24 | #N/A at B4:J9",
+      "cell": "F7 [#N/A]",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E3 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E3",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A1:E3 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "8",
+      "table": "Quarter | Q1 //  |  // Row Labels | Sum of Units // East | 7 // West | 3 // Grand Total | 10 at B2:C7",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E3 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E3",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A1:E3 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      },
+      "items": [
+        null
+      ],
+      "failed": "Exception setting \"Visible\": \"The property 'Visible' cannot be found on this object. Verify that the property exists and can be set.\" line 177"
+    },
+    {
+      "case": "9",
+      "table": "Sum of Units | Column Labels |  |  // Row Labels | Q1 | Q2 | Grand Total // East | 7 | 7 | 14 // Grand Total | 7 | 7 | 14 at B4:E7",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E5 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E5",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01",
+          "East | Q2 | 6 | 4 | 2026/05/02",
+          "East | Q2 | 1 | 8.5 | 2026/04/02"
+        ],
+        "lists": [
+          "Table1 A1:E5 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "10",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E3 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E3",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A1:E3 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "11 row label East",
+      "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+      "cell": "B6 [East]",
+      "pic": "d1",
+      "log": "d1: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "B6 active cell B6",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      },
+      "tableAfter": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8"
+    },
+    {
+      "case": "11 column label Q1",
+      "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+      "cell": "C5 [=x]",
+      "pic": "d2",
+      "log": "d2: bosa_sdm_XL9 [Show Detail] 323x211 focus bosa_sdm_XL9",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "C5 active cell C5",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      },
+      "tableAfter": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8"
+    },
+    {
+      "case": "11 corner",
+      "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+      "cell": "B4 [Sum of Units]",
+      "pic": "d3",
+      "log": "steps stopped at 'PIC d3': no dialog",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "B4 active cell B4",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      },
+      "tableAfter": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8"
+    },
+    {
+      "case": "11 Row Labels",
+      "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+      "cell": "B5 [Row Labels]",
+      "pic": "d4",
+      "log": "steps stopped at 'PIC d4': no dialog",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "B5 active cell B5",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      },
+      "tableAfter": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8"
+    },
+    {
+      "case": "11 Column Labels",
+      "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+      "cell": "C4 [Column Labels]",
+      "pic": "d5",
+      "log": "steps stopped at 'PIC d5': no dialog",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "C4 active cell C4",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      },
+      "tableAfter": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8"
+    },
+    {
+      "case": "11 Grand Total label",
+      "table": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8",
+      "cell": "B8 [Grand Total]",
+      "pic": "d6",
+      "log": "steps stopped at 'PIC d6': no dialog",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "B8 active cell B8",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      },
+      "tableAfter": "Sum of Units | Column Labels |  |  |  // Row Labels | =x | Q1 | Q2 | Grand Total // East |  | 7 | 7 | 14 // West | 7 | 3 |  | 10 // Grand Total | 7 | 10 | 7 | 24 at B4:F8"
+    },
+    {
+      "case": "11 blank cell of the table",
+      "cell": "C7 []",
+      "log": "steps stopped at 'PIC d11b': no dialog",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E2 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E1",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day"
+        ],
+        "lists": [
+          "Table1 A1:E2 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "12",
+      "did": "error: Unable to set the ShowDetail property of the Range class",
+      "log": "steps stopped at 'PIC d12': no dialog",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "D6 active cell D6",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      },
+      "logLabel": "steps stopped at 'PIC d12b': no dialog"
+    },
+    {
+      "case": "13",
+      "did": "error: Unable to set the ShowDetail property of the Range class",
+      "log": "steps stopped at 'PIC d13': no dialog",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "D6 active cell D6",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      }
+    },
+    {
+      "case": "14",
+      "did": "error: Unable to set the ShowDetail property of the Range class",
+      "log": "steps stopped at 'PIC d14': no dialog",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "D6 active cell D6",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      }
+    },
+    {
+      "case": "15",
+      "did": "done",
+      "after": {
+        "tabs": "Src, Sheet1, Out",
+        "active": "Sheet1",
+        "selection": "A1:E3 active cell A1",
+        "undo": "enabled False count  first ",
+        "used": "A1:E3",
+        "rows": [
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A1:E3 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "filter cell Units",
+      "items": [
+        "1",
+        "2",
+        "3",
+        "5",
+        "6",
+        "7",
+        "(blank)"
+      ],
+      "all": "C2 String (All) format General",
+      "picks": [
+        "1 => value2 Double 1 formula 1 text 1 format General align -4131",
+        "2 => value2 Double 2 formula 2 text 2 format General align -4131",
+        "3 => value2 Double 3 formula 3 text 3 format General align -4131",
+        "5 => value2 Double 5 formula 5 text 5 format General align -4131",
+        "6 => value2 Double 6 formula 6 text 6 format General align -4131",
+        "7 => value2 Double 7 formula 7 text 7 format General align -4131",
+        "(blank) => value2 String (blank) formula (blank) text (blank) format General align 1"
+      ],
+      "table": "Units | (blank) //  |  // Row Labels | Sum of Units // West |  // Grand Total |  at B2:C6"
+    },
+    {
+      "case": "filter cell Day",
+      "items": [
+        "2026-01-05",
+        "2026-01-06",
+        "2026-02-01",
+        "2026-02-02",
+        "2026-04-02",
+        "2026-04-03",
+        "2026-05-02"
+      ],
+      "all": "C2 String (All) format General",
+      "picks": [
+        "2026-01-05 => value2 Double 46027 formula 46027 text 2026-01-05 format yyyy-mm-dd align -4131",
+        "2026-01-06 => value2 Double 46028 formula 46028 text 2026-01-06 format yyyy-mm-dd align -4131",
+        "2026-02-01 => value2 Double 46054 formula 46054 text 2026-02-01 format yyyy-mm-dd align -4131",
+        "2026-02-02 => value2 Double 46055 formula 46055 text 2026-02-02 format yyyy-mm-dd align -4131",
+        "2026-04-02 => value2 Double 46114 formula 46114 text 2026-04-02 format yyyy-mm-dd align -4131",
+        "2026-04-03 => value2 Double 46115 formula 46115 text 2026-04-03 format yyyy-mm-dd align -4131",
+        "2026-05-02 => value2 Double 46144 formula 46144 text 2026-05-02 format yyyy-mm-dd align -4131"
+      ],
+      "table": "Day | 2026-05-02 //  |  // Row Labels | Sum of Units // East | 6 // Grand Total | 6 at B2:C6"
+    },
+    {
+      "case": "filter cell Amount",
+      "items": [
+        "1",
+        "4",
+        "8.5",
+        "12",
+        "20",
+        "22",
+        "#N/A"
+      ],
+      "all": "C2 String (All) format General",
+      "picks": [
+        "1 => value2 Double 1 formula 1 text 1 format General align -4131",
+        "4 => value2 Double 4 formula 4 text 4 format General align -4131",
+        "8.5 => value2 Double 8.5 formula 8.5 text 8.5 format General align -4131",
+        "12 => value2 Double 12 formula 12 text 12 format General align -4131",
+        "20 => value2 Double 20 formula 20 text 20 format General align -4131",
+        "22 => value2 Double 22 formula 22 text 22 format General align -4131",
+        "#N/A => value2 String #N/A formula #N/A text #N/A format General align 1"
+      ],
+      "table": "Amount | #N/A //  |  // Row Labels | Sum of Units // East | 5 // Grand Total | 5 at B2:C6"
+    }
+  ]
+}

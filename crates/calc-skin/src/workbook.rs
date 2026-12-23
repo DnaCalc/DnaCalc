@@ -244,6 +244,10 @@ pub enum WorkbookQuery {
     ColumnEntries { at: Key, use_validation: bool },
     /// The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. New in 1.38.
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
+    /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
+    PivotDetail { at: Key },
+    /// The item whose row label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
+    PivotLabel { at: Key },
     InputCandidates {
         scope: SourceRef,
     },
@@ -729,6 +733,9 @@ pub struct WorksheetGeometry {
     /// The cells with a PivotTable's filter arrow. New in 1.38.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pivot_arrows: Vec<Key>,
+    /// The areas of the sheet's PivotTables, without their report filters. New in 1.40.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pivot_tables: Vec<Area>,
     /// Each table's full rectangle and its data body, excluding headers and totals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_bounds: Vec<(Area, Option<Area>)>,
@@ -758,6 +765,25 @@ pub struct AutoFitContents {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub normal_face: Option<crate::CellFace>,
     pub samples: Vec<AutoFitSample>,
+}
+
+/// The item whose row label is in a cell of a PivotTable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PivotLabel {
+    /// Whether the items under it show; nothing for an item of the innermost field.
+    pub expanded: Option<bool>,
+    /// For an item of the innermost field, the source fields that can go under it, each with its name.
+    pub fields: Vec<(u32, String)>,
+}
+
+/// What the columns of a Show Details sheet are fitted to. A sample's `band` is its column, from 1.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PivotDetailColumns {
+    pub headers: AutoFitContents,
+    /// The longest texts of each column below its header.
+    pub rows: AutoFitContents,
+    /// No source row is behind the value, so the table gets one empty row.
+    pub empty: bool,
 }
 
 /// A displayed cell whose contents contribute to the size of a row or column.
@@ -1643,6 +1669,15 @@ pub enum ModelChange {
         at: Key,
         filter: crate::ColumnFilter,
     },
+    /// Show the source rows behind the PivotTable value at `at` as a table on a new sheet beside it. `widths` are the
+    /// widths of its columns in digits, from `PivotDetailColumns`; a column without one has the ordinary width. New in
+    /// 1.40.
+    ShowPivotDetail { at: Key, widths: Vec<f64> },
+    /// Show or hide the items under the PivotTable row label at `at`. New in 1.40.
+    ExpandPivotItem { at: Key, expand: bool },
+    /// Put a source field (`PivotLabel::fields`) under the PivotTable row label at `at`, as the innermost field of the
+    /// rows, and show its items under that label only. New in 1.40.
+    AddPivotInnerField { at: Key, field: u32 },
     SetValidation {
         selected: Area,
         settings: ValidationSettings,

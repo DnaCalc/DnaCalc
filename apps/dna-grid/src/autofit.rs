@@ -248,8 +248,24 @@ fn label_width(text: &str, digit: f64) -> Option<f64> {
     Some(f64::from(ink + 7 + i32::from(ink >= 84)))
 }
 
-// A column fit uses the Normal digit at 100%. Row fits measure line heights.
 fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitContents) -> Option<Vec<(u32, f64)>> {
+    Some(
+        extents(grid, column_digit, contents)?
+            .into_iter()
+            .map(|(band, pixels)| {
+                let pixels = pixels.ceil();
+                let size = match column_digit {
+                    None => (pixels * 0.75).max(contents.default_row_height).min(409.0),
+                    Some(digit) => ((pixels - 5.0) / digit).clamp(1.0, 255.0),
+                };
+                (band, size)
+            })
+            .collect(),
+    )
+}
+
+/// The pixels each band of `contents` needs. A column fit uses the Normal digit at 100%. Row fits measure line heights.
+pub(crate) fn extents(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitContents) -> Option<BTreeMap<u32, f64>> {
     let document = grid.owner_document()?;
     let probes = document.create_element("div").ok()?.dyn_into::<HtmlElement>().ok()?;
     probes.set_class_name("dna-autofit-probes");
@@ -329,19 +345,7 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
             .or_insert(pixels);
     }
     probes.remove();
-    Some(
-        extents
-            .into_iter()
-            .map(|(band, pixels)| {
-                let pixels = pixels.ceil();
-                let size = match column_digit {
-                    None => (pixels * 0.75).max(contents.default_row_height).min(409.0),
-                    Some(digit) => ((pixels - 5.0) / digit).clamp(1.0, 255.0),
-                };
-                (band, size)
-            })
-            .collect(),
-    )
+    Some(extents)
 }
 
 #[cfg(test)]

@@ -79,6 +79,9 @@ mod names;
 #[path = "numbers_at_the_edges.rs"]
 mod numbers_at_the_edges;
 
+#[path = "pivot_detail.rs"]
+mod pivot_detail;
+
 #[path = "pivot_m5.rs"]
 mod pivot_m5;
 

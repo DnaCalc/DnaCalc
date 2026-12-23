@@ -340,6 +340,9 @@ fn fields(table: &PivotTable) -> Vec<u8> {
             if item.hidden {
                 attr("h", "1", &mut out);
             }
+            if item.collapsed {
+                attr("sd", "0", &mut out);
+            }
             if item.missing {
                 attr("m", "1", &mut out);
             }
@@ -630,7 +633,7 @@ fn preflight(xml: &XmlPart, containers: &[&str]) -> Result<(), SaveRefusal> {
                             "extLst" => false,
                             "field" => a.name.local.as_str() == "x",
                             "item" => {
-                                matches!(a.name.local.as_str(), "x" | "t" | "h" | "m" | "f" | "n")
+                                matches!(a.name.local.as_str(), "x" | "t" | "h" | "sd" | "m" | "f" | "n")
                             }
                             "i" => matches!(a.name.local.as_str(), "t" | "r" | "i"),
                             "x" | "n" | "s" | "b" | "e" | "d" => {

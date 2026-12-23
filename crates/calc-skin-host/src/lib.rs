@@ -1476,8 +1476,7 @@ impl WorkbookPort for Connection {
                     batch::PreparedChange::Moves(moves) => state.session_mut().dispatch_skin_moves(moves, entry),
                     batch::PreparedChange::Edits(edits) => match prepared.show {
                         Some(sheet) => {
-                            let selection = prepared.copied.as_ref().map(|copy| copy.selection().clone());
-                            state.session_mut().dispatch_skin_edit_showing(edits, sheet, selection, entry)
+                            state.session_mut().dispatch_skin_edit_showing(edits, sheet, prepared.selection, entry)
                         }
                         None => state.session_mut().dispatch_skin_edit(edits, entry),
                     },

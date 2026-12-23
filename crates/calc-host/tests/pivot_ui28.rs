@@ -4205,6 +4205,7 @@ fn dc_8wp_23__crossed_rows_use_layout_and_each_measure_source() {
                     hidden: false,
                     missing: false,
                     calculated: false,
+                    collapsed: false,
                     caption: None,
                 });
             }
@@ -4467,6 +4468,7 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
             hidden: false,
             missing: false,
             calculated: false,
+            collapsed: false,
             caption: None,
         });
     }
@@ -4521,6 +4523,7 @@ fn crossed_row_values_inner_subtotals_and_count_errors() {
             hidden: false,
             missing: false,
             calculated: false,
+            collapsed: false,
             caption: None,
         });
     }
