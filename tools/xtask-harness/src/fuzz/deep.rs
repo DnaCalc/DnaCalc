@@ -1170,7 +1170,7 @@ fn prepare(opts: &Options) -> Result<Prepared, String> {
     }
     let client =
         connect_client(opts.endpoint.as_deref()).map_err(|e| format!("error:connect {e}"))?;
-    let mut cfg = FuzzConfig::default_for(&opts.function);
+    let mut cfg = FuzzConfig::default();
     cfg.live_invocation =
         cached_probe(&client, &opts.out_dir).map_err(|e| format!("error:probe {e}"))?;
     Ok((spec, client, cfg))
@@ -2065,7 +2065,7 @@ fn write_visit(
             opts.seed_label().replace('/', "_"),
             opts.skip
         ));
-        let cfg = FuzzConfig::default_for(&opts.function);
+        let cfg = FuzzConfig::default();
         let rows: Vec<&DiscrepancyRow> = confirmed.iter().collect();
         let text = encode_witness_set_json_from(
             &opts.function,

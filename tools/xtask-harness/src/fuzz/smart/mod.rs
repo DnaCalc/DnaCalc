@@ -324,6 +324,9 @@ pub fn run(args: &[String]) -> ExitCode {
     let done = (|| {
         let (verb, rest) = args.split_first().ok_or(USAGE)?;
         let options = options(rest)?;
+        if ["run", "explore"].contains(&verb.as_str()) {
+            explore::watch(std::time::Duration::from_secs(60));
+        }
         // A LAMBDA may recurse as deep as Excel lets it.
         crate::cell_context::on_a_deep_stack(|| match verb.as_str() {
             "run" => run_visits(&root, &options),

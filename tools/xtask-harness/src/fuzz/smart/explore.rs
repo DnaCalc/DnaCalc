@@ -12,7 +12,8 @@ use calc_verdict::WitnessInvocation;
 use smart_fuzz::{Arms, Corpus, Observation, hash64};
 use std::collections::{BTreeSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::time::Instant;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// What one call did in our code.
 pub struct Seen {
@@ -21,10 +22,33 @@ pub struct Seen {
     pub seconds: f64,
 }
 
+/// The call our own code is at, for [`watch`].
+static AT: Mutex<Option<(Instant, Case)>> = Mutex::new(None);
+
+fn at(now: Option<(Instant, Case)>) {
+    *AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = now;
+}
+
+/// Ends the program with the call shown when our own code is at one call for longer than `limit`: a loop
+/// without an end would otherwise hold a run for ever, and nothing would say where.
+pub fn watch(limit: Duration) {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(limit / 4);
+            let now = AT.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+            if let Some((_, case)) = now.filter(|(since, _)| since.elapsed() > limit) {
+                eprintln!("our own code did not end this call within {} s: {}", limit.as_secs(), case.shown());
+                std::process::exit(3);
+            }
+        }
+    });
+}
+
 /// Makes the call the direct way, without a sheet.
 pub fn look(case: &Case, context: &WitnessInvocation) -> Seen {
-    cover::clear();
     let started = Instant::now();
+    at(Some((started, case.clone())));
+    cover::clear();
     let answer = catch_unwind(AssertUnwindSafe(|| evaluate_traced(&case.function, &case.args, context).0))
         .unwrap_or_else(|panic| {
             let text = panic.downcast_ref::<String>().map(String::as_str);
@@ -32,6 +56,7 @@ pub fn look(case: &Case, context: &WitnessInvocation) -> Seen {
         });
     let seconds = started.elapsed().as_secs_f64();
     let mut behaviours = cover::reached();
+    at(None);
     behaviours.push(1 << 63 | hash64(classify_outcome(&answer).as_bytes()) >> 1);
     Seen { answer, behaviours, seconds }
 }
@@ -75,7 +100,7 @@ pub struct Explorer<'a> {
 
 /// How long one round of making and running cases may take. BESSELJ with an order in the thousands takes our
 /// code seconds; four thousand such calls would take the hour of a whole run.
-const ROUND: std::time::Duration = std::time::Duration::from_secs(15);
+const ROUND: Duration = Duration::from_secs(15);
 
 impl<'a> Explorer<'a> {
     pub fn new(maker: Maker<'a>, context: &'a WitnessInvocation, seed: u64) -> Self {
