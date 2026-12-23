@@ -355,11 +355,17 @@ impl Sheet<'_> {
                 .bar
                 .as_ref()
                 .map(|bar| cell_icons::bar(bar, size));
-            for ((x, y, w, h), filling) in bar.into_iter().flatten() {
+            for ((x, y, w, h), paint) in bar.into_iter().flatten() {
                 layers.push(Layer {
                     rank: 0,
                     rect: Rect { x, y, w, h },
-                    filling,
+                    filling: match paint {
+                        cell_icons::Paint::Plain(rgb) => Filling::Plain(Colour::Rgb(rgb)),
+                        cell_icons::Paint::Fade(left, right) => Filling::Fade { left, right },
+                        cell_icons::Paint::Axis(rgb) => {
+                            Filling::Dashes { colour: Colour::Rgb(rgb), down: true, dashes: &[2, 1, 1, 0], phase: 0. }
+                        }
+                    },
                 });
             }
             if let Some(paint) = mark.sparkline.as_deref()

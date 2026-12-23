@@ -3,7 +3,6 @@
 //! Sizes, places and colours are measured in Excel 16.0.20625's window at 100% (dc-971p.74): an icon grows with the
 //! cell's font and stands at the left, at the height the cell's vertical alignment gives; a data bar leaves one pixel
 //! at the left and the top, and fades to its colour lightened by 85%. The drawings are our own.
-use crate::borders::{Colour, Filling};
 use calc_skin::{CellIcon, DataBar, HorizontalAlignment, VerticalAlignment};
 
 /// The side of an icon at 100%, its distance from the cell's left edge and from the grid line under it, by the
@@ -235,8 +234,18 @@ pub(crate) fn place(
     (left.round().max(1.), top.round(), size.round())
 }
 
+/// What fills a rectangle of a data bar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Paint {
+    Plain([u8; 3]),
+    /// From one colour at the left to another at the right.
+    Fade([u8; 3], [u8; 3]),
+    /// The axis: a dashed line.
+    Axis([u8; 3]),
+}
+
 /// One rectangle of a data bar (left, top, width, height) and what fills it.
-pub(crate) type Piece = ((f64, f64, f64, f64), Filling);
+pub(crate) type Piece = ((f64, f64, f64, f64), Paint);
 
 /// A data bar in a cell of `width` by `height`, the uppermost piece first: the axis line, the fill, and the border
 /// that shows around it.
@@ -268,7 +277,7 @@ pub(crate) fn bar(bar: &DataBar, (width, height): (f64, f64)) -> Vec<Piece> {
     if let Some((line, rgb)) = line.zip(bar.axis_rgb) {
         pieces.push((
             (mirrored(line, 1.), 0., 1., height - 1.),
-            Filling::Dashes { colour: Colour::Rgb(rgb), down: true, dashes: &[2, 1, 1, 0], phase: 0. },
+            Paint::Axis(rgb),
         ));
     }
     let wide = right - left;
@@ -279,12 +288,12 @@ pub(crate) fn bar(bar: &DataBar, (width, height): (f64, f64)) -> Vec<Piece> {
     let paint = if bar.gradient {
         let light = bar.rgb.map(|channel| channel + (f64::from(255 - channel) * 0.85).round() as u8);
         if bar.negative == bar.right_to_left {
-            Filling::Fade { left: bar.rgb, right: light }
+            Paint::Fade(bar.rgb, light)
         } else {
-            Filling::Fade { left: light, right: bar.rgb }
+            Paint::Fade(light, bar.rgb)
         }
     } else {
-        Filling::Plain(Colour::Rgb(bar.rgb))
+        Paint::Plain(bar.rgb)
     };
     if let Some(border) = bar.border {
         if wide > 2. {
@@ -292,7 +301,7 @@ pub(crate) fn bar(bar: &DataBar, (width, height): (f64, f64)) -> Vec<Piece> {
         }
         pieces.push((
             (x, 1., wide, tall),
-            Filling::Plain(Colour::Rgb(border)),
+            Paint::Plain(border),
         ));
     } else {
         pieces.push(((x, 1., wide, tall), paint));
@@ -348,11 +357,11 @@ mod tests {
             let pieces = bar(&look, (96., 32.));
             let line = pieces
                 .iter()
-                .find(|(_, paint)| matches!(paint, Filling::Dashes { .. }))
+                .find(|(_, paint)| matches!(paint, Paint::Axis(_)))
                 .map(|(at, _)| at.0);
             let fill = pieces
                 .iter()
-                .find(|(_, paint)| !matches!(paint, Filling::Dashes { .. }))
+                .find(|(_, paint)| !matches!(paint, Paint::Axis(_)))
                 .map(|(at, _)| (at.0, at.2));
             (line, fill)
         };
@@ -383,11 +392,11 @@ mod tests {
             [
                 (
                     (2., 2., 91., 26.),
-                    Filling::Fade { left: blue, right: [232, 235, 246] }
+                    Paint::Fade(blue, [232, 235, 246])
                 ),
                 (
                     (1., 1., 93., 28.),
-                    Filling::Plain(Colour::Rgb([0; 3]))
+                    Paint::Plain([0; 3])
                 ),
             ]
         );
