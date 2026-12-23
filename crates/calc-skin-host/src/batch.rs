@@ -1937,6 +1937,8 @@ fn prepare_one(
                         change: calc_host::StyleChange::Add { name: name.clone(), based_on, parts: Some(*parts) },
                     };
                     edits.extend(session.prepare_workbook_command(command).map_err(refusal)?);
+                    // No cell changes. The example stands for the style table in the preview.
+                    ranges_with_metadata.push(GridArea::cell(cell(*at)?));
                 }
                 ModelChange::ApplyCellStyle { areas: selected, style } => {
                     require_current_model(request, base.model)?;
