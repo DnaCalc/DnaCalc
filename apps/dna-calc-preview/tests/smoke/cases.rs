@@ -11609,7 +11609,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[
             Check::Js("OK defined the name in one edit", "__dnaProbe().stamp.model === window.cellMenuNameModel + 1"),
-            Check::Value("name-box", "B2"),
+            // The Name Box shows the name of the selected cell, as Excel does.
+            Check::Value("name-box", "Revenue"),
         ],
     },
     Case {
