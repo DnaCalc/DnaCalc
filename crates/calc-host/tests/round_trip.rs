@@ -15450,6 +15450,10 @@ fn check_sort_with_hidden_labels(label: &str, cases: &[calc_host::SortOptions]) 
         }));
         let before = book.host().revision();
         for case in cases {
+            // A text that is not in a list sorts after it, visible or not (dc-q4i5y).
+            if !case.custom_orders.is_empty() {
+                continue;
+            }
             let refused = sort(&mut book, case);
             assert!(!refused.accepted(), "unsupported visible key");
             if case == &SortOptions::default() {
@@ -25279,38 +25283,25 @@ fn dc_971p_37__extension_colour_scope_requires_one_complete_direct_range() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_971p_37__table_style_colours_refuse_before_committing_raw_style_comparisons() {
+fn dc_q4i5y__a_filter_by_color_does_not_see_the_colors_of_a_table_style() {
     use calc_host::{FilterChange as F, WorkbookCommand as W};
     let mut book = session(&calc_host::blank_package());
     let (s, part) = create_test_table(&mut book);
-    let revision = book.host().revision();
-    let styles = book.host().styles().clone();
-    let tables = book.host().model().definitions().tables().to_vec();
-    assert!(tables[0].style.name.is_some());
-    for (cell_color, color) in [(true, "#4472c4"), (false, "#000000")] {
-        let receipt = book.dispatch(SkinIntent::Command(W::TableFilter {
-            sheet: s,
-            revision: revision.get(),
-            part: part.clone(),
-            change: F::Color {
-                column: 1,
-                cell_color,
-                color: color.into(),
-            },
-        }));
-        assert!(!receipt.accepted(), "{receipt:?}");
-        assert!(
-            receipt
-                .error
-                .unwrap()
-                .to_string()
-                .contains("effective colours")
-        );
-        assert_eq!(book.host().revision(), revision);
-        assert_eq!(book.host().styles(), &styles);
-        assert_eq!(book.host().model().definitions().tables(), tables);
+    let table = book.host().model().definitions().tables()[0].clone();
+    assert!(table.style.name.is_some());
+    // The band's color belongs to no cell, so every row is hidden (Excel 16.0.20625, 23 December 2026).
+    let receipt = book.dispatch(SkinIntent::Command(W::TableFilter {
+        sheet: s,
+        revision: book.host().revision().get(),
+        part,
+        change: F::Color { column: 1, cell_color: true, color: "#4472c4".into() },
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    for row in table.area.first().row() + 1..=table.area.last().row() {
+        assert!(book.host().sheet_geometry(s).unwrap().rows[&row].hidden, "{row}");
     }
 }
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_38__validation_ranges_and_relative_rules_travel_with_rows() {
@@ -26537,19 +26528,10 @@ fn dc_971p_38__custom_lists_use_exact_matches_secondary_keys_and_atomic_refusals
     assert!(book.dispatch(SkinIntent::Redo).accepted());
     let revision = book.host().revision();
     let depth = book.history_depth();
-    for (list, reverse) in [
-        (vec!["High".into(), "Low".into()], false),
-        (
-            vec!["High".into(), "HIGH".into(), "Low".into(), "Medium".into()],
-            false,
-        ),
-        (list(), true),
-    ] {
-        let refusal = sort(&mut book, list, reverse);
-        assert!(!refusal.accepted(), "{refusal:?}");
-        assert_eq!(book.host().revision(), revision);
-        assert_eq!(book.history_depth(), depth);
-    }
+    let refusal = sort(&mut book, vec!["High".into(), "HIGH".into(), "Low".into(), "Medium".into()], false);
+    assert!(!refusal.accepted(), "{refusal:?}");
+    assert_eq!(book.host().revision(), revision);
+    assert_eq!(book.history_depth(), depth);
     let mut saved = Vec::new();
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     let mut reopened = session(&saved);
@@ -26574,6 +26556,64 @@ fn dc_971p_38__custom_lists_use_exact_matches_secondary_keys_and_atomic_refusals
     }
     let receipt = sort(&mut book, vec!["High".into()], false);
     assert!(receipt.accepted(), "{receipt:?}");
+}
+
+/// Excel 16.0.20625 (dc-q4i5y, 23 December 2026): a list's texts stand first, all else after them as in an ordinary
+/// sort, blanks last; descending is the reverse with the blanks still last.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__a_custom_list_sorts_what_is_not_in_it_after_it() {
+    use calc_host::{SortKey, SortOptions, WorkbookCommand as W};
+    let entries = ["pear", "medium", "5", "=TRUE()", "High", "", "=NA()", "low", "apple", "=\"\"", "'2", "MEDIUM", "'low ", "3"];
+    let sorted = |list: [&str; 3], descending: bool, case_sensitive: bool| -> Vec<u32> {
+        let mut book = session(&calc_host::blank_package());
+        let s = book.host().sheets()[0].id();
+        for (row, text) in (1..).zip(entries) {
+            if !text.is_empty() {
+                enter(&mut book, at_(s, &format!("A{row}")), text);
+            }
+            enter(&mut book, at_(s, &format!("B{row}")), &row.to_string());
+        }
+        let receipt = book.dispatch(SkinIntent::Command(W::SortRowsWithOptions {
+            area: GridArea::new(at(s, "A1"), at(s, "B14")).unwrap(),
+            keys: vec![SortKey { column: 1, descending }],
+            header: false,
+            revision: book.host().revision().get(),
+            options: SortOptions { case_sensitive, custom_orders: vec![list.map(str::to_owned).to_vec()] },
+        }));
+        assert!(receipt.accepted(), "{receipt:?}");
+        (1..=14).map(|row| match value(book.host(), at_(s, &format!("B{row}"))) {
+            ProjectedValue::Literal(from) => from.as_number().unwrap() as u32,
+            other => panic!("{other:?}"),
+        }).collect()
+    };
+    let list = ["low", "medium", "high"];
+    // low, the two mediums, High; 3, 5; ="", "2", apple, "low ", pear; TRUE; #N/A; the blank.
+    assert_eq!(sorted(list, false, false), [8, 2, 12, 5, 14, 3, 10, 11, 9, 13, 1, 4, 7, 6]);
+    assert_eq!(sorted(list, true, false), [7, 4, 1, 13, 9, 11, 10, 3, 14, 5, 2, 12, 8, 6]);
+    assert_eq!(sorted(["high", "medium", "low"], false, false), [5, 2, 12, 8, 14, 3, 10, 11, 9, 13, 1, 4, 7, 6]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_q4i5y__match_case_takes_only_the_texts_a_list_spells_alike() {
+    use calc_host::{SortKey, SortOptions, WorkbookCommand as W};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (row, text) in (1..).zip(["MEDIUM", "high", "High", "7", "low", "medium"]) {
+        enter(&mut book, at_(s, &format!("A{row}")), text);
+    }
+    let receipt = book.dispatch(SkinIntent::Command(W::SortRowsWithOptions {
+        area: GridArea::new(at(s, "A1"), at(s, "A6")).unwrap(),
+        keys: vec![SortKey { column: 1, descending: false }],
+        header: false,
+        revision: book.host().revision().get(),
+        options: SortOptions { case_sensitive: true, custom_orders: vec![["low", "medium", "high"].map(str::to_owned).to_vec()] },
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    for (row, text) in (1..).zip(["low", "medium", "high", "7", "High", "MEDIUM"]) {
+        assert_eq!(book.host().model().cell(at_(s, &format!("A{row}"))), Some(&calc_host::interpret_entry(text).unwrap().unwrap()), "{row}");
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

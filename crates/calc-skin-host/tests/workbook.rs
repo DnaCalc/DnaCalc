@@ -6118,9 +6118,9 @@ fn dc_q4i5y__own_lists_continue_in_series_and_order_a_sort() {
     }));
     sort(5, vec![Vec::new(), own[0].clone()]).unwrap();
     assert_eq!(texts(area), ["a", "North", "a", "south", "a", "East", "b", "North", "b", "South", "b", "East"]);
-    // A text that is not in the list stops the sort.
-    let refused = sort(6, vec![own[0].clone()]);
-    assert!(matches!(&refused, Err(Refusal::Excel { reason }) if reason.contains("custom list")), "{refused:?}");
+    // Texts that are not in the list follow those that are, in their ordinary order.
+    sort(6, vec![vec!["b".into()]]).unwrap();
+    assert_eq!(texts(area), ["b", "East", "b", "North", "b", "South", "a", "East", "a", "North", "a", "south"]);
 }
 
 /// A-068: Group and Ungroup add and remove one outline level on whole rows or columns in one edit.
@@ -6338,28 +6338,10 @@ fn classic_cell_filter_uses_the_table_and_distinguishes_fill_from_font() {
     operator.commit(format_cells(4, stamp(), vec![Area(at(3), at(4))], CellFormatting {
         font_color: red, ..Default::default()
     })).unwrap();
-    // A named table style contributes colours the host cannot yet resolve. Keep
-    // both refusals atomic, then test direct colours on the same unstyled table.
-    let before = stamp();
-    for (id, by) in [(5, CellFilter::Fill), (6, CellFilter::Font)] {
-        let reply = operator.commit(revised(id, before, ModelChange::FilterByCell { at: at(3), by }));
-        assert!(matches!(reply, Err(Refusal::Excel { ref reason }) if reason.contains("effective colours")), "{reply:?}");
-        assert_eq!(stamp().model, before.model);
-        assert!(hidden().is_empty());
-    }
-    host.with_session(SelectionCause::Open, |session| {
-        let revision = session.host().revision().get();
-        let change = calc_host::TableChange::Options {
-            part: session.host().model().definitions().tables()[0].part.clone(),
-            headers: true, totals: false, style: String::new(),
-            row_stripes: false, column_stripes: false, first_column: false, last_column: false,
-        };
-        let receipt = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Table { revision, change }));
-        assert!(receipt.accepted(), "{receipt:?}");
-    });
-    operator.commit(revised(7, stamp(), ModelChange::FilterByCell { at: at(3), by: CellFilter::Fill })).unwrap();
+    // The table's own style colors its bands, which do not count as the cells' colors (Excel, dc-q4i5y).
+    operator.commit(revised(5, stamp(), ModelChange::FilterByCell { at: at(3), by: CellFilter::Fill })).unwrap();
     assert_eq!(hidden(), vec![4]);
-    operator.commit(revised(8, stamp(), ModelChange::FilterByCell { at: at(3), by: CellFilter::Font })).unwrap();
+    operator.commit(revised(6, stamp(), ModelChange::FilterByCell { at: at(3), by: CellFilter::Font })).unwrap();
     assert_eq!(hidden(), vec![2]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!(hidden(), vec![4]);

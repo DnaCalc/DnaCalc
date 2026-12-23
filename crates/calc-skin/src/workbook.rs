@@ -759,6 +759,9 @@ pub struct AutoFitSample {
     /// The current column width in CSS pixels when this sample wraps during row fitting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wrap_width: Option<f64>,
+    /// A conditional format's icon stands beside the text and needs room of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub icon: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

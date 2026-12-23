@@ -3139,6 +3139,19 @@ fn value_order(
         let direction = if key.descending { -1 } else { 1 };
         formula.push_str(&format!(",ISBLANK({range}),1"));
         sort_arguments += 2;
+        // A list's own texts come first, in its order; all else stands after them and sorts as without a list, and
+        // descending is the reverse of that (Excel 16.0.20625, dc-q4i5y).
+        if let Some((list, entries)) = &custom[index] {
+            let after = entries + 1;
+            let place = if options.case_sensitive {
+                let own = format!("IF(ISTEXT({range}),IFERROR(--EXACT({range},{list}),0),0)");
+                format!("MOD(MMULT({own},{sequence}({entries}))+{entries},{after})+1")
+            } else {
+                format!("IFERROR({xmatch}({range},{list},0),{after})")
+            };
+            formula.push_str(&format!(",IF(ISBLANK({range}),0,{place}),{direction}"));
+            sort_arguments += 2;
+        }
         if case_widths[index] > 0 {
             formula.push_str(&format!(
                 ",IF(ISTEXT({range}),1,IF(ISNUMBER({range}),0,IF(ISLOGICAL({range}),2,3))),{direction},\
@@ -3153,11 +3166,7 @@ fn value_order(
                 sort_arguments += 4;
             }
         } else {
-            let value = custom[index]
-                .as_ref()
-                .map(|list| format!("IF(ISBLANK({range}),0,{xmatch}({range},{list},0))"))
-            .unwrap_or_else(|| format!("IFERROR({range},NA())"));
-            formula.push_str(&format!(",{value},{direction}"));
+            formula.push_str(&format!(",IFERROR({range},NA()),{direction}"));
             sort_arguments += 2;
         }
     }
@@ -3499,12 +3508,9 @@ fn sort_option_keys(
     page: &crate::ProjectionPage,
     options: &SortOptions,
     participates: impl Fn(u32) -> bool,
-) -> Result<(Vec<usize>, Vec<Option<String>>), String> {
+) -> Result<(Vec<usize>, Vec<Option<(String, usize)>>), String> {
     let unavailable =
         |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing changed");
-    if options.case_sensitive && options.custom_orders.iter().any(|order| !order.is_empty()) {
-        return Err(unavailable("case-sensitive custom lists"));
-    }
     let compared = || page.cells().iter().filter(|cell| participates(cell.at().row()));
     let mut widths = vec![0; keys.len()];
     if options.case_sensitive {
@@ -3538,7 +3544,7 @@ fn sort_option_keys(
         .enumerate()
         .map(|(index, key)| match options.custom_orders.get(index) {
             Some(order) if !order.is_empty() => {
-                custom_order_list(host, data, *key, page, order, &participates).map(Some)
+                custom_order_list(host, data, order).map(|list| Some((list, order.len())))
             }
             _ => Ok(None),
         })
@@ -3546,24 +3552,8 @@ fn sort_option_keys(
     Ok((widths, lists))
 }
 
-/// A custom order as an array constant, once every compared text of its key is known to be in it.
-fn custom_order_list(
-    host: &HostState,
-    data: GridArea,
-    key: SortKey,
-    page: &crate::ProjectionPage,
-    order: &[String],
-    participates: impl Fn(u32) -> bool,
-) -> Result<String, String> {
-    let unavailable =
-        |detail: &str| format!("Sorting {detail} is not modelled (dc-971p); nothing changed");
-    let compared = || page.cells().iter().filter(|cell| participates(cell.at().row()));
-    if key.descending {
-        return Err(
-            "Reverse the custom list entries to reverse their order (dc-971p); nothing changed"
-                .into(),
-        );
-    }
+/// A custom order as a row of texts, once its entries are known to be distinct.
+fn custom_order_list(host: &HostState, data: GridArea, order: &[String]) -> Result<String, String> {
     if order.len() > 32
         || order.iter().any(String::is_empty)
         || order.join("\n").encode_utf16().count() > 255
@@ -3579,7 +3569,7 @@ fn custom_order_list(
             .iter()
             .map(|s| format!("\"{}\"", s.replace('"', "\"\"")))
             .collect::<Vec<_>>()
-            .join(";")
+            .join(",")
     );
     let evaluate = |text: &str| {
         calc_engine::DetachedFormula::compile_dynamic(host.model(), text, data.first())
@@ -3590,8 +3580,8 @@ fn custom_order_list(
     let unique = evaluate(&format!("{xmatch}({list},{list},0)"))?;
     let distinct =
         match unique.core_ref() {
-            calc_value::CoreRef::Array(positions) => positions.shape().rows == order.len()
-                && positions.shape().cols == 1
+            calc_value::CoreRef::Array(positions) => positions.shape().cols == order.len()
+                && positions.shape().rows == 1
                 && positions.iter_row_major().enumerate().all(
                     |(i, v)| matches!(v.core_ref(),calc_value::CoreRef::Number(n)if n==(i+1)as f64),
                 ),
@@ -3602,36 +3592,6 @@ fn custom_order_list(
         return Err(
             "Every custom entry must be distinct, ignoring case (dc-971p); nothing changed".into(),
         );
-    }
-    let range = format!(
-        "{}:{}",
-        sort_label(key.column, data.first().row()),
-        sort_label(key.column, data.last().row())
-    );
-    let ranks = evaluate(&format!("{xmatch}({range},{list},0)"))?;
-    let calc_value::CoreRef::Array(ranks) = ranks.core_ref() else {
-        return Err("The custom key did not return row positions (dc-971p)".into());
-    };
-    if ranks.shape().rows != data.row_count() as usize || ranks.shape().cols != 1 {
-        return Err("The custom key returned an unexpected row count (dc-971p)".into());
-    }
-    for cell in compared().filter(|c| c.at().column() == key.column) {
-        if matches!(cell.value(), crate::ProjectedValue::Empty) {
-            continue;
-        }
-        let value = match cell.value() {
-            crate::ProjectedValue::Literal(v)
-            | crate::ProjectedValue::Calculated { value: v, .. } => v,
-            _ => return Err(unavailable("custom keys without current values")),
-        };
-        let rank = ranks.get((cell.at().row() - data.first().row()) as usize, 0);
-        if value.as_text().is_none()
-            || !rank.is_some_and(|v| {
-                matches!(v.core_ref(), calc_value::CoreRef::Number(n) if n >= 1.0 && n <= order.len() as f64)
-            })
-        {
-            return Err("Every nonblank value of a column sorted by a custom list must be a text of that list (dc-971p); nothing changed".into());
-        }
     }
     Ok(list)
 }

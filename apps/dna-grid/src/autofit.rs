@@ -316,6 +316,9 @@ fn measure(grid: &HtmlElement, column_digit: Option<f64>, contents: &AutoFitCont
             }
             Some(_) => rect.width(),
         };
+        // Excel gives the icon of a conditional format its own width beside the number (16 pixels in 11 point).
+        let points = sample.face.as_deref().or(contents.normal_face.as_ref()).map_or(11., |face| face.size);
+        let pixels = pixels + if sample.icon { super::cell_icons::room(points, 1.) } else { 0. };
         if !pixels.is_finite() || pixels <= 0.0 {
             probes.remove();
             return None;

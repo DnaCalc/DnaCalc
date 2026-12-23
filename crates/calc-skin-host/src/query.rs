@@ -2354,6 +2354,7 @@ fn fit_contents(
         if automatic && !wrap && !cell.face.as_ref().is_some_and(|face| face.line() > normal_line) {
             continue;
         }
+        let look = conditional.look(host, at);
         let aligned = host.cell_alignment(at).is_some_and(|alignment| {
             (!rows && alignment.wrap_text) || alignment.shrink_to_fit
                 || alignment.text_rotation.as_deref().is_some_and(|rotation| rotation != "0")
@@ -2366,9 +2367,9 @@ fn fit_contents(
         if aligned || filter_header || (!wrap && cell.text.contains('\n'))
             || crate::cell_format::has_unmeasured_font(host, cell.style)
             || matches!(cell.shown.value, RawValue::Other { .. })
-            || conditional.look(host, at).is_some_and(|look| {
+            || look.as_ref().is_some_and(|look| {
                 look.bold.is_some() || look.italic.is_some() || look.number_format.is_some()
-                    || look.icon.is_some()
+                    || look.icon.as_ref().is_some_and(|icon| !icon.show_value)
             })
         {
             if automatic {
@@ -2383,6 +2384,7 @@ fn fit_contents(
             face: cell.face,
             borders: cell.borders,
             wrap_width: wrap.then(|| metrics.width(at.column())),
+            icon: !rows && look.is_some_and(|look| look.icon.is_some()),
         };
         meter.charge_bytes(&sample)?;
         samples.push(sample);
