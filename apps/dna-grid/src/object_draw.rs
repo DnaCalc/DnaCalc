@@ -247,7 +247,7 @@ fn field(session: Session, writing: Writing, rect: ObjectRect, scale: f64) -> An
         }
     });
     view! {
-        <textarea node_ref=input class="dna-shape-text" data-dnacalc="shape-text" aria-label="Text of the shape" prop:value=text
+        <textarea node_ref=input class="dna-shape-entry" data-dnacalc="shape-text" aria-label="Text of the shape" prop:value=text
             style:left=pixels(rect.x) style:top=pixels(rect.y) style:width=pixels(rect.width) style:height=pixels(rect.height)
             style:font-size=pixels(11.0 * 96.0 / 72.0 * scale)
             on:pointerdown=move |event| event.stop_propagation()
