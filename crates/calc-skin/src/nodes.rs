@@ -82,6 +82,10 @@ pub struct CommandNode {
     /// Its line in a ribbon group. A menu or a toolbar takes no notice of it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<NodeLine>,
+    /// A ribbon group shows the label beside the icon. Without this a node with an icon shows only that, except as a
+    /// tall button and in a menu.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub captioned: bool,
     /// A split that shows and repeats the entry last chosen from its menu.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub remember: bool,
@@ -103,6 +107,7 @@ impl CommandNode {
             state: None,
             unavailable: None,
             line: None,
+            captioned: false,
             remember: false,
         }
     }

@@ -109,7 +109,7 @@ query!(
     PivotDetailAt { at: Key } => Option<PivotDetailColumns>,
     |q: &PivotDetailAt| WorkbookQuery::PivotDetail { at: q.at });
 query!(
-    /// The item whose row label is at `at`, or nothing for any other cell and where details may not be shown.
+    /// The item whose row or column label is at `at`, or nothing for any other cell and where details may not be shown.
     PivotLabelAt { at: Key } => Option<PivotLabel>,
     |q: &PivotLabelAt| WorkbookQuery::PivotLabel { at: q.at });
 
@@ -575,7 +575,17 @@ pub struct ColumnFilterChoices {
     pub fills: Vec<crate::FilterColor>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fonts: Vec<crate::FilterColor>,
-    /// Why the colors are unknown, when they are.
+    /// The icons of conditional formats, each with the first cell that shows it. No icon stands for the cells without one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub icons: Vec<(Option<crate::CellIcon>, Key)>,
+    /// The place in `icons` of the one the column's filter lets through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<u32>,
+    /// For each value its year, month and day, with hour, minute and second where a cell of that day has a time. Empty
+    /// for a value that is no date, and as a whole for a column without dates.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dates: Vec<Vec<u16>>,
+    /// Why the colors and icons are unknown, when they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colors_unread: Option<String>,
     /// Whether the column has a filter now.

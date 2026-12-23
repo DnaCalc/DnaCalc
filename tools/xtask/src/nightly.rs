@@ -2,13 +2,13 @@
 //! repair small breakage, and publish dnacalc.com from the commit that passed (owner, 2026-12-22).
 //! It replaces the keeper loop.
 //!
-//! It runs only in its own clone, beside the record it writes:
+//! It runs only in its own clone, beside the record it writes. The project's Control Room page
+//! shows that record (owner, 2026-12-23: one place for oversight, no page of its own):
 //!
 //! ```text
 //! ~/nightly-build/DnaCalc      the clone
 //! ~/nightly-build/nights.tsv   one line a night
 //! ~/nightly-build/logs/        <date>.check.log, .repair.md, .repair.patch, .publish.log
-//! ~/nightly-build/nights.html  the same record as a page
 //! ```
 //!
 //! 1. Pull master, build the workspace and run every test (`check --all`).
@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::time::Instant;
 
-pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish]\n       cargo xtask nightly --page";
+pub const USAGE: &str = "usage: cargo xtask nightly [--no-repair] [--no-publish]";
 const HEADER: &str = "date\tcommit\tresult\tpassed\tfailed\tminutes\tnote\trepaired\tpublished";
 const FREE_GB: u64 = 30;
 /// More failures than this is not small breakage.
@@ -113,8 +113,7 @@ fn record(path: &Path, night: &Night, started: bool) -> Result<(), String> {
     }
     let temp = path.with_extension("tmp");
     fs::write(&temp, text).map_err(|e| e.to_string())?;
-    fs::rename(&temp, path).map_err(|e| e.to_string())?;
-    fs::write(path.with_extension("html"), page(&nights)).map_err(|e| e.to_string())
+    fs::rename(&temp, path).map_err(|e| e.to_string())
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<String, String> {
@@ -374,79 +373,6 @@ fn newest_release(dir: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("no release in {}", dir.display()))
 }
 
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
-}
-
-/// The record as one self-contained page, newest night first.
-fn page(nights: &[Night]) -> String {
-    let is_live = |n: &Night| n.published.starts_with("20");
-    let green = nights.iter().rev().find(|n| n.result == "green");
-    let live = nights.iter().rev().find(|n| is_live(n));
-    let say = |n: Option<&Night>| {
-        n.map_or("none yet".to_owned(), |n| {
-            format!("{} ({})", escape(&n.commit), escape(&n.date))
-        })
-    };
-    let mut rows = String::new();
-    for n in nights.iter().rev().take(60) {
-        let word = match n.result.as_str() {
-            "green" if n.repaired != "-" => "passed after a repair",
-            "green" => "passed",
-            "red" => "failed",
-            "skipped" => "did not run",
-            _ => "stopped",
-        };
-        let mut what = Vec::new();
-        for (label, text) in [("", &n.note), ("Repaired: ", &n.repaired)] {
-            if text != "-" {
-                what.push(format!("{label}{}", escape(text)));
-            }
-        }
-        let tests = if n.passed + n.failed == 0 {
-            String::new()
-        } else {
-            format!("{} passed, {} failed", n.passed, n.failed)
-        };
-        let site = if n.published == "-" { "" } else { &n.published };
-        rows += &format!(
-            "<tr><td>{}</td><td class=\"{}\">{word}</td><td>{tests}</td><td>{}</td><td>{}</td><td><code>{}</code></td></tr>\n",
-            escape(&n.date),
-            escape(&n.result),
-            what.join("<br>"),
-            escape(site),
-            escape(&n.commit),
-        );
-    }
-    format!(
-        r#"<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nightly build</title>
-<meta name="claude:search" content="The nightly build of DNA Calc, one row a night: whether everything compiled and every test passed, what was repaired, and what was published on dnacalc.com. A build log and status page, read only.">
-<style>
-:root {{ color-scheme: light dark; --good: light-dark(#17683a, #7fd6a0); --bad: light-dark(#a3231c, #ff9d94); --quiet: light-dark(#5a5f66, #a7adb5); }}
-body {{ font: 16px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 72rem; padding: 2rem 1.25rem; }}
-p {{ max-width: 44rem; }}
-.scroll {{ overflow-x: auto; }}
-table {{ border-collapse: collapse; width: 100%; }}
-th, td {{ text-align: left; vertical-align: top; padding: .5rem 1.25rem .5rem 0; overflow-wrap: anywhere; }}
-td:first-child, td:nth-child(2) {{ white-space: nowrap; }}
-th {{ color: var(--quiet); font-weight: 500; }}
-.green {{ color: var(--good); font-weight: 600; }} .red, .error {{ color: var(--bad); font-weight: 600; }} .skipped {{ color: var(--quiet); }}
-</style></head><body>
-<h1>Nightly build</h1>
-<p>Every night at 22:00 all of DNA Calc is compiled and every test is run. Small breakage is repaired and checked again. After a pass, dnacalc.com is published from that version.</p>
-<p>Last version that passed: <b>{}</b><br>Last version published by the nightly build: <b>{}</b></p>
-<div class="scroll"><table><thead><tr><th>Night</th><th>Result</th><th>Tests</th><th>What broke or was repaired</th><th>dnacalc.com</th><th>Version</th></tr></thead>
-<tbody>
-{rows}</tbody></table></div>
-</body></html>
-"#,
-        say(green),
-        say(live),
-    )
-}
-
 fn start(raw: &[String]) -> Result<(), String> {
     let root = Workspace::load(&std::env::current_dir().map_err(|e| e.to_string())?)?.root;
     let dir = root.parent().ok_or("the clone has no parent folder")?.to_path_buf();
@@ -456,10 +382,6 @@ fn start(raw: &[String]) -> Result<(), String> {
             "{} does not exist: this runs only in the nightly clone (it commits, pushes and publishes)",
             nights.display()
         ));
-    }
-    if raw.iter().any(|a| a == "--page") {
-        return fs::write(nights.with_extension("html"), page(&read_nights(&nights)?))
-            .map_err(|e| e.to_string());
     }
     fs::create_dir_all(dir.join("logs")).map_err(|e| e.to_string())?;
     let lock = File::create(dir.join("nightly.lock")).map_err(|e| e.to_string())?;
@@ -495,7 +417,7 @@ fn start(raw: &[String]) -> Result<(), String> {
 pub fn run(raw: &[String]) -> ExitCode {
     if raw
         .iter()
-        .any(|a| !["--no-repair", "--no-publish", "--page"].contains(&a.as_str()))
+        .any(|a| !["--no-repair", "--no-publish"].contains(&a.as_str()))
     {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
@@ -532,26 +454,5 @@ mod tests {
         let old = Night::parse("2026-12-20\td1a8e99ee\tred\t1\t0\t14\t-").unwrap();
         assert_eq!((old.repaired.as_str(), old.published.as_str()), ("-", "-"));
         assert!(Night::parse(HEADER).is_none());
-    }
-
-    #[test]
-    fn the_page_names_the_last_green_and_the_last_published_night() {
-        let night = |date: &str, result: &str, published: &str| Night {
-            date: date.into(),
-            commit: format!("c{}", &date[8..]),
-            result: result.into(),
-            note: "<b>".into(),
-            repaired: "-".into(),
-            published: published.into(),
-            ..Default::default()
-        };
-        let html = page(&[
-            night("2026-12-20", "green", "20261220T210000Z-aaaaaaaaaaaa"),
-            night("2026-12-21", "green", "not published: site smoke failed"),
-            night("2026-12-22", "red", "-"),
-        ]);
-        assert!(html.contains("passed: <b>c21 (2026-12-21)</b>"));
-        assert!(html.contains("nightly build: <b>c20 (2026-12-20)</b>"));
-        assert!(html.contains("&lt;b&gt;") && !html.contains("<td><b>"));
     }
 }

@@ -261,9 +261,10 @@ pub struct ViewLayout {
     /// that places `grid` gets the worksheet's commands and the sheet tab actions with it.
     pub stage: &'static [&'static str],
     pub strip: StripContents,
-    /// Commands shown with the shell's own while this view is on stage.
+    /// The view's own commands on the toolbar that a built-in view without a ribbon has. A view with a ribbon has
+    /// no such toolbar: its commands are on the ribbon.
     pub contributions: &'static [Contribution],
-    /// The tabs of the view's ribbon profile stand under the shell's commands.
+    /// The view's command bar is the ribbon of its profile, in place of a toolbar.
     pub ribbon: bool,
 }
 

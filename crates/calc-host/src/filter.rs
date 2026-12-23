@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 mod menu;
 pub use menu::{
-    ColumnColor, ColumnContent, FilterMenu, FilterValue, filter_menu, filter_operand, prepare_filter_criteria,
+    ColumnColor, ColumnContent, ColumnIcon, FilterMenu, FilterValue, filter_menu, filter_operand, prepare_filter_criteria,
     shown_filter_operand,
 };
 
@@ -108,14 +108,21 @@ pub fn prepare_filter_by_cell(
         SelectedCellFilter::Value => {
             let page = crate::project(host, &ProjectionRequest { cells: vec![at] })
                 .map_err(|e| e.to_string())?;
-            let text = filter_value_text(page.cells()[0].value())?;
-            let blank = text.is_empty();
-            let values = if blank { Vec::new() } else { vec![text] };
-            FilterChange::EnableColumn {
-                area,
-                column: at.column(),
-                criteria: Some(FilterCriteria::Values { values, blank }),
-            }
+            let value = page.cells()[0].value();
+            let number = value.shown().and_then(|value| value.as_number());
+            let date = number.filter(|_| dated(host, at)).and_then(|number| menu::date_parts(host, number));
+            let criteria = if let Some(date) = date {
+                // The day alone, unless the column has times on it.
+                let listed = collect_filter_values(host, &AutoFilter::new(area), table, at.column());
+                let day = listed.is_ok_and(|listed| listed.values.iter().any(|value| value.date == date[..3]));
+                let groups = vec![date[..if day { 3 } else { 6 }].to_vec()];
+                FilterCriteria::Dates { groups, values: Vec::new(), blank: false }
+            } else {
+                let text = filter_value_text(host, at, value)?;
+                let blank = text.is_empty();
+                FilterCriteria::Values { values: if blank { Vec::new() } else { vec![text] }, blank }
+            };
+            FilterChange::EnableColumn { area, column: at.column(), criteria: Some(criteria) }
         }
         SelectedCellFilter::Fill | SelectedCellFilter::Font => FilterChange::SelectedColor {
             area,
@@ -126,21 +133,18 @@ pub fn prepare_filter_by_cell(
     prepare_for(host, at.sheet(), host.revision().get(), table, change)
 }
 
-/// Keep the rows whose cell shows the same conditional format icon as `at`.
+/// Keep the rows whose cell shows the same conditional format icon as `at`, or no icon when `at` has none.
 pub fn prepare_filter_by_icon(host: &HostState, at: CellKey) -> Result<Vec<CellEdit>, String> {
     let (area, table) = selected_filter(host, at)?;
-    let CellMark::Icon(Some((set, index))) =
-        cell_marks(host, at.sheet(), &[at], MarkKind::Icon)?.remove(0)
-    else {
-        return Err("The selected cell has no icon.".into());
+    let criteria = match cell_marks(host, at.sheet(), &[at], MarkKind::Icon)?.remove(0) {
+        CellMark::Icon(Some((set, index))) => FilterCriteria::Icon { set, index: Some(index as u32) },
+        // The file needs the name of a set here too; which one does not matter.
+        _ => FilterCriteria::Icon { set: "3Arrows".into(), index: None },
     };
     let change = FilterChange::EnableColumn {
         area,
         column: at.column(),
-        criteria: Some(FilterCriteria::Icon {
-            set,
-            index: Some(index as u32),
-        }),
+        criteria: Some(criteria),
     };
     prepare_for(host, at.sheet(), host.revision().get(), table, change)
 }
@@ -258,16 +262,34 @@ fn shown_icon(
     Ok(icon.map(|icon| (icon.set, icon.index)))
 }
 
-/// Cell > Filter and the header drop-down use the same raw scalar choices.
-fn filter_value_text(value: &ProjectedValue) -> Result<String, String> {
+/// Whether the cell's number format shows a date or time.
+fn dated(host: &HostState, at: CellKey) -> bool {
+    crate::copy::date_format(host.number_format(at).unwrap_or(""))
+}
+
+/// Cell > Filter and the header drop-down use the same choices.
+fn filter_value_text(host: &HostState, at: CellKey, value: &ProjectedValue) -> Result<String, String> {
     let value = match value {
         ProjectedValue::Empty => return Ok(String::new()),
         value => value.shown()
             .ok_or_else(|| refusal("needs calculated values; calculate the range before opening its list"))?,
     };
+    criterion_text(host, at, &value)
+}
+
+/// The text a list of values names a cell by: the shown text, whatever the column's width. Excel saves that text and
+/// matches on it: 1234.5 as 1,234.50 is not found as 1234.5 (Excel 16.0.20625, dc-2y7n7).
+fn criterion_text(host: &HostState, at: CellKey, value: &crate::value::CalcValue) -> Result<String, String> {
     Ok(match value.core_ref() {
         CoreRef::Text(t) => t.to_string_lossy(),
-        CoreRef::Number(n) => n.to_string(),
+        CoreRef::Number(n) => {
+            let general = host.number_format(at).is_none_or(|code| code.eq_ignore_ascii_case("general"));
+            Some(value).filter(|_| !general)
+                .and_then(|value| crate::automation::WorkbookAutomation::value_in_width(host, value, at, None).ok())
+                // A number that its format does not show at all is named by its plain number.
+                .filter(|shown| !shown.trim().is_empty())
+                .unwrap_or_else(|| n.to_string())
+        }
         CoreRef::Logical(b) => if b { "TRUE" } else { "FALSE" }.into(),
         CoreRef::Error(e) => e.excel_spelling().into(),
         CoreRef::Empty => String::new(),
@@ -374,9 +396,6 @@ fn label(at: CellKey) -> String {
         chars.into_iter().rev().collect::<String>(),
         at.row()
     )
-}
-fn literal(s: &str) -> String {
-    s.replace('~', "~~").replace('*', "~*").replace('?', "~?")
 }
 /// Whether protection refuses a person's filter command on `sheet`. `toggle` is Data > Filter; the other commands choose
 /// what a filter shows, and Filter by Selected Cell's Value also switches one on where there is none (Excel 16.0.20625,
@@ -665,10 +684,9 @@ pub(crate) fn apply(
         .columns
         .values()
         .map(|c| match c {
-            FilterCriteria::Values { values, .. } => values.len().max(1),
-            FilterCriteria::Dates { groups, values, .. } => {
-                (groups.len() * 6 + values.len()).max(1)
-            }
+            // Texts are looked up, and so are date groups, with one lookup for each length of a group.
+            FilterCriteria::Values { .. } => 1,
+            FilterCriteria::Dates { .. } => 7,
             FilterCriteria::Top { .. }
             | FilterCriteria::Color { .. }
             | FilterCriteria::Icon { .. }
@@ -716,6 +734,7 @@ pub(crate) fn apply(
         return Err(refusal(detail));
     }
     let mut plans = Vec::new();
+    let mut listed = Vec::new();
     let mut colors = Vec::new();
     let mut unlike_icon = BTreeSet::new();
     let mut conditional_current = false;
@@ -740,6 +759,15 @@ pub(crate) fn apply(
                     })
                     .map(|(row, _)| row),
             );
+            continue;
+        }
+        if let FilterCriteria::Values { values, blank } | FilterCriteria::Dates { values, blank, .. } = criteria {
+            let texts: BTreeSet<String> = values.iter().map(|text| text.to_lowercase()).collect();
+            let groups: BTreeSet<&[u16]> = match criteria {
+                FilterCriteria::Dates { groups, .. } => groups.iter().map(Vec::as_slice).collect(),
+                _ => BTreeSet::new(),
+            };
+            listed.push((*col, texts, groups, *blank));
             continue;
         }
         if let FilterCriteria::Color { dxf_id, cell_color } = criteria {
@@ -870,71 +898,6 @@ pub(crate) fn apply(
         let cell = label(origin);
         let count = |criterion: String| format!("COUNTIF({cell},{})", quote(&criterion));
         let formula = match criteria {
-            FilterCriteria::Values { values, blank } => {
-                let terms = values
-                    .iter()
-                    .map(|v| count(format!("={}", literal(v))))
-                    .collect::<Vec<_>>();
-                let any = if terms.is_empty() {
-                    "FALSE".into()
-                } else {
-                    format!(
-                        "({})>0",
-                        terms
-                            .into_iter()
-                            .map(|t| format!("({t})"))
-                            .collect::<Vec<_>>()
-                            .join("+")
-                    )
-                };
-                format!(
-                    "IF(IFERROR({cell}=\"\",FALSE),{},{any})",
-                    if *blank { "TRUE" } else { "FALSE" }
-                )
-            }
-            FilterCriteria::Dates {
-                groups,
-                values,
-                blank,
-            } => {
-                use calc_catalogue::ported::dates::{DAY, HOUR, MINUTE, MONTH, SECOND, YEAR};
-                let functions = [YEAR, MONTH, DAY, HOUR, MINUTE, SECOND].map(|id| {
-                    calc_catalogue::declaration(id)
-                        .expect("date part function declaration")
-                        .spelling()
-                });
-                let mut terms = groups
-                    .iter()
-                    .map(|g| {
-                        format!(
-                            "AND({})",
-                            g.iter()
-                                .zip(functions)
-                                .map(|(n, f)| format!("{f}({cell})={n}"))
-                                .collect::<Vec<_>>()
-                                .join(",")
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let dates = if terms.is_empty() {
-                    "FALSE".into()
-                } else {
-                    format!(
-                        "IFERROR(AND(ISNUMBER({cell}),OR({})),FALSE)",
-                        terms.join(",")
-                    )
-                };
-                terms = values
-                    .iter()
-                    .map(|v| format!("{}>0", count(format!("={}", literal(v)))))
-                    .collect();
-                terms.push(dates);
-                format!(
-                    "IF(IFERROR({cell}=\"\",FALSE),{},OR({}))",
-                    if *blank { "TRUE" } else { "FALSE" },
-                    terms.join(",")
-                )
-            }
             FilterCriteria::Top {
                 top,
                 percent,
@@ -992,7 +955,9 @@ pub(crate) fn apply(
                     file_call_name(calc_catalogue::ported::subtotal::AGGREGATE)
                 )
             }
-            FilterCriteria::Color { .. } | FilterCriteria::Icon { .. } => unreachable!(),
+            FilterCriteria::Values { .. } | FilterCriteria::Dates { .. } | FilterCriteria::Color { .. } | FilterCriteria::Icon { .. } => {
+                unreachable!()
+            }
             FilterCriteria::Custom { and, predicates } => {
                 let terms = predicates
                     .iter()
@@ -1008,7 +973,27 @@ pub(crate) fn apply(
     }
     let mut hidden = BTreeSet::new();
     for row in first..=filter.area.last().row() {
+        for (col, texts, groups, blank) in &listed {
+            let at = CellKey::new(filter.area.sheet(), row, *col).unwrap();
+            if host.model().definitions().not_available(at, host.model().cell(at).is_some()) {
+                return Err(refusal("cannot read unloaded data"));
+            }
+            let value = context.read_cell(at).map_err(refusal)?;
+            let text = criterion_text(host, at, &value)?;
+            // A plain number does not count for the date it would be (Excel, dc-2y7n7).
+            let grouped = || {
+                let date = value.as_number().filter(|_| !groups.is_empty() && dated(host, at)).and_then(|number| menu::date_parts(host, number));
+                date.is_some_and(|date| (1..=date.len()).any(|length| groups.contains(&date[..length])))
+            };
+            if !(if text.is_empty() { *blank } else { texts.contains(&text.to_lowercase()) || grouped() }) {
+                hidden.insert(row);
+                break;
+            }
+        }
         for (col, plan) in &plans {
+            if hidden.contains(&row) {
+                break;
+            }
             let at = CellKey::new(filter.area.sheet(), row, *col).unwrap();
             if host
                 .model()
@@ -1079,10 +1064,15 @@ pub fn prepare_filter_header(
     blank: bool,
     clear: bool,
 ) -> Result<Vec<CellEdit>, String> {
-    prepare_filter_criteria(host, at, (!clear).then_some(FilterCriteria::Values { values, blank }))
+    if clear {
+        return prepare_filter_criteria(host, at, None);
+    }
+    let (filter, table) = filter_on_header(host, at).ok_or("Select an AutoFilter header first")?;
+    let listed = collect_filter_values(host, filter, table, at.column())?;
+    prepare_filter_criteria(host, at, Some(menu::chosen_criteria(&listed.values, values, blank)))
 }
 
-/// Distinct values the cells show, including rows excluded by other columns. A cell without a
+/// Distinct texts the cells show, including rows excluded by other columns. A cell without a
 /// value refuses.
 pub fn filter_values(
     host: &HostState,
@@ -1167,16 +1157,28 @@ fn collect_filter_values(
     // A filter does not tell small letters from capitals, so one entry stands for both.
     let mut values: BTreeMap<(u8, String), (f64, FilterValue)> = BTreeMap::new();
     let mut has_blank = false;
+    let mut timed = BTreeSet::new();
     let (mut texts, mut numbers, mut dates) = (0, 0, 0);
     for cell in page.cells() {
-        let text = filter_value_text(cell.value())?;
+        let mut text = filter_value_text(host, cell.at(), cell.value())?;
         let chosen = !excluded.contains(&cell.at().row());
         if !text.is_empty() {
             let shown = cell.value().shown();
+            let mut date = Vec::new();
             let (kind, number) = match shown.as_ref().map(|value| value.core_ref()) {
                 Some(CoreRef::Number(number)) => {
-                    if crate::copy::date_format(host.number_format(cell.at()).unwrap_or("")) {
+                    if dated(host, cell.at()) {
                         dates += 1;
+                        if let Some(parts) = menu::date_parts(host, number) {
+                            if parts[3..] != [0; 3] {
+                                timed.insert([parts[0], parts[1], parts[2]]);
+                            }
+                            date = parts.to_vec();
+                            // Every date is an entry of its own, whatever its format shows of it, and another than the
+                            // plain number of its day.
+                            let [year, month, day, hour, minute, second] = parts;
+                            text = format!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}");
+                        }
                     } else {
                         numbers += 1;
                     }
@@ -1198,7 +1200,7 @@ fn collect_filter_values(
                 Entry::Vacant(place) => {
                     let label = if kind == 0 { crate::shown_text(host, cell) } else { String::new() };
                     let label = if label.trim().is_empty() { text.clone() } else { label };
-                    place.insert((number, FilterValue { text, label, chosen }));
+                    place.insert((number, FilterValue { text, label, chosen, date }));
                 }
             }
         } else {
@@ -1212,6 +1214,12 @@ fn collect_filter_values(
         }
     }
     let mut values: Vec<_> = values.into_iter().collect();
+    // A day without times is listed whole.
+    for (_, (_, value)) in &mut values {
+        if value.date.get(..3).is_some_and(|day| !timed.iter().any(|timed| timed == day)) {
+            value.date.truncate(3);
+        }
+    }
     values.sort_by(|((a, _), (x, _)), ((b, _), (y, _))| a.cmp(b).then(x.total_cmp(y)));
     let content = if texts >= numbers.max(dates) {
         ColumnContent::Text

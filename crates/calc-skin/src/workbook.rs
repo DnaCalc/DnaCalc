@@ -246,7 +246,7 @@ pub enum WorkbookQuery {
     PivotItems { at: Key, #[serde(default)] field: Option<u32> },
     /// The texts whose widths decide the columns of the sheet that `ModelChange::ShowPivotDetail` makes. New in 1.40.
     PivotDetail { at: Key },
-    /// The item whose row label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
+    /// The item whose row or column label is at `at`: whether it is open, and the fields that can go under it. New in 1.40.
     PivotLabel { at: Key },
     InputCandidates {
         scope: SourceRef,
@@ -739,12 +739,22 @@ pub struct WorksheetGeometry {
     /// Each table's full rectangle and its data body, excluding headers and totals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_bounds: Vec<(Area, Option<Area>)>,
+    /// The worksheet's tables, as the Table Design tab shows them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tables: Vec<TableFacts>,
     /// Outline groups of rows, each with its summary row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_groups: Vec<OutlineBand>,
     /// Outline groups of columns, each with its summary column.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub column_groups: Vec<OutlineBand>,
+}
+
+impl WorksheetGeometry {
+    /// The table that holds the cell `at` of this worksheet.
+    pub fn table_at(&self, at: Key) -> Option<&TableFacts> {
+        self.tables.iter().find(|table| table.area.area().zip(at.cell()).is_some_and(|(area, at)| area.contains(at)))
+    }
 }
 
 /// A contiguous run of rows or columns at one outline level; its control is on the summary band
@@ -767,7 +777,7 @@ pub struct AutoFitContents {
     pub samples: Vec<AutoFitSample>,
 }
 
-/// The item whose row label is in a cell of a PivotTable.
+/// The item whose row or column label is in a cell of a PivotTable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PivotLabel {
     /// Whether the items under it show; nothing for an item of the innermost field.
@@ -1591,6 +1601,18 @@ pub enum ModelChange {
         selected: Area,
         shift: TableShift,
     },
+    /// Table Design: changes the table that holds `at`. New in 1.41.
+    ChangeTable { at: Key, change: TableEdit },
+    /// Chart Design: changes the one chart of that name on the sheet. New in 1.41.
+    ChangeChart { sheet: Sheet, name: String, change: ChartEdit },
+    /// The charts, pictures and shapes of these names go. New in 1.41.
+    DeleteObjects { sheet: Sheet, names: Vec<String> },
+    /// Moves and resizes charts, pictures and shapes: each gets a new frame. New in 1.41.
+    PlaceObjects { sheet: Sheet, places: Vec<(String, crate::ObjectFrame)> },
+    /// Insert > Shapes, Text Box and Pictures: a new object in front of the others. New in 1.41.
+    InsertDrawing { sheet: Sheet, drawing: NewDrawing, frame: crate::ObjectFrame },
+    /// Arrange and the Shape Format tab: changes the pictures and shapes of these names. New in 1.41.
+    ChangeDrawings { sheet: Sheet, names: Vec<String>, change: DrawingEdit },
     /// Insert > Charts: a new chart over the selected cells (the current region of a single cell), in the middle of
     /// `shown`, the cells the window shows. New in 1.32.
     InsertChart {
@@ -1626,6 +1648,22 @@ pub enum ModelChange {
         columns: Vec<u32>,
         header: Option<bool>,
     },
+    /// Data > Subtotal: at each change in the column `by` of the list, whose first row holds labels, a row with
+    /// `function` of the rows of that value in each of `columns`, and one row for all of them, with the rows grouped.
+    /// Columns count from the list's first. `replace` takes the subtotals that are there out first. New in 1.41.
+    Subtotal {
+        selected: Area,
+        by: u32,
+        function: crate::SubtotalFunction,
+        columns: Vec<u32>,
+        replace: bool,
+        page_breaks: bool,
+        below: bool,
+    },
+    /// Remove All in the Subtotal dialog: the subtotals of the list go, with the grouping of its rows. New in 1.41.
+    RemoveSubtotals {
+        selected: Area,
+    },
     /// Data > Text to Columns: what each cell of `column`, one cell wide, shows is cut into fields, which go beside each
     /// other from `to` on, row by row. `reads` says how the fields are read, the rest being general. A cell that would
     /// lose what it holds stops it unless `replace`. New in 1.34.
@@ -1635,6 +1673,22 @@ pub enum ModelChange {
         split: crate::TextSplit,
         reads: Vec<crate::SplitColumn>,
         replace: bool,
+    },
+    /// Consolidate: the ranges that `sources` names, brought together from the cell `to` on, by position or by the
+    /// labels in their first row or column. New in 1.41.
+    Consolidate {
+        to: Key,
+        sources: Vec<String>,
+        function: crate::SubtotalFunction,
+        top_labels: bool,
+        left_labels: bool,
+    },
+    /// New Cell Style: a style `name` with `parts` of the format of the cell at `at`. The cell does not get the style.
+    /// New in 1.41.
+    AddCellStyle {
+        at: Key,
+        name: String,
+        parts: crate::StyleParts,
     },
     /// Cell Styles: the cells get the cell style `style`. New in 1.27.
     ApplyCellStyle {
@@ -1673,10 +1727,10 @@ pub enum ModelChange {
     /// widths of its columns in digits, from `PivotDetailColumns`; a column without one has the ordinary width. New in
     /// 1.40.
     ShowPivotDetail { at: Key, widths: Vec<f64> },
-    /// Show or hide the items under the PivotTable row label at `at`. New in 1.40.
+    /// Show or hide the items under the PivotTable label at `at`. New in 1.40.
     ExpandPivotItem { at: Key, expand: bool },
-    /// Put a source field (`PivotLabel::fields`) under the PivotTable row label at `at`, as the innermost field of the
-    /// rows, and show its items under that label only. New in 1.40.
+    /// Put a source field (`PivotLabel::fields`) under the PivotTable label at `at`, as the innermost field of the
+    /// rows or columns, and show its items under that label only. New in 1.40.
     AddPivotInnerField { at: Key, field: u32 },
     SetValidation {
         selected: Area,
@@ -1970,6 +2024,147 @@ pub enum ChartChoice {
     Scatter,
     /// Columns, with the last series as a line on a secondary axis.
     Combo,
+    Radar,
+    RadarMarkers,
+    RadarFilled,
+    /// X values, then the Y values and the sizes of each series.
+    Bubble,
+    /// Three or four columns of prices, the closing one last.
+    Stock,
+    Treemap,
+    Sunburst,
+    Histogram,
+    Pareto,
+    BoxWhisker,
+    Waterfall,
+    Funnel,
+}
+
+/// A new object of a worksheet's drawing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NewDrawing {
+    /// A shape by the name DrawingML gives its outline, such as `rect` or `ellipse`, and what it is called: "Oval" and
+    /// a number.
+    Shape { geometry: String, caption: String },
+    TextBox,
+    /// From the frame's first corner to its last one, or mirrored in it.
+    Line {
+        start_arrow: bool,
+        end_arrow: bool,
+        flip_horizontal: bool,
+        flip_vertical: bool,
+    },
+    /// A picture as a `data:` address with its type and its bytes in base64.
+    Picture { data_url: String, description: Option<String> },
+}
+
+/// What Arrange and the Shape Format tab do to selected pictures and shapes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DrawingEdit {
+    BringForward,
+    BringToFront,
+    SendBackward,
+    SendToBack,
+    /// Turned clockwise by so many degrees.
+    Turn(i16),
+    FlipHorizontal,
+    FlipVertical,
+    Group,
+    Ungroup,
+    /// The text of one shape or text box, one line for each paragraph.
+    Text(String),
+    /// The color inside, or none.
+    Fill(Option<crate::FormatColor>),
+    /// The color of the outline or the line, or none.
+    Outline(Option<crate::FormatColor>),
+    /// The width of the outline or the line, in quarters of a point.
+    OutlineWidth(u16),
+}
+
+/// What the Chart Design tab does to a chart.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartEdit {
+    Kind(ChartChoice),
+    SwitchRowColumn,
+    /// The cells the chart is drawn from.
+    Source(Area),
+    Title(Option<String>),
+    AxisTitle { axis: ChartSide, title: Option<String> },
+    /// The chart's title and those of its primary axes, all at once.
+    Titles { title: Option<String>, horizontal: Option<String>, vertical: Option<String> },
+    Axis { axis: ChartSide, shown: bool },
+    /// The gridlines that start at this axis.
+    Gridlines { axis: ChartSide, minor: bool, shown: bool },
+    Legend(Option<LegendPlace>),
+    Labels(Option<LabelPlace>),
+}
+
+/// A primary axis, by the way it lies in the chart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChartSide {
+    Horizontal,
+    Vertical,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LegendPlace {
+    Right,
+    Top,
+    Left,
+    Bottom,
+    TopRight,
+}
+
+/// Where the values stand beside the points of a chart. Which of these a chart offers depends on its kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabelPlace {
+    /// Where the kind of chart puts them by itself.
+    Automatic,
+    Center,
+    InsideEnd,
+    InsideBase,
+    OutsideEnd,
+    BestFit,
+    Left,
+    Right,
+    Above,
+    Below,
+}
+
+/// What the Table Design tab does to a table.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TableEdit {
+    /// Its new name, which the workbook's formulas follow.
+    Rename(String),
+    /// Its new range. The header row stays where it is and the new range meets the old one.
+    Resize(Area),
+    /// The table goes, its cells and their contents stay.
+    ConvertToRange,
+    Set { option: TableOption, on: bool },
+}
+
+/// Table Style Options.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TableOption {
+    HeaderRow,
+    TotalRow,
+    BandedRows,
+    FirstColumn,
+    LastColumn,
+    BandedColumns,
+    FilterButton,
+}
+
+/// What the Table Design tab shows of a table.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TableFacts {
+    pub name: String,
+    pub area: Area,
+    /// The options that are on.
+    pub options: Vec<TableOption>,
 }
 
 /// What happens to the rows or columns of a table. The rest of the table's cells move, not the whole worksheet's.

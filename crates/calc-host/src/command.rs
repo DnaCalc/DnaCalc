@@ -1435,9 +1435,12 @@ fn stage_slice<T>(
     let pending_before = host.engine.pending().count();
     // The structural edit invalidates bindings. After installing the whole authored root,
     // rebuild against it so its first cells bind on the new worksheet at the same revision.
-    let insertion = initializes_sheet.then(|| OpBatch {
+    // The engine stages only the structural part of a batch that also fills the worksheet.
+    let fills_rows = !axis_edits.is_empty() && axis_edits.len() < batch.operations.len();
+    let moved_first = if initializes_sheet { 1 } else { axis_edits.len() };
+    let insertion = (initializes_sheet || fills_rows).then(|| OpBatch {
         base,
-        operations: vec![batch.operations[0].clone()],
+        operations: batch.operations[..moved_first].to_vec(),
     });
     let engine = calc_engine::prepare_edit(
         &mut host.engine,
@@ -1550,7 +1553,7 @@ fn stage_slice<T>(
 
     let committed = calc_engine::commit_edit(engine);
     host.install_skin_revision(document.into_model());
-    if tables_changed || initializes_sheet {
+    if tables_changed || initializes_sheet || fills_rows {
         host.engine = host
             .engine
             .rebuilt_holding_results(&host.model, &|at| Some(at));
@@ -1623,13 +1626,16 @@ fn stage_slice<T>(
 /// ([`calc_doc_model::ModelRoot::restored`]), with the engine state built afresh for it
 /// ([`calc_engine::EngineState::rebuilt`]: every formula pending, nothing published) and
 /// `axis_edits` as the axis edits since the workbook was opened that lead to it. This undoes an
-/// edit no batch inverts, a structural one. A recalculation in progress is superseded on its next step.
+/// edit no batch inverts, a structural one. The formulas it brings back show what `deleted` holds for them. A recalculation in progress is superseded on its next step.
 pub(crate) fn restore(
     host: &mut HostState,
     earlier: &Arc<ModelRoot>,
     axis_edits: Vec<AxisEdit>,
+    deleted: &calc_engine::DeletedResults,
 ) -> Result<CommandReceipt, CommandError> {
-    restore_inner(host, earlier, axis_edits, None)
+    let receipt = restore_inner(host, earlier, axis_edits, None)?;
+    host.engine.hold_deleted(deleted);
+    Ok(receipt)
 }
 
 /// Source rebasing leaves live coordinates unchanged and retains honest held values.

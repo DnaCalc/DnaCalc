@@ -45,10 +45,14 @@ Quarter 71, Units 65, Amount 72, Day 73.
 - On an item of an outer field there is no dialog: the double-click closes the item, and the next one opens it.
 - `Range.ShowDetail` reads True on an item of the innermost field, and setting it there fails with error 1004, "Unable to
   set the ShowDetail property of the Range class". On an outer item it opens and closes. A macro leaves nothing to undo.
-- On a column label the same happens to the column fields. DNA Calc has this for the rows of compact tables only.
+- On a column label the same happens to the column fields. The three `column-label-region*.xlsx` fixtures are Excel's files:
+  Q1 with Region under it, then Q1 closed, then Q2 opened. A closed column item is one column under its plain label, with
+  one entry in `colItems` and no total. The header keeps a row for every column field, also when all items are closed.
+- DNA Calc has this for compact tables, on the columns with one value field.
 - A double-click within some 12 pixels of a row label's left edge selects that row of the table instead.
 
-A file holds a closed item as `sd="0"` on the field's `item`.
+A file holds a closed item as `sd="0"` on the field's `item`. When Excel closes the others of a field, the item of its
+subtotal (`t="default"`) gets it too and keeps it.
 
 ## Not explained
 

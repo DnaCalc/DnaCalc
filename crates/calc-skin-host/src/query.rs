@@ -401,6 +401,22 @@ pub(crate) fn bound_cell(state: &State, bound: &Bound) -> Result<CellKey, Refusa
     Err(invalid("A page input must bind to one cell"))
 }
 
+/// The cells a defined name refers to, in the order its definition lists them.
+fn name_areas(state: &State, scope: &NameScope, name: &str) -> Result<Vec<GridArea>, Refusal> {
+    let held = state.session(); let host = held.host();
+    let id = crate::dependencies::lookup_name(host, scope, name)?;
+    if let Some((area, spill)) = host.stable_name_source(id) {
+        let spilled = spill.then(|| host.spill_area(area.first())).flatten();
+        return Ok(vec![spilled.unwrap_or(area)]);
+    }
+    // A name may also list several areas of one worksheet.
+    let written = host.name_node(id).map(|node| node.definition().formula.clone()).unwrap_or_default();
+    host.sheets()
+        .iter()
+        .find_map(|sheet| calc_host::print_references(host, sheet.id(), &written).ok())
+        .ok_or_else(|| invalid(format!("{name} does not refer to a range of cells")))
+}
+
 pub(crate) fn source_areas(state: &State, source: &SourceRef) -> Result<Vec<GridArea>, Refusal> {
     let held = state.session(); let host = held.host();
     match source {
@@ -427,6 +443,7 @@ pub(crate) fn source_areas(state: &State, source: &SourceRef) -> Result<Vec<Grid
         SourceRef::Table { .. } => Ok(crate::rows::table_area(state, source)?
             .into_iter()
             .collect()),
+        SourceRef::Name { scope, name } => name_areas(state, scope, name),
         SourceRef::Workbook => Ok(host
             .sheets()
             .iter()
@@ -1857,13 +1874,13 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::EvaluateDraftPart { at, formula, start, len } => {
             let at = cell(*at)?;
             checked_sheet(host, Sheet::of(at.sheet()))?;
-            if host.calculation_state() != 0 {
+            if host.has_pending_calculation() {
                 return Err(invalid("Wait for calculation before evaluating the formula selection."));
             }
             if !formula.starts_with('=') || formula.encode_utf16().count() > 8192 {
                 return Err(invalid("Select part of an Excel formula of at most 8192 UTF-16 units."));
             }
-            let mut evaluator = WorkbookExpression { host, at, meter: &mut meter };
+            let mut evaluator = WorkbookExpression::new(host, at, &mut meter).map_err(invalid)?;
             let result = calc_formula_kernel::parts::evaluate_part(&mut evaluator, formula, *start, *len);
             meter.check()?;
             query::EvaluateDraftPart::encode(&result.map_err(invalid)?)?
@@ -2291,6 +2308,25 @@ pub(crate) fn table_bounds(table: &calc_doc_model::Table) -> (Area, Option<Area>
     (whole, (first.2 <= last.2).then_some(Area(first, last)))
 }
 
+pub(crate) fn table_facts(table: &calc_doc_model::Table) -> calc_skin::TableFacts {
+    use calc_skin::TableOption as Of;
+    let look = &table.style;
+    let options = [
+        (Of::HeaderRow, table.header_rows > 0),
+        (Of::TotalRow, table.totals_rows > 0),
+        (Of::BandedRows, look.row_stripes),
+        (Of::FirstColumn, look.first_column),
+        (Of::LastColumn, look.last_column),
+        (Of::BandedColumns, look.column_stripes),
+        (Of::FilterButton, table.filter.is_some()),
+    ];
+    calc_skin::TableFacts {
+        name: table.display_name.clone(),
+        area: Area::of(table.area),
+        options: options.into_iter().filter(|(_, on)| *on).map(|(option, _)| option).collect(),
+    }
+}
+
 fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometry {
     let paged = matches!(host.sheet_view(id).and_then(|v| v.mode),
         Some(calc_host::SheetViewMode::PageBreakPreview | calc_host::SheetViewMode::PageLayout));
@@ -2315,6 +2351,7 @@ fn geometry_with_plan(
     let panes = definitions.frozen_panes(id);
     let tables = definitions.tables().iter().filter(|table| table.sheet == id);
     let table_bounds = tables.clone().map(table_bounds).collect();
+    let table_facts = tables.clone().map(table_facts).collect();
     let filters = definitions.auto_filter(id).into_iter().chain(tables.filter_map(|table| table.filter.as_ref()));
     let mode = view.as_ref().and_then(|v| v.mode);
     let page_breaks = plan.filter(|_| mode == Some(calc_host::SheetViewMode::PageBreakPreview)).map(|plan| {
@@ -2377,6 +2414,7 @@ fn geometry_with_plan(
             .map(|table| Area::of(table.area)).collect(),
         pivot_arrows: calc_host::pivot_arrows(host, id).into_iter().map(|arrow| Key::of(arrow.at)).collect(),
         table_bounds,
+        tables: table_facts,
         row_groups: outline_bands(definitions, id, calc_doc_model::Axis::Rows),
         column_groups: outline_bands(definitions, id, calc_doc_model::Axis::Columns),
     }
@@ -2512,24 +2550,58 @@ fn fit_contents(
     Ok(AutoFitContents { default_row_height: geometry.default_row_height, normal_face: geometry.normal_face, samples })
 }
 
+/// A cell's formula as the evaluator of its own parts.
 struct WorkbookExpression<'a> {
     host: &'a HostState,
-    at: CellKey,
+    formula: calc_host::FormulaInspection<'a>,
     meter: &'a mut QueryWork,
+    from_shown: bool,
+}
+
+impl<'a> WorkbookExpression<'a> {
+    fn new(host: &'a HostState, at: CellKey, meter: &'a mut QueryWork) -> Result<Self, String> {
+        Ok(Self { host, formula: host.inspect_formula(at)?, meter, from_shown: false })
+    }
 }
 
 impl calc_formula_kernel::parts::PartEvaluator for WorkbookExpression<'_> {
     fn calculate(&mut self, text: &str) -> Result<CalcValue, String> {
         self.meter
             .check()
-            .map_err(|_| "Expression inspection exceeded its budget.".to_string())?;
-        self.host
-            .evaluate_formula_text(text.strip_prefix('=').unwrap_or(text), self.at)
+            .map_err(|_| "Not shown: the formula takes too long to work out part by part.".to_string())?;
+        self.formula.evaluate(text).map_err(|refusal| calc_host::inspection_reason(&refusal).to_owned())
     }
 
     fn profile(&self) -> Option<calc_host::FormatProfile> {
         self.host.options().locale.clone()
     }
+
+    // A formula that does not run again as a whole, such as one that calls VBA, is taken part by part.
+    fn trace_pass(&mut self, formula: &str) -> Option<Result<calc_formula_kernel::parts::RecordedNodes, String>> {
+        let (value, nodes) = self.formula.trace(formula).ok()?;
+        self.from_shown = self.formula.published().is_some_and(|shown| same_result(&value, &shown));
+        Some(Ok(nodes))
+    }
+
+    fn pass_is_shown(&self) -> bool {
+        self.from_shown
+    }
+
+    fn shown_result(&self) -> Option<CalcValue> {
+        self.formula.published()
+    }
+}
+
+/// Whether a formula's value is the result its cells show.
+fn same_result(value: &CalcValue, shown: &CalcValue) -> bool {
+    let cells = |value: &CalcValue| match value.as_array() {
+        Some(array) => (
+            array.shape().rows,
+            array.iter_row_major().map(CalcValue::shown_as_spill_cell).collect(),
+        ),
+        None => (1, vec![value.shown_as_spill_cell()]),
+    };
+    cells(value) == cells(shown)
 }
 
 fn expression_tree(
@@ -2538,9 +2610,9 @@ fn expression_tree(
     stamp: Stamp,
     meter: &mut QueryWork,
 ) -> Result<Evidence<calc_skin::parts::Trace>, Refusal> {
-    if host.calculation_state() != 0 {
+    if host.has_pending_calculation() {
         return Ok(Evidence::Unavailable {
-            reason: "The calculation is still pending.".into(),
+            reason: "The workbook is still calculating.".into(),
         });
     }
     let Some(input @ calc_doc_model::CellInput::Formula(_)) = host.model().cell(at) else {
@@ -2548,9 +2620,16 @@ fn expression_tree(
             reason: "This cell has no formula.".into(),
         });
     };
-    let mut evaluator = WorkbookExpression { host, at, meter };
+    let mut evaluator = match WorkbookExpression::new(host, at, meter) {
+        Ok(evaluator) => evaluator,
+        Err(reason) => return Ok(Evidence::Unavailable { reason }),
+    };
     let formula = calc_host::shown_formula_text(host.model(), at, &entry_text(Some(input)));
-    let body = calc_formula_kernel::parts::trace(&mut evaluator, &formula);
+    let mut body = calc_formula_kernel::parts::trace(&mut evaluator, &formula);
+    // Manual calculation: the parts read what the sheet shows now, the result may be older.
+    if !evaluator.from_shown && host.calculation_state() != 0 {
+        body.note.push_str(" The workbook has changes that are not calculated yet.");
+    }
     meter.check()?;
     Ok(Evidence::Derived {
         from: Derivation::ExpressionStructure,

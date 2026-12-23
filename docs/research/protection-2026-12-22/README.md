@@ -241,3 +241,15 @@ This differs from Paste, which leaves the cell unlocked.
 
 Not answered: dragging a selection over locked cells and dragging a tab (posted mouse moves drag nothing in Excel, also when nothing is protected), the Name Box, Scenario Manager's own
 list with a hidden scenario, and part 8's button texts.
+
+## Name Box, Scenario Manager, Review and the tab menu (2026-12-23, Excel 16.0.20625, en-ZA)
+
+- The Name Box selects any cell, whatever the protection lets a person select. A new name typed there is not defined on a
+  protected sheet.
+- Scenario Manager without Edit scenarios: hidden scenarios are not listed, and Delete and Edit are grey for one with
+  Prevent changes. Add, Merge, Summary, Show and Close stay on.
+- Review: Protect Sheet becomes Unprotect Sheet; Protect Workbook keeps its text and is drawn pressed; Allow Edit Ranges
+  and Spelling are grey while the sheet is protected.
+- The sheet tab's menu: sheet protection changes only the text of Protect Sheet. Structure protection greys Insert,
+  Delete, Rename, Move or Copy, Tab Color, Hide and Unhide.
+- Not measured: dragging over locked cells and dragging tabs, which need real mouse input.

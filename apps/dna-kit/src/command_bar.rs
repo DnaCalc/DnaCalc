@@ -10,7 +10,7 @@ use crate::commands::{CommandId, Invocation};
 use crate::view::PartContext;
 use crate::Live;
 use crate::dialogs::colors;
-use crate::functions;
+use crate::{functions, shapes};
 use crate::style_gallery::{self, Gallery};
 use calc_skin::{BorderLine, StyleChoices, ThemeSwatch, ViewToolbar, query};
 use calc_skin::grid::{Key, Sheet};
@@ -24,6 +24,28 @@ use leptos::leptos_dom::helpers::{request_animation_frame, window_event_listener
 use leptos::{prelude::*, wasm_bindgen::{JsCast, closure::Closure}, web_sys};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+
+/// Escape for what the mouse opened: a press on a menu leaves the keys in the sheet, so Escape goes there and
+/// not to the menu. It is heard on its way down, before the sheet takes it. `close` says whether it closed
+/// something, and gets the element that has the keys, which closes its own menu itself.
+fn on_escape_elsewhere(close: impl Fn(Option<&web_sys::Element>) -> bool + 'static) {
+    if !cfg!(target_arch = "wasm32") {
+        return;
+    }
+    let listener = Closure::<dyn Fn(web_sys::KeyboardEvent)>::new(move |event: web_sys::KeyboardEvent| {
+        if event.key() == "Escape" && close(element(event.target()).as_ref()) {
+            event.stop_propagation();
+            event.prevent_default();
+        }
+    });
+    let _ = window().add_event_listener_with_callback_and_bool("keydown", listener.as_ref().unchecked_ref(), true);
+    let listener = StoredValue::new_local(listener);
+    on_cleanup(move || {
+        if let Some(listener) = listener.try_read_value() {
+            let _ = window().remove_event_listener_with_callback_and_bool("keydown", listener.as_ref().unchecked_ref(), true);
+        }
+    });
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarKind {
@@ -157,6 +179,7 @@ enum Reader {
     Tables(Watch<query::TableStylesAt>),
     Cells(Watch<query::CellStylesAt>),
     Names(Watch<query::Inventory>, Key),
+    Circular(Watch<query::CalcState>),
 }
 
 impl Reader {
@@ -165,6 +188,7 @@ impl Reader {
             Gallery::Tables => Self::Tables(session.watch(query::TableStylesAt { at })),
             Gallery::Cells => Self::Cells(session.watch(query::CellStylesAt { at })),
             Gallery::Names => Self::Names(crate::dialogs::paste_name::watch(session), at),
+            Gallery::Circular => Self::Circular(session.watch(query::CalcState)),
         }
     }
 
@@ -175,6 +199,12 @@ impl Reader {
             Self::Names(watch, at) => {
                 return match session.read(watch) {
                     Live::Ready(answer) => Some((Gallery::Names, crate::dialogs::paste_name::choices(answer.body, Sheet(at.0, at.1)))),
+                    _ => None,
+                };
+            }
+            Self::Circular(watch) => {
+                return match session.read(watch) {
+                    Live::Ready(answer) => Some((Gallery::Circular, crate::circular::choices(session, answer.body.circular))),
                     _ => None,
                 };
             }
@@ -190,6 +220,7 @@ impl Reader {
             Self::Tables(watch) => session.unwatch(watch),
             Self::Cells(watch) => session.unwatch(watch),
             Self::Names(watch, _) => session.unwatch(watch),
+            Self::Circular(watch) => session.unwatch(watch),
         }
     }
 }
@@ -420,6 +451,9 @@ fn bar_view(
             }
         });
         on_cleanup(stop);
+    }
+    if kind == BarKind::Group && all.with_value(|tree| shapes::holds(tree)) {
+        all.update_value(|tree| *tree = shapes::with_shapes(tree));
     }
     let functions = kind == BarKind::Group && all.with_value(|tree| functions::holds(tree));
     let recent = session.local::<functions::Recent>().0;
@@ -681,6 +715,14 @@ fn bar_view(
         }
     });
     on_cleanup(move || away.remove());
+    on_escape_elsewhere(move |focused| {
+        let Some(bar) = root.get_untracked() else { return false };
+        if focused.is_some_and(|focused| bar.contains(Some(focused))) || nav.with_untracked(|nav| nav.open.is_empty()) {
+            return false;
+        }
+        nav.update(|nav| drop(nav.open.pop()));
+        true
+    });
     if kind.folds() {
         // It runs a frame late, when the bar may already be gone: opening a workbook draws the bars anew.
         let refit = move || {
@@ -811,6 +853,29 @@ fn caption(label: &str, mnemonic: Option<char>) -> AnyView {
     }
 }
 
+/// Puts the caret in the box at a place of the ribbon, as its key tip asks. In a narrow window the box can stand in the
+/// menu of its group, which is opened first.
+pub(crate) fn enter_box(place: String) {
+    let element = |attribute: &str, id: &str| {
+        document().query_selector(&format!("[{attribute}='{id}']")).ok().flatten()?.dyn_into::<web_sys::HtmlElement>().ok()
+    };
+    request_animation_frame(move || {
+        if let Some(field) = element("data-node", &place) {
+            let _ = field.focus();
+            return;
+        }
+        let group = place.rsplit_once('.').and_then(|(group, _)| element("data-node-open", group).or_else(|| element("data-node", group)));
+        if let Some(group) = group {
+            group.click();
+            request_animation_frame(move || {
+                if let Some(field) = element("data-node", &place) {
+                    let _ = field.focus();
+                }
+            });
+        }
+    });
+}
+
 /// The picture of a node's icon. An icon can be a color, `#RRGGBB`, which is a swatch, or a blend of colors.
 fn picture(node: &CommandNode) -> Option<AnyView> {
     let name = node.icon.as_deref()?;
@@ -825,6 +890,9 @@ fn picture(node: &CommandNode) -> Option<AnyView> {
     }
     if let Some(blend) = blend(name) {
         return Some(view! { <span class="dna-bar-swatch" style:background=blend aria-hidden="true"></span> }.into_any());
+    }
+    if let Some(inside) = shapes::picture(name) {
+        return Some(view! { <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg> }.into_any());
     }
     crate::icons::picture(name).map(|inside| view! {
         <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true" inner_html=inside></svg>
@@ -1179,7 +1247,7 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
             let children = StoredValue::new(node.children.clone());
             let menu_label = node.label.clone();
             let palette = is_palette(&node);
-            let gallery = Gallery::of(&node).map(Gallery::name);
+            let gallery = Gallery::of(&node).map(Gallery::name).or_else(|| shapes::fills(&node).then_some("shapes"));
             let in_group = |line: NodeLine| bar.kind.grouped() && !in_menu && node.line == Some(line);
             let corner = in_group(NodeLine::Corner);
             let pictured = if corner {
@@ -1191,8 +1259,8 @@ fn entry(bar: Bar, node: CommandNode, in_menu: bool) -> AnyView {
                 Some(_) if node.remember => Some((move || stored.with_value(|node| picture(&bar.faced(node)).or_else(|| picture(node)))).into_any()),
                 pictured => pictured,
             };
-            // A toolbar shows only the picture, except on a ribbon's tall button, and says the rest when the pointer rests on it.
-            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || style_gallery::is_sample(icon)));
+            // A toolbar shows only the picture, except on a ribbon's tall button and where the node asks for its label, and says the rest when the pointer rests on it.
+            let bare = pictured.is_some() && !in_group(NodeLine::Tall) && !(node.captioned && !in_menu && bar.kind.grouped()) && (!in_menu || node.icon.as_deref().is_some_and(|icon| is_color(icon) || icon.starts_with("line-") || shapes::is_shape(icon) || style_gallery::is_sample(icon)));
             let hint = {
                 let chord = shortcut.clone();
                 move || look().reason.or_else(|| bare.then(|| (stored.with_value(|node| bar.faced(node)).label, &chord)).map(|(label, chord)| match chord {
@@ -1421,6 +1489,9 @@ pub fn profile_tabs(profile: &str) -> Option<Vec<ViewToolbar>> {
     Some(RibbonProfile::named(profile)?.snapshot().tabs)
 }
 
+/// The command that folds a ribbon to its tabs and unfolds it. The shell registers it.
+pub const FOLD_RIBBON: &str = "shell.toggle-ribbon";
+
 /// A window lower than this many pixels draws a ribbon's groups in one line (the page's rule: 38rem).
 const LOW_WINDOW: f64 = 608.0;
 /// A first guess at the width of a group drawn as one button, before one has been measured: its edges and
@@ -1599,6 +1670,18 @@ pub fn ribbon_with(
                     }
                 }).collect_view()}
                 </div>
+                // Excel's arrow at the end of the ribbon.
+                <button type="button" class="dna-ribbon-fold" data-command=FOLD_RIBBON aria-keyshortcuts="Control+F1"
+                    aria-label=move || if folded.get() { "Expand the Ribbon" } else { "Collapse the Ribbon" }
+                    title=move || if folded.get() { "Expand the Ribbon (Ctrl+F1)" } else { "Collapse the Ribbon (Ctrl+F1)" }
+                    aria-expanded=move || (!folded.get()).to_string()
+                    disabled=move || session.mode().editing()
+                    on:mousedown=move |event| event.prevent_default()
+                    on:click=move |_| { let _ = session.command(FOLD_RIBBON); }>
+                    <svg class="dna-bar-icon" viewBox="0 0 16 16" aria-hidden="true">
+                        <path d=move || if folded.get() { "M4 6l4 4 4-4" } else { "M4 10l4-4 4 4" }></path>
+                    </svg>
+                </button>
             </div>
             {move || (!folded.get()).then(|| {
                 let id = shown.get();
@@ -1689,6 +1772,15 @@ pub fn ribbon_with(
                 on_cleanup(move || {
                     resized.remove();
                     away.remove();
+                });
+                on_escape_elsewhere(move |focused| {
+                    let Some(open) = flyout.get_untracked() else { return false };
+                    let inside = panel.get_untracked().and_then(|panel| panel.children().item(open as u32))
+                        .zip(focused).is_some_and(|(group, focused)| group.contains(Some(focused)));
+                    if !inside {
+                        flyout.set(None);
+                    }
+                    !inside
                 });
                 let groups = groups.into_iter().enumerate().map(|(index, (label, nodes))| {
                     let bar = format!("{}/{}/{index}", mount.get_value(), tab.id);

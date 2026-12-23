@@ -3,7 +3,7 @@ use calc_doc_model::{ExternalBook, SheetKind, Table};
 use calc_host::HostState;
 use calc_skin::grid::{Area, Sheet};
 use calc_skin::{
-    ExternalLink, InventoryItem, InventoryKind, NameScope, Refusal, ScenarioRef, SheetVisibility, SourceRef,
+    ExternalLink, InventoryItem, InventoryKind, NameScope, Refusal, ScenarioInfo, SheetVisibility, SourceRef,
     TableInfo,
 };
 
@@ -80,10 +80,12 @@ pub(crate) fn inventory(
             }
         }
         if wanted(InventoryKind::Scenarios) {
+            let protected = scenarios_protected(host, id.id());
             for scenario in worksheet_scenarios(host, id) {
-                add(InventoryItem::Scenario(ScenarioRef {
+                add(InventoryItem::Scenario(ScenarioInfo {
                     sheet: id,
                     name: scenario.name.clone(),
+                    fixed: protected && scenario.locked,
                 }))?;
             }
         }

@@ -1311,6 +1311,7 @@ impl HostSession {
             before: self.shown(),
             checkpoint: MacroCheckpoint {
                 model: self.host.model.clone(),
+                deleted: Default::default(),
                 axis_edits: self.host.axis_edits.clone(),
                 calc_mode: self.host.options.calc_mode,
                 enable_events: self.workbook_events_enabled(),
@@ -1321,11 +1322,12 @@ impl HostSession {
 
     /// The macro ended, whether it finished, failed or was given up: what it changed is one step.
     pub fn end_macro_history(&mut self, begun: MacroHistory, run: String, procedure: &str) {
-        let MacroHistory { stamp, before, checkpoint } = begun;
+        let MacroHistory { stamp, before, mut checkpoint } = begun;
         // A macro the person started returns ScreenUpdating to True when it ends (Excel 16.0.20625: an OnTime
         // macro does; a COM Application.Run does not, and does not come through here). dc-x13zl.
         self.set_screen_updating(true);
-        let writes = self.history.end_macro();
+        let mut writes = self.history.end_macro();
+        checkpoint.deleted = writes.take_deleted(&self.host.engine);
         let after = self.host.skin_stamp();
         let kind = match (after.model != stamp.model, after.view != stamp.view) {
             (false, false) => return,
@@ -2502,6 +2504,16 @@ impl HostSession {
         crate::duplicates::prepare(self, selected, columns, header)
     }
 
+    /// Plan Data > Subtotal.
+    pub fn prepare_subtotals(&self, selected: calc_value::GridArea, asked: &crate::Subtotals) -> Result<Vec<CellEdit>, String> {
+        crate::subtotals::prepare(self, selected, asked)
+    }
+
+    /// Plan Remove All in the Subtotal dialog.
+    pub fn prepare_subtotals_removed(&self, selected: calc_value::GridArea) -> Result<Vec<CellEdit>, String> {
+        crate::subtotals::remove(self, selected)
+    }
+
     /// Plan Data > Advanced: copy the records of `list` that meet `criteria` to `to`, or hide the other rows without
     /// `to`. Without `criteria` every record meets them.
     pub fn prepare_advanced_filter(
@@ -3398,7 +3410,10 @@ impl HostSession {
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let before = self.shown();
-        let inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
+        let mut inverse = inverse(&self.host.model, &self.host.axis_edits, &edits);
+        if let Ok(inverse) = &mut inverse {
+            inverse.keep_deleted(&self.host.engine, &edits);
+        }
         self.commit_moves(&edits, &coordinates, receipt)?;
         // Keep the inverse with this entry's Change even when recalculation defers delivery.
         let undo_entry = self
@@ -3480,6 +3495,9 @@ impl HostSession {
                 CellEdit::Tables(_) | CellEdit::Styles(_) | CellEdit::SetFormat { .. }
             )
         });
+        if self.host.calc_mode() == calc_doc::CalcMode::Manual {
+            self.history.keep_shown(&self.host.engine, edits);
+        }
         let base = self.host.revision();
         let committed =
             dispatch_slice(&mut self.host, base, edits).map_err(IntentError::Command)?;
@@ -3596,6 +3614,7 @@ impl HostSession {
             model: self.host.model.clone(),
             axis_edits: self.host.axis_edits.clone(),
             source: Some(self.host.loaded.clone()),
+            deleted: Default::default(),
         });
         self.restore_template_source(source.clone(), receipt)?;
         for sheet in self.host.model.sheets() {
@@ -3681,7 +3700,8 @@ impl HostSession {
                 model,
                 axis_edits,
                 source,
-            } => self.restore_history_model(model, axis_edits, source, receipt),
+                deleted,
+            } => self.restore_history_model(model, axis_edits, source, &deleted, receipt),
             Inverse::MacroCheckpoint(saved) => {
                 if checkpoint.is_none() {
                     let label = step
@@ -3693,7 +3713,7 @@ impl HostSession {
                     self.history.restore_undo(step);
                     return Err(IntentError::MacroCheckpointRequired(label));
                 }
-                self.restore_history_model(saved.model, saved.axis_edits, None, receipt)
+                self.restore_history_model(saved.model, saved.axis_edits, None, &saved.deleted, receipt)
                     .map(|()| {
                         self.host.options.calc_mode = saved.calc_mode;
                         self.set_workbook_events_enabled(saved.enable_events);
@@ -3719,6 +3739,7 @@ impl HostSession {
         model: Arc<calc_doc_model::ModelRoot>,
         axis_edits: Vec<AxisEdit>,
         source: Option<calc_doc::LoadedWorkbook>,
+        deleted: &calc_engine::DeletedResults,
         receipt: &mut IntentReceipt,
     ) -> Result<(), IntentError> {
         let refreshed = source.is_some();
@@ -3728,7 +3749,7 @@ impl HostSession {
         let committed = if let Some(source) = &source {
             crate::command::restore_package_source(&mut self.host, &model, source)
         } else {
-            crate::command::restore(&mut self.host, &model, axis_edits.clone())
+            crate::command::restore(&mut self.host, &model, axis_edits.clone(), deleted)
         }
         .map_err(IntentError::Command)?;
         if let Some(source) = source {
@@ -3748,7 +3769,11 @@ impl HostSession {
                 "Workbook history is unavailable during a macro run.".into(),
             ));
         }
-        let step = self.history.pop_redo().ok_or(IntentError::NothingToRedo)?;
+        let mut step = self.history.pop_redo().ok_or(IntentError::NothingToRedo)?;
+        // The formulas may have been calculated since the step was undone.
+        if let Ok(inverse) = &mut step.inverse {
+            inverse.keep_deleted(&self.host.engine, &step.forward);
+        }
         let result = if let Some(source) = &step.imported {
             self.restore_template_source(source.clone(), receipt)
         } else if self.host.model.view_part().trail().is_some()

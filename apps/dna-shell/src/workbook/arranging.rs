@@ -1,4 +1,4 @@
-//! Arrange views: the screen in which the person says which views and tools their window offers, in which
+//! Manage views: the screen in which the person says which views and tools their window offers, in which
 //! order, and what it opens on. Everything here changes a draft; Apply saves it and Cancel forgets it.
 
 use calc_skin::{Arrangement, ViewId};
@@ -20,9 +20,9 @@ const CANCEL: &str = "arrange.cancel";
 
 pub(super) fn commands(session: Session) -> Vec<ViewCommand> {
     vec![
-        ViewCommand::global(OPEN, "Arrange views…", &[], move |_| editor::open(session)).when("!editing"),
-        ViewCommand::global(APPLY, "Apply the arranged views", &[], move |_| editor::apply(session)).when("!editing"),
-        ViewCommand::global(CANCEL, "Cancel arranging the views", &[], move |_| {
+        ViewCommand::global(OPEN, "Manage views…", &[], move |_| editor::open(session)).when("!editing"),
+        ViewCommand::global(APPLY, "Apply the changed views", &[], move |_| editor::apply(session)).when("!editing"),
+        ViewCommand::global(CANCEL, "Cancel managing the views", &[], move |_| {
             editor::cancel(session);
             Ok(())
         }),
@@ -99,9 +99,9 @@ pub(super) fn panel(session: Session, studio: Studio) -> impl IntoView {
     });
     view! {
         <Show when=move || editor::is_open(session)>
-            <section class="dna-book-details dna-arrange" role="dialog" aria-label="Arrange views" data-dnacalc="arrange-views" data-dna-action-field
+            <section class="dna-book-details dna-arrange" role="dialog" aria-label="Manage views" data-dnacalc="arrange-views" data-dna-action-field
                 on:focusin=move |event| at.set_value(Some(event_target::<web_sys::Element>(&event).id()))>
-                <h2>"Arrange views"</h2>
+                <h2>"Manage views"</h2>
                 {move || shown.get().map(|shown| screen(session, studio, shown))}
             </section>
         </Show>
