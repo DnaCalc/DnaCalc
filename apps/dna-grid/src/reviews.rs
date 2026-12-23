@@ -22,10 +22,16 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     })
 }
 
-/// Show All Notes: every note of the sheet stands open.
+/// Show All Notes: every note stands open, on the sheet, on paper and in the file; switched off, none does. In a workbook
+/// that cannot be changed only the window shows them.
 pub(super) fn show_all(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> ViewCommand {
     ViewCommand::new(view, "grid.show-all-notes", "Show All Notes", &[], move |_| {
-        session.local::<NoteDisplay>().all.update(|all| *all = !*all);
+        let all = session.local::<NoteDisplay>().all;
+        all.update(|all| *all = !*all);
+        if let Some(stamp) = session.stamp().filter(|_| !session.context().read_only) {
+            let shown = all.get_untracked();
+            session.submit(super::model_batch(stamp, "Show All Notes", ModelChange::ShowAllNotes { shown }));
+        }
         Ok(())
     })
     .when("mode:ready")

@@ -237,6 +237,14 @@ fn gridline_stroke(chart: &ChartView, id: u32, minor: bool) -> Option<String> {
     let thickness = thickness(width);
     Some(format!("stroke=\"{color}\"{thickness}{}", dashes(paint.dash.as_deref(), width)))
 }
+/// The strokes of high-low and drop lines: black and three quarters of a point wide, unless the file states them.
+fn plot_line(paint: &calc_host::chart::PaintView) -> String {
+    if paint.no_line {
+        return "stroke=\"none\"".into();
+    }
+    let width = paint.width.unwrap_or(1.);
+    format!("stroke=\"#{}\" stroke-width=\"{width}\"{}", paint.line.as_deref().unwrap_or("000000"), dashes(paint.dash.as_deref(), width))
+}
 /// The minor values between the major ones of a linear scale: the axis' own unit, or a fifth of the major one.
 fn minor_ticks(chart: &ChartView, id: u32, scale: &calc_host::chart::ChartScale) -> Vec<f64> {
     let axis = chart.axes.iter().find(|axis| axis.id == id);
@@ -844,7 +852,6 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     let pie = chart.plots.len() == 1 && plot.vary_colors && matches!(plot.kind, ChartKind::Pie | ChartKind::Doughnut);
     // The legend's entries: the series, or the points where each has its own color.
     let varies = varied(chart, plot, baseline);
-    // Beside the plot, the series of a stack are listed as they lie: the last one on top.
     let beside = !matches!(chart.legend.as_deref(), Some("t" | "b"));
     // Areas come first, then columns, lines and scatters, and of one kind the plot on the secondary axes last.
     let mut plots: Vec<&PlotView> = chart.plots.iter().collect();
@@ -853,7 +860,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         .into_iter()
         .flat_map(|plot| {
             let mut series: Vec<_> = plot.series.iter().take(baseline.unwrap_or(usize::MAX)).collect();
-            if beside && plot.stacked && matches!(plot.kind, ChartKind::Column | ChartKind::Line | ChartKind::Area) {
+            if listed_backwards(plot, beside) {
                 series.reverse();
             }
             series.into_iter().map(move |series| (plot, series))
@@ -1115,7 +1122,13 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     let table = chart.data_table.as_ref()
         .filter(|_| chart.plots.iter().all(|plot| matches!(plot.kind, ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area | ChartKind::Stock)))
         .map(|table| {
-            let rows = chart.plots.iter().flat_map(|plot| &plot.series).take(baseline.unwrap_or(usize::MAX)).map(|series| {
+            let rows = chart.plots.iter().flat_map(|plot| {
+                let mut series: Vec<_> = plot.series.iter().take(baseline.unwrap_or(usize::MAX)).collect();
+                if listed_backwards(plot, true) {
+                    series.reverse();
+                }
+                series
+            }).map(|series| {
                 let at = listed.iter().position(|(_, one)| std::ptr::eq(*one, series)).unwrap_or(0);
                 (series, key(at, &series.color, 0.))
             }).collect();
@@ -1130,7 +1143,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         left,
         top,
         right,
-        bottom: table.as_ref().map_or(bottom, |table| (bottom - table.height() + if bars { 0. } else { 6. }).max(top + 1.)),
+        bottom: table.as_ref().map_or(bottom, |table| (bottom - table.height() + if bars { -TABLE_APART } else { 6. }).max(top + 1.)),
         names: table.as_ref().map_or(0., |table| table.names),
     };
     let mut frame = None;
@@ -1208,7 +1221,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     }
     if let (Some(table), Some([x0, x1, low])) = (&table, frame) {
         // The numbers of bars stand between the plot and the table.
-        table.draw(&mut svg, chart, [x0, x1, if bars { area.bottom } else { low }]);
+        table.draw(&mut svg, chart, [x0, x1, if bars { area.bottom + TABLE_APART } else { low }]);
     }
     svg.push_str(&over);
     svg.push_str("</svg>");
@@ -1225,8 +1238,22 @@ struct Area {
     names: f64,
 }
 
+/// The room between the numbers under a bar chart and its data table, in pixels.
+const TABLE_APART: f64 = 14.5;
+
+/// Whether a legend, or a data table, names the last series of `plot` first. The table and a legend `beside` the plot
+/// list a stack as it lies, the last one on top; clustered bars are listed as they lie everywhere (Excel 16.0.20625,
+/// dc-zjsg.6).
+fn listed_backwards(plot: &PlotView, beside: bool) -> bool {
+    match plot.kind {
+        ChartKind::Bar => !plot.stacked,
+        ChartKind::Column | ChartKind::Line | ChartKind::Area => beside && plot.stacked,
+        _ => false,
+    }
+}
+
 /// The table under a plot: a row with the names of the categories and one for each series, which begins with the
-/// series' name left of the plot. Excel's own measures are not known yet (dc-zjsg.6).
+/// series' name left of the plot. Its rows have the heights of Excel's at 9 and 14 points (dc-zjsg.6).
 struct Table<'a> {
     table: &'a calc_host::chart::ChartDataTable,
     /// Each series with its legend key, where the table shows them.
@@ -1234,6 +1261,8 @@ struct Table<'a> {
     key_width: f64,
     pixels: f64,
     row: f64,
+    /// The height of the row of names, which is lower, and more so under bars.
+    head: f64,
     /// The room its first column takes.
     names: f64,
 }
@@ -1248,10 +1277,12 @@ impl<'a> Table<'a> {
         let pixels = table.text.size.filter(|n| (100..=40900).contains(n)).map_or_else(|| font_pixels(chart), |n| f64::from(n) / 100. * 96. / 72.);
         let key_width = if table.keys { key_width + 4. } else { 0. };
         let widest = rows.iter().map(|(series, _)| text_width(&series.name, pixels)).fold(0., f64::max);
-        Self { table, rows, key_width, pixels, row: (pixels * 1.6).round(), names: (widest + key_width + 10.).min(most) }
+        let bars = chart.plots.iter().any(|plot| plot.kind == ChartKind::Bar);
+        let head = pixels * 1.35 + if bars { -1.7 } else { 1.8 };
+        Self { table, rows, key_width, pixels, row: pixels * 1.16 + 5.3, head, names: (widest + key_width + 10.).min(most) }
     }
     fn height(&self) -> f64 {
-        self.row * (self.rows.len() + 1) as f64
+        self.head + self.row * self.rows.len() as f64
     }
     /// Draws it under the plot from `x0` to `x1`, whose lower edge is `top`.
     fn draw(&self, svg: &mut String, chart: &ChartView, [x0, x1, top]: [f64; 3]) {
@@ -1260,14 +1291,15 @@ impl<'a> Table<'a> {
         let (left, bottom) = (x0 - self.names, top + self.height());
         let look = text_look(&self.table.text);
         let fitted = |text: String, room: f64| shortened(text, ((room - 4.) / (self.pixels * 0.5)).max(1.) as usize);
-        let middle = |row: usize| top + self.row * (row as f64 + 0.5) + self.pixels * 0.35;
+        let names = top + self.head;
+        let middle = |row: usize| names + self.row * (row as f64 + 0.5) + self.pixels * 0.35;
         let _ = write!(svg, "<g data-dnacalc=\"chart-data-table\">");
         let paint = &self.table.paint;
         if !paint.no_line {
             let mut d = String::new();
             if self.table.horizontal {
-                for row in 1..=self.rows.len() {
-                    let _ = write!(d, "M{left:.1} {:.1}H{x1:.1}", top + self.row * row as f64);
+                for row in 0..self.rows.len() {
+                    let _ = write!(d, "M{left:.1} {:.1}H{x1:.1}", names + self.row * row as f64);
                 }
             }
             if self.table.vertical {
@@ -1276,7 +1308,7 @@ impl<'a> Table<'a> {
                 }
             }
             if self.table.outline {
-                let _ = write!(d, "M{x0:.1} {top:.1}H{x1:.1}V{bottom:.1}H{left:.1}V{:.1}H{x0:.1}Z", top + self.row);
+                let _ = write!(d, "M{x0:.1} {top:.1}H{x1:.1}V{bottom:.1}H{left:.1}V{names:.1}H{x0:.1}Z");
             }
             let color = paint.line.as_ref().unwrap_or(&chart.defaults.axis);
             let width = paint.width.map_or(chart.defaults.grid_width, |emu| f64::from(emu) / 9525.);
@@ -1288,10 +1320,10 @@ impl<'a> Table<'a> {
         for column in 0..count {
             let name = categories.and_then(|names| names.get(column)).cloned().flatten().map_or_else(|| (column + 1).to_string(), |name| text_of(&name));
             let x = x0 + band * (column as f64 + 0.5);
-            let _ = write!(svg, "<text data-dnacalc=\"chart-table-name\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{look}>{}</text>", middle(0), escape(&fitted(name, band)));
+            let _ = write!(svg, "<text data-dnacalc=\"chart-table-name\" x=\"{x:.1}\" y=\"{:.1}\" text-anchor=\"middle\"{look}>{}</text>", top + self.head / 2. + self.pixels * 0.35, escape(&fitted(name, band)));
         }
         for (at, (series, key)) in self.rows.iter().enumerate() {
-            let y = middle(at + 1);
+            let y = middle(at);
             if self.table.keys {
                 let _ = write!(svg, "<g transform=\"translate({:.1} {:.1})\">{key}</g>", left + 4., y - self.pixels * 0.35);
             }
@@ -1887,7 +1919,8 @@ fn category_marks(
         }
         let (x, y, anchor) = match (horizontal, value_far) {
             (true, true) => (p, y0 - 4. - value_out, "middle"),
-            (true, false) => (p, y1 + 13.0 * value_room + value_out, "middle"),
+            // Over a data table they stand in the middle of their room.
+            (true, false) => (p, y1 + if area.names > 0. { 17. } else { 13. } * value_room + value_out, "middle"),
             (false, true) => (x1 + 4. + value_out, p + 4. * value_room, "start"),
             (false, false) => (x0 - 4.0 - value_out, p + 4.0 * value_room, "end"),
         };
@@ -2192,9 +2225,10 @@ fn category_marks(
                     let (low, high) = values.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
                     let _ = write!(
                         svg,
-                        "<line data-dnacalc=\"chart-high-low\" data-point=\"{j}\" x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\" stroke=\"{AXIS}\" stroke-width=\"0.75\"/>",
+                        "<line data-dnacalc=\"chart-high-low\" data-point=\"{j}\" x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\" {}/>",
                         value_at(low),
-                        value_at(high)
+                        value_at(high),
+                        plot_line(&plot.high_low_paint)
                     );
                 }
                 let at = |i: usize| plot.series.get(i).and_then(|s| s.values.get(j).copied().flatten()).filter(|v| scale.position(*v).is_some());
@@ -2203,13 +2237,19 @@ fn category_marks(
                 match (open, close) {
                     (Some(o), Some(c)) if plot.up_down_bars => {
                         let (top, bottom) = (value_at(o.max(c)), value_at(o.min(c)));
-                        let fill = if c >= o { "#FFFFFF" } else { "#595959" };
+                        let (paint, fill) = if c >= o { (&plot.up_paint, "FFFFFF") } else { (&plot.down_paint, "595959") };
+                        let edge = calc_host::chart::PaintView {
+                            line: Some(paint.line.clone().unwrap_or_else(|| AXIS[1..].into())),
+                            width: paint.width.or(paint.line.is_none().then_some(0.75)),
+                            ..paint.clone()
+                        };
                         let _ = write!(
                             svg,
-                            "<rect data-dnacalc=\"chart-mark\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{fill}\" stroke=\"{AXIS}\" stroke-width=\"0.75\"",
+                            "<rect data-dnacalc=\"chart-mark\" x=\"{:.1}\" y=\"{top:.1}\" width=\"{:.1}\" height=\"{:.1}\" {}",
                             x - tick,
                             2.0 * tick,
-                            (bottom - top).max(0.75)
+                            (bottom - top).max(0.75),
+                            filled(&edge, Some(&edge), fill)
                         );
                         mark(svg, n - 1 + offset, j, c);
                         svg.push_str("/>");
@@ -2218,6 +2258,12 @@ fn category_marks(
                         for (value, left, series) in [(open, true, 0), (close, false, n.saturating_sub(1))] {
                             let Some(v) = value else { continue };
                             let y = value_at(v);
+                            if plot.series[series].marker.is_some() {
+                                svg.push_str(&marker_svg(chart, &plot.series[series], false, j, x, y));
+                                mark(svg, series + offset, j, v);
+                                svg.push_str("/>");
+                                continue;
+                            }
                             // Excel's close mark of a high-low-close is a tiny tick, 3 px (dw2 Windows item 5); an open tick
                             // to the left keeps the band's share.
                             let (from, to) = if left { (x - tick, x) } else { (x, x + 3.0) };
@@ -2244,11 +2290,11 @@ fn category_marks(
             let x = middle_of(j);
             if plot.high_low_lines && plot.kind == ChartKind::Line && values.len() >= 2 {
                 let (low, high) = values.iter().fold((f64::MAX, f64::MIN), |(a, b), v| (a.min(*v), b.max(*v)));
-                let _ = write!(svg, "<line data-dnacalc=\"chart-high-low\" data-point=\"{j}\" x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\" stroke=\"{AXIS}\" stroke-width=\"0.75\"/>", value_at(low), value_at(high));
+                let _ = write!(svg, "<line data-dnacalc=\"chart-high-low\" data-point=\"{j}\" x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{:.1}\" {}/>", value_at(low), value_at(high), plot_line(&plot.high_low_paint));
             }
             if plot.drop_lines {
                 for v in &values {
-                    let _ = write!(svg, "<line data-dnacalc=\"chart-drop-line\" data-point=\"{j}\" x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{zero:.1}\" stroke=\"{AXIS}\" stroke-width=\"0.75\"/>", value_at(*v));
+                    let _ = write!(svg, "<line data-dnacalc=\"chart-drop-line\" data-point=\"{j}\" x1=\"{x:.1}\" y1=\"{:.1}\" x2=\"{x:.1}\" y2=\"{zero:.1}\" {}/>", value_at(*v), plot_line(&plot.drop_paint));
                 }
             }
         }
@@ -5395,6 +5441,53 @@ mod ui29_chart_tests {
                 assert_eq!(count(&one_picture(&book), "chart-data-table"), 0, "{what}");
             }
         }
+    }
+
+    /// Excel's own bar, stacked column and stock charts with a data table, drawn at their size (Excel 16.0.20625, 23
+    /// December 2026): the order of the rows and of the legend, the room over the table of bars, the closing dots, the
+    /// color of the high-low lines and the steps of the axis.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__the_data_tables_that_excel_made_look_like_excels() {
+        let picture = |bytes: &[u8]| {
+            let book = opened(bytes.to_vec());
+            let (charts, _) = book.host().charts(book.host().sheets()[0].id());
+            chart_svg(&charts[0], 641., 385.)
+        };
+        // The text of each element with this mark, and where it stands from above.
+        let texts = |picture: &str, mark: &str| -> Vec<(String, f64)> {
+            picture.split("<text ").filter(|text| text.contains(mark)).map(|text| {
+                let y = text.split(" y=\"").nth(1).unwrap().split('"').next().unwrap().parse().unwrap();
+                (text.split('>').nth(1).unwrap().split('<').next().unwrap().to_owned(), y)
+            }).collect()
+        };
+        let names = |picture: &str, mark: &str| texts(picture, mark).into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+        let legend = |picture: &str| picture.split("chart-legend-description\">").nth(1).unwrap().split('<').next().unwrap().to_owned();
+        let (forward, backward) = (["North", "South", "West"], ["West", "South", "North"]);
+
+        let bar = picture(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-table-by-excel-bar.xlsx"));
+        assert_eq!(names(&bar, "chart-table-series"), backward, "{bar}");
+        assert_eq!(legend(&bar), "Legend: West; South; North");
+        assert_eq!(texts(&bar, "chart-axis-tick").len(), 11, "0 to 20 in steps of 2: {bar}");
+        let (axis, head) = (texts(&bar, "chart-axis-tick")[0].1, texts(&bar, "chart-table-name")[0].1);
+        // 25 pixels from the middle of the numbers to the middle of the names.
+        assert!((head - axis - 25.).abs() < 1., "{axis} {head}");
+
+        let stacked = picture(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-table-by-excel-stacked.xlsx"));
+        assert_eq!(names(&stacked, "chart-table-series"), backward, "{stacked}");
+        assert_eq!(legend(&stacked), "Legend: North; South; West");
+
+        let stock = picture(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-table-by-excel-stock.xlsx"));
+        assert_eq!(names(&stock, "chart-table-series"), forward, "{stock}");
+        assert_eq!(names(&stock, "chart-axis-tick").len(), 11, "{stock}");
+        let lines: Vec<_> = stock.split('<').filter(|part| part.contains("chart-high-low")).collect();
+        assert!(lines.len() == 4 && lines.iter().all(|line| line.contains("stroke=\"#404040\" stroke-width=\"1\"")), "{lines:?}");
+        assert_eq!(stock.matches("<path data-dnacalc=\"chart-mark\"").count(), 4, "{stock}");
+        // A dot for the closing prices alone, in the table and in the legend.
+        assert_eq!(stock.matches("196B24").count(), 2 * (4 + 2), "{stock}");
+        // The rows are 19 and 20 pixels high, that of the names 18.
+        let rows = texts(&stock, "chart-table-series");
+        assert!((rows[1].1 - rows[0].1 - 19.3).abs() < 0.4, "{rows:?}");
     }
 
     /// Charts that Excel saved, whose cells go by hidden names and whose colors are the theme's, change as well.

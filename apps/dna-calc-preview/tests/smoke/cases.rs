@@ -3207,8 +3207,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Attr("[data-notebook-output-name='scopeTotal']", "aria-current", "true")),
             Action::Click("[data-notebook-output-name='byRegion'] [data-notebook-formula] [data-command='notebook.follow-source']"),
             Action::Click("[data-command='notebook.inserter']"),
-            Action::Choose("[data-command='notebook.chart-sheet']", "Analysis"),
-            Action::WaitWorkbook(Check::Attr("#notebook-charts option[label='Sales by region']", "value", "Analysis!\"SalesByRegion\"")),
+            Action::Choose("[data-command='notebook.chart-sheet']", "Notebook"),
+            Action::WaitWorkbook(Check::Attr("#notebook-charts option[label='Sales by region']", "value", "Notebook!\"SalesByRegion\"")),
             Action::Click("[aria-label='Insert Notebook block'] [data-command='notebook.inserter']"),
         ],
         checks: &[
@@ -3327,7 +3327,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
     },
     Case {
-        name: "Notebook NC05 defines MarginPct and invokes it from the Budget analysis sheet",
+        name: "Notebook NC05 defines MarginPct and invokes it from the Notebook sheet",
         actions: &[
             Action::WriteCast("Budget"),
             Action::UploadDownloadTo("Budget.xlsx", "open-file"),
@@ -3361,13 +3361,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-command='view.notebook']"),
             Action::WaitWorkbook(Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "4200")),
             Action::Choose("[data-page-control='Region'] select", "All"),
-            Action::WaitWorkbook(Check::TextContains("[aria-label='Blocked spill']", "Analysis!G4156")),
+            Action::WaitWorkbook(Check::TextContains("[aria-label='Blocked spill']", "Notebook!G4156")),
             Action::Into("[aria-label='Blocked spill'] form input", "Y10"),
             Action::Click("[aria-label='Blocked spill'] [data-command='notebook.move-obstruction']"),
             Action::Wait(Check::TextContains("strip", "destination is occupied")),
             Action::Into("[aria-label='Blocked spill'] form input", "Y12"),
             Action::Click("[aria-label='Blocked spill'] [data-command='notebook.move-obstruction']"),
-            Action::Wait(Check::TextContains("seam-review", "Analysis!Y12")),
+            Action::Wait(Check::TextContains("seam-review", "Notebook!Y12")),
             Action::Click("[data-command='edit.apply-review']"),
         ],
         checks: &[
@@ -3381,7 +3381,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[Action::Click("[data-command='edit.undo']")],
         checks: &[
             Check::TextContains("[data-notebook-output-name='scopeTotal'] [data-notebook-output]", "#SPILL!"),
-            Check::TextContains("[aria-label='Blocked spill']", "Analysis!A16"),
+            Check::TextContains("[aria-label='Blocked spill']", "Notebook!A16"),
             Check::Absent("[alt='Sales by region']"),
         ],
     },
@@ -23788,6 +23788,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
             Action::Wait(Check::Js("the one note is closed", "document.querySelector('[data-note=B2]') === null")),
+            // Show All Notes switched off closes a note that stood open by itself too, as in Excel.
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-note=B2]", true)),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowAllCommentsLegacy"]),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowAllCommentsLegacy"]),
+            Action::Wait(Check::Js("no note stands open", "document.querySelector('[data-note=B2]') === null")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
