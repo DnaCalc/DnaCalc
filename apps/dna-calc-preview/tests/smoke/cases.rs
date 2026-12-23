@@ -24508,7 +24508,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Upload("insert-picture", "crates/calc-doc/tests/fixtures/drawing/pictures/card.png"),
             Action::Wait(Check::Rendered("[data-worksheet-picture][data-object-selected=true]", true)),
             Action::Wait(Check::Rendered("[data-ribbon-tab=picture-format]", true)),
-            Action::Ribbon("picture-format", &[]),
+            Action::Ribbon("picture-format", &["TabSetPictureTools.TabPictureToolsFormat.GroupPictureSize.ShapeHeight"]),
             Action::Into("[data-node='TabSetPictureTools.TabPictureToolsFormat.GroupPictureSize.ShapeHeight']", "1\u{e007}"),
             Action::Wait(Check::Js("the picture is one inch high", "(() => { const at = document.querySelector('[data-worksheet-picture]').getBoundingClientRect(); window.__left = at.left; return Math.abs(at.height - 96) < 2; })()")),
             Action::Keys("grid", "\u{e014}"),
@@ -24782,8 +24782,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Formulas > Define Name > Apply Names writes a name in the selected formula",
         actions: &[
-            Action::Into("name-box", "H20"),
-            Action::Keys("name-box", "\u{e007}"),
+            Action::Click("[data-cell=H20]"),
             Action::Wait(Check::Attr("[data-cell=H20]", "aria-selected", "true")),
             Action::Keys("grid", "5\u{e007}=H20*2\u{e007}"),
             Action::Wait(Check::Text("[data-cell=H21]", "10")),
@@ -24803,8 +24802,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Data > What-If Analysis > Data Table fills a range with what a formula gives for the values beside it",
         actions: &[
-            Action::Into("name-box", "H12"),
-            Action::Keys("name-box", "\u{e007}"),
+            Action::Click("[data-cell=H12]"),
             Action::Wait(Check::Attr("[data-cell=H12]", "aria-selected", "true")),
             Action::Keys("grid", "3\u{e007}"),
             Action::Click("[data-cell=H14]"),
@@ -24833,8 +24831,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
     Case {
         name: "Formulas > Watch Window follows a cell from another worksheet",
         actions: &[
-            Action::Into("name-box", "H12"),
-            Action::Keys("name-box", "\u{e007}"),
+            Action::Click("[data-cell=H12]"),
             Action::Wait(Check::Attr("[data-cell=H12]", "aria-selected", "true")),
             Action::Keys("grid", "3\u{e007}=H12*10\u{e007}"),
             Action::Wait(Check::Text("[data-cell=H13]", "30")),
@@ -24852,7 +24849,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "4\u{e007}"),
             Action::Wait(Check::Text("[data-watch=H13] td:nth-child(5)", "40")),
             Action::KeyChord("\u{e008}", "\u{e03b}"),
-            Action::Wait(Check::Js("another sheet is active", "document.querySelectorAll('.dna-book-sheets [aria-label=Worksheets] button').length === 2")),
+            Action::Wait(Check::Js("another sheet is active", "document.querySelectorAll('.dna-book-sheets [data-sheet-tab]').length === 2")),
             Action::Wait(Check::Text("[data-watch=H13] td:nth-child(5)", "40")),
             Action::Click("[data-watch=H13]"),
             Action::Wait(Check::Attr("[data-watch=H13]", "aria-selected", "true")),

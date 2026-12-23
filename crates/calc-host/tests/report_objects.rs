@@ -3170,6 +3170,32 @@ fn dz2_dc_zjsg_5__curved_detours_match_excels_ww2_routes() {
     assert!(near(&c3.5, &[-30_000, 1_060_000, 130_000]), "Curve3 {c3:?}");
 }
 
+/// A place inside rows or columns inserted this session is not in the file, so an object the file holds cannot go there.
+/// One made this session can (dc-nje6x): it is saved there, and Undo takes it back.
+fn into_inserted_cells(
+    book: &mut HostSession,
+    sheet: SheetId,
+    held: u32,
+    made: u32,
+    left: Option<Points>,
+    top: Option<Points>,
+) {
+    let mut place = |id| {
+        let revision = book.host().revision().get();
+        let change = ShapeChange::Place { id, left, top, width: None, height: None };
+        book.dispatch(SkinIntent::Command(WorkbookCommand::Shape { sheet, revision, change })).accepted()
+    };
+    assert!(!place(held), "expected refusal for ({left:?}, {top:?})");
+    assert!(place(made), "expected ({left:?}, {top:?}) for an object made this session");
+    let reloaded = reopened(book);
+    let shape = reloaded.host().shapes(sheet).iter().find(|shape| shape.id == made).unwrap();
+    let (x, y, ..) = reloaded.host().anchor_rectangle(sheet, &shape.anchor);
+    for (at, stated) in [(x, left), (y, top)] {
+        assert!(stated.is_none_or(|stated| (stated.get() - at).abs() < 0.5), "{at} {stated:?}");
+    }
+    assert!(book.dispatch(SkinIntent::Undo).accepted());
+}
+
 /// dc-zjsg.4 (dw3): a stored object edited after rows were inserted in the same session: the edit is made where the
 /// object is now (rows down), a new shape is placed in the now-current sheet, and the saved file holds each where the
 /// session shows it.
@@ -3218,20 +3244,7 @@ fn dw3_dc_zjsg_4__editing_after_a_row_insert_in_the_same_session() {
         add(ShapeKind::Shape, "rect", 400.0, 200.0, 40.0, 40.0),
     );
     let added = book.host().shapes(sheet).last().unwrap().id;
-    // A place inside the rows inserted this session has no place in the file's rows yet: refused, nothing changed.
-    let revision = book.host().revision().get();
-    let refused = book.dispatch(SkinIntent::Command(WorkbookCommand::Shape {
-        sheet,
-        revision,
-        change: ShapeChange::Place {
-            id: added,
-            left: None,
-            top: Some(pts(20.0)),
-            width: None,
-            height: None,
-        },
-    }));
-    assert!(!refused.accepted());
+    into_inserted_cells(&mut book, sheet, other.id, added, None, Some(pts(20.0)));
     let reloaded = reopened(&mut book);
     let rect = |b: &HostSession, id: u32| {
         let s = b
@@ -3377,22 +3390,16 @@ fn dw4_dc_zjsg_4__editing_after_a_row_delete_in_the_same_session() {
     );
 
     // Deleting two columns opens two blank columns at the sheet's right edge (16383..16384): placing a shape
-    // there has no pre-image in the file's columns and must be refused rather than silently shifting left on save.
+    // there has no pre-image in the file's columns, and it must not shift left on save.
     let mut book = open(calc_host::blank_package());
     let sheet = book.host().sheets()[0].id();
     let del_cols = AxisEdit::new(sheet, Axis::Columns, AxisChange::Delete, 1, 2).unwrap();
     assert!(book.dispatch(SkinIntent::EditAxis(del_cols)).accepted());
     let tail_left = book.host().column_left(sheet, 16382) + 1.0;
-    let revision = book.host().revision().get();
-    let refused = book.dispatch(SkinIntent::Command(WorkbookCommand::Shape {
-        sheet,
-        revision,
-        change: add(ShapeKind::Shape, "rect", tail_left, 15.0, 20.0, 20.0),
-    }));
-    assert!(
-        !refused.accepted(),
-        "placing in tail columns opened by a delete must be refused"
-    );
+    shape(&mut book, sheet, add(ShapeKind::Shape, "rect", tail_left, 15.0, 20.0, 20.0));
+    let reloaded = reopened(&mut book);
+    let placed = reloaded.host().anchor_rectangle(sheet, &reloaded.host().shapes(sheet)[0].anchor);
+    assert!((placed.0 - tail_left).abs() < 0.5 && (placed.1 - 15.0).abs() < 0.5, "{tail_left} {placed:?}");
 }
 
 /// dc-zjsg.4 (dw4): editing stored and new shapes after a chain of axis edits (row insert, row delete, column
@@ -3480,24 +3487,9 @@ fn dw4_dc_zjsg_4__editing_after_an_axis_edit_chain_in_the_same_session() {
     );
     let post_added = book.host().shapes(sheet).last().unwrap().id;
 
-    // Placing into a still-inserted row (row 2 -> 20 pt) or inserted column (col 1 -> 10 pt) is refused.
+    // Into a still-inserted row (row 2 -> 20 pt) and an inserted column (col 1 -> 10 pt).
     for (left, top) in [(None, Some(pts(20.0))), (Some(pts(10.0)), None)] {
-        let revision = book.host().revision().get();
-        let refused = book.dispatch(SkinIntent::Command(WorkbookCommand::Shape {
-            sheet,
-            revision,
-            change: ShapeChange::Place {
-                id: post_added,
-                left,
-                top,
-                width: None,
-                height: None,
-            },
-        }));
-        assert!(
-            !refused.accepted(),
-            "expected refusal for ({left:?}, {top:?})"
-        );
+        into_inserted_cells(&mut book, sheet, untouched.id, post_added, left, top);
     }
 
     let reloaded = reopened(&mut book);
