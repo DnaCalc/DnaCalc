@@ -34,7 +34,7 @@ pub use host::{AddinHost, Document, VbaAddinLoad};
 #[cfg(windows)]
 pub use calc_com_host::Projection;
 #[cfg(not(target_arch = "wasm32"))]
-pub use calc_xll_host::{RtdClient, RtdInput};
+pub use calc_xll_host::{Region, RtdClient, RtdInput};
 #[cfg(not(target_arch = "wasm32"))]
 pub use calc_fml::CallableTable;
 #[cfg(windows)]

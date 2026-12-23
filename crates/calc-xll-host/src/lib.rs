@@ -16,6 +16,8 @@ pub use international::{
     windows_24_hour_clock, windows_currency, windows_region, windows_separators, windows_short_date,
     windows_time_leading_zero,
 };
+mod region;
+pub use region::Region;
 mod invoke;
 mod native;
 pub mod rtd;

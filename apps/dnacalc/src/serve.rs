@@ -50,6 +50,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut directory = None;
     let mut deployment = None;
     let mut addins = Vec::new();
+    let mut locale = None;
     // Without the option the level is Off and the person may choose Guarded in the page.
     let mut policy = MacroPolicy::default();
     let mut args = args.iter();
@@ -64,6 +65,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             }
             "--assets" => directory = Some(args.next().ok_or("--assets needs a directory")?),
             "--deployment" => deployment = Some(args.next().ok_or("--deployment needs a file")?),
+            "--locale" => locale = Some(args.next().ok_or("--locale needs a culture such as en-US")?),
             "--addin" => addins.push(args.next().ok_or("--addin needs a file")?.clone()),
             SERVE_MACRO_LEVEL_FLAG => {
                 let value = args.next().ok_or("--macro-level needs off, guarded or unguarded")?;
@@ -74,6 +76,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
             _ => return Err(format!("unknown option {arg}")),
         }
     }
+    let regional = regional_options(locale.map(String::as_str))?;
     ApplicationAddins::admit(&addins, policy.level())?;
     let page = match directory {
         Some(dir) => read_page(Path::new(dir))?,
@@ -87,7 +90,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
         }
     };
     let deployment = calc_platform_desktop::deployment::read(deployment.map(Path::new))?;
-    let mut runner = Runner::bind_with_addins(page, port, addins, policy)?;
+    let mut runner = Runner::bind_with_addins(page, port, addins, policy, regional)?;
     if let Some(source) = deployment {
         runner.deploy(&source)?;
     }
@@ -143,7 +146,7 @@ struct Policy {
 
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
-        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default())
+        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?)
     }
 
     /// Every window this server starts follows the deployment.
@@ -159,6 +162,7 @@ impl Runner {
         port: u16,
         paths: Vec<String>,
         policy: MacroPolicy,
+        regional: calc_host::HostOptions,
     ) -> Result<Self, String> {
         let level = policy.level();
         if page.get("index.html").is_none() {
@@ -182,7 +186,7 @@ impl Runner {
                 let startup = (|| {
                     let runtime = calc_host::automation::HostRuntime::new();
                     // The add-ins load before the first workbook.
-                    runtime.set_regional_options(&regional_options());
+                    runtime.set_regional_options(&regional);
                     runtime.set_scheduled_macro_clock(calc_host_vba::files::native_vba_clock());
                     let addins = ApplicationAddins::load(&paths, level, &NO_DOCUMENT)?;
                     let mut vba = VbaAddins::default();
@@ -456,13 +460,20 @@ fn post(
 
 type Packets = Vec<(String, Option<Vec<u8>>)>;
 
-/// The regional settings of every workbook of this process: en-US, as the browser page's when the
-/// browser names none.
-fn regional_options() -> calc_host::HostOptions {
-    calc_host::HostOptions {
-        locale: calc_host::FormatProfile::for_culture("en-US"),
-        ..calc_host::HostOptions::default()
+/// The regional settings of every workbook of this process: `--locale`'s, or else this computer's. The page is open
+/// only to this computer, and the add-ins and the pages' workbooks share one runtime, so the browser is not asked.
+fn regional_options(locale: Option<&str>) -> Result<calc_host::HostOptions, String> {
+    if let Some(name) = locale {
+        let known = calc_host::FormatProfile::for_culture(name)
+            .ok_or_else(|| format!("--locale {name:?} is not a culture this build knows"))?;
+        return Ok(calc_host::HostOptions { locale: Some(known), ..calc_host::HostOptions::default() });
     }
+    let region = calc_addin_host::Region::of_this_computer();
+    Ok(calc_host::HostOptions {
+        locale: Some(region.profile()),
+        time_leading_zero: region.time_leading_zero,
+        ..calc_host::HostOptions::default()
+    })
 }
 
 enum Entry {
@@ -694,12 +705,8 @@ impl Owner {
     }
 
     fn open_skin(&mut self) -> Result<Entry, String> {
-        // As the program's Classic: en-US regional settings, and the runner's clock for NOW and
-        // TODAY (dc-56dmz).
-        let (skin, book) = calc_skin_host::WireSession::open_blank_in_with(
-            self.runtime.clone(),
-            regional_options(),
-        )
+        // With the runtime's regional settings, and the runner's clock for NOW and TODAY (dc-56dmz).
+        let (skin, book) = calc_skin_host::WireSession::open_blank_in(self.runtime.clone())
         .map_err(|err| format!("{err:?}"))?;
         skin.host().set_wall_clock(|| Some(crate::session::clock_now()));
         let agents = self.agents.clone();
@@ -1093,6 +1100,17 @@ mod tests {
     use crate::native_addin_fixture;
     use tungstenite::client::IntoClientRequest;
 
+    /// The tests' region, whatever the computer's.
+    fn american() -> calc_host::HostOptions {
+        regional_options(Some("en-US")).unwrap()
+    }
+
+    fn american_runtime() -> Rc<calc_host::automation::HostRuntime> {
+        let runtime = calc_host::automation::HostRuntime::new();
+        runtime.set_regional_options(&american());
+        runtime
+    }
+
     pub(super) fn runner() -> Runner {
         Runner::bind(
             Assets::parse(&assets::pack(&[
@@ -1298,7 +1316,7 @@ mod tests {
         let mut owner = Owner {
             agents: String::new(),
             vba: VbaAddins::default(),
-            runtime: calc_host::automation::HostRuntime::new(),
+            runtime: american_runtime(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[office_path.into(), path.into()], level, &NO_DOCUMENT).unwrap(),
             policy: MacroPolicy::pinned_for_serve(level),
@@ -1359,7 +1377,7 @@ mod tests {
         let mut owner = Owner {
             agents: String::new(),
             vba: VbaAddins::default(),
-            runtime: calc_host::automation::HostRuntime::new(),
+            runtime: american_runtime(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
             policy: MacroPolicy::pinned_for_serve(level),
@@ -1440,7 +1458,7 @@ mod tests {
         let mut owner = Owner {
             agents: String::new(),
             vba: VbaAddins::default(),
-            runtime: calc_host::automation::HostRuntime::new(),
+            runtime: american_runtime(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[xll], level, &NO_DOCUMENT).unwrap(),
             policy: MacroPolicy::pinned_for_serve(level),
@@ -1489,7 +1507,7 @@ mod tests {
         let mut owner = Owner {
             agents: String::new(),
             vba: VbaAddins::default(),
-            runtime: calc_host::automation::HostRuntime::new(),
+            runtime: american_runtime(),
             conns: BTreeMap::new(),
             addins,
             policy: MacroPolicy::pinned_for_serve(level),
@@ -1541,7 +1559,7 @@ mod tests {
         let mut owner = Owner {
             agents: String::new(),
             vba: VbaAddins::default(),
-            runtime: calc_host::automation::HostRuntime::new(),
+            runtime: american_runtime(),
             conns: BTreeMap::new(),
             addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
             policy: MacroPolicy::pinned_for_serve(level),
@@ -1573,6 +1591,47 @@ mod tests {
         });
     }
 
+    /// A page's first workbook takes the server's region, whatever culture that is (dc-7qjbm).
+    #[test]
+    fn dc_7qjbm_a_served_workbook_has_the_servers_region() {
+        assert!(regional_options(Some("xx-XX")).is_err());
+        let level = MacroSecurity::Guarded;
+        for (culture, typed, value, dollar) in
+            [("en-ZA", "R5", 5.0, "-R1 234,57"), ("de-DE", "2,5", 2.5, "-1.234,57 €"), ("en-US", "$5", 5.0, "($1,234.57)")]
+        {
+            let runtime = calc_host::automation::HostRuntime::new();
+            runtime.set_regional_options(&regional_options(Some(culture)).unwrap());
+            let mut owner = Owner {
+                agents: String::new(),
+                vba: VbaAddins::default(),
+                runtime,
+                conns: BTreeMap::new(),
+                addins: ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap(),
+                policy: MacroPolicy::pinned_for_serve(level),
+                active: None,
+                bound: None,
+                forms: userforms::BrowserForms::new(mpsc::channel().1),
+            };
+            let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
+            skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
+                let sheet = session.host().sheets()[0].id();
+                let [entry, formula] = [1, 2].map(|row| calc_host::value::CellKey::new(sheet, row, 1).unwrap());
+                for (at, text) in [(entry, typed), (formula, "=DOLLAR(-1234567/1000)")] {
+                    let edit = session.dispatch(calc_host::SkinIntent::EnterCell { at, text: text.into() });
+                    assert!(edit.accepted(), "{culture} {text}: {edit:?}");
+                }
+                crate::session::recalculate(session).map_err(|error| error.message).unwrap();
+                let cells = crate::session::project(session, vec![entry, formula]);
+                let value_of = |index: usize| match cells[index].value() {
+                    calc_host::ProjectedValue::Literal(value) | calc_host::ProjectedValue::Calculated { value, .. } => value.clone(),
+                    other => panic!("{culture}: {other:?}"),
+                };
+                assert_eq!(value_of(0).as_number(), Some(value), "{culture}");
+                assert_eq!(value_of(1).as_text().map(|text| text.to_string_lossy()).as_deref(), Some(dollar), "{culture}");
+            });
+        }
+    }
+
     /// An owner with the authored Guarded add-in `modules` loaded and two open pages, channels 0 and 1; the page
     /// opened last is the active one.
     fn addin_owner(name: &str, modules: &[calc_doc::SourceModule<'_>], clock: Rc<std::cell::Cell<f64>>) -> (Owner, mpsc::Receiver<Out>) {
@@ -1582,8 +1641,7 @@ mod tests {
         let bytes = crate::vba_addin_fixture::as_addin(calc_doc::source_vba_package(modules).unwrap());
         std::fs::write(&path, bytes).unwrap();
         let level = MacroSecurity::Guarded;
-        let runtime = calc_host::automation::HostRuntime::new();
-        runtime.set_regional_options(&regional_options());
+        let runtime = american_runtime();
         runtime.set_scheduled_macro_clock(move || Some(clock.get()));
         let addins = ApplicationAddins::load(&[], level, &NO_DOCUMENT).unwrap();
         let mut vba = VbaAddins::default();
@@ -1776,7 +1834,7 @@ End Sub
             let mut owner = Owner {
                 agents: String::new(),
                 vba: VbaAddins::default(),
-                runtime: calc_host::automation::HostRuntime::new(),
+                runtime: american_runtime(),
                 conns: BTreeMap::new(),
                 addins: ApplicationAddins::load(&[], policy.level(), &NO_DOCUMENT).unwrap(),
                 policy,
@@ -1812,6 +1870,7 @@ End Sub
             0,
             vec![addin.display().to_string()],
             MacroPolicy::pinned_for_serve(MacroSecurity::Guarded),
+            american(),
         ).unwrap();
         let thread = start(&runner);
         let mut request = format!("ws://{}{}socket", runner.policy.authority, runner.policy.prefix)
@@ -2053,7 +2112,7 @@ End Sub
             b"<script type=\"module\" src=\"boot.js\"></script>".to_vec(),
         )])).unwrap();
         let runner = Runner::bind_with_addins(
-            page, 0, vec![manifest.display().to_string()], MacroPolicy::pinned_for_serve(MacroSecurity::Guarded),
+            page, 0, vec![manifest.display().to_string()], MacroPolicy::pinned_for_serve(MacroSecurity::Guarded), american(),
         ).unwrap();
         let policy = &runner.policy;
         let response = http(&runner, &format!("{}office-addins.json", policy.prefix), &policy.authority, "");
