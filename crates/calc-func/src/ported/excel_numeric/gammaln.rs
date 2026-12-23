@@ -386,7 +386,7 @@ mod tests {
     use super::*;
 
     /// Native-only: compare the hardware x87 with the portable arithmetic on the same seed graph.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     #[test]
     fn gamma_seed_agrees_on_hardware_and_software_x87() {
         use super::super::{Hard, Soft};
@@ -484,7 +484,7 @@ mod tests {
     }
 
     /// dc-8dg: compare stored rational arithmetic on the software x87 and hardware.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     /// Native-only: it runs the x87 hardware, which only x86_64 has.
     #[test]
     fn extended_bands_equal_on_the_software_x87() {
