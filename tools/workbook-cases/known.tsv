@@ -19,3 +19,8 @@ there-and-back | formula | fill-down | =R	dc-v3ikr.6
 there-and-back | formula | fill-right | =R	dc-v3ikr.6
 there-and-back | formula | sort*	dc-v3ikr.6
 there-and-back | quotes and capitals*	dc-v3ikr.11
+fresh | value e:2045 (stale) for e:2045*	dc-ccur7
+loaded | refused one way: Sorting keys without current*	dc-utpc6
+reentry | value e:2045 (stale) for e:2045*	dc-ccur7
+settled | out of date | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
+undo | value e:2045 for e:2045 (stale)*	dc-ccur7
