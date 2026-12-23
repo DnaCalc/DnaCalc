@@ -98,11 +98,13 @@ pub struct ChartErrorBars {
     /// points Excel cached, or a literal.
     pub plus: Option<ChartData>,
     pub minus: Option<ChartData>,
+    /// The bars' own `c:spPr`, for drawing.
+    pub paint: ChartPaint,
 }
 
 impl Default for ChartErrorBars {
     fn default() -> Self {
-        ChartErrorBars { direction: None, kind: None, value_type: None, value: None, end_cap: true, plus: None, minus: None }
+        ChartErrorBars { direction: None, kind: None, value_type: None, value: None, end_cap: true, plus: None, minus: None, paint: ChartPaint::default() }
     }
 }
 
@@ -245,7 +247,7 @@ pub struct ChartPlot {
     pub pareto: bool,
     /// An Excel 2016 chart's `cx:catScaling gapWidth` (as a share of a bar), as written; `None` when absent.
     pub gap_width: Option<String>,
-    /// A doughnut's `c:holeSize` in percent of its width: 50 where the file states none. Zero for other plots.
+    /// A doughnut's `c:holeSize` in percent of its width: zero, no hole, where the file states none.
     pub hole: u8,
     /// A pie's or doughnut's `c:firstSliceAng`: where its first slice starts, in degrees clockwise from the top.
     pub first_slice: u16,
@@ -339,6 +341,28 @@ pub struct Chart {
 pub struct ChartLooks {
     /// `c:roundedCorners`: the chart area's corners are round.
     pub rounded: bool,
+    /// The file is of Excel 2007, whose charts have other defaults for what is left out.
+    pub older: bool,
+    /// `c:overlay` of the title and of the legend: it lies over the plot, which leaves it no room.
+    pub title_over: bool,
+    pub legend_over: bool,
+    /// The title is bold unless its text says otherwise: its paragraph has default run properties (`a:defRPr`), without
+    /// which Excel's title is not (docs/research/charts-2026-12-23, chart-rings.xlsx).
+    pub title_bold: bool,
+    /// `c:dispBlanksAs`.
+    pub blanks: ChartBlanks,
+}
+
+/// What a line does at an empty cell.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ChartBlanks {
+    /// It breaks off.
+    #[default]
+    Gap,
+    /// It goes down to zero.
+    Zero,
+    /// It goes straight on to the next point.
+    Span,
 }
 
 /// A sheet's charts and how many the reading left out.
@@ -366,6 +390,8 @@ pub struct ChartAxis {
     pub paint: ChartPaint,
     /// `c:majorTickMark` (`out`, `in`, `cross` or `none`), as written.
     pub major_tick: Option<String>,
+    /// `c:minorTickMark`, likewise.
+    pub minor_tick: Option<String>,
     /// `c:tickLblPos` `low` or `high`: the labels stand at that end of the other axis; `None` is beside the axis itself.
     pub labels_at: Option<String>,
     /// Whether the file explicitly hides the axis tick labels.

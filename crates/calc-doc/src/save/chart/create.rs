@@ -246,7 +246,13 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     };
     if let Some(title) = &chart.title {
         bytes.extend(b"<c:title>");
-        bytes.extend(tx(title, chart.lang.as_deref()));
+        let text = tx(title, chart.lang.as_deref());
+        if excel {
+            bytes.extend(text);
+        } else {
+            // Empty paragraph properties would make the title bold in Excel (docs/research/charts-2026-12-23).
+            bytes.extend(String::from_utf8_lossy(&text).replacen("<a:pPr><a:defRPr/></a:pPr>", "", 1).into_bytes());
+        }
         bytes.extend(b"<c:overlay val=\"0\"/></c:title>");
     }
     bytes.extend(fresh_number(
@@ -410,11 +416,8 @@ pub(crate) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         bytes.extend(fresh_number("axId", &a.id.to_string()));
         bytes.extend(fresh_scaling(a));
         let secondary = is_secondary(a);
-        if a.deleted {
-            bytes.extend(fresh_number("delete", "1"));
-        } else if excel {
-            bytes.extend(fresh_number("delete", "0"));
-        }
+        // An axis that does not say is gone in Excel (docs/research/charts-2026-12-23).
+        bytes.extend(fresh_number("delete", if a.deleted { "1" } else { "0" }));
         bytes.extend(fresh_number("axPos", a.position.as_deref().unwrap()));
         if a.kind == "valAx" && !secondary {
             let look = outline(a.major_gridline_color.as_deref(), a.major_gridlines.as_ref().unwrap_or(&Default::default()));
