@@ -1,7 +1,7 @@
 //! One printed page: its header and footer, the regions of cells on it, or the notes at the end of the sheet.
 
 use crate::fonts::{Fonts, Line, Style};
-use crate::list::{Color, DrawingList, Face, Item};
+use crate::list::{Color, DrawingList, Face, Item, Rect};
 use crate::sheet::Region;
 use crate::text::{self, Look, Place};
 use calc_skin::grid::Key;
@@ -37,12 +37,24 @@ pub struct Paper<'a> {
     /// The pages printed before this sheet, and the pages of everything that is printed together.
     pub before: usize,
     pub total: usize,
+    cells: BTreeMap<Key, &'a WorkbookCell>,
+    /// The rows and columns in the pixels of the screen, which the objects on the sheet are placed by.
+    layout: GridMetrics,
 }
 
 /// The Normal style's face of a workbook that does not say.
 static NORMAL: std::sync::LazyLock<CellFace> = std::sync::LazyLock::new(|| CellFace { name: "Aptos Narrow".into(), size: 11. });
 
-impl Paper<'_> {
+impl<'a> Paper<'a> {
+    /// The sheet alone, as the only thing that is printed.
+    pub fn new(print: &'a WorksheetPrint, bands: &'a GridMetrics, fonts: &'a Fonts, clock: &'a Clock<'a>, dpi: f64) -> Self {
+        Self {
+            print, bands, fonts, clock, dpi, before: 0, total: print.plan.page_count(),
+            cells: print.cells.cells.iter().map(|cell| (cell.at, cell)).collect(),
+            layout: calc_skin::worksheet_metrics(&print.geometry),
+        }
+    }
+
     pub(crate) fn normal(&self) -> &CellFace {
         self.print.geometry.normal_face.as_ref().unwrap_or(&NORMAL)
     }
@@ -99,8 +111,6 @@ pub fn page(paper: &Paper<'_>, index: usize) -> Result<DrawingList, String> {
 
 fn cells(paper: &Paper<'_>, page: &PrintPage, faces: &mut Vec<Arc<Face>>, out: &mut Vec<Item>) -> Result<(), String> {
     let print = paper.print;
-    let layout = calc_skin::worksheet_metrics(&print.geometry);
-    let cells: BTreeMap<Key, &WorkbookCell> = print.cells.cells.iter().map(|cell| (cell.at, cell)).collect();
     let bands = paper.bands;
     let headings = print.settings.flag("printOptions", "headings", false);
     let (left, top) = if headings { (bands.header_w, bands.header_h) } else { (0., 0.) };
@@ -128,7 +138,7 @@ fn cells(paper: &Paper<'_>, page: &PrintPage, faces: &mut Vec<Arc<Face>>, out: &
     );
     for at in &page.regions {
         let (x, y) = place(at);
-        let region = Region { paper, cells: &cells, layout: &layout, region: at, origin: (origin.0 + x, origin.1 + y) };
+        let region = Region { paper, cells: &paper.cells, layout: &paper.layout, region: at, origin: (origin.0 + x, origin.1 + y) };
         region.draw(faces, out);
         region.objects(faces, out)?;
         if headings {
@@ -150,9 +160,15 @@ fn labels(paper: &Paper<'_>, region: &Region<'_>, wide: Option<f64>, high: Optio
             return;
         }
         let line = paper.fonts.line(style, &text);
-        let clip = crate::list::Rect::between(x0, y0, x1, y1);
+        let clip = Rect::between(x0, y0, x1, y1);
         let baseline = (y0 + y1 + style.ascent() - style.descent()) / 2.;
         text::place(&line, &look, Place { x: (x0 + x1 - line.width) / 2., baseline, clip: Some(clip), turn: None, stretch: 0. }, faces, out);
+        // Excel draws a line of eight of 600 dots around each, at every scale.
+        let dot = paper.dpi / PRINTER_DPI;
+        let (wide, half) = ((8. * dot).round().max(1.), (4. * dot).round());
+        for (x, y, w, h) in [(x0, y0, x1 - x0 + wide, wide), (x0, y1, x1 - x0 + wide, wide), (x0, y0, wide, y1 - y0 + wide), (x1, y0, wide, y1 - y0 + wide)] {
+            out.push(Item::Fill { rect: Rect::between(x - half, y - half, x - half + w, y - half + h), color: [0; 3] });
+        }
     };
     if let Some(high) = high {
         let bottom = region.y(area.0.2);
