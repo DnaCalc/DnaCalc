@@ -39,7 +39,7 @@ use crate::reference::{
     ReferenceOperand, ReferenceShape, SheetTarget, SpillExtent, bind_text_with_spill,
 };
 use calc_func::value::{
-    CalcArray, CalcValue, CellKey, CoreRef, GridArea, NumericMode, OneValueOrder, ReferenceLike,
+    CalcArray, CalcValue, CellKey, CoreRef, GridArea, NumericMode, ReferenceLike,
     WorksheetErrorCode,
 };
 use calc_func::{
@@ -139,9 +139,9 @@ fn call_services<'s>(
     environment: Option<&'s crate::CalcEnvironment>,
     lotus_evaluation: bool,
     float_status: Option<&'s calc_func::FloatStatus>,
-    one_values: &'s calc_func::value::OneValueOrder,
+    whole: bool,
 ) -> EvalServices<'s> {
-    let services = EvalServices::with_cells(numeric, cells).with_host(host).with_one_value_order(one_values);
+    let services = EvalServices::with_cells(numeric, cells).with_host(host).with_whole_arrays(whole);
     let services = match float_status {
         Some(status) => services.with_float_status(status),
         None => services,
@@ -349,17 +349,6 @@ struct PendingBlock {
     /// A function value's call instead of a block: the function and the count of its arguments,
     /// which lie on the stack from the cursor's base on ([`Run::called_slice`]).
     called: Option<(Target, usize)>,
-    /// For a LAMBDA called on an array given on as one value: what its other run needs.
-    faces: Option<Box<LambdaFaces>>,
-}
-
-/// A LAMBDA's call on an array given on as one value, which runs twice ([`Run::next_face`]).
-#[derive(Debug)]
-struct LambdaFaces {
-    callee: CalcValue,
-    arguments: Vec<CalcValue>,
-    /// What the run over the whole array gave, once it is done.
-    shown: Option<CalcValue>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -505,9 +494,7 @@ impl EvalContinuation {
         scratch.stack.clear();
         scratch.locals.clear();
         scratch.float_status.take();
-        scratch.one_values.restart();
         scratch.element_week = ElementWeek::default();
-        scratch.element_read.set(false);
         Self {
             instance: instance.clone(),
             scratch,
@@ -737,10 +724,9 @@ fn evaluate_slice(
     });
     let mut run = Run {
         held: None,
-        element_read: &scratch.element_read,
         criterion: false,
         float_status: Some(&scratch.float_status),
-        one_values: &scratch.one_values,
+        whole: false,
         current_name: None,
         name_blocks: Vec::new(),
         random: random.as_ref(),
@@ -789,12 +775,6 @@ fn evaluate_slice(
             });
         }
     };
-    // A formula that calls CELL shows its answer over the whole array where it was worked out over
-    // one value standing for one ([`CompiledPlan::shows_answer_over_whole`]).
-    let value = value.map(|value| match value.whole_face() {
-        Some(whole) if instance.plan.shows_answer_over_whole() => whole.clone().without_whole(),
-        _ => value,
-    });
     let outcome = value.and_then(|value| {
         if reference_result {
             return Ok(value);
@@ -887,9 +867,6 @@ fn evaluate_slice(
 }
 
 struct Run<'a, 'r> {
-    /// A value marked [`CalcValue::helper_element`] was read where one value is taken since a
-    /// helper last asked ([`calc_func::CallableInvoker::took_element_value`]).
-    element_read: &'a Cell<bool>,
     current_name: Option<Arc<ActiveName>>,
     /// The blocks of the defined names whose evaluation is under way, outermost first: the frames
     /// [`Run::child_slice`] holds open, rebuilt as a suspended evaluation resumes.
@@ -937,9 +914,9 @@ struct Run<'a, 'r> {
     /// The floating-point status the operations meet ([`calc_func::FloatStatus`]): the formula's
     /// evaluation's, or in a criterion the D function's call's.
     float_status: Option<&'a calc_func::FloatStatus>,
-    /// The formula's evaluation's order of arrays given on as one value
-    /// ([`calc_func::value::OneValueOrder`]), also in a criterion it runs.
-    one_values: &'a calc_func::value::OneValueOrder,
+    /// Whether the block being run reads an array held in a cell of an array as the array it is
+    /// ([`super::CompiledPlan::reads_whole`]).
+    whole: bool,
 }
 
 /// An observer event held back by [`Run::held`].
@@ -1372,6 +1349,7 @@ impl Run<'_, '_> {
         }
         let base = *cursor.base.get_or_insert(self.stack.len());
         let instance = self.instance;
+        self.whole = instance.plan.reads_whole(index);
         let block = &instance.plan.blocks[index];
         let mut at = cursor.at;
         while let Some(instruction) = block.get(at) {
@@ -1545,12 +1523,11 @@ impl Run<'_, '_> {
                         Ok(())
                     }
                     Instruction::NearZeroGuard { skip } => {
-                        // Stack: left, right, result. A result worked out over one value standing
-                        // for a whole array is checked where either face is a nonzero number.
+                        // Stack: left, right, result.
                         let top = self.stack.len() - 1;
                         let nonzero = |value: &CalcValue| matches!(value.as_number(), Some(n) if n != 0.0);
                         let result = &self.stack[top];
-                        if !nonzero(result) && !result.whole_face().is_some_and(nonzero) {
+                        if !nonzero(result) {
                             let result = self.stack.pop().expect("the operation's result");
                             self.stack.truncate(top - 2);
                             self.stack.push(result);
@@ -1561,25 +1538,21 @@ impl Run<'_, '_> {
                     Instruction::NearZeroCheck => self.near_zero_check(),
                     Instruction::Range => {
                         let start = self.stack.len() - 2;
-                        let value = self.reference_operator(&self.stack[start..], |operands| {
-                            refops::range(&operands[0], &operands[1])
-                        })?;
+                        let value = refops::range(&self.stack[start], &self.stack[start + 1]);
                         self.stack.truncate(start);
                         self.stack.push(value);
                         Ok(())
                     }
                     Instruction::Intersect => {
                         let start = self.stack.len() - 2;
-                        let value = self.reference_operator(&self.stack[start..], |operands| {
-                            refops::intersect(&operands[0], &operands[1])
-                        })?;
+                        let value = refops::intersect(&self.stack[start], &self.stack[start + 1]);
                         self.stack.truncate(start);
                         self.stack.push(value);
                         Ok(())
                     }
                     Instruction::Union(count) => {
                         let start = self.stack.len() - count;
-                        let value = self.reference_operator(&self.stack[start..], refops::union)?;
+                        let value = refops::union(&self.stack[start..]);
                         self.stack.truncate(start);
                         self.stack.push(value);
                         Ok(())
@@ -1594,9 +1567,22 @@ impl Run<'_, '_> {
                     }
                     Instruction::ImplicitReference => {
                         let value = self.stack.pop().expect("an operand");
+                        let legacy = instance.plan.form == FormulaForm::Legacy;
                         let value = match value.core_ref() {
-                            CoreRef::Reference(reference) if reference.areas().len() == 1 => {
+                            CoreRef::Reference(reference)
+                                if reference.areas().len() == 1
+                                    && (legacy || !self.whole && value.is_group_cell_reference()) =>
+                            {
                                 refops::implicit(&value, instance.anchor.cell())
+                            }
+                            // An array a group's cell holds, or INDEX's one value with a 0 (a box of one
+                            // cell), read as one value there.
+                            CoreRef::Array(array)
+                                if array.is_boxed()
+                                    && (!self.whole || array.cell_count() == 1)
+                                    && value.callable_value().is_none() =>
+                            {
+                                first_element(array)
                             }
                             _ => value,
                         };
@@ -1619,11 +1605,6 @@ impl Run<'_, '_> {
                     Instruction::HandOn => {
                         let value = handed_on(self.stack.pop().expect("LET's result"));
                         self.stack.push(value);
-                        Ok(())
-                    }
-                    Instruction::NewArray => {
-                        let value = self.stack.pop().expect("TRANSPOSE's result");
-                        self.stack.push(new_array(value));
                         Ok(())
                     }
                     Instruction::FormulaTextSource { boxed, own_cell } => {
@@ -1721,8 +1702,7 @@ impl Run<'_, '_> {
                                 named: true,
                                 lambda: None,
                                 called: None,
-                                faces: None,
-                            }));
+                                                }));
                         }
                         if !self.child_slice(&mut cursor.child, remaining, false)? {
                             cursor.at = at - 1;
@@ -1790,59 +1770,6 @@ impl Run<'_, '_> {
         value: CalcValue,
         admission: Admission,
     ) -> Result<CalcValue, EvalFault> {
-        // A reference held in a group's cell is read as a legacy formula reads a reference
-        // ([`CalcValue::group_cell_reference`]): where it intersects one, as TYPE's does
-        // (`=TYPE(INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,A1:A2),0,0),1,2))` is 1 in row 1), the
-        // reference gives its implicit intersection with the formula's cell.
-        let one_value = target.0.parameter_class(index) == Some(ParameterClass::Value)
-            || target
-                .0
-                .legacy_place(index)
-                .is_some_and(|legacy| legacy.intersects_reference(false));
-        // A helper's element read where one value is taken: at such a place, at a parameter of a
-        // function that runs once per element (T, N), or at one that takes only a reference given
-        // a value (it runs once per element then), but not as a result IFS or SWITCH chooses
-        // ([`CalcValue::helper_element`]; Excel 16.0.20625, sweep280 money r10 X9, r11 X10:
-        // `MAP({5;6},LAMBDA(v,N(v)))`, `T(v)` and `SUMIF(v,">0")` spill out of a group cell,
-        // `IFS(TRUE,v)` and `SWITCH(1,1,v)` show 5).
-        if value.is_helper_element() {
-            let chosen = match target.0.traits().paired_result {
-                calc_func::PairedResult::Odd => index % 2 == 1,
-                calc_func::PairedResult::EvenAfterSelector => index >= 2 && index % 2 == 0,
-                calc_func::PairedResult::None => false,
-            };
-            let per_element = target.0.traits().lift_dynamic_references
-                || takes_only_a_reference(target, index) && value.as_reference().is_none();
-            if !chosen && (one_value || per_element) {
-                self.element_read.set(true);
-            }
-        }
-        if value.is_group_cell_reference()
-            && target.0.parameter_class(index) != Some(ParameterClass::Value)
-            && one_value
-        {
-            let one = self.admit_value(value.clone(), Admission::IntersectAll)?;
-            // A function that returns an array takes the reference's values given on as one value,
-            // of which a function reads that intersection ([`CalcArray::given_as_one_value_seen_as`]):
-            // its call is worked out over both ([`one_value_admitted`], [`Run::over_whole_and_one_value`]),
-            // as over any array given on as one value. Of the places that intersect a reference
-            // (TYPE's, TRANSPOSE's, the criteria of COUNTIF and its kin) only TRANSPOSE's belongs to
-            // such a function. Excel 16.0.20625, sweep280 whole r15 ix2, fz-type, at AC1:
-            // `=TRANSPOSE(INDEX(GROUPBY({"a";"b"},{1;3},LAMBDA(x,B1:C2),0,0),1,2))` spills
-            // 5|6;7|8 over B1:C2 holding 5, 6, 7, 8 by columns, `=SUM(..)` of it over A1:A3 is A1's
-            // value and over A1:C1 #VALUE!, and `=ROWS(..)`, `=COLUMNS(..)` of it are 1.
-            if !calc_catalogue::arguments::returns_array(target.0.spelling()) {
-                return Ok(one);
-            }
-            let reference = value.as_reference().expect("a group cell's reference");
-            let values = self.reader.values_of(reference)?;
-            return Ok(match values.core_ref() {
-                CoreRef::Array(array) => CalcValue::array(
-                    array.clone().ordinary().given_as_one_value_seen_as(one, self.one_values.next()),
-                ),
-                _ => one,
-            });
-        }
         if target.0.parameter_class(index) != Some(ParameterClass::Value) {
             return Ok(value);
         }
@@ -1884,22 +1811,7 @@ impl Run<'_, '_> {
             && array.is_boxed()
             && value.callable_value().is_none()
         {
-            return Ok(one_value(array));
-        }
-        // A value carrying its whole ([`CalcValue::with_whole`]) is admitted face by face, each
-        // as any value is, whichever of them is a reference: a reference is read as its cells, the
-        // one value's answer carrying the whole's, so that a function that returns an array shows
-        // what the call worked out over the whole's (Excel 16.0.20625, cfr2 fx-fn-82e-3, U standing
-        // for 3;1;4, F1:F5 holding 10..50: `=VSTACK(N(OFFSET(F1,COUNT(U),0)),0)` and
-        // `=VSTACK(OFFSET(F1,COUNT(U),0)+0,0)` spill 40;0, as `=VSTACK(OFFSET(F1,COUNT(U),0),0)`
-        // does, while `=SUM(VSTACK(..))` is 20), and a value place given an error carrying a cell
-        // reads the error and the cell's value (cfr2 B15-arrays, F1:F5 holding 5..9, Z1:Z5 blank:
-        // `=ISBLANK(OFFSET(Z1,COUNT(U)-2,0))`, #REF! over the one value, and
-        // `=ISBLANK(XLOOKUP(SUM(U),F1:F5,Z1:Z5))`, #N/A over it, are FALSE).
-        if let Some(whole) = value.whole_face() {
-            let whole = self.admit_value(whole.clone(), admission)?;
-            let seen = self.admit_value(value.without_whole(), admission)?;
-            return Ok(with_whole_face(seen, whole, self.one_values));
+            return Ok(first_element(array));
         }
         match value.core_ref() {
             CoreRef::Reference(reference) => {
@@ -1909,14 +1821,14 @@ impl Run<'_, '_> {
                     return self.reader.value_of(reference);
                 }
                 // A reference held in a group's cell gives its implicit intersection with the
-                // formula's cell ([`CalcValue::group_cell_reference`]).
-                let admission = if value.is_group_cell_reference() {
-                    Admission::IntersectAll
-                } else {
-                    admission
-                };
+                // formula's cell ([`CalcValue::group_cell_reference`]) where a held array is not
+                // read whole, except below a place that takes an array (Excel 16.0.20625, eval1 q15,
+                // R the held A1:A2 in a row it meets: `=SUMPRODUCT(ABS(R))` takes both cells,
+                // `=SUM(ABS(R))` one).
+                let held = admission == Admission::LiftUnlessHeld && value.is_group_cell_reference() && !self.whole;
+                let admission = if held { Admission::IntersectAll } else { admission };
                 match admission {
-                    Admission::Lift => self.reader.values_of_lazily(reference),
+                    Admission::Lift | Admission::LiftUnlessHeld => self.reader.values_of_lazily(reference),
                     Admission::IntersectAll | Admission::IntersectReferences => {
                         match refops::intersect_cell(reference, self.instance.anchor.cell()) {
                             Some(cell) => self.reader.value_of(&ReferenceLike::cell(cell)),
@@ -1933,7 +1845,7 @@ impl Run<'_, '_> {
             // r16 bx1: `=N(INDEX(5,0,0))+0` and `=ISERROR(N(INDEX(5,0,0)))` are #VALUE!).
             CoreRef::Array(array) if array.is_over_box() && value.callable_value().is_none() => Ok(value),
             CoreRef::Array(_) if value.callable_value().is_none() => match admission {
-                Admission::Lift | Admission::IntersectReferences => Ok(value),
+                Admission::Lift | Admission::LiftUnlessHeld | Admission::IntersectReferences => Ok(value),
                 Admission::IntersectAll => {
                     Ok(refops::implicit(&value, self.instance.anchor.cell()))
                 }
@@ -1964,7 +1876,7 @@ impl Run<'_, '_> {
         let mut arguments = std::mem::take(&mut *self.arguments);
         arguments.clear();
         let admitted = self.admit_arguments(target, start, argc, admission, &mut arguments);
-        let (lifted, computed_blank_results, wholes) = match admitted {
+        let (lifted, computed_blank_results) = match admitted {
             Ok(admitted) => admitted,
             Err(fault) => {
                 arguments.clear();
@@ -1977,7 +1889,6 @@ impl Run<'_, '_> {
             arguments,
             lifted,
             computed_blank_results,
-            wholes,
             retain,
             synthetic,
             start,
@@ -1996,9 +1907,8 @@ impl Run<'_, '_> {
         argc: usize,
         admission: Admission,
         arguments: &mut Vec<CalcValue>,
-    ) -> Result<(bool, Vec<usize>, Vec<(usize, CalcValue)>), EvalFault> {
+    ) -> Result<(bool, Vec<usize>), EvalFault> {
         let mut lifted = false;
-        let mut wholes = Vec::new();
         let form = self.instance.plan.form;
         let mut computed_blank_results = Vec::new();
         let (read_from, dropped_before, mut selectors) =
@@ -2027,36 +1937,8 @@ impl Run<'_, '_> {
                 None => self.admit(target, index, value, admission)?,
             };
             let admitted = value_box_admitted(target, form, index, admitted);
-            let admitted = given_back_admitted(target, index, admitted);
-            let (admitted, whole) = one_value_admitted(target, form, index, admitted);
-            // A value place reads the one value's reference and the whole's as it reads any
-            // reference given it ([`read_as_reference`]): a ToolPak function's a multi-cell area
-            // as #VALUE! ([`rejects_multi_cell_reference`]).
-            let value_place = whole.is_some() && target.0.parameter_class(index) == Some(ParameterClass::Value);
-            let read = |value: CalcValue| match value.as_reference() {
-                Some(_) if value_place && value.callable_value().is_none() => self.admit(target, index, value, admission),
-                _ => Ok(value),
-            };
-            let admitted = read(admitted)?;
-            let whole = whole.map(read).transpose()?;
-            // A one value that is itself an array lifts only the run over the one values
-            // ([`Run::over_whole_and_one_value`]); it is no array beside the others.
-            let own_face = whole.is_some();
-            if let Some(whole) = whole {
-                wholes.push((index, whole));
-            }
-            lifted |= !own_face && is_lifted(target, self.instance.plan.form, index, &admitted);
+            lifted |= is_lifted(target, form, index, &admitted);
             arguments.push(admitted);
-        }
-        let beside_worked_out = arguments
-            .iter()
-            .enumerate()
-            .any(|(index, value)| !wholes.iter().any(|(own, _)| *own == index) && worked_out(value));
-        if !wholes.is_empty() && (lifted || beside_worked_out) {
-            for (index, whole) in wholes.drain(..) {
-                lifted |= is_lifted(target, form, index, &whole);
-                arguments[index] = whole;
-            }
         }
         if refused(target, &arguments) {
             for index in 0..arguments.len() {
@@ -2068,9 +1950,7 @@ impl Run<'_, '_> {
             }
         }
         if !lifted {
-            let arguments = arguments.iter_mut().enumerate();
-            let wholes = wholes.iter_mut().map(|(index, whole)| (*index, whole));
-            for (index, argument) in arguments.chain(wholes) {
+            for (index, argument) in arguments.iter_mut().enumerate() {
                 if range_by_turns(target, index, argument).is_some() {
                     *argument = CalcValue::error(WorksheetErrorCode::Value);
                 }
@@ -2087,7 +1967,7 @@ impl Run<'_, '_> {
                     self.read_held_references(&arguments[index], target.0.held_references(index))?;
             }
         }
-        Ok((lifted, computed_blank_results, wholes))
+        Ok((lifted, computed_blank_results))
     }
 
     /// The operand of `target` at `position` on the stack. A legacy formula gives a function that
@@ -2243,7 +2123,6 @@ impl Run<'_, '_> {
         mut arguments: Vec<CalcValue>,
         mut lifted: bool,
         computed_blank_results: Vec<usize>,
-        wholes: Vec<(usize, CalcValue)>,
         retain: bool,
         synthetic: bool,
         start: usize,
@@ -2284,53 +2163,7 @@ impl Run<'_, '_> {
         if let Some(reference) = chosen_reference {
             let completed = self
                 .eager(target, &arguments, synthetic)
-                .map(|_| self.complete_call(target, start, retain, &arguments, reference));
-            arguments.clear();
-            *self.arguments = arguments;
-            return completed.map(|()| true);
-        }
-        // A function that returns an array, or whose answer may be a reference or a LAMBDA one of
-        // its arguments gave (IFS, SWITCH), shows its answer over the whole (sweep280 whole r15
-        // sw1, sw2, U standing for 2;7;5;1: `=SWITCH(COUNT(U),1,"one",4,"four")` is four and
-        // `=IFS(TRUE,SUM(U))` 15, while `=CHOOSE(1,SUM(U))`, `=IF(TRUE,SUM(U))` and
-        // `=MATCH(SUM(U),{2;15},0)` show the one value's answer).
-        if !lifted
-            && !wholes.is_empty()
-            && (calc_catalogue::arguments::returns_array(target.0.spelling())
-                || target.0.result_form() == calc_func::ResultForm::MayBeEither
-                || index_picks_row_or_column(target, &arguments)
-                || wholes.iter().any(|(index, _)| {
-                    works_out_both(target, self.instance.plan.form, *index, &self.stack[start + *index])
-                }))
-        {
-            // What a place that takes only a reference works out is read as IFERROR's is, with no
-            // mark (`=LET(t,..,ROWS(ISFORMULA(t)*1))` 4; sweep280 whole r14 isf3).
-            let through = wholes.iter().any(|(index, _)| {
-                !takes_only_a_reference(target, *index)
-                    && self.stack[start + *index].as_array().is_some_and(CalcArray::is_one_value_through_reference)
-            });
-            let source = earliest_one_value(&self.stack[start..]).cloned();
-            let value = self.over_whole_and_one_value(target, &arguments, wholes, synthetic, through)
-                .map(|value| made_as(value, source.as_ref()));
-            let completed = value.map(|value| self.complete_call(target, start, retain, &arguments, value));
-            arguments.clear();
-            *self.arguments = arguments;
-            return completed.map(|()| true);
-        }
-        if !lifted && !wholes.is_empty() && !target.0.is_resumable() {
-            // A final `+` or `-` retains its operands as it was worked out over them, each carrying
-            // its whole ([`CalcValue::with_whole`]), so that its check adjusts each face by that
-            // face's left operand ([`Run::near_zero_check`]).
-            let retained = retain.then(|| {
-                let mut retained = arguments.clone();
-                for (index, whole) in &wholes {
-                    retained[*index] = retained[*index].clone().with_whole(whole.clone());
-                }
-                retained
-            });
-            let value = self.over_both_faces(target, &arguments, wholes, synthetic);
-            let retained = retained.as_deref().unwrap_or(&arguments);
-            let completed = value.map(|value| self.complete_call(target, start, retain, retained, value));
+                .map(|_| self.complete_call(start, retain, &arguments, reference));
             arguments.clear();
             *self.arguments = arguments;
             return completed.map(|()| true);
@@ -2348,23 +2181,14 @@ impl Run<'_, '_> {
             });
             return self.advance_call(call, pending, quantum);
         }
-        let value = if lifted && chooses(target) && arguments.iter().any(chosen_one_value) {
-            // As for IF and CHOOSE ([`Run::lazy_finish`]): SWITCH and IFS lifted over their
-            // conditions, choosing an array given on as one value, are worked out over the whole and
-            // over the one value (sweep280 whole r11 ch1: `=ROWS(SWITCH({1},1,t))` and
-            // `=ROWS(IFS({TRUE},t))` are 1).
-            self.lifted(target, &one_value_faces(&arguments, false), synthetic).and_then(|shown| {
-                let seen = self.lifted(target, &one_value_faces(&arguments, true), synthetic)?;
-                Ok(made_as(shown_with_seen(shown, seen, self.one_values), earliest_one_value(&arguments)))
-            })
-        } else if lifted {
+        let value = if lifted {
             self.lifted(target, &arguments, synthetic)
         } else if target.0.traits().paired_result != calc_func::PairedResult::None {
-            self.eager(target, &arguments, synthetic).map(|value| switched_on(value, self.one_values))
+            self.eager(target, &arguments, synthetic).map(switched_on)
         } else {
             self.eager(target, &arguments, synthetic)
         };
-        let completed = value.map(|value| self.complete_call(target, start, retain, &arguments, value));
+        let completed = value.map(|value| self.complete_call(start, retain, &arguments, value));
         arguments.clear();
         *self.arguments = arguments;
         completed.map(|()| true)
@@ -2374,7 +2198,6 @@ impl Run<'_, '_> {
     /// by its admitted `arguments` (the final-sum check reads them), and `value` is pushed.
     fn complete_call(
         &mut self,
-        target: Target,
         start: usize,
         retain: bool,
         arguments: &[CalcValue],
@@ -2389,7 +2212,7 @@ impl Run<'_, '_> {
         // it gives back as it was given (Excel 16.0.20625, sweep280 lookup r14 G-one, H-one and
         // I-fresh: OFFSET's height `--1`, `1+0`, `ABS(1)`, `N(1)`, `+(1)` and `+LET(w,1,w)` is no 1
         // written, while `+1` and `(+1)` are, the sign being the literal's own).
-        self.stack.push(passed_on(arguments, given_on(target, value.worked_out())));
+        self.stack.push(value.worked_out());
     }
 
     fn advance_call(
@@ -2421,250 +2244,13 @@ impl Run<'_, '_> {
         }
         let completed = result.map(|value| {
             let value = value.expect("terminal call has a result");
-            self.complete_call(call.target, call.start, call.retain, &call.arguments, value)
+            self.complete_call(call.start, call.retain, &call.arguments, value)
         });
         call.arguments.clear();
         *self.arguments = call.arguments;
         call.scratch.abandon();
         self.calls.push(call.scratch);
         completed.map(|()| true)
-    }
-
-    /// A function that returns an array, given one value standing for a whole array at the
-    /// positions of `wholes` ([`one_value_admitted`]), runs over the whole arrays there and over
-    /// the one values in `arguments`: its answer is the first, given on as one value of which a
-    /// function reads the second ([`calc_catalogue::arguments::returns_array`]). Out of line, so
-    /// that it adds nothing to the frame of [`Run::call_admitted`] on the recursive eval path.
-    #[inline(never)]
-    fn over_whole_and_one_value(
-        &mut self,
-        target: Target,
-        arguments: &[CalcValue],
-        wholes: Vec<(usize, CalcValue)>,
-        synthetic: bool,
-        through: bool,
-    ) -> Result<CalcValue, EvalFault> {
-        let form = self.instance.plan.form;
-        let seen = if (0..arguments.len()).any(|index| is_lifted(target, form, index, &arguments[index])) {
-            self.lifted(target, arguments, synthetic)?
-        } else {
-            self.eager(target, arguments, synthetic)?
-        };
-        let lifts = wholes.iter().any(|(index, value)| is_lifted(target, form, *index, value));
-        let per_element = wholes.iter().any(|(index, value)| runs_per_element(target, form, *index, value));
-        let mut whole = arguments.to_vec();
-        for (index, value) in wholes {
-            whole[index] = value;
-        }
-        // A place that takes only a reference runs once per element of the whole array.
-        let shown = if lifts {
-            self.lifted(target, &whole, synthetic)?
-        } else {
-            self.eager(target, &whole, synthetic)?
-        };
-        // A function that returns an array, answering a cell held as a cell over either face and
-        // no array over the whole, is read as any other function answering one
-        // ([`Run::over_both_faces`]): it shows the one value's answer (Excel 16.0.20625, sweep280
-        // whole r15 sw2, r16 rf1 to rf3, U standing for 3;1;4 or 2;6;3, A1:A6 holding 10..60 and
-        // B1:B6 1..6: `=XLOOKUP(COUNT(U),B1:B4,A1:A4)`, its `+0` and
-        // `=XLOOKUP(COUNT(U),B1:B6,A1:A6,"none")` are 10, `=ROW(..)` of it is 1, and
-        // `=XLOOKUP(SUM(U),B1:B5,A1:A5)`, #N/A over the whole, is 30). Where XLOOKUP answers an
-        // area of one cell (its arrays not both written, [`CalcValue::written_reference`]) or a
-        // value, it shows the whole's (`=XLOOKUP(COUNT(U),{1;2;3;4;5},A1:A5)` and
-        // `=XLOOKUP(COUNT(U),B1:B5,{10;20;30;40;50})` 30, `=XLOOKUP(SUM(U),{3;8},A1:A2)` 20).
-        let cell = |value: &CalcValue| {
-            value.callable_value().is_none() && value.as_reference().is_some_and(ReferenceLike::is_cell)
-        };
-        if calc_catalogue::arguments::returns_array(target.0.spelling())
-            && shown.as_array().is_none()
-            && (cell(&seen) || cell(&shown))
-        {
-            return Ok(with_whole_face(seen, shown, self.one_values));
-        }
-        // A reference the call gives over the whole array (XLOOKUP's return range) shows its values
-        // (`=XLOOKUP(5,t,A1:A3)` is A3's value; sweep280 whole r10 vs6). Where the one value's answer
-        // is a reference too, it carries the whole's, as [`Run::both_faces`] gives it, so that a place
-        // that takes one reference reads where the whole's cells are ([`whole_read_where`]; Excel
-        // 16.0.20625, cfr2 fx-fn-ff0-1, fx-fn-x02-1, U standing for 3;1;4:
-        // `=ROW(INDEX(A1:A5,COUNT(U)))` and `=ROW(INDEX(A1:A6,COUNT(U)))` are 3).
-        // Only where the one value's answer is a reference too: an error over the one value, where
-        // the whole gives a cell, is shown and read, carrying the whole's cell, as
-        // [`Run::both_faces`] gives it (Excel 16.0.20625, cfr2 fx-fn-ff0-3, A1:A5 holding 10..50:
-        // `=INDEX(INDIRECT("A1:A"&COUNT(U)),3)` is #REF!, INDEX(A1:A1,3), and so are `=ROW(..)` of
-        // it and `=TYPE(..)` 16, while `=CELL("contents",..)` of it, CELL showing the whole's
-        // answer, is A3's 30). An area the whole gives shows its cells over that error, as
-        // [`Run::both_faces`] shows one (cfr2 fx-fn-s7s-1, A1:A5 holding 10..50:
-        // `=TRIMRANGE(OFFSET(A1,COUNT(U)-2,0,2))`, TRIMRANGE(#REF!) over the one value, spills
-        // 20;30 as `=OFFSET(A1,COUNT(U)-2,0,2)` does).
-        if matches!(seen.core_ref(), CoreRef::Error(_))
-            && seen.callable_value().is_none()
-            && shown.as_reference().is_some_and(ReferenceLike::is_cell)
-            && shown.callable_value().is_none()
-        {
-            return Ok(with_whole_face(seen, shown, self.one_values));
-        }
-        let (shown, seen) = match shown.as_reference() {
-            Some(reference) if shown.callable_value().is_none() => {
-                (self.reader.values_of(reference)?, carrying_whole_reference(seen, shown.clone()))
-            }
-            _ => (shown, seen),
-        };
-        // An error both faces give is that error, one value, not an array (sweep280 whole r15 ix2, t
-        // standing for 40;50;60;70: `=TYPE(INDEX(t,4))` 64 but `=TYPE(INDEX(t,5))` 16; r10 ie1,
-        // stats r9 grp1: `=SUM(IFERROR(EXPAND(t,2),0))` 0, `=MMULT(TRANSPOSE(..{1,2,3}..),5)` #VALUE!).
-        if matches!(shown.core_ref(), CoreRef::Error(_)) && shown.callable_value().is_none() && shown == seen {
-            return Ok(shown);
-        }
-        let shown = match shown.core_ref() {
-            CoreRef::Array(array) if shown.callable_value().is_none() => array.clone(),
-            _ => CalcArray::from_scalar(shown),
-        };
-        // Worked out once per element, it is read as what IFERROR works out over such an array
-        // ([`Run::over_one_value`]): an aggregate place reads the whole (Excel 16.0.20625, sweep280
-        // whole r14 isf2, t standing for 9;3;4 or 7;3: `=LET(t,..,COUNTA(ISFORMULA(t)))` 3 and
-        // `=LET(t,..,TYPE(ISFORMULA(t)))` 64, while `=ROWS(..)` and `=COLUMNS(..)` of it are #VALUE!).
-        // What a call run once per element works out keeps the mark of an array given on through a
-        // reference (`=ROWS(N(N(IF(TRUE,t))))` 1, `=ROWS(N(IF(TRUE,t))*2)` 1; sweep280 whole r14 vf1,
-        // vf2); what an array function works out is marked by its call ([`given_on`]).
-        let shown = shown.given_as_one_value_seen_as(seen, self.one_values.next());
-        Ok(CalcValue::array(if per_element {
-            shown.worked_out_as_one_value().given_on_by(through, false)
-        } else {
-            shown
-        }))
-    }
-
-    /// Any other call given one value standing for a whole array at the positions of `wholes`
-    /// ([`one_value_admitted`]) runs over the one values in `arguments` and over the whole arrays
-    /// there: its answer is the first, carrying the second ([`with_whole_face`]).
-    fn over_both_faces(
-        &mut self,
-        target: Target,
-        arguments: &[CalcValue],
-        wholes: Vec<(usize, CalcValue)>,
-        synthetic: bool,
-    ) -> Result<CalcValue, EvalFault> {
-        let form = self.instance.plan.form;
-        let seen = self.eager(target, arguments, synthetic)?;
-        let lifts = wholes.iter().any(|(index, value)| is_lifted(target, form, *index, value));
-        let mut whole = arguments.to_vec();
-        for (index, value) in wholes {
-            whole[index] = value;
-        }
-        let whole = if lifts { self.lifted(target, &whole, synthetic)? } else { self.eager(target, &whole, synthetic)? };
-        self.both_faces(seen, whole)
-    }
-
-    /// `seen`, what a call or a reference operator worked out over the one values, and `whole`,
-    /// what it worked out over the whole arrays, as it gives them on ([`Run::over_both_faces`]).
-    fn both_faces(&self, seen: CalcValue, whole: CalcValue) -> Result<CalcValue, EvalFault> {
-        // A reference held as an area that the call gives over the whole shows its cells, as a
-        // function that returns an array shows its answer over the whole, and a function reading
-        // the call sees the one value's reference (both faces' one reference is that reference);
-        // one held as a cell shows the one value's. Excel 16.0.20625, sweep280 whole r15 sw2, r16
-        // rf1, U standing for 3;1;4, A1:A5 holding 10..50: `=INDIRECT("A"&COUNT(U))` and
-        // `=INDIRECT("A"&COUNT(U))+0` are 30, `=INDIRECT("A1:A"&COUNT(U))` and
-        // `=OFFSET(A1,0,0,COUNT(U))` spill 10;20;30, `=OFFSET(A1:A1,COUNT(U),0)` is 40 and
-        // `=OFFSET(A1,COUNT(U),0,2,1)` spills 40;50, while `=SUM(OFFSET(A1,0,0,COUNT(U)))` is 10,
-        // and `=OFFSET(A1,COUNT(U),0)`, `=OFFSET(A1,COUNT(U),0,1,1)` and
-        // `=OFFSET(C1,COUNT(U),-2)`, cells, are 20; sweep280 whole r15 sw1, shown-face2, over A1:A4
-        // = 10, 20, 30, 40: `=OFFSET(A1:A2,COUNT(U),0)` spills 40;0. This one rule stands for both
-        // the area of more than one cell (spilling as any array answer over the whole does,
-        // [`with_whole_face`]) and the area of one cell written as an area. The one value carries
-        // the whole's reference ([`CalcValue::with_whole`]), which a place that takes one reference
-        // reads ([`whole_read_where`]). The range operator gives such an area over a whole's cell
-        // ([`Run::reference_operator`]). The whole's area shows wherever the one value's answer is
-        // not that same area, an error included: a function reading the call sees the error (Excel
-        // 16.0.20625, cfr2 fx-fn-3q9-2, A1:A5 holding 10..50: `=OFFSET(A1,COUNT(U)-2,0,2)`,
-        // OFFSET(A1,-1,0,2) over the one value, `=OFFSET(A1:A2,COUNT(U)-2,0)` and
-        // `=INDIRECT("A"&(COUNT(U)-1)&":A"&COUNT(U))`, INDIRECT("A0:A1"), spill 20;30, while
-        // `=ROWS(..)` and `=SUM(..)` of that OFFSET are #REF!, `=COUNT(..)` 0 and `=TYPE(..)` 64).
-        // A cell the whole gives shows the one value's error ([`Run::over_whole_and_one_value`]).
-        let area = whole
-            .as_reference()
-            .filter(|reference| !reference.is_cell() && whole.callable_value().is_none())
-            .filter(|reference| seen.as_reference() != Some(*reference));
-        if let Some(reference) = area {
-            let shown = self.reader.values_of(reference)?;
-            let shown = match shown.core_ref() {
-                CoreRef::Array(array) if shown.callable_value().is_none() => array.clone(),
-                _ => CalcArray::from_scalar(shown),
-            };
-            let seen = seen.without_whole().with_whole(whole.clone().without_whole());
-            let shown = shown.given_as_one_value_seen_as(seen, self.one_values.next());
-            return Ok(CalcValue::array(shown));
-        }
-        Ok(with_whole_face(seen, whole, self.one_values))
-    }
-
-    /// A reference operator, `operate`, over `operands`. One that carries the whole's reference,
-    /// what a call worked out over one value standing for a whole array gave over the whole
-    /// ([`reference_faces`]), makes the operator work out over both, as a call given it is
-    /// ([`Run::both_faces`]): it shows what it gives over the whole's references, and a function
-    /// reading it sees what it gives over the one values'. Excel 16.0.20625, U standing for 3;1;4
-    /// or 4;2;5;1, A1:A6 holding 10..60 and B1:B6 1..6: cfr2 fx-fn-178-1, fx-fn-ff0-1:
-    /// `=INDIRECT("A"&COUNT(U)):A5` spills 30;40;50 and `=CELL("address",..)` of it is $A$3,
-    /// while `=SUM(..)` of it is 150 and `=ROWS(..)` 5; fx-fn-b9u-2:
-    /// `=XLOOKUP(COUNT(U),B1:B6,A1:A6):A6` spills 40;50;60, while the XLOOKUP alone shows A1's 10.
-    fn reference_operator(
-        &self,
-        operands: &[CalcValue],
-        operate: impl Fn(&[CalcValue]) -> CalcValue,
-    ) -> Result<CalcValue, EvalFault> {
-        let faces: Vec<_> = operands.iter().map(reference_faces).collect();
-        if faces.iter().all(Option::is_none) {
-            return Ok(operate(operands));
-        }
-        let face = |whole: bool| -> Vec<CalcValue> {
-            operands
-                .iter()
-                .zip(&faces)
-                .map(|(operand, faces)| match faces {
-                    Some((_, face)) if whole => face.clone(),
-                    Some((seen, _)) => seen.clone(),
-                    None => operand.clone(),
-                })
-                .collect()
-        };
-        self.both_faces(operate(&face(false)), operate(&face(true)))
-    }
-
-    /// IFERROR or IFNA (`target`) over `first`, an array given on as one value, with `fallback`
-    /// not an array: worked out over the whole array, which spills, and over the one value, given
-    /// on marked as worked out ([`CalcArray::worked_out_as_one_value`]): a function that aggregates
-    /// reads the whole, one that takes an array at the root the one value ([`one_value_admitted`]).
-    /// Excel 16.0.20625, sweep280 whole r11 ie6, ie7, t the one-value column 5;1;8;3, X =
-    /// IFERROR(TAKE(t,-2),0): `=SUM(X)` 11, `=MEDIAN(X)` 5.5, `=MATCH(3,X,0)` 2, `=VLOOKUP(3,X,1,0)`
-    /// 3, `=CONCAT(X)` 83, while `=ROWS(X)` 1, `=SUM(UNIQUE(X))` 5, `=SUM(DROP(X,1))` #CALC!,
-    /// `=SUMPRODUCT(X,{1;1})` #VALUE! and `=XMATCH(1,X)` #N/A read IFERROR(5,0), and `=VSTACK(X,1)`
-    /// spills 8;3;1 (its whole) while `=ROWS(..)` of it is 2.
-    fn over_one_value(
-        &mut self,
-        target: Target,
-        first: CalcValue,
-        fallback: CalcValue,
-    ) -> Result<CalcValue, EvalFault> {
-        let array = first.as_array().expect("an array given on as one value");
-        let seen = one_value(array);
-        let whole = CalcValue::array(array.clone().ordinary());
-        let shown = self.lifted_lazy(target, &[whole, fallback.clone()])?;
-        // The one value is what a function reads, not an array worked out beside it
-        // ([`worked_out`]).
-        let seen = match lifted_array(&seen) {
-            Some(_) => match self.lifted_lazy(target, &[seen, fallback])? {
-                value if value.callable_value().is_some() => value,
-                value => match value.as_array() {
-                    Some(array) => CalcValue::array(array.clone().ordinary()),
-                    None => value,
-                },
-            },
-            None => self.lazy_once(target, &[seen, fallback])?,
-        };
-        let shown = match shown.core_ref() {
-            CoreRef::Array(array) if shown.callable_value().is_none() => array.clone().ordinary(),
-            _ => CalcArray::from_scalar(shown),
-        };
-        Ok(CalcValue::array(shown.given_as_one_value_seen_as(seen, self.one_values.next()).made_as(array).worked_out_as_one_value()))
     }
 
     /// Runs the eager entry `target` on `arguments` once.
@@ -2878,7 +2464,7 @@ impl Run<'_, '_> {
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
                 self.float_status,
-                self.one_values,
+                self.whole,
             );
             if let Some(text) = text.as_mut() {
                 services = services.with_reference_text(text);
@@ -2928,7 +2514,7 @@ impl Run<'_, '_> {
         let random = self.random;
         let week = self.week;
         let float_status = self.float_status;
-        let one_values = self.one_values;
+        let whole = self.whole;
         reader.clear_refusal();
         let mut callables = Callables {
             run: &mut *self,
@@ -2954,7 +2540,7 @@ impl Run<'_, '_> {
                 environment.as_ref(),
                 reader.lotus_evaluation(),
                 float_status,
-                one_values,
+                whole,
             )
             .with_callables(&mut callables);
             invoke_slice(
@@ -3326,11 +2912,6 @@ impl Run<'_, '_> {
                 cells.push(self.element_result(target, &arguments[0], over_references, value)?);
             }
         }
-        // An array worked out element by element, by an operator or a function, is one that INDEX
-        // spills when a group LAMBDA returns it; the group argument itself stays boxed (dc-h9u;
-        // Excel 16.0.20625, sweep280 money r9 GB2, GB3: LAMBDA(x,{7,8}+0), LAMBDA(x,ABS({7,8})),
-        // SQRT({49,64}), LEN({"ab","c"}) and DATE(2024,1,{7,8})-45291 spill, {7,8} shows 7). A
-        // function that only chooses among its arguments passes on what it chose ([`chooses`]).
         let array = CalcArray::new(shape, cells).expect("one result per cell of the shape");
         // Beside an ordinary array the call runs over arrays, not over a box ([`over_box_marked`]).
         let boxes = lifted.iter().all(|index| {
@@ -3339,8 +2920,7 @@ impl Run<'_, '_> {
         if boxes {
             return Ok(CalcValue::array(over_box_marked(target, arguments, &lifted, array)));
         }
-        let array = CalcValue::array(array);
-        Ok(if chooses(target) { passed_on(arguments, array) } else { own_array(target, array) })
+        Ok(CalcValue::array(array))
     }
 
     /// What the array of results holds for one element of a lifted call that gave `value`;
@@ -3535,7 +3115,7 @@ impl Run<'_, '_> {
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
                 self.float_status,
-                self.one_values,
+                self.whole,
             );
             invoke(
                 target.0,
@@ -3634,63 +3214,12 @@ impl Run<'_, '_> {
             let supplied = self.supplied(std::slice::from_ref(first), fault)?;
             call.values[0] = supplied.into_iter().next();
         }
-        // Given a value worked out over one value standing for a whole array, they read every
-        // argument and are worked out over both faces ([`CalcValue::with_whole`]; Excel 16.0.20625,
-        // sweep280 whole r15 tj2, t standing for 4;9;2;5: `=IF(SUM(t)>10,"big","small")` is small
-        // while `=VSTACK(IF(..),0)` spills big;0, and `=VSTACK(IFERROR(1/(SUM(t)-4),"e"),0)` 0.0625;0).
-        // A reference held as an area each face chooses is given on as a call's over both faces is
-        // ([`Run::both_faces`]), so that a place that takes one reference reads where the whole's is
-        // (cfr2 fx-fn-ff0-2, U standing for 3;1;4: `=ROW(IF(COUNT(U)=3,A3:A3,A1:A1))` is 3).
-        if call.values.iter().flatten().any(|value| value.whole_face().is_some()) {
-            if let Some(index) = call.values.iter().position(Option::is_none) {
-                return Ok(LazyNext::Wanted(index));
-            }
-            let face = |whole: bool| -> Vec<CalcValue> {
-                call.values
-                    .iter()
-                    .flatten()
-                    .map(|value| match value.whole_face() {
-                        Some(face) if whole => face.clone(),
-                        _ => value.clone().without_whole(),
-                    })
-                    .collect()
-            };
-            let (seen, whole) = (face(false), face(true));
-            let seen = self.lazy_face(target, lifted_admission, seen)?;
-            let whole = self.lazy_face(target, lifted_admission, whole)?;
-            let value = self.both_faces(seen, whole)?;
-            self.stack.push(value);
-            return Ok(LazyNext::Pushed);
-        }
-        // IFERROR and IFNA over an array given on as one value work out both ([`Run::over_one_value`]).
         let first = call.values[0].as_ref().expect("first argument");
         let fallback = target.0.argument_demand() == ArgumentDemand::FallbackOnError;
-        // One handed on is read whole, as TRANSPOSE reads it ([`CalcArray::given_on_by`]).
-        let passed_whole = fallback
-            && first.as_array().is_some_and(|array| {
-                array.is_one_value() && !array.is_one_value_worked_out() && !array.is_one_value_handed_on()
-            });
-        if passed_whole {
-            let Some(second) = call.values.get(1).and_then(Option::as_ref) else {
-                return Ok(LazyNext::Wanted(1));
-            };
-            if !is_lifted(target, self.instance.plan.form, 1, second) {
-                let fallback = self.lift_operand(second.clone(), lifted_admission)?;
-                let value = self.over_one_value(target, first.clone(), fallback)?;
-                self.stack.push(value);
-                return Ok(LazyNext::Pushed);
-            }
-        }
-        // Past this point an array given on as one value as the first argument has an array
-        // fallback beside it, and the call is lifted over both. A fallback given on as one value
-        // beside a first argument that is not an array is chosen as it is, then worked out below.
-        let lifted = passed_whole
-            || is_lifted(target, self.instance.plan.form, 0, first)
+        let form = self.instance.plan.form;
+        let lifted = is_lifted(target, form, 0, first)
             || (fallback
-                && call.values.get(1).and_then(Option::as_ref).is_some_and(|value| {
-                    !value.as_array().is_some_and(CalcArray::is_one_value)
-                        && is_lifted(target, self.instance.plan.form, 1, value)
-                }));
+                && call.values.get(1).and_then(Option::as_ref).is_some_and(|value| is_lifted(target, form, 1, value)));
         if lifted {
             if let Some(index) = call.values.iter().position(Option::is_none) {
                 return Ok(LazyNext::Wanted(index));
@@ -3708,27 +3237,7 @@ impl Run<'_, '_> {
                     }
                 })
                 .collect::<Result<Vec<_>, EvalFault>>()?;
-            // IF, CHOOSE and the others that choose, lifted over their condition, choosing an array
-            // given on as one value, are worked out over the whole and over the one value
-            // (Excel 16.0.20625, sweep280 whole r11 ch1, t standing for 4;1;6:
-            // `=CHOOSE({1;1},t)` spills 4;1;#N/A while `=ROWS(..)` of it is 2 and `=SUM(..)` 8,
-            // `=IF({TRUE;FALSE},t,0)` spills 4;0;#N/A while `=SUM(..)` of it is 4).
-            if chooses(target) && values.iter().any(chosen_one_value) {
-                let shown = self.lifted_lazy(target, &one_value_faces(&values, false))?;
-                let seen = self.lifted_lazy(target, &one_value_faces(&values, true))?;
-                self.stack.push(made_as(shown_with_seen(shown, seen, self.one_values), earliest_one_value(&values)));
-                return Ok(LazyNext::Pushed);
-            }
             let value = self.lifted_lazy(target, &values)?;
-            // IFERROR and IFNA run over arrays none of which was worked out element by element or
-            // is a range give back the array they were given ([`given_back`]).
-            let ranges = call.values.iter().flatten().any(|value| {
-                value.as_reference().is_some_and(|reference| reference.areas().iter().any(|area| area.cell_count() > 1))
-            });
-            let worked = values.iter().any(|value| {
-                worked_out(value) || value.as_array().is_some_and(CalcArray::is_given_back)
-            });
-            let value = if fallback && !ranges && !worked { given_back(value) } else { value };
             // Run over an array worked out over a box with no one value, IF and CHOOSE give it on
             // boxed, IFERROR and IFNA as a value box ([`handed_on`]; Excel 16.0.20625, sweep280
             // whole r14 fg1, op2: `=IF(N(B)>5,"y","n")` is y, `=SUM(IFERROR(N(B),0))` 6 and
@@ -3768,7 +3277,7 @@ impl Run<'_, '_> {
                 environment.as_ref(),
                 self.reader.lotus_evaluation(),
                 self.float_status,
-                self.one_values,
+                self.whole,
             );
             invoke(target.0, &mut arguments, &mut services, &mut scratch)
         };
@@ -3782,41 +3291,12 @@ impl Run<'_, '_> {
         // Its blank cells become zero, just as the lifted IF positions do below.
         // Scalar blanks and reference results retain their existing policies.
         let value = zero_if_array_blanks(target, value);
-        // The fallback IFERROR and IFNA give, an array given on as one value, is worked out too.
-        let value = match value.as_array() {
-            // IFERROR and IFNA give values, not a reference: what they work out has neither mark
-            // (`=LET(t,..,ROWS(N(IFERROR(1/0,t))))` 4; sweep280 whole r11 ie7).
-            Some(array) if fallback && array.is_one_value() && value.callable_value().is_none() => {
-                CalcValue::array(array.clone().worked_out_as_one_value().given_on_by(false, false))
-            }
-            _ if fallback => fallback_handed_on(value),
-            _ => handed_on(value),
-        };
+        let value = if fallback { fallback_handed_on(value) } else { handed_on(value) };
         // IF's, CHOOSE's and IFERROR's answer is worked out ([`CalcValue::worked_out`]; sweep280
         // lookup r14 H-one: OFFSET's height `IF(TRUE,1)`, `CHOOSE(1,1)`, `IFERROR(1,0)` is no 1 written).
-        self.stack.push(own_array(target, value).worked_out());
+        self.stack.push(value.worked_out());
         Ok(LazyNext::Pushed)
 
-    }
-
-    /// The lazy call `target` over `values`, every argument evaluated: once, or lifted over the
-    /// arrays it is lifted at.
-    fn lazy_face(
-        &mut self,
-        target: Target,
-        lifted_admission: Admission,
-        values: Vec<CalcValue>,
-    ) -> Result<CalcValue, EvalFault> {
-        let form = self.instance.plan.form;
-        if !values.iter().enumerate().any(|(index, value)| is_lifted(target, form, index, value)) {
-            return self.lazy_once(target, &values);
-        }
-        let values = values
-            .into_iter()
-            .enumerate()
-            .map(|(index, value)| if index == 0 { Ok(value) } else { self.lift_operand(value, lifted_admission) })
-            .collect::<Result<Vec<_>, EvalFault>>()?;
-        self.lifted_lazy(target, &values)
     }
 
     /// An argument of a lazy call lifted over an array, as each element's call receives it: a
@@ -3831,7 +3311,7 @@ impl Run<'_, '_> {
                     return self.reader.value_of(reference);
                 }
                 match admission {
-                    Admission::Lift => self.reader.values_of_lazily(reference),
+                    Admission::Lift | Admission::LiftUnlessHeld => self.reader.values_of_lazily(reference),
                     _ => Err(EvalFault::AreaAsValue {
                         area: reference.areas()[0],
                     }),
@@ -3911,7 +3391,7 @@ impl Run<'_, '_> {
             }
         }
         let array = CalcValue::array(CalcArray::new(shape, cells).expect("one result per cell of the shape"));
-        Ok(if chooses(target) { passed_on(arguments, array) } else { own_array(target, array) })
+        Ok(array)
     }
 
     /// One element of a lazy entry lifted over arrays ([`Run::lifted_lazy`]); `picked` are the
@@ -3956,21 +3436,18 @@ impl Run<'_, '_> {
         if pending.is_none() && self.invoke_start(argc, pending)? {
             return Ok(true);
         }
-        loop {
-            let call = pending.as_mut().expect("retained block frame");
-            let function = call.called.is_some();
-            let faces = call.faces.take();
-            // What a LAMBDA shows over a whole array is read as values; what it gives over the one
-            // value may stay a reference.
-            let shows = faces.as_ref().is_some_and(|faces| faces.shown.is_none());
-            if !self.child_slice(pending, remaining, shows)? {
-                pending.as_mut().expect("the waiting frame").faces = faces;
-                return Ok(false);
-            }
-            if self.invoke_end(function, faces, pending)? {
-                return Ok(true);
-            }
+        let function = pending.as_ref().expect("retained block frame").called.is_some();
+        if !self.child_slice(pending, remaining, false)? {
+            return Ok(false);
         }
+        // A LAMBDA's answer is worked out ([`CalcValue::worked_out`]; sweep280 lookup r14 H-one:
+        // OFFSET's height `LAMBDA(x,x)(1)` is no 1 written, while `LET(h,1,h)` is), and a function's
+        // is marked by its call ([`Run::complete_call`]).
+        if !function {
+            let value = self.stack.pop().expect("the call's result");
+            self.stack.push(value.worked_out());
+        }
+        Ok(true)
     }
 
     /// Takes the callee and `argc` arguments off the stack. True when the call's value is on the
@@ -3989,119 +3466,16 @@ impl Run<'_, '_> {
         // `=MAP({-1;-2},LET(f,ABS,f(1,2)))` spills 1, 2).
         let arguments: Vec<CalcValue> = self.stack.drain(start..).collect();
         let callee = self.stack.pop().expect("callee");
-        let value = if Closure::of(&callee).is_some() && arguments.iter().any(given_on_as_one_value) {
-            self.next_face(LambdaFaces { callee, arguments, shown: None }, None, pending)?
-        } else {
-            match self.prepare_closure(&callee, arguments)? {
-                ClosureCall::Value(value) => Some(value),
-                ClosureCall::Block(call) => {
-                    *pending = Some(call);
-                    None
-                }
+        Ok(match self.prepare_closure(&callee, arguments)? {
+            ClosureCall::Value(value) => {
+                self.stack.push(value);
+                true
             }
-        };
-        Ok(value.map(|value| self.stack.push(value)).is_some())
-    }
-
-    /// The end of a run whose answer is on the stack: true when it is the call's value, false when
-    /// another run over the same arguments is in `pending`.
-    #[inline(never)]
-    fn invoke_end(
-        &mut self,
-        function: bool,
-        faces: Option<Box<LambdaFaces>>,
-        pending: &mut Option<Box<PendingBlock>>,
-    ) -> Result<bool, EvalFault> {
-        let value = self.stack.pop().expect("the call's result");
-        let value = match faces {
-            Some(faces) => self.next_face(*faces, Some(value), pending)?,
-            // A LAMBDA's answer is worked out ([`CalcValue::worked_out`]; sweep280 lookup r14
-            // H-one: OFFSET's height `LAMBDA(x,x)(1)` is no 1 written, while `LET(h,1,h)` is),
-            // and a function's is marked by its call ([`Run::complete_call`]).
-            None => Some(if function { value } else { value.worked_out() }),
-        };
-        Ok(value.map(|value| self.stack.push(value)).is_some())
-    }
-
-    /// A LAMBDA called on an array given on as one value is worked out as a function that returns
-    /// an array is ([`Run::over_whole_and_one_value`]): over the whole arrays, which is what it
-    /// shows, and over the one values, which is what a function reading it sees; a whole it
-    /// worked out element by element is given on as the array it is, as MAP's is (Excel
-    /// 16.0.20625, sweep280 whole r11 la1, la2, la3, t standing for 6;3;7;2 or 3;8;1;6:
-    /// `=LAMBDA(v,ROWS(v))(t)` is 4, `=LAMBDA(v,SUM(v))(t)` 18, `=ROWS(LAMBDA(v,IFERROR(v,0))(t))`,
-    /// `=ROWS(LAMBDA(v,N(v))(t))` and `=ROWS(LAMBDA(v,v*1)(t))` 4, while `=ROWS(LAMBDA(v,v)(t))` is
-    /// 1, `=SUM(LAMBDA(v,SORT(v,,-1))(t))` 6, `=ROWS(LAMBDA(v,VSTACK(v,0))(t))` 2 and
-    /// `=ROWS(LAMBDA(v,{1;2;3})(t))` 3). Each run has a frame of its own, kept while it waits.
-    ///
-    /// Takes the answer of the run that ended (`None` before the first) and gives the call's value,
-    /// or starts the next run in `pending`.
-    #[inline(never)]
-    fn next_face(
-        &mut self,
-        mut faces: LambdaFaces,
-        mut answer: Option<CalcValue>,
-        pending: &mut Option<Box<PendingBlock>>,
-    ) -> Result<Option<CalcValue>, EvalFault> {
-        loop {
-            if let Some(value) = answer.take() {
-                match faces.shown.take() {
-                    Some(shown) => return self.over_faces(shown, value, &faces.arguments).map(Some),
-                    None if value.callable_value().is_none()
-                        && value.as_array().is_some_and(CalcArray::is_computed_for_group_index) =>
-                    {
-                        return Ok(Some(value));
-                    }
-                    None => faces.shown = Some(value),
-                }
+            ClosureCall::Block(call) => {
+                *pending = Some(call);
+                false
             }
-            let seen = faces.shown.is_some();
-            let arguments = faces
-                .arguments
-                .iter()
-                .map(|argument| match argument.as_array() {
-                    Some(array) if given_on_as_one_value(argument) && seen => one_value(array),
-                    Some(array) if given_on_as_one_value(argument) => CalcValue::array(array.clone().ordinary()),
-                    _ => argument.clone(),
-                })
-                .collect();
-            match self.prepare_closure(&faces.callee, arguments)? {
-                ClosureCall::Value(value) => answer = Some(value),
-                ClosureCall::Block(mut call) => {
-                    call.faces = Some(Box::new(faces));
-                    *pending = Some(call);
-                    return Ok(None);
-                }
-            }
-        }
-    }
-
-    /// The value of a LAMBDA's call over an array given on as one value, from what it `shown` over
-    /// the whole array and `seen` over the one value ([`Run::next_face`]).
-    fn over_faces(
-        &self,
-        shown: CalcValue,
-        seen: CalcValue,
-        arguments: &[CalcValue],
-    ) -> Result<CalcValue, EvalFault> {
-        if shown.callable_value().is_some() {
-            return Ok(shown);
-        }
-        let shown = match shown.as_reference() {
-            Some(reference) => self.reader.values_of(reference)?,
-            None => shown,
-        };
-        let shown = match shown.core_ref() {
-            CoreRef::Array(array) if !array.is_one_value() => array.clone(),
-            CoreRef::Array(_) => return Ok(shown),
-            // One value over both is no array a reference operand hands on (sweep280 whole r11 la4:
-            // `=LET(t,..,TYPE(LAMBDA(v,SUM(v))(t)))` is 1, `=LAMBDA(v,SUM(v))(t)` shows the whole's).
-            _ if seen.as_array().is_none() => return Ok(lambda_given(seen.with_whole(shown), self.one_values)),
-            _ => CalcArray::from_scalar(shown),
-        };
-        // A LAMBDA's call hands on what it gives, as a LET name does ([`handed_on`]; sweep280 whole r14
-        // vf2: `=ROWS(IFERROR(LAMBDA(x,x)(t),0))` 3, `=ROWS(N(LAMBDA(x,x)(t)))` 1).
-        let value = CalcValue::array(shown.given_as_one_value_seen_as(seen, self.one_values.next()).given_on_by(true, true));
-        Ok(made_as(value, earliest_one_value(arguments)))
+        })
     }
 
     fn check_depth(&self) -> Result<(), EvalFault> {
@@ -4185,6 +3559,7 @@ impl Run<'_, '_> {
         }
         let caller = std::mem::replace(&mut self.base, call.frame);
         let caller_stack = std::mem::replace(&mut self.block_base, call.stack_base);
+        let caller_whole = self.whole;
         if call.named {
             self.name_blocks.push(call.block);
         }
@@ -4227,6 +3602,7 @@ impl Run<'_, '_> {
         }
         self.base = caller;
         self.block_base = caller_stack;
+        self.whole = caller_whole;
         self.current_name = previous_name;
         if matches!(result, Ok(None)) {
             return Ok(false);
@@ -4235,10 +3611,9 @@ impl Run<'_, '_> {
             self.complete_name(name, &result);
         }
         self.locals.truncate(call.frame);
-        let unmarked = call.named || call.called.is_some();
         *pending = None;
         let value = result?.expect("completed block");
-        self.stack.push(if unmarked { value } else { lambda_given(value, self.one_values) });
+        self.stack.push(value);
         Ok(true)
     }
 
@@ -4317,13 +3692,11 @@ impl Run<'_, '_> {
         let reader = self.reader;
         let caller = reader.run_for(Some(cell));
         let (mut stack, mut locals, mut arguments) = (Vec::new(), Vec::new(), Vec::new());
-        let element_read = Cell::new(false);
         let mut run = Run {
             held: None,
-            element_read: &element_read,
             criterion: true,
             float_status: Some(status),
-            one_values: self.one_values,
+            whole: false,
             current_name: None,
             name_blocks: Vec::new(),
             random: self.random,
@@ -4419,7 +3792,8 @@ impl Run<'_, '_> {
                 return Ok(ClosureCall::Value(callee.clone()));
             }
             let base = self.stack.len();
-            self.stack.extend(arguments);
+            // A function called through a value reads a held array whole, as a LAMBDA's body does.
+            self.stack.extend(arguments.into_iter().map(read_whole));
             return Ok(ClosureCall::Block(Box::new(PendingBlock {
                 block: 0,
                 frame: self.locals.len(),
@@ -4430,8 +3804,7 @@ impl Run<'_, '_> {
                 named: false,
                 lambda: None,
                 called: Some((target, argc)),
-                faces: None,
-            })));
+                })));
         }
         let Some(closure) = Closure::of(callee) else {
             return Ok(ClosureCall::Value(call_of_no_function(callee)));
@@ -4454,7 +3827,8 @@ impl Run<'_, '_> {
         }
         self.check_depth()?;
         let frame = self.locals.len();
-        self.locals.extend(closure.captured.iter().cloned());
+        // The body reads a held array whole, one made outside it too.
+        self.locals.extend(closure.captured.iter().cloned().map(read_whole));
         self.locals.extend(arguments.into_iter().map(bound_whole));
         for _ in argc..closure.params {
             self.locals.push(CalcValue::missing());
@@ -4472,7 +3846,6 @@ impl Run<'_, '_> {
                 iteration: 0,
             }),
             called: None,
-            faces: None,
         })))
     }
 
@@ -4556,39 +3929,23 @@ impl Run<'_, '_> {
     /// exponent unknown, and a non-zero number result is then refused.
     fn near_zero_check(&mut self) -> Result<(), EvalFault> {
         let base = self.stack.len() - 5;
-        // A result worked out over one value standing for a whole array carries its answer over
-        // the whole ([`CalcValue::with_whole`]), and so do the operands the operation retained and
-        // their negations: each face is adjusted by its own left operand, and the result keeps its
-        // whole, which a formula naming CELL shows (Excel 16.0.20625, cfr2 fx-fn-b9u-4, U standing
-        // for 3;1;4, A1:A5 holding 10..50 and B1:B5 1..5:
-        // `=XLOOKUP(COUNT(U),B1:B5,A1:A5)+0*CELL("row",A1)` is 30 and
-        // `=SUM(U)+0*CELL("row",A1)` 8).
-        let face = |value: &CalcValue, whole: bool| match value.whole_face() {
-            Some(face) if whole => face.clone(),
-            _ => value.clone().without_whole(),
-        };
-        let adjusted = |whole: bool| -> Result<CalcValue, EvalFault> {
-            let value = face(&self.stack[base + 2], whole);
-            let Some(result) = value.as_number().filter(|result| *result != 0.0) else {
-                return Ok(value);
-            };
-            let mut left = face(&self.stack[base + 3], whole).as_number();
-            if left.is_none()
-                && self.reader.lotus_evaluation()
-                && matches!(face(&self.stack[base], whole).core_ref(), calc_func::value::CoreRef::Text(_))
-            {
-                // The sheet's Lotus evaluation option reads a text left operand of `+` as 0 (dc-4oy5).
-                left = Some(0.0);
+        let value = self.stack[base + 2].clone();
+        let value = match value.as_number().filter(|result| *result != 0.0) {
+            None => value,
+            Some(result) => {
+                let mut left = self.stack[base + 3].as_number();
+                if left.is_none()
+                    && self.reader.lotus_evaluation()
+                    && matches!(self.stack[base].core_ref(), calc_func::value::CoreRef::Text(_))
+                {
+                    // The sheet's Lotus evaluation option reads a text left operand of `+` as 0 (dc-4oy5).
+                    left = Some(0.0);
+                }
+                let Some(left) = left else {
+                    return Err(EvalFault::NearZeroFinalSum { result });
+                };
+                CalcValue::number(calc_func::adjust_final_sum(left, result))
             }
-            let Some(left) = left else {
-                return Err(EvalFault::NearZeroFinalSum { result });
-            };
-            Ok(CalcValue::number(calc_func::adjust_final_sum(left, result)))
-        };
-        let seen = adjusted(false)?;
-        let value = match self.stack[base + 2].whole_face() {
-            Some(_) => seen.with_whole(adjusted(true)?),
-            None => seen,
         };
         self.stack.truncate(base);
         self.stack.push(value);
@@ -5355,15 +4712,6 @@ fn reference_array(value: &CalcValue) -> bool {
 /// 1..6 in A1:A6), COUNT counts none of them and COUNTA each, ROWS counts the array's rows and
 /// ISREF is FALSE.
 
-/// The one value of `array`, an array given on as one value or a box: what a call over its one
-/// value worked out ([`CalcArray::seen_as_one_value`]), or else its first element.
-fn one_value(array: &CalcArray) -> CalcValue {
-    array
-        .seen_as_one_value()
-        .map(|seen| seen.clone().without_whole())
-        .unwrap_or_else(|| first_element(array))
-}
-
 /// The first element of `array`, as one value (a blank as Empty).
 fn first_element(array: &CalcArray) -> CalcValue {
     let value = array.get(0, 0).expect("a non-empty array");
@@ -5371,308 +4719,6 @@ fn first_element(array: &CalcArray) -> CalcValue {
         CoreRef::Missing => CalcValue::empty(),
         _ => value.clone(),
     }
-}
-
-/// An array given on as one value ([`CalcArray::given_as_one_value`]: FILTER's fallback or
-/// TRANSPOSE of an array taken out of a group's cell) as argument `index` of `target` reads it: an
-/// operator, and a parameter that runs the call once per element, the whole array; a parameter
-/// that takes an array whole its first element (Excel 16.0.20625, sweep280 money r11 OV1, OV2: with
-/// t the one-value column 1;2;3, `=t*10`, `=ISNUMBER(t)`, `=ABS(t)` and `=N(t)` spill three
-/// rows, while `=ROWS(SORT(t))`, `=ROWS(TAKE(t,5))`, `=ROWS(HSTACK(t,1))`, `=SUM(t)`,
-/// `=COUNT(t)` and `=CONCAT(t)` see one value, 1, and `=MATCH(3,t,0)` is #N/A). Not this rule:
-/// What the value is, when the function sees one value, is the array's own
-/// ([`CalcArray::seen_as_one_value`]) or its first element; the whole array is then given back
-/// too, for a function that returns an array ([`calc_catalogue::arguments::returns_array`]):
-/// its call is worked out over both ([`Run::call_admitted`]).
-fn one_value_admitted(
-    target: Target,
-    form: FormulaForm,
-    index: usize,
-    value: CalcValue,
-) -> (CalcValue, Option<CalcValue>) {
-    // What a call worked out over such an array is worked out over both again
-    // ([`CalcValue::with_whole`]).
-    if let Some(whole) = value.whole_face() {
-        let whole = whole.clone();
-        return (value.without_whole(), Some(whole));
-    }
-    match value.core_ref() {
-        CoreRef::Array(array) if array.is_one_value() && value.callable_value().is_none() => {
-            // What IFERROR or IFNA worked out an aggregate place reads whole ([`Run::over_one_value`]).
-            if array.is_one_value_worked_out()
-                && target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::aggregates)
-                && !works_out_both(target, form, index, &value)
-            {
-                return (CalcValue::array(array.clone().ordinary()), None);
-            }
-            // IF, CHOOSE, IFERROR and the others that give an argument back pass it on as it is
-            // (`=ROWS(IFERROR(t,0))` and `=ROWS(CHOOSE(1,t))` are 1).
-            // MAP, BYROW, BYCOL, SCAN and REDUCE take the whole array as it is
-            // ([`calc_catalogue::arguments::reads_one_value_whole`]).
-            if chooses(target)
-                || target.0.argument_demand() == ArgumentDemand::FallbackOnError
-                || calc_catalogue::arguments::reads_one_value_whole(target.0.spelling())
-            {
-                return (value, None);
-            }
-            let whole = CalcValue::array(array.clone().ordinary());
-            // A function that runs once per reference does so from its first such position
-            // (`=T(t)` spills, `=AGGREGATE(14,6,t,1)` sees 1: sweep280 stats r9 grp2).
-            // A place that takes only a reference (ISFORMULA's, FORMULATEXT's) runs once per element
-            // of a computed array, but given one value standing for a whole array it is worked out
-            // over both, as a function that returns an array is (Excel 16.0.20625, sweep280 whole r14
-            // isf1, t standing for 5;2;6: `=LET(t,..,ISFORMULA(t))` spills three #VALUE! while
-            // `=LET(t,..,ROWS(ISFORMULA(t)))` is #VALUE!, as `=ROWS(FORMULATEXT(t))` is, and
-            // `=LET(a,{1;2;3},ROWS(ISFORMULA(a)))` is 3).
-            let seen = || one_value(array);
-            if let Some((seen, whole)) = read_as_reference(target, form, index, array) {
-                return (seen, Some(whole));
-            }
-            if let Some(area) = per_reference_whole(target, index, array) {
-                return (seen(), Some(area));
-            }
-            if works_out_both(target, form, index, &value) {
-                return (seen(), Some(whole_read_where(target, index, array).unwrap_or(whole)));
-            }
-            // A place that reads an array whole and intersects a reference in a legacy formula
-            // (TRANSPOSE's, TYPE's) reads what a reference operand gives, an array handed on as one
-            // value, as the whole it stands for ([`CalcArray::given_on_by`]; sweep280 whole r14 nm1,
-            // vf3, r15 ix2, t standing for 40;50;60;70: `=COLUMNS(TRANSPOSE(IF(TRUE,t)))` 4,
-            // `=TYPE(IF(TRUE,t))` and `=TYPE(INDEX(t,1))` 64, while `=TYPE(t)` is 1 and
-            // `=TYPE(XLOOKUP(60,t,t))` 16). The whole such an array stands for is a reference
-            // where it holds the cells of a reference the call gave over the whole
-            // ([`whole_reference`]): that reference is read, as a reference operand is (cfr2
-            // fx-fn-178-1, U standing for 3;1;4: `=TYPE(INDIRECT("A"&COUNT(U)))` is 1, the type of
-            // A3, not 64).
-            if array.is_one_value_handed_on()
-                && target.0.legacy_place(index).is_some_and(|place| place.aggregates() && place.intersects_reference(false))
-            {
-                return (whole_reference(array).unwrap_or(whole), None);
-            }
-            if target.0.notation() != calc_func::Notation::Call || runs_per_element(target, form, index, &whole) {
-                (whole, None)
-            } else {
-                (seen(), Some(whole_read_where(target, index, array).unwrap_or(whole)))
-            }
-        }
-        _ => (value, None),
-    }
-}
-
-/// The faces of `operand` of a reference operator ([`Run::reference_operator`]): the one value's
-/// reference and the whole's, where the operand carries the whole's reference
-/// ([`CalcValue::with_whole`]) or is an array given on as one value seen as such a reference (the
-/// cells of an area, [`Run::both_faces`]).
-fn reference_faces(operand: &CalcValue) -> Option<(CalcValue, CalcValue)> {
-    let carried = |value: &CalcValue| {
-        let whole = value.whole_face().filter(|whole| whole.as_reference().is_some())?.clone();
-        value.as_reference().is_some().then(|| (value.clone().without_whole(), whole))
-    };
-    if operand.callable_value().is_some() {
-        return None;
-    }
-    match operand.as_array() {
-        Some(array) if array.is_one_value() => array.seen_as_one_value().and_then(carried),
-        Some(_) => None,
-        None => carried(operand),
-    }
-}
-
-/// `seen`, a call's answer over the one values, carrying `whole`, its answer over the whole arrays,
-/// where both are references ([`Run::over_whole_and_one_value`]); anything else as it is.
-fn carrying_whole_reference(seen: CalcValue, whole: CalcValue) -> CalcValue {
-    let reference = |value: &CalcValue| value.as_reference().is_some() && value.callable_value().is_none();
-    if reference(&seen) && reference(&whole) {
-        seen.without_whole().with_whole(whole.without_whole())
-    } else {
-        seen
-    }
-}
-
-/// What a place that takes one reference, `index` of `target`, reads over the whole of `array`, the
-/// cells of a reference held as an area that INDIRECT, OFFSET or INDEX gave over the whole, which the
-/// one value carries ([`Run::over_both_faces`]): that reference, as it reads the one value's
-/// reference over the one value, so that the call shows where the whole's cells are. A place that
-/// runs once per reference reads both areas as any call reads both faces ([`per_reference_whole`]),
-/// and no place reads where the cells are over what was worked out element by element. Excel
-/// 16.0.20625, U standing for 3;1;4, A1:A5 holding 10..50: cfr2 fx-fn-178-1:
-/// `=ROW(INDIRECT("A"&COUNT(U)))` is 3, `=CELL("address",..)` of it $A$3, `=OFFSET(..,0,2)` C3's
-/// 300 and `=ROW(OFFSET(A1,0,0,COUNT(U)))` spills 1;2;3, while `=ROWS(OFFSET(A1,0,0,COUNT(U)))` is
-/// 1; fx-fn-ff0-2, fx-fn-29j-1: `=COLUMN(OFFSET(A1:A1,0,COUNT(U)))` is 4,
-/// `=COLUMN(OFFSET(A1:B1,0,COUNT(U)))` spills 4|5, `=COLUMN(OFFSET(A1,0,0,1,COUNT(U)))` 1|2|3 and
-/// `=COLUMN(INDIRECT("R1C"&COUNT(U),FALSE))` 3, while `=COLUMN(OFFSET(A1,0,COUNT(U)))`, from a
-/// cell, is the one value's 2.
-///
-/// A place that reads a reference as well as a value reads that reference over the whole too, as it
-/// reads the one value's reference over the one value: Excel works the call out over the whole on
-/// the reference INDIRECT, OFFSET or INDEX gave there, not on its cells. So what INDEX gives over the
-/// whole is a reference into it, and ISREF of the whole is TRUE (Excel 16.0.20625, cfr2 fx-fn-ff0-3,
-/// A1:A5 holding 10..50: `=ROW(INDEX(INDIRECT("A1:A"&COUNT(U)),COUNT(U)))` is 3,
-/// `=CELL("address",INDEX(INDIRECT("A1:C"&COUNT(U)),COUNT(U),2))` $B$3, and
-/// `=ISREF(INDIRECT("A1:A"&COUNT(U)))&CELL("row",A1)`, which shows the whole's answer, TRUE1).
-fn whole_read_where(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
-    let reads_reference = takes_only_a_reference(target, index)
-        || target.0.parameter_class(index) == Some(ParameterClass::ValueOrReference);
-    (reads_reference && !runs_once_per_reference(target, index)).then(|| whole_reference(array)).flatten()
-}
-
-/// Whether `index` of `target` is a place that runs once per reference (COUNTIF's range,
-/// SUBTOTAL's, [`calc_func::LegacyPlace::lifts_references`]).
-fn runs_once_per_reference(target: Target, index: usize) -> bool {
-    target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::lifts_references)
-}
-
-/// What a place that runs once per reference and takes only a reference, `index` of `target`,
-/// reads over the whole of `array`, the cells of a reference held as an area that INDIRECT, OFFSET
-/// or INDEX gave over the whole ([`whole_reference`]), where the one value is a reference: the
-/// whole's area. Given references on both faces the call is not refused, so it is worked out over
-/// the one value's area and over the whole's as SUM is over the one value and the whole's cells
-/// ([`Run::over_both_faces`]), and it shows the one value's answer. Excel 16.0.20625, cfr2
-/// fx-fn-178-1, U standing for 3;1;4, A1:A6 holding 10..60: `=SUBTOTAL(9,INDIRECT("A1:A"&COUNT(U)))`
-/// is 10, `=COUNTIF(INDIRECT("A1:A"&COUNT(U)),">0")` 1 and `=SUM(INDIRECT("A1:A"&COUNT(U)))` 10,
-/// over A1:A1.
-fn per_reference_whole(target: Target, index: usize, array: &CalcArray) -> Option<CalcValue> {
-    let seen_is_reference = array.seen_as_one_value().is_some_and(|seen| seen.as_reference().is_some());
-    (seen_is_reference && takes_only_a_reference(target, index) && runs_once_per_reference(target, index))
-        .then(|| whole_reference(array))
-        .flatten()
-}
-
-/// The faces argument `index` of `target` is given for `array`, the cells of a reference held as an
-/// area that INDIRECT, OFFSET, INDEX or TRIMRANGE gave over the whole ([`whole_reference`]), where
-/// the call runs once per element and reads the argument itself ([`reads_itself`]: N's, T's, a
-/// ToolPak function's): the one value's reference and the whole's, as it is given such a reference
-/// held as a cell ([`Run::both_faces`]), so that it reads the reference, not the array of its cells,
-/// and shows the one value's answer. A value place reads each reference as it reads any reference
-/// given it ([`Run::admit_arguments`]). A place that takes only a reference (ROW's, CELL's) reads
-/// where the whole's cells are instead ([`whole_read_where`]), and any other value place (ABS's, an
-/// operator's) the whole's cells. Excel 16.0.20625, cfr2 fx-fn-u6l-6, U standing for 3;1;4, A1:A6
-/// holding 10..60: `=N(OFFSET(A1:A1,COUNT(U),0))` is A2's 20, while `=OFFSET(A1:A1,COUNT(U),0)`,
-/// `=ABS(..)` of it and `..+0` are A4's 40, and `=ROW(..)` of it 4; cfr2 fx-fn-pxt-3, A1:A5
-/// holding 10..50: `=QUOTIENT(INDIRECT("A"&COUNT(U)),1)`, its `+0`, `=SUM(..)` of it and
-/// `=QUOTIENT(INDIRECT("A1:A"&COUNT(U)),1)` are A1's 10 and `=ROWS(..)` of it 1, while
-/// `=ABS(INDIRECT("A"&COUNT(U)))` is A3's 30; cfr2 B15-arrays, A3 holding TRUE and A8 80:
-/// `=QUOTIENT(TRIMRANGE(OFFSET(A1,SUM(U)-1,0)),1)` is QUOTIENT of A3, #VALUE!.
-///
-/// Only a reference operand hands such a reference on ([`CalcArray::is_one_value_handed_on`]:
-/// INDIRECT, OFFSET, INDEX, TRIMRANGE, and IF or CHOOSE passing one on). A call that is a value
-/// which may hold a reference (TAKE, DROP, XLOOKUP, [`calc_func::ResultForm::MayBeReference`])
-/// gives an array through a reference, worked out over both faces with the whole's cells shown
-/// ([`works_out_both`]), as TRANSPOSE shows such a call's first element but spills a reference
-/// operand's array. Excel 16.0.20625, cfr2 B15-arrays, A3 holding TRUE and A8 80:
-/// `=QUOTIENT(TAKE(OFFSET(A1,SUM(U)-1,0),1),1)` and `=QUOTIENT(DROP(OFFSET(A1,SUM(U)-1,0),0),1)`
-/// are A8's 80.
-fn read_as_reference(target: Target, form: FormulaForm, index: usize, array: &CalcArray) -> Option<(CalcValue, CalcValue)> {
-    if !reads_itself(target, index) || takes_only_a_reference(target, index) || !array.is_one_value_handed_on() {
-        return None;
-    }
-    let whole = whole_reference(array)?;
-    if !runs_per_element(target, form, index, &CalcValue::array(array.clone().ordinary())) {
-        return None;
-    }
-    let seen = array.seen_as_one_value()?.clone().without_whole();
-    seen.as_reference().is_some().then_some((seen, whole.without_whole()))
-}
-
-/// The reference `array` holds the cells of: what INDIRECT, OFFSET or INDEX gave over the whole of
-/// an array given on as one value, which the one value carries ([`Run::both_faces`]); `None` for an
-/// array worked out element by element or one that holds no reference's cells.
-fn whole_reference(array: &CalcArray) -> Option<CalcValue> {
-    let whole = array.seen_as_one_value()?.whole_face()?;
-    (whole.as_reference().is_some() && !array.is_one_value_worked_out()).then(|| whole.clone())
-}
-
-/// Whether argument `index` of `target` runs the call once per element of `whole`: an operator's, a
-/// parameter the call is lifted at, one of a function that runs once per reference, and a place that
-/// takes only a reference (which runs once per element of a computed array).
-fn runs_per_element(target: Target, form: FormulaForm, index: usize, whole: &CalcValue) -> bool {
-    let traits = target.0.traits();
-    target.0.notation() != calc_func::Notation::Call
-        || takes_only_a_reference(target, index)
-        || is_lifted(target, form, index, whole)
-        || traits.lift_dynamic_references && index >= usize::from(traits.lift_references_from)
-}
-
-/// Whether `value`, an array given on as one value at argument `index` of `target`, is worked out
-/// over both its faces, its whole, which spills, and its one value, which a function reading the
-/// result sees ([`Run::over_whole_and_one_value`]): at a place that takes only a reference, and, for
-/// an array given on through a reference ([`CalcArray::given_on_by`]), where the call runs once per
-/// element and reads the argument itself (N, T, ISEVEN, MATCH's match_type, a ToolPak function), or
-/// where any call runs once per element of what such a place worked out. Excel 16.0.20625, sweep280
-/// whole r14 vf1, vf2, vf3, t standing for 2;7;4 or 6;1;3;8: `=ROWS(N(IF(TRUE,t)))`,
-/// `=LET(t,..,ROWS(QUOTIENT(t,1)))`, `=ROWS(ISODD(TAKE(t,3)))` and `=ROWS(N(IF(TRUE,t))*2)` are 1
-/// while `=SUM(N(IF(TRUE,t))*2)` is 26 and `=LET(t,..,QUOTIENT(t,1))` spills; `=ROWS(N(SORT(t)))`
-/// and `=ROWS(QUOTIENT(TRANSPOSE(..),1))` are 3; `=LET(t,..,ROWS(ABS(t)))` is 4.
-fn works_out_both(target: Target, form: FormulaForm, index: usize, value: &CalcValue) -> bool {
-    let Some(array) = value.as_array().filter(|array| array.is_one_value() && value.callable_value().is_none()) else {
-        return false;
-    };
-    if chooses(target)
-        || target.0.argument_demand() == ArgumentDemand::FallbackOnError
-        || calc_catalogue::arguments::reads_one_value_whole(target.0.spelling())
-    {
-        return false;
-    }
-    if takes_only_a_reference(target, index) {
-        return per_reference_whole(target, index, array).is_none();
-    }
-    if read_as_reference(target, form, index, array).is_some() {
-        return false;
-    }
-    let whole = CalcValue::array(array.clone().ordinary());
-    array.is_one_value_through_reference()
-        && runs_per_element(target, form, index, &whole)
-        && (reads_itself(target, index) || array.is_one_value_worked_out())
-}
-
-/// Whether argument `index` of `target` reads the argument itself rather than only its value: a
-/// place that takes a reference as well as a value (N's, T's, MATCH's match_type), and every value
-/// place of an Analysis ToolPak function ([`calc_catalogue::arguments::toolpak`]).
-fn reads_itself(target: Target, index: usize) -> bool {
-    target.0.parameter_class(index) != Some(ParameterClass::Value)
-        || calc_catalogue::arguments::toolpak(target.0.spelling())
-}
-
-/// `value` as `target` gives it on: an array given on as one value, unchanged or worked out by an
-/// array function, marked by the call's result form ([`CalcArray::given_on_by`]): through a reference
-/// when the call may give one (TAKE, DROP, XLOOKUP, INDEX, SWITCH, IFS), handed on when Excel reads
-/// the call as a reference operand (INDEX). What a call worked out per element keeps its own marks.
-fn given_on(target: Target, value: CalcValue) -> CalcValue {
-    match value.as_array() {
-        Some(array) if array.is_one_value() && !array.is_one_value_worked_out() && value.callable_value().is_none() => {
-            let form = target.0.result_form();
-            CalcValue::array(array.clone().given_on_by(form.may_be_reference_or_callable(), form.is_reference_operand()))
-        }
-        _ => value,
-    }
-}
-
-/// Whether `target` is INDEX picking a whole row or column of its array: given a row number only, or
-/// a 0 for the row or the column number. Such an INDEX is worked out over the whole array and over
-/// the one value as a function that returns an array is ([`Run::over_whole_and_one_value`]):
-/// Excel 16.0.20625, sweep280 whole r11 ix1, with t the one-value column 6;2;9;4:
-/// `=INDEX(t,4)` is 4, `=INDEX(t,0,1)` and `=INDEX(t,0)` spill 6;2;9;4, `=INDEX(t,2,0)` is 2 and
-/// `=INDEX(HSTACK(t,1),3)` spills 9 | #N/A, while `=SUM(INDEX(t,2))` and `=ROWS(INDEX(t,3))` are
-/// #REF! (the one value read at 2 and 3) and `=INDEX(t,2,1)`, one element, #REF!.
-fn index_picks_row_or_column(target: Target, arguments: &[CalcValue]) -> bool {
-    let zero = |index: usize| arguments.get(index).and_then(CalcValue::as_number) == Some(0.0);
-    let column_left_out = arguments.get(2).is_none_or(|value| matches!(value.core_ref(), CoreRef::Missing));
-    target.0.spelling() == "INDEX" && (column_left_out || zero(1) || zero(2))
-}
-
-/// Whether `value` is an array an operator or a lifted call worked out element by element
-/// ([`CalcArray::computed_for_group_index`]). Beside such an argument, or in a call that runs once
-/// per element of another argument, an array given on as one value is read whole; beside an array
-/// constant, a range, a LET name holding a constant, an array a function such as VSTACK, SEQUENCE
-/// or TRANSPOSE built from constants, or another one-value array, it is read as its one value
-/// (Excel 16.0.20625, sweep280 whole r10 vs6, vs7: with t the one-value column 3;9;5,
-/// `=SUMPRODUCT(t,{1;1;1}*1)` is 17 and `=SUMPRODUCT(t,{1;1;1})` #VALUE!,
-/// `=ROWS(FILTER(t,{1;0;1}+0))` 2 and `=ROWS(FILTER(t,VSTACK(TRUE,FALSE,TRUE)))` #VALUE!,
-/// `=SUM(CHOOSEROWS(t,{2;3}*1))` 14 and `=SUM(CHOOSEROWS(t,{2;3}))` #VALUE!,
-/// `=SUM(XLOOKUP(5,t,t*2))` 10, `=SUM(INDEX(t,{2;3}))` 14 and `=SUM(XLOOKUP({5;9},t,{7;8;6}))` 14).
-fn worked_out(value: &CalcValue) -> bool {
-    value.callable_value().is_none()
-        && value.as_array().is_some_and(CalcArray::is_computed_for_group_index)
 }
 
 /// The element a call lifted over an array is given for an element that is itself an array
@@ -5698,128 +4744,7 @@ fn held_array_element(
     })
 }
 
-/// The array `value` is, when it is a plain array (not a LAMBDA value).
-/// A call's array `value` with the mark of an array worked out element by element
-/// ([`CalcArray::computed_for_group_index`]) when one of its `arguments` has it: an array
-/// function, TRANSPOSE, FILTER (its array or its include), IF and CHOOSE over an array pass it on
-/// (Excel 16.0.20625, sweep280 money r9 GB2, GB3: INDEX of a group's cell spills
-/// LAMBDA(x,SORT({8,7}*1,,,TRUE)), VSTACK({7,8}*1), TAKE({7,8}*1,1), FILTER({7,8},{1,1}*1),
-/// FILTER(x,x<0,{7,8}) and IF(x>0,{7,8}), and shows the first element of SORT({8,7},,,TRUE),
-/// VSTACK(7,8), FILTER({7,8},{1,1}), IF({1,0},7,8) and CHOOSE({1,2},7,8)).
-/// Whether `target` only chooses among its arguments, which IF and CHOOSE do by their condition or
-/// index and IFS and SWITCH by their pairs: lifted, it gives the arrays it chose with their mark
-/// ([`passed_on`]; Excel 16.0.20625, sweep280 money r9 GB3, GB4: INDEX of a group's cell shows the
-/// first element of LAMBDA(x,IF({1,0},7,8)), CHOOSE({1,2},7,8), SWITCH({1,2},1,7,2,8) and
-/// IFS({TRUE,TRUE},{7,8}), and spills IF(x>0,{7,8})).
-fn chooses(target: Target) -> bool {
-    target.0.argument_demand() == ArgumentDemand::BranchOnCondition
-        || target.0.traits().paired_result != calc_func::PairedResult::None
-}
-
-/// `value` as `target` gives it: the array of a function that is not one that only [`chooses`],
-/// marked as worked out element by element. IFERROR and IFNA give their own array, also when it is
-/// the fallback given whole (Excel 16.0.20625, sweep280 money r9 GB4: INDEX of a group's cell
-/// spills LAMBDA(x,IFNA({7,8},0)), IFERROR(B1:C1,0), IFNA(NA(),{7,8}) and IFERROR(1/0,{7,8})).
-fn own_array(target: Target, value: CalcValue) -> CalcValue {
-    if chooses(target) { value } else { new_array(value) }
-}
-
-/// Whether `value` is an array given on as one value that a chooser works out over both faces:
-/// not what IFERROR or IFNA worked out, which IF, CHOOSE and a LET name hand on whole ([`handed_on`]).
-fn chosen_one_value(value: &CalcValue) -> bool {
-    value.callable_value().is_none()
-        && value.as_array().is_some_and(|array| array.is_one_value() && !array.is_one_value_worked_out())
-}
-
-/// `arguments` with each array given on as one value ([`chosen_one_value`]) as its one value
-/// (`seen`) or as its whole array.
-fn one_value_faces(arguments: &[CalcValue], seen: bool) -> Vec<CalcValue> {
-    arguments
-        .iter()
-        .map(|value| match value.as_array() {
-            Some(array) if chosen_one_value(value) && seen => {
-                one_value(array)
-            }
-            Some(array) if chosen_one_value(value) => CalcValue::array(array.clone().ordinary()),
-            _ => value.clone(),
-        })
-        .collect()
-}
-
-/// `seen`, a call's answer over the one values, carrying `whole`, its answer over the whole arrays
-/// ([`CalcValue::with_whole`]): an array the call gave over the whole is given on as one value of
-/// which a function reads `seen` ([`shown_with_seen`]), as a function that returns an array gives it.
-fn with_whole_face(seen: CalcValue, whole: CalcValue, order: &OneValueOrder) -> CalcValue {
-    let seen = seen.without_whole();
-    let whole = match whole.whole_face() {
-        Some(face) => face.clone(),
-        None => whole,
-    };
-    match (seen.as_array(), whole.as_array()) {
-        (_, Some(_)) if whole.callable_value().is_none() => shown_with_seen(whole, seen, order),
-        (None, None) => seen.with_whole(whole),
-        _ => seen,
-    }
-}
-
-/// `shown`, a call's answer over the whole arrays, given on as one value of which a function reads
-/// `seen`, its answer over the one values.
-fn shown_with_seen(shown: CalcValue, seen: CalcValue, order: &OneValueOrder) -> CalcValue {
-    match shown.as_array() {
-        Some(array) if shown.callable_value().is_none() => {
-            CalcValue::array(array.clone().ordinary().given_as_one_value_seen_as(seen, order.next()))
-        }
-        _ => shown,
-    }
-}
-
-/// What a LAMBDA's call gives: a value worked out over one value standing for a whole array as a
-/// function that returns an array gives it, shown as its answer over the whole and read as its
-/// one value's ([`CalcValue::with_whole`]; Excel 16.0.20625, sweep280 whole r15 sw1, sw2, U
-/// standing for 3;1;4: `=LAMBDA(y,y+1)(SUM(U))` 9, `=LET(f,LAMBDA(y,y*2),f(SUM(U)))` 16,
-/// `=MAP({1},LAMBDA(v,SUM(U)))` and `=SCAN(0,{1},LAMBDA(a,v,SUM(U)))` 8, while `=LET(x,SUM(U),x)`
-/// is 3).
-fn lambda_given(value: CalcValue, order: &OneValueOrder) -> CalcValue {
-    match value.whole_face() {
-        Some(whole) => {
-            let whole = whole.clone();
-            CalcValue::array(CalcArray::from_scalar(whole).given_as_one_value_seen_as(value.without_whole(), order.next()))
-        }
-        None => value,
-    }
-}
-
-/// Of `values`, the array given on as one value made first ([`CalcArray::made_as`]).
-fn earliest_one_value(values: &[CalcValue]) -> Option<&CalcArray> {
-    values
-        .iter()
-        .filter(|value| value.callable_value().is_none())
-        .filter_map(CalcValue::as_array)
-        .filter(|array| array.is_one_value())
-        .min_by_key(|array| array.made())
-}
-
-/// `value`, a call's answer worked out over `source`, an array given on as one value, as the
-/// same one value given on: made when `source` was ([`CalcArray::made_as`]).
-fn made_as(value: CalcValue, source: Option<&CalcArray>) -> CalcValue {
-    match (value.as_array(), source) {
-        (Some(array), Some(source)) if value.callable_value().is_none() && array.is_one_value() => {
-            CalcValue::array(array.clone().made_as(source))
-        }
-        _ => value,
-    }
-}
-
-/// Whether `value` is an array given on as one value ([`CalcArray::is_one_value`]).
-fn given_on_as_one_value(value: &CalcValue) -> bool {
-    value.callable_value().is_none() && value.as_array().is_some_and(CalcArray::is_one_value)
-}
-
-/// `value` as IF, CHOOSE or a LET name hands it on: what IFERROR or IFNA worked out over an array
-/// given on as one value ([`CalcArray::worked_out_as_one_value`]) as the whole array (Excel
-/// 16.0.20625, sweep280 whole r10 ie4, X = IFERROR(TAKE(t,-2),0) with t standing for 7;1;9:
-/// `=ROWS(X)` 1 but `=ROWS(IF(TRUE,X))`, `=ROWS(CHOOSE(1,X))` and `=LET(z,X,ROWS(z))` 2), anything
-/// else as it is.
+/// `value` as IF, CHOOSE or a LET name hands it on.
 ///
 /// A box is handed on as the reference to its cells it stands for, and so is an array worked out
 /// over one with no one value, boxed; a value box is one value, its first element (Excel
@@ -5836,17 +4761,6 @@ fn handed_on(value: CalcValue) -> CalcValue {
         return value.worked_out();
     }
     match value.as_array() {
-        // What IFERROR or IFNA gave back is worked out where IF, CHOOSE or a LET name take it
-        // ([`given_back`]).
-        Some(array) if array.is_given_back() && value.callable_value().is_none() => {
-            CalcValue::array(array.clone().taken_where(false))
-        }
-        Some(array) if array.is_one_value_worked_out() && value.callable_value().is_none() => {
-            CalcValue::array(array.clone().ordinary())
-        }
-        Some(array) if array.is_one_value() && value.callable_value().is_none() => {
-            CalcValue::array(array.clone().given_on_by(true, true))
-        }
         Some(array) if array.is_over_box() && value.callable_value().is_none() => {
             CalcValue::array(array.clone().boxed())
         }
@@ -5856,17 +4770,16 @@ fn handed_on(value: CalcValue) -> CalcValue {
 }
 
 /// `value` as SWITCH or IFS give it on when they chose it: a box, or an array worked out over one
-/// with no one value, as the array it holds; a value box as one value standing for its array
-/// ([`CalcArray::given_as_one_value`]). Excel 16.0.20625, sweep280 whole r14 fg1, fg2, op2, with B
-/// the box {7;2} or {6;5}: `=SWITCH(1,1,B)` and `=IFS(TRUE,B)` spill 7;2 and `=COUNTA(..+0)` of
+/// with no one value, as the array it holds (Excel 16.0.20625, sweep280 whole r14 fg1, fg2, op2, with
+/// B the box {7;2} or {6;5}: `=SWITCH(1,1,B)` and `=IFS(TRUE,B)` spill 7;2 and `=COUNTA(..+0)` of
 /// them is 2, `=SWITCH(1,1,N(B))` and `=IFS(TRUE,N(B))` spill, while `=SWITCH(1,1,B+0)` spills 6;5
-/// and `=COUNTA(..)` of it is 1.
-fn switched_on(value: CalcValue, order: &OneValueOrder) -> CalcValue {
+/// and `=COUNTA(..)` of it is 1).
+fn switched_on(value: CalcValue) -> CalcValue {
     match value.as_array() {
-        Some(array) if array.is_value_boxed() && value.callable_value().is_none() => {
-            CalcValue::array(array.clone().ordinary().given_as_one_value(order.next()))
-        }
-        Some(array) if (array.is_boxed() || array.is_over_box()) && value.callable_value().is_none() => {
+        Some(array)
+            if (array.is_boxed() && !array.is_value_boxed() || array.is_over_box())
+                && value.callable_value().is_none() =>
+        {
             CalcValue::array(array.clone().ordinary())
         }
         _ => value,
@@ -5886,12 +4799,13 @@ fn bound_whole(value: CalcValue) -> CalcValue {
     if value.as_reference().is_some() {
         return value.worked_out();
     }
+    read_whole(value)
+}
+
+/// `value` where an array held in a cell is read whole: a box, or what was worked out over one, as
+/// the array it holds.
+fn read_whole(value: CalcValue) -> CalcValue {
     match value.as_array() {
-        // What IFERROR or IFNA gave back is worked out at a parameter ([`given_back`]; Excel
-        // 16.0.20625, sweep280 whole r16 fc2: `=ROWS(FILTER(t,LAMBDA(z,z)(IFERROR({1;0;1},0))))` 2).
-        Some(array) if array.is_given_back() && value.callable_value().is_none() => {
-            CalcValue::array(array.clone().taken_where(false))
-        }
         Some(array) if (array.is_boxed() || array.is_over_box()) && value.callable_value().is_none() => {
             CalcValue::array(array.clone().ordinary())
         }
@@ -5925,71 +4839,12 @@ fn value_box_admitted(target: Target, form: FormulaForm, index: usize, value: Ca
 /// one value comes back from their run over its elements as a value box ([`Run::lazy_finish`]).
 fn fallback_handed_on(value: CalcValue) -> CalcValue {
     match value.as_array() {
-        Some(array) if array.is_boxed() && value.callable_value().is_none() => one_value(array),
+        Some(array) if array.is_boxed() && value.callable_value().is_none() => first_element(array),
         _ => value,
     }
 }
 
-/// `value`, what IFERROR or IFNA worked out running once per element over arrays none of which was
-/// worked out element by element or is a range: the array they were given back, marked so that
-/// the place that takes it decides ([`CalcArray::given_back`]). A place that takes an array reads
-/// it as the array they were given, any other as worked out element by element, where Excel runs
-/// them once per element (Excel 16.0.20625, sweep280 whole r16 fc1, fc2, t a one-value column
-/// standing for 5;3;9 or 6;2;7: `=ROWS(FILTER(t,IFERROR({1;0;1},0)))`, `..IFNA({1;0;1},0)..`,
-/// `..VSTACK(IFERROR(..))..`, `..SORT(IFERROR(..))..`, `..INDEX(IFERROR(..),0,1)..`,
-/// `..IFERROR(SEQUENCE(3),0)..`, `=SUMPRODUCT(t,IFNA({1;1;1},0))` and `=ROWS(SORTBY(t,IFERROR(
-/// {3;1;2},0)))` #VALUE!, `=SUM(XLOOKUP(3,t,IFERROR({4;5;6},0)))` #N/A, `=ROWS(VSTACK(t,
-/// IFERROR({1;2},0)))` 3; but `..IFERROR(A1:A3,0)..`, `..IFERROR({1;0;1}*1,0)..`, `..IF(TRUE,
-/// IFERROR(..))..`, `..CHOOSE(1,..)..`, `..IFS(TRUE,..)..`, `..SWITCH(1,1,..)..`, `..LET(z,..,z)..`,
-/// `..LAMBDA(z,z)(..)..` and `..IFERROR(IFERROR({1;0;1},0),0)..` 2, `=SUM(CHOOSEROWS(t,IFNA({1;3},
-/// 0)))` 13 and `=SUM(XLOOKUP(2,t,{4;5;6},IFERROR({1;2},0)))` 5 (if_not_found an aggregate place).
-/// In a group's LAMBDA, INDEX spills `IFERROR({7,8},0)`, `IF(TRUE,IFNA({7,8},0))`,
-/// `LET(y,IFNA({7,8},0),y)` and `IFS(TRUE,IFNA({7,8},0))` and shows the first element of
-/// `VSTACK(IFNA({7,8},0))`, `TAKE(IFERROR({7,8},0),1)` and `SORT(IFNA({8,7},0))`.
-fn given_back(value: CalcValue) -> CalcValue {
-    match value.as_array() {
-        Some(array) if value.callable_value().is_none() => CalcValue::array(array.clone().given_back()),
-        _ => value,
-    }
-}
-
-/// `value` at argument `index` of `target`, an eager call: what IFERROR or IFNA gave back
-/// ([`given_back`]) as the place takes it.
-fn given_back_admitted(target: Target, index: usize, value: CalcValue) -> CalcValue {
-    match value.as_array() {
-        Some(array) if array.is_given_back() && value.callable_value().is_none() => {
-            let takes_array = target.0.legacy_place(index).is_some_and(calc_func::LegacyPlace::takes_array);
-            CalcValue::array(array.clone().taken_where(takes_array))
-        }
-        _ => value,
-    }
-}
-
-/// `value`, an array (not a LAMBDA value) marked as worked out element by element.
-fn new_array(value: CalcValue) -> CalcValue {
-    match value.as_array() {
-        Some(array) if value.callable_value().is_none() => {
-            CalcValue::array(array.clone().computed_for_group_index())
-        }
-        _ => value,
-    }
-}
-
-fn passed_on(arguments: &[CalcValue], value: CalcValue) -> CalcValue {
-    // An argument still marked as IFERROR's or IFNA's array given back sits where no array is
-    // taken (an eager call's places resolved it, [`given_back_admitted`]): it is worked out there.
-    let marked = |value: &CalcValue| {
-        value.callable_value().is_none()
-            && value.as_array().is_some_and(|array| array.is_computed_for_group_index() || array.is_given_back())
-    };
-    match value.as_array() {
-        Some(array) if value.callable_value().is_none() && arguments.iter().any(marked) => {
-            CalcValue::array(array.clone().computed_for_group_index())
-        }
-        _ => value,
-    }
-}
-
+/// The array `value` is, when it is a plain array (not a LAMBDA value).
 fn lifted_array(value: &CalcValue) -> Option<&CalcArray> {
     if value.callable_value().is_some() {
         return None;
@@ -6210,10 +5065,6 @@ impl CallableInvoker for Callables<'_, '_, '_> {
         arguments: &[CalcValue],
     ) -> Result<Option<CalcValue>, CallAbandoned> {
         self.slice(callable, arguments, false)
-    }
-
-    fn took_element_value(&mut self) -> bool {
-        self.run.element_read.replace(false)
     }
     fn call(
         &mut self,
@@ -6528,10 +5379,9 @@ mod tests {
             let mut scratch = EvalScratch::new();
             let run = Run {
                 held: None,
-                element_read: &scratch.element_read,
                 criterion: false,
                 float_status: None,
-                one_values: &scratch.one_values,
+                whole: false,
                 current_name: None,
                 name_blocks: Vec::new(),
                 instance: &instance,
@@ -6661,7 +5511,7 @@ mod tests {
                         } else {
                             admitted.clear();
                             run.admit_arguments(target, 0, index + 1, admission, &mut admitted)
-                                .map(|(lifted, _, _)| classify(lifted, &admitted[index]))
+                                .map(|(lifted, _)| classify(lifted, &admitted[index]))
                         };
                         let actual = match actual {
                             Ok(actual) => actual,
@@ -9301,13 +8151,11 @@ impl calc_func::UserFunctionContext for UserCallContext<'_, '_, '_> {
         }
         let instance = super::instantiate(&plan, anchor);
         let mut scratch = super::EvalScratch::new();
-        let element_read = Cell::new(false);
         let mut child = Run {
             criterion: self.run.criterion,
             float_status: self.run.float_status,
-            one_values: self.run.one_values,
+            whole: false,
             held: None,
-            element_read: &element_read,
             current_name: self.run.current_name.clone(),
             name_blocks: self.run.name_blocks.clone(),
             instance: &instance,

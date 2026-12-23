@@ -98,6 +98,9 @@ pub struct CompiledPlan {
     /// (dc-ylr).
     externals: Box<[ExternalOperand]>,
     form: FormulaForm,
+    /// The blocks that read an array held in a cell of an array as the array it is
+    /// ([`Self::reads_whole`]); empty where the formula names no function whose cells can hold one, nor INDEX.
+    whole: Box<[bool]>,
     indirect_spill_anchor: bool,
     name_bindings: Box<[crate::reference::NameBindingProof]>,
     callable_bindings: Box<[crate::CallableBindingProof]>,
@@ -277,7 +280,6 @@ impl CompiledPlan {
                     | Instruction::Implicit
                     | Instruction::ImplicitReference
                     | Instruction::ImplicitResult
-                    | Instruction::NewArray
                     | Instruction::HandOn
                     | Instruction::FormulaTextSource { .. }
                     | Instruction::Copy(_)
@@ -590,21 +592,18 @@ impl CompiledPlan {
         self.volatile_calls_where(|owner| owner.is_none())
     }
 
-    /// Whether the formula shows its answer over the whole array where it was worked out over one
-    /// value standing for one: it names CELL
-    /// ([`calc_catalogue::arguments::shows_answer_over_whole`]). The name written counts, as a call
-    /// never run or as a function value (Excel 16.0.20625, cfr2 fx-fn-b9u-4, U standing for 3;1;4:
-    /// `=IF(FALSE,CELL("row",A1),COUNT(U))`, `=LET(f,LAMBDA(r,CELL("row",r)),COUNT(U))` and
+    /// Whether the instructions of `block` read an array held in a cell of an array (GROUPBY's and
+    /// PIVOTBY's cells can hold one) as the array it is: everywhere in an array formula
+    /// ([`crate::array_form`]) and in a formula that names CELL
+    /// ([`calc_catalogue::arguments::shows_answer_over_whole`]), and in a LAMBDA's body in any formula.
+    /// Anywhere else such an array is read as a legacy formula reads a reference
+    /// ([`calc_func::value::CalcArray::boxed`]). The name CELL counts where it is written, as a call
+    /// never run or as a function value (Excel 16.0.20625, cfr2 fx-fn-b9u-4, U standing for 3;1;4 where
+    /// it is read whole: `=IF(FALSE,CELL("row",A1),COUNT(U))`,
+    /// `=LET(f,LAMBDA(r,CELL("row",r)),COUNT(U))` and
     /// `=LET(f,CELL,f("row",XLOOKUP(COUNT(U),B1:B5,A1:A5)))` are 3).
-    pub fn shows_answer_over_whole(&self) -> bool {
-        self.blocks.iter().flatten().any(|instruction| match instruction {
-            Instruction::Call { target, .. }
-            | Instruction::LazyCall { target, .. }
-            | Instruction::Function(target) => {
-                calc_catalogue::arguments::shows_answer_over_whole(target.0.spelling())
-            }
-            _ => false,
-        })
+    pub(super) fn reads_whole(&self, block: usize) -> bool {
+        self.whole.get(block).copied().unwrap_or(true)
     }
 
     /// Whether the plan may read the clock or the random stream anywhere, a defined name's
@@ -841,6 +840,10 @@ enum Admission {
     /// The call runs on each element (a range as the array of its values), and its result is the
     /// array of the results: a dynamic-array formula, or an array parameter of a legacy one.
     Lift,
+    /// As [`Self::Lift`], except that a reference held in a group's cell gives the cell implicit
+    /// intersection picks where such a cell is not read whole ([`CompiledPlan::reads_whole`]): a
+    /// dynamic-array formula away from an array parameter.
+    LiftUnlessHeld,
     /// A range gives the cell implicit intersection picks, and an array its first element: a
     /// legacy formula's single-value place on the way to its result.
     IntersectAll,
@@ -912,6 +915,9 @@ enum Instruction {
     /// Pops a value and pushes, for a reference of one area, the cell implicit intersection takes
     /// of it (#VALUE! when there is none), and any other value as it is: the `@` a legacy formula
     /// writes before a reference given to TYPE or TRANSPOSE (`legacy::intersects_reference`).
+    /// In a formula stored as a dynamic array it takes only what a group's cell held, and only where
+    /// that is not read whole ([`CompiledPlan::reads_whole`]): such a reference as above, and an array
+    /// as its first element.
     ImplicitReference,
     /// Pops the result of ROW, COLUMN or FILTERXML in a legacy formula and pushes the one value
     /// implicit intersection takes of it, as the `@` Excel writes before such a call does. The error
@@ -919,17 +925,6 @@ enum Instruction {
     /// belongs, has no `@` and stays in its array (Excel 16.0.20625, sweep280 onecell3, 2026-12-17:
     /// `=TYPE(ROW(INDEX({1;2;3},1)))` is 64, `=TYPE(@ROW(INDEX({1;2;3},1)))` 16).
     ImplicitResult,
-    /// Pops TRANSPOSE's result and pushes it, an array marked as worked out element by element
-    /// ([`CalcArray::computed_for_group_index`]), so that INDEX spills it out of a GROUPBY cell:
-    /// TRANSPOSE builds a new array from a reference operand
-    /// ([`calc_func::OperandForm::is_reference_operand`]) and turns any other array in place,
-    /// which keeps the mark it has (Excel 16.0.20625, sweep280 money r10 X1 to X6: in a group
-    /// LAMBDA `TRANSPOSE(x)`, `TRANSPOSE(IF(TRUE,{7;8}))`, `TRANSPOSE(LET(y,0,{7;8}))`,
-    /// `TRANSPOSE(LAMBDA(y,{7;8})(0))`, `TRANSPOSE(INDEX({7;8},0,1))` and
-    /// `TRANSPOSE(TRIMRANGE({5;6}))` spill; `TRANSPOSE({7;8})`, `TRANSPOSE(SORT(x))`,
-    /// `TRANSPOSE(IFS(TRUE,x))`, `TRANSPOSE(TAKE(A1:B2,1))` and `TRANSPOSE(XLOOKUP(5,A1:A2,A1:B2))`
-    /// show their first element).
-    NewArray,
     /// Pops LET's result and pushes it as a LET name holds a value (run.rs `handed_on`): a box's
     /// worked-out array with no one value boxed, a value box as its first element (Excel
     /// 16.0.20625, sweep280 whole r13 bx3, r14 fg2: `=LET(v,B,N(v))` is 6 and
@@ -1595,13 +1590,9 @@ pub struct EvalScratch {
     /// The evaluation's floating-point status ([`calc_func::FloatStatus`]): clear as it starts,
     /// kept while it is suspended, reaching no other evaluation.
     float_status: calc_func::FloatStatus,
-    /// The evaluation's order of arrays given on as one value ([`calc_func::value::OneValueOrder`]):
-    /// started afresh with it, kept while it is suspended, reaching no other evaluation.
-    one_values: calc_func::value::OneValueOrder,
-    /// What a lifted WEEKNUM's elements left for the next ones, and whether a helper's element was
-    /// read as one value ([`run`]): the evaluation's, kept while it is suspended.
+    /// What a lifted WEEKNUM's elements left for the next ones ([`run`]): the evaluation's, kept
+    /// while it is suspended.
     element_week: run::ElementWeek,
-    element_read: std::cell::Cell<bool>,
 }
 
 impl EvalScratch {
@@ -1625,9 +1616,7 @@ impl<'a> EvalFrame<'a> {
         scratch.stack.clear();
         scratch.locals.clear();
         scratch.float_status.take();
-        scratch.one_values.restart();
         scratch.element_week = Default::default();
-        scratch.element_read.set(false);
         EvalFrame { instance, scratch }
     }
 }
