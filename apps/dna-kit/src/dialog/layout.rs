@@ -7,7 +7,7 @@
 //! of 96 to the inch.
 
 use super::frame::STANDARD_COLORS;
-use super::model::{Choice, Field, FieldId, Kind, Spec, caption};
+use super::model::{Choice, Field, FieldId, Flow, Kind, Spec, caption};
 
 const ACROSS: f32 = 1.75 * 0.75;
 const DOWN: f32 = 1.875 * 0.75;
@@ -225,29 +225,45 @@ fn label_width(fields: &[&Field], sizes: Sizes<'_>) -> f32 {
 
 struct Group<'a> {
     caption: &'static str,
-    fields: Vec<&'a Field>,
+    /// Side by side; nearly always one.
+    columns: Vec<Vec<&'a Field>>,
 }
 
 fn groups<'a>(fields: &'a [Field], shown: &dyn Fn(FieldId) -> bool) -> Vec<Group<'a>> {
     let mut groups: Vec<Group<'a>> = Vec::new();
     for field in fields.iter().filter(|field| shown(field.id)) {
         match groups.last_mut() {
-            Some(group) if group.caption == field.group => group.fields.push(field),
-            _ => groups.push(Group { caption: field.group, fields: vec![field] }),
+            Some(group) if group.caption == field.group && field.flow != Flow::Below => {
+                if field.flow == Flow::Beside {
+                    group.columns.push(Vec::new());
+                }
+                group.columns.last_mut().expect("a group has a column").push(field);
+            }
+            _ => groups.push(Group { caption: field.group, columns: vec![vec![field]] }),
         }
     }
     groups
 }
 
-fn natural_group(group: &Group<'_>, sizes: Sizes<'_>) -> f32 {
-    let labels = label_width(&group.fields, sizes);
-    let edges = if group.caption.is_empty() { 0. } else { 2. * GROUP.1 };
-    let widest = group.fields.iter().map(|field| {
+fn natural_column(fields: &[&Field], sizes: Sizes<'_>) -> f32 {
+    let labels = label_width(fields, sizes);
+    fields.iter().map(|field| {
         let own = natural(field, sizes);
         let label = (sizes.text)(&caption(field.label).0);
-        if beside(field, sizes) && label <= WIDEST_LABEL && labels > 0. { labels + LABEL.0 + own } else { own.max(if beside(field, sizes) { label.min(WIDEST) } else { 0. }) }
-    }).fold((sizes.text)(group.caption), f32::max);
-    (widest + edges).min(WIDEST)
+        if !beside(field, sizes) {
+            own
+        } else if label <= WIDEST_LABEL && labels > 0. {
+            labels + LABEL.0 + own
+        } else {
+            own.max(label.min(WIDEST))
+        }
+    }).fold(0., f32::max).min(WIDEST)
+}
+
+fn natural_group(group: &Group<'_>, sizes: Sizes<'_>) -> f32 {
+    let edges = if group.caption.is_empty() { 0. } else { 2. * GROUP.1 };
+    let columns = group.columns.iter().map(|column| natural_column(column, sizes) + GAP.0).sum::<f32>() - GAP.0;
+    columns.max((sizes.text)(group.caption)) + edges
 }
 
 /// Places one field across `width` from `(x, y)` down and returns where it ends.
@@ -369,29 +385,41 @@ fn place(field: &Field, x: f32, mut y: f32, width: f32, labels: f32, sizes: Size
     }
 }
 
-/// Places a group's fields under each other, buttons that follow one another side by side.
-fn stack(group: &Group<'_>, x: f32, top: f32, width: f32, sizes: Sizes<'_>, out: &mut Vec<Placed>) -> f32 {
-    let boxed = !group.caption.is_empty();
-    let slot = out.len();
-    let (x, inner, mut y) = if boxed { (x + GROUP.1, width - 2. * GROUP.1, top + GROUP.0) } else { (x, width, top) };
-    let labels = label_width(&group.fields, sizes);
+/// Places a column's fields under each other, buttons that follow one another side by side where there is room.
+fn column(fields: &[&Field], x: f32, mut y: f32, width: f32, sizes: Sizes<'_>, out: &mut Vec<Placed>) -> f32 {
+    let labels = label_width(fields, sizes);
     let pressed = |field: &Field| matches!(field.kind, Kind::Button | Kind::Toggle);
     let (mut row, mut first) = (None::<f32>, true);
-    for field in &group.fields {
+    for field in fields {
         let own = natural(field, sizes);
-        if let Some(right) = row.filter(|right| pressed(field) && right + GAP.0 + own <= x + inner) {
+        if let Some(right) = row.filter(|right| pressed(field) && right + GAP.0 + own <= x + width) {
             place(field, right + GAP.0, y - BUTTON.1, own, labels, sizes, out);
             row = Some(right + GAP.0 + own);
             continue;
         }
         y += if first { 0. } else { GAP.1 };
         first = false;
-        y = place(field, x, y, inner, labels, sizes, out);
+        y = place(field, x, y, width, labels, sizes, out);
         row = pressed(field).then_some(x + own);
+    }
+    y
+}
+
+/// Places a group with its columns and returns where it ends.
+fn stack(group: &Group<'_>, x: f32, top: f32, width: f32, sizes: Sizes<'_>, out: &mut Vec<Placed>) -> f32 {
+    let boxed = !group.caption.is_empty();
+    let slot = out.len();
+    let (mut left, inner, from) = if boxed { (x + GROUP.1, width - 2. * GROUP.1, top + GROUP.0) } else { (x, width, top) };
+    let mut y = from;
+    for fields in &group.columns {
+        // One column fills the room; several are each as wide as they need.
+        let wide = if group.columns.len() == 1 { inner } else { natural_column(fields, sizes) };
+        y = y.max(column(fields, left, from, wide, sizes, out));
+        left += wide + GAP.0;
     }
     if boxed {
         y += GROUP.1;
-        let at = Rect::new(x - GROUP.1, top, width, y - top);
+        let at = Rect::new(x, top, width, y - top);
         out.insert(slot, Placed { field: None, part: Part::Group, at, lines: vec![group.caption.to_owned()], mark: None });
     }
     y
@@ -597,5 +625,24 @@ pub(crate) mod tests {
         let holes: Vec<_> = shown.panels[0].iter().filter(|one| one.part == Part::Hole).map(|one| (one.at.width, one.at.height)).collect();
         assert_eq!(holes, [(260., 150.), (260., 40.)]);
         assert_eq!(shown.panels[0].len(), 4);
+    }
+
+    #[test]
+    fn dc_sei2d__fields_can_stand_in_columns_with_more_under_all_of_them() {
+        let list = || Kind::List(Choice::plain(&["One", "Two"]), 8);
+        let spec = one(vec![
+            Field::new("all", "All:", list()),
+            Field::new("add", "Add", Kind::Button).beside(),
+            Field::new("remove", "Remove", Kind::Button),
+            Field::new("chosen", "Chosen:", list()).beside(),
+            Field::new("show", "Show it", Kind::Check).below(),
+        ]);
+        let shown = layout(&spec, &all, SIZES);
+        sound("columns", &shown);
+        let at = |id, part| shown.panels[0].iter().find(|one| one.field == Some(id) && one.part == part).expect("it is placed").at;
+        let (first, second) = (at("all", Part::List), at("chosen", Part::List));
+        assert!(first.y == second.y && at("add", Part::Button).x > first.right() && second.x > at("add", Part::Button).right());
+        assert!(at("remove", Part::Button).y > at("add", Part::Button).y);
+        assert!(at("show", Part::Check).y > second.bottom());
     }
 }

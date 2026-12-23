@@ -708,11 +708,7 @@ fn focus(host: Host, selector: String) {
     }
 }
 
-/// Whether CalcForms draws the dialog. The windows that customize the toolbar and the ribbon have an arrangement
-/// of their own, which the layout does not know.
-fn on_canvas(spec: &Spec) -> bool {
-    !matches!(spec.id, "customize-toolbar" | "customize-ribbon")
-}
+const DRAWN: bool = true;
 
 fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
     if family.modal {
@@ -811,7 +807,7 @@ fn frame(session: Session, host: Host, family: &'static Family) -> AnyView {
             }
         })
     };
-    if on_canvas(&spec) {
+    if DRAWN {
         let body = super::canvas::body(session, host, family, waiting.into_any(), message.into_any());
         return view! {
             <dialog class="dna-workbook-dialog dna-dialog dna-dialog-drawn" class:dna-dialog-docked=!family.modal node_ref=host.element
