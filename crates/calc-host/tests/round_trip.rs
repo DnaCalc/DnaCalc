@@ -24206,6 +24206,41 @@ fn dc_v3ikr_25__a_longer_table_calculates_its_new_formulas_under_manual_calculat
     }
 }
 
+/// A name whose sheet was deleted still makes a dynamic array formula where it held an area, and an ordinary one
+/// where it held one cell (Excel 16.0.20625).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_v3ikr_35__a_name_that_lost_its_sheet_makes_the_formula_its_area_did() {
+    use calc_doc_model::{FormulaForm, NameScope};
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().model().sheets()[0].id();
+    for (row, (refers_to, form)) in [
+        ("#REF!$B$2:$C$3".to_owned(), FormulaForm::Dynamic),
+        ("#REF!$B$2".to_owned(), FormulaForm::Legacy),
+        ("#REF!".to_owned(), FormulaForm::Dynamic),
+        ("#N/A".to_owned(), FormulaForm::Legacy),
+        ("5".to_owned(), FormulaForm::Legacy),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (name, cell) = (format!("Rate_{row}x"), at(s, &format!("H{}", row + 1)));
+        let set = CellEdit::SetName {
+            scope: NameScope::Workbook,
+            name: name.clone(),
+            formula: Some(refers_to.clone()),
+        };
+        assert!(book.dispatch(SkinIntent::Edit { edits: vec![set] }).accepted(), "{refers_to}");
+        enter(&mut book, cell, &format!("={name}"));
+        let model = book.host().model();
+        let Some(CellInput::Formula(formula)) = model.cell(cell) else { panic!("{refers_to}") };
+        assert_eq!(formula.form(), form, "{refers_to}");
+        if form == FormulaForm::Dynamic {
+            assert_eq!(calc_host::shown_formula(model, cell), Some(format!("={name}")), "{refers_to}");
+        }
+    }
+}
+
 /// A formula's value, also while it waits for a calculation.
 fn shown_value(book: &HostSession, at: CellKey) -> Option<CalcValue> {
     match session_value(book, at) {
