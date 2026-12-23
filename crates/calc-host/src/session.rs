@@ -2485,6 +2485,18 @@ impl HostSession {
         crate::duplicates::prepare(self, selected, columns, header)
     }
 
+    /// Plan Data > Advanced: copy the records of `list` that meet `criteria` to `to`, or hide the other rows without
+    /// `to`. Without `criteria` every record meets them.
+    pub fn prepare_advanced_filter(
+        &self,
+        list: calc_value::GridArea,
+        criteria: Option<calc_value::GridArea>,
+        to: Option<calc_value::GridArea>,
+        unique: bool,
+    ) -> Result<Vec<CellEdit>, String> {
+        crate::automation::advanced_filter::prepare(self, list, criteria, to, unique)
+    }
+
     /// Plan Data > Goal Seek: the number for `changing` with which the formula in `target` gives `goal`, a number as a
     /// person types it. The search runs on a copy of the workbook, so nothing changes until the edit is committed, and
     /// nothing at all when no such number was found.

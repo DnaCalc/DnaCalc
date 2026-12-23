@@ -2727,6 +2727,44 @@
   "ShowCommentLegacy": {
    "kind": "button",
    "command": "grid.show-note"
+  },
+  "DataValidationCircleInvalid": {
+   "kind": "button",
+   "command": "grid.circle-invalid-data"
+  },
+  "DataValidationClearValidationCircles": {
+   "kind": "button",
+   "command": "grid.clear-validation-circles"
+  },
+  "OutlineClear": {
+   "kind": "button",
+   "command": "grid.clear-outline"
+  },
+  "StatusWorkbookStatistics": {
+   "kind": "button",
+   "command": "classic.workbook-statistics"
+  },
+  "NamePasteName": {
+   "kind": "button",
+   "command": "classic.paste-name"
+  },
+  "NameUseInFormula": {
+   "kind": "menu"
+  },
+  "dna:use-name": {
+   "kind": "button",
+   "label": "No Defined Names",
+   "command": "classic.use-name",
+   "args": ""
+  },
+  "AdvancedFilterDialog": {
+   "kind": "button",
+   "command": "classic.advanced-filter"
+  },
+  "SymbolInsert": {
+   "kind": "button",
+   "command": "classic.symbol",
+   "image": "symbol"
   }
  },
  "backstage": [
@@ -4239,6 +4277,20 @@
         {
          "key": "m-m-d",
          "ref": "NameDefine"
+        }
+       ]
+      },
+      {
+       "key": "m-s",
+       "ref": "NameUseInFormula",
+       "children": [
+        {
+         "key": "TabFormulas.GroupNamedCells.NameUseInFormula.Name",
+         "ref": "dna:use-name"
+        },
+        {
+         "key": "TabFormulas.GroupNamedCells.NameUseInFormula.NamePasteName",
+         "ref": "NamePasteName"
         }
        ]
       }

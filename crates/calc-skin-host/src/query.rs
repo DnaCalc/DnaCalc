@@ -548,7 +548,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::ColorPalette => false,
         WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
         WorkbookQuery::ReviewedCells => authored,
-        WorkbookQuery::DuplicateRows { .. } => authored || recalculated,
+        WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
+        WorkbookQuery::Statistics { .. } => authored,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
@@ -1662,6 +1663,17 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             };
             meter.charge_bytes(&answer)?;
             query::DuplicatesIn::encode(&answer)?
+        }
+        WorkbookQuery::InvalidCells { sheet } => {
+            let scan = host.scan_validation(checked_sheet(host, *sheet)?);
+            meter.work(1 + u64::from(scan.checked), 0, 0)?;
+            let cells = scan.invalid.into_iter().map(Key::of).collect();
+            query::InvalidCellsOf::encode(&calc_skin::InvalidCells { cells, truncated: scan.truncated })?
+        }
+        WorkbookQuery::Statistics { sheet } => {
+            let found = crate::statistics::statistics(host, checked_sheet(host, *sheet)?);
+            meter.work(1 + u64::from(found.book.cells), 0, 0)?;
+            query::StatisticsOf::encode(&found)?
         }
         WorkbookQuery::Properties => {
             meter.work(1, 0, 0)?;

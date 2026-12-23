@@ -41,6 +41,7 @@ mod style_gallery;
 mod surfaces;
 mod references;
 mod sparklines;
+mod statistics;
 mod survey;
 mod validation;
 mod validation_rule;

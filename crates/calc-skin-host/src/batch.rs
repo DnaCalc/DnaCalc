@@ -1631,6 +1631,15 @@ fn prepare_one(
                     let change = calc_host::OutlineChange::Detail { first: *first, last: *last, level: None, show: *show };
                     edits.extend(prepare_outline(state, *sheet, *rows, base.model, change)?);
                 }
+                ModelChange::ClearOutline { sheet } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Clear the outline as one workbook change"));
+                    }
+                    for rows in [true, false] {
+                        edits.extend(prepare_outline(state, *sheet, rows, base.model, calc_host::OutlineChange::Clear)?);
+                    }
+                }
                 ModelChange::OutlineLevel { sheet, rows, level } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -1833,6 +1842,25 @@ fn prepare_one(
                         ranges_with_metadata.push(changed);
                         filter_sheets.insert(changed.sheet());
                     }
+                }
+                ModelChange::AdvancedFilter { list, criteria, to, unique } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Filter a list as one workbook change"));
+                    }
+                    let list = grid_area(*list)?;
+                    let criteria = criteria.map(grid_area).transpose()?;
+                    let to = to.map(grid_area).transpose()?;
+                    let held = state.session();
+                    may_filter(held.host(), list.first(), true)?;
+                    let prepared = held.prepare_advanced_filter(list, criteria, to, *unique)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    areas.extend(prepared.iter().filter_map(|edit| match edit {
+                        CellEdit::Set { at, .. } => Some(GridArea::cell(*at)),
+                        CellEdit::Clear { area } => Some(*area),
+                        _ => None,
+                    }));
+                    edits.extend(prepared);
                 }
                 ModelChange::InsertSparklines { data, cells, kind } => {
                     require_current_model(request, base.model)?;

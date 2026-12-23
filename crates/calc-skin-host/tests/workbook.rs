@@ -7305,6 +7305,91 @@ fn outline_level_buttons_expand_to_the_chosen_level_in_one_edit() {
     assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
 }
 
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__clear_outline_removes_the_groups_and_keeps_hidden_rows() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || geometry().rows.iter().filter(|(_, _, hidden)| *hidden).map(|(row, ..)| *row).collect::<Vec<_>>();
+    let group = |rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: true };
+    operator.commit(revised(1, stamp(), group(true, 2, 6))).unwrap();
+    operator.commit(revised(2, stamp(), group(true, 3, 4))).unwrap();
+    operator.commit(revised(3, stamp(), group(false, 2, 3))).unwrap();
+    operator.commit(revised(4, stamp(), ModelChange::OutlineLevel { sheet, rows: true, level: 2 })).unwrap();
+    assert_eq!(hidden(), [3, 4]);
+    operator.commit(revised(5, stamp(), ModelChange::ClearOutline { sheet })).unwrap();
+    assert!(geometry().row_groups.is_empty() && geometry().column_groups.is_empty());
+    assert_eq!(hidden(), [3, 4]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((geometry().row_groups.len(), geometry().column_groups.len()), (2, 1));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__invalid_cells_and_statistics_are_counted() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, vec![enter(at(2, 1), "a"), enter(at(3, 1), "c"), enter(at(4, 1), "=1+1"), enter(at(9, 4), "7")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::SetValidation {
+        selected: Area(at(2, 1), at(5, 1)),
+        settings: ValidationSettings::List { source: "a,b".into() },
+    })).unwrap();
+    let note = ReviewChange::NewNote { author: "Lee".into(), text: "First".into() };
+    operator.commit(revised(3, stamp(), ModelChange::ReviewCell { at: at(2, 1), change: note })).unwrap();
+    let invalid = || ask(&operator, query::InvalidCellsOf { sheet });
+    assert_eq!(invalid(), calc_skin::InvalidCells { cells: vec![at(3, 1), at(4, 1)], truncated: false });
+    let mut right = batch(4, vec![enter(at(3, 1), "b")]);
+    right.workbook = Some(stamp().workbook);
+    right.base = Some(stamp().model);
+    operator.commit(right).unwrap();
+    assert_eq!(invalid().cells, [at(4, 1)]);
+    let counts = calc_skin::ContentCounts { cells: 4, formulas: 1, notes: 1, ..Default::default() };
+    assert_eq!(ask(&operator, query::StatisticsOf { sheet }), calc_skin::WorkbookStatistics {
+        end: Some(at(9, 4)), sheet: counts, sheets: 1, book: counts,
+    });
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__an_advanced_filter_hides_rows_in_place_or_copies_the_records() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let rows = [["Name", "Qty"], ["Ann", "5"], ["Bo", "20"], ["Cy", "30"], ["bo", "20"]];
+    let mut entries: Vec<_> = (1..).zip(rows).flat_map(|(row, cells)| (1..).zip(cells).map(move |(column, text)| enter(at(row, column), text))).collect();
+    entries.extend([enter(at(1, 5), "Qty"), enter(at(2, 5), ">10"), enter(at(1, 7), "Name")]);
+    let mut data = batch(1, entries);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let list = Area(at(1, 1), at(5, 2));
+    let filter = |id, criteria, to, unique| operator.commit(revised(id, stamp(), ModelChange::AdvancedFilter { list, criteria, to, unique }));
+    let criteria = Some(Area(at(1, 5), at(2, 5)));
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.iter().filter(|(_, _, hidden)| *hidden).map(|(row, ..)| *row).collect::<Vec<_>>();
+    let text = |row, column| ask(&operator, query::Cells { interest: Interest::Area(Area(at(row, column), at(row, column))) })
+        .cells.first().map(|cell| cell.text.clone());
+    filter(2, criteria, None, false).unwrap();
+    assert_eq!(hidden(), [2]);
+    filter(3, None, None, true).unwrap();
+    assert_eq!(hidden(), [5], "bo with 20 again");
+    filter(4, None, None, false).unwrap();
+    assert_eq!(hidden(), [] as [u32; 0]);
+    filter(5, criteria, Some(Area(at(1, 7), at(1, 7))), true).unwrap();
+    assert_eq!([text(1, 7), text(2, 7), text(3, 7), text(4, 7)], [Some("Name".into()), Some("Bo".into()), Some("Cy".into()), None]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(text(2, 7), None);
+    let refused = filter(6, Some(Area(at(2, 5), at(3, 5))), None, false);
+    assert!(refused.is_err(), "{refused:?}");
+}
+
 /// Shift+F11: a new worksheet goes before the one named, takes the next free "SheetN", and Undo removes it.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

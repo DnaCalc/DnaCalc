@@ -387,6 +387,8 @@
     background: var(--dna-accent-soft);
 }
 
+.dna-invalid-circles { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.dna-invalid-circle { position: absolute; box-sizing: border-box; border: 1.5px solid #f00; border-radius: 50%; }
 .dna-open-notes { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .dna-open-note {
   position: absolute; width: 144px; min-height: 79px; max-height: 300px; overflow: hidden; padding: 2px 4px; box-sizing: border-box;
