@@ -18,6 +18,7 @@
 //! `Application.Calculation = xlCalculationSemiautomatic`) left `TABLE(,B1)` at 15 and
 //! `=SUM(B4:B6)` at 75 after an input changed, and gave 16 and 78 after `Calculate`.
 
+use crate::graph::Prerequisite;
 use crate::read::{ObservedEvaluation, ReadObserver, RecalcView, SnapshotCatalog, WorkbookReader};
 use crate::recalc::{ReadersKey, dirty_closure, live_anchor};
 use crate::result::{Calculation, NotModeled};
@@ -64,19 +65,51 @@ impl Affected {
     fn of<'a>(
         state: &EngineState,
         inputs: &ModelRoot,
-        overridden: impl Iterator<Item = &'a CellKey>,
+        overridden: impl Iterator<Item = &'a CellKey> + Clone,
+        found: &BTreeMap<NodeId, Vec<Prerequisite>>,
     ) -> Affected {
         let mut roots = BTreeSet::new();
-        for input in overridden {
+        for input in overridden.clone() {
             state.index.dependents_of_cell(inputs, *input, &mut roots);
         }
-        let mut cells: Vec<_> = dirty_closure(state, inputs, roots, &|_| Vec::new())
-            .members()
-            .iter()
-            .map(|node| (live_anchor(state, *node), *node))
-            .collect();
-        cells.sort_unstable();
-        Affected { cells }
+        loop {
+            let mut cells: Vec<_> = dirty_closure(state, inputs, roots.clone(), &|_| Vec::new())
+                .members()
+                .iter()
+                .map(|node| (live_anchor(state, *node), *node))
+                .collect();
+            cells.sort_unstable();
+            let affected = Affected { cells };
+            let known = roots.len();
+            roots.extend(
+                found
+                    .iter()
+                    .filter(|(node, reads)| affected.gains(state, **node, reads, overridden.clone()))
+                    .map(|(node, _)| *node),
+            );
+            if roots.len() == known {
+                return affected;
+            }
+        }
+    }
+
+    /// Whether `node`, which reads `reads`, belongs to the affected formulas and is not among them.
+    fn gains<'a>(
+        &self,
+        state: &EngineState,
+        node: NodeId,
+        reads: &[Prerequisite],
+        overridden: impl Iterator<Item = &'a CellKey> + Clone,
+    ) -> bool {
+        self.at(live_anchor(state, node)).is_none()
+            && reads.iter().any(|read| {
+                overridden.clone().any(|input| read.covers(*input))
+                    || match *read {
+                        Prerequisite::Cell(at) => self.at(at).is_some(),
+                        Prerequisite::Area(area) => self.within(area).next().is_some(),
+                        _ => self.cells.iter().any(|(at, _)| read.covers(*at)),
+                    }
+            })
     }
 
     /// The affected formula at the cell `at`.
@@ -105,12 +138,20 @@ impl Affected {
 #[derive(Debug, Default)]
 pub(crate) struct AffectedSets {
     held: Mutex<HeldSets>,
+    /// What the formulas this recalculation has evaluated read beyond their written references,
+    /// as through `INDIRECT`: the graph gets those edges only at the end (dc-2p221). A table cell
+    /// waits for each formula it reads, so those it needs are here before it has its value.
+    found: BTreeMap<NodeId, Vec<Prerequisite>>,
+    /// The formulas put in `found`, in that order, a formula again when its reads changed.
+    order: Vec<NodeId>,
 }
 
 #[derive(Debug, Default)]
 struct HeldSets {
     key: Option<ReadersKey>,
     sets: Vec<(Vec<CellKey>, Arc<Affected>)>,
+    /// How many entries of [`AffectedSets::order`] the held sets take into account.
+    seen: usize,
     /// How many sets were worked out.
     #[cfg(test)]
     built: usize,
@@ -135,6 +176,16 @@ impl AffectedSets {
     /// newest is held whatever its size.
     const MEMBERS: usize = 1 << 21;
 
+    /// The formula `node` was evaluated and read `reads` beyond its written references.
+    pub(crate) fn read(&mut self, node: NodeId, reads: &[Prerequisite]) {
+        if reads.is_empty() {
+            self.found.remove(&node);
+        } else if self.found.get(&node).is_none_or(|known| known != reads) {
+            self.found.insert(node, reads.to_vec());
+            self.order.push(node);
+        }
+    }
+
     fn get(
         &self,
         state: &EngineState,
@@ -148,6 +199,15 @@ impl AffectedSets {
             held.sets.clear();
             held.key = Some(key);
         }
+        let seen = std::mem::replace(&mut held.seen, self.order.len());
+        if seen < self.order.len() {
+            held.sets.retain(|(cells, set)| {
+                !self.order[seen..].iter().any(|node| {
+                    let reads = self.found.get(node).map_or(&[][..], Vec::as_slice);
+                    set.gains(state, *node, reads, cells.iter())
+                })
+            });
+        }
         if let Some((_, set)) = held
             .sets
             .iter()
@@ -155,7 +215,7 @@ impl AffectedSets {
         {
             return Arc::clone(set);
         }
-        let set = Arc::new(Affected::of(state, inputs, overrides.keys()));
+        let set = Arc::new(Affected::of(state, inputs, overrides.keys(), &self.found));
         held.sets
             .push((overrides.keys().copied().collect(), Arc::clone(&set)));
         held.trim(Self::MEMBERS);
@@ -695,9 +755,8 @@ mod tests {
 
     /// An edge filed between two steps of one recalculation, as an early publication files a
     /// formula's dynamic reads: the table cells after it use a set that has it. B1 reaches A1
-    /// only through INDIRECT, which a first calculation files at its end, so D3 is calculated
-    /// without it and wrongly, as every cell of the table was before the sets were shared: its
-    /// value is not asserted.
+    /// only through INDIRECT, which a first calculation files at its end; the table cells know it
+    /// before that (dc-2p221).
     #[cfg_attr(not(target_arch = "wasm32"), test)]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
     fn an_edge_filed_between_table_cells_ends_the_held_set() {
@@ -733,6 +792,7 @@ mod tests {
         assert_eq!(progress, RecalcProgress::Complete);
         assert_eq!(work.table_sets.held.lock().unwrap().built, 2);
         finish(&mut state, &root, work).unwrap();
+        assert_eq!(table_value(&state, 3, 4), 3.0);
         assert_eq!(table_value(&state, 4, 4), 5.0);
         assert_eq!(table_value(&state, 5, 4), 7.0);
     }
