@@ -329,6 +329,11 @@ pub(crate) fn weekday_name(
     name.to_owned()
 }
 
+/// The region's month names, as a typed date has them.
+pub(crate) fn region_months(id: LocaleId) -> &'static [&'static str; 12] {
+    &locale_names(id).months_long
+}
+
 fn locale_names(id: LocaleId) -> &'static LocaleNames {
     match id {
         LocaleId::EnUs => &EN_US,

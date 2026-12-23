@@ -109,6 +109,9 @@ pub(crate) struct ReadContext<'a> {
     pub(crate) date_system: DateSystem,
     /// The calculation's clock, as a 1900-system serial, for dates without a year.
     pub(crate) now: Option<f64>,
+    /// A date before a number, as DATEVALUE and TIMEVALUE read: under de-CH, whose point is the decimal
+    /// separator and the date separator, VALUE("1.5") is 1.5 and DATEVALUE("1.5") the first of May.
+    pub(crate) dates_first: bool,
 }
 
 impl<'a> ReadContext<'a> {
@@ -120,7 +123,19 @@ impl<'a> ReadContext<'a> {
             group: profile.thousands_separator,
             date_system,
             now,
+            dates_first: false,
         }
+    }
+
+    /// The separator of a second's fraction: the decimal one, or none where dates take it (de-CH reads
+    /// neither "22:30:15.5" nor "22:30:15,5").
+    fn fraction_mark(&self) -> &str {
+        if self.decimal == "." && self.date_mark() == Some('.') { "" } else { self.decimal }
+    }
+
+    /// The point where the short date has it: "1.2.2020" is a date only there.
+    fn date_mark(&self) -> Option<char> {
+        self.profile.filter(|profile| profile.date_separator == ".").map(|_| '.')
     }
 
     /// Reading where only the host's separators are known, as its settings name them; `None` for
@@ -137,6 +152,7 @@ impl<'a> ReadContext<'a> {
             group: crate::locale::working_separator(group)?,
             date_system,
             now,
+            dates_first: false,
         })
     }
 }
@@ -190,6 +206,20 @@ pub fn takes_percent_sign(typed: &str) -> bool {
     typed.strip_prefix(['+', '-']).unwrap_or(typed).starts_with(digit) && !typed.ends_with('%')
 }
 
+/// Whether the region writes `c`, beyond ASCII, in an amount or a month's name.
+fn in_region(c: char, profile: &FormatProfile, context: &ReadContext<'_>) -> bool {
+    !c.is_whitespace() && [profile.currency_symbol, context.decimal, context.group].iter().any(|mark| mark.contains(c))
+        || c.is_alphabetic() && months(profile).iter().any(|name| name.to_lowercase().contains(lower(c)))
+}
+
+fn lower(c: char) -> char {
+    c.to_lowercase().next().unwrap_or(c)
+}
+
+fn months(profile: &FormatProfile) -> &'static [&'static str; 12] {
+    crate::format::region_months(profile.id)
+}
+
 fn ethiopic_unit(c: char) -> bool {
     ('፩'..='፱').contains(&c)
 }
@@ -229,17 +259,7 @@ fn read_text(
     let units = until_nul(units);
     let mut text = String::with_capacity(units.len());
     let culture = context.profile;
-    let host = culture.is_some_and(measured_host_reader);
-    let ascii_profile = [
-        context.decimal,
-        context.group,
-        culture.map_or("", |profile| profile.currency_symbol),
-    ]
-    .iter()
-    .all(|s| s.is_ascii())
-        || host;
-    let measured_digits = ascii_profile
-        && culture.is_some_and(|profile| matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost));
+    let measured_digits = culture.is_some_and(|profile| matches!(profile.id, LocaleId::EnZa | LocaleId::CurrentExcelHost));
     let mut beyond = false;
     let mut has_measured_space = false;
     let mut has_ethiopic = false;
@@ -248,7 +268,9 @@ fn read_text(
             Ok(c) if c.is_ascii() => text.push(c),
             // Beyond ASCII lie the culture's currency, its digits and its spaces.
             Ok(_) if culture.is_none() => return Err(Unread::NotModelled),
-            Ok('€') if host => text.push('€'),
+            // Excel 16.0.20625 under nine regions (2026-12-23, dc-3fixw): "€5" and "5 €" are 5 in each,
+            // another region's symbol is in no number, and a month has its name in the region's language.
+            Ok(c) if c == '€' || culture.is_some_and(|profile| in_region(c, profile, context)) => text.push(c),
             Ok(c) if culture.is_some_and(|profile| measured_space(c, profile)) => {
                 text.push(c);
                 has_measured_space = true;
@@ -263,9 +285,8 @@ fn read_text(
             // Excel 16.0.20625 (lane fxo4, Touchstone 2026-12-12): these spaces are in no number,
             // date or time form ("12" & c & "34" and c & "12" are #VALUE!).
             Ok('\u{0085}' | '\u{1680}' | '\u{2028}' | '\u{205f}') if measured_digits => beyond = true,
-            // A digit of another script, a space other than ASCII's, or a profile whose
-            // separators or currency lie beyond ASCII: what Excel reads is not modelled.
-            Ok(c) if c.is_numeric() || c.is_whitespace() || !ascii_profile => {
+            // A digit of another script or a space other than ASCII's: what Excel reads is not modelled.
+            Ok(c) if c.is_numeric() || c.is_whitespace() => {
                 return Err(Unread::NotModelled);
             }
             // Any other character beyond ASCII is in no number, date or time form, and nor is a
@@ -303,6 +324,12 @@ fn read_text(
     } else {
         text
     };
+    if context.dates_first
+        && context.date_mark().is_some()
+        && let Ok((serial, format)) = date_time(text, context, blank, trailing_blank)
+    {
+        return Ok((Reading::DateTime(serial), format));
+    }
     if let Some((n, format)) = number(numeric, context)? {
         if has_measured_space {
             return Err(Unread::NotModelled);
@@ -342,14 +369,14 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<(f64, EntryFor
     // mark. Numeric input uses International's ASCII space, including
     // when splitting a mixed fraction. An NBSP in the text stays invalid.
     let thousands = match context.group {
-        "\u{a0}" if host => " ",
+        "\u{a0}" => " ",
         separator => separator,
     };
     let euro = "€".as_bytes();
     let currency_length = |at: usize| {
         if !currency.is_empty() && bytes[at..].starts_with(currency) {
             currency.len()
-        } else if host && bytes[at..].starts_with(euro) {
+        } else if context.profile.is_some() && bytes[at..].starts_with(euro) {
             euro.len()
         } else {
             0
@@ -399,6 +426,8 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<(f64, EntryFor
     let mut fraction_digits = 0i64;
     let mut any = false;
     let mut group_run: Option<usize> = None;
+    // India's groups before the last hold two digits: "12,34,567".
+    let inner_group = if context.profile.is_some_and(FormatProfile::groups_in_pairs) { 2 } else { 3 };
     let mut pointed = false;
     while at < whole_end {
         match bytes.get(at) {
@@ -425,7 +454,7 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<(f64, EntryFor
                 {
                     return Ok(None);
                 }
-                if group_run.is_some_and(|run| run < 3) {
+                if group_run.is_some_and(|run| run < inner_group) {
                     return Ok(None);
                 }
                 group_run = Some(0);
@@ -487,11 +516,11 @@ fn number(text: &str, context: &ReadContext<'_>) -> Result<Option<(f64, EntryFor
     // Euro may also follow the amount, inside or outside parentheses;
     // the configured Rand remains prefix-only (fn8 paired currency controls).
     let take_euro = |at: &mut usize, has_currency: &mut bool| {
-        if !*has_currency && host && bytes[*at..].starts_with(euro) {
+        if !*has_currency && context.profile.is_some() && bytes[*at..].starts_with(euro) {
             *has_currency = true;
             *at += euro.len();
             skip(at);
-            return true;
+            return currency != euro;
         }
         false
     };
@@ -685,7 +714,7 @@ fn date_digit(c: char) -> bool {
 }
 
 /// The fields of `text`, which has no blanks at its ends. `blank` puts an empty field first.
-fn fields(text: &str, blank: bool, trailing_blank: bool) -> Result<Vec<Field>, Unread> {
+fn fields(text: &str, context: &ReadContext<'_>, blank: bool, trailing_blank: bool) -> Result<Vec<Field>, Unread> {
     let mut out = Vec::new();
     if blank {
         out.push(Field { kind: Kind::Blank, after: ' ', ..MISSING });
@@ -709,12 +738,12 @@ fn fields(text: &str, blank: bool, trailing_blank: bool) -> Result<Vec<Field>, U
             }
             out.push(Field { kind: Kind::Number, value, width, places, after: TOUCHING });
             rest = tail;
-        } else if first.is_ascii_alphabetic() {
-            let (letters, tail) = run(|c| c.is_ascii_alphabetic());
-            let (kind, value) = match letters.to_ascii_lowercase().as_str() {
+        } else if first.is_alphabetic() {
+            let (letters, tail) = run(char::is_alphabetic);
+            let (kind, value) = match letters.chars().map(lower).collect::<String>().as_str() {
                 "a" | "am" => (Kind::Marker, AM),
                 "p" | "pm" => (Kind::Marker, PM),
-                name => (Kind::Month, 4_294_967_296.0 - month_named(name).ok_or(Unread::Rejected)? as f64),
+                name => (Kind::Month, 4_294_967_296.0 - month_named(name, context).ok_or(Unread::Rejected)? as f64),
             };
             out.push(Field { kind, value, width: 2, places: 2, after: TOUCHING });
             rest = tail;
@@ -727,7 +756,10 @@ fn fields(text: &str, blank: bool, trailing_blank: bool) -> Result<Vec<Field>, U
                 "/" => '/',
                 "-" => '-',
                 ":" => ':',
-                "." if tail.is_empty() || tail.starts_with(date_digit) => '.',
+                "." if context.date_mark().is_some() && !tail.is_empty() => '/',
+                mark if mark == context.fraction_mark()
+                    && (mark == "." && tail.is_empty() || tail.starts_with(date_digit))
+                    && !(mark == "," && gap.ends_with(' ')) => '.',
                 "," if gap.ends_with(' ') || (tail.is_empty() && trailing_blank) => ',',
                 _ => return Err(Unread::Rejected),
             };
@@ -922,26 +954,15 @@ fn parts(fields: Vec<Field>) -> Result<Parts, Unread> {
     Ok(Parts { fields, date, clock: Some(days), clock_format })
 }
 
-fn month_named(word: &str) -> Option<i64> {
-    const NAMES: [&str; 12] = [
-        "january",
-        "february",
-        "march",
-        "april",
-        "may",
-        "june",
-        "july",
-        "august",
-        "september",
-        "october",
-        "november",
-        "december",
-    ];
+/// The month a word names in the region's language, and in English only where that is it: "1 March 2020" is
+/// text under de-DE, fr-FR, tr-TR and ja-JP ("1 Mar" is the start of French mars).
+fn month_named(word: &str, context: &ReadContext<'_>) -> Option<i64> {
+    let names = months(context.profile?);
     // Any start of a name from its third letter (Excel 16.0.20625, dc-3bdic: "janu", "febru",
     // "septe", "decemb" read; "ju", "juni", "januaryy" do not).
-    NAMES
+    names
         .iter()
-        .position(|name| word.len() >= 3 && name.starts_with(word))
+        .position(|name| word.chars().count() >= 3 && name.to_lowercase().starts_with(word))
         .map(|at| at as i64 + 1)
 }
 
@@ -1036,14 +1057,16 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<(i64, EntryFormat
             short(&a) && short(&b) && valid_day(test_year, m.value as i64, d.value as i64)
         };
         let (y, m_alone) = if order == DateComponentOrder::Ymd { (&a, &b) } else { (&b, &a) };
-        // Where the month stands first it has to: "13/2" and "2020/1" are no dates in US English, and "1/0" is
-        // January 2000 (docs/research/entry-formats-2026-12-22, literals.tsv and existing2.tsv).
-        let month_first = profile.short_date_order == DateComponentOrder::Mdy;
+        // Where the year does not stand first, two numbers that are no day of the year are a month and a year:
+        // "13/2" and "2020/1" are no dates in US English, and "1/0" is January 2000
+        // (docs/research/entry-formats-2026-12-22, literals.tsv and existing2.tsv); under the regions with the day
+        // first "2/13" is February 2013 and "31/4" and "2020/1" are none (docs/research/locale-regions-2026-12-23).
+        let month_first = profile.short_date_order != DateComponentOrder::Ymd;
         return if fits(m, d) {
             serial_1900(year?, m.value as i64, d.value as i64).map(day_month)
         } else if month_first && !(short(&a) && (1..=12).contains(&(a.value as i64))) {
             Err(Unread::Rejected)
-        } else if fits(d, m) {
+        } else if !month_first && fits(d, m) {
             serial_1900(year?, d.value as i64, m.value as i64).map(day_month)
         } else if short(m_alone)
             && (1..=12).contains(&(m_alone.value as i64))
@@ -1078,8 +1101,10 @@ fn date_of(parts: &Parts, context: &ReadContext<'_>) -> Result<(i64, EntryFormat
         if b.kind != Kind::Number {
             return Err(Unread::Rejected);
         }
+        // Where the day stands first "Mar 1" is March 2001.
         let test_year = *year.as_ref().unwrap_or(&2024);
-        return if b.width <= 2 && valid_day(test_year, ordinal(&a), month) {
+        let day_first = profile.short_date_order == DateComponentOrder::Dmy;
+        return if !day_first && b.width <= 2 && valid_day(test_year, ordinal(&a), month) {
             serial_1900(year?, ordinal(&a), month).map(day_month)
         } else {
             serial_1900(year_of(&b)?, ordinal(&a), 1).map(month_year)
@@ -1109,7 +1134,7 @@ fn date_time(
     blank: bool,
     trailing_blank: bool,
 ) -> Result<(f64, EntryFormat), Unread> {
-    let parts = parts(fields(text, blank, trailing_blank)?)?;
+    let parts = parts(fields(text, context, blank, trailing_blank)?)?;
     if parts.date.is_empty() {
         return parts.clock.map(|days| (days, parts.clock_format)).ok_or(Unread::Rejected);
     }
@@ -1346,12 +1371,59 @@ mod tests {
     fn unmeasured_unicode_number_forms_keep_their_refusal() {
         let profile = format_profile(LocaleId::EnZa);
         let context = ReadContext::new(&profile, DateSystem::System1900, None);
-        for text in ["1\u{00a0}234,5", "1\u{2009}234", "\u{0661}"] {
+        for text in ["1\u{2009}234", "\u{0661}"] {
             assert_eq!(
                 read(&text.encode_utf16().collect::<Vec<_>>(), &context),
                 Err(Unread::NotModelled),
                 "{text:?}"
             );
+        }
+    }
+
+    /// Excel's answers under nine Windows regions (docs/research/locale-regions-2026-12-23).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn text_reads_in_the_region() {
+        let read_in = |id: LocaleId, dates_first: bool, text: &str| {
+            let profile = format_profile(id);
+            let mut context = ReadContext::new(&profile, DateSystem::System1900, Some(46379.05));
+            context.dates_first = dates_first;
+            read(&text.encode_utf16().collect::<Vec<_>>(), &context).map(Reading::value).ok()
+        };
+        use LocaleId::*;
+        for (id, text, value) in [
+            // Months in the region's language only.
+            (DeDe, "1. Mai 2020", Some(43952.0)),
+            (DeDe, "1 March 2020", None),
+            (EnGb, "1 March 2020", Some(43891.0)),
+            (JaJp, "1 March 2020", None),
+            // The day first: a day and a month, else a month and a year.
+            (EnGb, "2/13", Some(41306.0)),
+            (EnGb, "1/30", Some(10959.0)),
+            (EnGb, "31/4", None),
+            (EnGb, "2020/1", None),
+            (EnGb, "Mar 1", Some(36951.0)),
+            // The point is the date's in Germany and the comma a second's fraction.
+            (DeDe, "1.2.2020", Some(43862.0)),
+            (DeDe, "10.30", Some(11232.0)),
+            // The euro in every region, another region's symbol in none.
+            (EnUs, "€5", Some(5.0)),
+            (JaJp, "5 €", Some(5.0)),
+            (EnUs, "£5", None),
+            (EnGb, "£5", Some(5.0)),
+            (EnIn, "12,34,567", Some(1234567.0)),
+            (EnUs, "12,34,567", None),
+        ] {
+            assert_eq!(read_in(id, false, text), value, "{id:?} {text}");
+        }
+        // Switzerland's point is the decimal separator to VALUE and the date's to DATEVALUE.
+        let mut swiss = format_profile(DeDe);
+        (swiss.decimal_separator, swiss.thousands_separator) = (".", "’");
+        for (dates_first, value) in [(false, 10.3), (true, 11232.0)] {
+            let mut context = ReadContext::new(&swiss, DateSystem::System1900, Some(46379.05));
+            context.dates_first = dates_first;
+            let units: Vec<u16> = "10.30".encode_utf16().collect();
+            assert_eq!(read(&units, &context).map(Reading::value), Ok(value));
         }
     }
 
