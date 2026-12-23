@@ -14,3 +14,6 @@ mod workbook_sheet_events;
 
 #[path = "userforms.rs"]
 mod userforms;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "userforms.rs"]
+mod userforms_on_calcforms;
