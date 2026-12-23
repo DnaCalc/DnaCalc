@@ -36,7 +36,8 @@ struct Line {
     id: usize,
     person: bool,
     text: String,
-    proposal: Option<(Source, RwSignal<Fate>)>,
+    /// Counted, because a line is often taken in by an effect: a signal of the effect's own would end when it runs again.
+    proposal: Option<(Source, ArcRwSignal<Fate>)>,
 }
 
 /// Where a proposal comes from: this page, or an agent whose proposal the workbook holds.
@@ -77,7 +78,7 @@ impl Conversation {
 
     fn push(self, person: bool, text: String, source: Option<Source>) {
         self.lines.update(|lines| lines.push(Line {
-            id: lines.len(), person, text, proposal: source.map(|source| (source, RwSignal::new(Fate::Open))),
+            id: lines.len(), person, text, proposal: source.map(|source| (source, ArcRwSignal::new(Fate::Open))),
         }));
     }
 
@@ -91,9 +92,9 @@ impl Conversation {
     }
 
     /// The last proposal that waits for an answer.
-    fn waiting(self) -> Option<RwSignal<Fate>> {
+    fn waiting(self) -> Option<ArcRwSignal<Fate>> {
         self.lines.with_untracked(|lines| {
-            lines.iter().rev().filter_map(|line| line.proposal.as_ref()).map(|(_, fate)| *fate)
+            lines.iter().rev().filter_map(|line| line.proposal.as_ref()).map(|(_, fate)| fate.clone())
                 .find(|fate| fate.get_untracked() == Fate::Open)
         })
     }
@@ -349,7 +350,7 @@ fn shown_preview(session: Session, preview: Preview) -> impl IntoView {
                 <li><strong>{place_of(session, write.at)}</strong>" "<code>{blank(write.before)}</code>" becomes "<code>{blank(write.after)}</code></li>
             }).collect_view()}
             {more(writes)}
-            {preview.properties.into_iter().map(|property| view! { <li>{property_text(property)}</li> }).collect_view()}
+            {property_lines(session, preview.properties).into_iter().map(|line| view! { <li>{line}</li> }).collect_view()}
         </ul>
         {(effects > 0).then(|| view! {
             <ul data-dnacalc="proposal-effects">
@@ -373,6 +374,21 @@ fn shown_value(value: &RawValue) -> String {
         }
         other => other.display(),
     }
+}
+
+/// What changes beside entries. The table that holds a number format goes unsaid where its cells are named.
+fn property_lines(session: Session, properties: Vec<ModelPropertyDiff>) -> Vec<String> {
+    let formats = properties.iter().any(|property| matches!(property, ModelPropertyDiff::NumberFormat { .. }));
+    let table = |property: &ModelPropertyDiff| {
+        matches!(property, ModelPropertyDiff::Scope { property: calc_skin::ModelProperty::StyleTable, .. })
+    };
+    properties.into_iter().filter(|property| !(formats && table(property))).map(|property| match property {
+        ModelPropertyDiff::NumberFormat { area, code } => {
+            let to = if area.0 == area.1 { String::new() } else { format!(":{}", address(area.1.2, area.1.3)) };
+            format!("{}{to} takes the number format {code}", place_of(session, area.0))
+        }
+        property => property_text(property),
+    }).collect()
 }
 
 fn property_text(property: ModelPropertyDiff) -> String {
@@ -459,7 +475,7 @@ fn chat(session: Session, label: String) -> impl IntoView {
                     children=move |line| view! {
                         <li data-by=if line.person { "person" } else { "assistant" }>
                             <p>{line.text.clone()}</p>
-                            {line.proposal.map(|(source, fate)| offered(session, agent, source, fate))}
+                            {line.proposal.map(|(source, fate)| offered(session, agent, source, fate.into()))}
                         </li>
                     }/>
             </ol></div>
@@ -536,5 +552,29 @@ fn door(session: Session, agent: Memo<AgentChat>) -> impl IntoView {
                 }.into_any(),
             }}
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Native-only: it reads how a reactive owner ends its signals, which is the same on every target.
+    #[test]
+    fn dc_y8ynd__a_decision_outlives_the_run_that_heard_the_proposal() {
+        let owner = Owner::new();
+        let conversation = owner.with(Conversation::default);
+        let line = calc_skin::ChatLine {
+            number: 1, agent: Some("stand-in".into()), text: "Three items".into(),
+            proposal: Some(ChatProposal { id: calc_skin::ProposalId("chat-1".into()), units: Vec::new() }),
+        };
+        let run = owner.child();
+        run.with(|| conversation.hear(&AgentChat { lines: vec![line], ..AgentChat::default() }));
+        let fate = conversation.waiting().unwrap();
+        // The effect that heard it runs again when the agent goes on listening.
+        run.cleanup();
+        fate.set(Fate::Accepted);
+        assert!(conversation.waiting().is_none());
+        assert_eq!(RwSignal::from(fate).get_untracked(), Fate::Accepted);
     }
 }

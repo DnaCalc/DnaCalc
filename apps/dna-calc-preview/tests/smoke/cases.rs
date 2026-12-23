@@ -8923,6 +8923,11 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[
             Check::Absent("[data-dnacalc=grid] [role=gridcell]"),
             Check::Js("viewing the chart leaves model revision zero", "__dnaProbe().stamp.model === 0"),
+            Check::Js("the chart fills its sheet without scrolling", "(() => { \
+                const sheet = document.querySelector('[data-dnacalc=chart-sheet]'); \
+                const chart = sheet.querySelector('img').getBoundingClientRect(), room = sheet.getBoundingClientRect(); \
+                return chart.width > room.width * 0.9 && chart.height > room.height * 0.8 \
+                    && sheet.scrollHeight <= sheet.clientHeight + 1; })()"),
         ],
     },
     Case {
@@ -23429,10 +23434,26 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-zjsg.6.
+    Case {
+        name: "Classic draws combined charts and the looks their file gives them",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/chart-looks.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "chart-looks.xlsx")),
+            Action::Wait(Check::Js("the first charts are there",
+                "[...document.querySelectorAll('[data-worksheet-chart] img')].filter(image => image.naturalWidth > 0).length > 0")),
+        ],
+        checks: &[
+            Check::Js("both plots of a column and line chart, no notice, and no chart left out", "(() => { \
+                const drawn = [...document.querySelectorAll('[data-worksheet-chart] img')].map(image => atob(image.src.split(',')[1])); \
+                return drawn[0].includes('data-plot=\"1\"') && drawn.every(svg => !svg.includes('chart-notice')); })()"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 609;
+const DIALOG_CASES: usize = 610;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27973,4 +27994,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-table-shifts", 606),
     dialog_single_case("classic-border-pen", 607),
     dialog_single_case("classic-functions", 608),
+    dialog_single_case("classic-chart-looks", 609),
 ];

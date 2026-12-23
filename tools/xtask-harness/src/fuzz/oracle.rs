@@ -496,7 +496,7 @@ fn prepare_sendable(function: &str, cases: &[FuzzCase]) -> (Vec<(usize, Vec<Arg>
         }
         // A call on which Excel is known to hang past the worker's deadline is held, not sent: one
         // such row would cost its batch and, twice, a quarantine of the function (dc-4pn60).
-        if super::deep::excel_hang_risk(function, &c.args) {
+        if super::known::excel_hang_risk(function, &c.args) {
             judged[idx].outcome = RowOutcome::Unread {
                 reason: "held: Excel hangs on this call (dc-4pn60)".to_owned(),
             };

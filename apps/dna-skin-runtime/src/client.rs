@@ -37,6 +37,10 @@ pub const PAGE_BUDGET: Budget = Budget {
     millis: 100,
 };
 
+/// The budget of a request whose answer holds drawn charts. Drawing takes a slow or busy computer longer than
+/// [`PAGE_BUDGET`] allows, and a refused answer is not asked for again, so the charts would stay away.
+pub const DRAWING_BUDGET: Budget = Budget { millis: 2_000, ..PAGE_BUDGET };
+
 /// A watch the page holds, valid from the call that made it. The host's identity for it arrives
 /// later and never leaves the client.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

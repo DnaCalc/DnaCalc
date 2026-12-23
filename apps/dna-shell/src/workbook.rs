@@ -149,6 +149,10 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
                 |id: Option<u32>| id.map_or_else(|| "File format".into(), |id| format!("Format {id}"));
             format!("{} · {} → {}", a1(at), style(before), style(after))
         }
+        ModelPropertyDiff::NumberFormat { area, code } => {
+            let range = if area.0 == area.1 { a1(area.0) } else { format!("{}:{}", a1(area.0), a1(area.1)) };
+            format!("{range} · Number format {code}")
+        }
         ModelPropertyDiff::Scope { property, .. } => {
             let label = match property {
                 ModelProperty::StyleTable => "Workbook formats",

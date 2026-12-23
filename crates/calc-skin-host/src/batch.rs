@@ -2395,6 +2395,13 @@ fn prepare_one(
         }.map_err(refusal)?;
         if !ranges_with_metadata.is_empty() {
             properties.extend(range_properties(&before, &after, &ranges_with_metadata, &edits));
+            if before.definitions().styles() != after.definitions().styles() {
+                properties.extend(request.changes.iter().flat_map(|change| match change {
+                    Change::Model(ModelChange::FormatCells { areas, format }) => format.number_format.iter()
+                        .flat_map(|code| areas.iter().map(|&area| ModelPropertyDiff::NumberFormat { area, code: code.clone() })).collect(),
+                    _ => Vec::new(),
+                }));
+            }
         }
         properties.extend(names.into_iter().filter_map(|name| name.diff(&after)));
         properties.extend(axis_properties(&before, &after, &edits));

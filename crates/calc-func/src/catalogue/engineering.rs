@@ -66,6 +66,16 @@ fn between(
     out_text(kernel(&t, p))
 }
 
+fn marks_exchanged(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '.' => ',',
+            ',' => '.',
+            c => c,
+        })
+        .collect()
+}
+
 /// A value as a complex number.
 fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedComplex> {
     match value.core_ref() {
@@ -76,10 +86,15 @@ fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedCo
         // Half a surrogate pair is a character in no complex number (see kit::numeral_text).
         CoreRef::Text(t) => {
             let text = String::from_utf16_lossy(t.utf16_code_units());
+            // With a comma as the decimal separator "1,5+2i" is the number and "1.5+2i" #NUM! (Excel 16.0.20625,
+            // docs/research/locale-regions-2026-12-23): the decimal grammar gets the marks exchanged.
+            let comma = site.number_separators().is_some_and(|(decimal, _)| decimal == ",");
+            let text = if comma { marks_exchanged(&text) } else { text };
             // Coefficients outside the decimal grammar use numeric argument coercion (dc-3k5n).
             let mut refusal = None;
             let parsed = parse_complex_text_with(&text, &mut |coefficient| {
-                match site.coerced_text(index, &text_value(coefficient)) {
+                let written = if comma { marks_exchanged(coefficient) } else { coefficient.to_owned() };
+                match site.coerced_text(index, &text_value(&written)) {
                     // Without a locale profile text that could be a date, time or percentage is not
                     // read at all: a refusal, never #NUM! (fuzz dc-j9k.726: IMLOG10("44/2") is 16103's log).
                     // The reader is asked only for a coefficient the decimal grammar did not read: one of
@@ -118,6 +133,7 @@ fn complex_of(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<ParsedCo
 
 /// A complex-number result as its text, with the suffix the operands use.
 fn complex_text(
+    site: &Site<'_>,
     value: Result<ParsedComplex, WorksheetErrorCode>,
     operands: &[ParsedComplex],
 ) -> Step<CalcValue> {
@@ -125,19 +141,25 @@ fn complex_text(
     let value = value.map_err(Exit::Error)?;
     // A part below the normal range is shown as the formatter shows it, "0" or "-0" by its sign, as
     // COMPLEX does; the kernels' products drop such parts first (`complex_family::product`).
+    complex_shown(site, value, suffix)
+}
+
+fn complex_shown(site: &Site<'_>, value: ParsedComplex, suffix: char) -> Step<CalcValue> {
     let text = format_complex_text(value, suffix).map_err(Exit::Error)?;
-    Ok(text_value(&text))
+    let mark = site.number_separators().map_or(".", |(decimal, _)| decimal);
+    Ok(text_value(&text.replace('.', mark)))
 }
 
 /// IMDIV and IMSUB: operands with different suffixes are #NUM! (IMSUM and IMPRODUCT: #VALUE!; dc-j9k.348).
 fn complex_text_num_on_mixed_suffix(
+    site: &Site<'_>,
     value: Result<ParsedComplex, WorksheetErrorCode>,
     operands: &[ParsedComplex],
 ) -> Step<CalcValue> {
     if suffix_from_operands(operands).is_err() {
         return fail(WorksheetErrorCode::Num);
     }
-    complex_text(value, operands)
+    complex_text(site, value, operands)
 }
 
 fn unary_complex(
@@ -146,7 +168,7 @@ fn unary_complex(
     kernel: fn(ParsedComplex) -> Result<ParsedComplex, WorksheetErrorCode>,
 ) -> Step<CalcValue> {
     let z = complex_of(site, 0, &a[0])?;
-    complex_text(kernel(z), &[z])
+    complex_text(site, kernel(z), &[z])
 }
 
 /// IMSIN and IMCOS admit |re| up to 2^27 - 1 (Touchstone Excel 20625, dc-j9k.449).
@@ -160,7 +182,7 @@ fn complex_sine_cosine(
     if !(z.re.abs() <= EXCEL_TRIG_MAX_ABS_ARG - 1.0) {
         return fail(WorksheetErrorCode::Num);
     }
-    complex_text(kernel(z), &[z])
+    complex_text(site, kernel(z), &[z])
 }
 
 fn complex_number(
@@ -280,7 +302,7 @@ fn fold_complexes(
         }
         Ok(())
     })?;
-    complex_text(Ok(acc), &[ParsedComplex::new(0.0, 0.0, suffix)])
+    complex_text(site, Ok(acc), &[ParsedComplex::new(0.0, 0.0, suffix)])
 }
 
 fn bessel(
@@ -345,8 +367,7 @@ ported_shared_family! {
             Some(_) => return fail(WorksheetErrorCode::Value),
         };
         let [re, im] = read_each(s, a, reject_logical)?.judged()?;
-        let text = format_complex_text(ParsedComplex::new(re, im, None), suffix).map_err(Exit::Error)?;
-        Ok(text_value(&text))
+        complex_shown(s, ParsedComplex::new(re, im, None), suffix)
     }
     31 imabs |s, a, sv| { complex_number(s, a, |z| Ok(z.worksheet_abs())) }
     32 imaginary |s, a, sv| { complex_number(s, a, |z| Ok(z.im)) }
@@ -384,7 +405,7 @@ ported_shared_family! {
     51 imdiv |s, a, sv| {
         let x = complex_of(s, 0, &a[0])?;
         let y = complex_of(s, 1, &a[1])?;
-        complex_text_num_on_mixed_suffix(x.div(y), &[x, y])
+        complex_text_num_on_mixed_suffix(s, x.div(y), &[x, y])
     }
     52 impower |s, a, sv| {
         let z = complex_of(s, 0, &a[0])?;
@@ -394,7 +415,7 @@ ported_shared_family! {
         // ROUND(8E+307*2,-308), A2 its negative: IMPOWER("0",A1), IMPOWER("1",A2) and
         // IMPOWER("3+4i",A2) are "0", IMPOWER("0",A2), IMPOWER("0.5",A1) and IMPOWER("i",A1) #NUM!).
         let n = beyond_every_number(num_as_stored(s, a, 1)?);
-        complex_text(z.power(n), &[z])
+        complex_text(s, z.power(n), &[z])
     }
     53 imsub |s, a, sv| {
         let x = complex_of(s, 0, &a[0])?;
@@ -409,7 +430,7 @@ ported_shared_family! {
             d => d,
         };
         let difference = ParsedComplex::new(part(x.re, y.re), part(x.im, y.im), None);
-        complex_text_num_on_mixed_suffix(Ok(difference), &[x, y])
+        complex_text_num_on_mixed_suffix(s, Ok(difference), &[x, y])
     }
     // Every part is the x87 sum stored to binary64, RN53(RN64(running + argument)) (Live Excel
     // 16.0.20625.20108, dc-j9k.336/.642: 2,036 of 2,036 recorded sums). A sum that overflows is #NUM!

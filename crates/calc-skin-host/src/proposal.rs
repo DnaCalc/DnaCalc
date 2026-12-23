@@ -210,6 +210,10 @@ fn prepare_units<'a>(
                 }
             }
             batch::prepare(&mut staging, &request, None)?
+        } else if matches!(unit.batch.changes.as_slice(), [calc_skin::Change::Model(calc_skin::ModelChange::FormatCells { .. })]) {
+            // The cells it formats are as they were (`checked_units`), so edits elsewhere since then leave it valid.
+            let request = calc_skin::Batch { base: Some(live.model), ..unit.batch.clone() };
+            batch::prepare(state, &request, None)?
         } else {
             batch::prepare(state, &unit.batch, None)?
         };
@@ -568,6 +572,11 @@ fn trail_event(
             ModelPropertyDiff::CellFormat { at, .. } => {
                 if let Some(at) = at.cell() {
                     targets.insert(calc_skin::address::cell(&names, at));
+                }
+            }
+            ModelPropertyDiff::NumberFormat { area, .. } => {
+                if let Ok(area) = crate::grid_area(*area) {
+                    targets.insert(calc_skin::address::area(&names, area));
                 }
             }
             ModelPropertyDiff::Scope { source, .. } => {

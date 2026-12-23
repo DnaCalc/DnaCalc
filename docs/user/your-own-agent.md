@@ -32,7 +32,7 @@ to the agent: `accept`, `dismiss`, `undo` and `go to B5`.
 |---|---|
 | `look_at_workbook` | Sheets and their used ranges, names, your selection, and waiting proposals |
 | `read_cells` | What was entered in a range and what it shows |
-| `propose_changes` | Puts entries, cleared cells, names or a new sheet in front of you as one proposal |
+| `propose_changes` | Puts entries, cleared cells, number formats, names or a new sheet in front of you as one proposal |
 | `say` | Writes in the chat |
 | `wait_for_message` | Waits for what you write and what you decide |
 

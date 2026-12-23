@@ -216,7 +216,7 @@ fn lower(c: char) -> char {
     c.to_lowercase().next().unwrap_or(c)
 }
 
-fn months(profile: &FormatProfile) -> &'static [&'static str; 12] {
+fn months(profile: &FormatProfile) -> &'static [&'static str] {
     crate::format::region_months(profile.id)
 }
 
