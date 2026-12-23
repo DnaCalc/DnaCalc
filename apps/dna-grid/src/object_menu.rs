@@ -2,7 +2,7 @@
 
 use calc_skin::{DrawingKind, SourceRef, WorkbookId};
 use dna_kit::charts::ActiveChart;
-use dna_kit::{InputMode, Invocation, Session, ViewCommand, commands::CommandId};
+use dna_kit::{paste_special, InputMode, Invocation, Session, ViewCommand, commands::CommandId};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 
 use super::object_draw::{ActiveDrawing, takes_text};
@@ -12,12 +12,16 @@ const OPEN: &str = "grid.open-object-menu";
 const OPEN_SELECTED: &str = "grid.open-selected-object-menu";
 const SHOW_PANE: &str = "grid.object-menu.selection-pane";
 
+/// The entries for all charts, pictures and shapes.
+const CLIPBOARD: [(&str, &str); 3] = [("classic.cut-cells", "Cut"), ("classic.copy-cells", "Copy"), (paste_special::PASTE, "Paste")];
+
 /// The entries for one selected chart, in Excel's order.
-const CHART: [(&str, &str); 4] = [
+const CHART: [(&str, &str); 5] = [
     ("grid.delete-objects", "Delete"),
     ("classic.chart-kind", "Change Chart Type..."),
     ("classic.chart-data", "Select Data..."),
     ("classic.chart-titles", "Edit Titles..."),
+    ("classic.move-chart", "Move Chart..."),
 ];
 
 /// The entries for shapes and pictures, in Excel's order.
@@ -34,6 +38,7 @@ fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     let chart = session.local::<ActiveChart>().0.with(Option::is_some);
     let kinds = session.selection_targets();
     let drawings = !kinds.is_empty() && kinds.iter().all(|kind| kind == "shape" || kind == "picture");
+    let copied = !kinds.is_empty() && kinds.iter().all(|kind| kind == "shape" || kind == "picture" || kind == "chart");
     let count = session.selection().and_then(|selection| Some(selection.target.object_names()?.1.len())).unwrap_or(0);
     let alone = session.mounted::<ActiveDrawing>().0.get();
     let fits = move |command: &str| match command {
@@ -46,7 +51,9 @@ fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
     let offered = |(command, _): &(&'static str, &'static str)| {
         session.command_state(&CommandId::new(*command)).is_some_and(|state| state.enabled)
     };
-    CHART.into_iter().filter(|_| chart).chain(drawn).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
+    let clipboard = CLIPBOARD.into_iter()
+        .filter(|(command, _)| copied && (*command != paste_special::PASTE || paste_special::can_paste(session, false)));
+    clipboard.chain(CHART.into_iter().filter(|_| chart)).chain(drawn).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
 }
 
 /// Runs an entry of the open menu, which closes it.

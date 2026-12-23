@@ -397,6 +397,14 @@ impl Client {
         })));
     }
 
+    /// Changes the settings file the host keeps, the one of revision `base`, and gets it back with its name.
+    pub fn write_customization(
+        &mut self, base: String, edits: Vec<calc_skin::UiEdit>, format: calc_skin::CustomizationFormat,
+        complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static,
+    ) {
+        self.send(WorkbookRequest::WriteCustomization { base, edits, format }, None, Pending::SaveCopy(Box::new(complete)));
+    }
+
     /// Gives the program an add-in's file to list and load. How the loading goes is on the watched list.
     pub fn offer_addin(
         &mut self, name: String, bytes: Vec<u8>, complete: impl FnOnce(Result<(), Refusal>) + 'static,
@@ -1954,8 +1962,8 @@ impl Client {
         match (pending, result) {
             (Pending::SaveCopy(callback), result) => {
                 let file = result.and_then(|reply| match (reply, bytes) {
-                    (WorkbookReply::SaveCopy { name }, Some(bytes)) => Ok((name, bytes)),
-                    _ => Err(Refusal::Transport("The workbook copy did not contain a file".into())),
+                    (WorkbookReply::SaveCopy { name } | WorkbookReply::CustomizationFile { name, .. }, Some(bytes)) => Ok((name, bytes)),
+                    _ => Err(Refusal::Transport("The answer did not contain a file".into())),
                 });
                 self.completions.push(Box::new(move || callback(file)));
                 Changes::default()

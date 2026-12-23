@@ -24,11 +24,11 @@ const COPY: FieldId = "move-copy.copy";
 const HIDDEN: FieldId = "unhide.sheet";
 const COLOR: FieldId = "tab-color.color";
 
-fn sheet_value(sheet: Sheet) -> String {
+pub(super) fn sheet_value(sheet: Sheet) -> String {
     format!("{}:{}", sheet.0, sheet.1)
 }
 
-fn parse_sheet(value: &str) -> Option<Sheet> {
+pub(super) fn parse_sheet(value: &str) -> Option<Sheet> {
     let (slot, generation) = value.split_once(':')?;
     Some(Sheet(slot.parse().ok()?, generation.parse().ok()?))
 }

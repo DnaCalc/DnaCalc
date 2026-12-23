@@ -20,6 +20,7 @@ use crate::nodes::{Choice, CommandNode, NodeKind, NodeLine, Unavailable};
 pub mod context;
 pub mod customize;
 pub mod fit;
+pub mod personal;
 pub mod settings;
 mod inventory;
 
@@ -680,10 +681,12 @@ impl Resolved {
         places.into_iter().flat_map(|(control, nodes)| nodes.into_iter().filter(|node| shown(control, node)).collect::<Vec<_>>()).collect()
     }
 
-    /// What is drawn for one place: nothing for a place that is hidden or that a provider owns, and what it
-    /// holds for one whose caption is not captured.
+    /// What is drawn for one place: nothing for a place that is hidden or that a provider other than the person
+    /// owns, and what it holds for one whose caption is not captured.
     fn drawn(&self, control: &Control) -> Vec<CommandNode> {
-        if control.hidden || matches!(control.kind, ControlKind::QuickAccess) || matches!(source(&control.def), Source::Provider(_)) {
+        if control.hidden || matches!(control.kind, ControlKind::QuickAccess)
+            || matches!(source(&control.def), Source::Provider(provider) if provider != settings::PERSON)
+        {
             return Vec::new();
         }
         if control.kind == ControlKind::Label {
@@ -900,7 +903,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 319);
+        assert_eq!(profile.office_ids().len(), 325);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1081,12 +1084,12 @@ mod tests {
         let (elements, own): (Vec<_>, Vec<_>) =
             own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartLayouts/AddChartElementMenu/"));
         assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 4 + 5);
-        // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights and four
-        // turns. Picture Format has the outline and the turns.
+        // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights, eight
+        // dashes, four kinds of arrows and four turns. Picture Format has the outline without arrows, and the turns.
         let (shapes, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabDrawingToolsFormat/"));
-        assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 4);
+        assert_eq!(shapes.len(), 1 + 11 + 11 + 9 + 8 + 4 + 4);
         let (pictures, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabPictureToolsFormat/"));
-        assert_eq!(pictures.len(), 11 + 9 + 4);
+        assert_eq!(pictures.len(), 11 + 9 + 8 + 4);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
         assert_eq!(own.len(), 1 + 7 * 10 + 9 + 3);
         // Check boxes on a contextual tab stand three high.

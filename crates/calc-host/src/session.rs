@@ -2033,7 +2033,15 @@ impl HostSession {
                     let anchors = self.spills_entered_into(&edits);
                     let shown = history.as_ref().and_then(|history| {
                         if let SkinHistory::Showing { sheet, selection, .. } = history {
-                            return Some(selection.clone().map_or_else(|| self.shown_on(*sheet), Shown::from));
+                            // A chart sheet that these edits insert is not in the workbook yet.
+                            let new_chart = edits.iter().any(|edit| {
+                                matches!(edit, CellEdit::Sheet(calc_doc_model::SheetEdit::InsertChartSheet { .. }))
+                            });
+                            return Some(match selection {
+                                Some(selection) => selection.clone().into(),
+                                None if new_chart => Shown { chart: Some(*sheet), ..Shown::default() },
+                                None => self.shown_on(*sheet),
+                            });
                         }
                         self.selection_after_merge(&edits).map(Shown::from).or_else(|| {
                             // The tab menu's Delete and Hide leave the sheet for the next visible
@@ -2593,6 +2601,16 @@ impl HostSession {
         name: String,
         before: Option<calc_value::SheetId>,
     ) -> Result<(calc_value::SheetId, CellEdit), IntentError> {
+        self.prepare_sheet_insert(crate::SheetChange::Add { name: name.clone() }, name, before)
+    }
+
+    /// The new sheet that `change` adds under `name`, a worksheet or a chart sheet.
+    pub(crate) fn prepare_sheet_insert(
+        &self,
+        change: crate::SheetChange,
+        name: String,
+        before: Option<calc_value::SheetId>,
+    ) -> Result<(calc_value::SheetId, CellEdit), IntentError> {
         if self.host.structure_protected() {
             return Err(IntentError::Workbook(
                 "Workbook structure is protected".into(),
@@ -2602,7 +2620,7 @@ impl HostSession {
             calc_value::workbook_names_equal(&sheet.name().text().to_string_lossy(), &name)
         }) {
             return Err(IntentError::Workbook(
-                "A worksheet with that name already exists".into(),
+                "A sheet with that name already exists".into(),
             ));
         }
         let sheet = self
@@ -2617,7 +2635,7 @@ impl HostSession {
             &mut keys,
             crate::WorkbookCommand::Sheet {
                 sheet: None,
-                change: crate::SheetChange::Add { name },
+                change,
             },
         )
         .map_err(IntentError::Workbook)?;
@@ -2630,7 +2648,10 @@ impl HostSession {
                 .iter()
                 .position(|candidate| candidate.id() == before)
                 .ok_or_else(|| IntentError::Workbook("The worksheet is unavailable".into()))?;
-            if let CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { position, .. }) = &mut edit {
+            if let CellEdit::Sheet(
+                calc_doc_model::SheetEdit::Insert { position, .. } | calc_doc_model::SheetEdit::InsertChartSheet { position, .. },
+            ) = &mut edit
+            {
                 *position = std::num::NonZeroU32::new(index as u32 + 1).unwrap();
             }
         }
@@ -2695,6 +2716,7 @@ impl HostSession {
                     | CellEdit::View(_)
                     | CellEdit::Sheet(
                         calc_doc_model::SheetEdit::Insert { .. }
+                            | calc_doc_model::SheetEdit::InsertChartSheet { .. }
                             | calc_doc_model::SheetEdit::Rename { .. }
                             | calc_doc_model::SheetEdit::Move { .. }
                             | calc_doc_model::SheetEdit::Remove { .. }
@@ -3293,7 +3315,9 @@ impl HostSession {
                 .map_err(IntentError::Irreversible)?;
             // A new sheet that begins the group is staged as the commit adds it, so the units after it fill it.
             let mut rest = edits.as_slice();
-            if let [insert @ CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { .. }), after @ ..] = rest
+            if let [insert @ CellEdit::Sheet(
+                calc_doc_model::SheetEdit::Insert { .. } | calc_doc_model::SheetEdit::InsertChartSheet { .. },
+            ), after @ ..] = rest
                 && all.is_empty()
             {
                 model = crate::command::with_inserted_sheet(&self.host, insert).map_err(IntentError::Command)?.0.model.clone();
@@ -3448,7 +3472,9 @@ impl HostSession {
             .filter(|command| command.cell_entry)
             .filter(|_| self.can_observe_change())
             .and_then(|_| crate::events::EntryUndo::for_entry(&self.host, &edits, &inverse));
-        if let Some(CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { key, .. })) = edits.first()
+        if let Some(CellEdit::Sheet(
+            calc_doc_model::SheetEdit::Insert { key, .. } | calc_doc_model::SheetEdit::InsertChartSheet { key, .. },
+        )) = edits.first()
         {
             self.sheet_keys.insert(*key);
         }

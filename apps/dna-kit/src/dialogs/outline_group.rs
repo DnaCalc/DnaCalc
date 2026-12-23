@@ -4,7 +4,7 @@
 //! dialog on any other range; the answer groups the rows or columns the range spans.
 
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
-use crate::Session;
+use crate::{Live, Session};
 use calc_skin::ModelChange;
 
 pub const GROUP_CELLS: &str = "classic.group-cells";
@@ -97,6 +97,61 @@ pub static HIDE_DETAIL_FAMILY: Family = Family {
     press: Family::unlinked,
     custom: Family::no_custom,
     commit: |state, target| commit(state, target, "Hide Detail", |sheet, rows, first, last| ModelChange::OutlineDetail { sheet, rows, first, last, show: false }),
+    act: Family::no_act,
+    done: Family::no_done,
+    modal: true,
+};
+
+const BELOW: FieldId = "outline-settings.below";
+const RIGHT: FieldId = "outline-settings.right";
+
+/// The corner button of Data > Outline: which side of the detail the summary rows and columns are on.
+pub static SETTINGS_FAMILY: Family = Family {
+    id: "outline-settings",
+    command: "classic.outline-settings",
+    label: "Group and Outline Settings",
+    chords: &[],
+    when: "mode:ready && writable",
+    target: Target::selection,
+    spec: |_| Spec {
+        id: "outline-settings",
+        title: "Settings",
+        accept: "OK",
+        tabs: vec![Tab {
+            id: "direction",
+            label: "Direction",
+            fields: vec![
+                Field::new(BELOW, "Summary rows &below detail", Kind::Check).in_group("Direction"),
+                Field::new(RIGHT, "Summary columns to &right of detail", Kind::Check).in_group("Direction"),
+            ],
+        }],
+    },
+    begin: Family::no_read,
+    poll: |session, target, state| match session.worksheet_geometry() {
+        Live::Ready(answer)
+            if answer.stamp.workbook == target.workbook
+                && session.active().is_some_and(|at| calc_skin::grid::Sheet(at.0, at.1) == target.sheet) =>
+        {
+            state.set_flag(BELOW, !answer.body.summary_above);
+            state.set_flag(RIGHT, !answer.body.summary_left);
+            Live::Ready(())
+        }
+        Live::Refused(reason) => Live::Refused(reason),
+        _ => Live::Loading,
+    },
+    end: Family::no_end,
+    enabled: Family::always,
+    shown: Family::always,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    custom: Family::no_custom,
+    commit: |state, target| {
+        if !state.changed(BELOW) && !state.changed(RIGHT) {
+            return Ok(Commit::Nothing);
+        }
+        let change = ModelChange::OutlineSummary { sheet: target.sheet, below: state.flag(BELOW).unwrap_or(true), right: state.flag(RIGHT).unwrap_or(true) };
+        Ok(Commit::Edit(target.batch("Outline Settings", change)))
+    },
     act: Family::no_act,
     done: Family::no_done,
     modal: true,

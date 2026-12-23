@@ -78,6 +78,11 @@ pub enum ShapeChange {
         /// `cNvPr descr`: the picture's alternative text (Excel writes the file's name).
         description: Option<String>,
     },
+    /// Copies of these objects, each at its left, top, width and height in points, in front of the others.
+    Paste {
+        /// The copied objects with their new places.
+        copies: Vec<(CopiedShape, [Points; 4])>,
+    },
     /// Remove a drawing object.
     Delete {
         /// The drawing object ID on this sheet.
@@ -235,6 +240,100 @@ fn quarter(rotation: i64) -> bool {
 /// A rectangle's width and height swapped about its centre.
 fn swapped((l, t, w, h): (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
     (l + w / 2.0 - h / 2.0, t + h / 2.0 - w / 2.0, h, w)
+}
+
+/// An object as it was copied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CopiedShape {
+    /// With the anchor it had on the sheet as it was then.
+    shape: Shape,
+    /// Whether the file the workbook was opened from holds it.
+    stored: bool,
+    /// Its left, top, width and height in points.
+    place: [Points; 4],
+}
+
+impl CopiedShape {
+    /// Its left, top, width and height in points.
+    pub(crate) fn place(&self) -> [f64; 4] {
+        self.place.map(Points::get)
+    }
+
+    fn of(host: &HostState, sheet: SheetId, shape: &Shape, file: &Stored) -> Self {
+        let stored = file.holds(shape);
+        let (l, t, w, h) = anchor_rect(host, sheet, shape, stored);
+        CopiedShape { shape: shape.clone(), stored, place: [l, t, w, h].map(Points::new) }
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.shape.name
+    }
+
+    /// The object of that identity to copy. One DNA Calc only keeps as the file stores it has no copy.
+    pub(crate) fn take(host: &HostState, sheet: SheetId, id: u32) -> Result<Self, String> {
+        let shapes = Frame::new(host, sheet).current(host, host.shapes(sheet));
+        let shape = shapes.iter().find(|shape| shape.id == id).ok_or_else(|| refusal("The shape no longer exists"))?;
+        if shape.kept.is_some() || contains_kept(shape) {
+            return Err(refusal("An equation, ink, SmartArt, OLE or ActiveX object cannot be copied yet"));
+        }
+        Ok(Self::of(host, sheet, shape, &Stored::of(host, sheet)))
+    }
+
+    /// The object for another sheet. What the file stores of an object beyond the model is written from its element in
+    /// the drawing of its own sheet, so elsewhere only a picture and an object this session made have all of theirs.
+    pub(crate) fn elsewhere(&self) -> Result<Self, String> {
+        let mut copy = self.clone();
+        if self.stored || self.shape.copy_of.is_some() {
+            if self.shape.kind != ShapeKind::Picture || self.shape.media.as_ref().is_none_or(|media| media.image.is_none()) {
+                return Err(refusal("A shape the file holds can only be copied on its own sheet yet"));
+            }
+            (copy.stored, copy.shape.copy_of) = (false, None);
+        }
+        Ok(copy)
+    }
+
+    /// The copy at the anchor rectangle `r` (points) with the identities from `next` on, and which identity became
+    /// which.
+    fn copy(
+        &self, host: &HostState, sheet: SheetId, mut next: u32, r: (f64, f64, f64, f64),
+    ) -> (Shape, std::collections::BTreeMap<u32, u32>) {
+        type Ids = std::collections::BTreeMap<u32, u32>;
+        fn renumber(shape: &mut Shape, next: &mut u32, renumbered: &mut Ids) {
+            renumbered.insert(shape.id, *next);
+            shape.id = *next;
+            *next += 1;
+            for child in &mut shape.children {
+                renumber(child, next, renumbered);
+            }
+        }
+        // A connector in a copied group glued to a shape of that group is glued to the shape's copy.
+        fn reglue(shape: &mut Shape, renumbered: &Ids) {
+            for child in &mut shape.children {
+                for end in [&mut child.begin, &mut child.end].into_iter().flatten() {
+                    if let Some(&id) = renumbered.get(&end.shape) {
+                        end.shape = id;
+                    }
+                }
+                reglue(child, renumbered);
+            }
+        }
+        let source = &self.shape;
+        let mut copy = source.clone();
+        let mut renumbered = Ids::new();
+        renumber(&mut copy, &mut next, &mut renumbered);
+        reglue(&mut copy, &renumbered);
+        copy.copy_of = if self.stored { Some(source.id) } else { source.copy_of };
+        // A default name ("Rectangle 3") is renumbered from the copy's identity; one the user gave stays.
+        if let Some((base, number)) = source.name.rsplit_once(' ')
+            && number.parse::<u32>().ok() == Some(source.id.saturating_sub(1))
+        {
+            copy.name = format!("{base} {}", copy.id - 1);
+        }
+        (copy.begin, copy.end) = (None, None);
+        // The copy's anchor kind is a new object's (two-cell); its transform follows its anchor.
+        set_place(host, sheet, &mut copy, false, (r.0.max(0.0), r.1.max(0.0), r.2, r.3));
+        (copy, renumbered)
+    }
 }
 
 /// A top-level shape's anchor rectangle in points: a stored one's as its anchor states it, one this session made as
@@ -1420,67 +1519,36 @@ pub(crate) fn prepare(
         }
         ShapeChange::Duplicate { id, dx, dy } => {
             let index = find_editable(&shapes, id, false)?;
-            let source = shapes[index].clone();
-            let stored = originals.holds(&source);
             let (dx, dy) = (dx.get(), dy.get());
             if !finite(dx) || !finite(dy) {
                 return Err(refusal("Use a finite offset"));
             }
-            let (l, t, w, h) = anchor_rect(host, sheet, &source, stored);
-            // Identities for the copy and, in a group, each of its children.
-            let mut next = next_id();
-            fn renumber(
-                shape: &mut Shape,
-                next: &mut u32,
-                renumbered: &mut std::collections::BTreeMap<u32, u32>,
-            ) {
-                renumbered.insert(shape.id, *next);
-                shape.id = *next;
-                *next += 1;
-                for child in &mut shape.children {
-                    renumber(child, next, renumbered);
-                }
-            }
-            // A connector in a copied group glued to a shape of that group is glued to the shape's copy.
-            fn reglue(shape: &mut Shape, renumbered: &std::collections::BTreeMap<u32, u32>) {
-                for child in &mut shape.children {
-                    for end in [&mut child.begin, &mut child.end].into_iter().flatten() {
-                        if let Some(&id) = renumbered.get(&end.shape) {
-                            end.shape = id;
-                        }
-                    }
-                    reglue(child, renumbered);
-                }
-            }
-            let mut copy = source.clone();
-            let mut renumbered = std::collections::BTreeMap::new();
-            renumber(&mut copy, &mut next, &mut renumbered);
-            reglue(&mut copy, &renumbered);
-            copy.copy_of = if stored {
-                Some(source.id)
-            } else {
-                source.copy_of
-            };
-            // A default name ("Rectangle 3") is renumbered from the copy's identity; one the user gave stays.
-            if let Some((base, number)) = source.name.rsplit_once(' ')
-                && number.parse::<u32>().ok() == Some(source.id.saturating_sub(1))
-            {
-                copy.name = format!("{base} {}", copy.id - 1);
-            }
-            copy.begin = None;
-            copy.end = None;
-            set_place(
-                host,
-                sheet,
-                &mut copy,
-                false,
-                ((l + dx).max(0.0), (t + dy).max(0.0), w, h),
-            );
-            if !stored {
-                // The copy's anchor kind is a new object's (two-cell); its transform follows its anchor.
-                copy.edit_as = source.edit_as.clone();
-            }
+            let source = CopiedShape::of(host, sheet, &shapes[index], originals);
+            let [l, t, w, h] = source.place();
+            let (copy, _) = source.copy(host, sheet, next_id(), (l + dx, t + dy, w, h));
             shapes.push(copy);
+        }
+        ShapeChange::Paste { copies } => {
+            let mut next = next_id();
+            let mut renumbered = std::collections::BTreeMap::new();
+            let first = shapes.len();
+            for (source, [l, t, w, h]) in &copies {
+                let (mut copy, ids) = source.copy(host, sheet, next, (l.get(), t.get(), w.get(), h.get()));
+                let charts = host.model().definitions().charts(sheet);
+                if shapes.iter().map(|held| &held.name).chain(charts.iter().map(|chart| &chart.name)).any(|name| *name == copy.name) {
+                    copy.name = format!("{} {}", copy.name, copy.id - 1);
+                }
+                next = ids.values().max().map_or(next, |last| last + 1);
+                renumbered.extend(ids);
+                shapes.push(copy);
+            }
+            // A connector copied with the shapes at its ends is glued to their copies.
+            for ((source, _), copy) in copies.iter().zip(&mut shapes[first..]) {
+                let glued = |end: Option<calc_doc_model::ShapeConnection>| {
+                    end.and_then(|end| Some(calc_doc_model::ShapeConnection { shape: *renumbered.get(&end.shape)?, ..end }))
+                };
+                (copy.begin, copy.end) = (glued(source.shape.begin), glued(source.shape.end));
+            }
         }
         ShapeChange::Nudge { id, dx, dy } => {
             let index = find_editable(&shapes, id, false)?;

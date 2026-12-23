@@ -974,6 +974,8 @@ pub enum StateBinding {
     WatchWindow,
     /// Checked while the row and the column of the active cell stand out.
     FocusCell,
+    /// Checked while the pointer selects objects and not cells.
+    ObjectPicker,
     /// Checked while values that are out of date are struck through.
     StaleValues,
     Zoom,
@@ -1244,6 +1246,7 @@ impl StateBinding {
             Self::CommentsPane => "comments-pane".into(),
             Self::WatchWindow => "watch-window".into(),
             Self::FocusCell => "focus-cell".into(),
+            Self::ObjectPicker => "object-picker".into(),
             Self::StaleValues => "stale-values".into(),
             Self::Zoom => "zoom".into(),
             Self::SheetProtected => "sheet-protected".into(),
@@ -1284,7 +1287,7 @@ impl StateBinding {
     /// The command changes cell formats, so it needs the selection's format permission.
     pub fn formats(&self) -> bool {
         !matches!(self, Self::Freeze | Self::Gridlines | Self::Headings | Self::FormulaBar | Self::AllNotes | Self::CommentsPane | Self::WatchWindow | Self::ObjectHeight | Self::ObjectWidth | Self::Zoom
-            | Self::FocusCell | Self::StaleValues
+            | Self::FocusCell | Self::ObjectPicker | Self::StaleValues
             | Self::SheetProtected | Self::StructureProtected | Self::Page(_) | Self::Table(_) | Self::Sparkline(_))
     }
 }
@@ -1380,6 +1383,7 @@ pub struct StateFacts<'a> {
     /// The height and the width of the selected objects in inches, each where they all have the same.
     pub object_size: Option<(Option<f64>, Option<f64>)>,
     pub focus_cell: bool,
+    pub object_picker: bool,
     pub format_stale_values: bool,
     /// The tool that draws on the cells.
     pub border_tool: Option<BorderTool>,
@@ -1489,6 +1493,7 @@ impl CommandSpec {
             StateBinding::CommentsPane => state.checked = Reading::Known(facts.comments_pane),
             StateBinding::WatchWindow => state.checked = Reading::Known(facts.watch_window),
             StateBinding::FocusCell => state.checked = Reading::Known(facts.focus_cell),
+            StateBinding::ObjectPicker => state.checked = Reading::Known(facts.object_picker),
             StateBinding::StaleValues => state.checked = Reading::Known(facts.format_stale_values),
             StateBinding::SheetProtected => {
                 state.checked = Reading::Known(facts.sheet_protected);
@@ -2241,7 +2246,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { comments_pane: false, watch_window: false, object_size: None, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
+        StateFacts { comments_pane: false, watch_window: false, object_size: None, stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, object_picker: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

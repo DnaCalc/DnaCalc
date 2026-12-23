@@ -8,7 +8,7 @@ pub fn picture(name: &str) -> Option<&'static str> {
     PICTURES.iter().find(|(known, _)| *known == name).map(|(_, inside)| *inside)
 }
 
-pub const PICTURES: [(&str, &str); 241] = [
+pub const PICTURES: [(&str, &str); 242] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),
     ("save", r#"<path d="M1.5 1.5h11l2 2v11h-13z M4.5 1.5v4h6v-4 M4 14.5v-5h8v5"/>"#),
@@ -19,6 +19,7 @@ pub const PICTURES: [(&str, &str); 241] = [
     ("copy", r#"<path d="M5.5 4.5v-3h9v10h-3 M1.5 4.5h10v10h-10z"/>"#),
     ("paste", r#"<path d="M5 2.5h-2.5v12h4 M10 2.5h2.5v3 M5 1.5h5v2.5h-5z M7.5 6.5h7v8h-7z"/>"#),
     ("format-painter", r#"<path d="M3.5 1.5h9v4h-9z M12.5 3.5h2v4h-6.5v2.5 M6.5 10h3v4.5h-3z"/>"#),
+    ("toolbar-menu", r#"<path d="M4 4.5h8 M4.5 8l3.5 3.5 3.5-3.5"/>"#),
     ("undo", r#"<path d="M5.5 2.5l-3.5 3.5 3.5 3.5 M2 6h7.5a4 4 0 0 1 0 8h-3"/>"#),
     ("redo", r#"<path d="M10.5 2.5l3.5 3.5-3.5 3.5 M14 6h-7.5a4 4 0 0 0 0 8h3"/>"#),
     ("hyperlink", r#"<path d="M7 9.5l2.5-3 M6.5 6l-1-.7a2.6 2.6 0 0 0-3.6 3.7l2 2a2.6 2.6 0 0 0 3.7 0l.9-1 M9.5 10l1 .7a2.6 2.6 0 0 0 3.6-3.7l-2-2a2.6 2.6 0 0 0-3.7 0l-.9 1"/>"#),

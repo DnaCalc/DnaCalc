@@ -80,6 +80,17 @@ pub struct ChartFacts {
     pub labels: Option<crate::LabelPlace>,
     /// The places its labels can have beside [`crate::LabelPlace::Automatic`].
     pub label_places: Vec<crate::LabelPlace>,
+    /// Its series in their order. New in 1.52.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub series: Vec<ChartSeriesFacts>,
+}
+
+/// One series of a chart as Change Chart Type > Combo lists it. New in 1.52.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartSeriesFacts {
+    pub name: String,
+    /// How it is drawn, where a combination chart can have that.
+    pub look: Option<crate::SeriesLook>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -56,6 +56,18 @@ fn options(session: Session) -> Vec<(&'static str, &'static str, &'static str)> 
         found.push((arranging::OPEN, "Manage views…", "Which views and tools this window offers, and in which order"));
         found.push((studio::OPEN, "Colors and spacing…", "The look of the window, as a skin"));
     }
+    if session.document().is_none() {
+        found.push((
+            dna_kit::dialogs::customize_ribbon::COMMAND,
+            "Customize Ribbon…",
+            "Which tabs and groups the ribbon of Classic shows, and tabs of your own",
+        ));
+        found.push((
+            dna_kit::dialogs::customize_toolbar::COMMAND,
+            "Quick Access Toolbar…",
+            "Your own few commands above or below the ribbon",
+        ));
+    }
     found.push((
         dna_kit::dialogs::custom_lists::OPEN,
         "Edit Custom Lists…",

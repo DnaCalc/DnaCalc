@@ -142,9 +142,6 @@ pub(crate) fn check_copyable(
     if entry.kind() == calc_doc_model::SheetKind::Chart {
         return refuse("a chart in place of cells");
     }
-    if defs.charts(source).iter().any(|chart| crate::chart::file_held(host, &chart.part)) {
-        return refuse("charts read from a file");
-    }
     if !defs.shapes(source).is_empty() {
         return refuse("drawing objects");
     }
@@ -344,12 +341,15 @@ pub(crate) fn prepare(
         let charts = charts
             .iter()
             .map(|chart| {
-                let mut chart = retarget_chart(chart.clone(), &copied);
+                let mut chart = retarget_chart(crate::chart::own_copy(host, source, chart), &copied);
                 chart.part = host.loaded().available_part_name("charts/dnaChart", "xml", &parts);
                 parts.push(chart.part.clone());
                 chart
             })
-            .collect();
+            .collect::<Vec<_>>();
+        if host.loaded().check_chart_set_on(added, &charts, false).is_err() {
+            return Err(SheetCopyRefusal::NotModelled { what: "a chart that cannot be copied".into(), owner: OWNER });
+        }
         edits.push(CellEdit::Charts { sheet: added, charts });
     }
     let mut links = defs.review_links(source).to_vec();
@@ -520,6 +520,5 @@ fn retarget_chart(
             *formula = next;
         }
     }
-    chart.made = true;
     chart
 }

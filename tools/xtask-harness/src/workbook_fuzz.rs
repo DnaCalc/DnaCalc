@@ -25,18 +25,25 @@ fn host() -> Option<String> {
         .map(str::to_owned)
 }
 
+pub const UI_USAGE: &str =
+    "cargo xtask ui-fuzz run [--seconds <S>] [--seed <N>] [--out <dir>] | check <case.json>...";
+
 /// Builds the fuzzer of the sources in `root` under `target`; the program.
 pub(crate) fn build(root: &Path, target: &Path, cover: bool) -> Result<PathBuf, String> {
+    build_program(root, target, "workbook-cases", "workbook-fuzz", cover)
+}
+
+fn build_program(
+    root: &Path,
+    target: &Path,
+    package: &str,
+    name: &str,
+    cover: bool,
+) -> Result<PathBuf, String> {
     let mut build = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
-    build.current_dir(root).args([
-        "build",
-        "--profile",
-        "fuzz",
-        "-p",
-        "workbook-cases",
-        "--bin",
-        "workbook-fuzz",
-    ]);
+    build
+        .current_dir(root)
+        .args(["build", "--profile", "fuzz", "-p", package, "--bin", name]);
     let mut program = target.to_owned();
     if cover {
         let host = host().ok_or("rustc -vV names no host")?;
@@ -51,7 +58,7 @@ pub(crate) fn build(root: &Path, target: &Path, cover: bool) -> Result<PathBuf, 
         build.arg("--target-dir").arg(&program);
     }
     program.push("fuzz");
-    program.push(format!("workbook-fuzz{}", std::env::consts::EXE_SUFFIX));
+    program.push(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     match build.status() {
         Ok(status) if status.success() => Ok(program),
         Ok(_) => Err("the build failed".to_owned()),
@@ -68,13 +75,22 @@ pub fn run(args: &[String]) -> ExitCode {
         Some((first, rest)) if first == "--cover" => (true, rest),
         _ => (false, args),
     };
+    build_and_run("workbook-cases", "workbook-fuzz", cover, args)
+}
+
+/// `cargo xtask ui-fuzz` (`tools/ui-fuzz`, docs/design/front-end/UI_RULES.md).
+pub fn run_ui(args: &[String]) -> ExitCode {
+    build_and_run("ui-fuzz", "ui-fuzz", false, args)
+}
+
+fn build_and_run(package: &str, name: &str, cover: bool, args: &[String]) -> ExitCode {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target =
         std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), Into::into);
-    let program = match build(&root, &target, cover) {
+    let program = match build_program(&root, &target, package, name, cover) {
         Ok(program) => program,
         Err(why) => {
-            eprintln!("workbook-fuzz: {why}");
+            eprintln!("{name}: {why}");
             return ExitCode::from(2);
         }
     };
@@ -86,7 +102,7 @@ pub fn run(args: &[String]) -> ExitCode {
                 .unwrap_or(2),
         ),
         Err(why) => {
-            eprintln!("workbook-fuzz: {}: {why}", program.display());
+            eprintln!("{name}: {}: {why}", program.display());
             ExitCode::from(2)
         }
     }

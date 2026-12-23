@@ -6852,6 +6852,26 @@ fn dc_sei2d__chart_design_changes_a_new_chart_and_one_the_file_holds() {
             edit(ChartEdit::Kind(kind)).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
             assert_eq!(now().kind, Some(kind));
         }
+
+        // A kind and an axis for each series, written and read back.
+        let look = |kind, secondary| SeriesLook { kind, secondary };
+        for looks in [
+            [look(SeriesKind::Area, false), look(SeriesKind::ColumnStacked, true)],
+            [look(SeriesKind::Column, true), look(SeriesKind::Column, false)],
+            [look(SeriesKind::Line, false), look(SeriesKind::Column, false)],
+        ] {
+            edit(ChartEdit::Series(looks.to_vec())).unwrap_or_else(|refused| panic!("{looks:?}: {refused:?}"));
+            assert_eq!(now().series.iter().map(|series| series.look.unwrap()).collect::<Vec<_>>(), looks);
+            let mut saved = Vec::new();
+            host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+            let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+            let there = Sheet::of(again.host().sheets()[0].id());
+            let again = SkinHost::new(again);
+            while again.advance() {}
+            assert_eq!(facts(&again, there).series, now().series, "{looks:?}");
+        }
+        assert!(edit(ChartEdit::Series(vec![look(SeriesKind::Line, true); 2])).is_err(), "one series stays on the primary axis");
+        assert!(edit(ChartEdit::Series(vec![look(SeriesKind::Line, false)])).is_err());
         edit(ChartEdit::Kind(ChartChoice::Column)).unwrap();
 
         let lines = |minor, shown| ChartEdit::Gridlines { axis: ChartSide::Vertical, minor, shown };
@@ -6984,6 +7004,16 @@ fn dc_sei2d__shapes_text_boxes_lines_and_pictures_are_inserted_and_changed() {
     change(&[oval], DrawingEdit::OutlineWidth(12)).unwrap();
     assert_ne!(find(oval).appearance, before);
     assert!(change(&[oval, "Nothing"], DrawingEdit::Fill(None)).is_err());
+
+    // Dashes for every object, arrowheads for lines alone.
+    change(&[oval, arrow, picture], DrawingEdit::OutlineDash(calc_skin::LineDash::LgDashDot)).unwrap();
+    change(&[oval, arrow], DrawingEdit::Arrows { start: true, end: false }).unwrap();
+    host.with_session(SelectionCause::Open, |session| {
+        let shapes = session.host().shapes(session.host().sheets()[0].id());
+        let line = |name: &str| &shapes.iter().find(|shape| shape.name == name).unwrap().line;
+        assert!([oval, arrow, picture].iter().all(|name| line(name).dash.as_deref() == Some("lgDashDot")));
+        assert_eq!((line(arrow).head.is_some(), line(arrow).tail.is_some(), line(oval).head.is_some()), (true, false, false));
+    });
 
     change(&[oval, text], DrawingEdit::Group).unwrap();
     let group = drawings().pop().unwrap();
@@ -8037,6 +8067,24 @@ fn dc_sei2d__clear_outline_removes_the_groups_and_keeps_hidden_rows() {
     assert_eq!(hidden(), [3, 4]);
     operator.run(Operation::Undo).unwrap();
     assert_eq!((geometry().row_groups.len(), geometry().column_groups.len()), (2, 1));
+    // The outline's settings move the summary bands to the other side of their detail.
+    let summaries = || {
+        let geometry = geometry();
+        let of = |bands: &[calc_skin::OutlineBand]| bands.iter().map(|band| (band.first, band.last, band.summary)).collect::<Vec<_>>();
+        (geometry.summary_above, geometry.summary_left, of(&geometry.row_groups), of(&geometry.column_groups))
+    };
+    let before = summaries();
+    assert!(!before.0 && !before.1 && before.2.iter().chain(&before.3).all(|(_, last, summary)| *summary == last + 1), "{before:?}");
+    let settings = revised(6, stamp(), ModelChange::OutlineSummary { sheet, below: false, right: true });
+    let preview = operator.preview(&settings, PreviewDepth::WritesOnly).unwrap();
+    let source = SourceRef::Sheet(sheet);
+    assert!(preview.properties.contains(&ModelPropertyDiff::Scope { source, property: ModelProperty::Outline }), "{preview:?}");
+    operator.commit(settings).unwrap();
+    let after = summaries();
+    assert!(after.0 && !after.1 && after.2.iter().all(|(first, _, summary)| summary + 1 == *first), "{after:?}");
+    assert_eq!(after.3, before.3);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(summaries(), before);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -10716,4 +10764,157 @@ fn dc_971p_57__open_notes_keep_their_box_and_print_where_they_stand() {
     assert_eq!(corners(&look(&reopened, sheet, 60, 2)), corners(&longer));
     assert_eq!(corners(&look(&reopened, sheet, 1, 1)), corners(&top));
     assert_eq!(print(&reopened, sheet).open_notes.len(), 1);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__charts_shapes_and_pictures_are_copied_pasted_duplicated_and_moved_to_other_sheets() {
+    use calc_skin::{ChartDestination, NewDrawing};
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let workbook = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp.workbook;
+    let copy = |copy, names: &[String]| operator.run(Operation::CopyObjects { workbook, copy, sheet, names: names.to_vec() }).map(|_| ());
+    // The name, the first corner's cell and the chart's cells of every object, in front of one another as they lie.
+    let corner = |frame: &ObjectFrame| match frame {
+        ObjectFrame::Cells { from, .. } | ObjectFrame::Sized { from, .. } => (from.cell.2, from.cell.3, from.dx.round() as i64),
+        other => panic!("a frame at a cell: {other:?}"),
+    };
+    let facts = |host: &SkinHost, sheet: Sheet| {
+        let objects = read_objects(&port(host), sheet);
+        let charts: Vec<_> = objects.charts.iter().map(|chart| {
+            let SourceRef::Object { name, .. } = &chart.source else { panic!("a chart is an object") };
+            (name.clone(), corner(&chart.frame), chart.design.as_ref().unwrap().source.map(|area| (Sheet(area.0.0, area.0.1), area.0.2, area.1.2)))
+        }).collect();
+        let drawings: Vec<_> = objects.drawings.iter()
+            .map(|drawing| (drawing.name.clone(), corner(drawing.frame.as_ref().unwrap()), drawing.kind, drawing.picture.as_ref().and_then(|picture| picture.stored_bytes)))
+            .collect();
+        (charts, drawings)
+    };
+
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let mut data = batch(900, (1..=3).flat_map(|row| (1..=2).map(move |column| (row, column)))
+        .map(|(row, column)| enter(at(sheet, row, column), &(row * 10 + column).to_string())).collect());
+    (data.workbook, data.base) = (Some(stamp.workbook), Some(stamp.model));
+    operator.commit(data).unwrap();
+    while host.advance() {}
+    let mut number = 900;
+    let mut run = |change| { number += 1; run_at(&host, &operator, sheet, number, change) };
+    run(ModelChange::InsertWorksheetAfter { after: sheet }).unwrap();
+    let other = host.with_session(SelectionCause::Open, |session| Sheet::of(session.host().sheets().last().unwrap().id()));
+    let spot = |row, column| calc_skin::ObjectCorner { cell: at(sheet, row, column), dx: 0.0, dy: 0.0 };
+    let frame = |top, left| ObjectFrame::Cells { from: spot(top, left), to: spot(top + 4, left + 2) };
+    run(ModelChange::InsertChart { selected: Area(at(sheet, 1, 1), at(sheet, 3, 2)), chart: ChartChoice::Column, shown: Area(at(sheet, 1, 1), at(sheet, 30, 12)) }).unwrap();
+    let chart = facts(&host, sheet).0[0].0.clone();
+    run(ModelChange::PlaceObjects { sheet, places: vec![(chart.clone(), frame(5, 4))] }).unwrap();
+    let dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    run(ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Shape { geometry: "rect".into(), caption: "Rectangle".into() }, frame: frame(6, 7) }).unwrap();
+    run(ModelChange::InsertDrawing { sheet, drawing: NewDrawing::Picture { data_url: dot.into(), description: None }, frame: frame(8, 7) }).unwrap();
+    let source = facts(&host, sheet);
+    let names: Vec<String> = [chart.clone()].into_iter().chain(source.1.iter().map(|drawing| drawing.0.clone())).collect();
+    let cells = source.0[0].2;
+
+    copy(1, &names).unwrap();
+    // The number is this page's: another page has not copied anything.
+    let paste = |copy, sheet: Sheet, to| ModelChange::PasteObjects { copy, sheet, at: to };
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    assert!(port(&host).commit(revised(1, stamp, paste(1, sheet, None))).is_err());
+    run(paste(1, sheet, Some(at(sheet, 25, 3)))).unwrap();
+    let pasted = facts(&host, sheet);
+    assert_eq!((pasted.0.len(), pasted.1.len()), (2, 4));
+    assert_eq!((pasted.0[1].1, pasted.1[2].1, pasted.1[3].1), ((25, 3, 0), (26, 6, 0), (28, 6, 0)));
+    assert_eq!((pasted.0[1].2, pasted.1[2].2, pasted.1[3].2, pasted.1[3].3), (cells, source.1[0].2, source.1[1].2, source.1[1].3));
+    let mut different: Vec<_> = pasted.0.iter().map(|chart| &chart.0).chain(pasted.1.iter().map(|drawing| &drawing.0)).collect();
+    different.sort();
+    different.dedup();
+    assert_eq!(different.len(), 6);
+    // One Undo takes the whole paste back.
+    operator.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!(facts(&host, sheet), source);
+
+    // Without a cell each paste goes a little further, and the copy outlives its source.
+    run(paste(1, sheet, None)).unwrap();
+    run(paste(1, sheet, None)).unwrap();
+    let steps: Vec<_> = facts(&host, sheet).0.iter().map(|chart| chart.1).collect();
+    assert!(steps[0] < steps[1] && steps[1] < steps[2], "{steps:?}");
+    run(ModelChange::DeleteObjects { sheet, names: names.clone() }).unwrap();
+    run(paste(1, other, Some(at(other, 2, 2)))).unwrap();
+    let elsewhere = facts(&host, other);
+    assert_eq!((elsewhere.0.len(), elsewhere.1.len()), (1, 2));
+    assert_eq!((elsewhere.0[0].1, elsewhere.0[0].2), ((2, 2, 0), cells));
+    let one = facts(&host, sheet).1[0].0.clone();
+    run(ModelChange::DuplicateObjects { sheet, names: vec![one] }).unwrap();
+    assert_eq!(facts(&host, sheet).1.len(), 5);
+
+    // Move Chart: to a sheet of its own, back with Undo, and to the other worksheet.
+    let sheets = |host: &SkinHost| ask(&port(host), query::Summary).sheets.iter().map(|entry| (entry.name.clone(), entry.chart)).collect::<Vec<_>>();
+    let before = (sheets(&host), facts(&host, sheet));
+    let moved = before.1.0[0].0.clone();
+    run(ModelChange::MoveChart { sheet, name: moved.clone(), to: ChartDestination::NewSheet("Chart1".into()) }).unwrap();
+    assert_eq!(sheets(&host)[0], ("Chart1".to_owned(), true));
+    assert_eq!((sheets(&host).len(), facts(&host, sheet).0.len()), (3, 1));
+    operator.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!((sheets(&host), facts(&host, sheet)), before);
+    assert!(run(ModelChange::MoveChart { sheet, name: moved.clone(), to: ChartDestination::NewSheet(before.0[1].0.clone()) }).is_err());
+    run(ModelChange::MoveChart { sheet, name: moved.clone(), to: ChartDestination::Object(other) }).unwrap();
+    assert_eq!((facts(&host, sheet).0.len(), facts(&host, other).0.len()), (1, 2));
+    assert_eq!(facts(&host, other).0[1].2, cells);
+    let left = facts(&host, sheet).0[0].0.clone();
+    run(ModelChange::MoveChart { sheet, name: left, to: ChartDestination::NewSheet("Chart1".into()) }).unwrap();
+
+    // F11 draws the current region of a cell on a chart sheet of its own.
+    let held = (sheets(&host).len(), facts(&host, sheet));
+    run(ModelChange::InsertChartSheet { selected: Area(at(sheet, 2, 1), at(sheet, 2, 1)), chart: ChartChoice::Column }).unwrap();
+    let tabs = sheets(&host);
+    assert_eq!((tabs.len(), tabs[1].clone()), (held.0 + 1, ("Chart2".to_owned(), true)));
+    assert_eq!(facts(&host, sheet), held.1);
+
+    // Move Chart on that chart sheet: a new name, and to the worksheet, which takes the chart sheet away; back with Undo.
+    let own = ask(&port(&host), query::Summary).chart_sheet.expect("the chart sheet is active");
+    let SourceRef::Object { name, .. } = read_objects(&port(&host), own).charts[0].source.clone() else { panic!("a chart is an object") };
+    run(ModelChange::MoveChart { sheet: own, name: name.clone(), to: ChartDestination::NewSheet("Sales".into()) }).unwrap();
+    assert_eq!(sheets(&host)[1], ("Sales".to_owned(), true));
+    let on_sheet = held.1.0.len();
+    run(ModelChange::MoveChart { sheet: own, name, to: ChartDestination::Object(sheet) }).unwrap();
+    assert_eq!((sheets(&host).len(), facts(&host, sheet).0.len()), (held.0, on_sheet + 1));
+    assert_eq!(ask(&port(&host), query::Summary).chart_sheet, None, "the worksheet with the chart is active");
+    operator.run(Operation::Undo).unwrap();
+    while host.advance() {}
+    assert_eq!((sheets(&host).len(), sheets(&host)[1].0.clone(), facts(&host, sheet)), (held.0 + 1, "Sales".to_owned(), held.1));
+
+    let expected = (sheets(&host), facts(&host, sheet), facts(&host, other));
+    let mut saved = Vec::new();
+    host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+    let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let ids: Vec<_> = again.host().sheets().iter().map(|entry| Sheet::of(entry.id())).collect();
+    let again = SkinHost::new(again);
+    while again.advance() {}
+    let numbered = |facts: (Vec<_>, Vec<_>)| {
+        let (charts, drawings): (Vec<(String, (u32, u32, i64), Option<(Sheet, u32, u32)>)>, Vec<_>) = facts;
+        (charts.into_iter().map(|(name, corner, cells)| (name, corner, cells.map(|(_, first, last)| (first, last)))).collect::<Vec<_>>(), drawings)
+    };
+    assert_eq!((sheets(&again), numbered(facts(&again, ids[2])), numbered(facts(&again, ids[3]))), (expected.0, numbered(expected.1), numbered(expected.2)));
+
+    // The chart of a chart sheet in the file goes to the worksheet too, and the next save keeps it there.
+    let SourceRef::Object { name, .. } = read_objects(&port(&again), ids[0]).charts[0].source.clone() else { panic!("a chart is an object") };
+    let on_sheet = facts(&again, ids[2]).0.len();
+    run_at(&again, &port(&again), ids[2], 990, ModelChange::MoveChart { sheet: ids[0], name, to: ChartDestination::Object(ids[2]) }).unwrap();
+    let after = (sheets(&again), numbered(facts(&again, ids[2])));
+    assert_eq!((after.0.len(), after.1.0.len()), (3, on_sheet + 1));
+    let mut saved = Vec::new();
+    again.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+    let last = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+    let ids: Vec<_> = last.host().sheets().iter().map(|entry| Sheet::of(entry.id())).collect();
+    let last = SkinHost::new(last);
+    while last.advance() {}
+    assert_eq!((sheets(&last), numbered(facts(&last, ids[1]))), after);
+}
+
+fn run_at(host: &SkinHost, operator: &impl WorkbookPort, sheet: Sheet, number: u64, change: ModelChange) -> Result<(), Refusal> {
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let done = operator.commit(revised(number, stamp, change));
+    while host.advance() {}
+    done.map(|_| ())
 }

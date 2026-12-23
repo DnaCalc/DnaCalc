@@ -1159,6 +1159,12 @@ impl HostState {
         edits.copied().try_fold(anchor.clone(), |anchor, edit| calc_doc_model::moved_anchor(edit, &anchor, edit_as))
     }
 
+    /// A chart's left, top, width and height in points as it stands now.
+    pub(crate) fn frame_rectangle(&self, sheet: SheetId, chart: &calc_doc_model::Chart) -> (f64, f64, f64, f64) {
+        let anchor = self.current_anchor(sheet, &chart.anchor, chart.edit_as.as_deref(), chart.made);
+        self.anchor_rectangle(sheet, anchor.as_ref().unwrap_or(&chart.anchor))
+    }
+
     /// The chart with its formulas as they read now: those of a chart the file holds are moved through the session's row
     /// and column inserts and deletes.
     pub fn current_chart<'a>(&self, sheet: SheetId, chart: &'a calc_doc_model::Chart) -> std::borrow::Cow<'a, calc_doc_model::Chart> {
@@ -3028,7 +3034,7 @@ pub(crate) fn is_chart_sheet(host: &HostState, sheet: SheetId) -> bool {
         .is_some_and(|s| s.kind() == calc_doc_model::SheetKind::Chart)
 }
 
-fn editable(host: &HostState, sheet: SheetId, fail: &dyn Fn(&str) -> String) -> Result<(), String> {
+pub(crate) fn editable(host: &HostState, sheet: SheetId, fail: &dyn Fn(&str) -> String) -> Result<(), String> {
     // A sheet added since the file was opened has no loaded part; the saver writes it from the model.
     let source = host.loaded().sheet(sheet);
     if source.is_none() && host.model().sheet_by_id(sheet).is_none() {
@@ -3409,6 +3415,26 @@ pub(crate) fn file_held(host: &HostState, part: &str) -> bool {
         .any(|(_, held)| held.iter().any(|c| c.part == part))
 }
 
+/// Whether the saver writes the chart from a part of the file, its own or the one it was copied from: it changes as far
+/// as the saver can rewrite that part.
+pub(crate) fn from_file(host: &HostState, chart: &calc_doc_model::Chart) -> bool {
+    chart.copy_of.is_some() || file_held(host, &chart.part)
+}
+
+/// The chart on its own, to be put somewhere under another part: its frame and its references are those of the sheet as it
+/// is now, and one the file holds says which part it comes from.
+pub(crate) fn own_copy(host: &HostState, sheet: SheetId, chart: &calc_doc_model::Chart) -> calc_doc_model::Chart {
+    let mut copy = host.current_chart(sheet, chart).into_owned();
+    if let Some(anchor) = host.current_anchor(sheet, &chart.anchor, chart.edit_as.as_deref(), chart.made) {
+        copy.anchor = anchor;
+    }
+    if copy.copy_of.is_none() && file_held(host, &chart.part) {
+        copy.copy_of = Some(chart.part.clone());
+    }
+    copy.made = true;
+    copy
+}
+
 /// `Chart.Location`: a chart this session made moves from `sheet` to `to`, a chart sheet (one chart, the sheet's
 /// absolute frame) or a worksheet (a two-cell frame at `place` in points), keeping its part, plots and axes.
 pub(crate) fn prepare_move(
@@ -3497,7 +3523,7 @@ pub(crate) fn prepare_set_source(
         .iter()
         .position(|c| c.part == part)
         .ok_or_else(|| fail("The chart no longer exists"))?;
-    if file_held(host, part) {
+    if from_file(host, &charts[index]) {
         return Err(fail(
             "The series of a chart the file holds are not replaced yet",
         ));
@@ -3598,6 +3624,29 @@ pub(crate) fn plain_labels(kind: &str) -> calc_doc_model::ChartLabels {
         _ => (None, true),
     };
     calc_doc_model::ChartLabels { value, category: !value, position: position.map(str::to_owned), ..Default::default() }
+}
+
+/// The secondary axes of a combination as Excel makes them (UI28 combos-created.xlsx): the value axis at the right,
+/// then the deleted category axis at the bottom.
+pub(crate) fn secondary_axes() -> [calc_doc_model::ChartAxis; 2] {
+    [
+        calc_doc_model::ChartAxis {
+            id: 4,
+            cross_axis: Some(3),
+            kind: "valAx".into(),
+            position: Some("r".into()),
+            cross_between: Some("between".into()),
+            ..Default::default()
+        },
+        calc_doc_model::ChartAxis {
+            id: 3,
+            cross_axis: Some(4),
+            kind: "catAx".into(),
+            position: Some("b".into()),
+            deleted: true,
+            ..Default::default()
+        },
+    ]
 }
 
 pub(crate) fn assemble(
@@ -3707,24 +3756,7 @@ pub(crate) fn assemble(
         axes[0].major_gridlines = Some(Default::default());
     }
     if combo {
-        // Excel (UI28 combos-created.xlsx): the secondary value axis, then the deleted secondary
-        // category axis at the bottom.
-        axes.push(ChartAxis {
-            id: 4,
-            cross_axis: Some(3),
-            kind: "valAx".into(),
-            position: Some("r".into()),
-            cross_between: Some("between".into()),
-            ..Default::default()
-        });
-        axes.push(ChartAxis {
-            id: 3,
-            cross_axis: Some(4),
-            kind: "catAx".into(),
-            position: Some("b".into()),
-            deleted: true,
-            ..Default::default()
-        });
+        axes.extend(secondary_axes());
     }
     let mut plots = vec![ChartPlot {
         kind: plot_kind.into(),
@@ -3906,6 +3938,7 @@ pub(crate) fn assemble(
         title: new.title,
         title_formula: None,
         made: true,
+        copy_of: None,
         auto_title_deleted: new.auto_title_deleted,
         plot_visible_only: true,
         legend: match kind {

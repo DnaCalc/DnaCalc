@@ -146,6 +146,8 @@ struct State {
     /// The connection and its number of the page copy or cut that is marked, with the model revision a cut was
     /// made at.
     page_mark: Option<PageMark>,
+    /// The charts, pictures and shapes a page copied, by its connection and the number it gave them.
+    copied_objects: Option<(u64, u64, calc_host::ObjectCopy)>,
     host_profile: calc_host::portability::HostProfile,
     external_functions: Option<CallableTable>,
     /// The application's RTD client (a loaded add-in set's), carried into each workbook this
@@ -735,6 +737,7 @@ impl SkinHost {
                 copy_mark,
                 copy_mark_seq: 0,
                 page_mark: None,
+                copied_objects: None,
                 host_profile,
                 external_functions: None,
                 rtd_connector: None,
@@ -1076,6 +1079,15 @@ impl Drop for Serving<'_> {
 }
 
 impl Connection {
+    /// Whether the objects the batch pastes are those this page copied: every page numbers its own copies.
+    fn holds_objects(&self, state: &State, request: &Batch) -> Result<(), Refusal> {
+        let pastes = request.changes.iter().any(|change| matches!(change, Change::Model(ModelChange::PasteObjects { .. })));
+        if pastes && state.copied_objects.as_ref().is_none_or(|(connection, ..)| *connection != self.id) {
+            return Err(invalid("Copy the objects again before pasting."));
+        }
+        Ok(())
+    }
+
     fn formula_request(
         &self,
         request: impl FnOnce(&mut calc_formula_host::FormulaHost) -> Result<FormulaAnswer, Refusal>,
@@ -1359,7 +1371,7 @@ impl WorkbookPort for Connection {
             self.check_write(&state)
         };
         let copied = copied_cells(&state);
-        let mut staged = match access.and_then(|()| {
+        let mut staged = match access.and_then(|()| self.holds_objects(&state, request)).and_then(|()| {
             batch::prepare(&mut state, request, copied.as_ref())
         }) {
             Ok(staged) => staged,
@@ -1407,6 +1419,7 @@ impl WorkbookPort for Connection {
         let copied = copied_cells(&state);
         let result =
             (|| {
+                self.holds_objects(&state, &request)?;
                 let prepared = batch::prepare(&mut state, &request, copied.as_ref())?;
                 let Some(kind) = prepared.preview.kind() else {
                     return Ok(before);
@@ -1797,6 +1810,15 @@ impl WorkbookPort for Connection {
                     .runtime
                     .execute_app(calc_host::automation::Actor::User, calc_host::automation::AppCommand::Unmark)
                     .map_err(|error| Refusal::Excel { reason: format!("{error:?}") })?;
+                return Ok(before);
+            }
+            Operation::CopyObjects { workbook, copy, sheet, names } => {
+                if workbook != before.workbook {
+                    return Err(Refusal::StaleSelection);
+                }
+                let id = query::checked_sheet(state.session().host(), sheet)?;
+                let objects = state.session().copy_objects(id, &names).map_err(|reason| Refusal::Excel { reason })?;
+                state.copied_objects = Some((self.id, copy, objects));
                 return Ok(before);
             }
             Operation::TakeMarkedCopy { workbook, copy, from } => {
@@ -2531,6 +2553,7 @@ impl Connection {
         state.update_selection(SelectionCause::Open);
         // A reload ends what the page copied and any mark on the workbook it replaced; one in another workbook stays.
         state.page_mark = None;
+        state.copied_objects = None;
         let replaced = state.workbook;
         if state.runtime.page_copy().is_some()
             || state.runtime.marked_copy().is_some_and(|mark| mark.workbook == replaced)
