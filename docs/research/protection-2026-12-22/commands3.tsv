@@ -1,0 +1,45 @@
+part	protection	act	before	result	message
+arrow	none	search 2 chars		hidden 3,4,5,6	
+arrow	none	list: untick all, tick one		hidden 2,4,5,6	
+arrow	none	number: above average		hidden 2,3,5	
+arrow	none	number: equals		hidden	Custom Autofilter
+arrow	none	text: begins with		hidden	Custom Autofilter
+arrow	none	by color		hidden 3,4,6	
+arrow	AutoFilter ticked	search 2 chars		hidden 3,4,5,6	
+arrow	AutoFilter ticked	list: untick all, tick one		hidden 2,4,5,6	
+arrow	AutoFilter ticked	number: above average		hidden 2,3,5	
+arrow	AutoFilter ticked	number: equals		hidden	Custom Autofilter
+arrow	AutoFilter ticked	text: begins with		hidden	Custom Autofilter
+arrow	AutoFilter ticked	by color		hidden 3,4,6	
+Format Painter	Format cells none	B2		bold True fill 6 locked True value [] selection B2	
+Format Painter	Format cells none	B8		bold True fill 6 locked True value [] selection B8	
+Format Painter	Format cells False	B2		bold False fill -4142 locked False value [] selection B2	
+Format Painter	Format cells False	B8		bold False fill -4142 locked True value [] selection B8	Window|Microsoft Excel|on; Text|The cell or chart you're trying to change is on a protected sheet. To make a change, unprotect the sheet. You might be requested to enter a password.|on; Button|OK|on
+Format Painter	Format cells True	B2		bold True fill 6 locked True value [] selection B2	
+Format Painter	Format cells True	B8		bold True fill 6 locked True value [] selection B8	
+7 keys, only unlocked cells	only unlocked cells	RIGHT		B2 > F2 > D4 > B6 > B2 > F2 > D4	
+7 keys, only unlocked cells	only unlocked cells	LEFT		B2 > B6 > D4 > F2 > B2 > B6 > D4	
+7 keys, only unlocked cells	only unlocked cells	DOWN		B2 > B6 > D4 > F2 > B2 > B6 > D4	
+7 keys, only unlocked cells	only unlocked cells	UP		B2 > F2 > D4 > B6 > B2 > F2 > D4	
+7 keys, only unlocked cells	only unlocked cells	TAB		B2 > F2 > D4 > B6 > B2 > F2 > D4	
+7 keys, only unlocked cells	only unlocked cells	SHIFT+TAB		B2 > B6 > D4 > F2 > B2 > B6 > D4	
+7 keys, only unlocked cells	only unlocked cells	ENTER		B2 > B6 > D4 > F2 > B2 > B6 > D4	
+7 keys, only unlocked cells	only unlocked cells	SHIFT+ENTER		B2 > F2 > D4 > B6 > B2 > F2 > D4	
+7 by code, only unlocked	only unlocked cells	C3		selection C3	
+7 by code, only unlocked	only unlocked cells	B2:D4		selection B2:D4	
+7 by code, only unlocked	only unlocked cells	B2,D4		selection B2,D4	
+7 by code, only unlocked	only unlocked cells	D4		selection D4	
+menu key, Filter, by Value	none	menu key, E, V		hidden 2,4,5,6 filter True	
+menu key, Filter, by Value	AutoFilter ticked	menu key, E, V		hidden 2,4,5,6 filter True	
+menu key, Filter, by Value	nothing ticked	menu key, E, V		hidden  filter True	
+menu key, Filter, by Value	no filter, none	menu key, E, V		hidden 2,4,5,6 filter True	
+menu key, Filter, by Value	no filter, AutoFilter ticked	menu key, E, V		hidden 2,4,5,6 filter True	
+PivotTable	none	row labels, list	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15	Row Labels,a,Grand Total,,,,,,, page (All) total 1 sheets 0 more	
+PivotTable	none	report filter, list	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15 sheets 0 more	
+PivotTable	none	double-click a value	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15 sheets 1 more	
+PivotTable	Use PivotTable ticked	row labels, list	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15	Row Labels,a,Grand Total,,,,,,, page (All) total 1 sheets 0 more	
+PivotTable	Use PivotTable ticked	report filter, list	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15 sheets 0 more	
+PivotTable	Use PivotTable ticked	double-click a value	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15 sheets 1 more	
+PivotTable	nothing ticked	row labels, list	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15 sheets 0 more	
+PivotTable	nothing ticked	report filter, list	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15 sheets 0 more	
+PivotTable	nothing ticked	double-click a value	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15	Row Labels,a,b,c,d,e,Grand Total,,, page (All) total 15 sheets 0 more	Unable to set the ShowDetail property of the Range class
