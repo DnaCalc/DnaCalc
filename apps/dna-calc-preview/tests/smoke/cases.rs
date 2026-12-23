@@ -2955,6 +2955,23 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Keys("grid", "\u{e03a}at"),
             Action::Wait(Check::Attr("[data-cell=A1]", "data-filter-header", "true")),
             Action::Wait(Check::Attr("[data-cell=B1]", "data-filter-header", "true")),
+            // The headers of a filter stay pinned over the scrolled rows, and the selection's box lies on its cell.
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e03a}wff"),
+            Action::Wait(Check::Js("the filter's header row is pinned in its row",
+                r#"(() => { const cell = document.querySelector('[data-cell=A1]'), top = e => e.getBoundingClientRect().top;
+                    window.filterHeaderTop = top(cell);
+                    return getComputedStyle(cell).position === 'sticky' && Math.abs(top(cell) - top(cell.parentElement.querySelector('th'))) < 1; })()"#)),
+            Action::ScrollGrid(0, 60),
+            Action::Wait(Check::Js("the header stays while the rows scroll under it",
+                "document.querySelector('[data-dnacalc=grid]').scrollTop > 20 && Math.abs(document.querySelector('[data-cell=A1]').getBoundingClientRect().top - window.filterHeaderTop) < 1")),
+            Action::ScrollGrid(0, -60),
+            Action::Click("[data-cell=B2]"),
+            Action::Wait(Check::Js("the selection's box ends on the edges of its cell",
+                r#"(() => { const box = document.querySelector('.dna-selection-box')?.getBoundingClientRect(),
+                    cell = document.querySelector('[data-cell=B2]').getBoundingClientRect();
+                    return box && Math.abs(box.bottom - cell.bottom) <= 1.5 && Math.abs(box.right - cell.right) <= 1.5; })()"#)),
+            Action::Keys("grid", "\u{e03a}wff"),
             Action::Keys("grid", "\u{e009}\u{e008}l\u{e000}"),
         ],
         checks: &[
@@ -20209,6 +20226,15 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Into("formula-bar", "A title that is a good deal wider than four of the default columns taken together"),
             Action::Keys("formula-bar", "\u{e007}"),
             Action::Wait(Check::Rendered("[data-cell=B2] .dna-overflow-text", true)),
+            // Excel shows nothing of the cell's own text while the cell is edited.
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "x"),
+            Action::Wait(Check::Js("only the edit text shows in the edited cell",
+                r#"(() => { const cell = document.querySelector('[data-cell=B2]'), text = cell.querySelector('.dna-overflow-text > span');
+                    return !!cell.querySelector('[data-dna-editor] textarea') && getComputedStyle(text).visibility === 'hidden'; })()"#)),
+            Action::Keys("grid", "\u{e00c}"),
+            Action::Wait(Check::Js("the cell's text is back after Esc",
+                "!document.querySelector('[data-cell=B2] [data-dna-editor]') && getComputedStyle(document.querySelector('[data-cell=B2] .dna-overflow-text > span')).visibility === 'visible'")),
             Action::Click("[data-cell=C4]"),
             Action::Keys("grid", "\u{e03a}wff"),
             Action::Wait(Check::Js("the text crosses the freeze line where it left off",

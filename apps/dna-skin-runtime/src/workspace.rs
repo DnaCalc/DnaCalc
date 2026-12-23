@@ -159,6 +159,10 @@ pub struct Workspace {
     /// What the person changed of the Excel ribbon. Absent while it is as it came.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ribbon: Option<crate::ribbon::customize::Layer>,
+    /// The views that came with DNA Calc and that the person changed, each under its own ID
+    /// (`crate::factory`). Absent while every one is as it came.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changed: Vec<crate::factory::Changed>,
 }
 
 /// Saved settings that could not be read.
@@ -181,6 +185,7 @@ impl Workspace {
         }
         let workspace: Self = strict::typed(&value).map_err(broken)?;
         let mut faults = repeated(&workspace.views, "views");
+        faults.extend(crate::factory::faults(&workspace));
         if let Some(arrangement) = &workspace.arrangement {
             faults.extend(arrangement_faults(arrangement).iter().map(|issue| format!("arrangement.{issue}")));
         }
@@ -237,8 +242,20 @@ impl Workspace {
                 Err(fault) => lost.push(format!("ribbon.{fault}")),
             }
         }
+        for (index, changed) in members.get("changed").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            match strict::typed::<crate::factory::Changed>(changed) {
+                Ok(changed) => {
+                    repaired.changed.push(changed);
+                    if let Some(fault) = crate::factory::faults(&repaired).into_iter().next() {
+                        repaired.changed.pop();
+                        lost.push(format!("changed[{index}] · {fault}"));
+                    }
+                }
+                Err(fault) => lost.push(format!("changed[{index}].{fault}")),
+            }
+        }
         for name in members.keys() {
-            if !["schema", "revision", "views", "arrangement", "deployment", "qat", "ribbon"].contains(&name.as_str()) {
+            if !["schema", "revision", "views", "arrangement", "deployment", "qat", "ribbon", "changed"].contains(&name.as_str()) {
                 lost.push(format!("{name} · Nothing reads this member"));
             }
         }
