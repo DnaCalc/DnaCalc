@@ -2507,6 +2507,16 @@ impl HostSession {
         crate::duplicates::prepare(self, selected, columns, header)
     }
 
+    /// Plan Data > Subtotal.
+    pub fn prepare_subtotals(&self, selected: calc_value::GridArea, asked: &crate::Subtotals) -> Result<Vec<CellEdit>, String> {
+        crate::subtotals::prepare(self, selected, asked)
+    }
+
+    /// Plan Remove All in the Subtotal dialog.
+    pub fn prepare_subtotals_removed(&self, selected: calc_value::GridArea) -> Result<Vec<CellEdit>, String> {
+        crate::subtotals::remove(self, selected)
+    }
+
     /// Plan Data > Advanced: copy the records of `list` that meet `criteria` to `to`, or hide the other rows without
     /// `to`. Without `criteria` every record meets them.
     pub fn prepare_advanced_filter(

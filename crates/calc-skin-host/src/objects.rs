@@ -47,6 +47,7 @@ pub(crate) fn worksheet_objects(
     let shape_ids: BTreeSet<_> = host.shapes(id).iter().map(|shape| shape.id).collect();
     // An object this session made lies over those the file holds.
     let layer = |is: &dyn Fn(&(u32, String)) -> bool| layers.iter().position(is).unwrap_or(layers.len()) as u32;
+    let shape_layers = shape_layers(layers, host.shapes(id).iter().map(|shape| shape.id));
     let restricted = print.filter(|regions| regions.explicit);
     let (views, unread_charts) = host.charts(id);
     let charts = views
@@ -56,6 +57,8 @@ pub(crate) fn worksheet_objects(
             let image = render_chart_image(&chart, None, print.is_some(), meter)?;
             // A chart keeps its name but not its id. Its frame is no drawing the reader holds.
             let layer = layer(&|(id, name)| *name == chart.name && !shape_ids.contains(id));
+            let design = print.is_none().then(|| definitions.charts(id).iter().find(|held| held.part == chart.part)).flatten()
+                .map(|held| Box::new(crate::chart_design::facts(host, id, held)));
             let plots = chart
                 .plots
                 .into_iter()
@@ -88,6 +91,7 @@ pub(crate) fn worksheet_objects(
                 image,
                 layer,
                 data: ChartData { plots },
+                design,
             })
         })
         .collect::<Result<_, Refusal>>()?;
@@ -106,7 +110,7 @@ pub(crate) fn worksheet_objects(
             continue;
         }
         let mut object = drawing(host, sheet, shape, meter)?;
-        object.layer = layer(&|(id, _)| *id == shape.id);
+        object.layer = shape_layers[&shape.id];
         if shape.kind != ShapeKind::Picture
             && let Some(mut appearance) = crate::drawn::drawn(shape, host.theme_colours(), host.theme_line_widths())
         {
@@ -216,6 +220,25 @@ pub(crate) fn worksheet_objects(
         unread_drawings,
         chart_zoom,
     })
+}
+
+/// The place of each shape among all objects. The file's shapes share their places in the file in the order they
+/// have now; a new one lies just above the shape before it.
+fn shape_layers(layers: &[(u32, String)], shapes: impl Iterator<Item = u32> + Clone) -> BTreeMap<u32, u32> {
+    let now: BTreeSet<u32> = shapes.clone().collect();
+    let mut places = layers.iter().enumerate().filter(|(_, (id, _))| now.contains(id)).map(|(place, _)| place as u32);
+    let held: BTreeSet<u32> = layers.iter().map(|(id, _)| *id).collect();
+    let mut left = now.intersection(&held).count();
+    let mut below = 0;
+    shapes.map(|id| {
+        if held.contains(&id) {
+            left -= 1;
+            below = places.next().unwrap_or(below);
+        } else if left == 0 {
+            below = layers.len() as u32;
+        }
+        (id, below)
+    }).collect()
 }
 
 fn drawing(
@@ -396,4 +419,31 @@ pub(crate) fn input_editor(
         }
         _ => InputEditor::Field,
     })
+}
+
+/// A frame of the page as the left, top, width and height the host takes, in points. The frame counts 96 pixels to
+/// the inch.
+pub(crate) fn points(host: &HostState, sheet: calc_host::value::SheetId, frame: &ObjectFrame) -> Result<[f64; 4], Refusal> {
+    let corner = |at: &ObjectCorner| {
+        let cell = crate::cell(at.cell)?;
+        let emu = |pixels: f64| (pixels.max(0.0) * 9_525.0).round() as i64;
+        if cell.sheet() != sheet || !(at.dx.is_finite() && at.dy.is_finite()) {
+            return Err(Refusal::Excel { reason: "The object's frame is on its worksheet.".into() });
+        }
+        Ok(calc_doc_model::DrawingPoint {
+            column: cell.column() - 1, column_offset: emu(at.dx), row: cell.row() - 1, row_offset: emu(at.dy),
+        })
+    };
+    let (left, top, width, height) = match frame {
+        ObjectFrame::Cells { from, to } => host.anchor_rectangle(
+            sheet, &calc_doc_model::ChartAnchor::TwoCell { from: corner(from)?, to: corner(to)? },
+        ),
+        ObjectFrame::Sized { from, width, height } => {
+            let from = corner(from)?;
+            let (left, top, ..) = host.anchor_rectangle(sheet, &calc_doc_model::ChartAnchor::TwoCell { from, to: from });
+            (left, top, width * 0.75, height * 0.75)
+        }
+        ObjectFrame::Absolute { x, y, width, height } => (x * 0.75, y * 0.75, width * 0.75, height * 0.75),
+    };
+    Ok([left, top, width, height])
 }

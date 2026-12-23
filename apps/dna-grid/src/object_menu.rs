@@ -1,13 +1,77 @@
 //! The Classic worksheet object menu is an interaction with the current selection.
 
-use calc_skin::{SourceRef, WorkbookId};
+use calc_skin::{DrawingKind, SourceRef, WorkbookId};
+use dna_kit::charts::ActiveChart;
 use dna_kit::{InputMode, Invocation, Session, ViewCommand, commands::CommandId};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
+
+use super::object_draw::{ActiveDrawing, takes_text};
 
 const COMPONENT: &str = "worksheet-object-menu";
 const OPEN: &str = "grid.open-object-menu";
 const OPEN_SELECTED: &str = "grid.open-selected-object-menu";
 const SHOW_PANE: &str = "grid.object-menu.selection-pane";
+
+/// The entries for one selected chart, in Excel's order.
+const CHART: [(&str, &str); 4] = [
+    ("grid.delete-objects", "Delete"),
+    ("classic.chart-kind", "Change Chart Type..."),
+    ("classic.chart-data", "Select Data..."),
+    ("classic.chart-titles", "Edit Titles..."),
+];
+
+/// The entries for shapes and pictures, in Excel's order.
+const DRAWING: [(&str, &str); 6] = [
+    ("grid.edit-shape-text", "Edit Text"),
+    ("grid.delete-objects", "Delete"),
+    ("grid.group-objects", "Group"),
+    ("grid.ungroup-objects", "Ungroup"),
+    ("grid.bring-to-front", "Bring to Front"),
+    ("grid.send-to-back", "Send to Back"),
+];
+
+fn entries(session: Session) -> Vec<(&'static str, &'static str)> {
+    let chart = session.local::<ActiveChart>().0.with(Option::is_some);
+    let kinds = session.selection_targets();
+    let drawings = !kinds.is_empty() && kinds.iter().all(|kind| kind == "shape" || kind == "picture");
+    let count = session.selection().and_then(|selection| Some(selection.target.object_names()?.1.len())).unwrap_or(0);
+    let alone = session.mounted::<ActiveDrawing>().0.get();
+    let fits = move |command: &str| match command {
+        "grid.edit-shape-text" => alone.as_deref().is_some_and(takes_text),
+        "grid.group-objects" => count > 1,
+        "grid.ungroup-objects" => alone.as_deref().is_some_and(|object| object.kind == DrawingKind::Group),
+        _ => true,
+    };
+    let drawn = DRAWING.into_iter().filter(|(command, _)| drawings && fits(command));
+    let offered = |(command, _): &(&'static str, &'static str)| {
+        session.command_state(&CommandId::new(*command)).is_some_and(|state| state.enabled)
+    };
+    CHART.into_iter().filter(|_| chart).chain(drawn).filter(offered).chain([(SHOW_PANE, "Selection Pane")]).collect()
+}
+
+/// Runs an entry of the open menu, which closes it.
+fn choose(session: Session, command: &'static str) {
+    if command == SHOW_PANE || cancel(session) {
+        let _ = session.command(command);
+    }
+}
+
+fn focused() -> Option<leptos::web_sys::Element> {
+    document().active_element().filter(|element| element.closest(&format!("[data-dnacalc={COMPONENT}]")).ok().flatten().is_some())
+}
+
+fn move_focus(next: bool) {
+    let step = |element: leptos::web_sys::Element| {
+        let beside = if next { element.next_element_sibling() } else { element.previous_element_sibling() };
+        beside.or_else(|| {
+            let menu = element.parent_element()?;
+            if next { menu.first_element_child() } else { menu.last_element_child() }
+        })
+    };
+    if let Some(item) = focused().and_then(step).and_then(|item| item.dyn_into::<leptos::web_sys::HtmlElement>().ok()) {
+        let _ = item.focus();
+    }
+}
 
 #[derive(Clone, PartialEq)]
 struct Menu {
@@ -80,6 +144,7 @@ fn open_selected(session: Session) -> Result<(), String> {
         "data-worksheet-control",
         "data-worksheet-picture",
         "data-worksheet-chart",
+        "data-worksheet-shape",
     ]
     .into_iter()
     .find_map(|attribute| element.get_attribute(attribute))
@@ -147,7 +212,7 @@ pub(super) fn outside(session: Session, event: &leptos::ev::PointerEvent) {
     }
 }
 
-pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 3] {
+pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCommand; 6] {
     [
         ViewCommand::new(
             view,
@@ -175,7 +240,7 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCo
             view,
             SHOW_PANE,
             "Selection Pane",
-            &["Enter", "Space"],
+            &[],
             move |_| {
                 if cancel(session) {
                     let _ = session.run(&Invocation {
@@ -186,6 +251,27 @@ pub(super) fn commands(view: &dna_kit::view::Scope, session: Session) -> [ViewCo
                 Ok(())
             },
         )
+        .when("mode:object")
+        .in_component(COMPONENT),
+        ViewCommand::new(view, "grid.object-menu.choose", "Apply Object Menu Choice", &["Enter", "Space"], move |_| {
+            let marked = focused().and_then(|item| item.get_attribute("data-command"));
+            if let Some((command, _)) = entries(session).into_iter().find(|(command, _)| marked.as_deref() == Some(*command)) {
+                choose(session, command);
+            }
+            Ok(())
+        })
+        .when("mode:object")
+        .in_component(COMPONENT),
+        ViewCommand::new(view, "grid.object-menu.next", "Next Object Menu Choice", &["ArrowDown"], move |_| {
+            move_focus(true);
+            Ok(())
+        })
+        .when("mode:object")
+        .in_component(COMPONENT),
+        ViewCommand::new(view, "grid.object-menu.previous", "Previous Object Menu Choice", &["ArrowUp"], move |_| {
+            move_focus(false);
+            Ok(())
+        })
         .when("mode:object")
         .in_component(COMPONENT),
     ]
@@ -222,9 +308,11 @@ pub(super) fn view(session: Session) -> impl IntoView {
             <div class="dna-worksheet-menu" role="menu" aria-label="Worksheet Object"
                 data-dnacalc=COMPONENT data-dna-key-component=COMPONENT
                 style:left=format!("clamp(0px, {}px, max(0px, calc(100vw - 13rem)))", menu.x)
-                style:top=format!("clamp(0px, {}px, max(0px, calc(100vh - 3rem)))", menu.y)>
-                <button type="button" role="menuitem" data-command=SHOW_PANE
-                    on:click=move |_| { let _ = session.command(SHOW_PANE); }>"Selection Pane"</button>
+                style:top=format!("clamp(0px, {}px, max(0px, calc(100vh - 9rem)))", menu.y)>
+                {move || entries(session).into_iter().map(|(command, label)| view! {
+                    <button type="button" role="menuitem" data-command=command
+                        on:click=move |_| choose(session, command)>{label}</button>
+                }).collect_view()}
             </div>
         }
     })

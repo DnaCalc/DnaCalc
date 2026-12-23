@@ -401,6 +401,22 @@ pub(crate) fn bound_cell(state: &State, bound: &Bound) -> Result<CellKey, Refusa
     Err(invalid("A page input must bind to one cell"))
 }
 
+/// The cells a defined name refers to, in the order its definition lists them.
+fn name_areas(state: &State, scope: &NameScope, name: &str) -> Result<Vec<GridArea>, Refusal> {
+    let held = state.session(); let host = held.host();
+    let id = crate::dependencies::lookup_name(host, scope, name)?;
+    if let Some((area, spill)) = host.stable_name_source(id) {
+        let spilled = spill.then(|| host.spill_area(area.first())).flatten();
+        return Ok(vec![spilled.unwrap_or(area)]);
+    }
+    // A name may also list several areas of one worksheet.
+    let written = host.name_node(id).map(|node| node.definition().formula.clone()).unwrap_or_default();
+    host.sheets()
+        .iter()
+        .find_map(|sheet| calc_host::print_references(host, sheet.id(), &written).ok())
+        .ok_or_else(|| invalid(format!("{name} does not refer to a range of cells")))
+}
+
 pub(crate) fn source_areas(state: &State, source: &SourceRef) -> Result<Vec<GridArea>, Refusal> {
     let held = state.session(); let host = held.host();
     match source {
@@ -427,6 +443,7 @@ pub(crate) fn source_areas(state: &State, source: &SourceRef) -> Result<Vec<Grid
         SourceRef::Table { .. } => Ok(crate::rows::table_area(state, source)?
             .into_iter()
             .collect()),
+        SourceRef::Name { scope, name } => name_areas(state, scope, name),
         SourceRef::Workbook => Ok(host
             .sheets()
             .iter()
@@ -2291,6 +2308,25 @@ pub(crate) fn table_bounds(table: &calc_doc_model::Table) -> (Area, Option<Area>
     (whole, (first.2 <= last.2).then_some(Area(first, last)))
 }
 
+pub(crate) fn table_facts(table: &calc_doc_model::Table) -> calc_skin::TableFacts {
+    use calc_skin::TableOption as Of;
+    let look = &table.style;
+    let options = [
+        (Of::HeaderRow, table.header_rows > 0),
+        (Of::TotalRow, table.totals_rows > 0),
+        (Of::BandedRows, look.row_stripes),
+        (Of::FirstColumn, look.first_column),
+        (Of::LastColumn, look.last_column),
+        (Of::BandedColumns, look.column_stripes),
+        (Of::FilterButton, table.filter.is_some()),
+    ];
+    calc_skin::TableFacts {
+        name: table.display_name.clone(),
+        area: Area::of(table.area),
+        options: options.into_iter().filter(|(_, on)| *on).map(|(option, _)| option).collect(),
+    }
+}
+
 fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometry {
     let paged = matches!(host.sheet_view(id).and_then(|v| v.mode),
         Some(calc_host::SheetViewMode::PageBreakPreview | calc_host::SheetViewMode::PageLayout));
@@ -2315,6 +2351,7 @@ fn geometry_with_plan(
     let panes = definitions.frozen_panes(id);
     let tables = definitions.tables().iter().filter(|table| table.sheet == id);
     let table_bounds = tables.clone().map(table_bounds).collect();
+    let table_facts = tables.clone().map(table_facts).collect();
     let filters = definitions.auto_filter(id).into_iter().chain(tables.filter_map(|table| table.filter.as_ref()));
     let mode = view.as_ref().and_then(|v| v.mode);
     let page_breaks = plan.filter(|_| mode == Some(calc_host::SheetViewMode::PageBreakPreview)).map(|plan| {
@@ -2377,6 +2414,7 @@ fn geometry_with_plan(
             .map(|table| Area::of(table.area)).collect(),
         pivot_arrows: calc_host::pivot_arrows(host, id).into_iter().map(|arrow| Key::of(arrow.at)).collect(),
         table_bounds,
+        tables: table_facts,
         row_groups: outline_bands(definitions, id, calc_doc_model::Axis::Rows),
         column_groups: outline_bands(definitions, id, calc_doc_model::Axis::Columns),
     }

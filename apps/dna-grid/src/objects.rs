@@ -12,6 +12,9 @@ use leptos::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub(super) use super::object_drag::Drawn;
+use super::object_drag::{self, Grip, HANDLES, Placed};
+
 pub(super) fn select(session: Session, invocation: &Invocation) -> Result<(), String> {
     if !matches!(session.mode(), InputMode::Ready | InputMode::Object) {
         return Err("Finish the current worksheet interaction first.".into());
@@ -491,6 +494,13 @@ pub(super) fn layer(
         let placed = anchor.unturned(degrees);
         Some((object, placed, placed.turned_extent(degrees)))
     }).collect();
+    // A drag works on the frames that the workbook keeps.
+    let sheet = Sheet(first.0, first.1);
+    let frames = objects.iter().filter(|(object, ..)| object.visual.control().is_none()).filter_map(|(object, ..)| match &object.source {
+        SourceRef::Object { name, .. } => Some((name.clone(), object.bounds.rect(layout, column_scale))),
+        _ => None,
+    }).collect();
+    session.mounted::<Drawn>().0.set_value(Placed::new(sheet, layout, column_scale, frames));
     let mut named = BTreeSet::new();
     let mut panes = Vec::new();
     for row in rows {
@@ -511,6 +521,7 @@ pub(super) fn layer(
                 let primary = named.insert(name.clone());
                 let target = object.source.clone();
                 let context_target = target.clone();
+                let double_target = target.clone();
                 let title = object.title.clone();
                 let picture = object.visual.picture();
                 let control = object.visual.control();
@@ -526,6 +537,30 @@ pub(super) fn layer(
                 });
                 let (left, top) = (placed.x - column.origin, placed.y - row.origin);
                 let (width, height) = (placed.width, placed.height);
+                // What a drag makes of it, in this pane. An object that is turned moves and keeps its size.
+                let movable = control.is_none();
+                let locked = picture.is_some();
+                let whole = *placed;
+                let dragged_name = name.clone();
+                let dragged = move || movable.then(|| object_drag::shown(session, sheet, &dragged_name, whole)).flatten()
+                    .map(|rect| calc_skin::ObjectRect { x: rect.x - column.origin, y: rect.y - row.origin, ..rect });
+                let (across, down, outlined) = (dragged.clone(), dragged.clone(), dragged);
+                let handles = (movable && primary && object.visual.degrees() == 0.0).then(|| {
+                    let held = name.clone();
+                    let chosen = move || session.selection().is_some_and(|selection| selection.target.object_names()
+                        .is_some_and(|(owner, names)| owner == sheet && names.contains(&held)));
+                    let grip_target = object.source.clone();
+                    move || chosen().then(|| HANDLES.map(|(x, y, cursor)| {
+                        let target = grip_target.clone();
+                        let at = |side: i8, start: f64, length: f64| pixels(start + length * (f64::from(side) + 1.0) / 2.0);
+                        view! {
+                            <span class="dna-object-handle" aria-hidden="true" data-object-handle=format!("{x},{y}")
+                                style:left=at(x, left, width) style:top=at(y, top, height) style:cursor=cursor
+                                on:pointerdown=move |event| object_drag::press(session, &target, Grip::Edges(x, y), locked, &event)></span>
+                        }
+                    }))
+                });
+                let press_target = object.source.clone();
                 let transform = picture.map(PictureStyle::transform)
                     .or_else(|| (shape && object.visual.degrees() != 0.0).then(|| format!("rotate({}deg)", object.visual.degrees())));
                 let inside = match &object.visual {
@@ -545,13 +580,15 @@ pub(super) fn layer(
                         view! { <span aria-hidden="true" style:pointer-events="none" use:styled=markup/> }.into_any()
                     }
                 };
+                let class = [
+                    Some("dna-sheet-object"), picture.map(|_| "dna-sheet-picture"), checkbox.map(|_| "dna-sheet-checkbox"),
+                    shape.then_some("dna-sheet-shape"), control.map(|_| "dna-sheet-control"),
+                ].into_iter().flatten().collect::<Vec<_>>().join(" ");
                 Some(view! {
-                    <button type="button" class="dna-sheet-object"
-                        class:dna-sheet-picture=picture.is_some() class:dna-sheet-checkbox=checkbox.is_some()
-                        class:dna-sheet-shape=shape
+                    // No more than 26 attributes and listeners: leptos panics while it draws one more.
+                    <button type="button" class=class
                         data-worksheet-chart=is_chart.then_some(name.clone())
                         data-worksheet-shape=shape.then_some(name.clone())
-                        style:background=control.is_some().then_some("transparent")
                         data-worksheet-picture=picture.is_some().then_some(name.clone())
                         data-worksheet-control=control.is_some().then_some(name.clone()) title=title
                         aria-label=(shape || control.is_some()).then(|| object.description.clone())
@@ -564,10 +601,16 @@ pub(super) fn layer(
                                 .is_some_and(|(owner, names)| owner == sheet && names.contains(&pressed)))
                                 .to_string()
                         })
-                        style:left=pixels(left) style:top=pixels(top)
+                        style:left=move || pixels(across().map_or(left, |rect| if rect.width == width && rect.height == height { rect.x } else { left }))
+                        style:top=move || pixels(down().map_or(top, |rect| if rect.width == width && rect.height == height { rect.y } else { top }))
                         style:width=pixels(width) style:height=pixels(height) style:transform=transform
+                        on:pointerdown=move |event| if movable { object_drag::press(session, &press_target, Grip::Move, locked, &event) }
                         on:contextmenu=move |event| super::object_menu::on_context(session, &context_target, event)
+                        on:dblclick=move |_| super::object_draw::double_click(session, &double_target)
                         on:click=move |event: leptos::ev::MouseEvent| {
+                            if object_drag::ends(session) {
+                                return;
+                            }
                             let invocation = match toggle.filter(|_| !event.ctrl_key()) {
                                 Some(id) => Invocation {
                                     command: CommandId::new("grid.toggle-checkbox"),
@@ -584,6 +627,11 @@ pub(super) fn layer(
                         }>
                         {inside}
                     </button>
+                    {move || outlined().filter(|rect| rect.width != width || rect.height != height).map(|rect| view! {
+                        <span class="dna-object-outline" aria-hidden="true" style:left=pixels(rect.x) style:top=pixels(rect.y)
+                            style:width=pixels(rect.width) style:height=pixels(rect.height)></span>
+                    })}
+                    {handles}
                 })
             }).collect();
             if fragments.is_empty() {
@@ -593,7 +641,10 @@ pub(super) fn layer(
             panes.push(view! {
                 <div class="dna-sheet-objects" data-object-pane=pane
                     style:left=pane_left style:top=pane_top
-                    style:width=pixels(column.extent) style:height=pixels(row.extent)>
+                    style:width=pixels(column.extent) style:height=pixels(row.extent)
+                    on:pointermove=move |event| object_drag::pulls(session, &event)
+                    on:pointerup=move |event| object_drag::release(session, &event)
+                    on:pointercancel=move |_| { object_drag::cancel(session); }>
                     {fragments.collect_view()}
                 </div>
             });
