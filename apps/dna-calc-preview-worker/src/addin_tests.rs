@@ -247,3 +247,111 @@ fn a_watching_page_hears_each_step() {
     page.enter(1, "=1+1");
     assert!(told().is_empty(), "an entry is no news of the add-ins");
 }
+
+/// Native-only: outside a browser the script runs on QuickJS; the page's own engine is in the browser smoke.
+#[cfg(not(target_arch = "wasm32"))]
+mod office {
+    use super::*;
+    use calc_js_host::{ExecLimits, QuickJs};
+
+    /// The probe add-in of `dnacalc serve`, its folder zipped: a manifest, a script and its metadata.
+    const PROBE: &[u8] = include_bytes!("../../dna-calc-preview/tests/fixtures/office-probe.zip");
+    const METADATA: &str = r#"{"functions":[{"id":"ADD","name":"ADD","parameters":[{"name":"a"},{"name":"b"}],"result":{}}]}"#;
+
+    fn page() -> Page {
+        let page = Page::open();
+        page.hosted.run_worker_addins(
+            || Box::new(QuickJs::new(ExecLimits::default())),
+            |_| Err("no Worker here".into()),
+        );
+        page
+    }
+
+    fn zip(files: &[(&str, &str)]) -> Vec<u8> {
+        let files: Vec<_> = files.iter().map(|(name, text)| (*name, text.as_bytes())).collect();
+        calc_doc::new_archive(&files).unwrap()
+    }
+
+    #[test]
+    fn a_page_loads_an_office_add_in_beside_a_vba_one() {
+        let page = page();
+        assert_eq!(page.list().way(AddinKind::Office), Some(&AddinWay::Send));
+        page.enter(1, "=Probe.DOUBLE(21)");
+        page.enter(2, "=Twice(A1)");
+        let office = page.load("Probe.zip", PROBE);
+        let loaded = page.list().addins.remove(0);
+        assert_eq!((loaded.state, loaded.kind), (AddinState::Loaded, AddinKind::Office), "{loaded:?}");
+        assert_eq!(loaded.features.functions, ["Probe.DOUBLE"]);
+        assert!(loaded.notes[0].contains("task pane"), "{loaded:?}");
+        assert_eq!(page.shown(1), "42");
+        let vba = page.load("Tools.xlam", &xlam(TWICE));
+        assert_eq!((page.shown(1), page.shown(2)), ("42".into(), "84".into()));
+
+        page.ask(AddinCommand::Unload { id: vba }).unwrap();
+        page.hosted.serve_addins();
+        assert!(page.shown(1) == "42" && page.shown(2).contains("Name"));
+        page.ask(AddinCommand::Unload { id: office }).unwrap();
+        page.hosted.serve_addins();
+        assert!(page.shown(1).contains("Name"), "{}", page.shown(1));
+    }
+
+    #[test]
+    fn a_windows_xll_is_refused_before_anyone_approves_it() {
+        let page = page();
+        assert_eq!(page.list().way(AddinKind::Xll), Some(&AddinWay::Send));
+        assert!(page.offer("Fast.xll", b"MZ".to_vec()).unwrap_err().contains("Windows program file"));
+        assert!(page.list().addins.is_empty());
+    }
+
+    #[test]
+    fn a_script_with_its_metadata_needs_no_manifest() {
+        let page = page();
+        let script = "CustomFunctions.associate('ADD', (a, b) => a + b)";
+        page.load("Sums.zip", &zip(&[("Sums.js", script), ("Sums.json", METADATA)]));
+        page.enter(1, "=Sums.ADD(2,3)");
+        assert_eq!(page.shown(1), "5");
+        // A second copy of the same functions is refused, and the first keeps working.
+        page.load("Again.zip", &zip(&[("Sums.js", script), ("Sums.json", METADATA)]));
+        let again = page.list().addins.remove(1);
+        assert_eq!(again.state, AddinState::Failed);
+        assert!(again.error.as_ref().unwrap().contains("same name"), "{again:?}");
+        page.enter(2, "=Sums.ADD(4,5)");
+        assert_eq!(page.shown(2), "9");
+    }
+
+    #[test]
+    fn an_office_add_in_that_cannot_run_says_why() {
+        let page = page();
+        page.offer("Probe.zip", PROBE.to_vec()).unwrap();
+        page.hosted.serve_addins();
+        assert!(page.list().addins[0].error.as_ref().unwrap().contains("Macro security is Off"));
+        let pane = r#"<OfficeApp><Id>1</Id><Version>1.0</Version><DisplayName DefaultValue="P"/><Hosts><Host Name="Workbook"/></Hosts>
+            <DefaultSettings><SourceLocation DefaultValue="pane.html"/></DefaultSettings></OfficeApp>"#;
+        for (name, file, reason) in [
+            ("manifest.xml", b"<OfficeApp/>".to_vec(), "Choose the add-in's .zip"),
+            ("Empty.zip", zip(&[("readme.txt", "")]), "needs the add-in's manifest"),
+            ("Alone.zip", zip(&[("Sums.js", "")]), "Sums.json is not in the .zip"),
+            ("Pane.zip", zip(&[("manifest.xml", pane)]), "no worksheet functions"),
+            ("Throws.zip", zip(&[("Sums.js", "throw new Error('no licence')"), ("Sums.json", METADATA)]), "custom function registration"),
+        ] {
+            let id = page.load(name, &file);
+            let failed = page.list().addins.into_iter().find(|addin| addin.id == id).unwrap();
+            assert_eq!(failed.state, AddinState::Failed, "{name}");
+            assert!(failed.error.as_ref().unwrap().contains(reason), "{name}: {failed:?}");
+        }
+    }
+
+    #[test]
+    fn the_manifest_names_files_beside_itself_only() {
+        let page = page();
+        let manifest = String::from_utf8(
+            calc_doc::archive_files(PROBE.to_vec(), &Default::default()).unwrap().remove(0).1).unwrap();
+        for address in ["https://example.com/Probe.js", "../Probe.js", "/Probe.js"] {
+            let id = page.load("Probe.zip", &zip(&[("manifest.xml", &manifest.replace("\"Probe.js\"", &format!("\"{address}\"")))]));
+            let failed = page.list().addins.remove(0);
+            assert!(failed.error.as_ref().unwrap().contains("must name files in the .zip"), "{address}: {failed:?}");
+            page.ask(AddinCommand::Remove { id }).unwrap();
+            page.hosted.serve_addins();
+        }
+    }
+}

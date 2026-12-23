@@ -15,6 +15,34 @@ pub(crate) struct CacheSource<'a> {
 }
 
 /// `chart` with the cache of every series reference that names cells of the workbook refreshed.
+/// `after` with the values of the cells it reads and `before`, the same chart in the file, did not.
+pub(crate) fn refilled(before: &Chart, after: &Chart, source: &CacheSource<'_>) -> Chart {
+    let mut chart = filled(after, source);
+    for ((plot, plain), old) in chart.plots.iter_mut().zip(&after.plots).zip(&before.plots) {
+        for (at, (series, plain)) in plot.series.iter_mut().zip(&plain.series).enumerate() {
+            let old = if plot.kind.starts_with("cx:") { old.series.get(at) } else { old.series.iter().find(|old| old.index == plain.index) };
+            let Some(old) = old else { continue };
+            let mut same = true;
+            for (data, plain, old) in [
+                (&mut series.name, &plain.name, &old.name),
+                (&mut series.categories, &plain.categories, &old.categories),
+                (&mut series.values, &plain.values, &old.values),
+                (&mut series.bubble_sizes, &plain.bubble_sizes, &old.bubble_sizes),
+            ] {
+                if plain == old {
+                    data.clone_from(plain);
+                } else {
+                    same = false;
+                }
+            }
+            if same {
+                series.outer_levels.clone_from(&plain.outer_levels);
+            }
+        }
+    }
+    chart
+}
+
 pub(crate) fn filled(chart: &Chart, source: &CacheSource<'_>) -> Chart {
     let mut chart = chart.clone();
     let layouts = chart.plot_visible_only.then(|| source.model.definitions().visible_axis_layouts());

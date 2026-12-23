@@ -54,6 +54,272 @@ fn labels(labels: &ChartLabels) -> String {
     )
 }
 
+/// A `cx:title` that says `title` in the look the chart gives it.
+fn title_xml(chart: &Chart, title: &str) -> String {
+    format!(
+        "<cx:title pos=\"t\" align=\"ctr\" overlay=\"0\"><cx:tx><cx:txData><cx:v>{}</cx:v></cx:txData></cx:tx>{}</cx:title>",
+        plain(title),
+        title_text(chart, title)
+    )
+}
+
+fn legend_xml(at: &str) -> String {
+    format!("<cx:legend pos=\"{at}\" align=\"ctr\" overlay=\"0\"/>")
+}
+
+/// A series' name.
+fn name_xml(name: &ChartData) -> String {
+    let text = name.cache.first().cloned().flatten().unwrap_or_default();
+    format!("<cx:tx><cx:txData>{}<cx:v>{}</cx:v></cx:txData></cx:tx>", reference(name, false), plain(&text))
+}
+
+/// The cells of every series, numbered in their order.
+fn data_xml(plot: &ChartPlot) -> String {
+    let size = if matches!(plot.kind.as_str(), "cx:treemap" | "cx:sunburst") { "size" } else { "val" };
+    let first = plot.series.first().and_then(|series| series.values.as_ref()?.formula.as_deref());
+    let row = first.is_some_and(along_row);
+    let mut out = String::from("<cx:chartData>");
+    for (id, series) in plot.series.iter().enumerate() {
+        out += &format!("<cx:data id=\"{id}\">");
+        if let Some(data) = &series.categories {
+            out += &format!("<cx:strDim type=\"cat\">{}{}", reference(data, row), level(&data.cache, false));
+            for outer in &series.outer_levels {
+                out += &level(outer, false);
+            }
+            out += "</cx:strDim>";
+        }
+        if let Some(data) = &series.values {
+            out += &format!("<cx:numDim type=\"{size}\">{}{}</cx:numDim>", reference(data, row), level(&data.cache, true));
+        }
+        out += "</cx:data>";
+    }
+    out + "</cx:chartData>"
+}
+
+/// Series `id` of the plot, and the line of a Pareto that goes with it.
+fn series_xml(chart: &Chart, plot: &ChartPlot, id: usize) -> String {
+    let series = &plot.series[id];
+    let layout_id = plot.kind.trim_start_matches("cx:");
+    let mut out = format!("<cx:series layoutId=\"{layout_id}\" uniqueId=\"{}\">", create::guid(chart, series.unique_id.unwrap_or(series.index)));
+    if let Some(name) = &series.name {
+        out += &name_xml(name);
+    }
+    if let Some(own) = &series.labels {
+        out += &labels(own);
+    }
+    out += &format!("<cx:dataId val=\"{id}\"/>{}", layout(plot, series));
+    if plot.pareto {
+        out += "<cx:axisId val=\"1\"/>";
+    }
+    out += "</cx:series>";
+    if plot.pareto {
+        // The line's identity is past those the series can take.
+        out += &format!(
+            "<cx:series layoutId=\"paretoLine\" ownerIdx=\"{id}\" uniqueId=\"{}\"><cx:axisId val=\"2\"/></cx:series>",
+            create::guid(chart, 0x1000_0000 + series.index)
+        );
+    }
+    out
+}
+
+/// Whether an edit gives a chart of 2016 other cells.
+pub(super) fn new_data(before: &Chart, after: &Chart) -> bool {
+    let cells = |chart: &Chart| -> Vec<_> {
+        chart.plots.iter().flat_map(|plot| &plot.series)
+            .map(|series| (series.categories.clone(), series.values.clone(), series.outer_levels.clone())).collect()
+    };
+    is_modern(before) && cells(before) != cells(after)
+}
+
+/// Refuses what [`edit`] cannot change in a part the file holds.
+pub(super) fn check_edit(before: &Chart, after: &Chart) -> Result<(), SaveRefusal> {
+    let fail = |s: &str| SaveRefusal::ChartNotModelled { part: before.part.clone(), detail: s.into(), owner: "dc-zjsg" };
+    let ([old], [new]) = (before.plots.as_slice(), after.plots.as_slice()) else {
+        return Err(fail("A chart of this kind has one plot"));
+    };
+    let mut same = after.clone();
+    (same.anchor, same.hidden) = (before.anchor, before.hidden);
+    same.name.clone_from(&before.name);
+    same.title.clone_from(&before.title);
+    same.auto_title_deleted = before.auto_title_deleted;
+    same.legend.clone_from(&before.legend);
+    if after.title.is_none() {
+        same.element_text.clone_from(&before.element_text);
+    }
+    same.plots[0].series.clone_from(&old.series);
+    if same != *before {
+        return Err(fail("Of a chart of this kind in a file only the title, the legend, the labels and the data can be changed"));
+    }
+    if after.legend.as_deref().is_some_and(|at| !matches!(at, "r" | "l" | "t" | "b")) {
+        return Err(fail("Choose a supported legend position"));
+    }
+    if new.series.is_empty() || new.series.len() > 255 || new.series.iter().any(|series| series.values.is_none()) {
+        return Err(fail("Each series needs a values range"));
+    }
+    for (at, series) in new.series.iter().enumerate() {
+        let mut same = series.clone();
+        let fresh = ChartSeries { index: series.index, unique_id: series.unique_id, ..Default::default() };
+        let held = old.series.get(at).unwrap_or(&fresh);
+        same.name.clone_from(&held.name);
+        same.categories.clone_from(&held.categories);
+        same.values.clone_from(&held.values);
+        same.outer_levels.clone_from(&held.outer_levels);
+        same.labels.clone_from(&held.labels);
+        same.show_values = held.show_values;
+        same.value_labels_source_linked = held.value_labels_source_linked;
+        if same != *held {
+            return Err(fail("Series of a chart of this kind can change their data and labels alone"));
+        }
+    }
+    Ok(())
+}
+
+/// The part the file holds with the title, the legend, the labels and the data of `after`. All else stays as it is.
+pub(super) fn edit(xml: &XmlPart, before: &Chart, after: &Chart) -> Result<Vec<u8>, SaveRefusal> {
+    if !same_prefixes(xml) {
+        return Err(Reader::new(xml).invalid("The part names its elements in a way that is not modelled (dc-zjsg)"));
+    }
+    let (old, new) = (&before.plots[0], &after.plots[0]);
+    let replaced = new_data(before, after);
+    let titled = before.title != after.title;
+    let mut patches: Vec<Patch> = Vec::new();
+    let mut reader = Reader::new(xml);
+    let mut path: Vec<String> = Vec::new();
+    let (mut title_seen, mut legend_seen, mut data_seen) = (false, false, false);
+    // The series that is read, with what it says and the place for labels.
+    let mut at = 0;
+    let mut inside = false;
+    let (mut named, mut labelled) = (false, false);
+    let mut last = None;
+    while let Some((event, span)) = reader.next()? {
+        match event {
+            XmlEvent::Start(e) if e.name.namespace.as_deref() == Some(CX) => {
+                let name = e.name.local.as_str();
+                let parent = path.last().map_or("", String::as_str);
+                match (parent, name) {
+                    ("chartSpace", "chartData") if replaced => {
+                        data_seen = true;
+                        let end = reader.element_end()?;
+                        patches.push(((span.0, end), data_xml(new).into_bytes()));
+                        continue;
+                    }
+                    ("chart", "title") => {
+                        title_seen = true;
+                        let end = reader.element_end()?;
+                        if titled {
+                            let fresh = after.title.as_deref().map_or_else(String::new, |title| title_xml(after, title));
+                            patches.push(((span.0, end), fresh.into_bytes()));
+                        }
+                        continue;
+                    }
+                    ("chart", "plotArea") if !title_seen && titled => {
+                        if let Some(title) = after.title.as_deref() {
+                            patches.push(((span.0, span.0), title_xml(after, title).into_bytes()));
+                        }
+                    }
+                    ("chart", "legend") => {
+                        legend_seen = true;
+                        let end = reader.element_end()?;
+                        if before.legend != after.legend {
+                            let fresh = after.legend.as_deref().map_or_else(String::new, legend_xml);
+                            patches.push(((span.0, end), fresh.into_bytes()));
+                        }
+                        continue;
+                    }
+                    ("plotAreaRegion", "series") if e.attribute("layoutId").as_deref() == Some("paretoLine") => {
+                        let end = reader.element_end()?;
+                        if at > new.series.len() {
+                            patches.push(((span.0, end), Vec::new()));
+                        }
+                        last = Some(end);
+                        continue;
+                    }
+                    ("plotAreaRegion", "series") => {
+                        at += 1;
+                        if at > new.series.len() {
+                            let end = reader.element_end()?;
+                            patches.push(((span.0, end), Vec::new()));
+                            continue;
+                        }
+                        (inside, named, labelled) = (true, false, false);
+                    }
+                    ("series", child) if inside => {
+                        let (held, series) = (&old.series[at - 1], &new.series[at - 1]);
+                        let end = reader.element_end()?;
+                        if child == "tx" {
+                            named = true;
+                            if held.name != series.name {
+                                let fresh = series.name.as_ref().map_or_else(String::new, name_xml);
+                                patches.push(((span.0, end), fresh.into_bytes()));
+                            }
+                        } else if !named {
+                            named = true;
+                            if let Some(name) = series.name.as_ref().filter(|_| held.name.is_none()) {
+                                patches.push(((span.0, span.0), name_xml(name).into_bytes()));
+                            }
+                        }
+                        let fresh = || series.labels.as_ref().map_or_else(String::new, labels);
+                        if child == "dataLabels" {
+                            labelled = true;
+                            if held.labels != series.labels {
+                                patches.push(((span.0, end), fresh().into_bytes()));
+                            }
+                        } else if !labelled && matches!(child, "dataId" | "layoutPr" | "axisId" | "extLst") {
+                            labelled = true;
+                            if held.labels != series.labels {
+                                patches.push(((span.0, span.0), fresh().into_bytes()));
+                            }
+                        }
+                        if child == "dataId" && replaced {
+                            patches.push(((span.0, end), format!("<cx:dataId val=\"{}\"/>", at - 1).into_bytes()));
+                        }
+                        continue;
+                    }
+                    _ => {}
+                }
+                path.push(e.name.local.to_string());
+            }
+            XmlEvent::Start(_) => {
+                reader.element_end()?;
+            }
+            XmlEvent::End(_) => {
+                match path.pop().as_deref() {
+                    Some("series") => (inside, last) = (false, Some(span.1)),
+                    Some("chart") if !legend_seen => {
+                        if let Some(at) = after.legend.as_deref() {
+                            patches.push(((span.0, span.0), legend_xml(at).into_bytes()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    if at != old.series.len() || replaced && !data_seen {
+        return Err(reader.invalid("The chart's series are not where they were read (dc-zjsg)"));
+    }
+    if new.series.len() > old.series.len() {
+        let place = last.ok_or_else(|| reader.invalid("The chart has no series to stand beside (dc-zjsg)"))?;
+        let added: String = (old.series.len()..new.series.len()).map(|id| series_xml(after, new, id)).collect();
+        patches.push(((place, place), added.into_bytes()));
+    }
+    patches.sort_by_key(|(span, _)| (span.0, span.1));
+    let mut splice = Splice::new(xml.bytes());
+    for (span, bytes) in patches {
+        splice.replace(span, &bytes);
+    }
+    Ok(splice.finish())
+}
+
+/// Whether the part names the namespaces of `fresh` elements as they do. Excel refuses the workbook when an element
+/// inside the part names them again (Excel 16.0.20625, dc-zjsg.6), so a part with other names is not edited.
+fn same_prefixes(xml: &XmlPart) -> bool {
+    let text = String::from_utf8_lossy(xml.bytes());
+    let Some(root) = text.find("chartSpace").and_then(|at| text[at..].split('>').next()) else { return false };
+    text.contains("<cx:chartSpace") && root.contains(&format!("xmlns:cx=\"{CX}\"")) && root.contains(&format!("xmlns:a=\"{A}\""))
+}
+
 /// What a kind's series says of its layout.
 fn layout(plot: &ChartPlot, series: &ChartSeries) -> String {
     let flag = |on: bool| u8::from(on);
@@ -128,47 +394,13 @@ pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
         return Err(fail("Choose a supported legend position"));
     }
     let hierarchy = matches!(layout_id, "treemap" | "sunburst");
-    let size = if hierarchy { "size" } else { "val" };
-    let row = plot.series[0].values.as_ref().and_then(|data| data.formula.as_deref()).is_some_and(along_row);
-    let mut out = format!("<cx:chartSpace xmlns:a=\"{A}\" xmlns:r=\"{REL}\" xmlns:cx=\"{CX}\"><cx:chartData>");
-    for (id, series) in plot.series.iter().enumerate() {
-        out += &format!("<cx:data id=\"{id}\">");
-        if let Some(data) = &series.categories {
-            out += &format!("<cx:strDim type=\"cat\">{}{}", reference(data, row), level(&data.cache, false));
-            for outer in &series.outer_levels {
-                out += &level(outer, false);
-            }
-            out += "</cx:strDim>";
-        }
-        let data = series.values.as_ref().expect("checked above");
-        out += &format!("<cx:numDim type=\"{size}\">{}{}</cx:numDim></cx:data>", reference(data, row), level(&data.cache, true));
-    }
-    out += "</cx:chartData><cx:chart>";
+    let mut out = format!("<cx:chartSpace xmlns:a=\"{A}\" xmlns:r=\"{REL}\" xmlns:cx=\"{CX}\">{}<cx:chart>", data_xml(plot));
     if let Some(title) = &chart.title {
-        out += &format!("<cx:title pos=\"t\" align=\"ctr\" overlay=\"0\"><cx:tx><cx:txData><cx:v>{}</cx:v></cx:txData></cx:tx>{}</cx:title>", plain(title), title_text(chart, title));
+        out += &title_xml(chart, title);
     }
     out += "<cx:plotArea><cx:plotAreaRegion>";
-    for (id, series) in plot.series.iter().enumerate() {
-        out += &format!("<cx:series layoutId=\"{layout_id}\" uniqueId=\"{}\">", create::guid(chart, series.unique_id.unwrap_or(series.index)));
-        if let Some(name) = &series.name {
-            let text = name.cache.first().cloned().flatten().unwrap_or_default();
-            out += &format!("<cx:tx><cx:txData>{}<cx:v>{}</cx:v></cx:txData></cx:tx>", reference(name, false), plain(&text));
-        }
-        if let Some(own) = &series.labels {
-            out += &labels(own);
-        }
-        out += &format!("<cx:dataId val=\"{id}\"/>{}", layout(plot, series));
-        if plot.pareto {
-            out += "<cx:axisId val=\"1\"/>";
-        }
-        out += "</cx:series>";
-        if plot.pareto {
-            // The line's identity is past those the series can take.
-            out += &format!(
-                "<cx:series layoutId=\"paretoLine\" ownerIdx=\"{id}\" uniqueId=\"{}\"><cx:axisId val=\"2\"/></cx:series>",
-                create::guid(chart, 0x1000_0000 + series.index)
-            );
-        }
+    for id in 0..plot.series.len() {
+        out += &series_xml(chart, plot, id);
     }
     out += "</cx:plotAreaRegion>";
     if !hierarchy {
@@ -185,7 +417,7 @@ pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     }
     out += "</cx:plotArea>";
     if let Some(at) = &chart.legend {
-        out += &format!("<cx:legend pos=\"{at}\" align=\"ctr\" overlay=\"0\"/>");
+        out += &legend_xml(at);
     }
     out += "</cx:chart>";
     let looks = colour::fresh_fill(chart.area_fill.as_deref(), &chart.area_border);

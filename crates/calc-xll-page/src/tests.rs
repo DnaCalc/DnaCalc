@@ -1,0 +1,275 @@
+//! The host's side against a stand-in add-in, which speaks the bytes `guest.js` speaks. The real one runs in
+//! the page's browser smoke (`page_xll.c`).
+
+use crate::wire::{In, Out};
+use crate::{AddinLink, PageXll, Serve};
+use calc_fml::CallableTable;
+use calc_func::{ReferenceRead, UserFunctionContext};
+use calc_value::{CalcValue, CellKey, ExcelText, GridArea, IdAllocator, ReferenceLike, SheetId, WorksheetErrorCode};
+use calc_xll_values::*;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+fn text(text: &str) -> CalcValue {
+    CalcValue::text(ExcelText::from_interop_assignment(text))
+}
+
+/// One `Excel12` call as an add-in makes it: the status, and the result's bytes.
+fn excel12(serve: &mut dyn FnMut(&[u8]) -> Vec<u8>, function: i32, args: &[Vec<u8>]) -> (i32, Vec<u8>) {
+    let mut call = Out::default();
+    call.i32(function);
+    call.u8(1);
+    call.u32(args.len() as u32);
+    call.0.extend(args.concat());
+    let answer = serve(&call.0);
+    let mut answer = In(&answer);
+    let status = answer.i32().unwrap();
+    let result = if answer.u8().unwrap() == 1 { answer.0.to_vec() } else { Vec::new() };
+    (status, result)
+}
+
+fn plain(value: &CalcValue) -> Vec<u8> {
+    let mut out = Out::default();
+    out.value(value, &mut SheetMap::default()).unwrap();
+    out.0
+}
+
+fn name(text: &mut In) -> String {
+    let count = text.u32().unwrap() as usize;
+    let (units, rest) = text.0.split_at(2 * count);
+    text.0 = rest;
+    String::from_utf16(&units.chunks_exact(2).map(|u| u16::from_le_bytes([u[0], u[1]])).collect::<Vec<_>>()).unwrap()
+}
+
+type Functions = &'static [(&'static str, &'static str)];
+
+/// Registers its functions in xlAutoOpen. A procedure's name says what it does.
+struct StandIn {
+    functions: Functions,
+    /// The arguments the last function was called with.
+    given: RefCell<Vec<u8>>,
+    /// What the calls it made from its functions answered.
+    answers: RefCell<Vec<(i32, Vec<u8>)>>,
+}
+
+impl StandIn {
+    fn new(functions: Functions) -> Rc<Self> {
+        Rc::new(Self { functions, given: RefCell::default(), answers: RefCell::default() })
+    }
+}
+
+impl AddinLink for StandIn {
+    fn request(&self, request: &[u8], serve: Serve<'_>) -> Result<Vec<u8>, String> {
+        let mut request = In(request);
+        let op = request.u8().unwrap();
+        let procedure = name(&mut request);
+        if op == 0 {
+            return Ok(vec![u8::from(self.functions.iter().any(|(own, _)| *own == procedure))]);
+        }
+        if op == 1 {
+            let mut ok = 1;
+            if procedure == "xlAutoOpen" {
+                let (_, file) = excel12(serve, XL_GET_NAME, &[]);
+                for (own, types) in self.functions {
+                    let worksheet = own.to_uppercase();
+                    let args = [file.clone(), plain(&text(own)), plain(&text(types)), plain(&text(&worksheet))];
+                    ok &= i32::from(excel12(serve, XLF_REGISTER, &args).0 == SUCCESS);
+                }
+            }
+            return Ok([vec![1], ok.to_le_bytes().to_vec()].concat());
+        }
+        for _ in 0..request.u32().unwrap() {
+            name(&mut request);
+        }
+        let args = request.0.to_vec();
+        *self.given.borrow_mut() = args.clone();
+        let answer = |reply: (i32, Vec<u8>)| {
+            self.answers.borrow_mut().push(reply.clone());
+            if reply.0 == SUCCESS { reply.1 } else { plain(&CalcValue::error(WorksheetErrorCode::NA)) }
+        };
+        Ok(match procedure.as_str() {
+            "Read" => {
+                let read = answer(excel12(serve, XL_COERCE, &[args]));
+                // Whatever an add-in asks after a cell that is not ready, it hears the same again.
+                self.answers.borrow_mut().push(excel12(serve, XLF_CALLER, &[]));
+                read
+            }
+            "Caller" => answer(excel12(serve, XLF_CALLER, &[])),
+            "Command" => answer(excel12(serve, XLC_MESSAGE, &[])),
+            "Sheet" => {
+                // An xltypeSRef that names no cells, as Excel-DNA asks for the current sheet.
+                answer(excel12(serve, XL_SHEET_ID, &[vec![11]]));
+                args
+            }
+            "Alert" => answer(excel12(serve, XL_COMMAND | 118, &[])),
+            "Nested" => answer(excel12(serve, XL_UDF, &[plain(&text("echo")), args])),
+            "Fails" => return Err("the add-in stopped working: unreachable".into()),
+            "Missing" => plain(&CalcValue::missing()),
+            _ => args,
+        })
+    }
+}
+
+/// A formula in B2 whose cells are all 7, or are not calculated yet.
+struct Formula {
+    cell: CellKey,
+    pending: bool,
+    refused: Vec<&'static str>,
+}
+
+impl Formula {
+    fn new() -> Self {
+        let sheet = IdAllocator::<SheetId>::new().issue().unwrap();
+        Self { cell: CellKey::new(sheet, 2, 2).unwrap(), pending: false, refused: Vec::new() }
+    }
+
+    fn reference(&self) -> CalcValue {
+        CalcValue::reference(ReferenceLike::area(GridArea::cell(CellKey::new(self.cell.sheet(), 5, 3).unwrap())))
+    }
+
+    fn call(&mut self, functions: &CallableTable, function: &str, args: &[CalcValue]) -> Result<CalcValue, String> {
+        let function = functions.resolve(functions.bind(None, function).unwrap()).unwrap().clone();
+        function.call_with_context(args, self)
+    }
+}
+
+impl UserFunctionContext for Formula {
+    fn caller(&self) -> Option<CellKey> {
+        Some(self.cell)
+    }
+    fn refuse(&mut self, reason: &'static str) -> String {
+        self.refused.push(reason);
+        reason.into()
+    }
+    fn values_of(&mut self, _: &ReferenceLike) -> Result<CalcValue, String> {
+        Ok(CalcValue::number(7.))
+    }
+    fn read_reference(&mut self, reference: &ReferenceLike) -> Result<ReferenceRead, String> {
+        if self.pending { Ok(ReferenceRead::Pending) } else { self.values_of(reference).map(ReferenceRead::Value) }
+    }
+    fn worksheet_function(&mut self, name: &str, args: &[CalcValue]) -> Result<CalcValue, String> {
+        worksheet_value(name, args)
+    }
+}
+
+fn open(addin: &Rc<StandIn>) -> (PageXll, CallableTable) {
+    let xll = PageXll::open("Tools.wasm", addin.clone()).unwrap();
+    let functions = xll.functions().unwrap();
+    (xll, functions)
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_add_in_registers_its_functions_and_loses_them_when_it_closes() {
+    let addin = StandIn::new(&[("Echo", "QQ"), ("Later", ">QX")]);
+    let (xll, functions) = open(&addin);
+    assert_eq!(xll.names(), ["ECHO", "LATER"]);
+    assert!(xll.notes().iter().any(|note| note.starts_with("LATER cannot calculate in a page")), "{:?}", xll.notes());
+
+    let mut formula = Formula::new();
+    assert_eq!(formula.call(&functions, "echo", &[text("a")]).unwrap(), text("a"));
+    assert_eq!(formula.call(&functions, "_xll.ECHO", &[CalcValue::number(2.)]).unwrap(), CalcValue::number(2.));
+    // An omitted argument arrives as xltypeMissing, and a result of that type shows 0.
+    assert_eq!(formula.call(&functions, "ECHO", &[]).unwrap(), CalcValue::number(0.));
+    assert_eq!(addin.given.borrow()[0], 6);
+    assert!(formula.call(&functions, "LATER", &[]).is_err());
+    assert_eq!(formula.refused, ["an XLL invocation capability is not modelled"]);
+
+    assert!(xll.close().is_empty());
+    assert_eq!(formula.call(&functions, "ECHO", &[]).unwrap(), CalcValue::error(WorksheetErrorCode::Name));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn arguments_become_the_registered_types() {
+    let addin = StandIn::new(&[("Echo", "BB"), ("Short", "II"), ("Words", "C%C%"), ("Area", "QU")]);
+    let (_xll, functions) = open(&addin);
+    let mut formula = Formula::new();
+    let given = || addin.given.borrow().clone();
+    let bad = CalcValue::error(WorksheetErrorCode::Value);
+
+    assert_eq!(formula.call(&functions, "ECHO", &[text("12")]).unwrap(), CalcValue::number(12.));
+    let cell = formula.reference();
+    assert_eq!(formula.call(&functions, "ECHO", &[cell.clone()]).unwrap(), CalcValue::number(7.));
+    // Text that is no number, and any error, end the call before the add-in is entered.
+    addin.given.borrow_mut().clear();
+    assert_eq!(formula.call(&functions, "ECHO", &[text("x")]).unwrap(), bad);
+    assert_eq!(formula.call(&functions, "ECHO", &[CalcValue::error(WorksheetErrorCode::Div0)]).unwrap(), bad);
+    assert!(given().is_empty());
+
+    assert_eq!(formula.call(&functions, "SHORT", &[CalcValue::number(-2.9)]).unwrap(), CalcValue::number(-2.));
+    assert!(formula.call(&functions, "SHORT", &[CalcValue::number(40_000.)]).is_err());
+    assert_eq!(formula.call(&functions, "WORDS", &[CalcValue::number(1.5)]).unwrap(), text("1.5"));
+    // A reference on the caller's sheet stays one, and comes back as one.
+    assert_eq!(formula.call(&functions, "AREA", &[cell.clone()]).unwrap(), cell);
+    assert_eq!(given()[0], 10);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_reference_without_cells_still_means_the_current_sheet() {
+    let addin = StandIn::new(&[("Sheet", "QU")]);
+    let (_xll, functions) = open(&addin);
+    let mut formula = Formula::new();
+    let cell = formula.reference();
+    addin.answers.borrow_mut().clear();
+    assert_eq!(formula.call(&functions, "SHEET", &[cell]).unwrap(), formula.reference());
+    assert_eq!(addin.answers.borrow()[0].0, SUCCESS);
+    assert!(formula.refused.is_empty());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_cell_that_is_not_calculated_yet_discards_the_call() {
+    let addin = StandIn::new(&[("Read", "QU")]);
+    let (_xll, functions) = open(&addin);
+    let mut formula = Formula::new();
+    let cell = formula.reference();
+    assert_eq!(formula.call(&functions, "READ", &[cell.clone()]).unwrap(), CalcValue::number(7.));
+
+    formula.pending = true;
+    addin.answers.borrow_mut().clear();
+    assert_eq!(formula.call(&functions, "READ", &[cell]).unwrap_err(), UNCALCED_RETURN);
+    let value_error = plain(&CalcValue::error(WorksheetErrorCode::Value));
+    // The next call hears 64 too, and its result operand is left alone.
+    assert_eq!(*addin.answers.borrow(), [(UNCALCED, value_error), (UNCALCED, Vec::new())]);
+    assert!(formula.refused.is_empty());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn callbacks_answer_as_excel_does_or_refuse_the_formula() {
+    let addin = StandIn::new(&[
+        ("Echo", "QQ"),
+        ("Caller", "Q"),
+        ("Command", "Q"),
+        ("Alert", "Q#"),
+        ("Nested", "QQ"),
+        ("Fails", "Q"),
+        ("Missing", "Q"),
+    ]);
+    let (_xll, functions) = open(&addin);
+    let mut formula = Formula::new();
+    let here = CalcValue::reference(ReferenceLike::cell(formula.cell));
+    assert_eq!(formula.call(&functions, "CALLER", &[]).unwrap(), here);
+    assert_eq!(formula.call(&functions, "NESTED", &[text("in")]).unwrap(), text("in"));
+    assert_eq!(formula.call(&functions, "MISSING", &[]).unwrap(), CalcValue::number(0.));
+
+    // Excel itself denies a command to an ordinary function: status 2, and the formula keeps its result.
+    assert_eq!(formula.call(&functions, "COMMAND", &[]).unwrap(), CalcValue::error(WorksheetErrorCode::NA));
+    assert_eq!(addin.answers.borrow().last().unwrap().0, INVALID_FUNCTION);
+    assert!(formula.refused.is_empty());
+    // It serves one to a macro-type function, and a page cannot.
+    formula.call(&functions, "ALERT", &[]).unwrap();
+    assert_eq!(formula.refused, ["an XLL callback is not modelled"]);
+
+    assert_eq!(formula.call(&functions, "FAILS", &[]).unwrap_err(), "the add-in stopped working: unreachable");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn an_add_in_that_cannot_register_does_not_load() {
+    // `Q%` is no type.
+    let why = PageXll::open("Tools.wasm", StandIn::new(&[("Echo", "Q%")])).err().unwrap();
+    assert!(why.contains("could not start") && why.contains("Q%"), "{why}");
+}

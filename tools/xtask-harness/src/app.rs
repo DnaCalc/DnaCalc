@@ -226,6 +226,7 @@ pub static APPS: [App; 2] = [
         scripts: &[
             "apps/dna-calc-preview/web/worker.js",
             "apps/dna-calc-preview/web/extension-worker.js",
+            "crates/calc-js-host/src/browser_worker.js",
         ],
         files: &[],
         styles: &[
@@ -662,6 +663,10 @@ fn serve_mode(
     Ok(port)
 }
 
+/// What makes a page cross-origin isolated, so that an add-in in a Worker of its own can answer in the middle
+/// of a calculation. `deploy/caddy/headers.caddy` sends the same on the sites.
+const ISOLATED: &str = "Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\n";
+
 /// The content type of a served file, by its extension, as Caddy's types give it.
 pub(crate) fn content_type(name: &str) -> &'static str {
     match Path::new(name).extension().and_then(|e| e.to_str()) {
@@ -767,7 +772,7 @@ fn answer(
                 extra.push_str(&format!("{header}: {value}\r\n"));
             }
         }
-        None => extra.push_str("Cache-Control: no-store\r\n"),
+        None => extra.push_str(&format!("Cache-Control: no-store\r\n{ISOLATED}")),
     }
     match (name, body) {
         (Some(name), Some(body)) => {

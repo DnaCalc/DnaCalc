@@ -16,7 +16,8 @@ pub struct Tile {
 }
 
 impl Tile {
-    fn total(&self) -> f64 {
+    /// Its value, or those of all the leaves below it.
+    pub(crate) fn total(&self) -> f64 {
         if self.children.is_empty() { self.value } else { self.children.iter().map(Tile::total).sum() }
     }
 }

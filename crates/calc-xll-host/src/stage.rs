@@ -270,7 +270,7 @@ pub fn callback_name(function: i32) -> String {
     if function & XL_COMMAND != 0 {
         return format!("command {bare}");
     }
-    match crate::invoke::worksheet_name(bare) {
+    match calc_xll_values::worksheet_name(bare) {
         Some(name) => name.to_owned(),
         None => format!("function {bare}"),
     }

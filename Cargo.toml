@@ -18,6 +18,8 @@ members = [
     "crates/calc-vba",
     "crates/calc-vba-debug",
     "crates/calc-xll-abi",
+    "crates/calc-xll-values",
+    "crates/calc-xll-page",
     "crates/calc-xll-host",
     "crates/calc-object-model",
     "crates/calc-com-host",

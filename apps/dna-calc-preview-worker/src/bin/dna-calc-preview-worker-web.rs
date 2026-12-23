@@ -1,9 +1,11 @@
 #[cfg(target_arch = "wasm32")]
 mod worker {
+    use calc_js_host::{BrowserGuest, BrowserWorker, ExecLimits, JsHostError};
     use calc_skin::{Envelope, Message, Origin, Packet, Refusal, ViewId, WritePolicy, decode};
     use calc_skin_host::{Connection, SkinHost};
+    use calc_xll_page::{AddinLink, Serve};
     use dna_calc_preview_worker::Hosted;
-    use std::{rc::Rc, time::Duration};
+    use std::{cell::Cell, rc::Rc, time::Duration};
     use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::wasm_bindgen};
     use web_sys::{DedicatedWorkerGlobalScope, MessageEvent};
 
@@ -48,6 +50,76 @@ mod worker {
         (now.get_time() - now.get_timezone_offset() * 60_000.0) / 86_400_000.0 + 25_569.0
     }
 
+    /// Take add-ins that run code where the page can: each runs in a Worker of its own and a calculation waits
+    /// for it, which a browser allows only to a cross-origin-isolated page.
+    fn offer_worker_addins(hosted: &Hosted) {
+        let global = |name: &str| js_sys::Reflect::get(&js_sys::global(), &name.into()).unwrap_or(JsValue::UNDEFINED);
+        if global("crossOriginIsolated").as_bool() != Some(true) {
+            hosted.refuse_worker_addins("they need security headers that this website does not send");
+            return;
+        }
+        if let Some(script) = global("__dnaAddinWorker").as_string() {
+            BrowserWorker::serve_from(script);
+        }
+        hosted.run_worker_addins(|| Box::new(BrowserWorker::new(ExecLimits::default())), start_xll);
+    }
+
+    /// Opening an add-in compiles it; a call of one of its functions holds the workbook until it answers.
+    const XLL_START: Duration = Duration::from_secs(20);
+    const XLL_CALL: Duration = Duration::from_secs(20);
+
+    struct WorkerLink(BrowserGuest);
+
+    impl AddinLink for WorkerLink {
+        fn request(&self, request: &[u8], serve: Serve<'_>) -> Result<Vec<u8>, String> {
+            self.0.request(request, serve).map_err(told)
+        }
+    }
+
+    fn start_xll(content: &[u8]) -> Result<Rc<dyn AddinLink>, String> {
+        Ok(Rc::new(WorkerLink(BrowserGuest::load(calc_xll_page::GUEST, content, XLL_START, XLL_CALL).map_err(told)?)))
+    }
+
+    /// The fault alone: this add-in is no custom function script.
+    fn told(why: JsHostError) -> String {
+        match why {
+            JsHostError::Registration(why) | JsHostError::Execution(why) => why,
+            why => why.to_string(),
+        }
+    }
+
+    /// The Workers an add-in takes. A browser starts them only while this one is idle.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Workers {
+        None,
+        Starting,
+        /// Started, or they could not be, which loading the add-in reports.
+        Settled,
+    }
+
+    /// Whether what the page asked of its add-ins can be carried out now.
+    fn addins_ready(hosted: &Hosted, workers: &Rc<Cell<Workers>>) -> bool {
+        if !hosted.addin_worker_waits() {
+            return true;
+        }
+        match workers.get() {
+            Workers::None => {
+                workers.set(Workers::Starting);
+                let workers = workers.clone();
+                wasm_bindgen_futures::spawn_local(async move {
+                    let _ = BrowserWorker::warm(2).await;
+                    workers.set(Workers::Settled);
+                });
+                false
+            }
+            Workers::Starting => false,
+            Workers::Settled => {
+                workers.set(Workers::None);
+                true
+            }
+        }
+    }
+
     fn clock(
         scope: &DedicatedWorkerGlobalScope,
         hosted: Hosted,
@@ -60,13 +132,14 @@ mod worker {
         hosted.set_local_clock(local_serial);
         hosted.host.set_wall_clock(|| Some(local_serial()));
         let mut last = time.now();
+        let workers = Rc::new(Cell::new(Workers::None));
         let drive = Closure::<dyn FnMut()>::new({
             let scope = scope.clone();
             move || {
                 let now = time.now();
                 let elapsed = Duration::from_secs_f64((now - last).max(0.0) / 1000.0);
                 last = now;
-                let ran = hosted.serve_addins() | hosted.run_due_macro();
+                let ran = (addins_ready(&hosted, &workers) && hosted.serve_addins()) | hosted.run_due_macro();
                 if hosted.host.advance_model_clock(elapsed) || ran {
                     advance(scope.clone(), hosted.host.clone(), port.clone());
                 }
@@ -84,6 +157,7 @@ mod worker {
     pub fn start() -> Result<(), JsValue> {
         let scope: DedicatedWorkerGlobalScope = js_sys::global().dyn_into()?;
         let hosted = dna_calc_preview_worker::build(scope.navigator().language().as_deref())?;
+        offer_worker_addins(&hosted);
         let host = hosted.host.clone();
         let port = Rc::new(host.connect(
             Origin::User {

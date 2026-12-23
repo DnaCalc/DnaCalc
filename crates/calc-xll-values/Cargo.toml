@@ -1,0 +1,19 @@
+[package]
+name = "calc-xll-values"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Excel C API numbers, registration strings and value conversions, apart from any memory layout."
+
+[package.metadata.dnacalc]
+portability = "portable"
+
+[dependencies]
+calc-catalogue = { path = "../calc-catalogue" }
+calc-func = { path = "../calc-func" }
+calc-fml = { path = "../calc-fml" }
+calc-value = { path = "../calc-value" }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.67"

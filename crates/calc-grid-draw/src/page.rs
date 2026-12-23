@@ -1,7 +1,7 @@
 //! One printed page: its header and footer, the regions of cells on it, or the notes at the end of the sheet.
 
 use crate::fonts::{Fonts, Line, Style};
-use crate::list::{Color, DrawingList, Face, Item};
+use crate::list::{Color, DrawingList, Face, Item, Rect};
 use crate::sheet::Region;
 use crate::text::{self, Look, Place};
 use calc_skin::grid::Key;
@@ -160,9 +160,15 @@ fn labels(paper: &Paper<'_>, region: &Region<'_>, wide: Option<f64>, high: Optio
             return;
         }
         let line = paper.fonts.line(style, &text);
-        let clip = crate::list::Rect::between(x0, y0, x1, y1);
+        let clip = Rect::between(x0, y0, x1, y1);
         let baseline = (y0 + y1 + style.ascent() - style.descent()) / 2.;
         text::place(&line, &look, Place { x: (x0 + x1 - line.width) / 2., baseline, clip: Some(clip), turn: None, stretch: 0. }, faces, out);
+        // Excel draws a line of eight of 600 dots around each, at every scale.
+        let dot = paper.dpi / PRINTER_DPI;
+        let (wide, half) = ((8. * dot).round().max(1.), (4. * dot).round());
+        for (x, y, w, h) in [(x0, y0, x1 - x0 + wide, wide), (x0, y1, x1 - x0 + wide, wide), (x0, y0, wide, y1 - y0 + wide), (x1, y0, wide, y1 - y0 + wide)] {
+            out.push(Item::Fill { rect: Rect::between(x - half, y - half, x - half + w, y - half + h), color: [0; 3] });
+        }
     };
     if let Some(high) = high {
         let bottom = region.y(area.0.2);

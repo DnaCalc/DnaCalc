@@ -127,6 +127,9 @@ pub fn vba_addin_features(addin: &LoadedVbaAddin) -> AddinFeatures {
     AddinFeatures::of(addin.functions(), addin.addin().has_ribbon())
 }
 
+const WINDOWS_XLL: &str =
+    "An XLL is a Windows program file, and a page cannot run one. Load it in DNA Calc for Windows.";
+
 /// The routes of a program that takes its add-ins from a page.
 pub fn page_addin_routes() -> Vec<AddinRoute> {
     let refused = |reason: &str| AddinWay::Refused { reason: reason.into() };
@@ -134,7 +137,7 @@ pub fn page_addin_routes() -> Vec<AddinRoute> {
         AddinRoute { kind: AddinKind::Vba, way: AddinWay::Send },
         AddinRoute {
             kind: AddinKind::Xll,
-            way: refused("An XLL is a Windows program file, and a page cannot run one. Load it in DNA Calc for Windows."),
+            way: refused(WINDOWS_XLL),
         },
         AddinRoute {
             kind: AddinKind::Com,
@@ -210,11 +213,11 @@ pub fn addin_kind(name: &str) -> Option<AddinKind> {
     let ends = |kinds: &[&str]| kinds.iter().any(|kind| name.ends_with(kind));
     if is_vba_addin(&name) {
         Some(AddinKind::Vba)
-    } else if ends(&[".xll", ".so"]) || name.contains(".so.") {
+    } else if ends(&[".xll", ".so", ".wasm"]) || name.contains(".so.") {
         Some(AddinKind::Xll)
     } else if ends(&[".dll"]) {
         Some(AddinKind::Com)
-    } else if ends(&[".xml"]) {
+    } else if ends(&[".xml", ".zip"]) {
         Some(AddinKind::Office)
     } else {
         None
@@ -292,6 +295,13 @@ impl AddinDesk {
         !self.books.borrow().asks.is_empty()
     }
 
+    /// The kind of the add-in that the next [`AddinDesk::serve`] loads, if loading one is what it does.
+    pub fn next_load(&self) -> Option<AddinKind> {
+        let books = self.books.borrow();
+        let Some(Ask::Load { id, .. }) = books.asks.front() else { return None };
+        books.entries.iter().find(|entry| entry.summary.id == *id).map(|entry| entry.summary.kind)
+    }
+
     /// Take a command. It is carried out at the next [`AddinDesk::serve`].
     pub fn ask(&self, command: AddinCommand, policy: MacroPolicy) -> Result<(), String> {
         let mut books = self.books.borrow_mut();
@@ -337,9 +347,11 @@ impl AddinDesk {
     /// Take an add-in's file from a page, to list it and load it.
     pub fn offer(&self, name: String, content: Vec<u8>, policy: MacroPolicy) -> Result<(), String> {
         let kind = addin_kind(&name)
-            .ok_or_else(|| format!("{name} is not an add-in file. Choose a file that ends in .xlam or .xla."))?;
+            .ok_or_else(|| format!("{name} is not an add-in file. Choose a file that ends in .xlam or .xla, an Office Add-in's .zip, or an add-in rebuilt as a .wasm file."))?;
         let mut books = self.books.borrow_mut();
         match books.routes.iter().find(|route| route.kind == kind).map(|route| &route.way) {
+            // A page runs an XLL that was rebuilt for a browser, and its Windows form can only be refused.
+            Some(AddinWay::Send) if kind == AddinKind::Xll && content.starts_with(b"MZ") => return Err(WINDOWS_XLL.into()),
             Some(AddinWay::Send) => {}
             Some(AddinWay::Refused { reason }) => return Err(reason.clone()),
             _ => return Err("This program takes this add-in from its own computer, not from a page.".into()),

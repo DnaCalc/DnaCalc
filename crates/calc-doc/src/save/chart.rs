@@ -170,6 +170,52 @@ pub(crate) fn source(
     source_with_xml(package, base, before, after, None)
 }
 
+/// One frame of one drawing of one worksheet shows the chart, so an edit of its part changes nothing else.
+fn check_one_frame(package: &Package, before: &Chart) -> Result<(), SaveRefusal> {
+    let invalid = |detail: &str| SaveRefusal::ChartNotModelled {
+        part: before.part.clone(),
+        detail: detail.into(),
+        owner: "dc-zjsg",
+    };
+    let drawings: Vec<&str> = package
+        .parts()
+        .iter()
+        .flat_map(|part| {
+            package
+                .relationships_of(Some(part.name()))
+                .into_iter()
+                .flat_map(|rels| rels.items())
+                .filter(move |r| {
+                    (r.kind.ends_with("/chart") || r.kind.ends_with("/chartEx"))
+                        && r.resolved.as_deref() == Some(before.part.as_str())
+                })
+                .map(move |_| part.name())
+        })
+        .collect();
+    if drawings.len() != 1 {
+        return Err(invalid(
+            "Editing a chart part shared by drawing frames is not modelled",
+        ));
+    }
+    let owners = package
+        .parts()
+        .iter()
+        .flat_map(|part| {
+            package
+                .relationships_of(Some(part.name()))
+                .into_iter()
+                .flat_map(|rels| rels.items())
+        })
+        .filter(|r| r.resolved.as_deref() == Some(drawings[0]))
+        .count();
+    if owners != 1 {
+        return Err(invalid(
+            "Editing a drawing part shared by worksheets is not modelled",
+        ));
+    }
+    Ok(())
+}
+
 fn source_with_xml(
     package: &Package,
     base: &ModelRoot,
@@ -183,6 +229,13 @@ fn source_with_xml(
         owner: "dc-zjsg",
     };
     check_unique_chart_part(base, &before.part)?;
+    if modern::is_modern(before) {
+        modern::check_edit(before, after)?;
+        check_one_frame(package, before)?;
+        let original = read_part(package, &before.part)?;
+        let xml = rewritten.map(|bytes| original.with_bytes(bytes.to_vec())).unwrap_or(original);
+        return modern::edit(&xml, before, after);
+    }
     let mut retained = after.clone();
     retained.anchor = before.anchor;
     retained.name = before.name.clone();
@@ -253,10 +306,14 @@ fn source_with_xml(
         if !matches!(
             old.kind.as_str(),
             "barChart" | "lineChart" | "areaChart" | "pieChart" | "doughnutChart" | "scatterChart"
+                | "radarChart" | "bubbleChart" | "stockChart"
         ) {
             return Err(invalid(
                 "Editing this plot's series is not modelled (dc-zjsg)",
             ));
+        }
+        if old.kind == "stockChart" && new.series.len() != old.series.len() {
+            return Err(invalid("A stock chart keeps its number of series (dc-zjsg)"));
         }
         let mut indices = std::collections::BTreeSet::new();
         if new.series.is_empty() || !new.series.iter().all(|s| indices.insert(s.index)) {
@@ -287,6 +344,9 @@ fn source_with_xml(
                 keep.name = original.name.clone();
                 keep.categories = original.categories.clone();
                 keep.values = original.values.clone();
+                if old.kind == "bubbleChart" {
+                    keep.bubble_sizes = original.bubble_sizes.clone();
+                }
                 keep.fill = original.fill.clone();
                 keep.line = original.line.clone();
                 keep.labels = original.labels.clone();
@@ -385,6 +445,18 @@ fn source_with_xml(
         retained.log_base = old.log_base.clone();
         retained.title = old.title.clone();
         retained.number_format = old.number_format.clone();
+        // Bars stand between the marks of their axis.
+        if new.cross_between.as_deref() == Some("between") {
+            retained.cross_between.clone_from(&old.cross_between);
+        }
+        // Gridlines come and go; those that stay keep their look.
+        if old.major_gridlines.is_some() != new.major_gridlines.is_some() {
+            retained.major_gridlines.clone_from(&old.major_gridlines);
+            retained.major_gridline_color.clone_from(&old.major_gridline_color);
+        }
+        if old.minor_gridlines.is_some() != new.minor_gridlines.is_some() {
+            retained.minor_gridlines.clone_from(&old.minor_gridlines);
+        }
         if retained != *old || (settings && old.kind != "valAx") {
             return Err(invalid(
                 "Only retained value-axis scale, bounds, units and direction can be edited (dc-zjsg)",
@@ -461,42 +533,7 @@ fn source_with_xml(
             "The chart title contains unsupported text or exceeds 32,767 UTF-16 units",
         ));
     }
-    let drawings: Vec<&str> = package
-        .parts()
-        .iter()
-        .flat_map(|part| {
-            package
-                .relationships_of(Some(part.name()))
-                .into_iter()
-                .flat_map(|rels| rels.items())
-                .filter(move |r| {
-                    r.kind.ends_with("/chart")
-                        && r.resolved.as_deref() == Some(before.part.as_str())
-                })
-                .map(move |_| part.name())
-        })
-        .collect();
-    if drawings.len() != 1 {
-        return Err(invalid(
-            "Editing a chart part shared by drawing frames is not modelled",
-        ));
-    }
-    let owners = package
-        .parts()
-        .iter()
-        .flat_map(|part| {
-            package
-                .relationships_of(Some(part.name()))
-                .into_iter()
-                .flat_map(|rels| rels.items())
-        })
-        .filter(|r| r.resolved.as_deref() == Some(drawings[0]))
-        .count();
-    if owners != 1 {
-        return Err(invalid(
-            "Editing a drawing part shared by worksheets is not modelled",
-        ));
-    }
+    check_one_frame(package, before)?;
     let original = read_part(package, &before.part)?;
     let xml = rewritten
         .map(|bytes| original.with_bytes(bytes.to_vec()))
@@ -592,6 +629,40 @@ fn tx(title: &str, lang: Option<&str>) -> Vec<u8> {
     }
 }
 
+/// `tx` in the look of `defRPr`, an element of the same part.
+fn styled_tx(title: &str, look: &str) -> Vec<u8> {
+    let run = look.replacen("defRPr", "rPr", 1);
+    let run = run.strip_suffix("defRPr>").map_or(run.clone(), |body| format!("{body}rPr>"));
+    let text = plain_text(title);
+    format!("<c:tx xmlns:c=\"{C}\" xmlns:a=\"{A}\"><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr>{look}</a:pPr><a:r>{run}<a:t>{text}</a:t></a:r></a:p></c:rich></c:tx>").into_bytes()
+}
+
+/// The `a:defRPr` that the `c:txPr` of the first chart element ending in `name` states, as the part writes it.
+fn held_look(xml: &XmlPart, name: &str) -> Result<Option<String>, SaveRefusal> {
+    let mut reader = Reader::new(xml);
+    let mut path: Vec<String> = Vec::new();
+    while let Some((event, span)) = reader.next()? {
+        match event {
+            XmlEvent::Start(e) => {
+                let stated = e.name.is(A, "defRPr") && {
+                    let above: Vec<&str> = path.iter().rev().take(4).map(String::as_str).collect();
+                    matches!(above.as_slice(), ["pPr", "p", "txPr", element] if element.ends_with(name))
+                };
+                if stated {
+                    let end = reader.element_end()?;
+                    return Ok(Some(String::from_utf8_lossy(&xml.bytes()[span.0..end]).into_owned()));
+                }
+                path.push(e.name.local.to_string());
+            }
+            XmlEvent::End(_) => {
+                path.pop();
+            }
+            _ => {}
+        }
+    }
+    Ok(None)
+}
+
 fn field(
     xml: &XmlPart,
     reader: &mut Reader<'_>,
@@ -680,12 +751,14 @@ fn chart(
                 }
                 title = true;
                 if let Some(text) = &after.title {
+                    // Excel takes the look of a title's own text from that text alone.
+                    let look = held_look(xml, "title")?;
                     field(
                         xml,
                         reader,
                         span,
                         "tx",
-                        &tx(text, after.lang.as_deref()),
+                        &look.as_deref().map_or_else(|| tx(text, after.lang.as_deref()), |look| styled_tx(text, look)),
                         None,
                         Some(text),
                         patches,
@@ -865,7 +938,9 @@ pub(super) fn finish(
             if content_changed(old, new) {
                 // Author in the source coordinate basis, then use the existing structural
                 // pass for every formula, including newly added series.
-                let mut bytes = source(package, before, old, new)?;
+                // What Excel shows until it reads the cells again; without it a stock chart lost its lines (dc-zjsg.6).
+                let filled = caches.map(|values| cache::refilled(old, new, values));
+                let mut bytes = source(package, before, old, filled.as_ref().unwrap_or(new))?;
                 if let Some(structural) = structural {
                     let original = read_part(package, &old.part)?;
                     for &edit in structural.edits() {
@@ -1210,14 +1285,15 @@ fn plot_series(
         if s.fill.is_some() || s.line != ChartBorder::default() {
             added.extend(colour::fresh_series(s.fill.as_deref(), &s.line));
         }
+        let numbers = matches!(after.kind.as_str(), "scatterChart" | "bubbleChart");
         let [look, smooth] = series_looks(&after.kind, s);
         added.extend(look);
         if let Some(labels) = s.labels.as_ref() {
-            added.extend(labels_xml(labels));
+            added.extend(labels_xml(labels, &[]));
         }
         for (slot, data) in [
             (
-                if after.kind == "scatterChart" {
+                if numbers {
                     "xVal"
                 } else {
                     "cat"
@@ -1225,7 +1301,7 @@ fn plot_series(
                 s.categories.as_ref(),
             ),
             (
-                if after.kind == "scatterChart" {
+                if numbers {
                     "yVal"
                 } else {
                     "val"
@@ -1234,6 +1310,9 @@ fn plot_series(
             ),
         ] {
             added.extend_from_slice(&data_xml(slot, data));
+        }
+        if after.kind == "bubbleChart" {
+            added.extend(data_xml("bubbleSize", s.bubble_sizes.as_ref()));
         }
         added.extend(smooth);
         added.extend_from_slice(b"</c:ser>");
@@ -1326,7 +1405,7 @@ fn point_xml(idx: u32, labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     bytes
 }
 /// A whole new `c:dLbls`.
-fn labels_xml(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
+fn labels_xml(labels: &calc_doc_model::ChartLabels, look: &[u8]) -> Vec<u8> {
     let mut bytes = format!("<c:dLbls xmlns:c=\"{C}\">").into_bytes();
     let mut points: Vec<_> = labels.points.iter().collect();
     points.sort_by_key(|(idx, _)| *idx);
@@ -1335,6 +1414,9 @@ fn labels_xml(labels: &calc_doc_model::ChartLabels) -> Vec<u8> {
     }
     if let Some(format) = labels.number_format.as_ref() {
         bytes.extend(label_format_xml(format));
+    }
+    if !labels.deleted {
+        bytes.extend_from_slice(look);
     }
     bytes.extend(labels_group(labels));
     bytes.extend_from_slice(b"</c:dLbls>");
@@ -1427,7 +1509,7 @@ fn labels_patch(
     };
     // A self-closing `<c:dLbls/>` has no inside to splice into: it is replaced whole.
     if RawTag::parse(&xml.bytes()[span.0..span.1]).is_empty() {
-        patches.push(((span.0, end), labels_xml(after)));
+        patches.push(((span.0, end), labels_xml(after, &[])));
         return Ok(end);
     }
     // Points the session changed or took away are rewritten or removed; ones it added are written after the last.
@@ -1617,10 +1699,15 @@ fn series_source(
                             )
                     })
                     .map_or(close, |(_, s)| s.0);
-                fresh_labels = Some(((at, at), labels_xml(labels)));
+                // They look like the names on the axes.
+                let look = held_look(xml, "Ax")?.map_or_else(Vec::new, |look| {
+                    format!("<c:txPr xmlns:a=\"{A}\"><a:bodyPr/><a:lstStyle/><a:p><a:pPr>{look}</a:pPr><a:endParaRPr lang=\"en-US\"/></a:p></c:txPr>").into_bytes()
+                });
+                fresh_labels = Some(((at, at), labels_xml(labels, &look)));
             }
         }
     }
+    let numbers = matches!(kind, "scatterChart" | "bubbleChart");
     let rank = |name: &str| match name {
         "idx" => 0,
         "order" => 1,
@@ -1628,13 +1715,14 @@ fn series_source(
         "spPr" => 3,
         "cat" | "xVal" => 20,
         "val" | "yVal" => 21,
-        "smooth" | "shape" | "extLst" => 30,
+        "bubbleSize" => 22,
+        "smooth" | "shape" | "bubble3D" | "extLst" => 30,
         _ => 10,
     };
     for (slot, old, new) in [
         ("tx", &before.name, &after.name),
         (
-            if kind == "scatterChart" {
+            if numbers {
                 "xVal"
             } else {
                 "cat"
@@ -1643,7 +1731,7 @@ fn series_source(
             &after.categories,
         ),
         (
-            if kind == "scatterChart" {
+            if numbers {
                 "yVal"
             } else {
                 "val"
@@ -1651,9 +1739,10 @@ fn series_source(
             &before.values,
             &after.values,
         ),
+        ("bubbleSize", &before.bubble_sizes, &after.bubble_sizes),
     ] {
         if slot
-            == if kind == "scatterChart" {
+            == if numbers {
                 "xVal"
             } else {
                 "cat"
@@ -1681,7 +1770,7 @@ fn series_source(
         if found.len() > 1 {
             return Err(reader.invalid("Duplicate chart series source fields (dc-zjsg)"));
         }
-        let bytes = data_xml(slot, new.as_ref());
+        let bytes = data_xml_with(slot, new.as_ref(), true);
         if let Some((_, span)) = found.first() {
             patches.push((*span, bytes));
         } else if !bytes.is_empty() {
@@ -1817,6 +1906,9 @@ fn axis_settings(
     let mut scale_at = None;
     let mut before_pos = None;
     let mut unit_at = None;
+    // Where new gridlines stand: after the axis' place, the minor ones after the major ones.
+    let mut lines_at = None;
+    let mut lines_seen = [false; 2];
     let (mut title_seen, mut fmt_seen) = (false, false);
     let (mut after_title, mut after_fmt) = (None, None);
     let close = loop {
@@ -1859,6 +1951,23 @@ fn axis_settings(
                 if before.position != after.position {
                     numeric_field(xml, child, end, "axPos", after.position.as_deref(), patches);
                 }
+                lines_at = Some(end);
+            }
+            (XmlEvent::Start(e), child) if e.name.is(C, "majorGridlines") || e.name.is(C, "minorGridlines") => {
+                let minor = e.name.is(C, "minorGridlines");
+                let end = reader.element_end()?;
+                lines_seen[usize::from(minor)] = true;
+                let shown = if minor { &after.minor_gridlines } else { &after.major_gridlines };
+                if shown.is_none() {
+                    patches.push(((child.0, end), Vec::new()));
+                }
+                if !minor {
+                    lines_at = Some(end);
+                }
+            }
+            (XmlEvent::Start(e), child) if e.name.is(C, "crossBetween") && before.cross_between != after.cross_between => {
+                let end = reader.element_end()?;
+                numeric_field(xml, child, end, "crossBetween", after.cross_between.as_deref(), patches);
             }
             (XmlEvent::Start(e), child) if e.name.is(C, "majorUnit") => {
                 if unit {
@@ -1937,6 +2046,15 @@ fn axis_settings(
             (at, at),
             fresh_number("delete", if after.deleted { "1" } else { "0" }),
         ));
+    }
+    for (minor, old, new) in [
+        (false, &before.major_gridlines, &after.major_gridlines),
+        (true, &before.minor_gridlines, &after.minor_gridlines),
+    ] {
+        if let (None, Some(paint)) = (old, new) && !lines_seen[usize::from(minor)] {
+            let at = lines_at.ok_or_else(|| reader.invalid("The axis states no place before its gridlines (dc-zjsg)"))?;
+            patches.push(((at, at), create::gridlines(minor, None, paint, &format!(" xmlns:c=\"{C}\""))));
+        }
     }
     if !title_seen && before.title != after.title {
         if let Some(text) = after.title.as_deref() {
@@ -2154,6 +2272,8 @@ fn series_looks(kind: &str, series: &ChartSeries) -> [Vec<u8>; 2] {
     match kind {
         "barChart" => [flag("invertIfNegative", series.invert), Vec::new()],
         "lineChart" | "scatterChart" => [marker(), flag("smooth", series.smooth)],
+        "radarChart" => [marker(), Vec::new()],
+        "bubbleChart" => [flag("invertIfNegative", series.invert), flag("bubble3D", false)],
         _ => [Vec::new(), Vec::new()],
     }
 }

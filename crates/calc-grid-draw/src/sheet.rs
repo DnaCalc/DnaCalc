@@ -20,8 +20,9 @@ use std::sync::Arc;
 const MAX_COLUMNS: u32 = 16_384;
 const MAX_ROWS: u32 = 1_048_576;
 const PAPER: Color = [255; 3];
-/// The space beside the text at both sides of its cell, in ems: 16 of 92 device pixels in Excel's PDF.
-const PAD: f64 = 16. / 92.;
+/// Excel takes an italic line for wider than its letters by this much of an em, for the lean of the last one: 12, 17,
+/// 21 and 30 of 600 dots to an inch for fonts 59, 85, 107 and 153 of them high, bold or not.
+const LEAN: f64 = 0.197;
 /// Excel's step of indent in screen pixels.
 const INDENT: f64 = 9.;
 
@@ -252,7 +253,7 @@ impl Region<'_> {
                 }
             }
         }
-        borders::paint(strokes, pixel, &color, out);
+        borders::paint(strokes, unit, self.paper.print.plan.scale, &color, out);
 
         for &row in &rows {
             for &column in &columns {
@@ -278,9 +279,10 @@ impl Region<'_> {
         &self, rows: &[u32], columns: &[u32], joined: &dyn Fn((u32, u32), (u32, u32)) -> bool,
         filled: &dyn Fn((u32, u32)) -> bool, crossed: &BTreeSet<(u32, u32)>, out: &mut Vec<Item>,
     ) {
-        let thick = self.pixel().round().max(1.);
-        // Today's preview draws them in the interface's line colour.
-        let color = self.paper.color([0xdd; 3]);
+        // Excel prints them black and one of 600 dots to an inch wide, at every scale. Where a pixel is larger than that,
+        // the line takes the share of the ink that it covers.
+        let thick = self.unit().round().max(1.);
+        let color = [(255. * (1. - self.unit().min(1.))).round() as u8; 3];
         let mut run = |down: bool, at: f64, parts: &mut dyn Iterator<Item = (f64, f64, bool)>| {
             let mut open: Option<(f64, f64)> = None;
             let mut lines = Vec::new();
@@ -293,9 +295,9 @@ impl Region<'_> {
             }
             lines.extend(open);
             out.extend(lines.into_iter().map(|(from, to)| Item::Fill { color, rect: if down {
-                Rect::between(at - thick, from, at, to)
+                Rect::between(at, from, at + thick, to + thick)
             } else {
-                Rect::between(from, at - thick, to, at)
+                Rect::between(from, at, to + thick, at + thick)
             } }));
         };
         let bare = |a: Option<(u32, u32)>, b: Option<(u32, u32)>| {
@@ -397,8 +399,11 @@ impl Region<'_> {
         text::place(line, &self.look(cell, self.style(cell)), Place { x, baseline, clip, turn: None, stretch: 0. }, faces, out);
     }
 
+    /// The space beside the text at both sides of its cell: a quarter of a digit and four of 600 dots to an inch. In
+    /// Excel's PDFs it is 12, 15, 16, 18 and 24 of them for fonts 59, 85, 92, 107 and 153 high.
     fn pad(&self, style: Style<'_>) -> f64 {
-        (PAD * style.size).round().max(1.)
+        let digit = style.face.digit_share().unwrap_or(0.51) * style.size / self.unit();
+        (((digit / 4.).ceil() + 4.) * self.unit()).round().max(1.)
     }
 
     fn indent(&self, cell: &WorkbookCell) -> f64 {
@@ -408,6 +413,7 @@ impl Region<'_> {
     /// Where a line `width` wide starts in `space`. `icon` is the room of an icon at the left.
     fn start(&self, cell: &WorkbookCell, width: f64, space: Space, style: Style<'_>, icon: f64) -> f64 {
         let (pad, indent) = (self.pad(style), self.indent(cell));
+        let width = width + if style.italic { (LEAN * style.size).round() } else { 0. };
         match horizontal(cell) {
             H::Right => space.x1 - pad - indent - width,
             H::Center | H::CenterAcrossSelection => (space.x0 + space.x1 - width) / 2.,
