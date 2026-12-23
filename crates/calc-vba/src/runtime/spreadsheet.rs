@@ -295,6 +295,8 @@ pub(crate) struct SpreadsheetHost {
     detached_workbooks: Vec<String>,
     /// CLSID and ProgID to class: what `New` activates (the same table native callers use).
     classes: calc_object_model::ClassTable,
+    /// Whether the project's forms run on CalcForms, whose two objects it then makes.
+    calcforms: bool,
 }
 
 impl Drop for SpreadsheetHost {
@@ -362,6 +364,7 @@ impl SpreadsheetHost {
         model: Rc<dyn ObjectModel>,
         external_model: bool,
         context: &crate::LoadContext,
+        calcforms: bool,
     ) -> Self {
         let model_id = projection::register_model(model);
         let mounted_host = context.files().map(crate::files::FileSession::host);
@@ -400,6 +403,7 @@ impl SpreadsheetHost {
             // Empty until a portable class registers (dc-8svfs.8): `New Excel.Application` in
             // Excel starts a second instance, which this host does not model.
             classes: calc_object_model::ClassTable::new(),
+            calcforms,
         }
     }
 
@@ -580,6 +584,7 @@ impl SpreadsheetHost {
 impl HostServices for SpreadsheetHost {
     fn is_host_class(&self, target: &str) -> bool {
         target.eq_ignore_ascii_case(descriptor::GLOBAL_GUID_TEXT)
+            || self.calcforms && crate::calcforms::is_own_class(target)
     }
     fn permits_com_activation(&self) -> bool {
         self.com.is_some()
@@ -876,6 +881,13 @@ impl ComHal for SpreadsheetHost {
     }
 
     fn create_object_variant(&self, name: Variant) -> HalResult<Variant> {
+        if self.calcforms
+            && let Some(made) = name
+                .as_bstr()
+                .and_then(|text| crate::calcforms::create(&text.as_str()))
+        {
+            return Ok(Variant::from_object_ref(made.object_ref()));
+        }
         // The portable class table (PORTABLE_EXECUTION 5.1) serves `New Lib.Class` and
         // `CreateObject` on every host.
         if let Some(entry) = name
@@ -1043,6 +1055,7 @@ mod tests {
             Rc::new(invocation_model::InvocationModel::new(false)),
             false,
             &Default::default(),
+            false,
         )
     }
 

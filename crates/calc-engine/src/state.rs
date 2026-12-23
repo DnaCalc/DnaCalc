@@ -1591,14 +1591,27 @@ impl EngineState {
     pub fn deleted_results(&self, deleted: &dyn Fn(CellKey) -> bool) -> DeletedResults {
         let mut held = DeletedResults::default();
         for node in self.nodes().filter(|node| deleted(node.anchor())) {
-            let at = node.anchor();
-            if let Some(result) = self.results.of(node.id()) {
-                held.results.push((at, result.clone().without_stamp()));
-                held.spills.extend(self.spills.get(at).cloned());
-                held.cached_arrays.extend(self.cached_arrays.get(at).cloned());
-            }
+            self.keep_shown(node.anchor(), &mut held);
         }
         held
+    }
+
+    /// What the formula cells of `areas` show, for the edit that writes over them to be undone or redone.
+    pub fn results_in(&self, areas: &[GridArea]) -> DeletedResults {
+        let mut held = DeletedResults::default();
+        let anchors: BTreeSet<CellKey> = areas.iter().flat_map(|area| self.anchors_in(*area)).collect();
+        for at in anchors {
+            self.keep_shown(at, &mut held);
+        }
+        held
+    }
+
+    fn keep_shown(&self, at: CellKey, held: &mut DeletedResults) {
+        if let Some(result) = self.node_at(at).and_then(|node| self.results.of(node)) {
+            held.results.push((at, result.clone().without_stamp()));
+            held.spills.extend(self.spills.get(at).cloned());
+            held.cached_arrays.extend(self.cached_arrays.get(at).cloned());
+        }
     }
 
     /// Shows again what cells brought back by an undo showed when they were deleted: under Manual calculation
@@ -1607,6 +1620,8 @@ impl EngineState {
         for (at, result) in &held.results {
             if let Some(node) = self.node_at(*at) {
                 self.results.publish(node, *at, result.clone(), None);
+                // Like any held value it is read by a formula entered later.
+                self.entered.remove(&node);
             }
         }
         for (spills, index) in [

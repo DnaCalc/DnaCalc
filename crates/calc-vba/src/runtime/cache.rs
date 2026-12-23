@@ -252,6 +252,7 @@ fn split_module(
             resolved,
             external,
             &module.context,
+            module.calcforms,
         ))
     });
     let engine = if let Some(host) = &spreadsheet {
