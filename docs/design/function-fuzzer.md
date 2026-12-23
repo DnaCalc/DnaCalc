@@ -78,3 +78,24 @@ lists them in `crates/calc-func/function-leftovers.tsv` under the family's bead.
 - Excel takes the Windows region when it starts. A run names the culture it expects (`--culture`), and answers of
   a worker whose culture or separators differ from the first answer's are set aside, not counted as differences.
 - Excel is asked through its documented interfaces only.
+- When our own code does not end a call within 60 seconds, the program shows the call and ends.
+
+## What it replaced
+
+Taken out on 23 December 2026 (dc-ztvv.26.134). The last commit that holds them is a908c95e7. Their results (visit
+logs, found differences, the designed cases asked, the scripts that ran them) are saved in the project's own files, not
+here, because they name machines. The differences they found stay in the witness sets and beads.
+
+| Retired | What it did | What does it now |
+|---|---|---|
+| `fuzz --func F` (steered) | Rounds over regions, weighted towards marked routes in three functions | Counters for all code; the regions are the arm `region` |
+| `fuzz sweep`, `sweep-worker` | 64 to 512 cases a function in a fixed order, a bead for each cluster | The queue; one finding for each kind of difference |
+| `--fractal-depth`, `boundary` windows | Closed in on borders by powers of ten, of two, then neighbours, and mapped Excel's own border | The arm `border` asks both neighbours at our border; shrinking closes in on Excel's |
+| `--patient-zero`, `--resweep` | Took a failing case to related functions, asked again after the fix | The arm `related`; behaviour that a fix changes is unsettled and is asked again |
+| `--validate-textures`, `texture` | Kept interesting matching cases | `kept/FUNCTION.jsonl`, cases that settle behaviour |
+| `--verify-storage`, `--audit-bank` | Checked that no matching answers were stored | Nothing to check: they are not stored |
+| `--all-catalogue --dry-run` | Made 1,000 valid cases of each function without Excel | A test in `spec_gen.rs`, and `fuzz smart explore` |
+| `fuzz coverage` | Added all runs ever made into `crates/calc-func/fuzz-status.tsv` | The table stands as it was; one made from the present state is to take its place (dc-1xayr) |
+
+`fuzz deep` is out of use and goes after the first runs of this one. Still in use: `fuzz batch` (a designed batch
+asked whole), `fuzz canary` (the canary sets) and `fuzz readers` (hostile files for the file readers).

@@ -9,6 +9,12 @@ process improves after each cycle. Started 2026-11-24 from the `RATE` pilot (`cb
 standing sweep on `dna-firehorse` (`sweep`). Add to it after each sweep-and-fix cycle with measured
 numbers and the lane they came from; review it at the weekly check.
 
+**The programs changed on 23 December 2026.** `cargo xtask fuzz smart`
+([function-fuzzer.md](../design/function-fuzzer.md)) took the place of the steered fuzzer, the standing sweep and
+their parts. The measurements below are theirs and stay, because the new one was built on them. Where a
+command below is no longer there, [what it replaced](../design/function-fuzzer.md#what-it-replaced) says what
+does the work now.
+
 ## Premise
 
 A `100%` passing witness bank does not mean a function's edges match Excel. `IRR` stood at
@@ -180,22 +186,18 @@ no-losses rule; review every landing with Neon; close only on a clean live re-sw
 
 ## Toolbox
 
-| Tool / Artefact | Where | Use |
+| Tool | Where | Use |
 |---|---|---|
-| Smart fuzzer CLI | `tools/xtask-harness/src/fuzz/mod.rs` (`cargo xtask fuzz`) | Standalone, `--all-catalogue`, `--dry-run`, `--patient-zero`, `--resweep` |
-| Standing sweep scheduler | `tools/xtask-harness/src/fuzz/sweep.rs`, `~/codex-runs/sweep/run.sh` (`tmux` `sweep`) | Continuous `64–512`-case sweeps in `order.tsv` order; banks diffs and files `fuzz-sweep-cluster` beads |
-| Catalogue order & hints | `docs/fuzz/order.tsv` (`531` functions), `tools/xtask-harness/fuzz/hints/*.json` (`9` families) | `usage × complexity` queue order, kernel sibling discovery, per-family edges/regimes |
-| Zero-cost kernel tracer | `crates/calc-func/src/trace.rs` | Thread-local route bitmask, iteration count, and boundary-margin telemetry |
-| Storage & retention audit | `tools/xtask-harness/src/fuzz/storage.rs` (`--verify-storage`, `--audit-bank`) | `dnacalc-fuzz-recipe/1` (`recipe.json`), discrepancies-only audit, read-only retention planner (`dc-jkf7s`) |
-| Interesting texture catalogue | `tools/xtask-harness/src/fuzz/texture.rs` (`textures.json`, `--validate-textures`) | `6` texture classes kept even when matching (regression, cross-build/CPU checks, handbook) |
-| Coverage pipeline | `tools/xtask-harness/src/fuzz/coverage.rs` (`cargo xtask fuzz coverage`), `crates/calc-func/fuzz-status.tsv` | Feeds `dnacalc.com/status` and Function Bank (`docs/fun/tools/refresh_function_bank.py`) |
-| Discrepancy harvester | `CalcFunc-Evidence/harvest-bank-rows.py:lane_discrepancies` | Validates `dnacalc-witness-set/1` `bank-rows/*.json` (rejects matching rows) |
-| Pinned cluster reps | `crates/calc-func/tests/witnesses/fuzz_representatives/*.json` (`witnesses.rs`) | Portable native + wasm32 regression lock on fixed and open cluster representatives |
+| Function fuzzer | `cargo xtask fuzz smart`, `tools/xtask-harness/src/fuzz/smart/` | Finds, confirms and shrinks differences; keeps findings as permanent tests |
+| Designed batches | `cargo xtask fuzz batch`, `tools/xtask-harness/fuzz/batches/` | A whole designed grid asked of Excel, for one question about one function |
+| Order of functions and hints | `docs/fuzz/order.tsv`, `tools/xtask-harness/fuzz/hints/*.json` | Use of each function, its source file and family, edges known from documents |
+| Canaries | `cargo xtask fuzz canary`, `crates/calc-func/tests/canaries/` | The few rows that show at once that a function changed |
+| Pinned earlier findings | `crates/calc-func/tests/witnesses/fuzz_representatives/*.json` (`witnesses.rs`) | Checked natively and on wasm32 |
 
 ## Cluster triage cadence (`dc-ztvv.26.4`)
 
-The standing loop turns continuous low-intensity sweep output into closed, reviewed fixes (full
-operational specification in [smart-fuzzer.md](../design/smart-fuzzer.md#cluster-triage-cadence)):
+How the standing sweep's output became closed, reviewed fixes until December 2026. Today findings go to the
+function sweep's list, `crates/calc-func/function-leftovers.tsv`, and a wrong answer to everyday input is a P1 bead:
 
 1. **Intake and pre-triage filter (`sweep` -> `fuzz-sweep-cluster`).** On `dna-firehorse`, `tmux`
    session `sweep` (`~/codex-runs/sweep/run.sh`) runs `cargo xtask fuzz sweep --runs 20` in a loop,

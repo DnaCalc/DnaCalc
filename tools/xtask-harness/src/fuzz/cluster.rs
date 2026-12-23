@@ -5,7 +5,7 @@
 
 use super::rng::{canonical_case_key, parse_hex_bits};
 use super::steer::FuzzCase;
-use calc_verdict::{Severity, WITNESS_SET_FORMAT, WitnessInvocation, WitnessSet, decode_result};
+use calc_verdict::{Severity, WITNESS_SET_FORMAT, WitnessInvocation, decode_result};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
 
@@ -55,48 +55,6 @@ pub struct DiscrepancyRow {
     pub cluster_key: String,
 }
 
-/// One aggregated discrepancy cluster with minimal and worst-ULP representatives.
-#[derive(Clone, Debug)]
-pub struct DiscrepancyCluster {
-    pub id: String,
-    pub key: String,
-    pub function: String,
-    pub kind: String,
-    pub region_group: String,
-    pub count: usize,
-    pub worst_severity: Severity,
-    pub worst_ulp: Option<u64>,
-    pub regions: BTreeMap<String, usize>,
-    pub minimal_rep: DiscrepancyRow,
-    pub worst_rep: DiscrepancyRow,
-}
-
-/// Per-region coverage and discrepancy statistics.
-#[derive(Clone, Debug, Default)]
-pub struct RegionStats {
-    pub asked: usize,
-    pub matched: usize,
-    pub mismatched: usize,
-    pub harness_fault: usize,
-    pub unread: usize,
-    pub crashed: usize,
-    pub worst_ulp: Option<u64>,
-    pub clusters_seen: usize,
-}
-
-impl RegionStats {
-    pub fn total_failed(&self) -> usize {
-        self.mismatched + self.harness_fault + self.unread + self.crashed
-    }
-    pub fn pass_rate(&self) -> f64 {
-        if self.asked == 0 {
-            0.0
-        } else {
-            (self.matched as f64) * 100.0 / (self.asked as f64)
-        }
-    }
-}
-
 /// Compare Excel's encoded result against DNA Calc's frozen prediction using `calc_verdict::Severity`.
 pub fn judge_pair(expected: &str, actual: &str) -> (Severity, Option<u64>) {
     if expected == actual {
@@ -136,16 +94,6 @@ fn result_kind_label(encoded: &str) -> String {
     } else {
         "other".to_owned()
     }
-}
-
-fn normalize_region_group(region: &str) -> String {
-    if let Some(rest) = region.strip_prefix("densify:") {
-        return rest.to_owned();
-    }
-    if region.starts_with("boundary:") {
-        return "boundary".to_owned();
-    }
-    region.to_owned()
 }
 
 /// Compute a semantic feature signature to separate genuinely distinct root causes within the same
@@ -283,141 +231,6 @@ pub fn cluster_key_for(
     format!("{kind}|{feat}")
 }
 
-/// Complexity score for choosing a minimal representative (lower = simpler / cleaner inputs).
-pub(crate) fn arg_complexity(value: &Value) -> u64 {
-    match value {
-        Value::String(s) => {
-            if let Some(bits) = parse_hex_bits(value) {
-                let v = f64::from_bits(bits);
-                let mantissa = bits & ((1u64 << 52) - 1);
-                let pop = u64::from(mantissa.count_ones());
-                let exp = (((bits >> 52) & 0x7ff) as i64 - 1023).unsigned_abs();
-                let sign_pen = u64::from(v < 0.0);
-                pop * 10 + exp / 4 + sign_pen
-            } else {
-                100 + s.len() as u64
-            }
-        }
-        Value::Array(items) => {
-            items.len() as u64 * 20 + items.iter().map(arg_complexity).sum::<u64>()
-        }
-        Value::Null => 5,
-        Value::Bool(_) => 10,
-        _ => 150,
-    }
-}
-
-fn case_complexity(case: &FuzzCase) -> u64 {
-    (case.args.len() as u64) * 25 + case.args.iter().map(arg_complexity).sum::<u64>()
-}
-
-/// Group all discrepancy rows into sorted clusters with minimal & worst-ULP representatives.
-/// Defense in depth: DNA-side `fault:*` rows are never clustered as Excel discrepancies.
-pub fn build_clusters(function: &str, rows: &[DiscrepancyRow]) -> Vec<DiscrepancyCluster> {
-    let mut grouped: BTreeMap<String, Vec<&DiscrepancyRow>> = BTreeMap::new();
-    for row in rows {
-        if is_dna_fault(&row.case.prediction) {
-            continue;
-        }
-        grouped.entry(row.cluster_key.clone()).or_default().push(row);
-    }
-    let mut clusters: Vec<DiscrepancyCluster> = Vec::with_capacity(grouped.len());
-    for (key, members) in grouped {
-        let mut regions: BTreeMap<String, usize> = BTreeMap::new();
-        let mut worst_severity = Severity::Exact;
-        let mut worst_ulp: Option<u64> = None;
-        let mut minimal_rep = members[0];
-        let mut min_score = case_complexity(&minimal_rep.case);
-        let mut worst_rep = members[0];
-        for &m in &members {
-            *regions.entry(m.case.region.clone()).or_insert(0) += 1;
-            if m.severity > worst_severity {
-                worst_severity = m.severity;
-            }
-            if let Some(u) = m.ulp {
-                worst_ulp = Some(worst_ulp.map_or(u, |prev| prev.max(u)));
-            }
-            let score = case_complexity(&m.case);
-            if score < min_score
-                || (score == min_score && m.case.id < minimal_rep.case.id)
-            {
-                min_score = score;
-                minimal_rep = m;
-            }
-            if (m.severity, m.ulp.unwrap_or(0)) > (worst_rep.severity, worst_rep.ulp.unwrap_or(0)) {
-                worst_rep = m;
-            }
-        }
-        let primary_region = regions
-            .iter()
-            .max_by_key(|&(_, c)| *c)
-            .map(|(r, _)| normalize_region_group(r))
-            .unwrap_or_else(|| "unknown".to_owned());
-        let kind = key.split('|').next().unwrap_or("other").to_owned();
-        clusters.push(DiscrepancyCluster {
-            id: String::new(),
-            key,
-            function: function.to_owned(),
-            kind,
-            region_group: primary_region,
-            count: members.len(),
-            worst_severity,
-            worst_ulp,
-            regions,
-            minimal_rep: minimal_rep.clone(),
-            worst_rep: worst_rep.clone(),
-        });
-    }
-    // Sort: structural/gross first, then by count descending, then key for stability.
-    clusters.sort_by(|a, b| {
-        b.worst_severity
-            .cmp(&a.worst_severity)
-            .then_with(|| b.count.cmp(&a.count))
-            .then_with(|| a.key.cmp(&b.key))
-    });
-    for (i, c) in clusters.iter_mut().enumerate() {
-        c.id = format!("C{:02}", i + 1);
-    }
-    clusters
-}
-
-impl DiscrepancyCluster {
-    pub fn to_json(&self) -> Value {
-        json!({
-            "id": self.id,
-            "key": self.key,
-            "external_ref": super::coverage::cluster_external_ref(&self.function, &self.key),
-            "function": self.function,
-            "kind": self.kind,
-            "region_group": self.region_group,
-            "count": self.count,
-            "worst_severity": self.worst_severity.name(),
-            "worst_ulp": self.worst_ulp,
-            "regions": self.regions,
-            "minimal_rep": {
-                "id": self.minimal_rep.case.id,
-                "region": self.minimal_rep.case.region,
-                "args": self.minimal_rep.case.args,
-                "excel": self.minimal_rep.expected,
-                "calc_func": self.minimal_rep.case.prediction,
-                "severity": self.minimal_rep.severity.name(),
-                "ulp": self.minimal_rep.ulp,
-                "iterations": self.minimal_rep.case.trace.iterations,
-                "route_mask": format!("0x{:x}", self.minimal_rep.case.trace.route_mask),
-            },
-            "worst_rep": {
-                "id": self.worst_rep.case.id,
-                "region": self.worst_rep.case.region,
-                "args": self.worst_rep.case.args,
-                "excel": self.worst_rep.expected,
-                "calc_func": self.worst_rep.case.prediction,
-                "severity": self.worst_rep.severity.name(),
-                "ulp": self.worst_rep.ulp,
-            },
-        })
-    }
-}
-
 pub(super) type BankInputKey = (String, Option<(String, String)>);
 
 pub(super) fn bank_input_key(
@@ -429,11 +242,6 @@ pub(super) fn bank_input_key(
         canonical_case_key(function, args),
         separators.map(|(decimal, thousands)| (decimal.to_owned(), thousands.to_owned())),
     )
-}
-
-pub(super) fn bank_reading_separators<'a>(set: &'a WitnessSet, reading: &str) -> Option<(&'a str, &'a str)> {
-    let invocation = set.readings.iter().find(|r| r.id == reading)?.invocation.as_ref()?;
-    invocation.decimal_separator.as_deref().zip(invocation.thousands_separator.as_deref())
 }
 
 /// Build a `dnacalc-witness-set/1` JSON document compatible with both
@@ -702,10 +510,6 @@ mod tests {
                 )
                 .is_err(),
                 "expected {fault} to be refused from discrepancy WitnessSet"
-            );
-            assert!(
-                build_clusters("COUNTIF", &[fault_row]).is_empty(),
-                "expected {fault} to be excluded from discrepancy clusters"
             );
         }
 

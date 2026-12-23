@@ -1,0 +1,92 @@
+case	command	state	message	before	after
+ClearAll on an unlocked cell	ClearAll	enabled		value '5' fill 4 bold False format 0.00 locked False	value '' fill 4 bold False format 0.00 locked False
+Undo after ClearAll	Undo	enabled		value '' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+ClearAll on a locked cell	ClearAll	grey		value '7' fill -4142 bold False format General locked True	value '7' fill -4142 bold False format General locked True
+ClearFormats on an unlocked cell	ClearFormats	grey		value '5' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+Undo after ClearFormats	Undo	grey		value '5' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+ClearFormats on a locked cell	ClearFormats	grey		value '7' fill -4142 bold False format General locked True	value '7' fill -4142 bold False format General locked True
+ClearContents on an unlocked cell	ClearContents	enabled		value '5' fill 4 bold False format 0.00 locked False	value '' fill 4 bold False format 0.00 locked False
+Undo after ClearContents	Undo	enabled		value '' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+ClearContents on a locked cell	ClearContents	grey		value '7' fill -4142 bold False format General locked True	value '7' fill -4142 bold False format General locked True
+Paste on an unlocked cell	Paste	enabled		value '5' fill 4 bold False format 0.00 locked False	value 'bold' fill 4 bold False format 0.00 locked False
+Undo after Paste	Undo	enabled		value 'bold' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+Paste on a locked cell	Paste	enabled	protected-sheet message	value '7' fill -4142 bold False format General locked True	value '7' fill -4142 bold False format General locked True
+PasteFormatting on an unlocked cell	PasteFormatting	enabled		value '5' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+Undo after PasteFormatting	Undo	grey		value '5' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+PasteFormatting on a locked cell	PasteFormatting	enabled	protected-sheet message	value '7' fill -4142 bold False format General locked True	value '7' fill -4142 bold False format General locked True
+Format Painter picked up on the other sheet	FormatPainter	enabled		value '5' fill 4 bold False format 0.00 locked False	value '5' fill 4 bold False format 0.00 locked False
+AutoFilter True, Sort False, all locked	FilterReapply	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort False, all locked	SortClear	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort False, all locked	SortDescendingExcel	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort False, all locked	Undo	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort False, all locked	Filter	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort False, all unlocked	FilterReapply	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort False, all unlocked	SortClear	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort False, all unlocked	SortDescendingExcel	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort False, all unlocked	Undo	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort False, all unlocked	Filter	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, all locked	FilterReapply	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, all locked	SortClear	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, all locked	SortDescendingExcel	enabled	protected-sheet message	hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, all locked	Undo	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, all locked	Filter	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, all unlocked	FilterReapply	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, all unlocked	SortClear	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, all unlocked	SortDescendingExcel	enabled		hidden 3,5 order badce filter True	hidden 3,5 order eadcb filter True
+AutoFilter True, Sort True, all unlocked	Undo	enabled		hidden 3,5 order eadcb filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, all unlocked	Filter	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, one locked	FilterReapply	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, one locked	SortClear	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, one locked	SortDescendingExcel	enabled	protected-sheet message	hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, one locked	Undo	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter True, Sort True, one locked	Filter	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort False, all locked	FilterReapply	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort False, all locked	SortClear	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort False, all locked	SortDescendingExcel	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort False, all locked	Undo	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort False, all locked	Filter	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort False, all unlocked	FilterReapply	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort False, all unlocked	SortClear	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort False, all unlocked	SortDescendingExcel	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort False, all unlocked	Undo	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort False, all unlocked	Filter	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, all locked	FilterReapply	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, all locked	SortClear	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, all locked	SortDescendingExcel	enabled	protected-sheet message	hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, all locked	Undo	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, all locked	Filter	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, all unlocked	FilterReapply	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, all unlocked	SortClear	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, all unlocked	SortDescendingExcel	enabled		hidden 3,5 order badce filter True	hidden 3,5 order eadcb filter True
+AutoFilter False, Sort True, all unlocked	Undo	enabled		hidden 3,5 order eadcb filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, all unlocked	Filter	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, one locked	FilterReapply	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, one locked	SortClear	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, one locked	SortDescendingExcel	enabled	protected-sheet message	hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, one locked	Undo	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+AutoFilter False, Sort True, one locked	Filter	grey		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+not protected, Sort False, all locked	FilterReapply	enabled		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+not protected, Sort False, all locked	SortClear	enabled		hidden 3,5 order badce filter True	hidden  order badce filter True
+not protected, Sort False, all locked	SortDescendingExcel	enabled		hidden  order badce filter True	hidden  order edcba filter True
+not protected, Sort False, all locked	Undo	enabled		hidden  order edcba filter True	hidden  order badce filter True
+not protected, Sort False, all locked	Filter	enabled		hidden  order badce filter True	hidden  order badce filter False
+not protected, Sort False, all unlocked	FilterReapply	enabled		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+not protected, Sort False, all unlocked	SortClear	enabled		hidden 3,5 order badce filter True	hidden  order badce filter True
+not protected, Sort False, all unlocked	SortDescendingExcel	enabled		hidden  order badce filter True	hidden  order edcba filter True
+not protected, Sort False, all unlocked	Undo	enabled		hidden  order edcba filter True	hidden  order badce filter True
+not protected, Sort False, all unlocked	Filter	enabled		hidden  order badce filter True	hidden  order badce filter False
+not protected, Sort True, all locked	FilterReapply	enabled		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+not protected, Sort True, all locked	SortClear	enabled		hidden 3,5 order badce filter True	hidden  order badce filter True
+not protected, Sort True, all locked	SortDescendingExcel	enabled		hidden  order badce filter True	hidden  order edcba filter True
+not protected, Sort True, all locked	Undo	enabled		hidden  order edcba filter True	hidden  order badce filter True
+not protected, Sort True, all locked	Filter	enabled		hidden  order badce filter True	hidden  order badce filter False
+not protected, Sort True, all unlocked	FilterReapply	enabled		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+not protected, Sort True, all unlocked	SortClear	enabled		hidden 3,5 order badce filter True	hidden  order badce filter True
+not protected, Sort True, all unlocked	SortDescendingExcel	enabled		hidden  order badce filter True	hidden  order edcba filter True
+not protected, Sort True, all unlocked	Undo	enabled		hidden  order edcba filter True	hidden  order badce filter True
+not protected, Sort True, all unlocked	Filter	enabled		hidden  order badce filter True	hidden  order badce filter False
+not protected, Sort True, one locked	FilterReapply	enabled		hidden 3,5 order badce filter True	hidden 3,5 order badce filter True
+not protected, Sort True, one locked	SortClear	enabled		hidden 3,5 order badce filter True	hidden  order badce filter True
+not protected, Sort True, one locked	SortDescendingExcel	enabled		hidden  order badce filter True	hidden  order edcba filter True
+not protected, Sort True, one locked	Undo	enabled		hidden  order edcba filter True	hidden  order badce filter True
+not protected, Sort True, one locked	Filter	enabled		hidden  order badce filter True	hidden  order badce filter False
