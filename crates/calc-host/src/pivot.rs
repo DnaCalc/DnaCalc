@@ -630,7 +630,7 @@ fn overlaps(a: GridArea, b: GridArea) -> bool {
     a.intersection(b).is_some()
 }
 /// Checks where each pivot of the cache will sit. A hard problem (protection, the source, a table, an array, a
-/// spill, merged cells) is an error. Output that would grow over another pivot or over nonblank cells is not: Excel
+/// spill, merged cells) is an error; the protection of the sheet `let_through` was asked for this change already. Output that would grow over another pivot or over nonblank cells is not: Excel
 /// lets the pivot take one cell, so those pivots are returned with the reason, for [`collapse`].
 fn preflight_output_collapsing(
     host: &HostState,
@@ -638,6 +638,7 @@ fn preflight_output_collapsing(
     after: &PivotState,
     source: GridArea,
     cache_id: u32,
+    let_through: Option<SheetId>,
 ) -> Result<Vec<(String, String)>, String> {
     if after
         .tables()
@@ -663,7 +664,9 @@ fn preflight_output_collapsing(
     let mut blocked = Vec::new();
     for (index, table) in changed.iter().enumerate() {
         let area = table.area;
-        crate::can_edit(host, area.first())?;
+        if let_through != Some(area.sheet()) {
+            crate::can_edit(host, area.first())?;
+        }
         if overlaps(area, source) {
             return Err(fail("Pivot output cannot overlap its source data"));
         }
@@ -733,7 +736,7 @@ fn preflight_output(
     source: GridArea,
     cache_id: u32,
 ) -> Result<(), String> {
-    match preflight_output_collapsing(host, before, after, source, cache_id)?
+    match preflight_output_collapsing(host, before, after, source, cache_id, None)?
         .into_iter()
         .next()
     {
@@ -1252,7 +1255,7 @@ pub(crate) fn prepare_set_layout(
             }
         }
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id)?;
+    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
     collapse(&mut after, &blocked);
     let page_edits = if pages_changed {
         if blocked.iter().any(|(blocked, _)| blocked.as_str() == part)
@@ -1391,7 +1394,7 @@ pub(crate) fn prepare_move(
             "Moving a pivot over part of another pivot is not modelled",
         ));
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id)?;
+    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
     if blocked.iter().any(|(blocked, _)| blocked.as_str() != part) {
         return Err(unmeasured(
             "A move that leaves another pivot of the cache without room is not modelled",
@@ -1593,7 +1596,7 @@ pub(crate) fn prepare_item_by_shift(
             ));
         }
         let part = table.part.clone();
-        let edits = relayout_one(host, before, table, |changed, cache| {
+        let edits = relayout_one(host, before, table, None, |changed, cache| {
             add_blank_calculated_item(changed, cache, field, position)
         });
         // The new item shows in the row inserted at (measured before North; other rows follow the same item order).
@@ -1614,7 +1617,7 @@ pub(crate) fn prepare_item_by_shift(
             }
         }));
     }
-    Some(relayout_one(host, before, table, |changed, _| {
+    Some(relayout_one(host, before, table, None, |changed, _| {
         let shown = changed.fields[field]
             .items
             .iter()
@@ -1761,18 +1764,19 @@ fn rename_item(
     if shown(renamed).as_deref() == Some(caption.as_str()) {
         return Err(fail("The item already has that name"));
     }
-    relayout_one(host, before, table, |changed, _| {
+    relayout_one(host, before, table, None, |changed, _| {
         changed.fields[field].items[position].caption = Some(caption);
         Ok(())
     })
 }
 
 /// A change to one pivot, laid out again from its cache (the refreshed records, or the saved ones) with every other
-/// pivot of that cache; the old outputs are cleared. A pivot left without room is not measured for these changes.
-fn relayout_one(
+/// pivot of that cache; the old outputs are cleared. `let_through` is the sheet whose protection allows the change. A pivot left without room is not measured for these changes.
+pub(crate) fn relayout_one(
     host: &HostState,
     before: &PivotState,
     table: &PivotTable,
+    let_through: Option<SheetId>,
     change: impl FnOnce(&mut PivotTable, &mut PivotCache) -> Result<(), String>,
 ) -> Result<Vec<CellEdit>, String> {
     let unmeasured = |detail: &str| format!("{detail} (dc-8wp.16)");
@@ -1792,6 +1796,7 @@ fn relayout_one(
         .iter()
         .chain(&table.column_fields)
         .filter_map(|&f| usize::try_from(f).ok())
+        .chain(table.page_fields.iter().map(|page| page.field as usize))
         .collect();
     let (area, cache) = layout_cache(
         host,
@@ -1820,7 +1825,7 @@ fn relayout_one(
             }
         }
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id)?;
+    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, let_through)?;
     if !blocked.is_empty() {
         return Err(unmeasured(
             "Changing a pivot without room for its output is not modelled",
@@ -2399,7 +2404,7 @@ pub(crate) fn prepare_refresh(
             .caches
             .caches
             .insert(selected.cache_id, Arc::new(read));
-        let blocked = preflight_output_collapsing(host, original, &state, area, selected.cache_id)?;
+        let blocked = preflight_output_collapsing(host, original, &state, area, selected.cache_id, None)?;
         collapse(&mut state, &blocked);
         host.loaded()
             .check_pivot_state(&state)
@@ -2577,7 +2582,7 @@ pub(crate) fn prepare_refresh(
             }
         }
     }
-    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id)?;
+    let blocked = preflight_output_collapsing(host, before, &after, area, cache.id, None)?;
     collapse(&mut after, &blocked);
     formats.retain(|at, _| after.tables().any(|t| t.area.contains(*at)));
     host.loaded()
@@ -3014,7 +3019,7 @@ pub(crate) fn prepare_create_layout(
         .tables
         .push(layout.table);
     // Nonblank cells or another pivot in the way: the new pivot takes its one corner cell (measured, ovl-create-onto-nonblank).
-    let blocked = preflight_output_collapsing(host, before, &after, source, cache_id)?;
+    let blocked = preflight_output_collapsing(host, before, &after, source, cache_id, None)?;
     collapse(&mut after, &blocked);
     let mut edits = Vec::new();
     if !pages.is_empty() {

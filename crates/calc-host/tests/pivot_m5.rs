@@ -3018,3 +3018,142 @@ fn dc_8wp_16__a_shared_cache_keeps_the_pivot_whose_fields_survive_as_excel_does(
     book.save(&SavePolicy::default(), &mut saved).unwrap();
     assert_eq!(now(&open(&saved)), want("reopened"));
 }
+
+/// Choose `shown` in the list of the PivotTable arrow at `cell`, for its first field.
+fn choose(book: &mut HostSession, cell: &str, shown: &[&str]) {
+    let at = at(sheet(book, "Out"), cell);
+    let choices = calc_host::pivot_field_choices(book.host(), at, None).unwrap();
+    let positions: Vec<usize> = choices.items.iter()
+        .filter(|(_, text, _)| shown.contains(&text.as_str()))
+        .map(|item| item.0)
+        .collect();
+    assert_eq!(positions.len(), shown.len(), "{choices:?}");
+    let edits = calc_host::prepare_pivot_filter(book.host(), at, choices.field, &positions).unwrap().unwrap();
+    use calc_session_types as types;
+    let entry = types::HistoryEntry {
+        id: types::EntryId(1),
+        at: types::Stamp {
+            workbook: types::WorkbookId(1),
+            model: types::Revision(book.host().revision().get()),
+            view: types::Revision(0),
+            calc: types::CalcGeneration(0),
+        },
+        label: "Filter".into(),
+        origin: types::Origin::Automation,
+        kind: types::ChangeKind::Model,
+        targets: Vec::new(),
+        cells_touched: 0,
+        reversibility: types::Reversibility::Reversible,
+        group: None,
+        proposal_unit: None,
+        unreviewed: false,
+    };
+    let receipt = book.dispatch_skin_edit(edits, entry);
+    assert!(receipt.accepted(), "{receipt:?}");
+}
+
+/// The items of the arrow at `cell`, each with whether the table shows it.
+fn listed(book: &HostSession, cell: &str) -> Vec<(String, bool)> {
+    calc_host::pivot_field_choices(book.host(), at(sheet(book, "Out"), cell), None).unwrap().items.into_iter()
+        .map(|(_, text, shown)| (text, shown))
+        .collect()
+}
+
+fn arrows(book: &HostSession) -> Vec<(String, Vec<usize>)> {
+    calc_host::pivot_arrows(book.host(), sheet(book, "Out")).into_iter()
+        .map(|arrow| (a1(GridArea::cell(arrow.at)), arrow.fields))
+        .collect()
+}
+
+fn saved(book: &mut HostSession) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    book.save(&SavePolicy::default(), &mut bytes).unwrap();
+    bytes
+}
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_5m6h8_the_row_labels_arrow_hides_an_item_as_excel_does() {
+    // Excel hides the item North when its label cell is deleted (out-del-cells-partial-up): the same table as with
+    // North's tick cleared in the list.
+    let id = "out-del-cells-partial-up";
+    let want = excel(id);
+    let mut book = open(BASE_RANGE);
+    let area = GridArea::new(at(sheet(&book, "Out"), "A1"), at(sheet(&book, "Out"), "P40")).unwrap();
+    let before = dna_cells(&book, area);
+    assert_eq!(arrows(&book), [("C5".into(), vec![0]), ("D4".into(), vec![1])]);
+    assert_eq!(listed(&book, "C5"), [("East".into(), true), ("North".into(), true), ("South".into(), true)]);
+    choose(&mut book, "C5", &["East", "South"]);
+    assert_eq!(pivot_now(&book), want.pivots[1]);
+    assert_eq!(dna_cells(&book, area), excel_cells_at(id, "1", area));
+    assert_eq!(listed(&book, "C5")[1], ("North".into(), false));
+    refresh(&mut book).unwrap();
+    assert_eq!(pivot_now(&book), want.pivots[2]);
+    assert_eq!(dna_cells(&book, area), excel_cells_at(id, "2", area));
+    let file = saved(&mut book);
+    let (table, cache) = excel_saved_part(id).unwrap();
+    let dna_cache = package_part(&file, "xl/pivotCache/pivotCacheDefinition1.xml");
+    assert_eq!(saved_layout(&pivot_part(&file), &dna_cache), saved_layout(table, cache));
+    let mut reopened = open(&file);
+    assert_eq!(listed(&reopened, "C5")[1], ("North".into(), false));
+    choose(&mut reopened, "C5", &["East", "North", "South"]);
+    assert_eq!(dna_cells(&reopened, area), before);
+    // Nothing ticked is refused, and the same choice changes nothing.
+    let label = at(sheet(&reopened, "Out"), "C5");
+    assert!(calc_host::prepare_pivot_filter(reopened.host(), label, 0, &[]).is_err());
+    assert_eq!(calc_host::prepare_pivot_filter(reopened.host(), label, 0, &[0, 1, 2]).unwrap(), None);
+}
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_5m6h8_a_report_filter_shows_one_item_or_several() {
+    let mut book = open_clean();
+    let out = sheet(&book, "Out");
+    let part = book.host().model().definitions().pivots().tables().next().unwrap().part.clone();
+    let revision = book.host().revision().get();
+    let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotSetLayout {
+        sheet: out,
+        revision,
+        part,
+        rows: vec![0],
+        columns: vec![],
+        pages: vec![1],
+        values: None,
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let filter = arrows(&book).into_iter().find(|arrow| arrow.1 == [1]).unwrap().0;
+    let area = GridArea::new(at(out, "A1"), at(out, "P40")).unwrap();
+    let total = |book: &HostSession| {
+        let cells = dna_cells(book, area);
+        let row = cells.iter().find(|(_, text)| text.contains("Grand Total")).unwrap().0.clone();
+        cells[&row.replace('C', "D")].clone()
+    };
+    let shown = |book: &HostSession| dna_cells(book, area)[&filter].clone();
+    assert!(shown(&book).contains("(All)"));
+    // The amounts of each product in the source.
+    let sums = |products: &[&str]| -> String {
+        let source = sheet(&book, "Src");
+        let cells = dna_cells(&book, GridArea::new(at(source, "B3"), at(source, "E14")).unwrap());
+        let sum: f64 = (3..=14)
+            .filter(|row| products.iter().any(|product| cells[&format!("C{row}")].contains(product)))
+            .map(|row| cells[&format!("D{row}")].trim_start_matches(|c: char| !c.is_ascii_digit()).parse::<f64>().unwrap())
+            .sum();
+        sum.to_string()
+    };
+    let (beta, alpha_and_beta) = (sums(&["Beta"]), sums(&["Alpha", "Beta"]));
+    choose(&mut book, &filter, &["Beta"]);
+    assert!(shown(&book).contains("Beta"));
+    assert!(total(&book).ends_with(&beta), "{} {beta}", total(&book));
+    let file = saved(&mut book);
+    let mut reopened = open(&file);
+    assert_eq!(listed(&reopened, &filter).into_iter().filter(|item| item.1).map(|item| item.0).collect::<Vec<_>>(), ["Beta"]);
+    refresh(&mut reopened).unwrap();
+    assert!(total(&reopened).ends_with(&beta));
+    choose(&mut reopened, &filter, &["Alpha", "Beta"]);
+    assert!(shown(&reopened).contains("(Multiple Items)"));
+    assert!(total(&reopened).ends_with(&alpha_and_beta));
+    let mut again = open(&saved(&mut reopened));
+    assert!(pivot_part(&saved(&mut again)).contains("multipleItemSelectionAllowed=\"1\""));
+    choose(&mut again, &filter, &["Alpha", "Beta", "Delta", "Gamma"]);
+    assert!(shown(&again).contains("(All)"));
+}
