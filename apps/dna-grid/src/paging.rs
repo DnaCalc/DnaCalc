@@ -698,6 +698,12 @@ impl Position {
                 self.row_start(super::LAST_ROW + 1))
     }
 
+    /// Whether the drawn window reaches far more around the view than [`Self::window`] would have it.
+    fn too_large(&self) -> bool {
+        let axis = |span: Span, start: &dyn Fn(u32) -> f64| start(span.last + 1) - start(span.first) > LARGEST * span.available;
+        axis(self.columns, &|column| self.column_start(column)) || axis(self.rows, &|row| self.row_start(row))
+    }
+
     /// `page` moved onto the drawn window where that already holds it, else onto a window of what it has in view.
     fn landing(&self, page: Page) -> Page {
         let first = page.area.0;
@@ -766,6 +772,8 @@ const STEP: u32 = 4;
 const AROUND: (f64, f64) = (0.25, 0.6);
 /// The window moves when less than this is left on a side.
 const LEAST: (f64, f64) = (0.1, 0.5);
+/// The window is made smaller when it is larger than this many views.
+const LARGEST: f64 = 3.0;
 /// How long (ms) after a jump only what is in view is drawn: the next one of a held key or a dragged scroll bar
 /// would leave the rows around it unused.
 const JUMP_MS: f64 = 100.0;
@@ -814,8 +822,10 @@ pub(super) fn follow(session: Session) {
     };
     let rows = near(position.rows, &|row| position.row_start(row), super::LAST_ROW, LEAST.1);
     let columns = near(position.columns, &|column| position.column_start(column), super::LAST_COLUMN, LEAST.0);
-    if rows || columns {
-        position.follow(session, offset, columns);
+    // After zooming in, the window of the smaller zoom is many times what is in view.
+    let large = position.too_large();
+    if rows || columns || large {
+        position.follow(session, offset, columns || large);
     }
 }
 
@@ -1073,6 +1083,17 @@ mod tests {
         assert!((985..=988).contains(&middle.0.2) && (1031..=1036).contains(&middle.1.2), "{middle:?}");
         assert_eq!((middle.0.2 % STEP, middle.1.2 % STEP), (0, 0));
         assert_eq!(at(super::super::LAST_ROW - 5).1.2, super::super::LAST_ROW);
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn the_window_of_a_smaller_zoom_is_too_large_after_zooming_in() {
+        let small = position(Area(Key(1, 1, 1, 1), Key(1, 1, 60, 30)), (0.0, 0.0));
+        assert!(!small.too_large());
+        let next = small.window((0.0, 0.0), AROUND);
+        assert!(!position(next, (0.0, 0.0)).too_large());
+        assert!(position(Area(Key(1, 1, 1, 1), Key(1, 1, 60, 200)), (0.0, 0.0)).too_large());
+        assert!(position(Area(Key(1, 1, 1, 1), Key(1, 1, 400, 20)), (0.0, 0.0)).too_large());
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

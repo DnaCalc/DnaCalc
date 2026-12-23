@@ -36,7 +36,9 @@
     });
   }
 
-  function open(client, canvas, layer, send) {
+  function open(client, canvas, layer, receive) {
+    // After `close` nobody listens, but a timer or the end of a click can still come.
+    function send(message) { if (receive) { receive(message); } }
     var shown = new Map(), order = "", focused = "", placing = false, composing = false, latest = [];
     var group = "dna-form-" + (nextGroup += 1);
 
@@ -52,7 +54,7 @@
         case "text": return document.createElement(control.lines ? "textarea" : "input");
         case "check": case "choice": case "combo": return document.createElement("input");
         case "button": case "toggle": return document.createElement("button");
-        case "list": case "drop": return document.createElement("select");
+        case "list": case "drop": case "palette": return document.createElement("select");
         default: return document.createElement("div");
       }
     }
@@ -77,7 +79,7 @@
         if (!placing && control.name !== focused && kind !== "group" && kind !== "label") { send("enter\t" + control.name); }
       });
       // A test, or a reader's own way to choose: the native element changed by itself.
-      if (kind === "list" || kind === "drop") {
+      if (kind === "list" || kind === "drop" || kind === "palette") {
         node.addEventListener("change", function () {
           send("set\t" + control.name + "\t" + Array.from(node.selectedOptions).map(function (row) { return row.index; }).join());
         });
@@ -110,7 +112,7 @@
         node.checked = control.value === true;
       } else if (kind === "toggle") {
         mark(node, "aria-pressed", control.value === true ? "true" : "false");
-      } else if (kind === "list" || kind === "drop") {
+      } else if (kind === "list" || kind === "drop" || kind === "palette") {
         parts(node, (control.rows || []).length, "option").forEach(function (option, at) {
           var row = control.rows[at];
           mark(option, "value", row[0]);
@@ -213,6 +215,13 @@
       if (!waiting) { setTimeout(move, Math.max(0, sentAt + MOVE_EVERY - performance.now())); }
       waiting = event;
     });
+    layer.addEventListener("pointerleave", function (event) {
+      // Nothing stays lit under a pointer that has gone.
+      if (event.buttons) { return; }
+      waiting = null;
+      last = null;
+      send(["mouse", "mousemove", -1, -1, 0, 0].join("\t"));
+    });
     function up(event) {
       window.removeEventListener("mouseup", up, true);
       move();
@@ -309,7 +318,7 @@
       }
       window.__dnacalcCalcForms.draw(canvas, state.steps, scale, new Map());
     }
-    return { describe: describe, draw: draw, focus: focus };
+    return { describe: describe, draw: draw, focus: focus, close: function () { receive = null; } };
   }
 
   window.__dnacalcOwnForms = { open: open, look: look };

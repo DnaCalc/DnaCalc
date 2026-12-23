@@ -147,7 +147,7 @@ pub(super) struct Overflow {
 }
 
 /// At least the width of `text`, so that text which fits is left alone. The shares are above those of the worksheet faces.
-fn widest(text: &str, em: f64) -> f64 {
+pub(super) fn widest(text: &str, em: f64) -> f64 {
     text.chars().map(|ch| match ch {
         'm' | 'w' | 'M' | 'W' | '@' | '%' => 1.1,
         'A'..='Z' => 0.9,
