@@ -736,7 +736,7 @@
   "notebook.run-next": "Enters the formula being edited and chooses the next cell, or adds an empty slot after the last.",
   "notebook.save-prose": "Saves the Markdown given in the arguments into the cell they name, and closes its editor.",
   "notebook.set-control": "Enters a value into the cell of a linked input. The arguments name the input and the value.",
-  "notebook.tree": "Shows the structure of the chosen formula, or of the cell named in the argument, or hides it again.",
+  "notebook.tree": "Shows each part of a formula with its value, or hides them again: the chosen formula, or that of the cell named in the argument.",
   "page.apply-inputs": "Writes all drafted inputs of a page together.",
   "page.commit-input": "Writes one drafted input of a page to its cell.",
   "page.discard-inputs": "Drops the drafts of a page.",
