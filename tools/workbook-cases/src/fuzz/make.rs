@@ -6,7 +6,7 @@
 //! change. A case is made around one arm, and what the case shows is that arm's record.
 
 use super::case::{Case, Sheet};
-use crate::scenario::{At, cell_name, range_name};
+use crate::scenario::{At, cell_name, parse_cell, range_name};
 use serde_json::{Value, json};
 use smart_fuzz::Rng;
 
@@ -288,6 +288,8 @@ struct Maker<'a> {
     tables: Vec<String>,
     /// Cells known to hold a formula.
     formulas: Vec<(String, At)>,
+    /// Cells that a formula on their own sheet names.
+    reads: Vec<(String, At)>,
     /// Precision is as displayed: a number format then changes values.
     precise: bool,
     /// The kinds of formula and step this case is made around.
@@ -304,6 +306,22 @@ fn companion(step: &str) -> Option<&'static str> {
         "name" | "delete-name" | "rename-name" => Some("name"),
         _ => None,
     }
+}
+
+/// The cells `formula` names without a sheet.
+fn named_cells(formula: &str) -> Vec<At> {
+    let part = |c: char| c.is_ascii_alphanumeric() || c == '$';
+    let mut cells = Vec::new();
+    let mut before = None;
+    for word in formula.split_inclusive(|c| !part(c)) {
+        let name = word.trim_end_matches(|c| !part(c));
+        let after = word[name.len()..].chars().next();
+        if before != Some('!') && after != Some('(') {
+            cells.extend(parse_cell(&name.replace('$', "")));
+        }
+        before = after;
+    }
+    cells
 }
 
 fn quoted(sheet: &str) -> String {
@@ -515,6 +533,14 @@ impl Maker<'_> {
         }
     }
 
+    fn note(&mut self, sheet: String, at: At, formula: &str) {
+        let named = named_cells(formula)
+            .into_iter()
+            .map(|at| (sheet.clone(), at));
+        self.reads.extend(named);
+        self.formulas.push((sheet, at));
+    }
+
     fn cell_ref(&mut self) -> String {
         let (sheet, at) = (self.sheet(), self.at());
         format!("{sheet}!{}", cell_name(at))
@@ -631,14 +657,24 @@ impl Maker<'_> {
         let mut step = vec![json!(op)];
         match op {
             "set" => {
-                step.push(json!(self.cell_ref()));
+                if !self.reads.is_empty() && self.rng.percent(35) {
+                    // A cell that a formula reads, and often a value that a condition turns on.
+                    let (sheet, at) = self.rng.pick(&self.reads).clone();
+                    step.push(json!(format!("{sheet}!{}", cell_name(at))));
+                    if self.rng.percent(50) {
+                        step.push(json!(self.rng.below(2)));
+                        return step;
+                    }
+                } else {
+                    step.push(json!(self.cell_ref()));
+                }
                 step.push(self.constant());
             }
             "formula" => {
                 let (sheet, at) = (self.sheet(), self.at());
                 step.push(json!(format!("{sheet}!{}", cell_name(at))));
-                self.formulas.push((sheet, at));
                 let formula = self.formula_in(at);
+                self.note(sheet, at, &formula);
                 step.push(json!(formula));
             }
             "type" => {
@@ -835,8 +871,9 @@ impl Maker<'_> {
                 if !(sheet.tables.is_empty() && sheet.arrays.is_empty()) && at.1 >= 5 {
                     continue;
                 }
-                sheet.cells.insert(at, json!(self.formula_in(at)));
-                self.formulas.push((self.sheets[index].clone(), at));
+                let formula = self.formula_in(at);
+                self.note(self.sheets[index].clone(), at, &formula);
+                sheet.cells.insert(at, json!(formula));
             }
             if self.rng.percent(8) {
                 let first = (6 + self.rng.below(3) as u32, 4);
@@ -912,6 +949,7 @@ pub(crate) fn make(arm: &str, held: Option<(&Case, &Case)>, rng: &mut Rng) -> Ca
         names: Vec::new(),
         tables: Vec::new(),
         formulas: Vec::new(),
+        reads: Vec::new(),
         precise: false,
         form: arm.strip_prefix("new/formula/"),
         step: arm.strip_prefix("new/step/"),
@@ -1040,17 +1078,26 @@ fn changed(change: &str, case: &Case, other: &Case, rng: &mut Rng) -> Case {
 
 fn maker_after<'a>(case: &Case, steps: usize, rng: &'a mut Rng) -> Maker<'a> {
     let (sheets, names, tables) = known(case, steps);
-    let is_formula = |value: &Value| value.as_str().is_some_and(|text| text.starts_with('='));
-    let formulas = case.sheets.iter().flat_map(|sheet| {
-        let held = sheet.cells.iter().filter(|(_, value)| is_formula(value));
-        held.map(|(at, _)| (sheet.name.clone(), *at))
-    });
+    let mut formulas = Vec::new();
+    let mut reads = Vec::new();
+    for sheet in &case.sheets {
+        for (at, value) in &sheet.cells {
+            if let Some(formula) = value.as_str().filter(|text| text.starts_with('=')) {
+                let named = named_cells(formula)
+                    .into_iter()
+                    .map(|at| (sheet.name.clone(), at));
+                reads.extend(named);
+                formulas.push((sheet.name.clone(), *at));
+            }
+        }
+    }
     Maker {
         rng,
         sheets,
         names,
         tables,
-        formulas: formulas.collect(),
+        formulas,
+        reads,
         precise: case.steps[..steps]
             .iter()
             .any(|step| step[0] == "displayed-precision"),
@@ -1062,7 +1109,22 @@ fn maker_after<'a>(case: &Case, steps: usize, rng: &'a mut Rng) -> Maker<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::{parse_cell, read_step};
+    use crate::scenario::read_step;
+
+    #[test]
+    fn the_cells_a_formula_names() {
+        let named = |text| {
+            named_cells(text)
+                .into_iter()
+                .map(cell_name)
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert_eq!(
+            named("=IF($A$1,SUM(B2:B4),'T-2'!C3)+LOG10(D5)"),
+            "A1 B2 B4 D5"
+        );
+    }
 
     fn on_grid(text: &str) -> bool {
         text.rsplit_once('!')

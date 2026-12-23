@@ -255,6 +255,15 @@ fn source_with_xml(
     retained.plot_fill = before.plot_fill.clone();
     retained.area_border = before.area_border.clone();
     retained.plot_border = before.plot_border.clone();
+    // A table under the plot comes and goes; one that stays changes its keys alone.
+    if let (Some(old), Some(new)) = (&before.data_table, &after.data_table) {
+        retained.data_table = Some(calc_doc_model::ChartDataTable { keys: old.keys, ..new.clone() });
+    } else {
+        retained.data_table = before.data_table.clone();
+    }
+    if after.data_table.is_some() && !calc_doc_model::ChartDataTable::offered(&after.plots) {
+        return Err(invalid("This kind of chart has no data table (dc-zjsg)"));
+    }
     if retained != *before {
         return Err(invalid("Changes to the chart frame are not modelled"));
     }
@@ -1054,6 +1063,8 @@ fn plot_area(
 ) -> Result<usize, SaveRefusal> {
     let mut i = 0;
     let mut a = 0;
+    // Where a new data table stands: after the axes.
+    let (mut table_seen, mut table_at) = (false, None);
     let (mut area_seen, mut area_at) = (false, None::<usize>);
     loop {
         match reader.expect()? {
@@ -1089,7 +1100,19 @@ fn plot_area(
                     axis_settings(xml, reader, span, old, new, patches)?;
                 }
             }
+            (XmlEvent::Start(e), span) if e.name.is(C, "dTable") => {
+                table_seen = true;
+                match (&before.data_table, &after.data_table) {
+                    (Some(old), Some(new)) if old.keys != new.keys => table_keys(reader, new.keys, patches)?,
+                    (_, None) => {
+                        let end = reader.element_end()?;
+                        patches.push(((span.0, end), Vec::new()));
+                    }
+                    _ => { reader.element_end()?; }
+                }
+            }
             (XmlEvent::Start(e), span) if e.name.is(C, "spPr") => {
+                table_at.get_or_insert(span.0);
                 if area_seen {
                     return Err(reader.invalid("The plot area has duplicate shape records (dc-zjsg)"));
                 }
@@ -1108,12 +1131,17 @@ fn plot_area(
             (XmlEvent::Start(e), span) => {
                 if e.name.namespace.as_deref() == Some(C) && matches!(e.name.local.as_str(), "extLst") {
                     area_at.get_or_insert(span.0);
+                    table_at.get_or_insert(span.0);
                 }
                 reader.element_end()?;
             }
             (XmlEvent::End(_), (close, end)) => {
                 if i != before.plots.len() || a != before.axes.len() {
                     return Err(reader.invalid("Chart plot or axis count changed (dc-zjsg)"));
+                }
+                if let Some(table) = after.data_table.as_ref().filter(|_| !table_seen) {
+                    let at = table_at.unwrap_or(close);
+                    patches.push(((at, at), create::data_table(table, &format!(" xmlns:c=\"{C}\""))));
                 }
                 if (before.plot_fill != after.plot_fill || before.plot_border != after.plot_border) && !area_seen {
                     let at = area_at.unwrap_or(close);
@@ -1124,6 +1152,35 @@ fn plot_area(
             _ => {}
         }
     }
+}
+/// Rewrites whether the rows of an open `c:dTable` begin with legend keys, and reads it to its end.
+fn table_keys(reader: &mut Reader<'_>, keys: bool, patches: &mut Vec<Patch>) -> Result<(), SaveRefusal> {
+    let fresh = format!("<c:showKeys xmlns:c=\"{C}\" val=\"{}\"/>", u8::from(keys)).into_bytes();
+    let (mut written, mut at) = (false, None);
+    while let Some((event, span)) = reader.next()? {
+        match event {
+            XmlEvent::Start(e) if e.name.is(C, "showKeys") => {
+                let end = reader.element_end()?;
+                patches.push(((span.0, end), if written { Vec::new() } else { fresh.clone() }));
+                written = true;
+            }
+            XmlEvent::Start(e) => {
+                if ["spPr", "txPr", "extLst"].iter().any(|name| e.name.is(C, name)) {
+                    at.get_or_insert(span.0);
+                }
+                reader.element_end()?;
+            }
+            XmlEvent::End(_) => {
+                if !written {
+                    let at = at.unwrap_or(span.0);
+                    patches.push(((at, at), fresh));
+                }
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
+    Err(reader.invalid("The chart's data table does not end (dc-zjsg)"))
 }
 fn plot_series(
     xml: &XmlPart,

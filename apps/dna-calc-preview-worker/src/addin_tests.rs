@@ -257,6 +257,8 @@ fn a_watching_page_hears_each_step() {
 mod office {
     use super::*;
     use calc_js_host::{ExecLimits, FunctionSpec, FunctionsMetadata, JsArgument, JsEngine, JsHostError, JsInvocation, JsSettled, JsStart, QuickJs};
+    use calc_skin::{SurfaceBody, SurfaceEnd, SurfaceFault, SurfaceInput, SurfaceMessage, SurfaceRequest};
+    use serde_json::json;
     use std::cell::RefCell;
 
     /// The probe add-in of `dnacalc serve`, its folder zipped: a manifest, a script and its metadata.
@@ -287,7 +289,7 @@ mod office {
         let loaded = page.list().addins.remove(0);
         assert_eq!((loaded.state, loaded.kind), (AddinState::Loaded, AddinKind::Office), "{loaded:?}");
         assert_eq!(loaded.features.functions, ["Probe.DOUBLE"]);
-        assert!(loaded.notes[0].contains("task pane"), "{loaded:?}");
+        assert_eq!(loaded.features.commands, ["Fill from ribbon", "Show Task Pane"]);
         assert_eq!(page.shown(1), "42");
         let vba = page.load("Tools.xlam", &xlam(TWICE));
         assert_eq!((page.shown(1), page.shown(2)), ("42".into(), "84".into()));
@@ -298,6 +300,153 @@ mod office {
         page.ask(AddinCommand::Unload { id: office }).unwrap();
         page.hosted.serve_addins();
         assert!(page.shown(1).contains("#NAME?"), "{}", page.shown(1));
+    }
+
+    /// What the host sent the page's surfaces since.
+    fn told(page: &Page) -> Vec<SurfaceMessage> {
+        let packets = page.port.next_packets().unwrap();
+        packets.into_iter().filter_map(|packet| match packet.envelope.message {
+            Message::Surface(message) => Some(message),
+            _ => None,
+        }).collect()
+    }
+
+    fn posts(page: &Page) -> Vec<serde_json::Value> {
+        told(page).into_iter().map(|message| match message {
+            SurfaceMessage::Posted { text, .. } => serde_json::from_str(&text).unwrap(),
+            other => panic!("{other:?}"),
+        }).collect()
+    }
+
+    fn open(page: &Page, addin: &str, command: &str) -> SurfaceRequest {
+        page.ask(AddinCommand::Run { id: addin.into(), command: command.into() }).unwrap();
+        page.hosted.serve_addins();
+        assert_eq!(page.list().addins[0].error, None);
+        match told(page).pop() {
+            Some(SurfaceMessage::Open(pane)) => pane,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    fn input(page: &Page, pane: &SurfaceRequest, incarnation: u64, input: SurfaceInput) -> Result<(), SurfaceFault> {
+        let request = R::SurfaceInput { id: pane.id, incarnation, revision: pane.revision, input };
+        let packet = Packet { envelope: Envelope::new(1, Message::WorkbookRequest(request)), bytes: None };
+        match page.port.handle(packet).envelope.message {
+            Message::WorkbookReply(WorkbookReply::Accepted) => Ok(()),
+            Message::Failure(Refusal::SurfaceRefused { why, .. }) => Err(why),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Post `message` as the frame does.
+    fn say(page: &Page, pane: &SurfaceRequest, message: serde_json::Value) -> Result<(), SurfaceFault> {
+        input(page, pane, pane.incarnation, SurfaceInput::Posted(message.to_string()))
+    }
+
+    /// A batch that enters `value` in `cell`, and listens to the sheet's changes.
+    fn batch(id: u64, cell: &str, value: i32) -> serde_json::Value {
+        let text = |text: &str| json!({ "t": "text", "v": text });
+        json!({ "id": id, "request": json!({ "id": id, "request": { "AutomationBatch": {
+            "batch_id": id, "context": id, "final_release": true, "ops": [
+                { "op": "root", "name": "workbook", "out": 1 },
+                { "op": "get", "target": 1, "name": "worksheets", "out": 2 },
+                { "op": "call", "target": 2, "name": "getItem", "out": 3, "args": [text("Sheet1")] },
+                { "op": "subscribe", "target": 3, "subscription": id, "event": "changed" },
+                { "op": "call", "target": 3, "name": "getRange", "out": 4, "args": [text(cell)] },
+                { "op": "set", "target": 4, "name": "values", "value": { "t": "i4", "v": value } },
+            ],
+        } } }).to_string() })
+    }
+
+    #[test]
+    fn dc_o4g6m__an_office_pane_gets_its_files_edits_the_workbook_and_hears_of_changes() {
+        let page = page();
+        page.enter(2, "=A1*2");
+        let addin = page.load("Probe.zip", PROBE);
+        assert!(page.list().addins[0].features.functions == ["Probe.DOUBLE"]);
+        let pane = open(&page, &addin, "Show Task Pane");
+        let SurfaceBody::Pane(body) = &pane.body else { panic!("{pane:?}") };
+        assert!(body.visible && body.focus && !pane.modal && body.title == "Office.js Probe", "{body:?}");
+
+        let request = R::PaneContent { id: pane.id, incarnation: pane.incarnation };
+        let reply = page.port.handle(Packet { envelope: Envelope::new(1, Message::WorkbookRequest(request)), bytes: None });
+        let (Message::WorkbookReply(WorkbookReply::PaneContent(content)), Some(bytes)) = (reply.envelope.message, reply.bytes) else {
+            panic!("expected the pane's files")
+        };
+        assert_eq!(content.start, "office-addin/pane.html");
+        assert!(content.client.contains("__dnaOfficePort"));
+        assert_eq!(content.files.iter().map(|file| file.length).sum::<u64>(), bytes.len() as u64);
+
+        say(&page, &pane, batch(7, "A1", 17)).unwrap();
+        let heard = posts(&page);
+        let reply: serde_json::Value = serde_json::from_str(heard[0]["reply"].as_str().unwrap()).unwrap();
+        assert!(heard[0]["id"] == 7 && reply["Reply"]["reply"]["AutomationBatch"]["error"].is_null(), "{heard:?}");
+        assert_eq!(page.shown(2), "34");
+        assert_eq!(heard[1]["event"]["AutomationEvent"]["kind"]["Changed"]["address"]["v"], "$A$1", "{heard:?}");
+        // The person's own edit is told too.
+        page.enter(3, "5");
+        assert_eq!(posts(&page)[0]["event"]["AutomationEvent"]["kind"]["Changed"]["address"]["v"], "$A$3");
+
+        // Asked for again it gets the focus, and what its page posts is still taken.
+        page.ask(AddinCommand::Run { id: addin.clone(), command: "Show Task Pane".into() }).unwrap();
+        page.hosted.serve_addins();
+        assert!(matches!(told(&page)[..], [SurfaceMessage::Update { .. }]));
+        say(&page, &pane, batch(8, "A1", 18)).unwrap();
+        assert_eq!((page.shown(2), posts(&page)[0]["id"].clone()), ("36".into(), json!(8)));
+        say(&page, &pane, json!({ "openDialog": { "id": 3, "url": "dialog.html" } })).unwrap();
+        assert_eq!(posts(&page)[0]["dialog"]["status"], "failed");
+        say(&page, &pane, json!({ "nonsense": [1] })).unwrap();
+        assert!(posts(&page).is_empty());
+
+        // Nothing but this pane, while it is open, reaches the workbook.
+        let other = SurfaceInput::Posted(batch(9, "A1", 99).to_string());
+        assert_eq!(input(&page, &pane, pane.incarnation + 1, other), Err(SurfaceFault::Stale));
+        input(&page, &pane, pane.incarnation, SurfaceInput::Closed).unwrap_err();
+        let latest = page.hosted.host.open_surfaces().remove(0);
+        input(&page, &latest, latest.incarnation, SurfaceInput::Closed).unwrap();
+        assert_eq!(say(&page, &pane, batch(10, "A1", 99)), Err(SurfaceFault::Unknown));
+        page.enter(3, "6");
+        assert!(told(&page).is_empty() && page.shown(2) == "36");
+    }
+
+    #[test]
+    fn dc_o4g6m__a_command_runs_in_a_pane_that_is_not_shown_and_ends_with_it() {
+        let page = page();
+        let addin = page.load("Probe.zip", PROBE);
+        for error in [None, Some("no licence")] {
+            let pane = open(&page, &addin, "Fill from ribbon");
+            assert!(matches!(&pane.body, SurfaceBody::Pane(body) if !body.visible && !body.focus));
+            say(&page, &pane, json!({ "ready": true })).unwrap();
+            assert_eq!(posts(&page), [json!({ "command": { "id": 1, "name": "refresh" } })]);
+            say(&page, &pane, json!({ "completed": 1, "error": error })).unwrap();
+            let told = told(&page);
+            assert!(matches!(told[0], SurfaceMessage::Cancel { id, .. } if id == pane.id), "{told:?}");
+            match (error, told.get(1)) {
+                (None, None) => {}
+                (Some(why), Some(SurfaceMessage::Open(alert))) => {
+                    assert!(matches!(&alert.body, SurfaceBody::Alert(alert) if alert.text.contains(why)));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn dc_o4g6m__a_pane_ends_with_its_add_in_and_with_its_workbook() {
+        let page = page();
+        let addin = page.load("Probe.zip", PROBE);
+        let pane = open(&page, &addin, "Show Task Pane");
+        page.ask(AddinCommand::Unload { id: addin.clone() }).unwrap();
+        page.hosted.serve_addins();
+        assert!(matches!(told(&page)[..], [SurfaceMessage::Cancel { reason: SurfaceEnd::ProviderUnloaded, .. }]));
+        assert_eq!(say(&page, &pane, batch(1, "A1", 1)), Err(SurfaceFault::Unknown));
+
+        page.ask(AddinCommand::Load { id: addin.clone(), approved: true }).unwrap();
+        page.hosted.serve_addins();
+        let pane = open(&page, &addin, "Show Task Pane");
+        page.send(R::Open { name: "Next.xlsx".into() }, Some(calc_host::blank_package())).unwrap();
+        assert!(told(&page).iter().any(|message| matches!(message, SurfaceMessage::Cancel { reason: SurfaceEnd::WorkbookReplaced, .. })));
+        assert_eq!(say(&page, &pane, batch(1, "A1", 1)), Err(SurfaceFault::Unknown));
     }
 
     #[test]
@@ -599,7 +748,8 @@ mod office {
             ("manifest.xml", b"<OfficeApp/>".to_vec(), "Choose the add-in's .zip"),
             ("Empty.zip", zip(&[("readme.txt", "")]), "needs the add-in's manifest"),
             ("Alone.zip", zip(&[("Sums.js", "")]), "Sums.json is not in the .zip"),
-            ("Pane.zip", zip(&[("manifest.xml", pane)]), "no worksheet functions"),
+            ("Pane.zip", zip(&[("manifest.xml", pane)]), "pane.html is not in the .zip"),
+            ("Nothing.zip", zip(&[("manifest.xml", &pane.replace("<SourceLocation DefaultValue=\"pane.html\"/>", ""))]), "no worksheet functions"),
             ("Throws.zip", zip(&[("Sums.js", "throw new Error('no licence')"), ("Sums.json", METADATA)]), "custom function registration"),
         ] {
             let id = page.load(name, &file);
@@ -612,8 +762,9 @@ mod office {
     #[test]
     fn the_manifest_names_files_beside_itself_only() {
         let page = page();
-        let manifest = String::from_utf8(
-            calc_doc::archive_files(PROBE.to_vec(), &Default::default()).unwrap().remove(0).1).unwrap();
+        let files = calc_doc::archive_files(PROBE.to_vec(), &Default::default()).unwrap();
+        let (_, manifest) = files.into_iter().find(|(name, _)| name.ends_with("manifest.xml")).unwrap();
+        let manifest = String::from_utf8(manifest).unwrap();
         for address in ["https://example.com/Probe.js", "../Probe.js", "/Probe.js"] {
             let id = page.load("Probe.zip", &zip(&[("manifest.xml", &manifest.replace("\"Probe.js\"", &format!("\"{address}\"")))]));
             let failed = page.list().addins.remove(0);

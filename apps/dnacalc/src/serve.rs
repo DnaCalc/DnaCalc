@@ -4,7 +4,6 @@
 use crate::application_addins::{ApplicationAddins, load_vba, vba_path};
 use calc_host_vba::VbaAddins;
 use calc_skin_host::AddinDesk;
-use crate::office_connection::OfficeConnection;
 use crate::office_page::{self, OfficePage};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use calc_addin_host::Document;
@@ -210,7 +209,7 @@ impl Runner {
                 match startup {
                     Ok((runtime, addins, vba, office)) => {
                         if ready.send(Ok(office)).is_ok() {
-                            Owner::run(inbox, runtime, addins, vba, policy, form_inputs, agents);
+                            Owner::run(inbox, runtime, addins, vba, policy, userforms::BrowserForms::new(form_inputs, calcforms), agents);
                         }
                     }
                     Err(reason) => {
@@ -484,10 +483,16 @@ fn regional_options(locale: Option<&str>) -> Result<calc_host::HostOptions, Stri
     })
 }
 
+/// An Office add-in's channel, and that of the workbook it works on.
+struct OfficeChannel {
+    parent: u32,
+    connection: calc_skin_host::OfficeConnection,
+}
+
 enum Entry {
     /// A skin channel and the runtime workbook it is attached to.
     Skin(calc_skin_host::WireSession, u64),
-    Office(OfficeConnection),
+    Office(OfficeChannel),
 }
 
 impl Entry {
@@ -659,10 +664,9 @@ impl Owner {
         addins: ApplicationAddins,
         vba: VbaAddins,
         policy: MacroPolicy,
-        form_inputs: mpsc::Receiver<String>,
+        forms: userforms::BrowserForms,
         agents: String,
     ) {
-        let forms = userforms::BrowserForms::new(form_inputs);
         calc_host_vba::userforms::set_form_presenter(Some(Rc::new(forms.presenter())));
         let mut owner = Owner {
             runtime,
@@ -684,8 +688,7 @@ impl Owner {
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
-            // A modeless form takes the person's input while no macro runs.
-            if let Err(reason) = calc_host_vba::userforms::pump_modeless() {
+            if let Err(reason) = owner.serve_forms() {
                 log_form_failure(&reason);
             }
             let elapsed = last_tick.elapsed();
@@ -694,6 +697,29 @@ impl Owner {
                 owner.tick(elapsed);
             }
         }
+    }
+
+    /// The person's input reaches the forms: the macro of a modal form on CalcForms goes on with it, and
+    /// while no macro runs the modeless forms take theirs.
+    fn serve_forms(&self) -> Result<(), String> {
+        if !self.forms.calcforms {
+            return calc_host_vba::userforms::pump_modeless().map(|_| ());
+        }
+        if !self.forms.came() {
+            return Ok(());
+        }
+        // Only the workbook window whose macro waits can take it on.
+        let skins = self.conns.values().flat_map(|conn| conn.channels.values()).filter_map(|entry| match entry {
+            Entry::Skin(skin, book) => Some((skin, Some(*book) == self.runtime.active_workbook())),
+            Entry::Office(_) => None,
+        });
+        let (active, others): (Vec<_>, Vec<_>) = skins.partition(|(_, active)| *active);
+        for (skin, _) in active.into_iter().chain(others) {
+            if skin.host().form_input_came()? {
+                break;
+            }
+        }
+        Ok(())
     }
 
     fn handle(&mut self, message: ToOwner) {
@@ -887,7 +913,7 @@ impl Owner {
         }
         let office = conn.channels.get_mut(&open.workbook)
             .and_then(|entry| entry.with_workbook(&self.runtime, |runtime, session| {
-                OfficeConnection::new(open.workbook, runtime, session, self.policy.level())
+                OfficeChannel { parent: open.workbook, connection: calc_skin_host::OfficeConnection::new(runtime, session, self.policy.level()) }
             }))
             .ok_or("The page has no workbook on that channel")?;
         conn.channels.insert(channel, Entry::Office(office));
@@ -901,18 +927,18 @@ impl Owner {
         };
         if text == "bye" {
             if let Some(parent) = conn.channels.get_mut(&office.parent) {
-                parent.with_workbook(&self.runtime, |_, session| office.detach(session));
+                parent.with_workbook(&self.runtime, |_, session| office.connection.detach(session));
             }
             return Ok(());
         }
         let parent = office.parent;
         let mut posts = Packets::new();
         let reply = if let Some(entry) = conn.channels.get_mut(&parent) {
-            let reply = entry.with_workbook(&self.runtime, |_, session| office.answer(text, Some(session)));
+            let reply = entry.with_workbook(&self.runtime, |_, session| office.connection.answer(text, Some(session)));
             entry.workbook_posts(&mut posts)?;
-            reply.unwrap_or_else(|| office.answer(text, None))
+            reply.unwrap_or_else(|| office.connection.answer(text, None))
         } else {
-            office.answer(text, None)
+            office.connection.answer(text, None)
         };
         conn.channels.insert(channel, Entry::Office(office));
         self.send(id, channel, vec![(reply, None)]);
@@ -1095,7 +1121,7 @@ impl Owner {
                 if let Entry::Office(office) = entry {
                     let current = conn.channels.get(&office.parent)
                         .and_then(|entry| entry.workbook_incarnation(&self.runtime));
-                    for event in office.drain_events(current) {
+                    for event in office.connection.drain_events(current) {
                         let _ = conn.out.send(Out::Post(channel, event, None));
                     }
                 }
@@ -1392,7 +1418,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1455,7 +1481,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1538,7 +1564,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1603,7 +1629,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1663,7 +1689,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
@@ -1717,7 +1743,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
@@ -1764,7 +1790,7 @@ mod tests {
                 active: None,
                 bound: None,
                 macros: Default::default(),
-                forms: userforms::BrowserForms::new(mpsc::channel().1),
+                forms: userforms::BrowserForms::new(mpsc::channel().1, false),
             };
             let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
             skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
@@ -1815,7 +1841,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let (out, replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1998,7 +2024,7 @@ End Sub
                 active: None,
                 bound: None,
                 macros: Default::default(),
-                forms: userforms::BrowserForms::new(mpsc::channel().1),
+                forms: userforms::BrowserForms::new(mpsc::channel().1, false),
             };
             let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
             skin.welcome().unwrap();

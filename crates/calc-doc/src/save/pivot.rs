@@ -18,6 +18,7 @@ pub(crate) fn missing_output(detail: &str) -> SaveRefusal {
     bad("pivot outputs", detail)
 }
 const X14: &str = "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main";
+const X15: &str = "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main";
 const FILL_DOWN_URI: &str = "{2946ED86-A175-432a-8AC1-64E0C546D7DE}";
 fn bad(part: &str, detail: impl Into<String>) -> SaveRefusal {
     SaveRefusal::PivotNotModelled {
@@ -249,7 +250,10 @@ fn cache_fields(cache: &PivotCache) -> Result<Vec<u8>, SaveRefusal> {
         }
         if let (Some(min), Some(max)) = (dates.iter().min(), dates.iter().max()) {
             attr("minDate", min, &mut out);
-            attr("maxDate", max, &mut out);
+            // Excel states the day after the last one, or the last date itself where it has a time.
+            let end = PivotItem::Date((*max).into()).date_serial().filter(|serial| serial.fract() == 0.)
+                .and_then(|serial| PivotItem::of_date_serial(serial + 1.));
+            attr("maxDate", match &end { Some(PivotItem::Date(end)) => end, _ => max }, &mut out);
         }
         out.push(b'>');
         for (index, value) in field.items.iter().enumerate() {
@@ -482,7 +486,11 @@ fn filters(table: &PivotTable) -> Vec<u8> {
             }
             PivotFilterKind::Unsupported => {}
         }
-        out.extend(b"</filterColumn></autoFilter></filter>");
+        out.extend(b"</filterColumn></autoFilter>");
+        if matches!(&filter.kind, PivotFilterKind::Date(condition) if condition.whole_days) {
+            out.extend(format!("<extLst><ext uri=\"{{0605FD5F-26C8-4aeb-8148-2DB25E43C511}}\" xmlns:x15=\"{X15}\"><x15:pivotFilter useWholeDay=\"1\"/></ext></extLst>").into_bytes());
+        }
+        out.extend(b"</filter>");
     }
     out.extend(b"</filters>");
     out
@@ -1755,6 +1763,7 @@ mod date_flags {
         assert!(xml.contains(r#"containsNumber="0""#), "{xml}");
         assert!(xml.contains(r#"containsMixedTypes="0""#), "{xml}");
         assert!(xml.contains(r#"minDate="2024-01-15T00:00:00""#), "{xml}");
-        assert!(xml.contains(r#"maxDate="2024-02-15T00:00:00""#), "{xml}");
+        // Excel writes the day after the last whole date (calc-host tests/fixtures/pivot/filters).
+        assert!(xml.contains(r#"maxDate="2024-02-16T00:00:00""#), "{xml}");
     }
 }

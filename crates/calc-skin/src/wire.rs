@@ -128,6 +128,9 @@ pub enum WorkbookRequest {
     /// [`WorkbookReply::Accepted`], or refuses a kind that it cannot load and a file that is loaded already.
     /// New in 1.45.
     OfferAddin { name: String },
+    /// Ask for the files of the page an open pane shows (`surfaces`). The reply is [`WorkbookReply::PaneContent`].
+    /// New in 1.56.
+    PaneContent { id: crate::SurfaceId, incarnation: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -169,6 +172,7 @@ pub enum WorkbookReply {
     /// A ribbon settings file, in the packet's bytes: the reply to `WriteCustomization`. `revision` names
     /// the file the host keeps now.
     CustomizationFile { name: String, revision: String },
+    PaneContent(crate::PaneContent),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

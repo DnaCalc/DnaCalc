@@ -53,7 +53,7 @@ pub(super) fn truthy(value: Option<&String>, default: bool) -> bool {
     value.map_or(default, |v| v != "0" && v != "false")
 }
 pub(super) fn label_text(group: &Group) -> Result<String, PivotIssue> {
-    match &group.caption {
+    match group.caption.as_ref().or(group.text.as_ref()) {
         Some(caption) => Ok(caption.clone()),
         None => item_text(&group.key),
     }

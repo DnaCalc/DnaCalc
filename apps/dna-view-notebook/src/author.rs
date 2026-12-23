@@ -220,14 +220,15 @@ impl Authoring {
                 source: source.clone(),
             }),
         ]);
-        if chain.home.and_then(|home| snapshot.source(home)).and_then(first_cell).is_none_or(|at| Sheet(at.0, at.1) != sheet) {
+        if request.sheet.is_none() {
             let home = match chain.home {
                 Some(home) => home,
                 None => AnchorId(snapshot.next_id()?.max(id.0).checked_add(1).ok_or("The workbook has no available Notebook item ID.")?),
             };
             chain.home = Some(home);
-            let corner = Key(sheet.0, sheet.1, 1, 1);
-            changes.push(Change::Presentation(PresentationChange::Bind { anchor: home, source: source_area(Area(corner, corner)) }));
+            // All of the sheet, so the mark outlives the deletion of any row or column.
+            let all = Area(Key(sheet.0, sheet.1, 1, 1), Key(sheet.0, sheet.1, 1_048_576, 16_384));
+            changes.push(Change::Presentation(PresentationChange::Bind { anchor: home, source: source_area(all) }));
         }
         if let Some(line) = &named {
             if let Some(label) = placement.body.label {

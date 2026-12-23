@@ -1063,7 +1063,7 @@ fn run_all_takes_a_step_budget_per_entry() {
     let rows = report["invocations"].as_array().unwrap();
     let my_func = rows.iter().find(|row| row["entry"] == "Module1.MyFunc").unwrap();
     assert_eq!(my_func["outcome"], serde_json::json!({
-        "kind": "failed", "reason": "the step budget was exhausted"
+        "kind": "failed", "reason": "the macro ran too long and was stopped (its step budget was exhausted)"
     }));
     let (report, _, _) = dnacalc(&["run", book, "--all", "--steps", "1000000", "--macro-level", "guarded", "--json"]);
     let rows = report["invocations"].as_array().unwrap();

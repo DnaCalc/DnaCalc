@@ -138,7 +138,7 @@ pub enum ChartKind {
     Other(String),
 }
 
-pub use calc_doc_model::{ChartAxis, ChartPaint};
+pub use calc_doc_model::{ChartAxis, ChartDataTable, ChartPaint};
 
 /// A fill and an outline as they are drawn, colors resolved to `RRGGBB`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -263,8 +263,16 @@ pub struct PlotView {
     pub bubble_width: bool,
     /// Whether a stock or line plot shows high-low lines.
     pub high_low_lines: bool,
+    /// Their outline, as the file states it.
+    pub high_low_paint: PaintView,
     /// Whether line or area points are connected to their category axis by drop lines.
     pub drop_lines: bool,
+    /// Their outline, as the file states it.
+    pub drop_paint: PaintView,
+    /// How the file paints the bars from the opening to a higher and to a lower closing price.
+    pub up_paint: PaintView,
+    /// The bars down to a lower closing price.
+    pub down_paint: PaintView,
     /// A waterfall's subtotal points, by index.
     pub subtotals: Vec<u32>,
     /// A box and whisker's quartile method (inclusive or exclusive) and what it shows: mean markers, mean line,
@@ -342,6 +350,8 @@ pub struct ChartView {
     /// The fill and outline of the whole chart and of its plot area.
     pub area_paint: PaintView,
     pub plot_paint: PaintView,
+    /// The table under the plot, its colors resolved.
+    pub data_table: Option<calc_doc_model::ChartDataTable>,
     /// What is drawn where the chart states nothing.
     pub defaults: ChartDefaults,
     /// The corners of the chart area are round.
@@ -629,7 +639,11 @@ impl HostState {
                         },
                         bubble_width: plot.bubble_width,
                         high_low_lines: plot.high_low_lines,
+                        high_low_paint: painted(&plot.high_low_paint),
                         drop_lines: plot.drop_lines,
+                        drop_paint: painted(&plot.drop_paint),
+                        up_paint: painted(&plot.up_paint),
+                        down_paint: painted(&plot.down_paint),
                         subtotals: plot.subtotals.clone(),
                         box_inclusive: plot.box_inclusive,
                         binning: plot.binning.clone(),
@@ -761,7 +775,7 @@ impl HostState {
                                         written(&mut labels.text);
                                         labels
                                     });
-                                let label_values = if labels.as_ref().is_some_and(|l| {
+                                let label_values = if chart.data_table.is_some() || labels.as_ref().is_some_and(|l| {
                                     l.value || l.points.iter().any(|(_, p)| p.value)
                                 }) {
                                     self.simple_value_labels(
@@ -778,6 +792,7 @@ impl HostState {
                                 let paint = framed(&series.paint, &series.fill, &series.line);
                                 let marked = match plot.kind.as_str() {
                                     "lineChart" => plot.markers || series.marker.is_some(),
+                                    "stockChart" => series.marker.is_some(),
                                     "scatterChart" => true,
                                     "radarChart" => plot.style.as_deref() == Some("marker"),
                                     _ => false,
@@ -876,6 +891,11 @@ impl HostState {
                 legend: chart.legend.clone(),
                 area_paint: framed(&chart.area_paint, &chart.area_fill, &chart.area_border),
                 plot_paint: framed(&chart.plot_paint, &chart.plot_fill, &chart.plot_border),
+                data_table: chart.data_table.clone().map(|mut table| {
+                    table.paint.line = resolved(&table.paint.line);
+                    written(&mut table.text);
+                    table
+                }),
                 defaults,
                 rounded: chart.looks.rounded,
                 title_over: chart.looks.title_over,
@@ -1756,17 +1776,19 @@ pub struct AxisFit {
 impl AxisFit {
     /// The fit of a plot of `kind` in a chart `size` points across and high whose value axis labels are `font`
     /// points, as Excel 16.0 fits them (lane ww4's 145 readings, 2026-11-22;
-    /// docs/plan/windows-evidence/ww4-chart-axis): a column, line or area chart's vertical axis aims at
+    /// docs/plan/windows-evidence/ww4-chart-axis): a column, line, area or stock chart's vertical axis aims at
     /// one interval per one and a half label sizes of the chart's height less 38 pt, at most 10.1 (10 to 10.2 by the
     /// charts of docs/research/charts-2026-12-23, 7c and r3d; the rest is fitted to charts
     /// 100 to 360 pt high with labels of 10, 12 and 16 pt; every reading's window is met, the narrowest by about 1%,
-    /// so the constants are pinned only that closely); a bar chart's horizontal axis at 6.7 and a radar's at 7.25
-    /// (measured at 360 x 216 pt, and the bars at 378 x 236 pt too: 6.3 to 7.1). Other kinds, and a chart of unknown size, keep 8.
+    /// so the constants are pinned only that closely); a radar's at 7.25 (measured at 360 x 216 pt). A bar chart's horizontal axis aims at a whole number of
+    /// intervals, at most 10: one per 4.14 label sizes of `size`'s width, which leaves out a legend beside the plot
+    /// (15 charts 200 to 720 pt wide with labels of 9, 10 and 14 pt on 23 December 2026: 4.0 to 4.29 meets them all;
+    /// height, number format and data table count for nothing). Other kinds, and a chart of unknown size, keep 8.
     pub fn for_plot(kind: &ChartKind, size: Option<(f64, f64)>, font: f64) -> AxisFit {
         let intervals = match (kind, size) {
-            (ChartKind::Bar, _) => 6.7,
+            (ChartKind::Bar, Some((width, _))) => (width / (4.14 * font)).floor().clamp(1.0, 10.0),
             (ChartKind::Radar, _) => 7.25,
-            (ChartKind::Column | ChartKind::Line | ChartKind::Area, Some((_, height))) => {
+            (ChartKind::Column | ChartKind::Line | ChartKind::Area | ChartKind::Stock, Some((_, height))) => {
                 ((height - 38.0) / (1.5 * font)).clamp(1.0, 10.1)
             }
             _ => 8.0,
@@ -2421,18 +2443,29 @@ pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, 
         low,
         high,
         Some(axis),
-        // Shares end at 100%: no room is left past them. Along a bar chart they had steps of 20% from -60% to 100%
-        // (docs/research/charts-2026-12-23, 7b), more than the six a bar chart's other axes were measured with.
+        // Shares end at 100%: no room is left past them.
         Some({
             let shares = sharing().any(|p| p.percent);
-            let fit = AxisFit::for_plot(kind, chart.size, font);
+            let fit = AxisFit::for_plot(kind, chart.size.map(|(width, height)| (width - legend_room(chart), height)), font);
             AxisFit {
                 bubble_room: None,
                 pad_maximum: *kind != ChartKind::Radar && !shares,
-                intervals: if shares && *kind == ChartKind::Bar { 8. } else { fit.intervals },
+                intervals: fit.intervals,
             }
         }),
     )
+}
+
+/// About how many points of a chart's width a legend beside its plot takes: its longest name, its key and the space
+/// around them.
+fn legend_room(chart: &ChartView) -> f64 {
+    if chart.legend_over || !matches!(chart.legend.as_deref(), Some(position) if !matches!(position, "t" | "b")) {
+        return 0.;
+    }
+    let size = chart.element_text.get("legend").and_then(|text| text.size).or(chart.text_style.size)
+        .filter(|n| (100..=40900).contains(n)).map_or(10., |n| f64::from(n) / 100.);
+    let longest = chart.plots.iter().flat_map(|plot| &plot.series).map(|series| series.name.chars().count()).max().unwrap_or(0);
+    longest as f64 * size * 0.55 + 25.
 }
 
 /// The size in points of an axis' labels.
@@ -3077,6 +3110,18 @@ pub(crate) fn gridline_look(minor: bool) -> calc_doc_model::ChartPaint {
         line: Some(if minor { "F2F2F2" } else { INTERFACE_GRID }.into()),
         width: Some(INTERFACE_HAIRLINE),
         ..Default::default()
+    }
+}
+
+/// The table under the plot of a chart made on the page, with or without legend keys.
+pub(crate) fn data_table_look(keys: bool) -> calc_doc_model::ChartDataTable {
+    calc_doc_model::ChartDataTable {
+        horizontal: true,
+        vertical: true,
+        outline: true,
+        keys,
+        paint: gridline_look(false),
+        text: calc_doc_model::ChartTextStyle { size: Some(900), bold: Some(false), color: Some(INTERFACE_AXIS.into()), ..Default::default() },
     }
 }
 
@@ -3966,6 +4011,7 @@ pub(crate) fn assemble(
         area_fill: None,
         area_paint: Default::default(),
         plot_paint: Default::default(),
+        data_table: None,
         plot_fill: None,
         area_border,
         plot_border: Default::default(),

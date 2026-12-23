@@ -226,7 +226,7 @@ fn install_workbook_loader(folder: Option<&std::path::Path>) {
     let folder = folder.map(std::path::Path::to_path_buf);
     calc_host_vba::install_application(calc_host_vba::ApplicationOptions {
         context: Default::default(),
-        max_steps: calc_vba::DEFAULT_STEP_BUDGET,
+        max_steps: calc_host_vba::MACRO_STEPS,
         backend: None,
         loader: Some(std::rc::Rc::new(move |path: &str| {
             let path = std::path::Path::new(path);
@@ -299,7 +299,7 @@ pub fn open(
                 &grant,
                 book.host(),
                 &name,
-                calc_vba::DEFAULT_STEP_BUDGET,
+                calc_host_vba::MACRO_STEPS,
                 None,
                 book.workbook_events_enabled(),
             )

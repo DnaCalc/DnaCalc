@@ -118,6 +118,11 @@ impl PivotRule {
                 };
                 condition.operand = date(&condition.operand)?;
                 condition.upper = condition.upper.as_deref().map(date).transpose()?;
+                if condition.whole_days {
+                    let day = |text: &String| text.parse::<f64>().map(|serial| serial.floor().to_string()).unwrap_or_else(|_| text.clone());
+                    condition.operand = day(&condition.operand);
+                    condition.upper = condition.upper.as_ref().map(day);
+                }
                 (None, PivotFilterKind::Date(condition))
             }
             // Its days come when the table is laid out.
@@ -162,7 +167,7 @@ fn typed_date(host: &HostState, text: &str) -> Option<f64> {
         Ok(Some(calc_doc_model::CellInput::Number(number))) => number.get(),
         _ => text.trim().parse().ok()?,
     };
-    PivotItem::of_date_serial(number).is_some().then_some(number)
+    (0. ..2_958_466.).contains(&number).then_some(number)
 }
 
 /// The date a filter holds, as it can be typed again: the region's short date, with the time where it has one.
@@ -347,11 +352,30 @@ pub fn pivot_field_choices(host: &HostState, at: CellKey, field: Option<usize>) 
     })
 }
 
+/// Writes the date labels of the fields on an axis as text, for the captions of their subtotals.
+pub(crate) fn write_date_texts(host: &HostState, table: &mut PivotTable, cache: &PivotCache) {
+    let axes: Vec<_> = table.row_fields.iter().chain(&table.column_fields).filter_map(|&field| usize::try_from(field).ok())
+        .filter(|&field| field < table.fields.len() && field < cache.fields.len())
+        .collect();
+    for field in &mut table.fields {
+        field.date_texts.clear();
+    }
+    for field in axes {
+        table.fields[field].date_texts = (0..cache.fields[field].items.len() as u32)
+            .filter_map(|item| Some((item, item_date_text(host, table, cache, field, item)?)))
+            .collect();
+    }
+}
+
 /// The text of a date item without a caption of its own, in the number format of its labels.
 fn date_text(host: &HostState, table: &PivotTable, cache: &PivotCache, field: usize, item: &calc_doc_model::pivot::PivotFieldItem) -> Option<String> {
+    item_date_text(host, table, cache, field, item.index.filter(|_| item.caption.is_none())?)
+}
+
+fn item_date_text(host: &HostState, table: &PivotTable, cache: &PivotCache, field: usize, item: u32) -> Option<String> {
     let source = cache.fields.get(field).filter(|source| source.group.is_none())?;
-    let serial = source.items.get(item.index? as usize)?.date_serial().filter(|_| item.caption.is_none())?;
-    let id = calc_engine::pivot::label_format(table, cache, field)?;
+    let serial = source.items.get(item as usize)?.date_serial()?;
+    let id = calc_engine::pivot::item_format(table, cache, field, item)?;
     let code = host.styles().number_formats.iter().find(|format| format.id == id).map(|format| format.code.as_str())
         .or_else(|| calc_doc_model::builtin_number_format(id))?;
     let value = calc_value::CalcValue::number(serial);

@@ -191,7 +191,7 @@ edit started and ended for admission, while the draft text stays in the page), a
 | `calc-host-vba` | VBA projects for DNA Calc: its own `WorkbookAutomation` per project (`src/lib.rs:586-588`); the `Factory` behind `Workbooks.Open` (`src/book.rs:155-221`), which builds an `OwnedBook` (`book.rs:21-25, 209-214`) that the runtime then owns; view verbs (`ViewId`, `ViewRequest` from `calc-skin`, `src/command.rs:337`) |
 | `calc-skin` | the skin wire contract: `WorkbookPort`, `Operation`, `Event::Selection`, `Frame` (`src/workbook.rs:1265-1363`) |
 | `calc-skin-host` | serves `calc-skin` over one `HostSession` it owns by value (`src/lib.rs:92-118, 404-458`); its own Find (`src/find.rs`) |
-| `calc-office-js` | Office.js batch executor (`Executor`, wire, manifest, map), built and tested (`tests/batch.rs`, `tests/manifest.rs`), used by no application, and importing the legacy `dna_calc_protocol::{Reply, Request}` (`src/exec.rs:9`) |
+| `calc-office-js` | Office.js batch executor (`Executor`, wire, manifest, map), built and tested (`tests/batch.rs`, `tests/manifest.rs`), used by `dnacalc serve` and by the browser page's panes (`calc-skin-host/src/office_panes.rs`) |
 | `calc-js-host` | JavaScript custom functions (QuickJS), loaded through `calc-addin-host` (`crates/calc-addin-host/src/host.rs:34`) |
 | `calc-formula-kernel`, `calc-formula-host` | level 0 (Formula Explorer): parsing and the stateful formula host (`dna_onecalc::Session` re-exports it) |
 | `dna-skin-runtime`, `dna-shell`, `dna-grid`, `dna-view-*`, `dna-kit` | the new page: client state machine, shell, views |
@@ -317,7 +317,7 @@ skin's session (`app.rs:327-356`), so no event fires.
 | New page | `calc-skin` `Batch`, `Operation`, `select`, `navigate` | `calc-skin-host` (`lib.rs`, `batch.rs`, `proposal.rs`, `macros.rs`) | `dispatch_skin_edit` and `dispatch_skin_paste` (`lib.rs:949-951`), `SkinIntent`, `dispatch_skin_group`, `with_macro_history` (`macros.rs:185`), `record_trail` (`lib.rs:1175`), direct setters (`toggle_formulas`, `toggle_gridlines`, `step_worksheet_zoom`, `lib.rs:1089-1102`) | `UserInterface`, for every connection origin (below) |
 | Object model (COM, VBA, in-process Rust) | `ObjectModel::invoke(target, Call)` | `WorkbookAutomation` handlers | `execute(SessionCommand)`; `Select` via `dispatch_from`; some members write session state directly (3.3) | `Automation` |
 | C API commands | `xlc*` ordinals | `crates/calc-host/src/c_api_commands.rs`, onto object-model members (`Range.Select`, `Selection`, `ActiveCell`, `ScreenUpdating`, `StatusBar`) | via the object model | `Automation`; but nothing calls it outside tests: `calc-xll-host` does not reach it |
-| Office.js | batches | `calc-office-js` `Executor` (built, tested, wired to no application) | via the object model | `Automation` |
+| Office.js | batches | `calc-office-js` `Executor`, through `calc-skin-host::OfficeConnection` | via the object model | `Automation` |
 | Hosting API | not built (HOSTING_API) | `calc-hosting` | `SessionCommand` via `execute` | `Automation` |
 | VBA `Application.Run`, workbook events | CalcVBA calling the object model | `calc-host-vba` | via the object model, with the session lent (`with_event_session`) | `Automation` |
 | Host inputs | async completions, RTD values, user-function tables, the clock | the desktop and the skin host | `SkinHost::with_session(SelectionCause::Open, ..)` (`apps/dna-calc-desktop/src/app.rs:692, 753, 865`; `calc-skin-host/src/lib.rs:543-555`) or direct session methods (`update_rtd`, `lib.rs:535`) | none: not logged |

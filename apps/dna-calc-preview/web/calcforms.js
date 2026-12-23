@@ -8,28 +8,46 @@
   // The shortest time between two reports of a moving mouse, in ms.
   var MOVE_EVERY = 50;
 
-  // The width of each letter, as a part of the font size: the runtime lays text out with them.
-  function letterWidths() {
-    var canvas = document.createElement("canvas").getContext("2d");
-    var size = 1000;
-    canvas.font = size + "px " + FACE;
-    canvas.fontKerning = "none";
-    var letters = {};
-    function add(first, last) {
-      for (var code = first; code <= last; code++) {
-        var letter = String.fromCharCode(code);
-        letters[letter] = canvas.measureText(letter).width / size;
-      }
-    }
-    add(0x20, 0x7e); add(0xa0, 0x24f); add(0x370, 0x3ff); add(0x400, 0x45f); add(0x2010, 0x2026); add(0x20a0, 0x20bf);
-    var line = canvas.measureText("Hg");
-    return {
-      ascent: line.fontBoundingBoxAscent / size, descent: line.fontBoundingBoxDescent / size,
-      other: canvas.measureText("\u4e00").width / size, letters: letters
-    };
+  // The faces whose letters the runtime knows, the default one first, and what stands in for each.
+  var SERIF = "\"Liberation Serif\", \"DejaVu Serif\", serif", MONO = "\"Liberation Mono\", \"DejaVu Sans Mono\", monospace";
+  var FACES = {
+    "tahoma": FACE, "arial": "Arial, \"Liberation Sans\", sans-serif", "calibri": "Calibri, Carlito, sans-serif",
+    "segoe ui": "\"Segoe UI\", " + FACE, "verdana": "Verdana, \"DejaVu Sans\", sans-serif",
+    "microsoft sans serif": "\"Microsoft Sans Serif\", Arial, \"Liberation Sans\", sans-serif",
+    "cambria": "Cambria, Caladea, " + SERIF, "times new roman": "\"Times New Roman\", " + SERIF,
+    "georgia": "Georgia, " + SERIF, "consolas": "Consolas, " + MONO, "courier new": "\"Courier New\", " + MONO
+  };
+  // `style`: 1 bold, 2 italic, 3 both.
+  function fontOf(face, style, size) {
+    return (style & 2 ? "italic " : "") + (style & 1 ? "bold " : "") + size + "px " + (FACES[face] || FACE);
   }
 
-  function draw(canvas, steps, scale) {
+  // The width of each letter: the runtime lays text out with them. Numbers are ten-thousandths of
+  // the font size. Faces and styles that this computer draws alike share a table.
+  function letterWidths() {
+    var canvas = document.createElement("canvas").getContext("2d");
+    canvas.fontKerning = "none";
+    var ranges = [[0x20, 0x7e], [0xa0, 0x17f], [0x384, 0x3ce], [0x400, 0x45f], [0x2010, 0x2026], [0x20a0, 0x20bf]];
+    var tables = [], known = new Map();
+    function part(number) { return Math.round(number * 10); }
+    function table(face, style) {
+      canvas.font = fontOf(face, style, 1000);
+      var line = canvas.measureText("Hg");
+      var numbers = [part(line.fontBoundingBoxAscent), part(line.fontBoundingBoxDescent), part(canvas.measureText("\u4e00").width)];
+      ranges.forEach(function (range) {
+        for (var code = range[0]; code <= range[1]; code++) { numbers.push(part(canvas.measureText(String.fromCharCode(code)).width)); }
+      });
+      var words = numbers.join();
+      if (!known.has(words)) { known.set(words, tables.push(numbers) - 1); }
+      return known.get(words);
+    }
+    var faces = Object.keys(FACES).map(function (face) {
+      return [face, [0, 1, 2, 3].map(function (style) { return table(face, style); })];
+    });
+    return { ranges: ranges, tables: tables, faces: faces };
+  }
+
+  function draw(canvas, steps, scale, pictures) {
     var c = canvas.getContext("2d");
     var pixel = 1 / scale;
     c.setTransform(scale, 0, 0, scale, 0, 0);
@@ -68,27 +86,227 @@
         if (on[3]) { rect(x, y + h - p, w, p, far); }
         if (on[2]) { rect(x + w - p, y, p, h, far); }
       },
-      text: function (text, x, base, size, color, key) {
-        c.font = size + "px " + FACE;
+      text: function (text, x, base, size, color, key, font) {
+        c.font = fontOf(font[0], font[1], size);
         c.fillStyle = color;
         c.fillText(text, x, base);
         if (key) { c.fillRect(x + key[0], base + pixel, key[1] - key[0], pixel); }
+        var thick = Math.max(pixel, size / 14);
+        if (font[2] & 1) { c.fillRect(x, base + size / 10, font[3], thick); }
+        if (font[2] & 2) { c.fillRect(x, base - size * 0.28, font[3], thick); }
+      },
+      picture: function (id, part, x, y, w, h) {
+        var image = pictures.get(id);
+        if (!image || !image.complete || !image.naturalWidth) { return; }
+        var iw = image.naturalWidth, ih = image.naturalHeight;
+        c.drawImage(image, part[0] * iw, part[1] * ih, part[2] * iw, part[3] * ih, x, y, w, h);
       }
     };
     steps.forEach(function (step) { draws[step[0]].apply(null, step.slice(1)); });
   }
 
-  function shift(event) { return (event.shiftKey ? 1 : 0) + (event.ctrlKey ? 2 : 0) + (event.altKey ? 4 : 0); }
+  // AltGr types a character: it is not Ctrl and Alt, as which Windows reports it.
+  function typing(event) { return Boolean(event.getModifierState && event.getModifierState("AltGraph")); }
+  function shift(event) {
+    var chord = !typing(event);
+    return (event.shiftKey ? 1 : 0) + (chord && (event.ctrlKey || event.metaKey) ? 2 : 0) + (chord && event.altKey ? 4 : 0);
+  }
+
+  // The page's word for each kind of control.
+  var ROLES = {
+    button: "button", togglebutton: "button", checkbox: "checkbox", radio: "radio", listbox: "listbox", combobox: "combobox",
+    group: "group", page: "tabpanel", multipage: "tablist", tabstrip: "tablist", scrollbar: "slider", spinbutton: "spinbutton",
+    image: "img"
+  };
+  // Kinds that a screen reader names by what stands on them; the others have a Label beside them.
+  var CAPTIONED = ["button", "togglebutton", "checkbox", "radio", "group", "page"];
+
+  // The words for a control without a caption of its own: the Label before it in the tab order, or
+  // the nearest one at its left or above it. Then its tip, and last its name in code.
+  function labelOf(control, controls) {
+    var x = control.place[0], y = control.place[1], w = control.place[2], h = control.place[3];
+    var best = null, least = Infinity;
+    controls.forEach(function (label) {
+      if (label.role !== "label" || !label.value.trim()) { return; }
+      var lx = label.place[0], ly = label.place[1], lw = label.place[2], lh = label.place[3];
+      var beside = lx < x && ly < y + h && ly + lh > y, above = ly < y && lx < x + w && lx + lw > x;
+      if (!beside && !above) { return; }
+      var away = beside ? Math.max(0, x - lx - lw) : Math.max(0, y - ly - lh);
+      if (label.tab === control.tab - 1) { away -= 1000; }
+      else if (away > 36) { return; }
+      if (away < least) { least = away; best = label; }
+    });
+    return best ? best.value : control.tip || control.name;
+  }
+
+  // The canvas is a picture to a screen reader, and an input method needs a text field to write in.
+  // So an unseen element stands over each control: it has the page's focus while its control has
+  // the form's, and says what the runtime says of the control. It holds no behaviour of its own.
+  function openReader(client, send) {
+    var layer = document.createElement("div");
+    layer.className = "dnacalc-uf-reader";
+    style(layer, { position: "absolute", inset: "0", overflow: "hidden", pointerEvents: "none" });
+    layer.tabIndex = -1;
+    layer.style.outline = "none";
+    client.appendChild(layer);
+    var shown = new Map(), order = "", focused = "", placing = false, composing = false;
+
+    function style(node, styles) { Object.keys(styles).forEach(function (key) { node.style[key] = styles[key]; }); }
+    function mark(node, name, value) {
+      if (value === null) { node.removeAttribute(name); }
+      else if (node.getAttribute(name) !== String(value)) { node.setAttribute(name, value); }
+    }
+    function target() { return shown.has(focused) ? shown.get(focused).node : layer; }
+    function focus() {
+      placing = true;
+      target().focus({ preventScroll: true });
+      placing = false;
+    }
+
+    function make(control) {
+      var writes = control.role === "textbox" || control.role === "combobox";
+      var node = document.createElement(!writes ? "div" : control.multiLine ? "textarea" : "input");
+      node.setAttribute("data-control", control.name);
+      node.tabIndex = -1;
+      style(node, {
+        position: "absolute", boxSizing: "border-box", margin: "0", padding: "1px 3px", border: "0", outline: "none", resize: "none",
+        opacity: "0", overflow: "hidden", background: "#ffffff", color: "#000000", font: 8 * ZOOM + "px " + FACE
+      });
+      if (writes) { node.autocomplete = "off"; node.spellcheck = false; }
+      if (ROLES[control.role]) { node.setAttribute("role", ROLES[control.role]); }
+      // A screen reader's own ways to press a control and to go to it.
+      node.addEventListener("click", function () {
+        var place = shown.get(control.name).control.place;
+        var at = [Math.round(place[0] + place[2] / 2), Math.round(place[1] + place[3] / 2)];
+        send(["mouse", "mousedown", at[0], at[1], 1, 0].join("\t"));
+        send(["mouse", "mouseup", at[0], at[1], 1, 0].join("\t"));
+      });
+      node.addEventListener("focus", function () {
+        if (!placing && control.name !== focused) { send("enter\t" + control.name); }
+      });
+      return { node: node, writes: writes, multiLine: control.multiLine, control: control };
+    }
+
+    // Offsets count a line end as two characters in the runtime and as one here.
+    function offset(text, at) { return text.slice(0, at).replace(/\r\n/g, "\n").length; }
+
+    function tell(entry, control, controls) {
+      var node = entry.node, role = control.role;
+      entry.control = control;
+      style(node, {
+        left: control.place[0] * ZOOM + "px", top: control.place[1] * ZOOM + "px",
+        width: control.place[2] * ZOOM + "px", height: control.place[3] * ZOOM + "px"
+      });
+      mark(node, "aria-disabled", control.enabled ? null : "true");
+      if (role === "label") {
+        if (node.textContent !== control.value) { node.textContent = control.value; }
+        return;
+      }
+      mark(node, "aria-label", CAPTIONED.indexOf(role) >= 0 ? control.caption || control.tip || control.name : labelOf(control, controls));
+      mark(node, "aria-description", control.tip || null);
+      if (role === "checkbox" || role === "radio") {
+        mark(node, "aria-checked", control.value === "True" ? "true" : control.value === "" && role === "checkbox" ? "mixed" : "false");
+      } else if (role === "togglebutton") {
+        mark(node, "aria-pressed", control.value === "True" ? "true" : control.value === "" ? "mixed" : "false");
+      } else if (role === "scrollbar" || role === "spinbutton") {
+        mark(node, "aria-valuenow", control.value);
+        mark(node, "aria-valuetext", control.value);
+      } else if (role === "listbox" || role === "tabstrip" || role === "multipage") {
+        // Only the current row or tab is here, with its place among the others.
+        var row = node.firstChild || node.appendChild(document.createElement("div"));
+        row.id = row.id || "dnacalc-uf-row-" + (nextRow += 1);
+        var any = control.start >= 0 && control.rows > 0;
+        mark(row, "role", role === "listbox" ? "option" : "tab");
+        mark(row, "aria-selected", any ? "true" : "false");
+        mark(row, "aria-setsize", control.rows);
+        mark(row, "aria-posinset", any ? control.start + 1 : null);
+        mark(row, "aria-hidden", any ? null : "true");
+        mark(node, "aria-activedescendant", any ? row.id : null);
+        var words = control.chosen || control.value;
+        if (row.textContent !== words) { row.textContent = words; }
+      } else if (entry.writes) {
+        node.readOnly = false;
+        if (role === "combobox") { mark(node, "aria-expanded", "false"); }
+        write(entry);
+      }
+    }
+
+    function write(entry) {
+      if (composing) { return; }
+      var control = entry.control, node = entry.node, box = control.role === "textbox";
+      var text = (box ? control.value : control.chosen || control.value);
+      var plain = text.replace(/\r\n/g, "\n");
+      if (node.value !== plain) { node.value = plain; }
+      var start = box ? offset(text, control.start) : plain.length, end = box ? offset(text, control.start + control.length) : start;
+      if (node.selectionStart !== start || node.selectionEnd !== end) { node.setSelectionRange(start, end); }
+    }
+
+    // The text an input method is still composing shows in the element itself, over the control.
+    layer.addEventListener("compositionstart", function (event) {
+      composing = true;
+      event.target.style.opacity = "1";
+    });
+    layer.addEventListener("compositionend", function (event) {
+      composing = false;
+      event.target.style.opacity = "0";
+      type(event.data);
+      var entry = shown.get(focused);
+      if (entry && entry.writes) { write(entry); }
+    });
+    function type(text) { Array.from(text || "").forEach(function (letter) { send("char\t" + letter); }); }
+    function press(code) { ["keydown", "keyup"].forEach(function (kind) { send(["key", kind, code, 0].join("\t")); }); }
+    // Text without a key of its own: a phone's keyboard, the emoji panel, dictation.
+    layer.addEventListener("beforeinput", function (event) {
+      if (composing || event.inputType === "insertCompositionText") { return; }
+      event.preventDefault();
+      if (event.inputType === "insertText" || event.inputType === "insertReplacementText") { type(event.data); }
+      else if (event.inputType === "deleteContentBackward") { press(8); }
+      else if (event.inputType === "deleteContentForward") { press(46); }
+      else if (event.inputType === "insertLineBreak" || event.inputType === "insertParagraph") { press(13); }
+    });
+
+    return {
+      layer: layer, focus: focus, type: type,
+      describe: function (controls) {
+        var holds = layer.contains(document.activeElement);
+        var names = new Set();
+        var list = controls.filter(function (control) { return control.name; });
+        list.sort(function (a, b) { return a.place[1] - b.place[1] || a.place[0] - b.place[0]; });
+        list.forEach(function (control) {
+          names.add(control.name);
+          var entry = shown.get(control.name);
+          if (entry && entry.multiLine !== control.multiLine) { entry.node.remove(); entry = null; order = ""; }
+          if (!entry) { entry = make(control); shown.set(control.name, entry); }
+          tell(entry, control, controls);
+        });
+        shown.forEach(function (entry, name) {
+          if (!names.has(name)) { entry.node.remove(); shown.delete(name); }
+        });
+        // Moving an element takes the focus from it, so they move only when their order changed.
+        var now = Array.from(names).join("\t");
+        if (now !== order) {
+          order = now;
+          placing = true;
+          names.forEach(function (name) { layer.appendChild(shown.get(name).node); });
+          placing = false;
+        }
+        var holder = controls.find(function (control) { return control.focused; });
+        focused = holder ? holder.name : "";
+        if (holds && document.activeElement !== target()) { focus(); }
+      }
+    };
+  }
+  var nextRow = 0;
 
   // A canvas in the window's client area, whose input goes to `send` one turn of the runtime at a time.
   function open(client, label, send) {
     var canvas = document.createElement("canvas");
-    canvas.tabIndex = 0;
-    canvas.setAttribute("role", "application");
-    canvas.setAttribute("aria-label", label);
+    canvas.setAttribute("aria-hidden", "true");
     canvas.style.display = "block";
-    canvas.style.outline = "none";
     client.appendChild(canvas);
+    var reader = openReader(client, send), keys = reader.layer;
+    keys.setAttribute("role", "group");
+    keys.setAttribute("aria-label", label);
     var last = null, waiting = null, sentAt = 0;
 
     function mouse(kind, event) {
@@ -118,42 +336,61 @@
     ["mousedown", "mouseup"].forEach(function (kind) {
       canvas.addEventListener(kind, function (event) {
         // As in Windows, the second press of a double click comes in place of a mousedown.
+        if (kind === "mousedown") { event.preventDefault(); reader.focus(); }
         mouse(kind === "mousedown" && event.detail % 2 === 0 ? "dblclick" : kind, event);
       });
     });
     canvas.addEventListener("contextmenu", function (event) { event.preventDefault(); });
 
-    canvas.addEventListener("keydown", function (event) {
+    // Keys of an input method, and a dead key: the text they make comes when it is ready.
+    function composes(event) { return event.isComposing || event.keyCode === 229 || event.key === "Dead"; }
+    keys.addEventListener("keydown", function (event) {
       event.stopPropagation();
+      if (composes(event)) { return; }
+      var chord = shift(event) & 6;
       // The browser answers this one with `paste`, which carries the text.
-      if (event.ctrlKey && event.key.toLowerCase() === "v" || event.shiftKey && event.key === "Insert") { return; }
+      if (chord === 2 && event.key.toLowerCase() === "v" || event.shiftKey && event.key === "Insert") { return; }
       event.preventDefault();
       send(["key", "keydown", event.keyCode, shift(event)].join("\t"));
-      if (event.key.length === 1 && !event.ctrlKey && !event.altKey) { send("char\t" + event.key); }
+      if (Array.from(event.key).length === 1 && !chord) { reader.type(event.key); }
     });
-    canvas.addEventListener("keyup", function (event) {
+    keys.addEventListener("keyup", function (event) {
       event.stopPropagation();
+      if (composes(event)) { return; }
       send(["key", "keyup", event.keyCode, shift(event)].join("\t"));
     });
-    canvas.addEventListener("paste", function (event) {
+    keys.addEventListener("paste", function (event) {
       event.preventDefault();
       send("clipboard\t" + event.clipboardData.getData("text/plain"));
       send("key\tkeydown\t86\t2");
     });
-    canvas.focus();
+    reader.focus();
+
+    // The pictures of this form by their number. Each comes once, with the first drawing that has it.
+    var pictures = new Map(), shown = null;
+    function take(sent) {
+      Object.keys(sent || {}).forEach(function (id) {
+        var image = new Image();
+        image.onload = function () { if (shown) { show(shown); } };
+        image.src = sent[id];
+        pictures.set(id, image);
+      });
+    }
 
     return {
-      draw: function (state) {
-        var scale = ZOOM * (window.devicePixelRatio || 1);
-        var width = Math.round(state.width * scale), height = Math.round(state.height * scale);
-        if (canvas.width !== width || canvas.height !== height) {
-          canvas.width = width; canvas.height = height;
-          canvas.style.width = state.width * ZOOM + "px";
-          canvas.style.height = state.height * ZOOM + "px";
-        }
-        draw(canvas, state.steps, scale);
-      }
+      describe: reader.describe,
+      draw: function (state) { take(state.pictures); shown = state; show(state); }
     };
+    function show(state) {
+      var scale = ZOOM * (window.devicePixelRatio || 1);
+      var width = Math.round(state.width * scale), height = Math.round(state.height * scale);
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width; canvas.height = height;
+        canvas.style.width = state.width * ZOOM + "px";
+        canvas.style.height = state.height * ZOOM + "px";
+      }
+      draw(canvas, state.steps, scale, pictures);
+    }
   }
 
   window.__dnacalcCalcForms = { letterWidths: letterWidths, open: open };
