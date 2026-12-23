@@ -1,13 +1,13 @@
 //! Turns rows of cells into a drawing list, with Excel's measures. No part of it knows a browser.
 //!
-//! A cell that this does not draw yet (turned text, patterns and gradients, scripts that need shaping) stays a gap in the list, where the table under the picture shows it.
+//! A cell that this does not draw yet (turned text, slanted gradients, scripts that need shaping) stays a gap in the list, where the table under the picture shows it.
 
 use super::list::{Bounds, Drawing, Fill, Font, List, Picture, Text};
 use crate::{alignment, borders, merged, rows::RowContent};
 use calc_glyphs::{Line, draws_alone};
 use calc_skin::grid::{Area, Key, Sheet as SheetId};
 use calc_skin::metrics::GridMetrics;
-use calc_skin::{CellFace, HorizontalAlignment as H, Provenance, RawValue, UnderlineStyle, VerticalAlignment as V, WorkbookCell};
+use calc_skin::{CellFace, FillArt, GradientShape, HorizontalAlignment as H, Provenance, RawValue, UnderlineStyle, VerticalAlignment as V, WorkbookCell};
 use std::collections::BTreeMap;
 
 /// The colours that the view decides.
@@ -281,11 +281,15 @@ impl Sheet<'_> {
         use borders::{Colour, Filling};
         let drawn = lines.drawn(area, cell);
         let fill = cell.and_then(WorkbookCell::display_fill);
-        if !merged && fill.is_none() && drawn.layers.is_empty() && drawn.end.is_none() && drawn.bottom.is_none() {
+        let art = borders::art(cell);
+        if !merged && fill.is_none() && art.is_none() && drawn.layers.is_empty() && drawn.end.is_none() && drawn.bottom.is_none() {
             return;
         }
         let own = fill.unwrap_or(self.theme.paper);
         list.fills.push(Fill { at, colour: Some(own) });
+        if let Some(art) = art {
+            self.art(list, art, (lines.at)(area.0.2, area.0.3), at);
+        }
         let colour = |colour| match colour {
             Colour::Rgb(rgb) => Some(rgb),
             Colour::Ink => Some(self.theme.ink),
@@ -322,17 +326,7 @@ impl Sheet<'_> {
                     }
                 }
                 Filling::Fade { left, right: end } => {
-                    let wide = f64::from(right - x);
-                    for column in x..right {
-                        let share = (f64::from(column - x) + 0.5) / wide;
-                        let mixed = std::array::from_fn(|part| {
-                            (f64::from(left[part]) + (f64::from(end[part]) - f64::from(left[part])) * share).round() as u8
-                        });
-                        match list.fills.last_mut().filter(|last| column > x && last.colour == Some(mixed)) {
-                            Some(last) => last.at.2 = column + 1,
-                            None => list.fills.push(Fill { at: Bounds(column, y, column + 1, bottom), colour: Some(mixed) }),
-                        }
-                    }
+                    fade(list, Bounds(x, y, right, bottom), false, &[(0., *left), (1., *end)]);
                 }
                 Filling::Image(image) => {
                     let source = image.strip_prefix("url(\"").and_then(|image| image.strip_suffix("\")"));
@@ -341,6 +335,43 @@ impl Sheet<'_> {
                             drawing: Drawing { source: source.into(), width: right - x, height: bottom - y } });
                     }
                 }
+            }
+        }
+    }
+
+    /// A pattern or a gradient. `origin` is the cell's place on the sheet, which the patterns of all cells count from.
+    fn art(&self, list: &mut List, art: &FillArt, origin: (f64, f64), at: Bounds) {
+        match art {
+            FillArt::Pattern { pattern, ink, paper } => {
+                if let Some(paper) = paper {
+                    list.fills.push(Fill { at, colour: Some(*paper) });
+                }
+                let (tile, colour) = (borders::tile(*pattern), Some(ink.unwrap_or_default()));
+                let size = tile.len() as i32;
+                let start = |at: f64| at.rem_euclid(f64::from(size)).round() as i32;
+                let (across, down) = (start(origin.0), start(origin.1));
+                for y in at.1..at.3 {
+                    let row = tile[((y - at.1 + down) % size) as usize].as_bytes();
+                    let mut from = None;
+                    for x in at.0..=at.2 {
+                        let dot = x < at.2 && row[((x - at.0 + across) % size) as usize] == b'#';
+                        match from {
+                            None if dot => from = Some(x),
+                            Some(start) if !dot => {
+                                list.fills.push(Fill { at: Bounds(start, y, x, y + 1), colour });
+                                from = None;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            FillArt::Gradient { shape, stops } => if let Some((down, back)) = straight(shape) {
+                let mut stops: Vec<_> = stops.iter().map(|&(at, rgb)| (if back { 1. - f64::from(at) } else { f64::from(at) }, rgb)).collect();
+                if back {
+                    stops.reverse();
+                }
+                fade(list, at, down, &stops);
             }
         }
     }
@@ -451,7 +482,7 @@ impl Sheet<'_> {
 
     /// Writes the cell's text. `None` leaves the cell to the page.
     fn text(&self, list: &mut List, cell: &WorkbookCell, at: Bounds, merged: bool, room: Option<&alignment::Overflow>) -> Option<()> {
-        if cell.fill_art.is_some() && cell.conditional_fill.is_none()
+        if borders::art(Some(cell)).is_some_and(|art| matches!(art, FillArt::Gradient { shape, .. } if straight(shape).is_none()))
             || matches!(cell.shown.provenance, Provenance::Refused { .. })
         {
             return None;
@@ -500,6 +531,37 @@ impl Sheet<'_> {
             self.paper(list, room, at, own, x, x + wide);
         }
         self.write(list, cell, &font, text, x, wide, self.baseline(cell, &font, at.1, at.3), clip)
+    }
+}
+
+/// Whether a gradient runs down its cell and whether it runs backwards. `None` for a slanted one or one around a point.
+fn straight(shape: &GradientShape) -> Option<(bool, bool)> {
+    let GradientShape::Linear { degrees } = *shape else { return None };
+    let turns = f64::from(degrees).rem_euclid(360.) / 90.;
+    (turns.fract() == 0.).then_some((turns as i32 % 2 == 1, turns >= 2.))
+}
+
+/// Fills the box with colours that go over into each other, `down` it or along it. `stops` say where each of them is, in order.
+fn fade(list: &mut List, at: Bounds, down: bool, stops: &[(f64, [u8; 3])]) {
+    let (from, to) = if down { (at.1, at.3) } else { (at.0, at.2) };
+    let mut last = None;
+    for place in from..to {
+        let share = (f64::from(place - from) + 0.5) / f64::from(to - from);
+        let next = stops.partition_point(|stop| stop.0 <= share);
+        let colour = match (next.checked_sub(1).map(|index| stops[index]), stops.get(next)) {
+            (Some((start, before)), Some(&(end, after))) => std::array::from_fn(|part| {
+                let (before, after) = (f64::from(before[part]), f64::from(after[part]));
+                (before + (after - before) * (share - start) / (end - start)).round() as u8
+            }),
+            (Some((_, only)), None) | (None, Some(&(_, only))) => only,
+            (None, None) => return,
+        };
+        if last == Some(colour) && let Some(fill) = list.fills.last_mut() {
+            *(if down { &mut fill.at.3 } else { &mut fill.at.2 }) = place + 1;
+        } else {
+            list.fills.push(Fill { at: if down { Bounds(at.0, place, at.2, place + 1) } else { Bounds(place, at.1, place + 1, at.3) }, colour: Some(colour) });
+            last = Some(colour);
+        }
     }
 }
 
@@ -667,6 +729,14 @@ mod tests {
         ], &[]);
         let bar = [1, 30, 61].map(|x| seen(&list, x, 8).unwrap()[0]);
         assert!(bar[0] < 105 && (150..190).contains(&bar[1]) && bar[2] > 225, "{bar:?}");
+        let art = |art| WorkbookCell { fill_art: Some(Box::new(art)), ..blank(at(1, 1)) };
+        let list_of = |cell| draw(&[vec![cell]], &[]);
+        let striped = list_of(art(FillArt::Pattern { pattern: calc_skin::FillPattern::HorizontalStripe, ink: Some([9; 3]), paper: Some(FILL) }));
+        let origin = GridMetrics::default().header_h.round() as i32;
+        let row = |y: i32| (y + origin).rem_euclid(4) < 2;
+        assert!((0..20).all(|y| seen(&striped, 30, y) == Some(if row(y) { [9; 3] } else { FILL })));
+        let falling = list_of(art(FillArt::Gradient { shape: GradientShape::Linear { degrees: 270. }, stops: vec![(0., [0; 3]), (1., [200; 3])] }));
+        assert_eq!([0, 19].map(|y| seen(&falling, 30, y)), [Some([195; 3]), Some([5; 3])]);
         // The text beside an icon starts after it, and there is none where the rule hides it.
         assert_eq!(list.texts.iter().map(|text| (text.x, text.y)).collect::<Vec<_>>(), [(2, 15), (18, 35)]);
         assert_eq!(list.pictures.iter().map(|picture| (picture.at, picture.drawing.width)).collect::<Vec<_>>(),

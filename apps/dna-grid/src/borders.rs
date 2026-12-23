@@ -454,7 +454,7 @@ impl Sheet<'_> {
 }
 
 /// The pattern or gradient that fills the cell.
-fn art(cell: Option<&WorkbookCell>) -> Option<&FillArt> {
+pub(crate) fn art(cell: Option<&WorkbookCell>) -> Option<&FillArt> {
     cell.filter(|cell| cell.conditional_fill.is_none())?.fill_art.as_deref()
 }
 
@@ -541,7 +541,7 @@ fn fill(art: &FillArt, origin: (f64, f64), color: &dyn Fn([u8; 3]) -> String) ->
 
 /// One repeat of a pattern, a `#` for each pixel of the pattern colour. The light grid is measured from Excel's
 /// picture; the others are Excel's patterns as the Fill tab names them and still wait for a picture.
-fn tile(pattern: calc_skin::FillPattern) -> &'static [&'static str] {
+pub(crate) fn tile(pattern: calc_skin::FillPattern) -> &'static [&'static str] {
     use calc_skin::FillPattern as P;
     match pattern {
         P::None => &["...."],
