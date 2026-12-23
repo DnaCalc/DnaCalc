@@ -21636,8 +21636,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::TextContains("arrange-views", "The window opens on Loan desk and offers Classic beside it.")),
             Action::Click("[data-command='arrange.apply']"),
             Action::Wait(Check::Absent("[data-dnacalc=arrange-views]")),
-            Action::Click("[data-dnacalc=view-menu] [data-node='views']"),
-            Action::Click("[data-node='views.custom.loan-desk']"),
+            // The arrangement came from a file and says the window opens on Loan desk: it is there at once.
+            Action::Wait(Check::Js("the window is on Loan desk", "__dnaProbe().view === 'custom.loan-desk'")),
             // The bound output shows the workbook's value, and the toolbar is the one the document wrote.
             Action::Wait(Check::Text("[data-page-part=payment] output", "1073.643246")),
             Action::Wait(Check::Text("[data-page-part=total-paid] output", "386511.5686")),
