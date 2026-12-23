@@ -453,22 +453,25 @@ pub(crate) fn clear(state: &State, selected: &[Area], what: calc_skin::ClearWhat
         calc_skin::ClearWhat::LinksAndFormats => ClearWhat::LinksAndFormats,
         calc_skin::ClearWhat::ConditionalRules => ClearWhat::ConditionalRules,
     };
-    // On a protected sheet Clear All takes the content of unlocked cells alone (commands.tsv in
-    // docs/research/protection-2026-12-22).
+    // On a protected sheet Clear All takes the content of unlocked cells alone, and with "Format cells" ticked their
+    // format too, which locks them (docs/research/protection-2026-12-22).
     if what == ClearWhat::All && host.protection_refuses(range.sheet(), ProtectedEdit::Sheet).map_err(excel)? {
         for &area in &areas {
             crate::batch::allowed(host, area, ProtectedEdit::Cells(&[area]))?;
         }
-        return Ok((areas.iter().map(|&area| CellEdit::Clear { area }).collect(), areas));
+        let mut edits: Vec<_> = areas.iter().map(|&area| CellEdit::Clear { area }).collect();
+        if !host.protection_refuses(range.sheet(), ProtectedEdit::Format).map_err(excel)? {
+            edits.extend(calc_host::prepare_clear(host, &range, ClearWhat::Formats).map_err(excel)?);
+        }
+        return Ok((edits, areas));
     }
-    // Formats go where the sheet lets a person format cells, notes where objects may be edited, and links from unlocked
-    // cells where links may be inserted. Everything else needs an unprotected sheet.
+    // Formats go where the sheet lets a person format cells, notes where objects may be edited, and links, with the
+    // format of their cells, from unlocked cells where links may be inserted. Everything else needs an unprotected sheet.
     let sheet = range.sheet();
     let edits: &[ProtectedEdit] = match what {
         ClearWhat::Formats => &[ProtectedEdit::Format],
         ClearWhat::Notes => &[ProtectedEdit::Objects],
-        ClearWhat::Links => &[ProtectedEdit::Links, ProtectedEdit::Cells(&areas)],
-        ClearWhat::LinksAndFormats => &[ProtectedEdit::Links, ProtectedEdit::Cells(&areas), ProtectedEdit::Format],
+        ClearWhat::Links | ClearWhat::LinksAndFormats => &[ProtectedEdit::Links, ProtectedEdit::Cells(&areas)],
         ClearWhat::All | ClearWhat::ConditionalRules => &[ProtectedEdit::Sheet],
     };
     let mut refused = host.loaded().sheet(sheet).is_some_and(|sheet| sheet.is_macro_sheet());

@@ -521,16 +521,15 @@ impl CopySnapshot {
             page.cells()
                 .iter()
                 .map(|cell| {
-                    use crate::ProjectedValue;
-                    let value = match cell.value() {
-                        ProjectedValue::Empty => Ok(None),
-                        ProjectedValue::Literal(v)
-                        | ProjectedValue::Calculated { value: v, .. } => match value_input(v) {
+                    let unavailable = || CopyRefusal::UnavailableValue { at: cell.at() };
+                    let value = match (cell.value(), cell.value().current()) {
+                        (crate::ProjectedValue::Empty, _) => Ok(None),
+                        (_, Some(value)) => match value_input(&value) {
                             Some(input) => Ok(Some(input)),
-                            None if matches!(v.core_ref(), CoreRef::Empty) => Ok(None),
-                            None => Err(CopyRefusal::UnavailableValue { at: cell.at() }),
+                            None if matches!(value.core_ref(), CoreRef::Empty) => Ok(None),
+                            None => Err(unavailable()),
                         },
-                        _ => Err(CopyRefusal::UnavailableValue { at: cell.at() }),
+                        (_, None) => Err(unavailable()),
                     };
                     (cell.at(), value)
                 })
@@ -780,8 +779,10 @@ pub fn check_destination(
     mode: PasteMode,
 ) -> Result<(), CopyRefusal> {
     check_destination_bounds(host, to)?;
+    // What is put on a cell a dynamic array fills stands in its way, and the array shows #SPILL! (dc-v3ikr.16).
     if mode.writes_contents() {
-        check_array_destination(host, to, |_| false)?;
+        let legacy = host.model.definitions().arrays().filter(|array| array.kind() == calc_doc_model::ArrayKind::Legacy);
+        whole_arrays(to, legacy.map(|array| array.area()), |_| false)?;
     }
     Ok(())
 }
@@ -811,12 +812,17 @@ pub(crate) fn check_array_destination(
     to: GridArea,
     untouched: impl Fn(GridArea) -> bool,
 ) -> Result<(), CopyRefusal> {
-    for area in host
-        .engine
-        .spills()
-        .map(|s| s.area())
-        .chain(host.model.definitions().arrays().map(|a| a.area()))
-    {
+    let spills = host.engine.spills().map(|spill| spill.area());
+    whole_arrays(to, spills.chain(host.model.definitions().arrays().map(|array| array.area())), untouched)
+}
+
+/// Refuses `to` when it holds a part of one of `arrays` that is not left untouched.
+fn whole_arrays(
+    to: GridArea,
+    arrays: impl Iterator<Item = GridArea>,
+    untouched: impl Fn(GridArea) -> bool,
+) -> Result<(), CopyRefusal> {
+    for area in arrays {
         let overlaps = area.sheet() == to.sheet()
             && area.first().row() <= to.last().row()
             && to.first().row() <= area.last().row()
@@ -1677,6 +1683,40 @@ fn copy_edits_from(
         )?;
     }
     Ok(edits)
+}
+
+/// `edits`, a person's paste on a protected sheet, with each cell kept as locked and as hidden as it is: the paste
+/// brings the rest of the format (docs/research/protection-2026-12-22, "Format cells" ticked).
+pub fn keep_locks(host: &HostState, mut edits: Vec<CellEdit>) -> Vec<CellEdit> {
+    let given = edits.iter().rposition(|edit| matches!(edit, CellEdit::Styles(_)));
+    let mut table = match given.map(|index| &edits[index]) {
+        Some(CellEdit::Styles(table)) => (**table).clone(),
+        _ => (**host.styles()).clone(),
+    };
+    let before = table.cell_formats.len();
+    for edit in &mut edits {
+        let CellEdit::SetFormat { at, format } = edit else { continue };
+        let format_at = |id: u32| table.cell_formats.get(id as usize).cloned().unwrap_or_default();
+        let (own, mut pasted) = (format_at(host.cell_style(*at)), format_at(format.unwrap_or(0)));
+        if own.protection == pasted.protection {
+            continue;
+        }
+        pasted.protection = own.protection;
+        pasted.apply_protection = own.apply_protection;
+        let id = table.cell_formats.iter().position(|xf| *xf == pasted).unwrap_or_else(|| {
+            table.cell_formats.push(pasted);
+            table.cell_formats.len() - 1
+        });
+        *format = Some(id as u32);
+    }
+    if table.cell_formats.len() != before {
+        let styles = CellEdit::Styles(Arc::new(table));
+        match given {
+            Some(index) => edits[index] = styles,
+            None => edits.insert(0, styles),
+        }
+    }
+    edits
 }
 
 /// The cell format that is `dest` with the number format of `source` (and, for all-except-borders, the source's
