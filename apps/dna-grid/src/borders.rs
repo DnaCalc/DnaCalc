@@ -99,18 +99,53 @@ pub(crate) struct Paint {
     pub layers: Option<String>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-struct Rect {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
+/// A colour of the drawing, by what decides it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Colour {
+    Rgb([u8; 3]),
+    /// The view's text colour, which an automatic border has.
+    Ink,
+    GridLine,
+    /// The fill of the cell that paints it, or else the view's paper.
+    CellFill,
+    /// Something else shows here: a layer, or the cell's own fill.
+    Clear,
 }
 
-struct Layer {
+/// A box in the drawn cell, in screen pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// What fills the box of a layer.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Filling {
+    Plain(Colour),
+    /// Drawn and blank pixels in turn, `down` the box or along it, `phase` pixels into the first of them.
+    Dashes { colour: Colour, down: bool, dashes: &'static [u8], phase: f64 },
+    /// A bar, an icon, a sparkline or a checkbox, as a CSS image.
+    Image(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Layer {
     rank: u8,
-    rect: Rect,
-    paint: String,
+    pub rect: Rect,
+    pub filling: Filling,
+}
+
+/// What a drawn cell paints for borders and fills, for whichever painter.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Drawn {
+    /// The cell's own one-pixel edges, as in [`Paint`]. `None` is the grid line.
+    pub end: Option<Colour>,
+    pub bottom: Option<Colour>,
+    /// Everything else, topmost first.
+    pub layers: Vec<Layer>,
 }
 
 const NEXT: u32 = 64;
@@ -146,8 +181,8 @@ impl Sheet<'_> {
         border.filter(|&border| line(border).0 != BorderLine::None)
     }
 
-    /// Everything `drawn` paints of borders and fills. `cell` is the cell it shows.
-    pub(crate) fn paint(&self, drawn: Area, cell: Option<&WorkbookCell>) -> Paint {
+    /// Everything `drawn` paints of borders and fills, except a pattern or gradient. `cell` is the cell it shows.
+    pub(crate) fn drawn(&self, drawn: Area, cell: Option<&WorkbookCell>) -> Drawn {
         let Area(first, last) = drawn;
         let key = |row, column| Key(first.0, first.1, row, column);
         let rows: Vec<_> = (first.2..=last.2).filter(|&row| (self.row)(row) > 0.).collect();
@@ -173,14 +208,14 @@ impl Sheet<'_> {
             let (from, to) = if solid {
                 (from - f64::from(u8::from(wide > 1.)), to + f64::from(u8::from(wide > 2.)))
             } else { (from + 1., to) };
-            let color = rgb.map_or_else(|| "var(--dna-ink)".to_owned(), |rgb| (self.color)(rgb));
-            let mut push = |rank, offset: f64, wide: f64, from: f64, to: f64, dashes: &[u8], shift: f64, color: &str| {
+            let color = rgb.map_or(Colour::Ink, Colour::Rgb);
+            let mut push = |rank, offset: f64, wide: f64, from: f64, to: f64, dashes: &'static [u8], shift: f64, colour: Colour| {
                 let length = to - from + 1.;
                 let rect = if down { Rect { x: across + offset, y: from, w: wide, h: length } }
                     else { Rect { x: from, y: across + offset, w: length, h: wide } };
                 if dashes.is_empty() {
                     if let Some(rect) = clip(rect, width_px, height_px) {
-                        layers.push(Layer { rank, rect, paint: format!("linear-gradient({color} 0 0)") });
+                        layers.push(Layer { rank, rect, filling: Filling::Plain(colour) });
                     }
                     return;
                 }
@@ -188,33 +223,25 @@ impl Sheet<'_> {
                 let period: f64 = dashes.iter().map(|&dash| f64::from(dash)).sum();
                 let along = if down { origin.1 + rect.y } else { origin.0 + rect.x };
                 let phase = (along + shift).rem_euclid(period);
-                let mut at = -phase;
-                let mut stops = Vec::new();
-                for (index, &dash) in dashes.iter().enumerate() {
-                    let ink = if index % 2 == 0 { color } else { "transparent" };
-                    stops.push(format!("{ink} {}px {}px", at, at + f64::from(dash)));
-                    at += f64::from(dash);
-                }
-                let turn = if down { "180deg" } else { "90deg" };
-                layers.push(Layer { rank, rect, paint: format!("repeating-linear-gradient({turn},{})", stops.join(",")) });
+                layers.push(Layer { rank, rect, filling: Filling::Dashes { colour, down, dashes, phase } });
             };
             match style {
                 BorderLine::Double => {
-                    push(3, 0., 1., from, to, &[], 0., &color);
-                    push(3, 2., 1., from, to, &[], 0., &color);
+                    push(3, 0., 1., from, to, &[], 0., color);
+                    push(3, 2., 1., from, to, &[], 0., color);
                     // The blank middle goes over the lines it crosses, so two double lines join as one.
-                    push(4, 1., 1., from + 1., to - 1., &[], 0., "var(--dna-sheet-cell-fill,var(--dna-paper))");
+                    push(4, 1., 1., from + 1., to - 1., &[], 0., Colour::CellFill);
                 }
                 BorderLine::SlantDashDot => {
-                    push(2, 0., 1., from, to, &[11, 1, 5, 1], 0., &color);
-                    push(2, 1., 1., from, to, &[10, 2, 4, 2], 0., &color);
+                    push(2, 0., 1., from, to, &[11, 1, 5, 1], 0., color);
+                    push(2, 1., 1., from, to, &[10, 2, 4, 2], 0., color);
                 }
                 // Excel's dashed line is a slanting pattern: it starts a pixel later on each next pixel across.
                 BorderLine::Dashed => {
                     let shift = across + if down { origin.0 } else { origin.1 };
-                    push(1, 0., wide, from, to, dashes(style), shift, &color);
+                    push(1, 0., wide, from, to, dashes(style), shift, color);
                 }
-                _ => push(width(style), 0., wide, from, to, dashes(style), 0., &color),
+                _ => push(width(style), 0., wide, from, to, dashes(style), 0., color),
             }
         };
 
@@ -290,8 +317,8 @@ impl Sheet<'_> {
             let one = *side.first()?;
             (side.iter().all(|&border| border == one) && one.is_some_and(|border| line(border).0 == BorderLine::Thin)).then_some(one?)
         };
-        let mut paint = Paint::default();
-        let thin = |border: CellBorder| line(border).1.map_or_else(|| "var(--dna-ink)".to_owned(), |rgb| (self.color)(rgb));
+        let mut paint = Drawn::default();
+        let thin = |border: CellBorder| line(border).1.map_or(Colour::Ink, Colour::Rgb);
         let only_thin = |side: &[Option<CellBorder>]| side.iter().all(Option::is_none) || plain(side).is_some();
         let edges_only = layers.iter().all(|layer| layer.rank == 1) && only_thin(&ends) && only_thin(&bottoms)
             && !inside_line;
@@ -306,17 +333,17 @@ impl Sheet<'_> {
             let (at_end, at_bottom) = (touches(true), touches(false));
             // The grid line goes under the borders that cross it.
             if at_end {
-                paint.end = Some("transparent".into());
+                paint.end = Some(Colour::Clear);
                 if ends.iter().any(Option::is_none) {
                     layers.push(Layer { rank: 0, rect: Rect { x: right, y: 0., w: 1., h: height_px },
-                        paint: "linear-gradient(var(--dna-grid-line) 0 0)".into() });
+                        filling: Filling::Plain(Colour::GridLine) });
                 }
             }
             if at_bottom {
-                paint.bottom = Some("transparent".into());
+                paint.bottom = Some(Colour::Clear);
                 if bottoms.iter().any(Option::is_none) {
                     layers.push(Layer { rank: 0, rect: Rect { x: 0., y: bottom, w: width_px, h: 1. },
-                        paint: "linear-gradient(var(--dna-grid-line) 0 0)".into() });
+                        filling: Filling::Plain(Colour::GridLine) });
                 }
             }
         }
@@ -330,13 +357,13 @@ impl Sheet<'_> {
                 layers.push(Layer {
                     rank: 0,
                     rect: Rect { x, y, w, h },
-                    paint,
+                    filling: Filling::Image(paint),
                 });
             }
             if let Some(paint) = mark.sparkline.as_deref()
                 .and_then(|line| crate::sparkline::image(line, size, self.scale, self.color))
             {
-                layers.push(Layer { rank: 0, rect: Rect { x: 0., y: 0., w: width_px, h: height_px }, paint });
+                layers.push(Layer { rank: 0, rect: Rect { x: 0., y: 0., w: width_px, h: height_px }, filling: Filling::Image(paint) });
             }
             if let Some((icon, cell)) = mark.icon.as_ref().and_then(cell_icons::image).zip(cell) {
                 let (x, y, side) = cell_icons::place(
@@ -353,45 +380,62 @@ impl Sheet<'_> {
                         w: side,
                         h: side,
                     },
-                    paint: icon,
+                    filling: Filling::Image(icon),
                 });
             }
         }
         if let Some((cell, ticked)) = cell.and_then(|cell| Some((cell, cell.mark.as_ref()?.checkbox?))) {
             let (x, y, side) = crate::checkboxes::place(cell, (width_px, height_px), self.normal, self.scale);
             let ink = (self.color)(cell.font_color.unwrap_or_default());
-            layers.push(Layer { rank: 1, rect: Rect { x, y, w: side, h: side }, paint: cell_icons::checkbox(ticked, &ink) });
+            layers.push(Layer { rank: 1, rect: Rect { x, y, w: side, h: side }, filling: Filling::Image(cell_icons::checkbox(ticked, &ink)) });
         }
         // A fill covers the grid lines on all four sides of its cell.
-        let filled = |cell: Option<&WorkbookCell>| cell.and_then(WorkbookCell::display_fill).map(|rgb| (self.color)(rgb));
-        let art = cell.filter(|cell| cell.conditional_fill.is_none()).and_then(|cell| cell.fill_art.as_deref());
-        let own = art.is_some() || filled(cell).is_some();
-        let cover = |edge: &mut Option<String>, next: Option<Key>, layers: &mut Vec<Layer>, line: &str| {
-            let color = if own { Some("transparent".to_owned()) } else {
+        let filled = |cell: Option<&WorkbookCell>| cell.and_then(WorkbookCell::display_fill).map(Colour::Rgb);
+        let own = art(cell).is_some() || filled(cell).is_some();
+        let cover = |edge: &mut Option<Colour>, next: Option<Key>, layers: &mut Vec<Layer>, line: &str| {
+            let color = if own { Some(Colour::Clear) } else {
                 next.filter(|&next| !(self.joined)(first, next)).and_then(|next| filled(self.cell(next)))
             };
             let Some(color) = color else { return };
             if edge.is_none() {
                 *edge = Some(color);
-            } else if let Some(layer) = layers.iter_mut().find(|layer| layer.rank == 0 && layer.paint.contains("--dna-grid-line")
+            } else if let Some(layer) = layers.iter_mut().find(|layer| layer.filling == Filling::Plain(Colour::GridLine)
                 && if line == "end" { layer.rect.w == 1. } else { layer.rect.h == 1. })
             {
-                layer.paint = format!("linear-gradient({color} 0 0)");
+                layer.filling = Filling::Plain(color);
             }
         };
         cover(&mut paint.end, after.map(|column| key(first.2, column)), &mut layers, "end");
         cover(&mut paint.bottom, below.map(|row| key(row, first.3)), &mut layers, "bottom");
 
         layers.sort_by_key(|layer| std::cmp::Reverse(layer.rank));
+        paint.layers = layers;
+        paint
+    }
+
+    /// [`Self::drawn`] and the cell's pattern or gradient, for the page's stylesheet.
+    pub(crate) fn paint(&self, area: Area, cell: Option<&WorkbookCell>) -> Paint {
+        let Drawn { end, bottom, layers } = self.drawn(area, cell);
+        let Area(first, last) = area;
+        let sum = |bands: std::ops::RangeInclusive<u32>, size: &dyn Fn(u32) -> f64| bands.map(size).filter(|size| *size > 0.).sum::<f64>();
+        let (width_px, height_px) = (sum(first.3..=last.3, self.column), sum(first.2..=last.2, self.row));
+        let color = |colour| match colour {
+            Colour::Rgb(rgb) => (self.color)(rgb),
+            Colour::Ink => "var(--dna-ink)".to_owned(),
+            Colour::GridLine => "var(--dna-grid-line)".to_owned(),
+            Colour::CellFill => "var(--dna-sheet-cell-fill,var(--dna-paper))".to_owned(),
+            Colour::Clear => "transparent".to_owned(),
+        };
+        let mut paint = Paint { end: end.map(color), bottom: bottom.map(color), layers: None };
         let mut css = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
         for layer in &layers {
-            css[0].push(layer.paint.clone());
+            css[0].push(image(&layer.filling, &color));
             css[1].push(position(layer.rect, width_px, height_px));
             css[2].push(size(layer.rect, width_px, height_px));
             css[3].push("no-repeat".to_owned());
         }
-        if let Some(art) = art {
-            let (image, position, size) = fill(art, origin, self.color);
+        if let Some(art) = art(cell) {
+            let (image, position, size) = fill(art, (self.at)(first.2, first.3), self.color);
             css[0].push(image);
             css[1].push(position);
             css[2].push(size);
@@ -404,6 +448,30 @@ impl Sheet<'_> {
                 css[0].join(","), css[1].join(","), css[2].join(","), css[3].join(",")));
         }
         paint
+    }
+}
+
+/// The pattern or gradient that fills the cell.
+fn art(cell: Option<&WorkbookCell>) -> Option<&FillArt> {
+    cell.filter(|cell| cell.conditional_fill.is_none())?.fill_art.as_deref()
+}
+
+/// A layer's filling as a CSS image.
+fn image(filling: &Filling, color: &dyn Fn(Colour) -> String) -> String {
+    match filling {
+        Filling::Plain(colour) => format!("linear-gradient({} 0 0)", color(*colour)),
+        Filling::Dashes { colour, down, dashes, phase } => {
+            let mut at = -phase;
+            let color = color(*colour);
+            let mut stops = Vec::new();
+            for (index, &dash) in dashes.iter().enumerate() {
+                let ink = if index % 2 == 0 { color.as_str() } else { "transparent" };
+                stops.push(format!("{ink} {}px {}px", at, at + f64::from(dash)));
+                at += f64::from(dash);
+            }
+            format!("repeating-linear-gradient({},{})", if *down { "180deg" } else { "90deg" }, stops.join(","))
+        }
+        Filling::Image(image) => image.clone(),
     }
 }
 

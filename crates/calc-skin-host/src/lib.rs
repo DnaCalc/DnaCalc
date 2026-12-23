@@ -844,6 +844,25 @@ impl SkinHost {
         !state.runtime.macro_waits() && state.session().has_pending_calculation()
     }
 
+    /// What the calculation in progress is at, in words for a diagnostic log; empty while there is none. The
+    /// part after `;` changes as it goes on.
+    pub fn describe_calculation(&self) -> String {
+        let state = self.state.borrow();
+        let session = state.session();
+        if !session.has_unfinished_calculation() {
+            return String::new();
+        }
+        let host = session.host();
+        let yes = |held: bool| if held { "yes" } else { "no" };
+        format!(
+            "active, can go on: {}, a macro waits: {}, waits for outside answers: {}; {}%",
+            yes(host.has_pending_calculation()),
+            yes(state.runtime.macro_waits()),
+            yes(!host.pending_async().is_empty()),
+            host.calculation_percent().map_or("?".into(), |percent| percent.to_string()),
+        )
+    }
+
     /// Drive one host calculation slice. A carrier calls this while work remains.
     pub fn advance(&self) -> bool {
         self.advance_within(None)

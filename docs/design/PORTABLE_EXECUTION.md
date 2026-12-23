@@ -663,9 +663,16 @@ two take turns over one shared buffer (`calc_js_host::BrowserGuest`), so an add-
 the middle of a calculation as it does in Excel, and that needs a cross-origin-isolated page. The
 meaning of the values and callbacks is `calc-xll-values`, the same code the native host uses. The
 module's imports are the C API callback, a clock and random numbers. An add-in that runs for more
-than 20 seconds, or that fails inside its own code, is stopped and has to be loaded again. Refused
-by name today: asynchronous functions, commands, events, `xlfCall`, `xlSet`, RTD and `xlStack`.
-Managed (Excel-DNA) add-ins are to use the same channel.
+than 20 seconds, or that fails inside its own code, is stopped and has to be loaded again.
+Asynchronous functions and commands work. Refused by name today: calculation events, `xlfCall`, RTD
+and `xlStack`.
+
+**Excel-DNA in the page.** A .NET add-in uses the same channel (built 2026-12-23). The `linux`
+branch of Excel-DNA publishes an add-in with its own .NET runtime as one `.zip`
+(`ExcelDna.AddIn.Browser.targets`). `guest.js` starts that runtime in the add-in's Worker, where
+Excel-DNA's own loader registers the functions and marshals the values over the C API's structures.
+There are no threads, no waiting on a `Task`, no COM, registry or Windows libraries, and no network.
+`apps/dna-calc-preview/tests/fixtures/page_dotnet` is a small one, with its project.
 
 ### 7.2 C API members with host reach
 
