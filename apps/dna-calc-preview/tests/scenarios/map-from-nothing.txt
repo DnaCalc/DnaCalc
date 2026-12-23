@@ -1,0 +1,37 @@
+# Build a small margin model on the Model map, starting from an empty workbook
+view Model map
+click "Revenue = Price * Units"
+type "Price = 120\n"
+expect "Price"
+type "Units = 1000\n"
+expect "Units"
+type "Revenue = Price * Units\n"
+expect "120000"
+type "Costs = 70 * Units\n"
+type "Margin = Revenue - Costs\n"
+expect "50000"
+say Change an input: the same line, for a name that exists.
+type "Price = 130\n"
+expect "60000"
+say Change a box by pointing at it.
+click "Costs"
+click "Change box"
+expect focus "Add a box: name = value or formula"
+press Ctrl+A
+type "Costs = 65 * Units\n"
+expect "65000"
+say Write a formula before the box it needs. The missing name appears, and a press starts it.
+type "Net = Margin * (1 - Tax_rate)\n"
+expect "Not in the workbook yet"
+click "Tax_rate"
+type "25%\n"
+expect "48750"
+say From the keyboard: F2 changes the chosen box, Delete removes it, N starts a new one.
+click "Net"
+press F2
+expect focus "Add a box: name = value or formula"
+press Escape
+press Delete
+expect no "48750"
+press N
+expect focus "Add a box: name = value or formula"

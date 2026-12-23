@@ -5,6 +5,7 @@ mod commands;
 mod names;
 mod blocks;
 mod draft;
+mod markdown;
 mod spill;
 mod stage;
 
@@ -13,6 +14,7 @@ use calc_skin::query::{self, ViewDocumentFacts};
 use calc_skin::{AnchorId, Answer, DocId, Selection, SourceRef, Stamp, Target, ViewId};
 use dna_kit::{
     Live, Located, MountedView, Registry, Session, View, ViewCommand, ViewSpec, Watch,
+    view::{Contribution, ViewLayout},
 };
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -28,6 +30,16 @@ struct Notebook {
     state: Cell<Option<State>>,
 }
 
+/// The view's own commands on the toolbar of the window.
+const TOOLS: &[Contribution] = &[
+    Contribution { command: "notebook.new-formula", label: "New formula" },
+    Contribution { command: "notebook.prose-below", label: "Add Markdown" },
+    Contribution { command: "notebook.link", label: "Link selection" },
+    Contribution { command: "notebook.new-function", label: "New function" },
+    Contribution { command: "notebook.inserter", label: "Insert block" },
+    Contribution { command: "notebook.layout", label: "Vertical / Pipeline" },
+];
+
 impl View for Notebook {
     fn spec(&self) -> ViewSpec {
         ViewSpec {
@@ -35,6 +47,10 @@ impl View for Notebook {
             title: "Notebook".into(),
             profile: "jupyter".into(),
         }
+    }
+
+    fn layout(&self) -> ViewLayout {
+        ViewLayout { contributions: TOOLS, ..ViewLayout::default() }
     }
 
     fn commands(&self, session: Session) -> Vec<ViewCommand> {
@@ -86,12 +102,22 @@ struct State {
     linked: RwSignal<Option<(calc_skin::WorkbookId, Vec<String>)>>,
     author: author::Authoring,
     prose_editor: RwSignal<Option<(calc_skin::WorkbookId, AnchorId)>>,
+    /// What is typed in the open Markdown cell. It stays when another view takes the window.
+    prose_text: RwSignal<String>,
+    /// What to do once the page shows a change: its receipt comes before the text it made.
+    waiting: StoredValue<Option<Waiting>, LocalStorage>,
+    waits: RwSignal<u64>,
     formula_editor: StoredValue<Option<dna_formula_ui::formula_field::FormulaAssist>, LocalStorage>,
     function_form: RwSignal<Option<calc_skin::WorkbookId>>,
     inserter: RwSignal<Option<calc_skin::WorkbookId>>,
     chart_sheet: RwSignal<Option<(calc_skin::WorkbookId, Sheet)>>,
     tree: RwSignal<Option<(calc_skin::WorkbookId, AnchorId)>>,
     rows: RwSignal<BTreeMap<(calc_skin::WorkbookId, AnchorId), RowControls>>,
+}
+
+struct Waiting {
+    at: Stamp,
+    run: Box<dyn FnOnce()>,
 }
 
 #[derive(Clone, PartialEq)]
@@ -219,6 +245,9 @@ impl State {
             linked: RwSignal::new(None),
             author: author::Authoring::new(session),
             prose_editor: RwSignal::new(None),
+            prose_text: RwSignal::new(String::new()),
+            waiting: StoredValue::new_local(None),
+            waits: RwSignal::new(0),
             formula_editor: StoredValue::new_local(None),
             function_form: RwSignal::new(None),
             inserter: RwSignal::new(None),
@@ -261,6 +290,33 @@ impl State {
         Ok(Snapshot { part, doc, chain })
     }
 
+    /// Submits the change, and runs `after` when the page shows the Notebook it made.
+    fn submit_shown(self, batch: calc_skin::Batch, after: impl FnOnce() + 'static) {
+        self.session.submit_then_with_stamp(batch, move |at| {
+            if untrack(|| self.snapshot()).is_ok_and(|snapshot| snapshot.part.stamp.view >= at.view) {
+                return after();
+            }
+            self.waiting.set_value(Some(Waiting { at, run: Box::new(after) }));
+            self.waits.update(|count| *count += 1);
+        });
+    }
+
+    fn follow_shown(self) {
+        Effect::new(move |_| {
+            self.waits.track();
+            let Ok(shown) = self.snapshot().map(|snapshot| snapshot.part.stamp) else { return };
+            let ready = self.waiting.with_value(|waiting| waiting.as_ref().is_some_and(|waiting| {
+                shown.workbook != waiting.at.workbook || shown.view >= waiting.at.view
+            }));
+            if ready
+                && let Some(waiting) = self.waiting.try_update_value(Option::take).flatten()
+                && shown.workbook == waiting.at.workbook
+            {
+                untrack(waiting.run);
+            }
+        });
+    }
+
     fn row_controls(self, id: AnchorId) -> RowControls {
         self.session
             .stamp()
@@ -288,6 +344,10 @@ impl State {
         let Ok(snapshot) = self.snapshot() else {
             return Located::Absent;
         };
+        // An empty Notebook has no cells for the selection to be missing from.
+        if snapshot.chain.cells.is_empty() {
+            return Located::Exact;
+        }
         if selection.active.is_some_and(|at| {
             snapshot.chain.cells.iter().any(|item| {
                 snapshot
@@ -305,12 +365,28 @@ impl State {
 
     fn select(self, stamp: Stamp, id: AnchorId, source: Option<&SourceRef>) {
         self.item.set(Some((stamp.workbook, id)));
+        self.leave_prose(id);
         self.workspace
             .update_value(|state| state.delete_armed = None);
         if let Some(at) = source.and_then(first_cell) {
             if self.session.active() != Some(at) {
                 self.session.select_cell(at);
             }
+        }
+    }
+
+    /// Moving to another cell closes an open Markdown cell, unless its words are still to be saved.
+    fn leave_prose(self, to: AnchorId) {
+        let Some((_, open)) = self.prose_editor.get_untracked().filter(|(_, open)| *open != to) else {
+            return;
+        };
+        let saved = untrack(|| self.snapshot()).is_ok_and(|snapshot| {
+            snapshot.chain.cells.iter().find(|item| item.id == open).is_none_or(|item| {
+                matches!(&item.kind, Kind::Prose { markdown } if self.prose_text.with_untracked(|text| text == markdown))
+            })
+        });
+        if saved {
+            self.prose_editor.set(None);
         }
     }
 
