@@ -394,7 +394,7 @@ pub struct AbsenceProof {
     pub corridor: u64,
     /// Version of formula producers affecting the region.
     pub producers: u64,
-    /// Number of producers still pending when the region was observed.
+    /// Number of producers outside the scope of the command that may still fill the region.
     pub pending_producers: usize,
     /// An exact scoped command may use the pinned absence of excluded producers.
     /// This never establishes workbook-wide absence or freshness.

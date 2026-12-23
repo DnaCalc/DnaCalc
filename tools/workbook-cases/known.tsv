@@ -1,20 +1,17 @@
 # Faults the workbook fuzzer finds that have a bead: the signature it reports, a tab, the bead. A signature that
 # ends with * stands for all that begin so. The repair of a fault takes its lines out.
 fresh | value e:2045 (stale) for e:2045*	dc-ccur7
-loaded | calculation: the recalculation failed: the read certificate for CellKey*	dc-v3ikr.2
-loaded | refused one way: Sorting moving multirow or blocked array formulas*	dc-v3ikr.31
-loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
-modelled | a formula still to be evaluated put into the next wave*	dc-v3ikr.34
-order | value e:2045 for e:2045 (stale)*	dc-ccur7
-reentry | formula | delete-sheet*	dc-v3ikr.35
-reentry | refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas*	dc-v3ikr.36
 reentry | value e:2045 (stale) for e:2045*	dc-ccur7
+settled | out of date | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
+undo | value e:2045 for e:2045 (stale)*	dc-ccur7
+order | value e:2045 for e:2045 (stale)*	dc-ccur7
 reentry | value e:2045 for e:2045 (stale)*	dc-ccur7
 save | value e:2045 for nothing | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
-settled | out of date | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
-slices | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.21
-slices | panic at crates/calc-fml/src/eval/run.rs:1735	dc-v3ikr.30
-sound | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.2
 there-and-back | value e:2045 (stale) for e:2045*	dc-ccur7
-undo | value e:2045 for e:2045 (stale)*	dc-ccur7
+slices | panic at crates/calc-fml/src/eval/run.rs:1735	dc-v3ikr.30
+loaded | refused one way: Sorting partly selected array formulas*	dc-v3ikr.31
+reentry | refused: the edit was refused: the document refused the edit: Table data cannot contain array formulas*	dc-v3ikr.36
+modelled | a formula still to be evaluated put into the next wave*	dc-v3ikr.34
+loaded | refused one way: Sorting moving multirow or blocked array formulas*	dc-v3ikr.31
+reentry | formula | delete-sheet*	dc-v3ikr.35
 loaded | value e:2045 for n | calc-mode set | =R	dc-v3ikr.39

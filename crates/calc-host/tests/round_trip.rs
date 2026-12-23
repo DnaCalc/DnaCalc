@@ -34824,6 +34824,64 @@ fn dc_v3ikr_14__an_opened_sheet_with_a_newer_error_sorts() {
     assert_eq!(written_formula(&session(&again), at(s, "D2")), "=A1:A3+0");
 }
 
+/// Names spelt like cells and a typed `@`, entered, saved, opened and calculated again: the file holds the
+/// text Excel stores and the values stay (dc-mdllf, dc-ca2mp, dc-vpp2p; Excel 16.0.20625,
+/// `excel-array-form-review.tsv`).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn array_form_review__stored_text_keeps_the_answers() {
+    let mut book = session(&calc_host::blank_package());
+    let s = book.host().sheets()[0].id();
+    for (address, value) in [("A1", "1"), ("A2", "2"), ("A3", "3"), ("B1", "=SEQUENCE(3)")] {
+        enter(&mut book, at(s, address), value);
+    }
+    for name in ["Rng", "ZIP5"] {
+        let defined = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::Name(calc_host::NameEdit {
+            id: None,
+            version: None,
+            scope: calc_doc_model::NameScope::Workbook,
+            name: name.to_owned(),
+            formula: Some("Sheet1!$A$1:$A$3".to_owned()),
+        })));
+        assert!(defined.accepted(), "{name}: {defined:?}");
+    }
+    // Entered in rows 11 and on, where an ordinary formula intersects nothing.
+    let cases = [
+        ("=LET(tax2026,2,tax2026+1)", "_xlfn.LET(_xlpm.tax2026,2,_xlpm.tax2026+1)", 3.0),
+        ("=LET(ZIP5,2,ZIP5+1)", "_xlfn.LET(_xlpm.ZIP5,2,_xlpm.ZIP5+1)", 3.0),
+        ("=LET(q1,2,q1+R1C1)", "_xlfn.LET(_xlpm.q1,2,_xlpm.q1+$A$1)", 3.0),
+        ("=SUM(ZIP5*2)", "SUM(ZIP5*2)", 12.0),
+        ("=@(Rng*1)", "_xlfn.SINGLE((Rng*1))", 1.0),
+        ("=@SUM(Rng*2)", "_xlfn.SINGLE(SUM(Rng*2))", 12.0),
+        ("=@ABS(B1#)", "_xlfn.SINGLE(ABS(_xlfn.ANCHORARRAY(B1)))", 1.0),
+        ("=@(OFFSET(A1,0,0,3)*1)", "_xlfn.SINGLE((OFFSET(A1,0,0,3)*1))", 1.0),
+        ("=@SUM(A1:A3)", "_xlfn.SINGLE(SUM(A1:A3))", 6.0),
+        ("=@SORT(Rng)", "_xlfn._xlws.SORT(Rng)", 1.0),
+    ];
+    let place = |row: usize| at(s, &format!("D{}", 11 + row));
+    for (row, (typed, ..)) in cases.iter().enumerate() {
+        enter(&mut book, place(row), typed);
+    }
+    let mut saved = Vec::new();
+    book.save(&SavePolicy::default(), &mut saved).unwrap();
+    let part = part_text(&saved, "xl/worksheets/sheet1.xml");
+    let mut reopened = session(&saved);
+    assert!(reopened.dispatch(SkinIntent::Recalculate).accepted());
+    let mut wrong = Vec::new();
+    for (row, (typed, stored, value)) in cases.iter().enumerate() {
+        if !part.contains(&format!(">{stored}</f>")) {
+            wrong.push(format!("{typed} is not stored as {stored}"));
+        }
+        for (when, book) in [("entered", &book), ("reopened", &reopened)] {
+            let shown = session_calculated(book, place(row));
+            if shown != Some(CalcValue::number(*value)) {
+                wrong.push(format!("{typed} {when}: {shown:?}, not {value}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}\n{part}", wrong.join("\n"));
+}
+
 /// As Excel does (docs/architecture/VOLATILITY.md, X6 and X7), a saved file marks the volatile formulas and all that
 /// read them, new or not. A sheet with such formulas sorts after it is opened, and the marks follow the cells.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

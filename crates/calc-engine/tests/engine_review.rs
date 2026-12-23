@@ -1061,3 +1061,153 @@ fn a3__a_rebuilt_state_keeps_its_threads() {
     state.set_threads(4);
     assert_eq!(state.rebuilt(&root).threads(), 4);
 }
+
+/// A cell of `sheet` by its A1 name (one column letter).
+fn named_cell(sheet: SheetId, name: &str) -> CellKey {
+    let column = u32::from(name.as_bytes()[0] - b'A') + 1;
+    at(sheet, name[1..].parse().unwrap(), column)
+}
+
+/// A workbook of formulas, `(sheet, cell, formula, whether it is a dynamic array)`.
+fn formulas(names: &[&str], cells: &[(usize, &str, &str, bool)]) -> (Vec<SheetId>, Arc<ModelRoot>) {
+    let (ids, entries) = sheets(names);
+    let arrays: Vec<_> = cells
+        .iter()
+        .filter(|cell| cell.3)
+        .map(|&(sheet, cell, ..)| {
+            ArrayFormula::new(
+                GridArea::cell(named_cell(ids[sheet], cell)),
+                ArrayKind::Dynamic { collapsed: false },
+            )
+        })
+        .collect();
+    let inputs = cells
+        .iter()
+        .map(|&(sheet, cell, entered, _)| (named_cell(ids[sheet], cell), formula(entered)))
+        .collect();
+    let root = root(entries, inputs, Definitions::new(arrays, vec![], vec![], []));
+    (ids, root)
+}
+
+/// Runs a recalculation of `scope` to its end and publishes it.
+fn completes(state: &mut EngineState, root: &ModelRoot, scope: CalcScope, budget: WorkBudget) {
+    let mut work = begin_recalc_scoped(
+        state,
+        root,
+        NumericMode::Fast,
+        scope,
+        EvalSelection::ForceAll,
+    )
+    .unwrap();
+    for _ in 0..100_000 {
+        match step(state, root, &mut work, budget, &mut Unobserved) {
+            RecalcProgress::Complete => {
+                finish(state, root, work).unwrap_or_else(|why| panic!("{why}"));
+                return;
+            }
+            RecalcProgress::Failed => panic!("{}", finish(state, root, work).unwrap_err()),
+            _ => {}
+        }
+    }
+    panic!("the calculation did not complete");
+}
+
+/// dc-v3ikr.2: B3 reads a blank that a spill no one can calculate might fill, so B3 is refused.
+/// Its readers, and theirs, are refused with it; the recalculation itself does not fail.
+#[test]
+fn certificates__a_refusal_reaches_every_reader() {
+    let (ids, root) = formulas(
+        &["Data", "My Sheet"],
+        &[
+            (0, "C2", "LAMBDA(p,p+'My Sheet'!C5)(1)", false),
+            (0, "D2", "C2+1", false),
+            (0, "E2", "D2+1", false),
+            (0, "F2", "1+1", false),
+            (1, "A3", "Stock[Qty]", true),
+            (1, "B10", "$A2:B3", true),
+            (1, "B3", "$B12", false),
+            (1, "C5", "COUNT('My Sheet:My Sheet'!B2:B4)", false),
+        ],
+    );
+    for budget in [WorkBudget::UNLIMITED, budget_of_one()] {
+        let mut state = EngineState::new(&root);
+        completes(&mut state, &root, CalcScope::Workbook, budget);
+        for (sheet, cell) in [(1, "B3"), (1, "C5"), (0, "C2"), (0, "D2"), (0, "E2")] {
+            let result = state.result(named_cell(ids[sheet], cell));
+            assert!(
+                matches!(result, Some(FormulaResult::NotModeled { .. })),
+                "{cell}: {result:?}"
+            );
+        }
+        assert_eq!(value(&state, named_cell(ids[0], "F2")), n(2.0));
+    }
+}
+
+/// dc-v3ikr.2: other workbooks whose spills reach what their own cells read. What each formula
+/// shows does not depend on how often the calculation stopped on the way.
+#[test]
+fn certificates__a_spill_over_what_it_reads_ends() {
+    let cases: [(&[&str], &[(usize, &str, &str, bool)]); 2] = [
+        (
+            &["T-2"],
+            &[
+                (0, "B1", "COUNTIF($C2:C7,1)", false),
+                (0, "B4", "B1", false),
+                (0, "C1", "$B$4:$D$6", true),
+            ],
+        ),
+        (
+            &["S", "Data"],
+            &[
+                (0, "C1", "D5", false),
+                (0, "C5", "VSTACK($C1:C5,B4:$D$8)", true),
+                (1, "A9", "$G11:G16", true),
+                (1, "E1", "C4:C9", true),
+                (1, "G9", "WRAPROWS(S!H4:$J8,2)", true),
+            ],
+        ),
+    ];
+    for (names, cells) in cases {
+        let (ids, root) = formulas(names, cells);
+        let shown = |budget| {
+            let mut state = EngineState::new(&root);
+            completes(&mut state, &root, CalcScope::Workbook, budget);
+            cells
+                .iter()
+                .map(|&(sheet, cell, ..)| {
+                    let at = named_cell(ids[sheet], cell);
+                    let result = state.result(at).expect("every formula has a result");
+                    (cell, result.calculated().map(|(value, _)| value.clone()))
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(shown(WorkBudget::UNLIMITED), shown(budget_of_one()));
+    }
+}
+
+/// dc-v3ikr.21: C6 lies outside the range and may spill over what A3 reads; so may A5, which is
+/// inside it and runs after A3. Calculate Range gives what calculating everything gave.
+#[test]
+fn certificates__calculate_range_ends_beside_a_spill_outside_it() {
+    let (ids, root) = formulas(
+        &["T-2"],
+        &[
+            (0, "A3", "SUMIF(D$11:$E15,1,F3:F8)", false),
+            (0, "A5", "A1:$A$4", true),
+            (0, "C6", "C3:C7", true),
+        ],
+    );
+    let s = ids[0];
+    for budget in [WorkBudget::UNLIMITED, budget_of_one()] {
+        let mut state = EngineState::new(&root);
+        for scope in [
+            CalcScope::Workbook,
+            CalcScope::Range(vec![area(s, 2, 1, 5, 1)]),
+        ] {
+            completes(&mut state, &root, scope, budget);
+            assert_eq!(value(&state, at(s, 3, 1)), n(0.0));
+            assert_eq!(value(&state, at(s, 5, 1)), n(0.0));
+            assert!(state.spill(at(s, 5, 1)).is_some());
+        }
+    }
+}
