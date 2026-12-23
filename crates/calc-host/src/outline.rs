@@ -33,6 +33,8 @@ pub enum OutlineChange {
     /// Expand groups below the requested level and collapse groups at or above it.
     /// The display level ranges from 1 through 8.
     ShowLevel(u8),
+    /// Remove every group while preserving hidden detail.
+    Clear,
     /// Put summaries after the detail when true or before it when false.
     SummaryAfter(bool),
 }
@@ -136,6 +138,20 @@ pub(crate) fn prepare(
                 for index in hidden {
                     let f = next.get(sheet, axis, index).with_hidden(true);
                     next.set(AxisFormatEdit::new(sheet, axis, index, f).unwrap());
+                }
+            }
+        }
+        // Documented Excel behaviour: hidden rows and columns stay hidden.
+        // https://support.microsoft.com/en-us/office/outline-group-data-in-a-worksheet-08ce98c4-0063-4d42-8ac7-8278c49e9aff
+        OutlineChange::Clear => {
+            let hidden = old.outlined();
+            for (index, f) in old.bands(sheet, axis) {
+                if f.outline_level() > 0 || f.collapsed() != 0 {
+                    put(&mut next, index, 0, 0);
+                    if hidden.get(sheet, axis, index).hidden() {
+                        let f = next.get(sheet, axis, index).with_hidden(true);
+                        next.set(AxisFormatEdit::new(sheet, axis, index, f).expect("outline coordinate"));
+                    }
                 }
             }
         }

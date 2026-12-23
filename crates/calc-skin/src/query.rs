@@ -205,6 +205,16 @@ query!(
     /// The cells that have a comment or a note.
     AllReviewedCells {} => crate::ReviewedCells, |_: &AllReviewedCells| WorkbookQuery::ReviewedCells);
 query!(
+    /// The cells of a worksheet that break their data validation rules.
+    InvalidCellsOf { sheet: Sheet } => crate::InvalidCells, |q: &InvalidCellsOf| WorkbookQuery::InvalidCells { sheet: q.sheet });
+query!(
+    /// How much a worksheet and the workbook hold.
+    StatisticsOf { sheet: Sheet } => crate::WorkbookStatistics, |q: &StatisticsOf| WorkbookQuery::Statistics { sheet: q.sheet });
+query!(
+    /// The duplicate rows of a range.
+    DuplicatesIn { selected: Area, columns: Vec<u32>, header: Option<bool> } => crate::DuplicateSummary,
+    |q: &DuplicatesIn| WorkbookQuery::DuplicateRows { selected: q.selected, columns: q.columns.clone(), header: q.header });
+query!(
     /// What the workbook's file states of it as a document.
     PropertiesOf {} => crate::WorkbookProperties, |_: &PropertiesOf| WorkbookQuery::Properties);
 query!(

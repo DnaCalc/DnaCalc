@@ -4693,13 +4693,52 @@ South".into() }]);
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__a_note_left_open_stays_open_in_the_file() {
+    let (host, sheet) = workbook();
+    let reopen = |host: &SkinHost| {
+        let mut bytes = Vec::new();
+        host.save_as("Notes.xlsx", calc_host::SpreadsheetFormat::Xlsx, |saved| { bytes = saved.to_vec(); Ok(()) }).unwrap();
+        let reopened = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let sheet = Sheet::of(reopened.host().sheets()[0].id());
+        (SkinHost::new(reopened), sheet)
+    };
+    let change = |host: &SkinHost, id, at, change| {
+        let operator = port(host);
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, ModelChange::ReviewCell { at, change }))
+    };
+    let open = |host: &SkinHost, sheet: Sheet| [2, 3].map(|column| {
+        let at = Key(sheet.0, sheet.1, 2, column);
+        ask(&port(host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells[0].review.as_ref().unwrap().shown
+    });
+    for (id, column) in [(1, 2), (2, 3)] {
+        let note = ReviewChange::NewNote { author: "Lee".into(), text: "First".into() };
+        change(&host, id, Key(sheet.0, sheet.1, 2, column), note).unwrap();
+    }
+    // A note that has no box yet, and then ones whose box the file holds.
+    change(&host, 3, Key(sheet.0, sheet.1, 2, 2), ReviewChange::ShowNote { shown: true }).unwrap();
+    assert_eq!(open(&host, sheet), [true, false]);
+    port(&host).run(Operation::Undo).unwrap();
+    assert_eq!(open(&host, sheet), [false, false]);
+    port(&host).run(Operation::Redo).unwrap();
+    let (host, sheet) = reopen(&host);
+    assert_eq!(open(&host, sheet), [true, false]);
+    change(&host, 1, Key(sheet.0, sheet.1, 2, 2), ReviewChange::ShowNote { shown: false }).unwrap();
+    change(&host, 2, Key(sheet.0, sheet.1, 2, 3), ReviewChange::ShowNote { shown: true }).unwrap();
+    let (host, sheet) = reopen(&host);
+    assert_eq!(open(&host, sheet), [false, true]);
+    assert!(change(&host, 1, Key(sheet.0, sheet.1, 9, 9), ReviewChange::ShowNote { shown: true }).is_err());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_large_note_keeps_its_marker_without_returning_truncated_text() {
     let (host, sheet) = workbook();
     let at = Key(sheet.0, sheet.1, 2, 2);
     let text = "表".repeat(16_384);
     add_review_note(&host, at, &text, false);
     let cells = ask(&port(&host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells;
-    assert_eq!(cells[0].review.as_deref(), Some(&CellReview { threaded: false, messages: Vec::new() }));
+    assert_eq!(cells[0].review.as_deref(), Some(&CellReview { threaded: false, messages: Vec::new(), shown: false }));
     host.with_session(SelectionCause::Open, |session| {
         assert_eq!(session.host().model().definitions().review_notes(sheet.id())[0].text, text);
     });
@@ -6550,6 +6589,131 @@ fn dc_sei2d__goal_seek_enters_the_number_it_finds_or_nothing() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_the_range() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let rows = [["Name", "Qty", "City"], ["ann", "1", "X"], ["Bob", "2", "Y"], ["ANN", "1", "x"], ["Cy", "=1+2", "Z"], ["bob", "5", "Y"]];
+    let mut data: Vec<_> = (1..).zip(rows).flat_map(|(row, texts)| (1..).zip(texts).map(move |(column, text)| enter(at(row, column), text))).collect();
+    data.extend([enter(at(4, 5), "beside"), enter(at(8, 1), "below")]);
+    let mut data = batch(1, data);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::ReviewCell {
+        at: at(4, 1), change: ReviewChange::NewNote { author: "A".into(), text: "twice".into() },
+    })).unwrap();
+    let shown = |first, last| {
+        while host.advance() {}
+        let mut rows = std::collections::BTreeMap::<u32, Vec<String>>::new();
+        for cell in ask(&operator, query::Cells { interest: Interest::Area(Area(first, last)) }).cells {
+            if !cell.text.is_empty() { rows.entry(cell.at.2).or_default().push(cell.text); }
+        }
+        rows.into_values().map(|texts| texts.join(" ")).collect::<Vec<_>>()
+    };
+    let before = shown(at(1, 1), at(8, 5));
+    let notes = || ask(&operator, query::AllReviewedCells {}).cells.len();
+    // One cell stands for the region around it, whose first row reads as headings; case makes no difference.
+    let one = Area(at(2, 2), at(2, 2));
+    let found = |columns: &[u32], header| ask(&operator, query::DuplicatesIn { selected: one, columns: columns.to_vec(), header });
+    let all = found(&[], None);
+    assert_eq!((all.area, all.header, all.table, all.removed, all.remaining), (Area(at(1, 1), at(6, 3)), true, false, 1, 4));
+    assert_eq!(all.first_row, ["Name", "Qty", "City"]);
+    assert_eq!((found(&[0], None).removed, found(&[1], Some(false)).remaining), (2, 5));
+    let remove = |number, selected, columns: &[u32]| {
+        operator.commit(revised(number, stamp(), ModelChange::RemoveDuplicates { selected, columns: columns.to_vec(), header: None }))
+    };
+    remove(3, one, &[]).unwrap();
+    assert_eq!(shown(at(1, 1), at(8, 5)), ["Name Qty City", "ann 1 X", "Bob 2 Y", "Cy 3 Z beside", "bob 5 Y", "below"]);
+    assert_eq!(notes(), 0, "the note went with its row");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((shown(at(1, 1), at(8, 5)), notes()), (before, 1));
+    // Nothing to remove changes nothing.
+    let model = stamp().model;
+    remove(4, one, &[1, 2, 0]).unwrap();
+    assert_ne!(stamp().model, model);
+    let model = stamp().model;
+    remove(5, one, &[]).unwrap();
+    assert_eq!(stamp().model, model);
+    assert!(remove(6, one, &[3]).is_err());
+
+    // A table loses the rows, and its totals row moves up.
+    operator.commit(revised(7, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 3)), headers: true, style: None })).unwrap();
+    remove(8, one, &[2]).unwrap();
+    let area = host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].area);
+    assert_eq!((area.first().row(), area.last().row()), (1, 4));
+    // What lies below the table stays where it is.
+    assert_eq!(shown(at(1, 1), at(7, 3)), ["Name Qty City", "ann 1 X", "Bob 2 Y", "Cy 3 Z"]);
+    assert_eq!(shown(at(8, 1), at(8, 1)), ["below"]);
+    // A totals row moves up, unless that would move other cells.
+    let part = host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].part.clone());
+    host.with_session(SelectionCause::Open, |session| {
+        let done = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Table {
+            revision: session.host().revision().get(),
+            change: calc_host::TableChange::Options {
+                part, headers: true, totals: true, style: "TableStyleMedium2".into(),
+                row_stripes: true, column_stripes: false, first_column: false, last_column: false,
+            },
+        }));
+        assert!(done.accepted(), "{done:?}");
+    });
+    operator.commit(revised(9, stamp(), ModelChange::Enter { at: at(4, 1), text: "Bob".into(), over: false })).unwrap();
+    assert!(matches!(remove(10, one, &[0]), Err(Refusal::Excel { reason }) if reason.contains("total row")));
+    operator.commit(revised(11, stamp(), ModelChange::Enter { at: at(8, 1), text: String::new(), over: false })).unwrap();
+    remove(12, one, &[0]).unwrap();
+    let area = host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].area);
+    assert_eq!((area.first().row(), area.last().row()), (1, 4));
+    assert_eq!(shown(at(1, 1), at(3, 3)), ["Name Qty City", "ann 1 X", "Bob 2 Y"]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__text_to_columns_reads_each_field_and_stops_before_data() {
+    use calc_skin::{DateOrder, SplitColumn, TextSplit};
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, vec![
+        enter(at(2, 1), "'00123,\"Smith, J\",3.4.2026,x,12"), enter(at(3, 1), "'007,Bo,31.12.1999,y,13"), enter(at(3, 3), "held"),
+    ]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let split = |number, column, replace| operator.commit(revised(number, stamp(), ModelChange::SplitText {
+        column, to: at(2, 1), replace,
+        split: TextSplit::Delimited { delimiters: ",".into(), join: false, qualifier: Some('"') },
+        reads: vec![SplitColumn::Text, SplitColumn::General, SplitColumn::Date(DateOrder::Dmy), SplitColumn::Skip],
+    }));
+    // The whole column stands for its used cells.
+    let column = Area(at(2, 1), at(calc_host::value::MAX_ROWS, 1));
+    let before = stamp().model;
+    assert!(matches!(split(2, column, false), Err(Refusal::Excel { reason }) if reason == calc_skin::SPLIT_REPLACES));
+    assert_eq!(stamp().model, before);
+    assert!(split(3, Area(at(2, 1), at(3, 2)), true).is_err(), "one column at a time");
+    split(4, column, true).unwrap();
+    let input = |row, column| host.with_session(SelectionCause::Open, |session| {
+        session.host().model().cell(at(row, column).cell().unwrap()).map(|input| calc_host::search::entry_text(Some(input)))
+    });
+    let number = |row, column| host.with_session(SelectionCause::Open, |session| match session.host().model().cell(at(row, column).cell().unwrap()) {
+        Some(calc_host::CellInput::Number(number)) => number.get(),
+        other => panic!("{other:?}"),
+    });
+    let code = |row, column| host.with_session(SelectionCause::Open, |session| {
+        session.host().number_format(at(row, column).cell().unwrap()).map(str::to_owned)
+    });
+    assert_eq!([input(2, 1), input(3, 1)].map(|text| text.unwrap().trim_start_matches('\'').to_owned()), ["00123", "007"]);
+    assert_eq!(code(2, 1).as_deref(), Some("@"));
+    assert_eq!([input(2, 2), input(3, 2)], [Some("Smith, J".into()), Some("Bo".into())]);
+    assert_eq!([number(2, 3), number(3, 3)], [46115.0, 36525.0]);
+    assert_eq!(number(2, 4), 12.0, "the skipped field leaves no gap");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((input(3, 3), input(2, 2)), (Some("held".into()), None));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__create_sparklines_gives_each_cell_its_row_or_column() {
     let (host, sheet) = workbook();
     let operator = port(&host);
@@ -7238,6 +7402,91 @@ fn outline_level_buttons_expand_to_the_chosen_level_in_one_edit() {
     assert!(hidden(3) && hidden(4) && !hidden(2));
     let refused = operator.commit(revised(6, stamp(), level(9)));
     assert!(matches!(refused, Err(Refusal::Excel { .. })), "{refused:?}");
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__clear_outline_removes_the_groups_and_keeps_hidden_rows() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let geometry = || ask(&operator, query::Geometry { sheet });
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let hidden = || geometry().rows.iter().filter(|(_, _, hidden)| *hidden).map(|(row, ..)| *row).collect::<Vec<_>>();
+    let group = |rows, first, last| ModelChange::GroupBands { sheet, rows, first, last, group: true };
+    operator.commit(revised(1, stamp(), group(true, 2, 6))).unwrap();
+    operator.commit(revised(2, stamp(), group(true, 3, 4))).unwrap();
+    operator.commit(revised(3, stamp(), group(false, 2, 3))).unwrap();
+    operator.commit(revised(4, stamp(), ModelChange::OutlineLevel { sheet, rows: true, level: 2 })).unwrap();
+    assert_eq!(hidden(), [3, 4]);
+    operator.commit(revised(5, stamp(), ModelChange::ClearOutline { sheet })).unwrap();
+    assert!(geometry().row_groups.is_empty() && geometry().column_groups.is_empty());
+    assert_eq!(hidden(), [3, 4]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((geometry().row_groups.len(), geometry().column_groups.len()), (2, 1));
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__invalid_cells_and_statistics_are_counted() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let mut data = batch(1, vec![enter(at(2, 1), "a"), enter(at(3, 1), "c"), enter(at(4, 1), "=1+1"), enter(at(9, 4), "7")]);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::SetValidation {
+        selected: Area(at(2, 1), at(5, 1)),
+        settings: ValidationSettings::List { source: "a,b".into() },
+    })).unwrap();
+    let note = ReviewChange::NewNote { author: "Lee".into(), text: "First".into() };
+    operator.commit(revised(3, stamp(), ModelChange::ReviewCell { at: at(2, 1), change: note })).unwrap();
+    let invalid = || ask(&operator, query::InvalidCellsOf { sheet });
+    assert_eq!(invalid(), calc_skin::InvalidCells { cells: vec![at(3, 1), at(4, 1)], truncated: false });
+    let mut right = batch(4, vec![enter(at(3, 1), "b")]);
+    right.workbook = Some(stamp().workbook);
+    right.base = Some(stamp().model);
+    operator.commit(right).unwrap();
+    assert_eq!(invalid().cells, [at(4, 1)]);
+    let counts = calc_skin::ContentCounts { cells: 4, formulas: 1, notes: 1, ..Default::default() };
+    assert_eq!(ask(&operator, query::StatisticsOf { sheet }), calc_skin::WorkbookStatistics {
+        end: Some(at(9, 4)), sheet: counts, sheets: 1, book: counts,
+    });
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__an_advanced_filter_hides_rows_in_place_or_copies_the_records() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let rows = [["Name", "Qty"], ["Ann", "5"], ["Bo", "20"], ["Cy", "30"], ["bo", "20"]];
+    let mut entries: Vec<_> = (1..).zip(rows).flat_map(|(row, cells)| (1..).zip(cells).map(move |(column, text)| enter(at(row, column), text))).collect();
+    entries.extend([enter(at(1, 5), "Qty"), enter(at(2, 5), ">10"), enter(at(1, 7), "Name")]);
+    let mut data = batch(1, entries);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    let list = Area(at(1, 1), at(5, 2));
+    let filter = |id, criteria, to, unique| operator.commit(revised(id, stamp(), ModelChange::AdvancedFilter { list, criteria, to, unique }));
+    let criteria = Some(Area(at(1, 5), at(2, 5)));
+    let hidden = || ask(&operator, query::Geometry { sheet }).rows.iter().filter(|(_, _, hidden)| *hidden).map(|(row, ..)| *row).collect::<Vec<_>>();
+    let text = |row, column| ask(&operator, query::Cells { interest: Interest::Area(Area(at(row, column), at(row, column))) })
+        .cells.first().map(|cell| cell.text.clone());
+    filter(2, criteria, None, false).unwrap();
+    assert_eq!(hidden(), [2]);
+    filter(3, None, None, true).unwrap();
+    assert_eq!(hidden(), [5], "bo with 20 again");
+    filter(4, None, None, false).unwrap();
+    assert_eq!(hidden(), [] as [u32; 0]);
+    filter(5, criteria, Some(Area(at(1, 7), at(1, 7))), true).unwrap();
+    assert_eq!([text(1, 7), text(2, 7), text(3, 7), text(4, 7)], [Some("Name".into()), Some("Bo".into()), Some("Cy".into()), None]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(text(2, 7), None);
+    let refused = filter(6, Some(Area(at(2, 5), at(3, 5))), None, false);
+    assert!(refused.is_err(), "{refused:?}");
 }
 
 /// Shift+F11: a new worksheet goes before the one named, takes the next free "SheetN", and Undo removes it.

@@ -881,7 +881,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 257);
+        assert_eq!(profile.office_ids().len(), 271);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1045,7 +1045,7 @@ mod tests {
         assert_eq!(added, [
             "PasteValues", "PasteFormulas", "PasteTranspose", "PasteValuesAndNumberFormatting", "PasteFormulasAndNumberFormatting",
             "PasteFormatting", "PasteNoBorders", "PasteLink", "dna:table-style.default", "dna:cell-style.normal", "dna:margins.normal", "dna:margins.wide", "dna:margins.narrow",
-            "dna:page.portrait", "dna:page.landscape", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:studio.open",
+            "dna:page.portrait", "dna:page.landscape", "dna:use-name", "FreezePanes", "FreezeTopRow", "FreezeFirstColumn", "dna:studio.open",
         ]);
         // A tab set is a section, so its tabs begin the path here.
         let sets: Vec<_> = published["contextual"].iter().filter_map(|path| path.split_once('/').map(|(_, path)| path.to_owned())).collect();

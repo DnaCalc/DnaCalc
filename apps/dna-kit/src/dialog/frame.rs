@@ -95,6 +95,8 @@ pub enum Commit {
     GoTo(String),
     /// Insert text at the formula editor's opening selection, leaving its draft uncommitted.
     InsertDraft(String),
+    /// A character at the caret of the draft, or at the end of the active cell's entry.
+    Symbol(String),
     /// Begin a call of this function at the editor's opening selection, or as a new entry of the active cell.
     Function(String),
     /// Draw borders in this color from now on.
@@ -450,7 +452,7 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
             return Err(message);
         }
     }
-    let drafted = matches!(commit, Commit::Function(_)) && session.local::<DialogDraft>().0.with_value(Option::is_some);
+    let drafted = matches!(commit, Commit::Function(_) | Commit::Symbol(_)) && session.local::<DialogDraft>().0.with_value(Option::is_some);
     let insertion = if drafted || matches!(commit, Commit::InsertDraft(_)) {
         let Some(draft) = session.local::<DialogDraft>().0.get_value().filter(|draft| draft.current(session)) else {
             let message = format!("The formula draft changed. Reopen {}.", family.label);
@@ -494,6 +496,13 @@ fn complete_dialog(session: Session, host: Host, family: &'static Family, target
         Commit::InsertDraft(text) => {
             insertion.ok_or("Open a formula draft first.")?.insert(session, &text)?;
         }
+        Commit::Symbol(text) => match insertion {
+            Some(draft) => draft.insert(session, &text)?,
+            None => {
+                let entry = session.active_entry().map_or_else(String::new, |entry| entry.input);
+                session.begin_edit(target.active, Some(entry + &text));
+            }
+        },
         Commit::Function(function) => crate::functions::enter(session, insertion, &function)?,
         Commit::LineColor(color) => session.local::<crate::border_pen::BorderPen>().choose(|stroke| stroke.color = color),
         Commit::Press(_) => {}

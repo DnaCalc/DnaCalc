@@ -1689,7 +1689,6 @@ fn detect_period(y: &[f64]) -> usize {
     let is_strong = |k: usize| power[k] >= third || power[k] > 4.0 * power[k - 1].max(power.get(k + 1).copied().unwrap_or(0.0));
 
     let mut seasons: Vec<usize> = Vec::new();
-    let mut top_confirms_short = false;
     let mut spans_three = None;
     for (k, period) in suggested {
         let window = Window::around(period, n);
@@ -1745,7 +1744,6 @@ fn detect_period(y: &[f64]) -> usize {
                 if !(falls || repeats()) || (lag == 3 && spans_three.is_none()) {
                     continue;
                 }
-                top_confirms_short |= k == top;
             }
             push_unique(&mut seasons, lag);
         } else if period >= SHORT && is_strong(k) && 2 * last < n {
@@ -1764,7 +1762,6 @@ fn detect_period(y: &[f64]) -> usize {
 
     if let &[a, b] = seasons.as_slice()
         && a.max(b) > SHORT
-        && (a.min(b) > SHORT || top_confirms_short)
     {
         // Two periods, one of them long: the higher crest, unless the other has twice its power.
         let (higher, lower) = if correlation[a] >= correlation[b] { (a, b) } else { (b, a) };
@@ -1772,8 +1769,8 @@ fn detect_period(y: &[f64]) -> usize {
         let rival = if a.min(b) <= SHORT { spectral_period } else { dominant_period };
         let competing = if lower == rival { power_higher } else if higher == rival { power_lower } else { power_higher.max(power_lower) };
         // A cycle of 5.5 points has its hills at 5 and 11 and the spectrum's period at 6: a short pair
-        // keeps the higher crest against a third period too, unless the other has twice its power.
-        let kept = a.min(b) <= SHORT && rival != a && rival != b && power_lower <= 2.0 * power_higher;
+        // keeps the higher crest against a third period that does not stand out, unless the other has twice its power.
+        let kept = a.min(b) <= SHORT && dominant_period == 0 && rival != a && rival != b && power_lower <= 2.0 * power_higher;
         if rival != 0 && power[top] > 2.0 * competing && !kept {
             return rival;
         }

@@ -548,6 +548,8 @@ pub(crate) fn invalidated(
         WorkbookQuery::ColorPalette => false,
         WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
         WorkbookQuery::ReviewedCells | WorkbookQuery::SparklineSources { .. } => authored,
+        WorkbookQuery::DuplicateRows { .. } | WorkbookQuery::InvalidCells { .. } => authored || recalculated,
+        WorkbookQuery::Statistics { .. } => authored,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
@@ -835,6 +837,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 });
             let review = reviews.remove(&at).map(|notes| {
                 let threaded = notes[0].source.as_ref().is_some_and(calc_host::ReviewSource::threaded);
+                let shown = notes[0].shown;
                 let bytes = notes.iter().fold(64usize, |n, note| {
                     n.saturating_add(CellReview::message_bytes(&note.author, &note.text))
                 });
@@ -846,7 +849,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 } else {
                     Vec::new()
                 };
-                Box::new(CellReview { threaded, messages })
+                Box::new(CellReview { threaded, messages, shown })
             });
             let sparkline = sparklines.remove(&at);
             (visible || sparkline.is_some() || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
@@ -1643,6 +1646,39 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
             }
             query::AllReviewedCells::encode(&calc_skin::ReviewedCells { cells })?
         }
+        WorkbookQuery::DuplicateRows { selected, columns, header } => {
+            let selected = grid_area(*selected)?;
+            let found = calc_host::find_duplicates(host, selected, columns, *header)
+                .map_err(|reason| Refusal::Excel { reason })?;
+            meter.work(found.area.cell_count(), 0, 0)?;
+            let top = found.area.first();
+            let first_row = (top.column()..=found.area.last().column())
+                .map(|column| calc_host::value::CellKey::new(top.sheet(), top.row(), column).expect("inside the range"))
+                .collect();
+            let first_row = calc_host::project(host, &calc_host::ProjectionRequest { cells: first_row })
+                .map_err(|error| Refusal::Excel { reason: error.to_string() })?;
+            let answer = calc_skin::DuplicateSummary {
+                area: Area(Key::of(found.area.first()), Key::of(found.area.last())),
+                header: found.header,
+                table: found.table.is_some(),
+                first_row: first_row.cells().iter().map(|cell| calc_host::shown_text(host, cell)).collect(),
+                removed: found.removed(),
+                remaining: found.kept,
+            };
+            meter.charge_bytes(&answer)?;
+            query::DuplicatesIn::encode(&answer)?
+        }
+        WorkbookQuery::InvalidCells { sheet } => {
+            let scan = host.scan_validation(checked_sheet(host, *sheet)?);
+            meter.work(1 + u64::from(scan.checked), 0, 0)?;
+            let cells = scan.invalid.into_iter().map(Key::of).collect();
+            query::InvalidCellsOf::encode(&calc_skin::InvalidCells { cells, truncated: scan.truncated })?
+        }
+        WorkbookQuery::Statistics { sheet } => {
+            let found = crate::statistics::statistics(host, checked_sheet(host, *sheet)?);
+            meter.work(1 + u64::from(found.book.cells), 0, 0)?;
+            query::StatisticsOf::encode(&found)?
+        }
         WorkbookQuery::Properties => {
             meter.work(1, 0, 0)?;
             let properties = crate::properties::facts(host)?;
@@ -2066,7 +2102,7 @@ fn print_preview(
         return Err(unavailable("dc-971p.57", "Printing unread review fields"));
     }
     // A note prints on the sheet only where its box stays open there; the others show at the pointer and print nothing.
-    if comments == "asDisplayed" && host.loaded().shows_notes(id).map_err(|reason| unavailable("dc-971p.57", &reason))? {
+    if comments == "asDisplayed" && host.model().definitions().review_notes(id).iter().any(|note| note.shown) {
         return Err(unavailable("dc-971p.57", "Printing notes that stay open on the sheet"));
     }
     let explicit = match scope {

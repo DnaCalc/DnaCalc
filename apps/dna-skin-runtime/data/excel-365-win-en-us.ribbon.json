@@ -1469,11 +1469,13 @@
   "ZoomCurrent100": {
    "kind": "button",
    "command": "grid.zoom",
-   "args": "100"
+   "args": "100",
+   "image": "zoom-100"
   },
   "ZoomDialog": {
    "kind": "button",
-   "command": "classic.zoom"
+   "command": "classic.zoom",
+   "image": "zoom"
   },
   "dna:cell-style.normal": {
    "kind": "button",
@@ -2626,6 +2628,143 @@
   "NextCommentLegacy": {
    "kind": "button",
    "command": "grid.next-note"
+  },
+  "RemoveDuplicates": {
+   "kind": "button",
+   "command": "classic.remove-duplicates",
+   "image": "remove-duplicates"
+  },
+  "TracePrecedentsRemoveArrows": {
+   "kind": "button",
+   "command": "grid.remove-precedent-arrows"
+  },
+  "TraceDependentRemoveArrows": {
+   "kind": "button",
+   "command": "grid.remove-dependent-arrows"
+  },
+  "ZoomToSelection": {
+   "kind": "button",
+   "command": "grid.zoom-to-selection",
+   "image": "zoom-selection"
+  },
+  "ChartTypeHierarchyInsertGallery": {
+   "kind": "menu",
+   "image": "chart-hierarchy",
+   "missing": {
+    "owner": "dc-zjsg.6",
+    "reason": "Not modelled yet"
+   }
+  },
+  "ChartTypeStatisticalInsertGallery": {
+   "kind": "menu",
+   "image": "chart-statistic",
+   "missing": {
+    "owner": "dc-zjsg.6",
+    "reason": "Not modelled yet"
+   }
+  },
+  "ChartTypeWaterfallInsertChartGallery": {
+   "kind": "menu",
+   "image": "chart-waterfall",
+   "missing": {
+    "owner": "dc-zjsg.6",
+    "reason": "Not modelled yet"
+   }
+  },
+  "ChartTypeMapsInsertGallery": {
+   "kind": "menu",
+   "image": "map",
+   "missing": {
+    "owner": "dc-zjsg.6",
+    "reason": "Not modelled yet"
+   }
+  },
+  "ChartTypeColumnInsertDialog": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-sei2d",
+    "reason": "Not modelled yet"
+   }
+  },
+  "ChartTypeLineInsertDialog": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-sei2d",
+    "reason": "Not modelled yet"
+   }
+  },
+  "ChartTypePieInsertDialog": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-sei2d",
+    "reason": "Not modelled yet"
+   }
+  },
+  "ChartTypeScatterInsertDialog": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-sei2d",
+    "reason": "Not modelled yet"
+   }
+  },
+  "ChartTypeComboInsertDialog": {
+   "kind": "button",
+   "missing": {
+    "owner": "dc-sei2d",
+    "reason": "Not modelled yet"
+   }
+  },
+  "ShowAllCommentsLegacy": {
+   "kind": "toggle",
+   "command": "grid.show-all-notes",
+   "state": "all-notes"
+  },
+  "ConvertTextToTable": {
+   "kind": "button",
+   "command": "classic.text-to-columns",
+   "image": "text-to-columns"
+  },
+  "ShowCommentLegacy": {
+   "kind": "button",
+   "command": "grid.show-note"
+  },
+  "DataValidationCircleInvalid": {
+   "kind": "button",
+   "command": "grid.circle-invalid-data"
+  },
+  "DataValidationClearValidationCircles": {
+   "kind": "button",
+   "command": "grid.clear-validation-circles"
+  },
+  "OutlineClear": {
+   "kind": "button",
+   "command": "grid.clear-outline"
+  },
+  "StatusWorkbookStatistics": {
+   "kind": "button",
+   "command": "classic.workbook-statistics"
+  },
+  "NamePasteName": {
+   "kind": "button",
+   "command": "classic.paste-name"
+  },
+  "NameUseInFormula": {
+   "kind": "menu"
+  },
+  "dna:use-name": {
+   "kind": "button",
+   "label": "No Defined Names",
+   "command": "classic.use-name",
+   "args": ""
+  },
+  "AdvancedFilterDialog": {
+   "kind": "button",
+   "command": "classic.advanced-filter"
+  },
+  "SymbolInsert": {
+   "kind": "button",
+   "command": "classic.symbol",
+   "image": "symbol"
   },
   "SparklineConvertToLine": {
    "kind": "toggle",
@@ -4427,6 +4566,10 @@
         {
          "key": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.bar-percent",
          "ref": "dna:chart.bar-percent"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.more",
+         "ref": "ChartTypeColumnInsertDialog"
         }
        ]
       },
@@ -4457,6 +4600,10 @@
         {
          "key": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.area-percent",
          "ref": "dna:chart.area-percent"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeLineInsertGallery.more",
+         "ref": "ChartTypeLineInsertDialog"
         }
        ]
       },
@@ -4471,6 +4618,10 @@
         {
          "key": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.doughnut",
          "ref": "dna:chart.doughnut"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.more",
+         "ref": "ChartTypePieInsertDialog"
         }
        ]
       },
@@ -4481,6 +4632,10 @@
         {
          "key": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.scatter",
          "ref": "dna:chart.scatter"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeXYScatterInsertGallery.more",
+         "ref": "ChartTypeScatterInsertDialog"
         }
        ]
       },
@@ -4491,6 +4646,10 @@
         {
          "key": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery.combo",
          "ref": "dna:chart.combo"
+        },
+        {
+         "key": "TabInsert.GroupInsertChartsExcel.ChartTypeComboInsertGallery.more",
+         "ref": "ChartTypeComboInsertDialog"
         }
        ]
       }
@@ -4874,6 +5033,20 @@
          "ref": "NameDefine"
         }
        ]
+      },
+      {
+       "key": "m-s",
+       "ref": "NameUseInFormula",
+       "children": [
+        {
+         "key": "TabFormulas.GroupNamedCells.NameUseInFormula.Name",
+         "ref": "dna:use-name"
+        },
+        {
+         "key": "TabFormulas.GroupNamedCells.NameUseInFormula.NamePasteName",
+         "ref": "NamePasteName"
+        }
+       ]
       }
      ]
     },
@@ -4933,6 +5106,14 @@
      "key": "a-v",
      "ref": "GroupDataTools",
      "children": [
+      {
+       "key": "a-e",
+       "ref": "ConvertTextToTable"
+      },
+      {
+       "key": "a-m",
+       "ref": "RemoveDuplicates"
+      },
       {
        "key": "a-v-menu",
        "ref": "DataValidationMenu",

@@ -52,7 +52,7 @@ mod protection;
 pub use crate::runtime::{Actor, CallerContext, FileOrigin, Grant, ViewCommand};
 mod window;
 pub(crate) use protection::{style_formula_hidden, style_locked};
-mod advanced_filter;
+pub(crate) mod advanced_filter;
 mod autofilter;
 mod chart_axes;
 mod chart_export;

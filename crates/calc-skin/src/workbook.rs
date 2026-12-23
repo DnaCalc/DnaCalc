@@ -356,7 +356,14 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
-    /// Where the sparkline at `at` and its group take their data; nothing for another cell. New in 1.34.
+    /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
+    /// from its first column (none means all). Without `header` the host judges the first row. New in 1.34.
+    DuplicateRows { selected: Area, columns: Vec<u32>, header: Option<bool> },
+    /// The cells of a worksheet that break their data validation rules. New in 1.35.
+    InvalidCells { sheet: Sheet },
+    /// How much a worksheet and the workbook hold. New in 1.35.
+    Statistics { sheet: Sheet },
+    /// Where the sparkline at `at` and its group take their data; nothing for another cell. New in 1.36.
     SparklineSources { at: Key },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
@@ -953,7 +960,7 @@ pub enum SparklineEdit {
     Clear,
     /// The groups of the selected sparklines are removed.
     ClearGroups,
-    /// The data of the active cell's sparkline: one row or one column. New in 1.34, as are the ones after it.
+    /// The data of the active cell's sparkline: one row or one column. New in 1.36, as are the ones after it.
     Data(String),
     /// The data and the cells of the active cell's group.
     Place { data: String, cells: String },
@@ -1026,6 +1033,71 @@ impl WorkbookCell {
     }
 }
 
+/// The answer to [`WorkbookQuery::DuplicateRows`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicateSummary {
+    /// The range, its heading row included.
+    pub area: Area,
+    pub header: bool,
+    /// The range is a table, which itself says whether it has headings.
+    pub table: bool,
+    /// What the first row shows, column by column.
+    pub first_row: Vec<String>,
+    pub removed: usize,
+    pub remaining: usize,
+}
+
+/// The cells of a worksheet that break their data validation rules.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InvalidCells {
+    pub cells: Vec<Key>,
+    /// The sheet has more cells with a rule than are checked at once.
+    pub truncated: bool,
+}
+
+/// Workbook Statistics.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkbookStatistics {
+    /// The last cell in use of the worksheet.
+    pub end: Option<Key>,
+    pub sheet: ContentCounts,
+    pub sheets: u32,
+    pub book: ContentCounts,
+}
+
+/// How many things of each kind there are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContentCounts {
+    /// Cells with a constant or a formula.
+    pub cells: u32,
+    pub tables: u32,
+    pub pivots: u32,
+    pub formulas: u32,
+    pub charts: u32,
+    pub images: u32,
+    pub controls: u32,
+    /// Shapes, text boxes and lines.
+    pub objects: u32,
+    pub comments: u32,
+    pub notes: u32,
+}
+
+impl ContentCounts {
+    pub fn add(&mut self, other: &Self) {
+        let Self { cells, tables, pivots, formulas, charts, images, controls, objects, comments, notes } = *other;
+        self.cells += cells;
+        self.tables += tables;
+        self.pivots += pivots;
+        self.formulas += formulas;
+        self.charts += charts;
+        self.images += images;
+        self.controls += controls;
+        self.objects += objects;
+        self.comments += comments;
+        self.notes += notes;
+    }
+}
+
 /// The cells with a comment or a note, sheet by sheet in tab order and row by row.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewedCells {
@@ -1045,6 +1117,9 @@ pub struct ReviewedCell {
 pub struct CellReview {
     pub threaded: bool,
     pub messages: Vec<ReviewMessage>,
+    /// The note stands open beside its cell.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shown: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1451,6 +1526,18 @@ pub enum ModelChange {
         rows: bool,
         level: u8,
     },
+    /// Advanced Filter: copies the records of `list`, whose first row holds the headings, that meet `criteria` to `to`,
+    /// or without `to` hides its other rows and shows these. Without `criteria` every record meets them. The first row
+    /// of `to` can name the columns to copy.
+    AdvancedFilter {
+        list: Area,
+        criteria: Option<Area>,
+        to: Option<Area>,
+        /// Leave out a record that shows the same as an earlier one.
+        unique: bool,
+    },
+    /// Removes every outline group of the worksheet's rows and columns. Hidden rows and columns stay hidden.
+    ClearOutline { sheet: Sheet },
     ToggleAutoFilter {
         selected: Area,
     },
@@ -1500,6 +1587,23 @@ pub enum ModelChange {
         target: Key,
         goal: String,
         changing: Key,
+    },
+    /// Data > Remove Duplicates, with the arguments of [`WorkbookQuery::DuplicateRows`]: of the rows that show the same
+    /// in `columns` the first stays, and the rows below move up inside the range. New in 1.34.
+    RemoveDuplicates {
+        selected: Area,
+        columns: Vec<u32>,
+        header: Option<bool>,
+    },
+    /// Data > Text to Columns: what each cell of `column`, one cell wide, shows is cut into fields, which go beside each
+    /// other from `to` on, row by row. `reads` says how the fields are read, the rest being general. A cell that would
+    /// lose what it holds stops it unless `replace`. New in 1.34.
+    SplitText {
+        column: Area,
+        to: Key,
+        split: crate::TextSplit,
+        reads: Vec<crate::SplitColumn>,
+        replace: bool,
     },
     /// Cell Styles: the cells get the cell style `style`. New in 1.27.
     ApplyCellStyle {
@@ -1708,6 +1812,8 @@ pub enum ModelChange {
 pub enum ReviewChange {
     NewNote { author: String, text: String },
     EditNote { text: String },
+    /// Leave the note open beside its cell, or close it.
+    ShowNote { shown: bool },
     Comment { author: String, text: String, timestamp: String, reply: bool },
 }
 
