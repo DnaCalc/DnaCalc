@@ -23450,10 +23450,65 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // U2.05 follow-up (dc-sun2w): a Quick Access Toolbar with more commands than its row has room for.
+    Case {
+        name: "The Quick Access Toolbar puts what does not fit under More, and takes it back in a wider window",
+        actions: &[
+            Action::Wait(Check::Js("another window saved a long toolbar", r#"
+                (() => {
+                    const refs = ['file.save', 'edit.undo', 'edit.redo', 'grid.bold', 'grid.italic', 'grid.underline',
+                        'grid.hide-rows', 'grid.hide-columns', 'grid.new-worksheet', 'grid.insert-worksheet', 'shell.help', 'shell.search'];
+                    localStorage.setItem('dna.workspace/1', JSON.stringify({ schema: 'dna.workspace/1', revision: 1,
+                        qat: { position: 'above', placements: refs.map((ref, at) => ({ key: 'k' + at, ref })) } }));
+                    return true;
+                })()"#)),
+            Action::Reload,
+            RECOVERY_WORKBOOK_READY,
+            Action::Window(1000, 800),
+            Action::Wait(Check::Js("all twelve have a place", "__dnaProbe().quick_access.slots.length === 12")),
+            Action::Wait(Check::Rendered("[data-dnacalc=quick-access] [data-node='quick-access.overflow']", true)),
+            Action::Wait(Check::Js("the buttons in the row and the entries under More are the twelve, in order, and the row ends inside the window",
+                r#"(() => {
+                    const bar = document.querySelector('[data-dnacalc=quick-access]');
+                    const more = bar.querySelector("[data-node='quick-access.overflow']");
+                    const row = [...bar.querySelectorAll('button[data-command]')].filter(b => !b.closest('.dna-bar-menu')).map(b => b.dataset.command);
+                    if (!row.length || row.length >= 12 || row[0] !== 'file.save') return false;
+                    if (more.getBoundingClientRect().right > document.documentElement.clientWidth) return false;
+                    const mast = document.querySelector('.dna-book-mast');
+                    if (mast.scrollWidth > mast.clientWidth) return false;
+                    window.__row = row.length;
+                    return true;
+                })()"#)),
+            // A command under More runs from there.
+            Action::Click("[data-cell=A1]"),
+            Action::Click("[data-dnacalc=quick-access] [data-node='quick-access.overflow']"),
+            Action::Wait(Check::Js("More lists the rest, ending with Go to",
+                r#"(() => {
+                    const menu = [...document.querySelectorAll('[data-dnacalc=quick-access] .dna-bar-menu button[data-command]')].map(b => b.dataset.command);
+                    return menu.length === 12 - window.__row && menu.at(-1) === 'shell.search';
+                })()"#)),
+            Action::Click("[data-dnacalc=quick-access] .dna-bar-menu [data-command='grid.new-worksheet']"),
+            Action::Wait(Check::Js("the workbook has a second sheet", "document.querySelectorAll('[data-sheet-tab]').length === 2")),
+            // The digit of a place under More still runs it.
+            Action::Click("[data-cell=B2]"),
+            Action::Keys("grid", "\u{e03a}"),
+            Action::Keys("grid", "09"),
+            Action::Wait(Check::Js("the workbook has a third sheet", "document.querySelectorAll('[data-sheet-tab]').length === 3")),
+            // A wide window has room for all of them.
+            Action::Window(2400, 800),
+            Action::Wait(Check::Absent("[data-dnacalc=quick-access] [data-node='quick-access.overflow']")),
+            Action::Wait(Check::Js("all twelve stand in the row",
+                "[...document.querySelectorAll('[data-dnacalc=quick-access] button[data-command]')].length === 12")),
+            Action::Window(1280, 1000),
+        ],
+        checks: &[
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 610;
+const DIALOG_CASES: usize = 611;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -27995,4 +28050,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-border-pen", 607),
     dialog_single_case("classic-functions", 608),
     dialog_single_case("classic-chart-looks", 609),
+    dialog_single_case("quick-access-overflow", 610),
 ];
