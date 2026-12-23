@@ -48,11 +48,12 @@ pub(super) fn rewrite(xml: &XmlPart, protection: Option<&SheetProtectionSave>) -
 /// `xml` with its `protectedRanges` replaced by `ranges`, or removed when there are none.
 pub(super) fn rewrite_ranges(xml: &XmlPart, ranges: &[crate::EditRange]) -> Result<Vec<u8>, SaveRefusal> {
     replace(xml, "protectedRanges", |prefix| {
+        // The quotation marks come with the text.
         let quoted = super::controls::quoted;
         let items: String = ranges.iter().map(|range| {
-            let security = range.security.as_deref().map_or_else(String::new, |text| format!(" securityDescriptor=\"{}\"", quoted(text)));
+            let security = range.security.as_deref().map_or_else(String::new, |text| format!(" securityDescriptor={}", quoted(text)));
             format!(
-                "<{prefix}protectedRange{} sqref=\"{}\" name=\"{}\"{security}/>",
+                "<{prefix}protectedRange{} sqref=\"{}\" name={}{security}/>",
                 range.password.attributes(), super::conditional::sqref(&range.areas), quoted(&range.name)
             )
         }).collect();
