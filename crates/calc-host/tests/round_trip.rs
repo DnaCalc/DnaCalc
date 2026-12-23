@@ -29775,6 +29775,36 @@ fn dc_971p_56__page_setup_commands_keep_scoped_print_names_atomic_and_reject_sta
     assert!(book.dispatch(SkinIntent::Redo).accepted());
 }
 
+/// Excel 16.0.20625, 23 December 2026: a chart far below the values adds pages while it shows, and none when it, or
+/// every object of the workbook, is hidden or its "Print object" is off.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_971p_57__a_chart_that_does_not_print_adds_no_pages() {
+    let pages = |rewrite: &dyn Fn(String) -> String, all: calc_host::DisplayObjects| {
+        let bytes = package_with_part_from(include_bytes!("fixtures/dc_6yw/charts.xlsx"), "xl/drawings/drawing1.xml", |xml| {
+            rewrite(xml.replacen("<xdr:row>14</xdr:row>", "<xdr:row>400</xdr:row>", 1))
+        });
+        let mut book = session(&bytes);
+        book.set_display_objects(all);
+        // The flag stays in a workbook saved again.
+        let mut saved = Vec::new();
+        book.save(&SavePolicy::default(), &mut saved).unwrap();
+        let book = session(&saved);
+        let sheet = book.host().sheets()[0].id();
+        let drawn = book.host().printed_charts(sheet).0.len();
+        (calc_host::print_plan::page_count(book.host(), sheet).unwrap(), drawn)
+    };
+    use calc_host::DisplayObjects::{All, Hidden, Placeholders};
+    let (long, drawn) = pages(&|xml| xml, All);
+    let (short, fewer) = pages(&|xml| xml.replacen("<xdr:clientData/>", "<xdr:clientData fPrintsWithSheet=\"0\"/>", 1), All);
+    assert!(long > short && fewer + 1 == drawn, "{long} {short} {drawn} {fewer}");
+    assert_eq!(pages(&|xml| xml.replacen("name=\"Chart 1\"", "name=\"Chart 1\" hidden=\"1\"", 1), All), (short, fewer));
+    assert_eq!(pages(&|xml| xml, Placeholders).0, long);
+    // The other charts of the sheet reach beyond the first page too.
+    assert!(short > 1);
+    assert_eq!(pages(&|xml| xml, Hidden).0, 1);
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_971p_57__print_inspection_keeps_charts_and_refuses_unrendered_drawing_objects() {
@@ -29797,10 +29827,9 @@ fn dc_971p_57__print_inspection_keeps_charts_and_refuses_unrendered_drawing_obje
     });
     let book = session(&no_print);
     let sheet = book.host().sheets()[0].id();
-    assert!(
-        book.host().loaded().check_print_objects(sheet).is_err(),
-        "A chart with an unmodelled print-object flag cannot be silently included"
-    );
+    assert!(book.host().loaded().check_print_objects(sheet).is_ok());
+    let charts = book.host().model().definitions().charts(sheet);
+    assert_eq!(charts.iter().filter(|chart| !chart.prints).count(), 1);
     let grouped = package_with_part_from(chart_bytes, "xl/drawings/drawing1.xml", |xml| {
         xml.replacen("<xdr:graphicFrame", "<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id=\"900\" name=\"Grouped print object\"/><xdr:cNvGrpSpPr/></xdr:nvGrpSpPr><xdr:grpSpPr/><xdr:graphicFrame",1).replacen("</xdr:graphicFrame>","</xdr:graphicFrame><xdr:sp><xdr:nvSpPr><xdr:cNvPr id=\"901\" name=\"Text box\"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr/></xdr:sp></xdr:grpSp>",1)
     });
