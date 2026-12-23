@@ -1910,7 +1910,10 @@ impl HostSession {
                             return Ok(());
                         }
                         let edits = self.authored_edits(edits);
-                        let entered = if resized { self.formulas_entered(&edits) } else { Vec::new() };
+                        let mut entered = self.spills_entered_into(&edits);
+                        if resized {
+                            entered.extend(self.formulas_entered(&edits));
+                        }
                         let done = self.edit_with_history(
                             edits,
                             coordinates,
@@ -2066,9 +2069,11 @@ impl HostSession {
                         let held = (!cut && self.host.calc_mode() == CalcMode::Manual)
                             .then(|| crate::copy::shown_values_of_sources(&self.host, from, to))
                             .unwrap_or_default();
+                        let anchors = self.spills_entered_into(&edits);
                         let done = self.edit_coordinates(edits, coordinates, None, &mut receipt);
                         if done.is_ok() {
                             self.hold_shown(held, &mut receipt);
+                            self.collapse_spills(anchors, &mut receipt);
                         }
                         done
                     }
@@ -3117,25 +3122,38 @@ impl HostSession {
         self.edit_coordinates(edits, None, None, receipt)
     }
 
-    /// The anchors of the spills whose range a constant or formula set in `edits` lands in.
-    /// Under Manual calculation Excel collapses such a spill the moment the cell is entered,
-    /// without a calculation: the anchor shows #SPILL! and the other spilled cells are emptied
-    /// (Excel 16.0.20625.20108, engine case manual-spills; dc-sivbk).
+    /// The anchors of the spills that `edits` put something in the way of: a constant or formula in a
+    /// spilled cell, entered or copied there, or a merge over any cell of the spill. Under Manual
+    /// calculation Excel collapses such a spill at once, without a calculation: the anchor shows #SPILL!
+    /// and the other spilled cells are emptied, also when the file's values are still shown (Excel
+    /// 16.0.20625.20108, engine case manual-spills, dc-sivbk; dc-p9ila). An unmerge waits for Calculate.
     fn spills_entered_into(&self, edits: &[CellEdit]) -> Vec<CellKey> {
-        let mut anchors: Vec<CellKey> = Vec::new();
-        if self.host.calc_mode() == CalcMode::Manual {
-            for edit in edits {
-                if let CellEdit::Set { at, .. } = edit
-                    && let Some(anchor) = self.host.spill_owner(*at)
-                    && anchor != *at
-                {
-                    anchors.push(anchor);
-                }
-            }
-            anchors.sort();
-            anchors.dedup();
+        if self.host.calc_mode() != CalcMode::Manual {
+            return Vec::new();
         }
-        anchors
+        let mut set = BTreeSet::new();
+        let mut areas = Vec::new();
+        for edit in edits {
+            match edit {
+                CellEdit::Set { at, .. } => {
+                    set.insert(*at);
+                    areas.push(GridArea::cell(*at));
+                }
+                CellEdit::SetArray { array, .. } => {
+                    set.insert(array.anchor());
+                    areas.push(array.area());
+                }
+                CellEdit::Merges { sheet, areas: merges } => {
+                    let before = self.host.merged_areas(*sheet);
+                    areas.extend(merges.iter().filter(|merge| !before.contains(merge)));
+                }
+                _ => {}
+            }
+        }
+        let anchors: BTreeSet<CellKey> =
+            areas.into_iter().flat_map(|area| self.host.engine.spill_anchors_meeting(area)).collect();
+        // An anchor that gets something else holds no spill any more.
+        anchors.difference(&set).copied().collect()
     }
 
     /// Calculates each spill anchor alone, as an entry; what depends on it stays as it was.
