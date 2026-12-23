@@ -23534,10 +23534,82 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Js("A1 keeps its number", "Math.abs(parseFloat(document.querySelector('[data-cell=A1]').textContent) - 10) < 0.001")],
     },
+    Case {
+        name: "Data > Remove Duplicates removes the rows that show the same in the chosen columns",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Name\u{e007}ann\u{e007}Bob\u{e007}ANN\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A4]", "ANN")),
+            Action::Click("[data-cell=B1]"),
+            Action::Keys("grid", "Qty\u{e007}1\u{e007}2\u{e007}3\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B4]", "3")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("a", &["a-m"]),
+            Action::Wait(Check::Rendered("[data-dialog='remove-duplicates'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the columns have their headings", "[...document.querySelectorAll('.dna-column-choices label')].map(label => label.textContent.trim()).join() === 'Name,Qty'")),
+            Action::Click("[data-dnacalc='remove-duplicates-column']:not(label:first-of-type *)"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='remove-duplicates']", false)),
+            Action::Wait(Check::Text("[data-cell=A4]", "")),
+        ],
+        checks: &[
+            Check::Text("[data-cell=A3]", "Bob"),
+            Check::Text("[data-cell=B4]", ""),
+            Check::Js("the status tells what was removed", "document.body.textContent.includes('1 duplicate values found and removed; 2 unique values remain.')"),
+        ],
+    },
+    Case {
+        name: "View > Zoom to Selection fills the window with the selected cells",
+        actions: &[
+            Action::Wait(Check::Text("zoom", "100%")),
+            Action::Into("name-box", "C40:D43"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Value("name-box", "C40")),
+            Action::Ribbon("w", &["TabView.GroupZoom.ZoomToSelection"]),
+            Action::Wait(Check::Js("the zoom is larger", "parseInt(document.querySelector('[data-dnacalc=zoom]').textContent) > 200")),
+            Action::Wait(Check::Js("the selected cells are in view", "(() => { const grid = document.querySelector('[data-dnacalc=grid]').getBoundingClientRect(); return ['C40', 'D43'].every(name => { const cell = document.querySelector(`[data-cell=${name}]`)?.getBoundingClientRect(); return cell && cell.left >= grid.left - 1 && cell.right <= grid.right + 1 && cell.top >= grid.top - 1 && cell.bottom <= grid.bottom + 1; }); })()")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Formulas > Remove Precedent Arrows removes one level, and the dependents' arrows stay",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "1\u{e007}=A1+1\u{e007}=A2+1\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=A3]", "3")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("m", &["m-p"]),
+            Action::Wait(Check::Js("one arrow", "document.querySelectorAll('[data-dnacalc=trace-arrow]').length === 1")),
+            Action::Ribbon("m", &["m-d"]),
+            Action::Wait(Check::Js("two arrows", "document.querySelectorAll('[data-dnacalc=trace-arrow]').length === 2")),
+            Action::Ribbon("m", &["m-a", "m-a.TracePrecedentsRemoveArrows"]),
+            Action::Wait(Check::Js("one arrow is left", "document.querySelectorAll('[data-dnacalc=trace-arrow]').length === 1")),
+            Action::Ribbon("m", &["m-a", "m-a.TraceDependentRemoveArrows"]),
+        ],
+        checks: &[Check::Absent("trace-arrow"), Check::Absent("[data-dnacalc=refusal]")],
+    },
+    Case {
+        name: "Review > Show All Notes opens the notes beside their cells, and closes them again",
+        actions: &[
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NewCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note'][data-dialog-ready=true]", true)),
+            Action::Keys("[data-field='review.author']", "Ann"),
+            Action::Keys("[data-field='review.text']", "Look here"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='cell-note']", false)),
+            Action::Wait(Check::Absent("[data-note]")),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowAllCommentsLegacy"]),
+            Action::Wait(Check::Js("the note stands beside its cell", "(() => { const note = document.querySelector('[data-note=B2]')?.getBoundingClientRect(); const cell = document.querySelector('[data-cell=B2]').getBoundingClientRect(); return note && note.left > cell.right && note.left < cell.right + 30 && Math.abs(note.top - cell.top) < 20 && document.querySelector('[data-note=B2]').textContent.includes('Look here'); })()")),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowAllCommentsLegacy"]),
+            Action::Wait(Check::Js("the note is closed", "document.querySelector('[data-note=B2]') === null")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 614;
+const DIALOG_CASES: usize = 618;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28083,4 +28155,8 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-sparklines-insert", 611),
     dialog_single_case("classic-note-navigation", 612),
     dialog_single_case("classic-goal-seek", 613),
+    dialog_single_case("classic-remove-duplicates", 614),
+    dialog_single_case("classic-zoom-to-selection", 615),
+    dialog_single_case("classic-remove-arrows", 616),
+    dialog_single_case("classic-show-all-notes", 617),
 ];

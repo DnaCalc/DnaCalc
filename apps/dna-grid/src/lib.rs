@@ -1908,6 +1908,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(tables::commands(view, session));
     commands.extend(charts::commands(view, session));
     commands.extend(reviews::commands(view, session));
+    commands.push(reviews::show_all(view, session));
     commands.extend(border_pen::commands(view, session));
     commands.push(hyperlinks::command(view, session));
     commands.extend(fill_handle::menu_commands(view, session));
@@ -4002,6 +4003,7 @@ fn worksheet(
                 }.into_any()
             })}
             {editable.then(|| trace::layer(session, content, page))}
+            {editable.then(|| reviews::layer(session, content, page))}
             // The draft's one in-cell editor. Its cell's slot adopts it ([`EditorSlot`]); it waits
             // here only while that cell is not drawn.
             <div class="dna-editor-park">

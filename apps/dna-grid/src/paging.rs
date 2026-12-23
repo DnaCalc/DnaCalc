@@ -944,6 +944,20 @@ pub(super) fn in_view(session: Session) -> Option<Area> {
     Some(Position::read(session)?.in_view())
 }
 
+/// Scrolls to the first cell of `area`, and answers how many times larger the area could be drawn in the window.
+pub(super) fn show_from(session: Session, area: Area) -> Option<f64> {
+    let position = Position::read(session)?;
+    let Area(first, last) = area;
+    let column = first.3.max(position.columns.first_scrolling);
+    let row = first.2.max(position.rows.first_scrolling);
+    let (left, top) = (position.column_start(column), position.row_start(row));
+    let width = position.column_start(last.3 + 1) - left;
+    let height = position.row_start(last.2 + 1) - top;
+    scroll_to(session, true, top);
+    scroll_to(session, false, left);
+    Some((position.columns.available / width).min(position.rows.available / height)).filter(|fit| fit.is_finite() && *fit > 0.0)
+}
+
 /// Tells the runtime where the settled scroll left the top left cell of the active sheet.
 fn report_settled(session: Session) {
     let Some(at) = session.active() else { return; };

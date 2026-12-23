@@ -6568,6 +6568,86 @@ fn dc_sei2d__goal_seek_enters_the_number_it_finds_or_nothing() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__remove_duplicates_keeps_the_first_row_and_moves_the_rest_up_inside_the_range() {
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let rows = [["Name", "Qty", "City"], ["ann", "1", "X"], ["Bob", "2", "Y"], ["ANN", "1", "x"], ["Cy", "=1+2", "Z"], ["bob", "5", "Y"]];
+    let mut data: Vec<_> = (1..).zip(rows).flat_map(|(row, texts)| (1..).zip(texts).map(move |(column, text)| enter(at(row, column), text))).collect();
+    data.extend([enter(at(4, 5), "beside"), enter(at(8, 1), "below")]);
+    let mut data = batch(1, data);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::ReviewCell {
+        at: at(4, 1), change: ReviewChange::NewNote { author: "A".into(), text: "twice".into() },
+    })).unwrap();
+    let shown = |first, last| {
+        while host.advance() {}
+        let mut rows = std::collections::BTreeMap::<u32, Vec<String>>::new();
+        for cell in ask(&operator, query::Cells { interest: Interest::Area(Area(first, last)) }).cells {
+            if !cell.text.is_empty() { rows.entry(cell.at.2).or_default().push(cell.text); }
+        }
+        rows.into_values().map(|texts| texts.join(" ")).collect::<Vec<_>>()
+    };
+    let before = shown(at(1, 1), at(8, 5));
+    let notes = || ask(&operator, query::AllReviewedCells {}).cells.len();
+    // One cell stands for the region around it, whose first row reads as headings; case makes no difference.
+    let one = Area(at(2, 2), at(2, 2));
+    let found = |columns: &[u32], header| ask(&operator, query::DuplicatesIn { selected: one, columns: columns.to_vec(), header });
+    let all = found(&[], None);
+    assert_eq!((all.area, all.header, all.table, all.removed, all.remaining), (Area(at(1, 1), at(6, 3)), true, false, 1, 4));
+    assert_eq!(all.first_row, ["Name", "Qty", "City"]);
+    assert_eq!((found(&[0], None).removed, found(&[1], Some(false)).remaining), (2, 5));
+    let remove = |number, selected, columns: &[u32]| {
+        operator.commit(revised(number, stamp(), ModelChange::RemoveDuplicates { selected, columns: columns.to_vec(), header: None }))
+    };
+    remove(3, one, &[]).unwrap();
+    assert_eq!(shown(at(1, 1), at(8, 5)), ["Name Qty City", "ann 1 X", "Bob 2 Y", "Cy 3 Z beside", "bob 5 Y", "below"]);
+    assert_eq!(notes(), 0, "the note went with its row");
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!((shown(at(1, 1), at(8, 5)), notes()), (before, 1));
+    // Nothing to remove changes nothing.
+    let model = stamp().model;
+    remove(4, one, &[1, 2, 0]).unwrap();
+    assert_ne!(stamp().model, model);
+    let model = stamp().model;
+    remove(5, one, &[]).unwrap();
+    assert_eq!(stamp().model, model);
+    assert!(remove(6, one, &[3]).is_err());
+
+    // A table loses the rows, and its totals row moves up.
+    operator.commit(revised(7, stamp(), ModelChange::CreateTable { selected: Area(at(1, 1), at(5, 3)), headers: true, style: None })).unwrap();
+    remove(8, one, &[2]).unwrap();
+    let area = host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].area);
+    assert_eq!((area.first().row(), area.last().row()), (1, 4));
+    // What lies below the table stays where it is.
+    assert_eq!(shown(at(1, 1), at(7, 3)), ["Name Qty City", "ann 1 X", "Bob 2 Y", "Cy 3 Z"]);
+    assert_eq!(shown(at(8, 1), at(8, 1)), ["below"]);
+    // A totals row moves up, unless that would move other cells.
+    let part = host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].part.clone());
+    host.with_session(SelectionCause::Open, |session| {
+        let done = session.dispatch(calc_host::SkinIntent::Command(calc_host::WorkbookCommand::Table {
+            revision: session.host().revision().get(),
+            change: calc_host::TableChange::Options {
+                part, headers: true, totals: true, style: "TableStyleMedium2".into(),
+                row_stripes: true, column_stripes: false, first_column: false, last_column: false,
+            },
+        }));
+        assert!(done.accepted(), "{done:?}");
+    });
+    operator.commit(revised(9, stamp(), ModelChange::Enter { at: at(4, 1), text: "Bob".into(), over: false })).unwrap();
+    assert!(matches!(remove(10, one, &[0]), Err(Refusal::Excel { reason }) if reason.contains("total row")));
+    operator.commit(revised(11, stamp(), ModelChange::Enter { at: at(8, 1), text: String::new(), over: false })).unwrap();
+    remove(12, one, &[0]).unwrap();
+    let area = host.with_session(SelectionCause::Open, |session| session.host().model().definitions().tables()[0].area);
+    assert_eq!((area.first().row(), area.last().row()), (1, 4));
+    assert_eq!(shown(at(1, 1), at(3, 3)), ["Name Qty City", "ann 1 X", "Bob 2 Y"]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__create_sparklines_gives_each_cell_its_row_or_column() {
     let (host, sheet) = workbook();
     let operator = port(&host);

@@ -2474,6 +2474,17 @@ impl HostSession {
         crate::chart::prepare_insert(&self.host, selected, kind, shown)
     }
 
+    /// Plan Data > Remove Duplicates (see [`crate::find_duplicates`] for the arguments): no edits when no row shows
+    /// the same as one above it.
+    pub fn prepare_remove_duplicates(
+        &self,
+        selected: calc_value::GridArea,
+        columns: &[u32],
+        header: Option<bool>,
+    ) -> Result<(Vec<CellEdit>, crate::Duplicates), String> {
+        crate::duplicates::prepare(self, selected, columns, header)
+    }
+
     /// Plan Data > Goal Seek: the number for `changing` with which the formula in `target` gives `goal`, a number as a
     /// person types it. The search runs on a copy of the workbook, so nothing changes until the edit is committed, and
     /// nothing at all when no such number was found.

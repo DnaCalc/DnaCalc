@@ -1767,6 +1767,28 @@ fn prepare_one(
                     edits.extend(prepared);
                     areas.push(GridArea::cell(changing));
                 }
+                ModelChange::RemoveDuplicates { selected, columns, header } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Remove duplicates as one workbook change"));
+                    }
+                    let (prepared, found) = state.session()
+                        .prepare_remove_duplicates(grid_area(*selected)?, columns, *header)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    if !prepared.is_empty() {
+                        // A table's total row moves up too.
+                        let last = found.area.last();
+                        let end = CellKey::new(last.sheet(), calc_host::value::MAX_ROWS, last.column());
+                        let changed = match (&found.table, end) {
+                            (Some(_), Ok(end)) => GridArea::new(found.area.first(), end).expect("below the table"),
+                            _ => found.area,
+                        };
+                        edits.extend(prepared);
+                        areas.push(changed);
+                        ranges_with_metadata.push(changed);
+                        filter_sheets.insert(changed.sheet());
+                    }
+                }
                 ModelChange::InsertSparklines { data, cells, kind } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {

@@ -356,6 +356,9 @@ pub enum WorkbookQuery {
     CellStyles { at: Key },
     /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
     ReviewedCells,
+    /// What Remove Duplicates would do to the table or range that `selected` stands for, compared by `columns`, counted
+    /// from its first column (none means all). Without `header` the host judges the first row. New in 1.33.
+    DuplicateRows { selected: Area, columns: Vec<u32>, header: Option<bool> },
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
@@ -935,6 +938,20 @@ impl WorkbookCell {
     }
 }
 
+/// The answer to [`WorkbookQuery::DuplicateRows`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DuplicateSummary {
+    /// The range, its heading row included.
+    pub area: Area,
+    pub header: bool,
+    /// The range is a table, which itself says whether it has headings.
+    pub table: bool,
+    /// What the first row shows, column by column.
+    pub first_row: Vec<String>,
+    pub removed: usize,
+    pub remaining: usize,
+}
+
 /// The cells with a comment or a note, sheet by sheet in tab order and row by row.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewedCells {
@@ -1402,6 +1419,13 @@ pub enum ModelChange {
         target: Key,
         goal: String,
         changing: Key,
+    },
+    /// Data > Remove Duplicates, with the arguments of [`WorkbookQuery::DuplicateRows`]: of the rows that show the same
+    /// in `columns` the first stays, and the rows below move up inside the range. New in 1.33.
+    RemoveDuplicates {
+        selected: Area,
+        columns: Vec<u32>,
+        header: Option<bool>,
     },
     /// Cell Styles: the cells get the cell style `style`. New in 1.27.
     ApplyCellStyle {

@@ -548,6 +548,7 @@ pub(crate) fn invalidated(
         WorkbookQuery::ColorPalette => false,
         WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
         WorkbookQuery::ReviewedCells => authored,
+        WorkbookQuery::DuplicateRows { .. } => authored || recalculated,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
@@ -1638,6 +1639,28 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 }));
             }
             query::AllReviewedCells::encode(&calc_skin::ReviewedCells { cells })?
+        }
+        WorkbookQuery::DuplicateRows { selected, columns, header } => {
+            let selected = grid_area(*selected)?;
+            let found = calc_host::find_duplicates(host, selected, columns, *header)
+                .map_err(|reason| Refusal::Excel { reason })?;
+            meter.work(found.area.cell_count(), 0, 0)?;
+            let top = found.area.first();
+            let first_row = (top.column()..=found.area.last().column())
+                .map(|column| calc_host::value::CellKey::new(top.sheet(), top.row(), column).expect("inside the range"))
+                .collect();
+            let first_row = calc_host::project(host, &calc_host::ProjectionRequest { cells: first_row })
+                .map_err(|error| Refusal::Excel { reason: error.to_string() })?;
+            let answer = calc_skin::DuplicateSummary {
+                area: Area(Key::of(found.area.first()), Key::of(found.area.last())),
+                header: found.header,
+                table: found.table.is_some(),
+                first_row: first_row.cells().iter().map(|cell| calc_host::shown_text(host, cell)).collect(),
+                removed: found.removed(),
+                remaining: found.kept,
+            };
+            meter.charge_bytes(&answer)?;
+            query::DuplicatesIn::encode(&answer)?
         }
         WorkbookQuery::Properties => {
             meter.work(1, 0, 0)?;

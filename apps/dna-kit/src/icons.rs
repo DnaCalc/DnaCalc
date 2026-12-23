@@ -8,7 +8,7 @@ pub fn picture(name: &str) -> Option<&'static str> {
     PICTURES.iter().find(|(known, _)| *known == name).map(|(_, inside)| *inside)
 }
 
-pub const PICTURES: [(&str, &str); 90] = [
+pub const PICTURES: [(&str, &str); 98] = [
     ("new", r#"<path d="M3.5 1.5h6l3 3v10h-9z M9.5 1.5v3h3"/>"#),
     ("open", r#"<path d="M1.5 13.5v-10h4l1.5 1.5h5.5v2 M1.5 13.5l2.5-6.5h10.5l-2.5 6.5z"/>"#),
     ("save", r#"<path d="M1.5 1.5h11l2 2v11h-13z M4.5 1.5v4h6v-4 M4 14.5v-5h8v5"/>"#),
@@ -26,6 +26,14 @@ pub const PICTURES: [(&str, &str); 90] = [
     ("sort-ascending", r#"<path d="M1.5 6.5l2-5 2 5 M2.2 5h2.6 M1.5 9.5h4l-4 5h4 M11 1.5v12.5 M8.5 11.5l2.5 3 2.5-3"/>"#),
     ("sort-descending", r#"<path d="M1.5 1.5h4l-4 5h4 M1.5 14.5l2-5 2 5 M2.2 13h2.6 M11 1.5v12.5 M8.5 11.5l2.5 3 2.5-3"/>"#),
     ("chart", r#"<path d="M1.5 1.5v13h13 M4 14v-5h2v5 M7.5 14v-9h2v9 M11 14v-7h2v7"/>"#),
+    ("chart-hierarchy", r#"<path d="M1.5 1.5h13v13h-13z M8.5 1.5v13 M8.5 8h6 M11.5 8v6.5 M1.5 10.5h7"/>"#),
+    ("chart-statistic", r#"<path d="M1.5 1.5v13h13 M3.5 14v-3h2.5v3 M6 11v-6h2.5v9 M8.5 8h2.5v6 M11 11h2.5v3"/>"#),
+    ("chart-waterfall", r#"<path d="M1.5 1.5v13h13 M3.5 14v-5h2.5v5 M6 9h2.5v-3.5h-2.5z M8.5 5.5h2.5v-3h-2.5z M11 5h2.5v9h-2.5z"/>"#),
+    ("map", r#"<circle cx="8" cy="8" r="6.5"/><path d="M1.5 8h13 M8 1.5c-4 4-4 9 0 13 M8 1.5c4 4 4 9 0 13"/>"#),
+    ("remove-duplicates", r#"<path d="M1.5 1.5h6v13h-6z M1.5 5.8h6 M1.5 10.2h6 M10 6l4.5 4.5 M14.5 6l-4.5 4.5"/>"#),
+    ("zoom", r#"<circle cx="6.5" cy="6.5" r="5"/><path d="M10.3 10.3l4.2 4.2"/>"#),
+    ("zoom-100", r#"<path d="M9.5 1.5h-7v13h11v-9z M9.5 1.5v4h4 M4.5 9l1-1v4 M8 8v4 M11 8v4"/>"#),
+    ("zoom-selection", r#"<circle cx="6.5" cy="6.5" r="5"/><path d="M10.3 10.3l4.2 4.2 M4 5h5v3h-5z"/>"#),
     ("chart-column", r#"<path d="M1.5 1.5v13h13"/><path stroke-width="2" d="M4.5 13v-5 M7 13v-8 M10.5 13v-3 M13 13v-9"/>"#),
     ("chart-column-stacked", r#"<path d="M1.5 1.5v13h13 M4 13v-7h3v7 M4 9.5h3 M9.5 13v-10h3v10 M9.5 8h3"/>"#),
     ("chart-column-percent", r#"<path d="M1.5 1.5v13h13 M4 13v-10h3v10 M4 9.5h3 M9.5 13v-10h3v10 M9.5 6h3"/>"#),

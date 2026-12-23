@@ -9,7 +9,7 @@ use calc_skin::{
 use dna_kit::commands::{Args, StateBinding};
 use dna_kit::dialogs::{colors, format_cells};
 use dna_kit::dialogs::number_format::{self, Choices};
-use dna_kit::{Session, ViewCommand};
+use dna_kit::{Live, Session, ViewCommand};
 use serde_json::{Value, json};
 
 use super::{change_cell_format, format_batch, model_batch, selected_areas};
@@ -180,6 +180,22 @@ pub(super) fn commands(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
         }))
         .args(Args::Schema(json!({ "type": ["string", "number"] })))
         .state(StateBinding::Zoom),
+        edits(ViewCommand::new(view, "grid.zoom-to-selection", "Zoom to Selection", &[], move |_| {
+            let (Some(at), Some(stamp)) = (session.active(), session.stamp()) else {
+                return Err("No worksheet is selected.".into());
+            };
+            let Live::Ready(geometry) = session.worksheet_geometry() else {
+                return Err("The worksheet is still being read.".into());
+            };
+            let area = *selected_areas(session).first().ok_or("Select the cells to fit in the window.")?;
+            let fit = super::paging::show_from(session, area).ok_or("The worksheet is still being read.")?;
+            let percent = (f64::from(geometry.body.zoom) * fit).floor().clamp(10.0, 400.0) as u16;
+            session.operate(
+                Operation::SetWorksheetZoom { workbook: stamp.workbook, sheet: Sheet(at.0, at.1), percent },
+                None,
+            );
+            Ok(())
+        })),
     ]
 }
 

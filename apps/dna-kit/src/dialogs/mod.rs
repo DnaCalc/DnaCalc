@@ -13,6 +13,7 @@ pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
 mod goal_seek;
+mod remove_duplicates;
 pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
@@ -89,6 +90,7 @@ pub const FAMILIES: &[&Family] = &[
     &colors::BORDER,
     &insert_function::FAMILY,
     &goal_seek::FAMILY,
+    &remove_duplicates::FAMILY,
     &sparklines::FAMILIES[0],
     &sparklines::FAMILIES[1],
     &sparklines::FAMILIES[2],
