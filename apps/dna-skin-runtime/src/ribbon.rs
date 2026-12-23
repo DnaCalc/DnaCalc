@@ -886,7 +886,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 289);
+        assert_eq!(profile.office_ids().len(), 292);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1061,6 +1061,11 @@ mod tests {
         // headings of the Axis menu.
         let (tables, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabTableToolsDesignExcel/"));
         assert_eq!(tables, ["TabTableToolsDesignExcel/GroupTableStylesExcel/TableStylesGalleryExcel/dna:table-style.default"]);
+        // The entries of Add Chart Element: two axes, three for axis titles, three for the chart's title, eleven for
+        // labels, four gridlines and five for the legend.
+        let (elements, own): (Vec<_>, Vec<_>) =
+            own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartLayouts/AddChartElementMenu/"));
+        assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 4 + 5);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
         assert_eq!(own.len(), 7 * 10 + 9 + 3);
 

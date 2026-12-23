@@ -24180,7 +24180,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Text("[data-cell=B4]", "13")),
             Action::Wait(Check::Text("[data-cell=A4]", "Total")),
             Action::Ribbon("table", &["TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStyleOptions.TableStyleFilterButton"]),
-            Action::Wait(Check::Js("Filter Button is off", "document.querySelector(\"[data-node$='TableStyleFilterButton']\")?.getAttribute('aria-pressed') === 'false'")),
+            // A narrow window folds the options into a menu, so the header says it rather than the button.
+            Action::Wait(Check::Absent("[data-cell][data-filter-header=true]")),
             Action::Ribbon("table", &["TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStyleOptions.TableStyleTotalsRow"]),
             Action::Wait(Check::Text("[data-cell=B4]", "")),
             Action::Ribbon("table", &["TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableProperties.TableResize"]),
