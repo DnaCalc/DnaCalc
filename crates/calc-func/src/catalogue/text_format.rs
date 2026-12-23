@@ -24,6 +24,15 @@ use calc_catalogue::ported::text_format::{CODE, ENTRIES as DECLARATIONS};
 /// not text; an error is the result; refused where reading needs a profile the call lacks
 /// ([`read_text`]).
 pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Reading> {
+    read_argument(site, a, index, false)
+}
+
+/// The text argument of DATEVALUE and TIMEVALUE: [`read_value`] with a date read before a number.
+pub(super) fn read_date(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step<Reading> {
+    read_argument(site, a, index, true)
+}
+
+fn read_argument(site: &Site<'_>, a: &[CalcValue], index: usize, dates_first: bool) -> Step<Reading> {
     match a[index].core_ref() {
         CoreRef::Text(text) => {
             // DATEVALUE and TIMEVALUE share VALUE's limit, including
@@ -31,7 +40,7 @@ pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step
             if text.len_utf16_code_units() > MAX_READER_TEXT {
                 return fail(WorksheetErrorCode::Value);
             }
-            read_text(site, text.utf16_code_units(), Some(index))?
+            read_text(site, text.utf16_code_units(), Some(index), dates_first)?
                 .ok_or(Exit::Error(WorksheetErrorCode::Value))
         }
         CoreRef::Error(code) => fail(code),
@@ -45,7 +54,12 @@ pub(super) fn read_value(site: &Site<'_>, a: &[CalcValue], index: usize) -> Step
 /// no profile (a blank cell is distinct); other text is read under the call's locale profile, else
 /// under the host's separators alone, where the reader refuses what needs the host's culture, and is
 /// refused (at `argument`) without either.
-fn read_text(site: &Site<'_>, units: &[u16], argument: Option<usize>) -> Step<Option<Reading>> {
+fn read_text(
+    site: &Site<'_>,
+    units: &[u16],
+    argument: Option<usize>,
+    dates_first: bool,
+) -> Step<Option<Reading>> {
     if units.iter().all(|&unit| {
         unit == u16::from(b' ')
             || (u16::from(b'A')..=u16::from(b'Z')).contains(&unit)
@@ -55,13 +69,14 @@ fn read_text(site: &Site<'_>, units: &[u16], argument: Option<usize>) -> Step<Op
     }
     let environment = site.environment().ok_or_else(|| site.not_modelled(None))?;
     let (date_system, now) = (environment.date_system, environment.now);
-    let context = match environment.profile.as_ref() {
+    let mut context = match environment.profile.as_ref() {
         Some(profile) => ReadContext::new(profile, date_system, now),
         None => site
             .number_separators()
             .and_then(|(decimal, group)| ReadContext::separators(decimal, group, date_system, now))
             .ok_or_else(|| site.not_modelled(None))?,
     };
+    context.dates_first = dates_first;
     match value_text::read(units, &context) {
         Ok(reading) => Ok(Some(reading)),
         Err(Unread::Rejected) => Ok(None),
@@ -119,6 +134,10 @@ fn rendered(site: &Site<'_>, result: Result<String, Failure>) -> Step<CalcValue>
 
 /// TEXT: a number (or text that reads as one) rendered with the code, other text through the
 /// code's text section.
+fn region_code<'a>(profile: &FormatProfile, code: &'a str) -> Step<std::borrow::Cow<'a, str>> {
+    format::invariant_code(profile, code).map_err(|_| Exit::Error(WorksheetErrorCode::Value))
+}
+
 fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // Excel propagates argument errors before trying to interpret a format. A logical
     // format is invalid even when the workbook's locale is unavailable.
@@ -198,7 +217,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
             format::text_overflow(
                 profile,
                 a[0].as_number().expect("qualified overflow number"),
-                &code,
+                &region_code(profile, &code)?,
             ),
         );
     }
@@ -207,6 +226,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     }
     let (environment, profile) = profile(site)?;
     let code = text_arg(site, a, 1)?.to_string_lossy();
+    let region_code = region_code(profile, &code);
     let number = match a[0].core_ref() {
         CoreRef::Number(_) | CoreRef::Empty | CoreRef::Missing => num_with_subnormal(site, a, 0)?,
         CoreRef::Error(code) => return fail(code),
@@ -224,7 +244,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
                 Some(n) => n,
                 None => {
                     let shown = text_arg(site, a, 0)?.to_string_lossy();
-                    return rendered(site, format::text_of_text(&shown, &code, profile));
+                    return rendered(site, format::text_of_text(&shown, &region_code?, profile));
                 }
             }
         }
@@ -232,7 +252,7 @@ fn text(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     };
     rendered(
         site,
-        format::text(profile, environment.date_system, number, &code),
+        format::text(profile, environment.date_system, number, &region_code?),
     )
 }
 
@@ -408,7 +428,7 @@ fn delimiter_texts(
         let text = if matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
             Err(Exit::Error(WorksheetErrorCode::Value))
         } else {
-            site.argument(index, coerce::text(value))
+            site.text(index, value)
         };
         match text {
             Ok(units) => out.push(ExcelText::from_utf16_code_units(units.into_owned())),
@@ -490,7 +510,7 @@ fn text_delim(
             } else {
                 // Excel 16.0.20625 (dc-j9k.807, 36 Touchstone probes): the value comes back as text, a
                 // blank cell as empty text, with one delimiter or several.
-                let units = site.argument(5, coerce::text(&a[5]))?;
+                let units = site.text(5, &a[5])?;
                 Ok(CalcValue::text(ExcelText::from_utf16_code_units(units.into_owned())))
             }
         }
@@ -629,7 +649,7 @@ fn value_text(site: &Site<'_>, index: usize, value: &CalcValue, strict: bool, ou
         return Ok(());
     }
     match value.core_ref() {
-        CoreRef::Number(_) => out.extend_from_slice(&site.argument(index, coerce::text(value))?),
+        CoreRef::Number(_) => out.extend_from_slice(&site.text(index, value)?),
         CoreRef::Text(text) if strict => quoted(out, text.utf16_code_units()),
         CoreRef::Text(text) => out.extend_from_slice(text.utf16_code_units()),
         CoreRef::Logical(b) => out.extend(if b { "TRUE" } else { "FALSE" }.encode_utf16()),
@@ -710,6 +730,7 @@ fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
     let strict = binary_flag(site, a, 1, true)?;
     let array = a[0].as_array().filter(|_| a[0].callable_value().is_none());
     let cols = g.cols.max(1);
+    let (list, column) = site.list_marks();
     let mut shown: Vec<u16> = Vec::new();
     if strict {
         shown.push(u16::from(b'{'));
@@ -718,8 +739,8 @@ fn arraytotext(site: &Site<'_>, a: &[CalcValue], sv: &mut EvalServices<'_>) -> S
         if at > 0 {
             match (strict, at % cols == 0) {
                 (true, true) => shown.push(u16::from(b';')),
-                (true, false) => shown.push(u16::from(b',')),
-                (false, _) => shown.extend(", ".encode_utf16()),
+                (true, false) => shown.extend(column.encode_utf16()),
+                (false, _) => shown.extend(list.encode_utf16().chain([u16::from(b' ')])),
             }
         }
         // The grid reads a LAMBDA as #VALUE!, which its text is not.
@@ -1339,7 +1360,7 @@ fn filterxml(site: &Site<'_>, a: &[CalcValue]) -> Step<CalcValue> {
     // Half a surrogate pair is no XML character: #VALUE! (Excel 16.0.20625, sweep280 lookup r13
     // A28: the document `<r><a>`, the high half of U+1F600 by MIDB, `</a></r>`).
     let text = |index: usize| -> Step<String> {
-        let units = site.argument(index, coerce::text(&a[index]))?;
+        let units = site.text(index, &a[index])?;
         String::from_utf16(&units).map_err(|_| value(WorksheetErrorCode::Value))
     };
     let xml = text(0)?;
@@ -1832,7 +1853,7 @@ fn filterxml_value(site: &Site<'_>, text: &str) -> Step<CalcValue> {
     }
     // Text VALUE does not read stays text; it needs a profile only where reading it does.
     let units: Vec<u16> = text.encode_utf16().collect();
-    match read_text(site, &units, None)? {
+    match read_text(site, &units, None, false)? {
         Some(reading) => site.number(reading.value()),
         None => Ok(shown),
     }

@@ -89,6 +89,8 @@ impl FilePrefix {
     }
 }
 
+mod category;
+pub use category::{FunctionCategory, function_categories};
 mod help;
 pub use help::{
     FunctionHelp, HELP, HelpParameter, SignatureHelp, description_of, description_of_id, help_of,

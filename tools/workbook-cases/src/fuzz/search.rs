@@ -4,11 +4,11 @@ use super::case::{Case, shape};
 use super::cuts::CaseCuts;
 use super::make::{arms, make};
 use super::properties::{Checked, Failure, Property, check, quiet_panics};
-use super::{cover, read_case};
+use super::read_case;
 use crate::scenario::{DEFAULT_ROOT, Standing};
 use serde_json::{Value, json};
 use smart_fuzz::shrink::minimize;
-use smart_fuzz::{Arms, Corpus, Finding, Findings, Observation, Rng, hash64};
+use smart_fuzz::{Arms, Corpus, Finding, Findings, Observation, Rng, cover, hash64};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -319,7 +319,9 @@ impl Search {
         let checked = check(&case, &Property::ALL);
         self.slow += u64::from(checked.slow);
         let mut shown = behaviours(&case, &checked);
-        shown.extend(cover::reached());
+        // How often a place was reached is left out: in an engine this large nearly every case would be new by some
+        // count, and the corpus would keep them all.
+        shown.extend(cover::reached().into_iter().map(cover::place));
         self.cases += 1;
         self.compared += checked.compared as u64;
         self.skipped += checked.skipped as u64;
@@ -408,7 +410,7 @@ impl Search {
             .collect();
         json!({
             "seconds": seconds, "cases": self.cases, "comparisons": self.compared, "left_out": self.skipped, "slow": self.slow,
-            "kept": self.corpus.len(), "behaviours": self.corpus.behaviours(), "coverage": cover::counts(),
+            "kept": self.corpus.len(), "behaviours": self.corpus.behaviours(), "coverage": cover::places() > 0,
             "failures": self.raw, "findings": findings, "refusals": self.refusals,
         })
     }

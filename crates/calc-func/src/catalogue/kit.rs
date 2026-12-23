@@ -356,7 +356,7 @@ pub(super) fn numeral_text(site: &Site<'_>, arguments: &[CalcValue], index: usiz
 /// Argument `index` as Excel text (UTF-16 code units, any), through worksheet text coercion: for
 /// the ported text kernels, which read [`ExcelText`] rather than Rust strings.
 pub(super) fn text_arg(site: &Site<'_>, arguments: &[CalcValue], index: usize) -> Step<ExcelText> {
-    let units = site.argument(index, coerce::text(&arguments[index]))?;
+    let units = site.text(index, &arguments[index])?;
     Ok(ExcelText::from_utf16_code_units(units.into_owned()))
 }
 

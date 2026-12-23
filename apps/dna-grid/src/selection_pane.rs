@@ -87,7 +87,7 @@ fn mount(session: Session, side: DockSide) -> AnyView {
 }
 
 fn panel(session: Session) -> AnyView {
-    let objects = session.following::<query::Objects>();
+    let objects = session.following_with_budget::<query::Objects>(dna_kit::DRAWING_BUDGET);
     view! {
         <aside class="dna-selection-pane" aria-label="Selection Pane" data-dnacalc="selection-pane">
             <header>

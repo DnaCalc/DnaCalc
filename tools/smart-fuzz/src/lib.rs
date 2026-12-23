@@ -8,6 +8,7 @@
 //! - [`rng`]: repeatable random draws, the same on every platform;
 //! - [`choices`]: a case as the list of the choices that made it, for generators that have no better form;
 //! - [`corpus`]: the cases that showed new behaviour, and which of them to change next;
+//! - [`cover`]: which places of our own code a case reached, in a build that counts them;
 //! - [`learn`]: which generators find things for their cost, with what a parent knows passed to its children;
 //! - [`shrink`]: from a failing case to a small one;
 //! - [`finding`]: the record of a finding and the count of its repeats.
@@ -16,6 +17,7 @@
 
 pub mod choices;
 pub mod corpus;
+pub mod cover;
 pub mod finding;
 pub mod learn;
 pub mod rng;

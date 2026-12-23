@@ -15,5 +15,5 @@ the policy's, listed there. Everything else on this route is answered by CalcVBA
 | no-outside-events | 438 | Reading or ending an event subscription on an outside object | Platform: Linux, macOS and the browser have no system COM | Delivers the event | dc-o1mu7 |
 | no-type-library | 438 | Reading a registered type library while the program runs | Platform: Linux, macOS and the browser have no system COM | Reads it | dc-gzua2 |
 | not-our-object | 438 | A call on an object that is not DNA Calc's where no system COM could own it, or on one of ours whose workbook has closed | Safety: DNA Calc answers only for its own live objects | Does not meet the first; raises an Automation error for the second | dc-jhrky |
-| no-native-dispatch | 438 | Passing one of DNA Calc's objects to a native function as an `IDispatch` pointer | Not built yet: our objects reach VBA through the host, not as COM objects | Passes it | dc-dls0z |
+| no-native-dispatch | 438 | Passing one of DNA Calc's objects to a native function as an `IDispatch` pointer | Not built yet: our objects are Rust objects in the process and have no COM pointer to pass | Passes it | dc-jhrky |
 | not-a-typed-receiver | 429 | An outside object as the receiver of a call on the typed worksheet-function route | Internal: a project that uses outside objects runs on the general route | Has one route | dc-jhrky |

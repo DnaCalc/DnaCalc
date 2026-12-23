@@ -2,9 +2,8 @@
 //!
 //! A control is a host object typed by its MSForms class. The form's class declares it
 //! `WithEvents`, as Excel's own form class does (`F3Dynamic.UserForm`: `WithEvents ProbeList As
-//! ListBox`, smc7 answers), so `CommandButton1_Click` is an ordinary event handler: the typed
-//! route subscribes through [`HostObjectServices::subscribe_event`], the interpreter through
-//! `advise_events` (see `runtime::spreadsheet`).
+//! ListBox`, smc7 answers), so `CommandButton1_Click` is an ordinary event handler, subscribed
+//! through [`HostObjectServices::subscribe_event`].
 
 use super::design::{ControlDesign, ControlKind};
 use calc_object_model::descriptor::{Descriptor, InvokeKind};
@@ -34,11 +33,8 @@ pub(crate) fn fault(number: i32) -> TypedFault {
 
 pub(crate) fn refused(detail: &str) -> TypedFault {
     let reason = format!("{detail} (dc-3ir9d)");
-    crate::events::record_event_refusal(reason.clone());
-    TypedFault {
-        description: reason,
-        ..fault(438)
-    }
+    crate::events::record_event_refusal(reason);
+    fault(438)
 }
 
 /// What a control holds beside its saved design.
@@ -70,10 +66,8 @@ pub(crate) struct Control {
     interface: InterfaceId,
     extender: Option<InterfaceId>,
     events: Option<calc_object_model::descriptor::InterfaceId>,
-    /// Typed-route handlers by folded event name; a dropped token unsubscribes.
-    typed: RefCell<Vec<(String, Weak<()>, EventCallback)>>,
-    /// Interpreter subscriptions: (key, live token).
-    advised: RefCell<Vec<(u64, Weak<()>)>>,
+    /// Handlers by folded event name; a dropped token unsubscribes.
+    handlers: RefCell<Vec<(String, Weak<()>, EventCallback)>>,
 }
 
 impl Control {
@@ -113,8 +107,7 @@ impl Control {
                 ..Default::default()
             }),
             state: RefCell::new(design),
-            typed: RefCell::new(Vec::new()),
-            advised: RefCell::new(Vec::new()),
+            handlers: RefCell::new(Vec::new()),
         })
     }
 
@@ -137,38 +130,22 @@ impl Control {
         Variant::from_object_ref(self.object().object_ref())
     }
 
-    /// Subscribe an interpreter sink for `interface` (the class's event interface).
-    pub(crate) fn advise(&self, interface: &str, key: u64) -> Result<Rc<()>, i32> {
-        let descriptor = Descriptor::get();
-        let matches = self.events.is_some_and(|events| {
-            calc_object_model::descriptor::Guid::parse(interface)
-                .zip(calc_object_model::descriptor::Guid::parse(&descriptor.ty(events).guid))
-                .is_some_and(|(a, b)| a == b)
-        });
-        if !matches {
-            return Err(459);
-        }
-        let token = Rc::new(());
-        self.advised.borrow_mut().push((key, Rc::downgrade(&token)));
-        Ok(token)
-    }
-
     /// Run the handlers of `event` with no arguments.
     pub(crate) fn fire(&self, event: &str, context: &mut TypedContext) -> Result<(), TypedFault> {
         if let Some(form) = self.form.upgrade() {
             form.control_event(&self.name(), event, context)?;
         }
         let folded = event.to_ascii_lowercase();
-        let typed: Vec<EventCallback> = {
-            let mut typed = self.typed.borrow_mut();
-            typed.retain(|(_, token, _)| token.strong_count() > 0);
-            typed
+        let callbacks: Vec<EventCallback> = {
+            let mut handlers = self.handlers.borrow_mut();
+            handlers.retain(|(_, token, _)| token.strong_count() > 0);
+            handlers
                 .iter()
                 .filter(|(name, _, _)| *name == folded)
                 .map(|(_, _, callback)| callback.clone())
                 .collect()
         };
-        for callback in typed {
+        for callback in callbacks {
             let result = api::with_native_call(context, || callback(&mut []));
             if let Some(failure) = api::take_unhandled_event_failure(context) {
                 return Err(match failure {
@@ -180,27 +157,6 @@ impl Control {
                 });
             }
             result.map_err(fault)?;
-        }
-        let keys: Vec<u64> = {
-            let mut advised = self.advised.borrow_mut();
-            advised.retain(|(_, token)| token.strong_count() > 0);
-            advised.iter().map(|(key, _)| *key).collect()
-        };
-        if !keys.is_empty() {
-            let descriptor = Descriptor::get();
-            let Some(dispid) = self.events.and_then(|events| descriptor.dispid_of(events, event))
-            else {
-                return Ok(());
-            };
-            for key in keys {
-                calcvba_runtime::events::deliver(key, dispid, &[]).map_err(|fault| TypedFault {
-                    number: fault.number,
-                    description: fault.description.to_string(),
-                    source: Some(fault.source.to_string()),
-                    help_file: None,
-                    help_context: None,
-                })?;
-            }
         }
         Ok(())
     }
@@ -1182,25 +1138,14 @@ impl Control {
             .map(|member| member.name.to_ascii_lowercase())
             .unwrap_or_else(|| "value".into())
     }
+}
 
-    pub(crate) fn invoke_hal(
-        &self,
-        name: Option<&str>,
-        kind: DynamicMemberKind,
-        args: &[calcvba_com::DynamicCallArg],
-    ) -> Result<Variant, TypedFault> {
-        let (values, names) = crate::projection::unpack_dynamic_args(args);
-        if names.iter().any(Option::is_some) {
-            return Err(refused("Named arguments to a form control"));
-        }
-        self.invoke(
-            name,
-            kind,
-            &values,
-            &mut TypedContext {
-                remaining_blocks: 0,
-            },
-        )
+/// The name of the member an early-bound call selects, `None` for the default member.
+pub(crate) fn selected<'a>(call: &EarlyMemberCall<'a>) -> Result<Option<&'a str>, TypedFault> {
+    match (call.member_id, call.name) {
+        (0, "") => Ok(None),
+        (_, "") => Err(refused("Form control member selection by index")),
+        (_, name) => Ok(Some(name)),
     }
 }
 
@@ -1240,6 +1185,11 @@ pub(crate) fn bool_of(value: &Variant) -> Result<bool, TypedFault> {
 }
 
 impl HostObjectServices for Control {
+    /// Its members only read their arguments.
+    fn changes_arguments(&self) -> bool {
+        false
+    }
+
     fn resolve_interface(&self, interface: InterfaceId) -> Result<HostObject, i32> {
         if interface != self.interface && Some(interface) != self.extender {
             return Err(13);
@@ -1255,8 +1205,13 @@ impl HostObjectServices for Control {
         event: &EventDescriptor,
         callback: EventCallback,
     ) -> Result<EventSubscription, i32> {
+        // The class's own events, or those every control has (`WithEvents C As MSForms.Control`).
+        let common = (Descriptor::get().id_in("MSForms", "ControlEvents")).map(interface_iid_bytes);
+        if ![self.events.map(interface_iid_bytes), common].contains(&Some(event.interface)) {
+            return Err(459);
+        }
         let token = Rc::new(());
-        self.typed
+        self.handlers
             .borrow_mut()
             .push((event.name.to_ascii_lowercase(), Rc::downgrade(&token), callback));
         Ok(EventSubscription::new(token))
@@ -1271,8 +1226,7 @@ impl HostObjectServices for Control {
         if call.arguments.iter().any(|arg| arg.name.is_some()) {
             return Err(refused("Named arguments to a form control"));
         }
-        let name = (call.member_id != 0 || !call.name.is_empty()).then_some(call.name);
-        self.invoke(name, call.kind, args, context)
+        self.invoke(selected(call)?, call.kind, args, context)
     }
 
     fn invoke_dynamic(

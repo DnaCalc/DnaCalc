@@ -25,7 +25,7 @@
       },
       {
         "cells": {
-          "A3": "=Tab1[Qty]",
+          "A3": "=Stock[Qty]",
           "B10": "=$A2:B3",
           "B3": "=$B12",
           "C5": "=COUNT('My Sheet:My Sheet'!B2:B4)"

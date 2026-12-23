@@ -58,7 +58,7 @@ use super::information::error_type_number;
 use super::kit::{fail, given, grid};
 use crate::call::{CallAbandoned, EvalServices, FunctionFault, KernelTask};
 use crate::catalogue::FunctionId;
-use crate::coerce::{self, Stop};
+use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{ArrayShape, CalcArray, CalcValue, CoreRef, ExcelText, WorksheetErrorCode};
 use std::cmp::Ordering;
@@ -1502,7 +1502,7 @@ fn pivotby(
         let mut names = None;
         for c in 0..kc {
             let header = name(c);
-            match coerce::text(&header) {
+            match site.text(0, &header) {
                 Ok(part) if part.is_empty() => {}
                 Ok(part) => {
                     if !units.is_empty() {
@@ -1510,7 +1510,7 @@ fn pivotby(
                     }
                     units.extend_from_slice(&part);
                 }
-                Err(Stop::Error(code)) => {
+                Err(Exit::Error(code)) => {
                     names = Some(CalcValue::error(code));
                     break;
                 }

@@ -84,6 +84,11 @@ build each workbook, take each step and write down every cell, and `cargo xtask 
 Left out are cases with circular references, as what they show depends on the way there, and cases with
 undo, which Excel does not keep for the calls of a script.
 
+The first 40 workbooks were answered on 2026-12-23 (build 20625). In the 37 that Excel could build, no value DNA Calc
+calculated was wrong, in 65,201 formula readings. What differed was formula text (dc-v3ikr.6, .8, .9), spilled values lost
+under manual calculation (dc-v3ikr.17), and edits DNA Calc refuses, after which a workbook is not compared further (28% of
+the readings). Sixteen of them are now `fuzz-*` cases of the engine corpus.
+
 Long runs belong on a host with time to spare, never in the ordinary check. What they find arrives as beads.
 
 ## Models and proofs

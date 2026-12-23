@@ -113,6 +113,13 @@ const fn family(id: &'static str, command: &'static str, label: &'static str, fi
 pub(super) static FILL: Family = family("fill-colors", "classic.fill-colors", "More Fill Colors", true);
 pub(super) static FONT: Family = family("font-colors", "classic.font-colors", "More Font Colors", false);
 
+/// The color of the lines that Draw Border draws.
+pub(super) static BORDER: Family = Family {
+    spec: |_| spec("border-colors", "Line Color", "Automatic"),
+    commit: |state, _| Ok(picked(state)?.map_or(Commit::Nothing, Commit::LineColor)),
+    ..family("border-colors", "classic.border-colors", "More Border Colors", false)
+};
+
 fn spec(id: &'static str, title: &'static str, none: &'static str) -> Spec {
     Spec {
         id,
@@ -126,14 +133,18 @@ fn spec(id: &'static str, title: &'static str, none: &'static str) -> Spec {
     }
 }
 
+fn picked(state: &State) -> Result<Option<FormatColor>, String> {
+    Ok(match state.choice(COLOR).filter(|_| state.changed(COLOR)) {
+        None => None,
+        Some("none") => Some(FormatColor::Automatic),
+        Some(chosen) => Some(format_color(chosen).ok_or("Choose a color.")?),
+    })
+}
+
 fn commit(
     state: &State, target: &Target, label: &'static str, format: fn(FormatColor) -> CellFormatting,
 ) -> Result<Commit, String> {
-    let Some(chosen) = state.choice(COLOR).filter(|_| state.changed(COLOR)) else { return Ok(Commit::Nothing) };
-    let color = match chosen {
-        "none" => FormatColor::Automatic,
-        chosen => format_color(chosen).ok_or("Choose a color.")?,
-    };
+    let Some(color) = picked(state)? else { return Ok(Commit::Nothing) };
     Ok(Commit::Edit(target.batch(label, ModelChange::FormatCells {
         areas: target.areas.clone(),
         format: Box::new(format(color)),

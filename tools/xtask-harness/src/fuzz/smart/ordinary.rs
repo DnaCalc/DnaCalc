@@ -2,12 +2,13 @@
 //! a few percent, dates of our time, monthly figures with a season, words, codes and typed criteria. Most
 //! faults that matter are met here, and none of the numbers are odd.
 
+use super::fitting;
 use crate::fuzz::hints::HintArgKind;
 use crate::fuzz::rng::{Rng, hex_f64, parse_hex_bits};
 use crate::fuzz::spec_gen::{GenericArgSpec, MergedSpec};
 use serde_json::{Value, json};
 
-const WORDS: &[&str] = &[
+pub(super) const WORDS: &[&str] = &[
     "apple", "Apple", "pear", "North", "South", "East", "Smith", "Jones", "Q1", "Q2", "Total", "A-101", "A-102",
     "B 20", "yes", "no", "New York", "10", "12.5", "007", "", " pad ", "O'Neil", "x~y", "a*b", "50%", "2024-03-01",
     "1,234", "$5.00", "café", "naïve", "東京", "Ünal", "10:30", "TRUE", "N/A", "a,b,c", "one two  three",
@@ -26,7 +27,7 @@ const UNITS: &[&str] = &[
 const PATTERNS: &[&str] = &["[0-9]+", "\\d+", "[A-Z]", "^\\w+", "\\s+", "a", "(\\w+) (\\w+)", "[a-z]+$", ".", "o.", "\\bN\\w*"];
 
 /// A number of the size people type: a count, a price, a measurement, a share.
-fn figure(rng: &mut Rng) -> f64 {
+pub(super) fn figure(rng: &mut Rng) -> f64 {
     let cents = |rng: &mut Rng, top: i64| rng.gen_i64_inclusive(1, top) as f64 / 100.0;
     let value = match rng.gen_range(12) {
         0..=3 => rng.gen_i64_inclusive(0, 20) as f64,
@@ -89,6 +90,10 @@ struct Table {
     rows: usize,
     /// Which of the kinds below most ranges hold.
     mix: usize,
+    /// The columns of a range that may have several.
+    width: usize,
+    /// The figures of each range go along a row.
+    along: bool,
 }
 
 fn column(table: &Table, name: &str, rng: &mut Rng) -> Vec<Value> {
@@ -124,21 +129,29 @@ fn column(table: &Table, name: &str, rng: &mut Rng) -> Vec<Value> {
     }
 }
 
+/// The columns one range has: those of the table, or one where the function looks something up.
+fn width(table: &Table, name: &str) -> usize {
+    let one = ["lookup_array", "vector", "include", "by_array", "criteria", "timeline", "ys", "holiday", "weight", "prob"];
+    let wide = ["table", "array", "matrix", "xs", "reference"];
+    let has = |parts: &[&str]| parts.iter().any(|part| name.contains(part));
+    if has(&one) || !has(&wide) { 1 } else { table.width }
+}
+
 fn block(table: &Table, name: &str, rng: &mut Rng) -> Value {
-    let wide = ["table", "array", "matrix", "database", "xs", "reference"].iter().any(|part| name.contains(part));
-    let width = if wide && rng.chance(0.4) { 1 + rng.gen_range(4) } else { 1 };
-    let columns: Vec<_> = (0..width)
+    if name == "include" {
+        let flags: Vec<Value> = (0..table.rows).map(|_| json!(rng.chance(0.5))).collect();
+        return if table.along { json!({ "range": [flags] }) } else { json!({"range": flags.into_iter().map(|flag| [flag]).collect::<Vec<_>>()}) };
+    }
+    let columns: Vec<_> = (0..width(table, name))
         .map(|at| {
             let mix = if at > 0 { rng.gen_range(7) } else { table.mix };
-            column(&Table { rows: table.rows, mix }, name, rng)
+            column(&Table { mix, ..*table }, name, rng)
         })
         .collect();
-    let rows: Vec<Vec<Value>> = (0..table.rows).map(|r| columns.iter().map(|c| c[r].clone()).collect()).collect();
-    if width == 1 && table.rows <= 32 && table.mix % 2 == 1 && !wide {
-        // The same figures along a row, in every range of the case alike.
-        return json!({"range": [rows.concat()]});
+    if table.along {
+        return json!({ "range": columns });
     }
-    json!({ "range": rows })
+    json!({"range": (0..table.rows).map(|r| columns.iter().map(|c| &c[r]).collect::<Vec<_>>()).collect::<Vec<_>>()})
 }
 
 fn whole(rng: &mut Rng, low: i64, high: i64) -> Value {
@@ -149,6 +162,22 @@ fn whole(rng: &mut Rng, low: i64, high: i64) -> Value {
 fn single(arg: &GenericArgSpec, rng: &mut Rng) -> Value {
     if matches!(arg.kind, HintArgKind::Text) && !arg.specials.is_empty() && rng.chance(0.4) {
         return rng.pick(&arg.specials).clone();
+    }
+    if arg.kind == HintArgKind::Number
+        && let [[low, high]] = arg.valid_ranges[..]
+        && high - low <= 1.0
+        && arg.semantic_tag == "integer"
+    {
+        // The share a percentile takes, whatever the tag says.
+        return hex_f64(*rng.pick(&[0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.05, 0.333]));
+    }
+    // Months, days and the like have ranges of their own below.
+    let part_of_date = matches!(arg.semantic_tag, "year" | "month" | "day" | "hour" | "minute" | "second" | "digits" | "frequency" | "periods");
+    if arg.kind == HintArgKind::Integer && !arg.valid_ranges.is_empty() && !part_of_date {
+        let [low, high] = arg.valid_ranges[0];
+        // Most whole numbers people give are small.
+        let top = low.max(0.0) + rng.pick(&[5.0, 12.0, 100.0, 5000.0]);
+        return whole(rng, low.max(-1e6) as i64, high.min(top) as i64);
     }
     match arg.semantic_tag {
         "criteria" => criterion(rng),
@@ -191,10 +220,6 @@ fn single(arg: &GenericArgSpec, rng: &mut Rng) -> Value {
         },
         _ => match arg.kind {
             HintArgKind::Text => text(rng),
-            HintArgKind::Integer if !arg.valid_ranges.is_empty() => {
-                let [low, high] = arg.valid_ranges[0];
-                whole(rng, low as i64, high.min(1e6) as i64)
-            }
             _ if !arg.valid_ranges.is_empty() && rng.chance(0.5) => {
                 let [low, high] = *rng.pick(&arg.valid_ranges);
                 let value = rng.uniform(low.max(-1e6), high.min(1e6));
@@ -202,50 +227,6 @@ fn single(arg: &GenericArgSpec, rng: &mut Rng) -> Value {
             }
             _ => hex_f64(figure(rng)),
         },
-    }
-}
-
-/// What people see to themselves: payments that pay the loan off, dates in order, an outlay before the income.
-fn sensible(spec: &MergedSpec, out: &mut [Value], rng: &mut Rng) {
-    let number = |value: &Value| parse_hex_bits(value).map(f64::from_bits);
-    let given = out.len();
-    let place = |name: &str| spec.args.iter().take(given).position(|arg| arg.name.eq_ignore_ascii_case(name));
-    if let (Some(nper), Some(pmt), Some(pv)) = (place("nper"), place("pmt"), place("pv"))
-        && let (Some(count), Some(loan)) = (number(&out[nper]), number(&out[pv]))
-    {
-        let payment = -loan / count.max(1.0) * rng.uniform(1.0, 1.8);
-        out[pmt] = hex_f64((payment * 100.0).round() / 100.0);
-        if let Some(fv) = place("fv").filter(|_| rng.chance(0.7)) {
-            out[fv] = hex_f64(*rng.pick(&[0.0, 0.0, 1000.0, -1000.0]));
-        }
-    }
-    let dates: Vec<usize> =
-        (0..out.len()).filter(|i| spec.args[(*i).min(spec.args.len() - 1)].semantic_tag == "date-serial" && number(&out[*i]).is_some()).collect();
-    if dates.len() > 1 && rng.chance(0.9) {
-        // In the order of a security's life: issued, bought, first coupon, matured.
-        let rank = |i: &usize| {
-            let name = spec.args[*i].name.to_ascii_lowercase();
-            ["issue", "purchased", "start", "last", "settlement", "first", "end", "maturity"].iter().position(|part| name.contains(part)).unwrap_or(4)
-        };
-        let mut ordered = dates.clone();
-        ordered.sort_by_key(rank);
-        let mut values: Vec<f64> = dates.iter().filter_map(|i| number(&out[*i])).collect();
-        values.sort_by(f64::total_cmp);
-        for (i, value) in ordered.into_iter().zip(values) {
-            out[i] = hex_f64(value);
-        }
-    }
-    if spec.function.contains("IRR") || spec.function.ends_with("NPV") {
-        for (arg, value) in spec.args.iter().zip(out.iter_mut()).filter(|(arg, _)| arg.name.to_ascii_lowercase().contains("value")) {
-            let Some(rows) = value.get_mut("range").and_then(Value::as_array_mut) else { continue };
-            let total: f64 = rows.iter().flat_map(|row| row.as_array().into_iter().flatten()).filter_map(number).sum();
-            if total.abs() > 1.0
-                && !arg.optional
-                && let Some(first) = rows.first_mut().and_then(|row| row.get_mut(0))
-            {
-                *first = hex_f64(-(total.abs() * rng.uniform(0.3, 1.1)).round());
-            }
-        }
     }
 }
 
@@ -259,22 +240,24 @@ pub fn arguments(spec: &MergedSpec, rng: &mut Rng) -> Vec<Value> {
         _ => spec.pick_valid_arity(rng),
     };
     let rows = *rng.pick(&[2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30]);
-    let table = Table { rows, mix: rng.gen_range(7) };
+    let width = if rng.chance(0.35) { 2 + rng.gen_range(3) } else { 1 };
+    let table = Table { rows, mix: rng.gen_range(7), width, along: rows <= 20 && rng.chance(0.2) };
     let mut out: Vec<Value> = Vec::with_capacity(count);
     for arg in spec.args.iter().take(count) {
         let name = arg.name.to_ascii_lowercase();
         let reference = arg.is_reference_only() || arg.kind == HintArgKind::Reference;
-        let takes_table = reference || arg.kind == HintArgKind::Array || arg.lifting.takes_whole_array() && rng.chance(0.3);
+        let takes_table = reference || arg.kind == HintArgKind::Array || arg.lifting.takes_whole_array() && arg.kind != HintArgKind::Integer && rng.chance(0.3);
         out.push(if takes_table && (reference || rng.chance(0.93)) { block(&table, &name, rng) } else { single(arg, rng) });
     }
-    sensible(spec, &mut out, rng);
+    fitting::fit(spec, &mut out, rng);
     // What is looked up is most often there.
-    let held = out.iter().filter_map(|arg| arg["range"].as_array()).find(|_| rng.chance(0.7)).cloned();
+    let database = spec.args.first().is_some_and(|arg| arg.name == "database");
+    let held = out.iter().filter(|_| !database).filter_map(|arg| arg["range"].as_array()).find(|_| rng.chance(0.7)).cloned();
     if let Some(rows) = held {
         let found = rng.pick(&rows).get(0).filter(|v| parse_hex_bits(v).is_some() || v.is_string()).cloned();
         for (arg, spec) in out.iter_mut().zip(&spec.args) {
             let name = spec.name.to_ascii_lowercase();
-            if arg.get("range").is_none() && (name.contains("lookup") || matches!(spec.semantic_tag, "criteria" | "any")) {
+            if arg.get("range").is_none() && (name.contains("lookup") || spec.semantic_tag == "any") {
                 *arg = found.clone().unwrap_or(arg.clone());
                 break;
             }

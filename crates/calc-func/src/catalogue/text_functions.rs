@@ -17,7 +17,6 @@
 //! characters, an unpaired surrogate passed through as it is.
 
 use super::kit::{HeldCells, fail, held_cells, num, out, out_text, reject_logical, text_arg};
-use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::locale::LocaleId;
 use crate::ported::text_kernels as k;
@@ -268,7 +267,7 @@ fn cell_text(site: &Site<'_>, index: usize, value: &CalcValue) -> Step<Vec<u16>>
     if value.callable_value().is_none() && matches!(value.core_ref(), CoreRef::Array(_) | CoreRef::Reference(_)) {
         return fail(WorksheetErrorCode::Value);
     }
-    Ok(site.argument(index, coerce::text(value))?.into_owned())
+    Ok(site.text(index, value)?.into_owned())
 }
 
 /// CONCAT and TEXTJOIN prepare their arguments in order before reading any reference or array: an

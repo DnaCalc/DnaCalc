@@ -18,6 +18,7 @@ mod deep_shapes;
 mod deep_sheets;
 pub mod domain;
 pub mod hints;
+mod known;
 pub mod oracle;
 pub mod rng;
 mod smart;

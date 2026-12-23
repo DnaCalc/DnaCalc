@@ -2640,7 +2640,8 @@ pub fn shift_formula_supported(
                 operand.shape,
                 ReferenceShape::Rows { .. } | ReferenceShape::Columns { .. }
             )
-            || site.this_row
+            // `[@Qty]` keeps its spelling where the cell moves with its table. The host refuses to move a part of a table.
+            || site.this_row && !(at.sheet() == area.sheet() && (band_low..=band_high).contains(&if down { at.column() } else { at.row() }))
         {
             return false;
         }

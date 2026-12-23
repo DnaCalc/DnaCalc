@@ -1709,6 +1709,35 @@ fn prepare_one(
                     edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                     filter_sheets.insert(at.sheet());
                 }
+                ModelChange::ShiftTable { selected, shift } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Insert or delete table rows or columns as one workbook change"));
+                    }
+                    let first = grid_area(*selected)?.first();
+                    let held = state.session(); let host = held.host();
+                    let table = host.model().definitions().tables().iter().find(|table| table.area.contains(first));
+                    let cells = table.and_then(|table| shift.cells(*selected, &crate::query::table_bounds(table)))
+                        .ok_or_else(|| Refusal::Excel { reason: "Select data rows or columns of one table.".into() })?;
+                    let (cells, part) = (grid_area(cells)?, table.expect("a table").part.clone());
+                    let change = match (shift.rows(), shift.inserts()) {
+                        (true, insert) => calc_host::TableChange::ShiftRow { part, cells, insert },
+                        (false, true) => calc_host::TableChange::InsertColumn { part, cells },
+                        (false, false) => calc_host::TableChange::DeleteColumn { part, cells },
+                    };
+                    let command = calc_host::WorkbookCommand::Table { revision: base.model.0, change };
+                    edits.extend(held.prepare_workbook_command(command).map_err(refusal)?);
+                    let end = if shift.rows() {
+                        CellKey::new(cells.sheet(), calc_host::value::MAX_ROWS, cells.last().column())
+                    } else {
+                        CellKey::new(cells.sheet(), cells.last().row(), calc_host::value::MAX_COLUMNS)
+                    };
+                    let tail = end.ok().and_then(|end| GridArea::new(cells.first(), end).ok())
+                        .ok_or_else(|| invalid("Invalid worksheet area"))?;
+                    areas.push(tail);
+                    ranges_with_metadata.push(tail);
+                    filter_sheets.insert(cells.sheet());
+                }
                 ModelChange::ApplyCellStyle { areas: selected, style } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -2366,6 +2395,13 @@ fn prepare_one(
         }.map_err(refusal)?;
         if !ranges_with_metadata.is_empty() {
             properties.extend(range_properties(&before, &after, &ranges_with_metadata, &edits));
+            if before.definitions().styles() != after.definitions().styles() {
+                properties.extend(request.changes.iter().flat_map(|change| match change {
+                    Change::Model(ModelChange::FormatCells { areas, format }) => format.number_format.iter()
+                        .flat_map(|code| areas.iter().map(|&area| ModelPropertyDiff::NumberFormat { area, code: code.clone() })).collect(),
+                    _ => Vec::new(),
+                }));
+            }
         }
         properties.extend(names.into_iter().filter_map(|name| name.diff(&after)));
         properties.extend(axis_properties(&before, &after, &edits));

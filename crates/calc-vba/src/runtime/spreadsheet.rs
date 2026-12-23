@@ -10,9 +10,8 @@ use crate::{descriptor, invocation_model, projection};
 use calc_object_model::{AutoError, ObjectKey, ObjectModel, ObjectRef as ModelObjectRef, geometry::RangeAxis};
 use calcvba_com::{
     ComCallbackPayload, ComCallbackToken, ComMemberToken, ComObjectDescriptor,
-    ComObjectTransportKind, ComSubscriptionToken, DynamicCallRequest, TypeLibCacheScope,
-    TypeLibMemberInvokeKind, TypeLibMemberMetadata, TypeLibMetadataBlob, TypeLibResolveRequest,
-    TypeLibResolvedIdentity,
+    ComSubscriptionToken, TypeLibCacheScope, TypeLibMemberMetadata, TypeLibMetadataBlob,
+    TypeLibResolveRequest, TypeLibResolvedIdentity,
 };
 use calcvba_hal::{
     HostServices,
@@ -316,10 +315,6 @@ pub(super) fn fault(code: i32, message: impl Into<String>) -> HalError {
     .with_host_error_code(code)
 }
 
-fn typed_fault_to_hal(err: calcvba_host_api::TypedFault) -> HalError {
-    fault(err.number, err.description)
-}
-
 pub(crate) const TYPED_RANGE_IID: calcvba_host_api::InterfaceId = descriptor::TYPED_RANGE_IID;
 
 impl SpreadsheetHost {
@@ -423,11 +418,6 @@ impl SpreadsheetHost {
         self.base.process()
     }
 
-    /// Whether `object` is one of DNA's own spreadsheet or document objects.
-    fn owns(&self, object: &ObjectRef) -> bool {
-        self.native_range(object).is_some() || projection::is_model_object(object)
-    }
-
     /// CalcVBA's host for an object that is not DNA's. Every object of DNA's (a range, a form, a
     /// control) is a host object or a document that stands for one.
     fn foreign(&self, object: &ObjectRef) -> Option<&dyn ComHal> {
@@ -438,6 +428,10 @@ impl SpreadsheetHost {
             Some(com) => Some(com.com()),
             None => self.offers_portable_classes.then(|| self.base.com()),
         }
+    }
+
+    fn outside(&self, object: &ObjectRef) -> HalResult<&dyn ComHal> {
+        self.foreign(object).ok_or_else(|| OutsideRule::NotOurObject.refuse())
     }
 
     fn native_range(&self, object: &ObjectRef) -> Option<calcvba_host_api::HostObject> {
@@ -771,14 +765,6 @@ impl EventPumpHal for SpreadsheetHost {
     }
 }
 
-/// The items of one of DNA's own collections, taken when the loop starts.
-struct Items(std::vec::IntoIter<Variant>);
-impl calcvba_com::call::ComEnumerator for Items {
-    fn next_item(&mut self) -> Result<Option<Variant>, calcvba_com::call::ComFault> {
-        Ok(self.0.next())
-    }
-}
-
 impl ComHal for SpreadsheetHost {
     fn document_object_variant(&self, module: &str) -> HalResult<Option<Variant>> {
         if self
@@ -839,27 +825,6 @@ impl ComHal for SpreadsheetHost {
             None => Ok(Variant::empty()),
         }
     }
-    fn enumerate_object(&self, object: ObjectRef) -> HalResult<Vec<Variant>> {
-        if let Some(inner) = projection::unwrap_model_object(&object) {
-            return inner.enumerate_items().map_err(typed_fault_to_hal);
-        }
-        self.unsupported("For Each over a DNA object")
-    }
-    fn dispatch_invoke_variant(&self, request: &calcvba_com::ComInvokeRequest) -> HalResult<Variant> {
-        match self.foreign(&request.object) {
-            Some(com) => com.dispatch_invoke_variant(request),
-            None => Err(OutsideRule::NotOurObject.refuse()),
-        }
-    }
-    fn dispatch_invoke_dynamic_variant_with_writebacks(
-        &self,
-        request: &DynamicCallRequest,
-    ) -> HalResult<(Variant, Vec<Option<Variant>>)> {
-        if let Some(com) = self.foreign(&request.object) {
-            return com.dispatch_invoke_dynamic_variant_with_writebacks(request);
-        }
-        Ok((self.dispatch_invoke_dynamic_variant(request)?, Vec::new()))
-    }
     fn unsubscribe_event_variant(&self, subscription: ComSubscriptionToken) -> HalResult<Variant> {
         match &self.com {
             Some(com) => com.com().unsubscribe_event_variant(subscription),
@@ -888,84 +853,7 @@ impl ComHal for SpreadsheetHost {
             .map_or((0, 0), |com| com.com().com_dispatch_transport_counts())
     }
     fn prepare_dynamic_object(&self, object: ObjectRef) -> HalResult<calcvba_host_api::HostObject> {
-        if let Some(host_obj) = calcvba_host_api::HostObject::from_object_ref(&object)
-            && (host_obj.header().iid == TYPED_RANGE_IID || projection::is_model_object(&object))
-        {
-            return Ok(host_obj);
-        }
-        if let Some(native) = object.project_field_get(calcvba_bundle::HOST_DOCUMENT_FIELD)
-            && let Some(doc_ref) = native.as_object_ref()
-            && let Some(host_obj) = calcvba_host_api::HostObject::from_object_ref(&doc_ref)
-            && projection::is_model_object(&doc_ref)
-        {
-            return Ok(host_obj);
-        }
-        Err(OutsideRule::NotATypedReceiver.refuse())
-    }
-    fn invoke_early_bound(
-        &self,
-        object: ObjectRef,
-        member: &TypeLibMemberMetadata,
-        args: &[calcvba_com::DynamicCallArg],
-    ) -> HalResult<calcvba_runtime::RuntimeCallResult> {
-        if let Some(native) = self.native_range(&object) {
-            if member.token == 1
-                && member.invoke_kind == TypeLibMemberInvokeKind::PropertyGet
-                && args.is_empty()
-            {
-                return self
-                    .native_value(&native)
-                    .map(calcvba_runtime::RuntimeCallResult::value);
-            }
-            return Err(fault(438, "unknown numeric Range member"));
-        }
-        if let Some(inner) = projection::unwrap_model_object(&object) {
-            return inner
-                .invoke_early_hal(member.token, member.invoke_kind, args)
-                .map(calcvba_runtime::RuntimeCallResult::value)
-                .map_err(typed_fault_to_hal);
-        }
-        if let Some(form) = crate::forms::lookup(&object) {
-            return form.invoke_early_hal(member, args)
-                .map(calcvba_runtime::RuntimeCallResult::value)
-                .map_err(typed_fault_to_hal);
-        }
-        if let Some(control) = crate::forms::lookup_control(&object) {
-            let name = (member.token != 0).then_some(member.name.as_str());
-            return control
-                .invoke_hal(name, crate::forms::member_kind(member.invoke_kind), args)
-                .map(calcvba_runtime::RuntimeCallResult::value)
-                .map_err(typed_fault_to_hal);
-        }
-        if let Some(pages) = crate::forms::lookup_pages(&object) {
-            let name = (member.token != 0).then_some(member.name.as_str());
-            return pages
-                .invoke_hal(name, crate::forms::member_kind(member.invoke_kind), args)
-                .map(calcvba_runtime::RuntimeCallResult::value)
-                .map_err(typed_fault_to_hal);
-        }
-        if let Some(page) = crate::forms::lookup_page(&object) {
-            let name = (member.token != 0).then_some(member.name.as_str());
-            return page
-                .invoke_hal(name, crate::forms::member_kind(member.invoke_kind), args)
-                .map(calcvba_runtime::RuntimeCallResult::value)
-                .map_err(typed_fault_to_hal);
-        }
-        if let Some(answer) = crate::forms::lookup_return(&object) {
-            let name = (member.token != 0).then_some(member.name.as_str());
-            return answer
-                .invoke_hal(name, crate::forms::member_kind(member.invoke_kind), args)
-                .map(calcvba_runtime::RuntimeCallResult::value)
-                .map_err(typed_fault_to_hal);
-        }
-        if let Some(collection) = crate::forms::lookup_collection(&object) {
-            let name = (member.token != 0).then_some(member.name.as_str());
-            return collection
-                .invoke_hal(name, crate::forms::member_kind(member.invoke_kind), args)
-                .map(calcvba_runtime::RuntimeCallResult::value)
-                .map_err(typed_fault_to_hal);
-        }
-        Err(OutsideRule::NotOurObject.refuse())
+        projection::unwrap_host_document(&object).ok_or_else(|| OutsideRule::NotATypedReceiver.refuse())
     }
 
     fn app_object_variant(&self, name: Variant) -> HalResult<Variant> {
@@ -1010,8 +898,8 @@ impl ComHal for SpreadsheetHost {
             None => Err(OutsideRule::NoSuchClass.refuse()),
         }
     }
-    // Calls and loops go to CalcVBA's own route for an outside object, with the arguments as the
-    // program passes them, and to the object model for one of DNA's (OBJECT_MODEL.md 8a).
+    // DNA's own objects answer for themselves (`HostObjectServices`, OBJECT_MODEL.md 8); what
+    // comes here is about an outside object and goes to CalcVBA's own route for it (8a).
     fn invoke_object(
         &self,
         object: &ObjectRef,
@@ -1019,13 +907,7 @@ impl ComHal for SpreadsheetHost {
         kind: calcvba_com::call::ComCallKind,
         args: &[calcvba_com::call::ComArg<'_>],
     ) -> HalResult<Variant> {
-        match self.foreign(object) {
-            Some(com) => com.invoke_object(object, member, kind, args),
-            None => {
-                note_route(Route::HostObject);
-                invoke_object_by_request(self, object, member, kind, args)
-            }
-        }
+        self.outside(object)?.invoke_object(object, member, kind, args)
     }
     fn invoke_early_bound_object(
         &self,
@@ -1033,121 +915,28 @@ impl ComHal for SpreadsheetHost {
         member: &TypeLibMemberMetadata,
         args: &[calcvba_com::call::ComArg<'_>],
     ) -> HalResult<Variant> {
-        match self.foreign(object) {
-            Some(com) => com.invoke_early_bound_object(object, member, args),
-            None => {
-                note_route(Route::HostObject);
-                invoke_early_bound_object_by_request(self, object, member, args)
-            }
-        }
+        self.outside(object)?.invoke_early_bound_object(object, member, args)
     }
     fn object_enumerator(
         &self,
         object: &ObjectRef,
     ) -> HalResult<Box<dyn calcvba_com::call::ComEnumerator>> {
-        if let Some(com) = self.foreign(object) {
-            return com.object_enumerator(object);
-        }
-        note_route(Route::HostObject);
-        Ok(Box::new(Items(self.enumerate_object(object.clone())?.into_iter())))
+        self.outside(object)?.object_enumerator(object)
     }
     fn describe_object(&self, object: ObjectRef) -> HalResult<Option<ComObjectDescriptor>> {
-        if let Some(com) = self.foreign(&object) {
-            return com.describe_object(object);
-        }
-        if !self.owns(&object) {
-            return Err(OutsideRule::NotOurObject.refuse());
-        }
-        Ok(Some(ComObjectDescriptor {
-            object,
-            prog_id_name: "Excel.Object".into(),
-            transport: ComObjectTransportKind::Projection,
-            supports_events: false,
-            known_member_tokens: vec![],
-            known_event_tokens: vec![],
-            default_member_token: Some(0.into()),
-            default_member_name: Some("_Default".into()),
-            typelib_cache_key: None,
-        }))
+        self.outside(&object)?.describe_object(object)
     }
     fn object_default_value(&self, object: ObjectRef) -> HalResult<Option<Variant>> {
         if let Some(com) = self.foreign(&object) {
             return com.object_default_value(object);
         }
-        if let Some(native) = self.native_range(&object) {
-            return self.native_value(&native).map(Some);
-        }
-        if let Some(inner) = projection::unwrap_model_object(&object) {
-            return inner.default_value().map_err(typed_fault_to_hal);
-        }
-        Ok(None)
+        self.native_range(&object).map(|native| self.native_value(&native)).transpose()
     }
     fn object_type_name(&self, object: ObjectRef) -> HalResult<Option<String>> {
-        if let Some(com) = self.foreign(&object) {
-            return com.object_type_name(object);
-        }
         if self.native_range(&object).is_some() {
             return Ok(Some("Range".into()));
         }
-        if let Some(name) = projection::object_type_name(&object) {
-            return Ok(Some(name));
-        }
-        Err(OutsideRule::NotOurObject.refuse())
-    }
-    fn dispatch_invoke_dynamic_variant(&self, request: &DynamicCallRequest) -> HalResult<Variant> {
-        if let Some(com) = self.foreign(&request.object) {
-            return com.dispatch_invoke_dynamic_variant(request);
-        }
-        if let Some(native) = self.native_range(&request.object) {
-            let is_value = match &request.member {
-                calcvba_com::DynamicMemberSelector::Name(n)
-                | calcvba_com::DynamicMemberSelector::TokenNamed { name: n, .. } => {
-                    n.as_str().eq_ignore_ascii_case("NumericValue")
-                        || n.as_str().eq_ignore_ascii_case("Item")
-                }
-                calcvba_com::DynamicMemberSelector::DefaultMember => true,
-                _ => false,
-            };
-            if request.args.is_empty() && is_value {
-                return self.native_value(&native);
-            }
-            return self.unsupported("a numeric Range member outside its typed interface");
-        }
-        if let Some(inner) = projection::unwrap_model_object(&request.object) {
-            return inner
-                .invoke_dynamic_hal(&request.member, request.call_kind_hint, &request.args)
-                .map_err(typed_fault_to_hal);
-        }
-        if let Some(form) = crate::forms::lookup(&request.object) {
-            return form.invoke_dynamic_hal(&request.member, request.call_kind_hint, &request.args)
-                .map_err(typed_fault_to_hal);
-        }
-        if let Some(control) = crate::forms::lookup_control(&request.object) {
-            let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
-                .map_err(typed_fault_to_hal)?;
-            return control.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
-        }
-        if let Some(pages) = crate::forms::lookup_pages(&request.object) {
-            let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
-                .map_err(typed_fault_to_hal)?;
-            return pages.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
-        }
-        if let Some(page) = crate::forms::lookup_page(&request.object) {
-            let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
-                .map_err(typed_fault_to_hal)?;
-            return page.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
-        }
-        if let Some(answer) = crate::forms::lookup_return(&request.object) {
-            let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
-                .map_err(typed_fault_to_hal)?;
-            return answer.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
-        }
-        if let Some(collection) = crate::forms::lookup_collection(&request.object) {
-            let (name, kind) = crate::forms::dynamic_selector(&request.member, request.call_kind_hint)
-                .map_err(typed_fault_to_hal)?;
-            return collection.invoke_hal(name, kind, &request.args).map_err(typed_fault_to_hal);
-        }
-        Err(OutsideRule::NotOurObject.refuse())
+        self.outside(&object)?.object_type_name(object)
     }
     fn advise_events(
         &self,
@@ -1155,16 +944,7 @@ impl ComHal for SpreadsheetHost {
         interface: &str,
         key: u64,
     ) -> HalResult<Box<dyn calcvba_com::call::ComEventConnection>> {
-        if let Some(com) = self.foreign(source) {
-            return com.advise_events(source, interface, key);
-        }
-        if let Some(control) = crate::forms::lookup_control(source) {
-            let token = control
-                .advise(interface, key)
-                .map_err(|number| fault(number, "Object or class does not support the set of events"))?;
-            return Ok(Box::new(crate::forms::ControlConnection(token)));
-        }
-        self.unsupported("spreadsheet WithEvents subscriptions are not modelled")
+        self.outside(source)?.advise_events(source, interface, key)
     }
 
     fn subscribe_event(
@@ -1172,10 +952,7 @@ impl ComHal for SpreadsheetHost {
         object: ObjectRef,
         event: ComMemberToken,
     ) -> HalResult<ComSubscriptionToken> {
-        if let Some(com) = self.foreign(&object) {
-            return com.subscribe_event(object, event);
-        }
-        self.unsupported("spreadsheet WithEvents subscriptions are not modelled")
+        self.outside(&object)?.subscribe_event(object, event)
     }
     fn poll_event_callback(&self) -> HalResult<Option<ComCallbackPayload>> {
         match &self.com {
@@ -1232,7 +1009,34 @@ impl ComHal for SpreadsheetHost {
 mod tests {
     use super::*;
     use crate::descriptor::DescriptorTypeLibResolver;
+    use calcvba_com::TypeLibMemberInvokeKind;
     use calcvba_symbol::TypeLibResolver;
+
+    fn early(
+        object: &ObjectRef,
+        member: &TypeLibMemberMetadata,
+        args: &[Variant],
+    ) -> Result<Variant, calcvba_host_api::TypedFault> {
+        use calcvba_host_api::object::{DynamicMemberKind, EarlyMemberCall};
+        let object = projection::unwrap_host_document(object).unwrap();
+        let call = EarlyMemberCall {
+            interface: object.header().iid,
+            member_id: member.token,
+            vtable_slot: member.vtable_slot,
+            name: &member.name,
+            kind: match member.invoke_kind {
+                TypeLibMemberInvokeKind::PropertyPut => DynamicMemberKind::Let,
+                _ => DynamicMemberKind::Get,
+            },
+            arguments: &[],
+        };
+        let mut context = calcvba_host_api::TypedContext { remaining_blocks: 1_000 };
+        object.invoke_early(&call, &mut args.to_vec(), &mut context)
+    }
+
+    fn type_name(host: &SpreadsheetHost, object: &ObjectRef) -> Option<String> {
+        calcvba_hal::host_objects::type_name(host, object).unwrap()
+    }
 
     fn test_host() -> SpreadsheetHost {
         SpreadsheetHost::new(
@@ -1257,7 +1061,7 @@ mod tests {
         );
         let name = || Variant::from_string("Lib.App");
         let made = host.create_object_variant(name()).unwrap().as_object_ref().unwrap();
-        assert_eq!(host.object_type_name(made).unwrap().as_deref(), Some("Application"));
+        assert_eq!(type_name(&host, &made).as_deref(), Some("Application"));
         let unknown = host.create_object_variant(Variant::from_string("No.Such")).unwrap_err();
         assert_eq!(unknown.host_error_code, Some(429));
     }
@@ -1328,18 +1132,15 @@ mod tests {
         assert_eq!(count_member.token, 118);
         count_member.name = "not-a-host-member".into();
         let result = with_context(&Fixture, || {
-            host.invoke_early_bound(object.clone(), &count_member, &[])
-                .map_err(|e| Error::Backend(e.to_string()))
+            early(&object, &count_member, &[]).map_err(|e| Error::Backend(e.description))
         })
         .unwrap();
-        assert_eq!(result.value, Some(Variant::from_i32(6)));
+        assert_eq!(result, Variant::from_i32(6));
         count_member.name = "Count".into();
         count_member.token = 999_999;
         assert_eq!(
-            host.invoke_early_bound(object, &count_member, &[])
-                .unwrap_err()
-                .host_error_code,
-            Some(438),
+            early(&object, &count_member, &[]).unwrap_err().number,
+            438,
             "a recognizable name cannot recover an unknown descriptor DISPID"
         );
         // Excel.Global appobject returns Application, whose Selection returns a Range with
@@ -1351,7 +1152,7 @@ mod tests {
                 .as_object_ref()
                 .unwrap();
             assert_eq!(
-                host.object_type_name(app.clone()).unwrap().as_deref(),
+                type_name(&host, &app).as_deref(),
                 Some("Application")
             );
             let app_meta = resolver
@@ -1370,20 +1171,12 @@ mod tests {
                 .iter()
                 .find(|m| m.name == "Selection")
                 .unwrap();
-            let sel = host
-                .invoke_early_bound(app, sel_member, &[])
-                .unwrap()
-                .value
-                .unwrap()
-                .as_object_ref()
-                .unwrap();
+            let sel = early(&app, sel_member, &[]).unwrap().as_object_ref().unwrap();
             let native = host.prepare_dynamic_object(sel.clone()).unwrap();
             let again = host.prepare_dynamic_object(sel).unwrap();
             assert!(native.same_identity(&again));
             assert_eq!(
-                host.object_type_name(native.object_ref())
-                    .unwrap()
-                    .as_deref(),
+                type_name(&host, &native.object_ref()).as_deref(),
                 Some("Range")
             );
             let addr_member = metadata
@@ -1391,10 +1184,8 @@ mod tests {
                 .iter()
                 .find(|m| m.name == "Address")
                 .unwrap();
-            let result = host
-                .invoke_early_bound(native.object_ref(), addr_member, &[])
-                .unwrap();
-            assert_eq!(result.value, Some(Variant::from_string("$A$1:$C$2")));
+            let result = early(&native.object_ref(), addr_member, &[]).unwrap();
+            assert_eq!(result, Variant::from_string("$A$1:$C$2"));
             Ok(())
         })
         .unwrap();
@@ -1453,20 +1244,15 @@ mod tests {
             .into_iter()
             .find(|m| m.name == "Value2" && m.invoke_kind == TypeLibMemberInvokeKind::PropertyPut)
             .unwrap();
-        let arg = [calcvba_com::DynamicCallArg {
-            value: Some(Variant::from_i32(7).into()),
-            name: None,
-            by_ref: None,
-        }];
+        let arg = [Variant::from_i32(7)];
         let udf_err = with_context(&Bare { event: false }, || {
-            let err = host.invoke_early_bound(range.clone(), &put_v2, &arg).unwrap_err();
-            assert_eq!(err.host_error_code, Some(1004));
+            assert_eq!(early(&range, &put_v2, &arg).unwrap_err().number, 1004);
             Ok(())
         });
         assert!(udf_err.is_ok(), "UDF write raises trappable 1004, not a host refusal");
 
         let event_err = with_context(&Bare { event: true }, || {
-            let _ = host.invoke_early_bound(range.clone(), &put_v2, &arg);
+            let _ = early(&range, &put_v2, &arg);
             Ok(())
         })
         .unwrap_err();

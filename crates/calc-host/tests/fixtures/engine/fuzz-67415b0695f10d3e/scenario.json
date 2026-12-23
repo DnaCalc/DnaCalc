@@ -1,0 +1,113 @@
+{
+  "case": "fuzz-67415b0695f10d3e",
+  "description": "made by the workbook fuzzer",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "clear",
+      "Q1!B3:B6"
+    ],
+    [
+      "insert-cols",
+      "T-2",
+      4,
+      1
+    ],
+    [
+      "set",
+      "Q1!E1",
+      "a"
+    ],
+    [
+      "formula",
+      "Q1!C1",
+      "=SUM('Q1:T-2'!$A$4:$C$9)"
+    ],
+    [
+      "insert-cols",
+      "T-2",
+      3,
+      1
+    ],
+    [
+      "insert-rows",
+      "T-2",
+      6,
+      2
+    ],
+    [
+      "move-sheet",
+      "T-2",
+      2
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "set",
+      "T-2!B5",
+      5
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "formula",
+      "Q1!B8",
+      "=DROP(C3:C7,1)"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A1": 2,
+          "A2": 4,
+          "A3": 4,
+          "A4": 0,
+          "A5": 0.1,
+          "A6": 2.5,
+          "A7": 5,
+          "A9": "=IF(B4,C3)",
+          "B1": "=D1:F2&\"1\"",
+          "B6": "x",
+          "B9": "=-'Q1'!B4%",
+          "C12": "=SHEET()",
+          "C4": "='Q1'!A2<>\"1\"",
+          "C5": "=ROW(C$8)",
+          "C7": "=D4",
+          "D4": "=XMATCH(E3,A3:$C$6)",
+          "H3": "='T-2'!C3:C4*2"
+        },
+        "name": "Q1"
+      },
+      {
+        "cells": {
+          "A1": "=SUMPRODUCT('T-2'!H3:$H4*1)",
+          "A2": 0,
+          "A3": 0,
+          "A4": 2,
+          "A5": 1,
+          "A6": 0.1,
+          "B1": 10000000000.0,
+          "B3": "=LEN('T-2'!D4)",
+          "B6": 0,
+          "C1": "=IFNA(MAXIFS(B3:C3,'T-2'!$H$2:H6,\">0\"),1)",
+          "C2": "=SUM(A4#,A$3)",
+          "C4": "=SUMIFS(C5:E7,'Q1'!$G$3:G7,\"<>\"&'Q1'!$F4)",
+          "C8": "=TEXT(C3,\"0.00\")",
+          "F3": "=LET(x,C4:$C$4,y,SUM(x),y+B6)",
+          "F8": "=IF('Q1'!$B$2:B$2>4,F1:$H$4,0)"
+        },
+        "name": "T-2"
+      }
+    ]
+  }
+}
