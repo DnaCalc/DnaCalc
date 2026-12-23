@@ -353,6 +353,13 @@ impl DataTable {
         self.inputs
     }
 
+    /// The results with the row above and the column left of them, which hold the values and the formulas.
+    pub fn whole(&self) -> GridArea {
+        let first = self.area.first();
+        let corner = CellKey::new(first.sheet(), first.row() - 1, first.column() - 1).expect("not in the first row or column");
+        GridArea::new(corner, self.area.last()).expect("one sheet")
+    }
+
     /// Its cells, row by row.
     pub fn cells(&self) -> impl Iterator<Item = CellKey> + use<> {
         let (first, last) = (self.area.first(), self.area.last());

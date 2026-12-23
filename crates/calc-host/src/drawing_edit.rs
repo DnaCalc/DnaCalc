@@ -11,6 +11,9 @@ use crate::{CellEdit, HostSession, HostState};
 /// EMU in a point.
 const EMU: f64 = 12_700.0;
 
+/// The longest alternative text DNA Calc takes.
+const MAX_ALT_TEXT: usize = 32_767;
+
 /// An object that Insert adds.
 #[derive(Clone, Debug, PartialEq)]
 pub enum NewObject {
@@ -59,6 +62,8 @@ pub enum DrawingChange {
     Ungroup,
     /// The text of one shape, a line for each paragraph.
     Text(String),
+    /// The alternative text of one object, a chart too. Empty text takes it away.
+    AltText(String),
     /// The color inside, or none.
     Fill(Option<ShapeColour>),
     /// The color of the outline, or none.
@@ -112,6 +117,9 @@ fn one(host: &HostState, sheet: SheetId, id: u32, chosen: &[u32], change: &Drawi
         DrawingChange::Flip { horizontal } => ShapeChange::Flip { id, horizontal: *horizontal },
         DrawingChange::Ungroup => ShapeChange::Ungroup { id },
         DrawingChange::Text(text) => ShapeChange::Text { id, text: text.replace("\r\n", "\n").replace('\n', "\r") },
+        DrawingChange::AltText(text) => {
+            ShapeChange::Description { id, text: Some(text.clone()).filter(|text| !text.is_empty()) }
+        }
         _ if shape.kind == ShapeKind::Group => return Err("Ungroup the objects first (dc-sei2d).".into()),
         DrawingChange::Fill(_) if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) => return Ok(Vec::new()),
         DrawingChange::Fill(color) => ShapeChange::Fill { id, fill: color.clone().map_or(ShapeFill::None, ShapeFill::Solid) },
@@ -190,6 +198,17 @@ impl HostSession {
     /// Plan a change to the shapes and pictures of these names, all of them or none.
     pub fn prepare_drawing_change(&self, sheet: SheetId, names: &[String], change: &DrawingChange) -> Result<Vec<CellEdit>, String> {
         let host = self.host();
+        if let DrawingChange::AltText(text) = change {
+            if names.len() != 1 {
+                return Err("Select one object.".into());
+            }
+            if text.chars().count() > MAX_ALT_TEXT || text.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+                return Err(format!("Use a description of up to {MAX_ALT_TEXT} characters."));
+            }
+            if let Some(chart) = host.model().definitions().charts(sheet).iter().find(|chart| chart.name == names[0]) {
+                return crate::chart::prepare_description(host, sheet, &chart.part, text);
+            }
+        }
         if host.model().definitions().charts(sheet).iter().any(|chart| names.contains(&chart.name)) {
             return Err("A chart cannot be ordered, turned, grouped or colored this way yet (dc-sei2d).".into());
         }

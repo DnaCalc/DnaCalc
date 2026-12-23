@@ -335,6 +335,8 @@ impl ChartDefaults {
 pub struct ChartView {
     /// The frame's name (`Chart 1`).
     pub name: String,
+    /// The frame's alternative text.
+    pub description: Option<String>,
     /// Package part path identifying this chart.
     pub part: String,
     /// Position and sizing behavior on the worksheet.
@@ -884,6 +886,7 @@ impl HostState {
             let title = self.shown_chart_title(sheet, chart);
             views.push(ChartView {
                 name: chart.name.clone(),
+                description: chart.description.clone(),
                 part: chart.part.clone(),
                 size: self.place_size(&place),
                 place,
@@ -3979,6 +3982,7 @@ pub(crate) fn assemble(
         looks: calc_doc_model::ChartLooks { titled, ..Default::default() },
         part,
         name,
+        description: None,
         hidden: false,
         prints: true,
         anchor: new.anchor,
@@ -4109,6 +4113,18 @@ pub(crate) fn prepare_frame_visible(
     host.loaded()
         .check_chart_set_on(sheet, &charts, is_chart_sheet(host, sheet))
         .map_err(|e| e.to_string())?;
+    Ok(vec![crate::CellEdit::Charts { sheet, charts }])
+}
+
+pub(crate) fn prepare_description(host: &HostState, sheet: SheetId, part: &str, text: &str) -> Result<Vec<crate::CellEdit>, String> {
+    editable(host, sheet, &|reason: &str| reason.to_owned())?;
+    let mut charts = host.model().definitions().charts(sheet).to_vec();
+    let chart = charts.iter_mut().find(|chart| chart.part == part).ok_or("The chart no longer exists")?;
+    let description = Some(text.to_owned()).filter(|text| !text.is_empty());
+    if chart.description == description {
+        return Ok(Vec::new());
+    }
+    chart.description = description;
     Ok(vec![crate::CellEdit::Charts { sheet, charts }])
 }
 

@@ -83,6 +83,7 @@ pub(crate) fn worksheet_objects(
                 })
                 .collect();
             Ok(ChartObject {
+                description: chart.description,
                 source: SourceRef::Object {
                     sheet,
                     name: chart.name,
@@ -239,7 +240,7 @@ fn drawing(
     let picture = shape
         .media
         .as_ref()
-        .map(|media| picture(media, meter))
+        .map(|media| picture(media, shape.description.clone(), meter))
         .transpose()?;
     let children = shape
         .children
@@ -249,6 +250,7 @@ fn drawing(
     Ok(DrawingObject {
         id: shape.id,
         name: shape.name.clone(),
+        description: shape.description.clone(),
         kind,
         frame: host
             .frame_place(sheet.id(), &shape.anchor, shape.edit_as.as_deref(), shape.made)
@@ -266,7 +268,7 @@ fn drawing(
     })
 }
 
-fn picture(picture: &ShapePicture, meter: &mut QueryWork) -> Result<PictureObject, Refusal> {
+fn picture(picture: &ShapePicture, description: Option<String>, meter: &mut QueryWork) -> Result<PictureObject, Refusal> {
     let media = picture.image.as_ref().or(picture.svg.as_ref());
     let mut data_url = None;
     if let Ok((content_type, bytes)) = crate::picture::source(picture) {
@@ -275,7 +277,7 @@ fn picture(picture: &ShapePicture, meter: &mut QueryWork) -> Result<PictureObjec
         data_url = Some(format!("{prefix}{}", STANDARD.encode(bytes)));
     }
     Ok(PictureObject {
-        description: picture.description.clone(),
+        description,
         crop: picture.crop,
         content_type: media.map(|image| image.content_type.clone()),
         stored_bytes: media.map(|image| image.size),
