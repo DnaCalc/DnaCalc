@@ -1038,6 +1038,8 @@
   [data-dialog=customize-toolbar] .dna-dialog-fields > :nth-child(9) { grid-area: 9 / 1 / 10 / 5; }
   [data-dialog=customize-ribbon] .dna-dialog-fields > :nth-child(11) { grid-area: 9 / 3; }
   [data-dialog=customize-ribbon] .dna-dialog-fields > :nth-child(12) { grid-area: 9 / 4; }
+  :is([data-dialog=customize-toolbar] .dna-dialog-fields > :nth-child(10), [data-dialog=customize-ribbon] .dna-dialog-fields > :nth-child(13)) { grid-area: 10 / 1; }
+  :is([data-dialog=customize-toolbar] .dna-dialog-fields > :nth-child(11), [data-dialog=customize-ribbon] .dna-dialog-fields > :nth-child(14)) { grid-area: 10 / 3; }
 }
 .dna-dialog-palette { display: grid; gap: 0.4rem; justify-items: start; }
 .dna-dialog-palette p { margin: 0; font-weight: 600; }

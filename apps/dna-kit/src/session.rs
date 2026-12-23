@@ -1599,6 +1599,17 @@ impl Session {
         });
     }
 
+    /// Asks the host for the settings file it keeps, changed by `edits`.
+    pub fn write_customization(
+        self, base: String, edits: Vec<calc_skin::UiEdit>, format: calc_skin::CustomizationFormat,
+        complete: impl FnOnce(Result<(String, Vec<u8>), Refusal>) + 'static,
+    ) {
+        self.update(|client| {
+            client.write_customization(base, edits, format, complete);
+            Changes::default()
+        });
+    }
+
     /// Gives the program an add-in's file to list and load. How the loading goes is on the watched list.
     pub(crate) fn offer_addin(
         self, name: String, bytes: Vec<u8>, complete: impl FnOnce(Result<(), Refusal>) + 'static,

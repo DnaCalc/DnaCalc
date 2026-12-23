@@ -3,6 +3,7 @@
 
 use crate::arrange::qat;
 use crate::commands::CommandId;
+use crate::dialogs::settings_file;
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session};
 use dna_skin_runtime::qat::{LISTED, Qat, QatPlacement, QatPosition};
@@ -22,6 +23,8 @@ const UP: FieldId = "toolbar.up";
 const DOWN: FieldId = "toolbar.down";
 const RESET: FieldId = "toolbar.reset";
 const BELOW: FieldId = "toolbar.below";
+const IMPORT_FILE: FieldId = "toolbar.import";
+const EXPORT_FILE: FieldId = "toolbar.export";
 
 pub(super) const POPULAR: &str = "popular";
 const ALL: &str = "all";
@@ -238,6 +241,8 @@ pub(super) static FAMILY: Family = Family {
                 Field::new(DOWN, "Move &Down", Kind::Button),
                 Field::new(RESET, "R&eset", Kind::Button),
                 Field::new(BELOW, "&Show Quick Access Toolbar below the Ribbon", Kind::Check),
+                Field::new(IMPORT_FILE, "&Import customization file…", Kind::Button),
+                Field::new(EXPORT_FILE, "E&xport all customizations", Kind::Button),
             ],
         }],
     },
@@ -254,6 +259,8 @@ pub(super) static FAMILY: Family = Family {
         UP => chosen(state).is_some_and(|at| at > 0),
         DOWN => chosen(state).is_some_and(|at| at + 1 < state.list_choices(PLACES).len()),
         RESET => toolbar(state) != Qat::default(),
+        // The file has what is kept, not what is still to be confirmed.
+        EXPORT_FILE => !state.list_changed(PLACES) && !state.changed(BELOW),
         _ => true,
     },
     shown: Family::always,
@@ -263,7 +270,11 @@ pub(super) static FAMILY: Family = Family {
         state.set(COMMANDS, crate::dialog::Value::Choice(None));
     },
     press,
-    act: Family::no_act,
+    act: |session, _, field| match field {
+        IMPORT_FILE => settings_file::run(session, settings_file::IMPORT),
+        EXPORT_FILE => settings_file::run(session, settings_file::EXPORT),
+        _ => {}
+    },
     custom: Family::no_custom,
     commit: |state, _| {
         if !state.list_changed(PLACES) && !state.changed(BELOW) {

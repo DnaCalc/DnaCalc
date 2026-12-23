@@ -13,6 +13,7 @@ mod create_names;
 pub mod custom_lists;
 pub mod customize_ribbon;
 pub mod customize_toolbar;
+pub mod settings_file;
 pub mod data_validation;
 pub mod define_name;
 pub mod fill_series;

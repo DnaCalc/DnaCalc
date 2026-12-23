@@ -25126,10 +25126,41 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Rendered("[data-ribbon-tab=n]", true), Check::Absent("[data-dnacalc=refusal]")],
     },
+    // dc-vmj0r: the settings file Excel exports, taken and written.
+    Case {
+        name: "Customize the Ribbon imports the file Excel exported, exports the person's changes and imports them again",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::WriteDownload("From Excel.exportedUI", include_bytes!("../../../../crates/calc-doc/tests/fixtures/office_ui/excel-exported.exportedUI")),
+            Action::UploadDownloadsTo(&["From Excel.exportedUI"], "import-customizations"),
+            Action::Wait(Check::Rendered("[data-dialog='import-customizations'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::TextContains("import-notes", "AutoSaveSwitch has no command here yet")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-dialog='customize-ribbon'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Js("the file's tab stands before Insert, which has its new name",
+                "[...document.querySelectorAll('[data-ribbon-tab]')].map((tab) => tab.textContent.trim()).slice(0, 3).join() === 'Home,Own tab,Put in'")),
+            Action::Wait(Check::Rendered("[data-dnacalc=quick-access] [data-command='calc.calculate']", true)),
+            Action::Click("[data-field='ribbon.export']"),
+            Action::Wait(Check::DownloadedText("Excel Customizations.exportedUI", "label=\"Own tab\" insertBeforeQ=\"mso:TabInsert\"")),
+            Action::Wait(Check::DownloadedText("Excel Customizations.exportedUI", "<mso:control idQ=\"mso:CalculateNow\" label=\"Recalculate\" visible=\"true\"/>")),
+            Action::Click("[data-field='ribbon.reset']"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Absent("[data-dialog='customize-ribbon']")),
+            Action::Wait(Check::Js("the ribbon is as it came",
+                "[...document.querySelectorAll('[data-ribbon-tab]')].map((tab) => tab.textContent.trim()).slice(0, 2).join() === 'Home,Insert'")),
+            Action::UploadDownloadsTo(&["Excel Customizations.exportedUI"], "import-customizations"),
+            Action::Wait(Check::Rendered("[data-dialog='import-customizations'][data-dialog-ready='true']", true)),
+            Action::Wait(Check::Absent("import-notes")),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the changes are back",
+                "[...document.querySelectorAll('[data-ribbon-tab]')].map((tab) => tab.textContent.trim()).slice(0, 3).join() === 'Home,Own tab,Put in'")),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 660;
+const DIALOG_CASES: usize = 661;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -29721,4 +29752,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-object-clipboard", 657),
     dialog_single_case("classic-customize-toolbar", 658),
     dialog_single_case("classic-customize-ribbon", 659),
+    dialog_single_case("classic-ribbon-settings-file", 660),
 ];

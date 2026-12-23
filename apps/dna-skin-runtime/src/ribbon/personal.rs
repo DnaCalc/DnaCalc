@@ -104,7 +104,7 @@ impl Tree {
                 at: place(&order, &was, index),
                 visible: (tab.visible != before.is_none_or(|before| before.visible)).then_some(tab.visible),
                 label: before.filter(|before| before.label != tab.label).map(|_| tab.label.clone()),
-                children: self.groups(tab, before),
+                children: self.groups(base, tab, before),
                 ..named(&tab.id)
             };
             if entry != named(&tab.id) {
@@ -114,7 +114,7 @@ impl Tree {
         (!tabs.is_empty()).then(|| Layer { provider: PERSON.into(), tabs, ..Layer::default() })
     }
 
-    fn groups(&self, tab: &Tab, before: Option<&Tab>) -> Vec<Entry> {
+    fn groups(&self, base: &RibbonProfile, tab: &Tab, before: Option<&Tab>) -> Vec<Entry> {
         let order: Vec<_> = tab.groups.iter().map(|group| group.id.as_str()).collect();
         let held = before.map_or(&[][..], |before| &before.groups);
         // A group that was taken off is hidden, and stands no longer among those that are put in order.
@@ -127,7 +127,12 @@ impl Tree {
                 control: group.own.then(|| plain(ControlKind::Group, &group.label)),
                 at: place(&order, &was, index),
                 label: before.filter(|before| before.label != group.label).map(|_| group.label.clone()),
-                children: group.items.iter().map(|item| Entry { control: self.controls.get(&item.id).cloned(), ..named(&item.id) }).collect(),
+                children: group.items.iter().map(|item| Entry {
+                    control: self.controls.get(&item.id).cloned(),
+                    // A caption of the person's own, which a settings file may give a built-in command.
+                    label: base.nodes.get(&item.id).filter(|def| def.label != item.label).map(|_| item.label.clone()),
+                    ..named(&item.id)
+                }).collect(),
                 ..named(&group.id)
             }
         });

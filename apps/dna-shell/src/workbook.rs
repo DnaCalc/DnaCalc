@@ -339,6 +339,7 @@ pub fn start(registry: &Registry, session: Session, startup: dna_kit::arrange::S
     session.install(arrangement::commands(session));
     session.install(arranging::commands(session));
     session.install(quick_access::commands(session));
+    session.install(dna_kit::dialogs::settings_file::commands(session));
     session.install(suggestion::commands(session));
     registry.arrange(session, startup);
     start_check::install(registry, session);
@@ -1215,6 +1216,7 @@ pub fn workbook(
             {dna_kit::workbook_open::mount(session)}
             {dna_kit::command_bar::view_menu(session)}
             {toolbar_menu::mount(session)}
+            {dna_kit::dialogs::settings_file::chooser(session)}
             {dna_kit::dialog::mount(session)}
             {chrome.macros.mount(session)}
             {dna_kit::dialog::mount_prompts(session)}

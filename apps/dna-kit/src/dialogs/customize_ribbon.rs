@@ -3,6 +3,7 @@
 
 use crate::arrange;
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target, Value};
+use crate::dialogs::settings_file;
 use crate::dialogs::customize_toolbar::{Offer, POPULAR, categories, offers};
 use crate::Live;
 use dna_skin_runtime::ribbon::RibbonProfile;
@@ -26,6 +27,8 @@ const NEW_GROUP: FieldId = "ribbon.new-group";
 const RESET: FieldId = "ribbon.reset";
 const NAME: FieldId = "ribbon.name";
 const SHOWN: FieldId = "ribbon.shown";
+const IMPORT_FILE: FieldId = "ribbon.import";
+const EXPORT_FILE: FieldId = "ribbon.export";
 /// Never shown: the changes so far.
 const DRAFT: FieldId = "ribbon.draft";
 
@@ -235,6 +238,8 @@ pub(super) static FAMILY: Family = Family {
                 Field::new(RESET, "R&eset", Kind::Button),
                 Field::new(NAME, "&Name:", Kind::Edit { max_length: 100 }),
                 Field::new(SHOWN, "&Show this tab", Kind::Check),
+                Field::new(IMPORT_FILE, "&Import customization file…", Kind::Button),
+                Field::new(EXPORT_FILE, "E&xport all customizations", Kind::Button),
                 Field::new(DRAFT, "", Kind::Edit { max_length: 0 }),
             ],
         }],
@@ -261,13 +266,19 @@ pub(super) static FAMILY: Family = Family {
             (REMOVE | UP | DOWN | NEW_GROUP | SHOWN, _, None) => false,
             (NAME, _, at) => at.is_some_and(|(_, _, item)| item.is_none()),
             (RESET, ..) => !state.text(DRAFT).is_empty(),
+            // The file has what is kept, not what is still to be confirmed.
+            (EXPORT_FILE, ..) => !state.changed(DRAFT),
             _ => true,
         }
     },
     shown: |_, field| field != DRAFT,
     changed,
     press,
-    act: Family::no_act,
+    act: |session, _, field| match field {
+        IMPORT_FILE => settings_file::run(session, settings_file::IMPORT),
+        EXPORT_FILE => settings_file::run(session, settings_file::EXPORT),
+        _ => {}
+    },
     custom: Family::no_custom,
     commit: |state, _| {
         if !state.changed(DRAFT) {
