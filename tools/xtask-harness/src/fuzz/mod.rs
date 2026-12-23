@@ -3,7 +3,6 @@
 //! - `smart`: the function fuzzer (`docs/design/function-fuzzer.md`).
 //! - `batch`: the designed batches (`dnacalc-gen/1`) expanded, evaluated, asked whole and compared.
 //! - `canary`: the canary sets of the function test portfolio.
-//! - `deep`: the fuzzer before `smart`, out of use.
 
 mod batch;
 /// `crates/calc-func/batch-status.tsv`, written from verified captures (GB.8).
@@ -12,16 +11,13 @@ mod batch_worker;
 pub mod canary;
 use crate::witness::witness_call;
 pub mod cluster;
-pub mod coverage;
-mod deep;
-mod deep_shapes;
-mod deep_sheets;
 pub mod domain;
 pub mod hints;
 mod known;
 pub mod oracle;
 pub mod rng;
-mod smart;
+mod shapes;
+pub(crate) mod smart;
 pub mod spec_gen;
 pub mod steer;
 
@@ -33,13 +29,7 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 use steer::FuzzCase;
 
-pub const USAGE: &str = "cargo xtask fuzz (smart | batch | canary | deep) ...";
-
-/// The settings the predictions were made with.
-#[derive(Clone, Debug, Default)]
-pub struct FuzzConfig {
-    live_invocation: Option<calc_verdict::WitnessInvocation>,
-}
+pub const USAGE: &str = "cargo xtask fuzz (smart | batch | canary) ...";
 
 /// Write frozen predictions JSONL and return its SHA-256 hex digest BEFORE asking Excel.
 fn freeze_predictions_with_invocation(
@@ -112,7 +102,6 @@ pub fn run(raw: &[String]) -> ExitCode {
         "smart" => smart::run(args),
         "batch" => batch::run(args),
         "canary" => canary::run(args),
-        "deep" => deep::run(args),
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(2)

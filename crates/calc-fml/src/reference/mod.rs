@@ -32,6 +32,7 @@ mod structured;
 mod template;
 mod text;
 mod transform;
+mod written;
 
 pub use bind::{
     CellFormula,
@@ -53,6 +54,7 @@ pub use structured::{
 pub use template::{FormulaTemplate, formula_template, template_key, template_key_of_chars};
 pub use text::{bind_text, bind_text_without_context};
 pub(crate) use text::bind_text_with_spill;
+pub use written::written_references;
 pub use transform::{
     EditAxis, ReferenceType, StructuralEdit, column_letters, convert_defined_name_r1c1, convert_notation,
     convert_notation_with_type, format_sheet_qualifier, read_entry_in_r1c1,

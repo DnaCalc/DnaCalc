@@ -35,6 +35,14 @@ impl Spill {
         self.area.first()
     }
 
+    /// The same values from the anchor `at`; `None` where they leave the grid.
+    pub(crate) fn moved_to(&self, at: CellKey) -> Option<Self> {
+        let row = at.row() + self.area.row_count() - 1;
+        let column = at.column() + self.area.column_count() - 1;
+        let area = GridArea::new(at, CellKey::new(at.sheet(), row, column).ok()?).ok()?;
+        Some(Self { area, values: self.values.clone(), fixed: self.fixed })
+    }
+
     /// Whether the area is a legacy array formula's, fixed by the file, rather than a dynamic
     /// array's spill.
     pub fn is_fixed(&self) -> bool {

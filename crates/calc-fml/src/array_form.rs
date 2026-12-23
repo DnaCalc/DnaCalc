@@ -55,6 +55,9 @@ use std::collections::BTreeMap;
 pub enum Question {
     /// Whether Excel stores the formula as a dynamic array.
     Stored,
+    /// The file text of a formula the model holds, which took its stored form when it was entered: a bare name in
+    /// it that is a function's too is a name, and no function's value (dc-v3ikr.10).
+    Held,
     /// Whether the formula is an array formula, which reads an array held in a cell whole.
     ReadsWhole,
 }
@@ -421,7 +424,8 @@ impl Walk<'_, '_> {
         let [token] = tokens.as_slice() else {
             return false;
         };
-        node.kind() == SyntaxKind::IdentifierExpr
+        self.question != Question::Held
+            && node.kind() == SyntaxKind::IdentifierExpr
             && token.kind() == TokenKind::Identifier
             && !is_cell(token.text())
             && !token.text().eq_ignore_ascii_case("TRUE")

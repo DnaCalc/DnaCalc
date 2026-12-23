@@ -5,7 +5,7 @@ use super::case::{Case, rows};
 use super::blocks;
 use super::ordinary;
 use crate::fuzz::known::recipe_arg_to_json;
-use crate::fuzz::deep_shapes::{self, FAMILIES};
+use crate::fuzz::shapes::{self, FAMILIES};
 use crate::fuzz::domain::{DomainSpec, mutate_case};
 use crate::fuzz::rng::{Rng, compact_to_f64, f64_to_compact, hex_f64, is_value2_exact, parse_hex_bits, step_ulps};
 use calc_verdict::generator::Batch;
@@ -112,7 +112,7 @@ impl Maker<'_> {
         let function = &self.spec.function;
         let mut out = vec![format!("ordinary/plain/{function}"), format!("change/kept/{function}")];
         out.extend(self.spec.regions.iter().map(|r| format!("region/{}/{function}", r.name)));
-        let families = FAMILIES.iter().filter(|(family, _)| deep_shapes::family_has(family, function));
+        let families = FAMILIES.iter().filter(|(family, _)| shapes::family_has(family, function));
         out.extend(families.map(|(family, _)| format!("shape/{family}/{function}")));
         let designed = self.designed.iter().filter(|batch| call_of(batch, function).is_some());
         out.extend(designed.map(|batch| format!("designed/{}/{function}", batch.name.replace('/', "-"))));
@@ -143,7 +143,7 @@ impl Maker<'_> {
                 spec.generate(region.kind, rng)
             }
             "block" => blocks::arguments(&spec.merged, detail, rng),
-            "shape" => deep_shapes::generate(detail, &spec.function, rng),
+            "shape" => shapes::generate(detail, &spec.function, rng),
             "designed" => {
                 let batch = self.designed.iter().find(|b| b.name.replace('/', "-") == detail)?;
                 let (row, mut args) = (rng.next_u64() % batch.len().max(1), Vec::new());

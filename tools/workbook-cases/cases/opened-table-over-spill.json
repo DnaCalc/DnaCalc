@@ -1,0 +1,42 @@
+{
+  "case": "opened-table-over-spill",
+  "description": "after step 1 [\"table-resize\",\"Stock\",\"Data!E1:G9\"]: None, not Some(\"Tables cannot contain merges, arrays or unread cell content (dc-971p); nothing changed\")",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/formula/table",
+    "case": "opened-table-over-spill",
+    "detail": "after step 1 [\"table-resize\",\"Stock\",\"Data!E1:G9\"]: None, not Some(\"Tables cannot contain merges, arrays or unread cell content (dc-971p); nothing changed\")",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 85,
+    "signature": "loaded | refused one way: Tables cannot contain merges, arrays or unread cell content (dc-#p); nothing changed"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "table-resize",
+      "Stock",
+      "Data!E1:G9"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C5": "=SEQUENCE(2,3)"
+        },
+        "name": "Data",
+        "tables": [
+          {
+            "name": "Stock",
+            "ref": "E1:G4"
+          }
+        ]
+      }
+    ]
+  }
+}

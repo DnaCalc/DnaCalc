@@ -686,7 +686,8 @@ fn bounds_under(
             .model()
             .definitions()
             .arrays()
-            .any(|a| a.area().intersection(area).is_some())
+            // The cells a file holds of a dynamic array are a spill, which gives way to the table.
+            .any(|a| a.kind() == calc_doc_model::ArrayKind::Legacy && a.area().intersection(area).is_some())
         || host
             .model()
             .definitions()
@@ -1259,7 +1260,7 @@ pub(crate) fn prepare(
                     table.column_formulas[i] = formula.map(|source| {
                         formula_text(&source)
                             .ok()
-                            .and_then(|formula| crate::shown::stored_tables(host.model(), first, &formula))
+                            .and_then(|formula| crate::shown::stored_references(host.model(), first, &formula))
                             .map_or(source, |formula| formula.text().to_string_lossy())
                     });
                     table.opaque = table.column_formulas.iter().any(Option::is_some);
@@ -1373,6 +1374,18 @@ pub(crate) fn prepare(
     }
     Ok(edits)
 }
+/// The table whose next row or next column the cell `at` stands in.
+pub(crate) fn beside(host: &HostState, at: CellKey) -> Option<&Table> {
+    host.model().definitions().tables().iter().find(|t| {
+        let (first, last) = (t.area.first(), t.area.last());
+        t.sheet == at.sheet()
+            && ((at.row() == last.row() + 1
+                && (first.column()..=last.column()).contains(&at.column()))
+                || (at.column() == last.column() + 1
+                    && (first.row()..=last.row()).contains(&at.row())))
+    })
+}
+
 /// Excel's table AutoExpansion after a value is typed into a blank cell beside a table (m5 tbl-type-below,
 /// tbl-type-right-header; m7 tbl-col-type-right, tbl-col-type-header-right): the row under the last row, within the
 /// table's columns, or the column right of the last column, within its rows, joins the table. A new column whose
@@ -1380,14 +1393,7 @@ pub(crate) fn prepare(
 /// totals row or without one header row, or a new row or column with any other cell filled, is not measured and
 /// does not grow; nor does one the resize refuses. The edits are a separate undo step from the typing.
 pub(crate) fn auto_expansion(host: &HostState, at: CellKey) -> Option<Vec<CellEdit>> {
-    let table = host.model().definitions().tables().iter().find(|t| {
-        let (first, last) = (t.area.first(), t.area.last());
-        t.sheet == at.sheet()
-            && ((at.row() == last.row() + 1
-                && (first.column()..=last.column()).contains(&at.column()))
-                || (at.column() == last.column() + 1
-                    && (first.row()..=last.row()).contains(&at.row())))
-    })?;
+    let table = beside(host, at)?;
     if table.totals_rows != 0 || table.header_rows != 1 || table.opaque || table.axis_opaque {
         return None;
     }

@@ -1220,6 +1220,35 @@ pub(crate) fn producer_version_at(
     except: NodeId,
     cut: Option<&RequirementCut>,
 ) -> u64 {
+    producer_version_in(state, region, except, cut, &|_| true)
+}
+
+/// [`producer_version_at`] for the `blanks` read in `region`: only a formula whose spill could reach
+/// one of them counts, as in [`producer_pending_at`] and in the readers a recalculation reaches. A
+/// volatile formula that could fill other cells of the region alone is calculated by every
+/// recalculation, and without this it left the reader's result out of date each time (dc-v3ikr.26).
+pub(crate) fn blank_producer_version_at(
+    state: &EngineState,
+    inputs: &ModelRoot,
+    region: GridArea,
+    blanks: &[BlankRun],
+    except: NodeId,
+    cut: Option<&RequirementCut>,
+) -> u64 {
+    producer_version_in(state, region, except, cut, &|at| {
+        blanks
+            .iter()
+            .any(|blank| potential_blank(inputs, at, region, *blank).is_some())
+    })
+}
+
+fn producer_version_in(
+    state: &EngineState,
+    region: GridArea,
+    except: NodeId,
+    cut: Option<&RequirementCut>,
+    includes: &dyn Fn(CellKey) -> bool,
+) -> u64 {
     state
         .bindings
         .spill_iter()
@@ -1240,7 +1269,8 @@ pub(crate) fn producer_version_at(
             );
             (at.sheet() == region.sheet()
                 && at.row() <= region.last().row()
-                && at.column() <= region.last().column())
+                && at.column() <= region.last().column()
+                && includes(at))
             .then_some(required)
         })
         .max()
@@ -1515,7 +1545,14 @@ pub(crate) fn certificate_valid_at(
                             cut,
                         )
                     } else {
-                        producer_version_at(state, proof.region, target.node, cut)
+                        blank_producer_version_at(
+                            state,
+                            inputs,
+                            proof.region,
+                            &proof.blanks,
+                            target.node,
+                            cut,
+                        )
                     }
                 && (proof.kind == AbsenceKind::SpillReservation
                     || producer_pending_at(
