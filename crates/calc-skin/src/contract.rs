@@ -284,6 +284,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "WorkbookQuery", variant: "Pivot", minor: 60, feature: None },
     Added { family: "ModelChange", variant: "InsertPivot", minor: 60, feature: None },
     Added { family: "ModelChange", variant: "ArrangePivot", minor: 60, feature: None },
+    Added { family: "ModelChange", variant: "MovePivot", minor: 60, feature: None },
     Added { family: "PivotPlace", variant: "*", minor: 60, feature: None },
     Added { family: "PivotSummary", variant: "*", minor: 60, feature: None },
     surface("Message", "Surface"),

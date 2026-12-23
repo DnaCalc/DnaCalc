@@ -145,6 +145,7 @@
   "classic.merge-center": "Merges each selected area into one cell and centers it; over cells that are merged it splits them. Asks first when a merge would discard a value.",
   "classic.move-chart": "Opens a dialog that puts the selected chart on a chart sheet of its own or on another worksheet.",
   "classic.move-copy-sheet": "Opens Move or Copy for the active sheet: where it goes, and whether as a copy.",
+  "classic.move-pivot": "Opens Move PivotTable, which gives the PivotTable at the active cell another first cell.",
   "classic.name-manager": "Opens the Name Manager on the workbook's defined names.",
   "classic.new-cell-style": "Opens Style, which makes a cell style from the active cell's format, with the parts of it that are ticked. It then stands under Custom in Cell Styles.",
   "classic.outline-settings": "Sets whether the outline's summary rows are below or above their detail, and its summary columns right or left of it.",

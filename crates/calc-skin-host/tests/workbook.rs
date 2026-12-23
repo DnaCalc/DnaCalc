@@ -3301,10 +3301,24 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     let held = facts(6, 6).unwrap();
     assert_eq!(held.arrangement, PivotArrangement { values: vec![wanted.values[0].clone(), PivotValue { held: Some(1), ..max }], ..wanted });
     // A report filter stands two rows above the table, and the table is found from there too.
-    assert_eq!(facts(held.area.0.2 - 2, 6).map(|facts| facts.name), Some(held.name));
+    assert_eq!(facts(held.area.0.2 - 2, 6).map(|facts| facts.name), Some(held.name.clone()));
     let text = |row, column| ask(&connection, query::Cells { interest: Interest::Area(Area(at(row, column), at(row, column))) }).cells.first().map(|cell| cell.text.clone());
     let top = held.area.0.2;
     assert_eq!([text(top, 8), text(top + 1, 6), text(top + 1, 7), text(top + 1, 8)].map(Option::unwrap_or_default), ["Highest", "Milk", "7", "7"]);
+
+    // Move PivotTable gives it another first cell; the host does not move one with report filters.
+    let mut change = |id, change| {
+        let stamp = connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        let mut request = batch(id, vec![Change::Model(change)]);
+        (request.base, request.workbook) = (Some(stamp.model), Some(stamp.workbook));
+        connection.commit(request).map(|_| while host.advance() {})
+    };
+    let top = held.area.0;
+    assert!(change(3, ModelChange::MovePivot { at: top, to: at(20, 2) }).is_err());
+    change(4, ModelChange::ArrangePivot { at: top, arrangement: PivotArrangement { filters: Vec::new(), ..held.arrangement } }).unwrap();
+    change(5, ModelChange::MovePivot { at: top, to: at(20, 2) }).unwrap();
+    assert_eq!(facts(20, 2).map(|facts| facts.area.0), Some(at(20, 2)));
+    assert_eq!(facts(top.2, top.3), None);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1,13 +1,14 @@
 //! Insert > PivotTable > From Table/Range: asks for the records and for the place of the new PivotTable. The names of
 //! the window and its fields are those of Microsoft's page "Create a PivotTable to analyze worksheet data". Its box for
-//! the Data Model is not offered.
+//! the Data Model is not offered. PivotTable Analyze > Move PivotTable asks for the place alone.
 
 use super::sheet_tabs::parse_sheet;
 use crate::dialog::{Choice, Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
+use crate::pivots::ActivePivot;
 use crate::{Live, Session, Watch};
 use calc_skin::address::quoted_sheet;
 use calc_skin::grid::{Area, Sheet};
-use calc_skin::{ModelChange, query};
+use calc_skin::{ModelChange, WorkbookSummary, query};
 use leptos::prelude::*;
 
 const RANGE: FieldId = "insert-pivot.range";
@@ -71,13 +72,13 @@ pub static FAMILY: Family = Family {
             _ => return Live::Loading,
         };
         let Some(book) = session.summary() else { return Live::Loading };
-        let sheets: Vec<_> = book.sheets.iter().filter(|sheet| sheet.worksheet).map(|sheet| (sheet.sheet, sheet.name.clone())).collect();
+        let sheets = sheets(&book);
         let name = sheets.iter().find(|(sheet, _)| *sheet == target.sheet).map(|(_, name)| quoted_sheet(name)).unwrap_or_default();
         // A range that was selected stays as it is.
         let area = if one { area } else { Some(target.areas[0]) };
         state.set_text(RANGE, area.map(|area| format!("{name}!{}", super::absolute_area(area))).unwrap_or_default());
         state.set_choice(PLACE, NEW);
-        state.set_text(SHEETS, sheets.into_iter().map(|(sheet, name)| format!("{}\t{name}", sheet_value(sheet))).collect::<Vec<_>>().join("\n"));
+        state.set_text(SHEETS, listed(sheets));
         Live::Ready(())
     },
     end: unwatch,
@@ -100,6 +101,63 @@ pub static FAMILY: Family = Family {
     done: Family::no_done,
     modal: true,
 };
+
+/// Move PivotTable, for the PivotTable at the active cell. A place on a new worksheet is not offered.
+pub static MOVE: Family = Family {
+    id: "move-pivot",
+    command: "classic.move-pivot",
+    label: "Move PivotTable",
+    chords: &[],
+    when: "mode:ready && writable",
+    target: |session| {
+        session.local::<ActivePivot>().0.with_untracked(Option::is_some).then_some(()).ok_or("Select a cell of a PivotTable.")?;
+        Target::selection(session)
+    },
+    spec: |_| Spec {
+        id: "move-pivot",
+        title: "Move PivotTable",
+        accept: "OK",
+        tabs: vec![Tab {
+            id: "move-pivot",
+            label: "Move PivotTable",
+            fields: vec![
+                Field::new(LOCATION, "Choose where you want the PivotTable to be placed. &Location:", Kind::Edit { max_length: 255 }),
+                Field::new(SHEETS, "", Kind::Edit { max_length: 0 }),
+            ],
+        }],
+    },
+    begin: Family::no_read,
+    poll: |session, _, state| {
+        let Some((book, pivot)) = session.summary().zip(session.local::<ActivePivot>().0.get()) else { return Live::Loading };
+        let sheets = sheets(&book);
+        let first = pivot.area.0;
+        let name = sheets.iter().find(|(sheet, _)| *sheet == Sheet(first.0, first.1)).map(|(_, name)| quoted_sheet(name)).unwrap_or_default();
+        state.set_text(LOCATION, format!("{name}!{}", super::absolute_area(Area(first, first))));
+        state.set_text(SHEETS, listed(sheets));
+        Live::Ready(())
+    },
+    end: Family::no_end,
+    enabled: |_, _| true,
+    shown: |_, field| field != SHEETS,
+    changed: Family::unlinked,
+    press: Family::unlinked,
+    custom: Family::no_custom,
+    commit: |state, target| {
+        let to = reference(state, LOCATION, target.sheet).filter(|area| area.0 == area.1).ok_or("Reference isn't valid.")?.0;
+        Ok(Commit::Edit(target.batch("Move PivotTable", ModelChange::MovePivot { at: target.active, to })))
+    },
+    act: Family::no_act,
+    done: Family::no_done,
+    modal: true,
+};
+
+fn sheets(book: &WorkbookSummary) -> Vec<(Sheet, String)> {
+    book.sheets.iter().filter(|sheet| sheet.worksheet).map(|sheet| (sheet.sheet, sheet.name.clone())).collect()
+}
+
+fn listed(sheets: Vec<(Sheet, String)>) -> String {
+    sheets.into_iter().map(|(sheet, name)| format!("{}\t{name}", sheet_value(sheet))).collect::<Vec<_>>().join("\n")
+}
 
 fn sheet_value(sheet: Sheet) -> String {
     format!("{}:{}", sheet.0, sheet.1)

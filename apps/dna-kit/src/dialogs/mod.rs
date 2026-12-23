@@ -174,6 +174,7 @@ pub const FAMILIES: &[&Family] = &[
     &alt_text::FAMILY,
     &edit_ranges::FAMILY,
     &insert_pivot::FAMILY,
+    &insert_pivot::MOVE,
     &pivot_value::FAMILY,
 ];
 

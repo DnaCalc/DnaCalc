@@ -2812,6 +2812,11 @@
    "command": "grid.pivot-select-table",
    "state": "pivot"
   },
+  "PivotTableMove": {
+   "kind": "button",
+   "command": "classic.move-pivot",
+   "state": "pivot"
+  },
   "PivotClearAll": {
    "kind": "button",
    "command": "grid.pivot-clear",

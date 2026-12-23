@@ -4,7 +4,7 @@ use calc_doc_model::pivot::{PivotCache, PivotDataField, PivotItem, PivotTable};
 use calc_host::{HostState, PivotValueField};
 use calc_host::value::{CellKey, GridArea};
 use calc_skin::grid::Area;
-use calc_skin::{PivotArrangement, PivotFacts, PivotFieldFacts, PivotPlace, PivotSummary, PivotValue};
+use calc_skin::{PivotArrangement, PivotFacts, PivotFieldFacts, PivotPlace, PivotSummary, PivotValue, Refusal};
 
 /// The place of the value fields' names in a file's list of row or column fields.
 const VALUES: i32 = -2;
@@ -117,4 +117,11 @@ pub(crate) fn axes(wanted: &PivotArrangement) -> (Vec<i32>, Vec<i32>, Vec<u32>, 
         caption: value.caption.clone(),
     }).collect();
     (places(&wanted.rows), places(&wanted.columns), wanted.filters.clone(), values)
+}
+
+/// A cell as the host's PivotTable commands take it, with its worksheet.
+pub(crate) fn reference(host: &HostState, at: CellKey) -> Result<String, Refusal> {
+    let sheet = host.model().sheet_by_id(at.sheet()).ok_or_else(|| crate::invalid("Choose a worksheet for the PivotTable"))?;
+    let name = sheet.name().text().to_string_lossy();
+    Ok(format!("{}!{}", calc_skin::address::quoted_sheet(&name), calc_skin::address::address(at.row(), at.column())))
 }

@@ -2639,12 +2639,10 @@ fn prepare_one(
                     let to = cell(*to)?;
                     let held = state.session();
                     allowed(held.host(), GridArea::cell(to), calc_host::ProtectedEdit::Sheet)?;
-                    let name = held.host().model().sheet_by_id(to.sheet()).ok_or_else(|| invalid("Choose a worksheet for the PivotTable"))?
-                        .name().text().to_string_lossy();
                     edits.extend(held.prepare_workbook_command(calc_host::WorkbookCommand::PivotCreateLayout {
                         revision: held.host().revision().get(),
                         source,
-                        destination: format!("{}!{}", calc_skin::address::quoted_sheet(&name), calc_skin::address::address(to.row(), to.column())),
+                        destination: crate::pivot_facts::reference(held.host(), to)?,
                         rows: Vec::new(),
                         columns: Vec::new(),
                         values: Vec::new(),
@@ -2672,6 +2670,26 @@ fn prepare_one(
                         values: Some(values),
                     }).map_err(refusal)?);
                     areas.push(table.area);
+                    pivot_cache = Some(table.cache_id);
+                }
+                ModelChange::MovePivot { at, to } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Move the PivotTable in a single workbook change"));
+                    }
+                    let (at, to) = (cell(*at)?, cell(*to)?);
+                    let held = state.session();
+                    let table = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
+                    allowed(held.host(), table.area, calc_host::ProtectedEdit::Sheet)?;
+                    allowed(held.host(), GridArea::cell(to), calc_host::ProtectedEdit::Sheet)?;
+                    edits.extend(held.prepare_workbook_command(calc_host::WorkbookCommand::PivotMove {
+                        sheet: at.sheet(),
+                        revision: held.host().revision().get(),
+                        part: table.part.clone(),
+                        destination: crate::pivot_facts::reference(held.host(), to)?,
+                    }).map_err(refusal)?);
+                    areas.push(table.area);
+                    areas.push(GridArea::cell(to));
                     pivot_cache = Some(table.cache_id);
                 }
                 ModelChange::FilterPivot { at, field, shown } => {
