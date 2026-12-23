@@ -278,6 +278,7 @@ pub fn install_blocks(registry: &mut Registry) {
     registry.block_panel("grid", crate::selection_dock());
     registry.block_dock(crate::comments_pane::spec());
     registry.block_dock(crate::watch_pane::spec());
+    registry.block_dock(crate::navigation_pane::spec());
 }
 
 #[cfg(test)]

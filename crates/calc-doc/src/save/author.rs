@@ -1236,6 +1236,30 @@ pub(super) fn plan(
     let mut relationships_added: Vec<(&str, String)> = Vec::new();
     let mut overrides: Vec<(String, &str)> = Vec::new();
     if base.definitions().styles() != model.definitions().styles() {
+        // Formats that became checkboxes name a complement of the workbook's feature property bags.
+        let held = &base.definitions().styles().cell_formats;
+        let mut complement = None;
+        if model.definitions().styles().cell_formats[held.len()..].iter().any(|format| format.checkbox) {
+            use crate::load::checkboxes::{RELATIONSHIP, read};
+            match load::workbook_part_of(package, workbook_part, RELATIONSHIP).map_err(|error| load_refusal(workbook_part, error))? {
+                Some(part) => {
+                    let bags = read(package, &part).map_err(|error| load_refusal(&part, error))?;
+                    complement = bags.checkbox();
+                    if complement.is_none() {
+                        let (bytes, index) = super::checkboxes::with_checkbox(&read_part(package, &part)?, &bags)?;
+                        out.rewritten.insert(part, bytes);
+                        complement = Some(index);
+                    }
+                }
+                None => {
+                    let (name, target) = new_part_name(package, workbook_part, "featurePropertyBag/featurePropertyBag");
+                    relationships_added.push((RELATIONSHIP, target));
+                    overrides.push((name.clone(), super::checkboxes::CONTENT_TYPE));
+                    out.added.push((name, super::checkboxes::new_part()));
+                    complement = Some(0);
+                }
+            }
+        }
         let source = load::workbook_part_of(package, workbook_part, super::styles::RELATIONSHIP)
             .map_err(|error| load_refusal(workbook_part, error))?;
         if let Some(name) = source {
@@ -1246,6 +1270,7 @@ pub(super) fn plan(
                     &xml,
                     base.definitions().styles(),
                     model.definitions().styles(),
+                    complement,
                 )?,
             );
         } else {
@@ -1263,6 +1288,7 @@ pub(super) fn plan(
                 &xml,
                 base.definitions().styles(),
                 model.definitions().styles(),
+                complement,
             )?;
             relationships_added.push((super::styles::RELATIONSHIP, target));
             overrides.push((name.clone(), super::styles::CONTENT_TYPE));

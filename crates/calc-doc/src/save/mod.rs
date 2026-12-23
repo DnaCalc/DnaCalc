@@ -17,6 +17,7 @@ mod external_links;
 mod author;
 pub(crate) mod chart;
 pub(crate) mod conditional;
+mod checkboxes;
 mod conditional_bars;
 pub(crate) mod pivot;
 pub(crate) mod shapes;

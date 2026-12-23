@@ -2354,7 +2354,8 @@ fn repeated_on(change: &ModelChange, source: Sheet, sheet: Sheet) -> Option<Mode
         ModelChange::ExtendFill { from, to, .. } | ModelChange::MoveRange { from, to, .. } | ModelChange::ExtendFillWithChoice { from, to, .. } => {
             (*from, *to) = (area(from)?, area(to)?);
         }
-        ModelChange::MergeAcross { areas: selected } | ModelChange::Clear { areas: selected, .. } => *selected = areas(selected)?,
+        ModelChange::MergeAcross { areas: selected } | ModelChange::Clear { areas: selected, .. }
+        | ModelChange::Checkboxes { areas: selected, .. } => *selected = areas(selected)?,
         ModelChange::SetRowsHidden { sheet: at, .. }
         | ModelChange::SetColumnsHidden { sheet: at, .. }
         | ModelChange::SetAxisSize { sheet: at, .. }

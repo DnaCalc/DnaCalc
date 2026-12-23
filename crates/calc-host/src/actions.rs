@@ -2105,6 +2105,7 @@ fn style_table_edits(host: &HostState, change: StyleChange) -> Result<Vec<CellEd
                         xf_id: None,
                         quote_prefix: false,
                         pivot_button: false,
+                        checkbox: false,
                         apply_number_format: cell_xf.apply_number_format
                             || parent.apply_number_format,
                         apply_font: cell_xf.apply_font || parent.apply_font,

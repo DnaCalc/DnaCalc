@@ -265,7 +265,8 @@ impl Region<'_> {
                 let (row_end, column_end) = merge.map_or((row, column), |merge| merge.last);
                 let spot = marks::Spot {
                     cell: Rect::between(self.x(column), self.y(row), self.x(column_end + 1), self.y(row_end + 1)),
-                    points: self.face(cell).size, vertical: cell.alignment.vertical, pixel,
+                    points: self.face(cell).size, horizontal: horizontal(cell), ink: cell.font_color.unwrap_or_default(),
+                    vertical: cell.alignment.vertical, pixel,
                 };
                 marks::paint(mark, &spot, self.paper.fonts, &color, out);
             }

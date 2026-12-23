@@ -940,6 +940,9 @@ pub struct CellMark {
     /// The small chart in the cell, drawn under its text. New in 1.28.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sparkline: Option<Box<Sparkline>>,
+    /// The cell shows its logical value as a checkbox, ticked or not. New in 1.55.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkbox: Option<bool>,
 }
 
 /// A sparkline with the look of its group.
@@ -1537,6 +1540,18 @@ pub enum Change {
     Presentation(PresentationChange),
 }
 
+/// What `ModelChange::Checkboxes` does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckboxChange {
+    /// Give the cells checkboxes: an empty one becomes FALSE, and any other keeps its value.
+    Insert,
+    /// Tick every checkbox of the areas.
+    Tick,
+    /// Clear every checkbox of the areas.
+    Untick,
+}
+
 /// What `ModelChange::Clear` takes away from the cells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClearWhat {
@@ -2004,6 +2019,10 @@ pub enum ModelChange {
     /// Home's Clear menu, except Clear Contents, and Clear Rules from Selected Cells. The areas
     /// are of one worksheet. New in 1.16.
     Clear { areas: Vec<Area>, what: ClearWhat },
+    /// Insert > Checkbox, and what Space and a click do to the checkboxes of a range. New in 1.55.
+    Checkboxes { areas: Vec<Area>, change: CheckboxChange },
+    /// Convert to Comments: every note of the worksheet becomes a comment. New in 1.55.
+    ConvertNotes { sheet: Sheet },
     /// Merge Across: each row of each area becomes one merged cell holding its first value.
     MergeAcross {
         areas: Vec<Area>,

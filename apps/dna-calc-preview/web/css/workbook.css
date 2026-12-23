@@ -421,6 +421,16 @@
     font-weight: 700;
     background: var(--dna-accent-soft);
 }
+.dna-navigation-pane > input { box-sizing: border-box; width: calc(100% - 1.1rem); margin: 0.4rem 0.55rem 0; }
+.dna-navigation-pane p { padding: 0 0.55rem; }
+.dna-navigation-pane .dna-navigation-sheet { display: flex; align-items: center; }
+.dna-navigation-pane .dna-navigation-sheet > button { border: 0; background: transparent; text-align: start; }
+.dna-navigation-pane .dna-navigation-sheet > [data-navigation-sheet] { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-navigation-pane .dna-navigation-sheet > [aria-current] { font-weight: 700; }
+.dna-navigation-pane .dna-navigation-open { inline-size: 1.4rem; padding: 0; }
+.dna-navigation-pane li ul { padding-inline-start: 1.4rem; }
+.dna-navigation-pane li ul button { display: flex; justify-content: space-between; gap: 0.5rem; overflow-wrap: anywhere; }
+.dna-navigation-kind { font-size: 0.8em; opacity: 0.75; }
 .dna-watch-pane { width: min(26rem, 45vw); }
 .dna-watch-pane .dna-watch-tools { display: flex; gap: 0.4rem; padding: 0.4rem 0.55rem; }
 .dna-watch-pane p { padding: 0 0.55rem; }
@@ -1760,3 +1770,6 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
 .dna-quick-access .dna-bar-measure > * { flex: none; }
 .dna-quick-access .dna-bar { border: 0; padding: 0; background: none; flex: 0 1 auto; inline-size: var(--dna-bar-natural, auto); min-width: 0; }
 .dna-quick-access[data-position=below] { flex: 1 0 100%; }
+
+/* A cell's checkbox for a screen reader. The cell's background shows it. */
+.dna-cell-checkbox { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; pointer-events: none; }

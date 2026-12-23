@@ -1785,6 +1785,7 @@ fn splice_format(
         mixed.fill_id = from.fill_id;
         mixed.xf_id = from.xf_id;
         mixed.quote_prefix = from.quote_prefix;
+        mixed.checkbox = from.checkbox;
         mixed.apply_font = from.apply_font;
         mixed.apply_fill = from.apply_fill;
         mixed.apply_alignment = from.apply_alignment;

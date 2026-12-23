@@ -35,6 +35,7 @@ mod clear;
 mod styles;
 mod tables;
 mod charts;
+mod checkboxes;
 mod reviews;
 mod column_completion;
 mod column_entries;
@@ -60,6 +61,7 @@ mod paging;
 mod pivot_detail;
 mod point_edge;
 mod comments_pane;
+mod navigation_pane;
 mod watch_pane;
 mod point_marks;
 mod preferences;
@@ -127,6 +129,8 @@ struct CellHit {
     drawn: Area,
     merge: Option<Area>,
     link: Option<calc_skin::CellHyperlink>,
+    /// The event is on the cell's checkbox.
+    on_checkbox: bool,
     element: leptos::web_sys::Element,
 }
 
@@ -1927,6 +1931,8 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(reviews::commands(view, session));
     commands.push(comments_pane::command(view, session));
     commands.push(watch_pane::command(view, session));
+    commands.push(navigation_pane::command(view, session));
+    commands.extend(checkboxes::commands(view, session));
     commands.push(reviews::show_all(view, session));
     commands.push(reviews::show_one(view, session));
     commands.extend(invalid_circles::commands(view, session));
@@ -3390,6 +3396,15 @@ fn worksheet(
                         rows
                     }
                 };
+                if editable {
+                    session.mounted::<dna_kit::checkboxes::Checkboxes>().drawn(move |at| {
+                        drawn_rows.try_with_untracked(|(_, rows)| {
+                            let row = rows.iter().find(|drawn| drawn.row == at.2 && (at.0, at.1) == (sheet.0, sheet.1))?;
+                            row.content.cell(at)?.mark.as_ref()?.checkbox
+                        })?
+                    });
+                }
+                let checkbox_font = StoredValue::new((normal_face.clone(), layout.scale));
                 // The cell an event happened in. Its row holds what it shows.
                 let hit = move |event: &leptos::web_sys::Event| {
                     let element = event.target()?.dyn_into::<leptos::web_sys::Element>().ok()?.closest("td[data-cell]").ok()??;
@@ -3407,7 +3422,10 @@ fn worksheet(
                         let shown = content.cell(merge.filter(|_| piece.is_some_and(|piece| piece.holds_anchor((row, column))))
                             .map_or(key, |merge| merge.0));
                         let link = editable.then(|| shown.and_then(|cell| cell.hyperlink.clone())).flatten();
-                        Some(CellHit { key, drawn: merged::extent(key, slot), merge, link, element })
+                        let on_checkbox = editable && shown.is_some_and(|cell| checkbox_font.with_value(|(face, scale)| {
+                            checkboxes::under(event, &element, cell, face.as_ref(), *scale)
+                        }));
+                        Some(CellHit { key, drawn: merged::extent(key, slot), merge, link, on_checkbox, element })
                     })
                 };
                 let page_bodies: std::sync::Arc<[Area]> = page_bodies.into();
@@ -3762,6 +3780,10 @@ fn worksheet(
                                 {marker.map(|kind| view! {
                                     <span class="dna-review-marker" role="img" aria-label=kind />
                                 })}
+                                // The cell draws the box itself. This says it to a screen reader.
+                                {cell.and_then(|cell| cell.mark.as_ref()?.checkbox).map(|ticked| view! {
+                                    <span class="dna-cell-checkbox" role="checkbox" aria-checked=ticked.to_string() aria-label="Checkbox" />
+                                })}
                             </td>
                         }.into_any());
                     }
@@ -3978,7 +4000,7 @@ fn worksheet(
                             }
                         }
                         on:click=move |event: leptos::ev::MouseEvent| {
-                            let Some(CellHit { key, drawn, merge, link: hyperlink, element }) = hit(&event) else { return };
+                            let Some(CellHit { key, drawn, merge, link: hyperlink, on_checkbox, element }) = hit(&event) else { return };
                             // A click in any pane selects the complete merge, like arrow navigation.
                             let select_drawn = move || match merge {
                                 Some(merge) => select_areas(session, merge.0, vec![merge]),
@@ -3994,8 +4016,15 @@ fn worksheet(
                             let on_arrow = editable && column_entries::on_arrow(&element, &event);
                             // A click made while the last change is still on its way takes effect after it, a filter
                             // arrow's too.
+                            let on_checkbox = on_checkbox && !event.shift_key() && !event.ctrl_key() && !event.meta_key();
                             let click_drawn = move || {
                                 select_drawn();
+                                if on_checkbox {
+                                    let _ = session.run(&Invocation {
+                                        command: CommandId::new(dna_kit::checkboxes::TOGGLE),
+                                        args: serde_json::json!(merge.map_or(key, |merge| merge.0)),
+                                    });
+                                }
                                 if on_arrow {
                                     column_entries::open_at(session, key);
                                 }
@@ -4042,7 +4071,7 @@ fn worksheet(
                                 }
                                 return;
                             }
-                            if on_arrow && session.mode() == InputMode::Ready {
+                            if (on_arrow || on_checkbox) && session.mode() == InputMode::Ready {
                                 click_drawn();
                                 return;
                             }
@@ -4065,8 +4094,9 @@ fn worksheet(
                             }
                         }
                         on:dblclick=move |event: leptos::ev::MouseEvent| {
-                            let Some(CellHit { key, drawn, .. }) = hit(&event) else { return };
-                            if editable && session.mode() != InputMode::Point {
+                            let Some(CellHit { key, drawn, on_checkbox, .. }) = hit(&event) else { return };
+                            // Its two clicks have ticked and cleared the checkbox.
+                            if editable && !on_checkbox && session.mode() != InputMode::Point {
                                 if let Some(direction) = selected_border(session, drawn, &event).filter(|_| !event.ctrl_key()) {
                                     let _ = session.run(&Invocation {
                                         command: CommandId::new(data_edge_command(direction, event.shift_key())),
