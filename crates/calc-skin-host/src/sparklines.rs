@@ -60,6 +60,7 @@ pub(crate) fn edit(host: &HostState, cell: CellKey, change: &SparklineEdit) -> R
             };
             SparklineChange::Paint { cell, part: point.map_or_else(|| "series".into(), part), color: crate::palette::style_color(&color)? }
         }
+        SparklineEdit::Style(style) => SparklineChange::Style { cell, style },
         SparklineEdit::Weight(points) => option("weight", &points.to_string()),
         SparklineEdit::Axis(on) => switch("axis", on),
         SparklineEdit::RightToLeft(on) => switch("rightToLeft", on),

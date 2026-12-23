@@ -592,6 +592,7 @@
   "grid.sparkline-negative-color": "Sets the color of the negative points of the groups of the selected sparklines. The argument is #RRGGBB.",
   "grid.sparkline-negative-points": "Shows or hides the negative points of the groups of the selected sparklines in a color of their own.",
   "grid.sparkline-right-to-left": "Plots the data of the groups of the selected sparklines from right to left, or from left to right again.",
+  "grid.sparkline-style": "Gives the groups of the selected sparklines the colors of a style of the Sparkline Style gallery. The argument is its place, from 1 to 36.",
   "grid.sparkline-switch": "Lets the groups of the selected sparklines show the columns of their data instead of the rows, or the rows again. Refused unless the data has as many rows as columns.",
   "grid.sparkline-ungroup": "Makes each selected sparkline a group of its own. The others stay in their groups.",
   "grid.sparkline-weight": "Sets the weight of the lines of the groups of the selected sparklines. The argument is a number of points from 0 to 1584.",
