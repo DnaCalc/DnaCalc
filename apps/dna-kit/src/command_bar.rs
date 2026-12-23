@@ -1599,15 +1599,16 @@ mod tests {
         let home = &tabs.iter().find(|tab| tab.label == "Home").unwrap().items;
         let split = |id: &str| remembering(home, id).map(|split| split.label.clone());
         assert_eq!(split("h-b-a").as_deref(), Some("Borders"));
-        assert_eq!(split("TabHome.GroupFont.BordersGallery.BordersMoreDialog"), None, "a dialog is opened again from the menu");
+        assert_eq!(split("h-b-m"), None, "a dialog is opened again from the menu");
         let sum = find(home, "TabHome.GroupEditingExcel.AutoSumMenu").unwrap();
-        assert_eq!(sum.children.iter().filter(|child| child.command.is_some()).count(), 5);
+        assert_eq!(sum.children.iter().filter(|child| child.command.is_some()).count(), 6);
+        assert!(find(home, "h-b-m").is_some());
         assert!(sum.children.iter().all(|child| split(&child.id).is_none()));
     }
 
     #[test]
     fn dc_coi23__more_colors_stands_after_the_colors() {
-        for place in ["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.FontColorPicker", "h-o-t"] {
+        for place in ["TabHome.GroupFont.CellFillColorPicker", "TabHome.GroupFont.FontColorPicker", "h-o-t", "h-b-i"] {
             let menu = resolved_node(place);
             let more: Vec<_> = menu.children.iter().enumerate().filter(|(_, child)| child.label.starts_with("More Colors")).map(|(at, _)| at).collect();
             assert_eq!(more, [menu.children.len() - 1], "{place}");
