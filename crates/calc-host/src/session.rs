@@ -1311,6 +1311,7 @@ impl HostSession {
             before: self.shown(),
             checkpoint: MacroCheckpoint {
                 model: self.host.model.clone(),
+                deleted: Default::default(),
                 axis_edits: self.host.axis_edits.clone(),
                 calc_mode: self.host.options.calc_mode,
                 enable_events: self.workbook_events_enabled(),
@@ -1321,11 +1322,12 @@ impl HostSession {
 
     /// The macro ended, whether it finished, failed or was given up: what it changed is one step.
     pub fn end_macro_history(&mut self, begun: MacroHistory, run: String, procedure: &str) {
-        let MacroHistory { stamp, before, checkpoint } = begun;
+        let MacroHistory { stamp, before, mut checkpoint } = begun;
         // A macro the person started returns ScreenUpdating to True when it ends (Excel 16.0.20625: an OnTime
         // macro does; a COM Application.Run does not, and does not come through here). dc-x13zl.
         self.set_screen_updating(true);
-        let writes = self.history.end_macro();
+        let mut writes = self.history.end_macro();
+        checkpoint.deleted = writes.take_deleted(&self.host.engine);
         let after = self.host.skin_stamp();
         let kind = match (after.model != stamp.model, after.view != stamp.view) {
             (false, false) => return,
@@ -3495,6 +3497,9 @@ impl HostSession {
                 CellEdit::Tables(_) | CellEdit::Styles(_) | CellEdit::SetFormat { .. }
             )
         });
+        if self.host.calc_mode() == calc_doc::CalcMode::Manual {
+            self.history.keep_shown(&self.host.engine, edits);
+        }
         let base = self.host.revision();
         let committed =
             dispatch_slice(&mut self.host, base, edits).map_err(IntentError::Command)?;
@@ -3710,7 +3715,7 @@ impl HostSession {
                     self.history.restore_undo(step);
                     return Err(IntentError::MacroCheckpointRequired(label));
                 }
-                self.restore_history_model(saved.model, saved.axis_edits, None, &Default::default(), receipt)
+                self.restore_history_model(saved.model, saved.axis_edits, None, &saved.deleted, receipt)
                     .map(|()| {
                         self.host.options.calc_mode = saved.calc_mode;
                         self.set_workbook_events_enabled(saved.enable_events);

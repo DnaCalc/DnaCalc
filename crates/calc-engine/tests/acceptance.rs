@@ -5105,6 +5105,46 @@ fn dc_o2rgq__an_input_cell_that_holds_a_formula_takes_the_tables_value() {
     }
 }
 
+/// A table's formula reaches the input cell through INDIRECT and OFFSET: the first calculation gives what
+/// typing the values gives, as in Excel 16.0.20625 (D3 is 3 and D4 is 5; dc-2p221).
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2p221__a_table_whose_formula_reaches_the_input_through_indirect_is_right_at_once() {
+    use calc_doc_model::{DataTable, DataTableInputs};
+    let mut ids: IdAllocator<SheetId> = IdAllocator::new();
+    let s = ids.issue().unwrap();
+    let c = |row, column| CellKey::new(s, row, column).unwrap();
+    let root = l3_root(
+        &[(s, "DT")],
+        vec![
+            (c(1, 1), number(5.0)),
+            (c(1, 2), formula("INDIRECT(\"A1\")*2")),
+            (c(2, 4), formula("B1+1")),
+            (c(3, 3), number(1.0)),
+            (c(4, 3), number(2.0)),
+            // Two such steps, the second over a range, in a formula after the table.
+            (c(2, 5), formula("G9")),
+            (c(9, 7), formula("SUM(OFFSET(H8,1,0,3,1))+F1")),
+            (c(10, 8), formula("SUM(INDIRECT(\"B\"&1))")),
+            (c(1, 6), formula("INDIRECT(\"Z1\")")),
+            (c(1, 26), number(100.0)),
+            // The input is met only by a branch the substitution takes.
+            (c(2, 6), formula("IF(A1<3,INDIRECT(\"H10\"),0)")),
+        ],
+        Definitions::new(vec![], vec![], vec![], []).with_data_tables(vec![
+            DataTable::new(area(s, 3, 4, 4, 6), DataTableInputs::Column(c(1, 1))).unwrap(),
+        ]),
+    );
+    let mut state = EngineState::new(&root);
+    recalc(&mut state, &root, &mut Unobserved);
+    for (row, input) in [(3, 1.0), (4, 2.0)] {
+        let wanted = [2.0 * input + 1.0, 2.0 * input + 100.0, 2.0 * input];
+        for (column, wanted) in (4..).zip(wanted) {
+            assert_eq!(l1_value(&state, c(row, column)), CalcValue::number(wanted), "row {row}, column {column}");
+        }
+    }
+}
+
 /// A substituted branch reads, through INDIRECT, a formula ordered after the table: each table
 /// cell that takes the branch waits for it once and is then evaluated again (dc-o2rgq: sharing
 /// the affected formulas between the cells changes neither the waits nor their number).

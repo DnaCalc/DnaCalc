@@ -145,14 +145,14 @@ pub(super) fn output_name_form(
 ) -> impl IntoView {
     let name = NodeRef::<leptos::html::Input>::new();
     view! {
-        <form class="dna-notebook-tools" on:submit=move |event| {
+        <form class="dna-notebook-tools dna-notebook-name" on:submit=move |event| {
             event.prevent_default();
             if let Some(name) = name.get_untracked() {
                 super::commands::invoke(state.session, "notebook.focus", id);
                 super::commands::invoke(state.session, "notebook.name-output", name.value());
             }
         }>
-            <label>"Output name" <input type="text" value=current.unwrap_or_default() node_ref=name /></label>
+            <label>"Name " <input type="text" value=current.unwrap_or_default() node_ref=name /></label>
             <button type="submit" data-command="notebook.name-output">"Save name"</button>
         </form>
     }
