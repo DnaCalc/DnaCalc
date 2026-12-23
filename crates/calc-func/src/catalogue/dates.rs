@@ -392,14 +392,14 @@ ported_shared_family! {
         out(s, k::datedif(start, end, unit))
     }
     12 datevalue_fn |s, a, sv| {
-        let reading = super::text_format::read_value(s, a, 0)?;
+        let reading = super::text_format::read_date(s, a, 0)?;
         match reading {
             crate::value_text::Reading::DateTime(serial) => s.number(serial.floor()),
             crate::value_text::Reading::Number(_) => fail(W::Value),
         }
     }
     13 timevalue_fn |s, a, sv| {
-        let reading = super::text_format::read_value(s, a, 0)?;
+        let reading = super::text_format::read_date(s, a, 0)?;
         match reading {
             crate::value_text::Reading::DateTime(serial) => s.number(serial - serial.floor()),
             crate::value_text::Reading::Number(_) => fail(W::Value),

@@ -213,7 +213,6 @@ fn read_number(text: &str, host: &FormatProfile) -> Option<f64> {
     let spacing: &[char] = match host.currency_spacing {
         CurrencySpacing::None => &[],
         CurrencySpacing::Space => &[' '],
-        CurrencySpacing::NarrowNoBreakSpace => &['\u{202f}'],
     };
     let currency = Some(host.currency_symbol).filter(|symbol| !symbol.is_empty());
     let (before, after) = match host.currency_placement {

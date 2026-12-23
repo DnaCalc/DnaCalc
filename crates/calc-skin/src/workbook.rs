@@ -354,6 +354,8 @@ pub enum WorkbookQuery {
     TableStyles { at: Key },
     /// The cell styles that a cell can have. New in 1.27.
     CellStyles { at: Key },
+    /// The cells of the visible worksheets that have a comment or a note. New in 1.32.
+    ReviewedCells,
     /// What the workbook's file states of it as a document: title, author, dates. New in 1.14.
     Properties,
     /// What Page Setup shows for a worksheet: every setting, with Excel's default where the
@@ -621,6 +623,9 @@ pub struct WorkbookSummary {
     /// How the workbook's structure is protected; `None` when it is not. New in 1.20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub structure: Option<crate::StructureProtection>,
+    /// When the workbook calculates by itself. New in 1.30.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub calculation: Option<CalculationMode>,
     pub edited: bool,
     pub layout_edited: bool,
     pub date1904: bool,
@@ -630,6 +635,15 @@ pub struct WorkbookSummary {
     #[serde(default)]
     pub pending_proposals: u64,
     pub capabilities: Capabilities,
+}
+
+/// When the workbook calculates by itself. New in 1.30.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CalculationMode {
+    Automatic,
+    /// Excel's Partial: every change but those of data tables.
+    ExceptTables,
+    Manual,
 }
 
 /// Authored changes compared with the open workbook.
@@ -919,6 +933,19 @@ impl WorkbookCell {
     pub fn display_fill(&self) -> Option<[u8; 3]> {
         self.conditional_fill.or(self.solid_fill)
     }
+}
+
+/// The cells with a comment or a note, sheet by sheet in tab order and row by row.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewedCells {
+    pub cells: Vec<ReviewedCell>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewedCell {
+    pub at: Key,
+    /// A comment with replies; otherwise a note.
+    pub threaded: bool,
 }
 
 /// The root and replies in worksheet order. An oversized conversation retains its marker
@@ -1350,6 +1377,32 @@ pub enum ModelChange {
         at: Key,
         style: String,
     },
+    /// The table entries of Home's Insert and Delete menus, on the rows and columns that `selected` covers. New in 1.30.
+    ShiftTable {
+        selected: Area,
+        shift: TableShift,
+    },
+    /// Insert > Charts: a new chart over the selected cells (the current region of a single cell), in the middle of
+    /// `shown`, the cells the window shows. New in 1.32.
+    InsertChart {
+        selected: Area,
+        chart: ChartChoice,
+        shown: Area,
+    },
+    /// Insert > Sparklines: a sparkline in each cell of `cells` (one row or one column) over its own row or column of
+    /// `data`. New in 1.32.
+    InsertSparklines {
+        data: Area,
+        cells: Area,
+        kind: SparklineKind,
+    },
+    /// Data > What-If Analysis > Goal Seek: `changing` gets the number with which the formula in `target` gives `goal`,
+    /// a number as a person types it. Refused when none is found. New in 1.32.
+    GoalSeek {
+        target: Key,
+        goal: String,
+        changing: Key,
+    },
     /// Cell Styles: the cells get the cell style `style`. New in 1.27.
     ApplyCellStyle {
         areas: Vec<Area>,
@@ -1641,6 +1694,84 @@ pub enum PasteArithmetic {
     Divide,
 }
 
+/// The charts Insert > Charts offers that a workbook can hold and save.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChartChoice {
+    Column,
+    ColumnStacked,
+    ColumnPercent,
+    Bar,
+    BarStacked,
+    BarPercent,
+    Line,
+    LineStacked,
+    LinePercent,
+    Area,
+    AreaStacked,
+    AreaPercent,
+    Pie,
+    Doughnut,
+    Scatter,
+    /// Columns, with the last series as a line on a secondary axis.
+    Combo,
+}
+
+/// What happens to the rows or columns of a table. The rest of the table's cells move, not the whole worksheet's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TableShift {
+    /// As many rows or columns as are selected, before them.
+    RowsAbove,
+    ColumnsLeft,
+    /// One row after the last data row, one column after the last.
+    RowBelow,
+    ColumnRight,
+    DeleteRows,
+    DeleteColumns,
+}
+
+impl TableShift {
+    /// The cells that go or are added when `selected` lies in the table `whole` with the data rows `data`.
+    /// `None` where Excel does not offer it.
+    pub fn cells(self, selected: Area, (whole, data): &(Area, Option<Area>)) -> Option<Area> {
+        let data = (*data)?;
+        let ends = |area: Area| {
+            let Area(a, b) = area;
+            ((a.2.min(b.2), a.2.max(b.2)), (a.3.min(b.3), a.3.max(b.3)))
+        };
+        let ((top, bottom), (left, right)) = ends(selected);
+        let ((whole_top, whole_bottom), (first, last)) = ends(*whole);
+        let ((data_top, data_bottom), _) = ends(data);
+        let in_columns = first <= left && right <= last;
+        let on_rows = in_columns && data_top <= top && bottom <= data_bottom;
+        let on_columns = in_columns && whole_top <= top && bottom <= whole_bottom;
+        if (selected.0.0, selected.0.1) != (whole.0.0, whole.0.1) {
+            return None;
+        }
+        let across = |top, bottom| Area(Key(whole.0.0, whole.0.1, top, first), Key(whole.0.0, whole.0.1, bottom, last));
+        let down = |left, right| Area(Key(whole.0.0, whole.0.1, whole_top, left), Key(whole.0.0, whole.0.1, whole_bottom, right));
+        match self {
+            Self::RowsAbove if on_rows => Some(across(top, bottom)),
+            Self::RowBelow if on_rows && bottom == data_bottom => Some(across(bottom + 1, bottom + 1)),
+            Self::DeleteRows if on_rows && bottom - top < data_bottom - data_top => Some(across(top, bottom)),
+            Self::ColumnsLeft if on_columns => Some(down(left, right)),
+            Self::ColumnRight if on_columns && right == last => Some(down(right + 1, right + 1)),
+            Self::DeleteColumns if on_columns && right - left < last - first => Some(down(left, right)),
+            _ => None,
+        }
+    }
+
+    /// Whether the change adds cells. Otherwise it takes them away.
+    pub fn inserts(self) -> bool {
+        !matches!(self, Self::DeleteRows | Self::DeleteColumns)
+    }
+
+    /// Whether it is about rows. Otherwise it is about columns.
+    pub fn rows(self) -> bool {
+        matches!(self, Self::RowsAbove | Self::RowBelow | Self::DeleteRows)
+    }
+}
+
 /// The Insert dialog's four choices.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InsertShift {
@@ -1797,6 +1928,8 @@ pub enum ModelProperty {
     PivotCache,
     Charts,
     Shapes,
+    /// New in 1.32.
+    Sparklines,
     /// The workbook's sheet order, a deleted sheet or a sheet's visibility (the tab menu).
     Worksheets,
 }
@@ -1821,6 +1954,8 @@ pub enum ModelPropertyDiff {
         before: Option<u32>,
         after: Option<u32>,
     },
+    /// Format Cells gives this area a number format. New in 1.31.
+    NumberFormat { area: Area, code: String },
     Scope { source: SourceRef, property: ModelProperty },
 }
 
@@ -2015,6 +2150,8 @@ pub enum Operation {
     /// Recalculate the workbook with execution observation on for this command.
     CalculateObserved,
     CancelCalculation,
+    /// Formulas > Calculation Options. New in 1.30.
+    SetCalculation(CalculationMode),
     ToggleGridlines { workbook: WorkbookId, sheet: Sheet },
     /// Show or hide the sheet view's row and column headings. New in 1.24.
     ToggleHeadings { workbook: WorkbookId, sheet: Sheet },

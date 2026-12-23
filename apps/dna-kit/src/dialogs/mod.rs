@@ -12,15 +12,18 @@ pub mod fill_series;
 pub mod find_replace;
 pub mod format_cells;
 pub mod go_to;
+mod goal_seek;
 pub mod highlight_rules;
 pub mod hyperlink;
 pub mod insert_delete;
+pub(crate) mod insert_function;
 pub mod merge;
 pub mod create_table;
 pub mod outline_group;
 pub mod number_format;
 pub mod page_setup;
 mod paste_name;
+pub mod sparklines;
 pub mod protection;
 pub mod review;
 pub mod sheet_tabs;
@@ -83,6 +86,12 @@ pub const FAMILIES: &[&Family] = &[
     &sheet_tabs::TAB_COLOR_FAMILY,
     &colors::FILL,
     &colors::FONT,
+    &colors::BORDER,
+    &insert_function::FAMILY,
+    &goal_seek::FAMILY,
+    &sparklines::FAMILIES[0],
+    &sparklines::FAMILIES[1],
+    &sparklines::FAMILIES[2],
 ];
 
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
@@ -95,6 +104,7 @@ pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand>
     commands.extend(sort_dialog::commands(view, session));
     commands.extend(page_setup::page_commands(view, session));
     commands.push(find_replace::repeat_command(view, session));
+    commands.push(crate::functions::command(view, session));
     commands.extend(name_manager::commands(view, session));
     commands.extend(scenario_manager::commands(view, session));
     commands.extend(sheet_tabs::commands(view, session));

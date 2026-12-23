@@ -138,9 +138,47 @@ pub enum ChartKind {
     Other(String),
 }
 
+pub use calc_doc_model::ChartAxis;
+
+/// A fill and an outline as they are drawn, colors resolved to `RRGGBB`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PaintView {
+    /// The color the file states.
+    pub fill: Option<String>,
+    /// Nothing is filled: what lies behind shows through.
+    pub no_fill: bool,
+    /// The outline's color the file states.
+    pub line: Option<String>,
+    /// No outline is drawn.
+    pub no_line: bool,
+    /// The outline's width in pixels at 96 dots per inch.
+    pub width: Option<f64>,
+    /// The outline's `a:prstDash`.
+    pub dash: Option<String>,
+}
+
+/// The markers of a line or scatter series.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MarkerView {
+    /// `circle`, `square`, `diamond`, `triangle`, `x`, `star`, `plus`, `dot` or `dash`.
+    pub symbol: String,
+    /// The marker's size in pixels at 96 dots per inch.
+    pub size: f64,
+    /// Its own fill and outline.
+    pub paint: PaintView,
+}
+
 /// One series as the chart shows it now.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SeriesView {
+    /// A bar's or an area's fill and border, or a line's line.
+    pub paint: PaintView,
+    /// The points of a line or scatter series that are marked; `None` for a bare line.
+    pub marker: Option<MarkerView>,
+    /// The line is a curve through its points.
+    pub smooth: bool,
+    /// The points painted by themselves, by index.
+    pub points: Vec<(usize, PaintView)>,
     /// Display name resolved for the series.
     pub name: String,
     /// The categories (a scatter's X values), one per point; `None` for a blank.
@@ -235,8 +273,11 @@ pub struct ChartView {
     pub legend: Option<String>,
     /// Plots in chart display order.
     pub plots: Vec<PlotView>,
-    /// Axis definitions referenced by the plots.
+    /// Axis definitions referenced by the plots, the colors of their lines and gridlines resolved to `RRGGBB`.
     pub axes: Vec<calc_doc_model::ChartAxis>,
+    /// The fill and outline of the whole chart and of its plot area.
+    pub area_paint: PaintView,
+    pub plot_paint: PaintView,
     /// Workbook format profile used to render explicit axis labels.
     pub format_profile: calc_fml::FormatProfile,
     /// Workbook date system used to interpret serial dates.
@@ -382,6 +423,35 @@ impl HostState {
             let rgb = u32::from_str_radix(&base, 16).ok()?;
             Some(format!("{:06X}", crate::shape_colour::modify(rgb, &modifiers).rgb))
         };
+        let resolved = |colour: &Option<String>| -> Option<String> {
+            let colour = colour.as_deref()?;
+            if colour.len() == 6 && colour.bytes().all(|b| b.is_ascii_hexdigit()) {
+                Some(colour.to_ascii_uppercase())
+            } else {
+                scheme(colour)
+            }
+        };
+        let painted = |paint: &calc_doc_model::ChartPaint| PaintView {
+            fill: resolved(&paint.fill),
+            no_fill: paint.no_fill,
+            line: resolved(&paint.line),
+            no_line: paint.no_line,
+            width: paint.width.map(|emu| f64::from(emu) / 9525.),
+            dash: paint.dash.clone(),
+        };
+        // What this session changed is in the older fields, and counts before the paint read from the file.
+        let framed = |paint: &calc_doc_model::ChartPaint, fill: &Option<String>, border: &calc_doc_model::ChartBorder| {
+            let read = painted(paint);
+            let no_line = border.none || read.no_line && *border == Default::default();
+            PaintView {
+                no_fill: read.no_fill && fill.is_none(),
+                fill: resolved(fill).or(read.fill),
+                line: resolved(&border.color).or(read.line).filter(|_| !no_line),
+                no_line,
+                width: border.width.filter(|_| !no_line).map(|emu| f64::from(emu) / 9525.),
+                dash: border.dash.clone().filter(|_| !no_line),
+            }
+        };
         let origin = CellKey::new(sheet, 1, 1).expect("A1 is a cell");
         let mut views = Vec::new();
         let mut unread = read.unread;
@@ -526,6 +596,7 @@ impl HostState {
                                 let color = series
                                     .fill
                                     .as_deref()
+                                    .or(series.paint.fill.as_deref())
                                     .and_then(|fill| {
                                         if fill.len() == 6
                                             && fill.chars().all(|c| c.is_ascii_hexdigit())
@@ -588,7 +659,36 @@ impl HostState {
                                 } else {
                                     Vec::new()
                                 };
+                                let paint = framed(&series.paint, &series.fill, &series.line);
+                                // Excel's automatic markers, in the order it gives them to the series.
+                                const SYMBOLS: [&str; 9] =
+                                    ["diamond", "square", "triangle", "x", "star", "circle", "plus", "dot", "dash"];
+                                let marked = match plot.kind.as_str() {
+                                    "lineChart" => plot.markers || series.marker.is_some(),
+                                    "scatterChart" => true,
+                                    _ => false,
+                                };
+                                let own = series.marker.clone().unwrap_or_default();
+                                let marker = (marked && own.symbol.as_deref() != Some("none")).then(|| MarkerView {
+                                    symbol: own.symbol.clone().filter(|s| s != "auto" && s != "picture")
+                                        .unwrap_or_else(|| SYMBOLS[series.index as usize % SYMBOLS.len()].into()),
+                                    size: f64::from(own.size.unwrap_or(7).clamp(2, 72)) * 96. / 72.,
+                                    paint: painted(&own.paint),
+                                });
                                 Some(SeriesView {
+                                    paint: PaintView {
+                                        // The series' color is said once, and a line's own color is that one.
+                                        fill: None,
+                                        // An outline of no stated width in the series' own color does not show.
+                                        line: paint.line.filter(|line| {
+                                            !matches!(plot.kind.as_str(), "lineChart" | "scatterChart")
+                                                && (paint.width.is_some() || *line != color)
+                                        }),
+                                        ..paint
+                                    },
+                                    marker,
+                                    smooth: series.smooth,
+                                    points: series.points.iter().map(|(at, paint)| (*at as usize, painted(paint))).collect(),
                                     labels,
                                     label_values,
                                     // A custom amount (dc-zjsg.6) as its cells hold it now, in its data's cache.
@@ -619,7 +719,7 @@ impl HostState {
                                     outer_levels: series.outer_levels.clone(),
                                     value_labels,
                                     color,
-                                    explicit_color: series.fill.is_some(),
+                                    explicit_color: series.fill.is_some() || series.paint.fill.is_some(),
                                     cached,
                                 })
                             })
@@ -647,6 +747,8 @@ impl HostState {
                 place,
                 title,
                 legend: chart.legend.clone(),
+                area_paint: framed(&chart.area_paint, &chart.area_fill, &chart.area_border),
+                plot_paint: framed(&chart.plot_paint, &chart.plot_fill, &chart.plot_border),
                 plots,
                 palette: palette.clone(),
                 element_text: chart
@@ -690,6 +792,13 @@ impl HostState {
                         !(a.kind == "serAx" && chart.plots.iter().any(|p| p.kind.contains("3D")))
                     })
                     .cloned()
+                    .map(|mut axis| {
+                        axis.line_color = axis.line_color.take().or_else(|| resolved(&axis.paint.line));
+                        for lines in [&mut axis.major_gridlines, &mut axis.minor_gridlines].into_iter().flatten() {
+                            lines.line = resolved(&lines.line);
+                        }
+                        axis
+                    })
                     .collect(),
                 format_profile: self.entry_environment().profile.unwrap_or_else(|| {
                     calc_func::locale::format_profile(calc_func::locale::LocaleId::EnUs)
@@ -2743,6 +2852,11 @@ fn make_series(
             trendlines: Vec::new(),
             error_bars: Vec::new(),
             labels: None,
+            // Excel's own scatter chart has no line between its points.
+            paint: calc_doc_model::ChartPaint { no_line: scatter, ..Default::default() },
+            marker: None,
+            smooth: false,
+            points: Vec::new(),
         });
     }
     Ok(series)
@@ -2816,6 +2930,73 @@ pub(crate) fn prepare_create_empty(
     }
     editable(host, sheet, &fail)?;
     assemble(host, sheet, kind, Vec::new(), 0, false, new, &fail)
+}
+
+/// Insert > Charts: a chart of `kind` over `selected`, made in one step as `Shapes.AddChart2` makes it (a title, a
+/// legend once there is data, the default 360 by 216 points) in the middle of the cells `shown`. Without data at the
+/// selection the chart is empty.
+pub(crate) fn prepare_insert(
+    host: &HostState,
+    selected: calc_value::GridArea,
+    kind: &str,
+    shown: calc_value::GridArea,
+) -> Result<Vec<crate::CellEdit>, String> {
+    let fail = |s: &str| s.to_owned();
+    let sheet = selected.sheet();
+    editable(host, sheet, &fail)?;
+    // Whole rows and columns stand for their used part.
+    let whole = selected.row_count() == calc_value::MAX_ROWS || selected.column_count() == calc_value::MAX_COLUMNS;
+    let selected = if whole { host.used_area(sheet).and_then(|used| used.intersection(selected)) } else { Some(selected) };
+    let mut series = Vec::new();
+    let mut categories = false;
+    if let Some(area) = selected.and_then(|area| crate::chart_source::data_region(host, area)) {
+        let layout = crate::chart_source::source_layout(host, area, None, None);
+        categories = layout.categories > 0;
+        let scatter = kind == "scatter";
+        series = make_series(host, area, scatter, layout.rows, layout.headers, layout.categories, &fail)?;
+        if scatter && !categories {
+            return Err("Select X values beside the Y values for a scatter chart.".into());
+        }
+    }
+    for (id, one) in (0..).zip(series.iter_mut()) {
+        one.unique_id = Some(id);
+    }
+    let combo = kind.starts_with("combo");
+    if combo && series.len() < 2 {
+        return Err("Select at least two series for a combination chart.".into());
+    }
+    let next = series.len() as u32;
+    // The first series alone shows in a pie or doughnut, which keeps the others (Excel Q17).
+    let count = if combo { next } else { 0 };
+    let corner = |at: CellKey, end: u32| DrawingPoint { row: at.row() - 1 + end, column: at.column() - 1 + end, ..Default::default() };
+    let (left, top, width, height) = host.anchor_rectangle(
+        sheet,
+        &ChartAnchor::TwoCell { from: corner(shown.first(), 0), to: corner(shown.last(), 1) },
+    );
+    let (chart_width, chart_height) = (360.0, 216.0);
+    let left = left + ((width - chart_width) / 2.0).max(0.0);
+    let top = top + ((height - chart_height) / 2.0).max(0.0);
+    let legend = next > 0;
+    assemble(
+        host,
+        sheet,
+        kind,
+        series,
+        count,
+        categories,
+        NewChart {
+            anchor: ChartAnchor::TwoCell {
+                from: host.point_at(sheet, left, top),
+                to: host.point_at(sheet, left + chart_width, top + chart_height),
+            },
+            drawing_id: Some(host.next_drawing_id(sheet)),
+            unique_start: next,
+            title: Some("Chart Title".into()),
+            auto_title_deleted: false,
+            legend,
+        },
+        &fail,
+    )
 }
 
 /// Whether the file the workbook was opened from holds the chart part (on any sheet).
@@ -2975,9 +3156,11 @@ fn assemble(
     use calc_doc_model::{Chart, ChartAxis, ChartPlot};
     // UI30 P10: `column-percent`, `bar-percent`, `line-percent` and `area-percent` are the
     // 100% stacked plots (grouping percentStacked) of the same kinds.
-    let (kind, percent) = match kind.strip_suffix("-percent") {
-        Some(base @ ("column" | "bar" | "line" | "area")) => (base, true),
-        _ => (kind, false),
+    // `-stacked` puts each series on those before it (grouping stacked).
+    let (kind, percent, stacked) = match kind.rsplit_once('-') {
+        Some((base @ ("column" | "bar" | "line" | "area"), "percent")) => (base, true, false),
+        Some((base @ ("column" | "bar" | "line" | "area"), "stacked")) => (base, false, true),
+        _ => (kind, false, false),
     };
     let (plot_kind, dir) = match kind {
         "column" | "combo" | "combo-three" | "combo-column-area" => ("barChart", Some("col")),
@@ -3044,6 +3227,10 @@ fn assemble(
     if kind == "scatter" {
         axes[0].cross_between = Some("between".into());
     }
+    // Excel gives the primary value axes major gridlines, and no others.
+    for axis in axes.iter_mut().filter(|axis| axis.kind == "valAx") {
+        axis.major_gridlines = Some(Default::default());
+    }
     if combo {
         // Excel (UI28 combos-created.xlsx): the secondary value axis, then the deleted secondary
         // category axis at the bottom.
@@ -3070,6 +3257,8 @@ fn assemble(
         grouping: (!pie && kind != "scatter").then(|| {
             if percent {
                 "percentStacked"
+            } else if stacked {
+                "stacked"
             } else if plot_kind == "barChart" {
                 "clustered"
             } else {
@@ -3083,7 +3272,7 @@ fn assemble(
         series,
         axis_ids: if pie { Vec::new() } else { vec![1, 2] },
         bar_gap: if plot_kind == "barChart" { 150 } else { 0 },
-        bar_overlap: if percent && plot_kind == "barChart" { 100 } else { 0 },
+        bar_overlap: if (percent || stacked) && plot_kind == "barChart" { 100 } else { 0 },
         ..ChartPlot::default()
     }];
     if kind == "combo-three" {
@@ -3176,6 +3365,8 @@ fn assemble(
         text_style: Default::default(),
         element_text: Default::default(),
         area_fill: None,
+        area_paint: Default::default(),
+        plot_paint: Default::default(),
         plot_fill: None,
         area_border: Default::default(),
         plot_border: Default::default(),
@@ -3550,6 +3741,8 @@ pub(crate) fn prepare_series_style(
         return Ok(Vec::new());
     }
     series.fill = fill.clone();
+    // What the file painted it with no longer counts.
+    (series.paint.fill, series.paint.no_fill) = (None, false);
     // The writer paints a stated outline colour with the series colour; the model says the same.
     if let (Some(fill), Some(_)) = (fill, series.line.color.as_ref())
         && !series.line.none
@@ -3591,6 +3784,7 @@ pub(crate) fn prepare_series_border(
         return Ok(Vec::new());
     }
     series.line = border;
+    (series.paint.line, series.paint.no_line) = (None, false);
     host.loaded()
         .check_chart_properties(sheet, chart)
         .map_err(|e| e.to_string())?;

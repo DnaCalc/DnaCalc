@@ -1709,6 +1709,83 @@ fn prepare_one(
                     edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
                     filter_sheets.insert(at.sheet());
                 }
+                ModelChange::ShiftTable { selected, shift } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Insert or delete table rows or columns as one workbook change"));
+                    }
+                    let first = grid_area(*selected)?.first();
+                    let held = state.session(); let host = held.host();
+                    let table = host.model().definitions().tables().iter().find(|table| table.area.contains(first));
+                    let cells = table.and_then(|table| shift.cells(*selected, &crate::query::table_bounds(table)))
+                        .ok_or_else(|| Refusal::Excel { reason: "Select data rows or columns of one table.".into() })?;
+                    let (cells, part) = (grid_area(cells)?, table.expect("a table").part.clone());
+                    let change = match (shift.rows(), shift.inserts()) {
+                        (true, insert) => calc_host::TableChange::ShiftRow { part, cells, insert },
+                        (false, true) => calc_host::TableChange::InsertColumn { part, cells },
+                        (false, false) => calc_host::TableChange::DeleteColumn { part, cells },
+                    };
+                    let command = calc_host::WorkbookCommand::Table { revision: base.model.0, change };
+                    edits.extend(held.prepare_workbook_command(command).map_err(refusal)?);
+                    let end = if shift.rows() {
+                        CellKey::new(cells.sheet(), calc_host::value::MAX_ROWS, cells.last().column())
+                    } else {
+                        CellKey::new(cells.sheet(), cells.last().row(), calc_host::value::MAX_COLUMNS)
+                    };
+                    let tail = end.ok().and_then(|end| GridArea::new(cells.first(), end).ok())
+                        .ok_or_else(|| invalid("Invalid worksheet area"))?;
+                    areas.push(tail);
+                    ranges_with_metadata.push(tail);
+                    filter_sheets.insert(cells.sheet());
+                }
+                ModelChange::InsertChart { selected, chart, shown } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Insert a chart as one workbook change"));
+                    }
+                    let (selected, shown) = (grid_area(*selected)?, grid_area(*shown)?);
+                    if selected.sheet() != shown.sheet() {
+                        return Err(invalid("The chart's data and its place are on one worksheet"));
+                    }
+                    let kind = serde_json::to_value(chart).ok()
+                        .and_then(|name| name.as_str().map(str::to_owned))
+                        .expect("a chart choice is a name");
+                    let prepared = state.session().prepare_new_chart(selected, &kind, shown)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(prepared);
+                    areas.push(selected);
+                }
+                ModelChange::GoalSeek { target, goal, changing } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Seek a goal as one workbook change"));
+                    }
+                    let (target, changing) = (cell(*target)?, cell(*changing)?);
+                    rules(&state.session(), changing)?;
+                    let prepared = state.session().prepare_goal_seek(target, goal, changing)
+                        .map_err(|reason| Refusal::Excel { reason })?;
+                    edits.extend(prepared);
+                    areas.push(GridArea::cell(changing));
+                }
+                ModelChange::InsertSparklines { data, cells, kind } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Insert sparklines as one workbook change"));
+                    }
+                    let (data, cells) = (grid_area(*data)?, grid_area(*cells)?);
+                    let kind = match kind {
+                        calc_skin::SparklineKind::Line => None,
+                        calc_skin::SparklineKind::Column => Some("column".into()),
+                        calc_skin::SparklineKind::WinLoss => Some("stacked".into()),
+                    };
+                    let command = calc_host::WorkbookCommand::Sparkline {
+                        sheet: cells.sheet(),
+                        revision: base.model.0,
+                        change: calc_host::SparklineChange::AddGroup { data, cells, kind },
+                    };
+                    edits.extend(state.session().prepare_workbook_command(command).map_err(refusal)?);
+                    areas.push(cells);
+                }
                 ModelChange::ApplyCellStyle { areas: selected, style } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -2366,6 +2443,13 @@ fn prepare_one(
         }.map_err(refusal)?;
         if !ranges_with_metadata.is_empty() {
             properties.extend(range_properties(&before, &after, &ranges_with_metadata, &edits));
+            if before.definitions().styles() != after.definitions().styles() {
+                properties.extend(request.changes.iter().flat_map(|change| match change {
+                    Change::Model(ModelChange::FormatCells { areas, format }) => format.number_format.iter()
+                        .flat_map(|code| areas.iter().map(|&area| ModelPropertyDiff::NumberFormat { area, code: code.clone() })).collect(),
+                    _ => Vec::new(),
+                }));
+            }
         }
         properties.extend(names.into_iter().filter_map(|name| name.diff(&after)));
         properties.extend(axis_properties(&before, &after, &edits));
@@ -2435,6 +2519,21 @@ fn prepare_one(
         properties.push(ModelPropertyDiff::WorksheetInserted { sheet, name });
     }
     for edit in &edits {
+        // What an axis change does to the charts is listed with the axis (`axis_properties`).
+        let drawn = match edit {
+            CellEdit::Charts { sheet, .. } => Some((*sheet, ModelProperty::Charts)),
+            CellEdit::Sparklines { sheet, .. } => Some((*sheet, ModelProperty::Sparklines)),
+            _ => None,
+        };
+        if let Some((sheet, property)) = drawn {
+            let (old, new) = (before.definitions(), after.definitions());
+            let scope = ModelPropertyDiff::Scope { source: SourceRef::Sheet(Sheet::of(sheet)), property };
+            if (old.charts(sheet) != new.charts(sheet) || old.sparklines(sheet) != new.sparklines(sheet))
+                && !properties.contains(&scope)
+            {
+                properties.push(scope);
+            }
+        }
         if let CellEdit::Sheet(calc_doc_model::SheetEdit::Rename { sheet, .. }) = edit
             && let (Some(prior), Some(next)) = (before.sheet_by_id(*sheet), after.sheet_by_id(*sheet))
             && prior.name().text() != next.name().text()

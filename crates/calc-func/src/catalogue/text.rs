@@ -1,7 +1,6 @@
 //! The text family fragment: the concatenation operator and its kernel.
 
 use crate::call::{EvalServices, FunctionFault};
-use crate::coerce;
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{CalcValue, CoreRef, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText};
 
@@ -60,8 +59,8 @@ fn joined(site: &Site<'_>, arguments: &[CalcValue], lotus: bool) -> Step<CalcVal
     {
         return Err(Exit::Error(crate::value::WorksheetErrorCode::Value));
     }
-    let left = site.argument(0, coerce::text(&arguments[0]))?;
-    let right = site.argument(1, coerce::text(&arguments[1]))?;
+    let left = site.text(0, &arguments[0])?;
+    let right = site.text(1, &arguments[1])?;
     let mut units = Vec::with_capacity(left.len() + right.len());
     units.extend_from_slice(&left);
     units.extend_from_slice(&right);

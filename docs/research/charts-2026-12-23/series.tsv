@@ -1,0 +1,69 @@
+chart	title	series	axis_group	marker_style	marker_size	smooth	line_weight_pt	line_rgb
+1a	1a line, twelve series, plot has c:marker	S1	1	-4105	9	False	3.0	0f4e6a
+1a	1a line, twelve series, plot has c:marker	S2	1	-4105	9	False	3.0	c05c27
+1a	1a line, twelve series, plot has c:marker	S3	1	-4105	9	False	3.0	13571c
+1a	1a line, twelve series, plot has c:marker	S4	1	-4105	9	False	3.0	0a82b0
+1a	1a line, twelve series, plot has c:marker	S5	1	-4105	9	False	3.0	832279
+1a	1a line, twelve series, plot has c:marker	S6	1	-4105	9	False	3.0	3f8924
+1a	1a line, twelve series, plot has c:marker	S7	1	-4105	9	False	3.0	156082
+1a	1a line, twelve series, plot has c:marker	S8	1	-4105	9	False	3.0	e97132
+1a	1a line, twelve series, plot has c:marker	S9	1	-4105	9	False	3.0	196b24
+1a	1a line, twelve series, plot has c:marker	S10	1	-4105	9	False	3.0	0f9ed5
+1a	1a line, twelve series, plot has c:marker	S11	1	-4105	9	False	3.0	a02b93
+1a	1a line, twelve series, plot has c:marker	S12	1	-4105	9	False	3.0	4ea72e
+1b	1b line, plot without c:marker	S1	1	-4105	9	False	3.0	156082
+1b	1b line, plot without c:marker	S2	1	-4105	9	False	3.0	e97132
+1b	1b line, plot without c:marker	S3	1	-4105	9	False	3.0	196b24
+1c	1c scatter, twelve series, no marker stated	S1	1	-4105	9	False	3.0	0f4e6a
+1c	1c scatter, twelve series, no marker stated	S2	1	-4105	9	False	3.0	c05c27
+1c	1c scatter, twelve series, no marker stated	S3	1	-4105	9	False	3.0	13571c
+1c	1c scatter, twelve series, no marker stated	S4	1	-4105	9	False	3.0	0a82b0
+1c	1c scatter, twelve series, no marker stated	S5	1	-4105	9	False	3.0	832279
+1c	1c scatter, twelve series, no marker stated	S6	1	-4105	9	False	3.0	3f8924
+1c	1c scatter, twelve series, no marker stated	S7	1	-4105	9	False	3.0	156082
+1c	1c scatter, twelve series, no marker stated	S8	1	-4105	9	False	3.0	e97132
+1c	1c scatter, twelve series, no marker stated	S9	1	-4105	9	False	3.0	196b24
+1c	1c scatter, twelve series, no marker stated	S10	1	-4105	9	False	3.0	0f9ed5
+1c	1c scatter, twelve series, no marker stated	S11	1	-4105	9	False	3.0	a02b93
+1c	1c scatter, twelve series, no marker stated	S12	1	-4105	9	False	3.0	4ea72e
+2a	2a line, no c:smooth	S1	1	-4105	9	True	3.0	156082
+2a	2a line, no c:smooth	S2	1	-4105	9	True	3.0	e97132
+2b	2b scatter lineMarker, no c:smooth	S1	1	-4105	9	True	3.0	156082
+2b	2b scatter lineMarker, no c:smooth	S2	1	-4105	9	True	3.0	e97132
+2c	2c scatter smoothMarker, no c:smooth	S1	1	-4105	9	True	3.0	156082
+2c	2c scatter smoothMarker, no c:smooth	S2	1	-4105	9	True	3.0	e97132
+3a	3a scatter, X axis deleted	S1	1	-4105	9	False	3.0	156082
+3b	3b scatter, two pairs, second X deleted	S1	1	-4105	9	False	3.0	156082
+3b	3b scatter, two pairs, second X deleted	S4	2	-4105	9	False	3.0	e97132
+3c	3c columns and scatter, second X deleted	S1	1	-4142	5			
+3c	3c columns and scatter, second X deleted	S4	2	-4105	9	False	3.0	e97132
+4a	4a columns, two pairs	S1	1	-4142	5			
+4a	4a columns, two pairs	S2	2	-4142	5			
+4b	4b lines, two pairs, 12 pt first	S1	1	-4142	5	False	12.0	156082
+4b	4b lines, two pairs, 12 pt first	S2	2	-4142	5	False	12.0	e97132
+4c	4c areas, two pairs, secondary written first	S1	1	-4142	5	True		
+4c	4c areas, two pairs, secondary written first	S2	2	-4142	5	True		
+5a	5a value axis deleted, both gridlines	S1	1	-4142	5			
+6a	6a line, nothing stated	S1	1	-4142	5	False	3.0	156082
+6b	6b scatter, nothing stated	S1	1	-4142	5	False	3.0	156082
+7a	7a column 100%, b is 4 and -4	P	1	-4142	5			
+7a	7a column 100%, b is 4 and -4	M	1	-4142	5			
+7b	7b bar 100%, b is 4 and -4	P	1	-4142	5			
+7b	7b bar 100%, b is 4 and -4	M	1	-4142	5			
+7c	7c line 100%, b is 4 and -4	P	1	-4105	9	False	3.0	156082
+7c	7c line 100%, b is 4 and -4	M	1	-4105	9	False	3.0	e97132
+7d	7d area 100%, b is 4 and -4	P	1	-4142	5	True		
+7d	7d area 100%, b is 4 and -4	M	1	-4142	5	True		
+7e	7e column 100%, all positive	S1	1	-4142	5			
+7e	7e column 100%, all positive	S2	1	-4142	5			
+1d	1d line, c:marker val 0	S1	1	-4105	9	False	3.0	156082
+1d	1d line, c:marker val 0	S2	1	-4105	9	False	3.0	e97132
+3d	3d scatter, second X has 36 to 45, deleted	S1	1	-4105	9	False	3.0	156082
+3d	3d scatter, second X has 36 to 45, deleted	S4	2	-4105	9	False	3.0	e97132
+3e	3e the same, second X shown	S1	1	-4105	9	False	3.0	156082
+3e	3e the same, second X shown	S4	2	-4105	9	False	3.0	e97132
+3f	3f lines, second X deleted	S1	1	-4105	9	False	3.0	156082
+3f	3f lines, second X deleted	S4	2	-4105	9	False	3.0	e97132
+9a	9a line, varyColors 0	S1	1	-4105	9	False	3.0	156082
+9b	9b column, varyColors absent, a negative value	M	1	-4142	5			
+9c	9c column, varyColors 0, invertIfNegative 0	M	1	-4142	5			

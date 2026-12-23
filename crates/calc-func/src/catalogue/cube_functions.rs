@@ -3,7 +3,6 @@
 
 use super::kit::{fail, grid};
 use crate::call::EvalServices;
-use crate::coerce;
 use crate::cube::{CubeFailure, CubeLookup, CubeMember, CubeModel};
 use crate::kernel::{Exit, Site, Step};
 use crate::value::{CalcValue, CoreRef, CubeValue, ExcelText, WorksheetErrorCode};
@@ -80,7 +79,7 @@ fn caption(
     services: &mut EvalServices<'_>,
 ) -> Step<String> {
     let value = single(site, arguments, index, services)?;
-    let units = site.argument(index, coerce::text(&value))?;
+    let units = site.text(index, &value)?;
     Ok(String::from_utf16_lossy(&units))
 }
 

@@ -95,6 +95,38 @@ impl<'m> Site<'m> {
         })
     }
 
+    /// Argument `index` as the text an operator or a function reads: a number is written with the
+    /// calculation's decimal separator, 1.5&"" being "1,5" where that is a comma (Excel 16.0.20625,
+    /// docs/research/locale-regions-2026-12-23).
+    pub(crate) fn text<'v>(&self, index: usize, value: &'v CalcValue) -> Step<std::borrow::Cow<'v, [u16]>> {
+        let mut units = self.argument(index, crate::coerce::text(value))?;
+        if matches!(value.core_ref(), CoreRef::Number(_)) {
+            self.write_decimal(units.to_mut());
+        }
+        Ok(units)
+    }
+
+    /// A number's text, its point as the calculation's decimal separator.
+    pub(crate) fn write_decimal(&self, units: &mut Vec<u16>) {
+        let mark = self.number_separators().map_or(".", |(decimal, _)| decimal);
+        if mark != "."
+            && let Some(at) = units.iter().position(|&unit| unit == u16::from(b'.'))
+        {
+            units.splice(at..=at, mark.encode_utf16());
+        }
+    }
+
+    /// What stands between arguments and, in an array constant, between columns: the region's list
+    /// separator and a comma, or `;` and `\` where the comma is the decimal separator, whatever the list
+    /// separator is (separators.tsv there; Switzerland's are `;` and `,`).
+    pub(crate) fn list_marks(&self) -> (&str, &str) {
+        if self.number_separators().is_some_and(|(decimal, _)| decimal == ",") {
+            return (";", "\\");
+        }
+        let list = self.environment().and_then(|e| e.profile.as_ref()).map_or(",", |profile| profile.list_separator);
+        (list, ",")
+    }
+
     /// The stop of argument `index`'s conversion to what the function takes there, at `code`:
     /// Excel converts an argument before the function starts, so the call hands it on as an
     /// error it was given ([`crate::float_status::call`]).

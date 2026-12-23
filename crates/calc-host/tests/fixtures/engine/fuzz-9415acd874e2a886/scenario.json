@@ -1,0 +1,183 @@
+{
+  "case": "fuzz-9415acd874e2a886",
+  "description": "made by the workbook fuzzer",
+  "format": "dnacalc-engine-scenario/1",
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "set",
+      "L!A1",
+      5
+    ],
+    [
+      "set",
+      "L!B3",
+      33
+    ],
+    [
+      "set",
+      "L!A2",
+      "x"
+    ],
+    [
+      "set",
+      "L!A2",
+      2
+    ],
+    [
+      "formula",
+      "L!H2",
+      "=D3+E1"
+    ],
+    [
+      "insert-rows",
+      "L",
+      6,
+      1
+    ],
+    [
+      "insert-cols",
+      "L",
+      3,
+      1
+    ],
+    [
+      "set",
+      "L!A4",
+      null
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "L!A1",
+      7
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "calculate-range",
+      "L!E1"
+    ],
+    [
+      "calc-mode",
+      "automatic"
+    ],
+    [
+      "clear",
+      "L!E4:E5"
+    ],
+    [
+      "set",
+      "L!A1",
+      2
+    ],
+    [
+      "insert-rows",
+      "L",
+      2,
+      1
+    ],
+    [
+      "formula",
+      "L!E3",
+      "=1"
+    ],
+    [
+      "sort",
+      "L!A1:E12",
+      1,
+      "desc",
+      false
+    ],
+    [
+      "clear",
+      "L!D5:E6"
+    ],
+    [
+      "fill-down",
+      "L!D4:E6"
+    ],
+    [
+      "copy",
+      "L!H1:H12",
+      "L!N1"
+    ],
+    [
+      "set",
+      "L!A2",
+      3
+    ],
+    [
+      "sort",
+      "L!A20:B22",
+      2,
+      "asc",
+      false
+    ],
+    [
+      "clear",
+      "L!E1:E5"
+    ],
+    [
+      "copy",
+      "L!F1",
+      "L!K1"
+    ],
+    [
+      "delete-rows",
+      "L",
+      3,
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "arrays": [
+          [
+            "D1:D4",
+            "=A1:A4*B1:B4"
+          ],
+          [
+            "E1",
+            "=SUM(A1:A4*B1:B4)"
+          ],
+          [
+            "F1:G2",
+            "=TRANSPOSE(A1:B2)"
+          ],
+          [
+            "E3",
+            "=MAX(IF(A1:A4>2,B1:B4))"
+          ],
+          [
+            "E4:E5",
+            "=A1:A2+H1"
+          ]
+        ],
+        "cells": {
+          "A1": 1,
+          "A2": 2,
+          "A3": 3,
+          "A4": 4,
+          "B1": 10,
+          "B2": 20,
+          "B3": 30,
+          "B4": 40,
+          "H1": "=SUM(D1:D4)",
+          "H2": "=D2+E1",
+          "H3": "=SUM(F1:G2)",
+          "H4": "=INDEX(D1:D4,A1)",
+          "H5": "=SUM(D1:D4*2)"
+        },
+        "name": "L"
+      }
+    ]
+  }
+}

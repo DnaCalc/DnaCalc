@@ -7,9 +7,9 @@
 
 use calc_skin::grid::{Key, Sheet};
 use calc_skin::query;
-use calc_skin::{ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
+use calc_skin::{CalculationMode, ModelProperty, ModelPropertyDiff, Operation, Origin, Selection, SheetSummary, SourceRef, ViewId, address};
 use dna_kit::session::ViewCause;
-use dna_kit::commands::{CommandId, CommandSpec, Layer, When};
+use dna_kit::commands::{CommandId, CommandSpec, Layer, StateBinding, When};
 use dna_kit::{
     DockSide, Focus, Invocation, KeyInput, Live, Registry, Seam, Session, Slot, View, Watch,
 };
@@ -149,6 +149,10 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
                 |id: Option<u32>| id.map_or_else(|| "File format".into(), |id| format!("Format {id}"));
             format!("{} · {} → {}", a1(at), style(before), style(after))
         }
+        ModelPropertyDiff::NumberFormat { area, code } => {
+            let range = if area.0 == area.1 { a1(area.0) } else { format!("{}:{}", a1(area.0), a1(area.1)) };
+            format!("{range} · Number format {code}")
+        }
         ModelPropertyDiff::Scope { property, .. } => {
             let label = match property {
                 ModelProperty::StyleTable => "Workbook formats",
@@ -170,6 +174,7 @@ fn model_property_text(session: Session, diff: ModelPropertyDiff) -> String {
                 ModelProperty::PivotCache => "PivotTable cache",
                 ModelProperty::Charts => "Charts",
                 ModelProperty::Shapes => "Shapes",
+                ModelProperty::Sparklines => "Sparklines",
                 ModelProperty::Worksheets => "Worksheets",
             };
             format!("{label} changed")
@@ -384,6 +389,17 @@ fn register(session: Session, chrome: Chrome, views: &[Rc<dyn View>]) {
     ] {
         session.register(spec(id, label, "!editing"), move |_| {
             session.operate(operation.clone(), None);
+            Ok(())
+        });
+    }
+    for (id, label, mode) in [
+        ("calc.automatic", "Automatic", CalculationMode::Automatic),
+        ("calc.partial", "Partial", CalculationMode::ExceptTables),
+        ("calc.manual", "Manual", CalculationMode::Manual),
+    ] {
+        let mode_command = CommandSpec { state: Some(StateBinding::Calculation(mode)), ..spec(id, label, "!editing") };
+        session.register(mode_command, move |_| {
+            session.operate(Operation::SetCalculation(mode), None);
             Ok(())
         });
     }

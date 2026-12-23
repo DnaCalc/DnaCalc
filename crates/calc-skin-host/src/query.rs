@@ -547,6 +547,7 @@ pub(crate) fn invalidated(
         // The theme is the file's.
         WorkbookQuery::ColorPalette => false,
         WorkbookQuery::TableStyles { .. } | WorkbookQuery::CellStyles { .. } => authored,
+        WorkbookQuery::ReviewedCells => authored,
         // So are the properties, and nothing here edits them.
         WorkbookQuery::Properties => false,
         WorkbookQuery::ConditionalRules { .. } => authored,
@@ -1397,6 +1398,11 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
                 }).collect(),
                 chart_sheet: held.active_chart().map(Sheet::of),
                 structure: crate::protection::structure(host),
+                calculation: Some(match host.calc_mode() {
+                    calc_host::CalcMode::Automatic => calc_skin::CalculationMode::Automatic,
+                    calc_host::CalcMode::AutomaticExceptTables => calc_skin::CalculationMode::ExceptTables,
+                    calc_host::CalcMode::Manual => calc_skin::CalculationMode::Manual,
+                }),
                 edited: stamp.model != state.saved_at.model,
                 layout_edited: stamp.view != state.saved_at.view,
                 date1904: host.declared_date1904(),
@@ -1615,6 +1621,23 @@ pub(crate) fn answer(state: &State, query: &WorkbookQuery, budget: Budget) -> An
         WorkbookQuery::CellStyles { at } => {
             meter.work(1, 0, 0)?;
             query::CellStylesAt::encode(&crate::style_gallery::cells(host, cell(*at)?))?
+        }
+        WorkbookQuery::ReviewedCells => {
+            let mut cells = Vec::new();
+            for sheet in host.sheets().iter().filter(|sheet| sheet.visibility() == calc_doc_model::SheetVisibility::Visible) {
+                let notes = host.model().definitions().review_notes(sheet.id());
+                meter.work(1 + notes.len() as u64, 0, 0)?;
+                let mut on_sheet: std::collections::BTreeMap<_, bool> = Default::default();
+                for note in notes.iter().filter(|note| !note.compatibility) {
+                    let threaded = note.source.as_ref().is_some_and(calc_doc_model::ReviewSource::threaded);
+                    *on_sheet.entry((note.at.row(), note.at.column())).or_default() |= threaded;
+                }
+                cells.extend(on_sheet.into_iter().filter_map(|((row, column), threaded)| {
+                    let at = calc_host::value::CellKey::new(sheet.id(), row, column).ok()?;
+                    Some(calc_skin::ReviewedCell { at: Key::of(at), threaded })
+                }));
+            }
+            query::AllReviewedCells::encode(&calc_skin::ReviewedCells { cells })?
         }
         WorkbookQuery::Properties => {
             meter.work(1, 0, 0)?;
@@ -2142,6 +2165,15 @@ fn print_preview(
     })
 }
 
+/// A table's rectangle and its data rows, without the header and totals.
+pub(crate) fn table_bounds(table: &calc_doc_model::Table) -> (Area, Option<Area>) {
+    let whole = Area::of(table.area);
+    let Area(mut first, mut last) = whole;
+    first.2 = first.2.saturating_add(table.header_rows);
+    last.2 = last.2.saturating_sub(table.totals_rows);
+    (whole, (first.2 <= last.2).then_some(Area(first, last)))
+}
+
 fn geometry(host: &HostState, id: calc_host::value::SheetId) -> WorksheetGeometry {
     let paged = matches!(host.sheet_view(id).and_then(|v| v.mode),
         Some(calc_host::SheetViewMode::PageBreakPreview | calc_host::SheetViewMode::PageLayout));
@@ -2165,13 +2197,7 @@ fn geometry_with_plan(
     let definitions = host.model().definitions();
     let panes = definitions.frozen_panes(id);
     let tables = definitions.tables().iter().filter(|table| table.sheet == id);
-    let table_bounds = tables.clone().map(|table| {
-        let whole = Area::of(table.area);
-        let Area(mut first, mut last) = whole;
-        first.2 = first.2.saturating_add(table.header_rows);
-        last.2 = last.2.saturating_sub(table.totals_rows);
-        (whole, (first.2 <= last.2).then_some(Area(first, last)))
-    }).collect();
+    let table_bounds = tables.clone().map(table_bounds).collect();
     let filters = definitions.auto_filter(id).into_iter().chain(tables.filter_map(|table| table.filter.as_ref()));
     let mode = view.as_ref().and_then(|v| v.mode);
     let page_breaks = plan.filter(|_| mode == Some(calc_host::SheetViewMode::PageBreakPreview)).map(|plan| {

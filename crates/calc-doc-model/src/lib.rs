@@ -56,6 +56,7 @@
 mod axis_layout;
 mod cache;
 mod chart;
+pub use chart::{ChartMarker, ChartPaint};
 pub use chart::{
     Binning, Chart, ChartAnchor, ChartBorder, ChartAxis, ChartData, ChartPlot, ChartErrorBars, ChartLabels, ChartSeries, ChartTextStyle, ChartTrendline, DrawingPoint,
     SheetCharts,

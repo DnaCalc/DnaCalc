@@ -48,7 +48,7 @@ fn resolved(
     services: &mut EvalServices<'_>,
 ) -> Step<CalcValue> {
     site.scalar_operands(arguments)?;
-    let text = site.argument(0, coerce::text(&arguments[0]))?;
+    let text = site.text(0, &arguments[0])?;
     if text.len() > 255 {
         return Err(Exit::Error(WorksheetErrorCode::Value));
     }

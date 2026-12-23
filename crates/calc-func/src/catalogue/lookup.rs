@@ -274,7 +274,7 @@ fn regex_text(site: &Site<'_>, index: usize, item: Item<'_>) -> Step<String> {
         Item::Callable(_) => return Err(site.not_modelled(Some(index))),
         Item::Error(code) => return Err(Exit::Error(code)),
     };
-    let units = site.argument(index, coerce::text(&value))?;
+    let units = site.text(index, &value)?;
     String::from_utf16(&units).map_err(|_| site.not_modelled(Some(index)))
 }
 

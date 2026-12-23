@@ -2464,6 +2464,49 @@ impl HostSession {
         crate::actions::prepare(&self.host, &mut keys, command).map_err(IntentError::Workbook)
     }
 
+    /// Plan a chart over the selected cells in the middle of the cells the window shows, as Insert > Charts makes one.
+    pub fn prepare_new_chart(
+        &self,
+        selected: calc_value::GridArea,
+        kind: &str,
+        shown: calc_value::GridArea,
+    ) -> Result<Vec<CellEdit>, String> {
+        crate::chart::prepare_insert(&self.host, selected, kind, shown)
+    }
+
+    /// Plan Data > Goal Seek: the number for `changing` with which the formula in `target` gives `goal`, a number as a
+    /// person types it. The search runs on a copy of the workbook, so nothing changes until the edit is committed, and
+    /// nothing at all when no such number was found.
+    pub fn prepare_goal_seek(&self, target: CellKey, goal: &str, changing: CellKey) -> Result<Vec<CellEdit>, String> {
+        let goal = match interpret_entry_in(goal, Some(&self.host.entry_environment())) {
+            Ok(Some(CellInput::Number(goal))) => goal.get(),
+            _ => return Err("Enter a number for the value to reach.".into()),
+        };
+        if !matches!(self.host.model.cell(target), Some(CellInput::Formula(_))) {
+            return Err("Cell must contain a formula.".into());
+        }
+        if !matches!(self.host.model.cell(changing), None | Some(CellInput::Number(_))) {
+            return Err("Cell must contain a value.".into());
+        }
+        let mut trial = self.for_staged_edits(self.host.model.clone());
+        match trial.goal_seek(target, changing, goal) {
+            Ok(true) => {}
+            Ok(false) => {
+                let cell = crate::chart::cell_a1(target);
+                return Err(format!("Goal Seeking with Cell {cell} may not have found a solution."));
+            }
+            Err(calc_object_model::AutoError::Excel { description, .. }) => return Err(description),
+            Err(calc_object_model::AutoError::NotModelled { what, .. }) => return Err(what),
+            Err(error) => return Err(format!("{error:?}")),
+        }
+        Ok(match trial.host.model.cell(changing) {
+            Some(input) if self.host.model.cell(changing) != Some(input) => {
+                vec![CellEdit::Set { at: changing, input: input.clone() }]
+            }
+            _ => Vec::new(),
+        })
+    }
+
     /// Plan a worksheet insertion without assigning its identity or changing the workbook.
     pub fn prepare_worksheet_insert(
         &self,
@@ -2585,6 +2628,7 @@ impl HostSession {
                     | CellEdit::FrozenPanes { .. }
                     | CellEdit::PaneLayout { .. }
                     | CellEdit::Charts { .. }
+                    | CellEdit::Sparklines { .. }
                     | CellEdit::Shapes { .. }
                     | CellEdit::View(_)
                     | CellEdit::Sheet(
@@ -2752,6 +2796,13 @@ impl HostSession {
                 let formula = FormulaText::with_form(formula.text().clone(), *form)
                     .expect("entry parser accepted a nonempty formula");
                 (Some(CellInput::Formula(formula)), format)
+            }
+            (Ok((Some(CellInput::Formula(formula)), format)), CellEntry::Typed(_)) => {
+                let closed = crate::entry::closed(&formula.text().to_string_lossy())
+                    .and_then(|text| {
+                        formula.rewritten(ExcelText::from_utf16_code_units(text.encode_utf16().collect())).ok()
+                    });
+                (Some(CellInput::Formula(closed.unwrap_or(formula))), format)
             }
             (Ok(read), _) => read,
             // `-$1/2` is no formula, but a number in a number cell.
@@ -3149,13 +3200,23 @@ impl HostSession {
             let edits = Self::authored_edits_in(&model, unit.edits);
             let inverse = inverse(&model, &self.host.axis_edits, &edits)
                 .map_err(IntentError::Irreversible)?;
-            let batch = calc_doc_model::OpBatch {
-                base: model.revision(),
-                operations: edits.iter().map(CellEdit::to_operation).collect(),
-            };
-            model = calc_doc::prepare_edit(&model, &batch)
-                .map_err(|error| IntentError::Command(crate::CommandError::Document(error)))?
-                .into_model();
+            // A new sheet that begins the group is staged as the commit adds it, so the units after it fill it.
+            let mut rest = edits.as_slice();
+            if let [insert @ CellEdit::Sheet(calc_doc_model::SheetEdit::Insert { .. }), after @ ..] = rest
+                && all.is_empty()
+            {
+                model = crate::command::with_inserted_sheet(&self.host, insert).map_err(IntentError::Command)?.0.model.clone();
+                rest = after;
+            }
+            if !rest.is_empty() {
+                let batch = calc_doc_model::OpBatch {
+                    base: model.revision(),
+                    operations: rest.iter().map(CellEdit::to_operation).collect(),
+                };
+                model = calc_doc::prepare_edit(&model, &batch)
+                    .map_err(|error| IntentError::Command(crate::CommandError::Document(error)))?
+                    .into_model();
+            }
             all.extend(edits.iter().cloned());
             steps.push(Step {
                 skin: Some(unit.history),
