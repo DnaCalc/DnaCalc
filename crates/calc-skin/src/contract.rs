@@ -150,6 +150,7 @@ pub const ADDED: &[Added] = &[
     Added { family: "WorkbookQuery", variant: "ReviewedCells", minor: 32, feature: None },
     Added { family: "ModelChange", variant: "GoalSeek", minor: 32, feature: None },
     Added { family: "ModelChange", variant: "RemoveDuplicates", minor: 33, feature: None },
+    Added { family: "ReviewChange", variant: "ShowNote", minor: 33, feature: None },
     Added { family: "ModelChange", variant: "SplitText", minor: 33, feature: None },
     Added { family: "TextSplit", variant: "*", minor: 33, feature: None },
     Added { family: "SplitColumn", variant: "*", minor: 33, feature: None },

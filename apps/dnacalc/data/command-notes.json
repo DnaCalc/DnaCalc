@@ -448,6 +448,7 @@
   "grid.sheet-start": "Moves the active cell to the start of the sheet.",
   "grid.show-all-notes": "Shows every note of the worksheet in a box beside its cell, until it is chosen again. The window keeps the choice; the workbook does not.",
   "grid.show-detail": "Shows the rows or columns of the selected outline group. For a range of cells it asks rows or columns.",
+  "grid.show-note": "Leaves the note of the active cell open beside it, or closes it again. The workbook keeps this.",
   "grid.sort-fill": "Sorts the one selected range so that rows with the active cell's fill color come first. The result waits for review.",
   "grid.sort-font": "Sorts the one selected range so that rows with the active cell's font color come first. The result waits for review.",
   "grid.sort-icon": "Sorts the one selected range so that rows with the active cell's conditional formatting icon come first. The result waits for review.",

@@ -1,4 +1,4 @@
-//! Which notes stand open on the sheet. The window keeps the choice, as Excel does for Show All Notes.
+//! Show All Notes: the window keeps the choice. A single note that stands open is in the workbook.
 
 use leptos::prelude::*;
 

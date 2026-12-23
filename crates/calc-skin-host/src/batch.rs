@@ -342,6 +342,7 @@ fn review_action(
             parent: None, threaded: false, author: author.clone(), text: text.clone(), timestamp: String::new(),
         },
         ReviewChange::EditNote { text } => ReviewAction::Edit { index: existing(false)?, text: text.clone() },
+        ReviewChange::ShowNote { shown } => ReviewAction::Show { index: existing(false)?, shown: *shown },
         ReviewChange::Comment { author, text, timestamp, reply } => ReviewAction::Create {
             parent: if *reply { Some(existing(true)?) } else { None },
             threaded: true, author: author.clone(), text: text.clone(), timestamp: timestamp.clone(),

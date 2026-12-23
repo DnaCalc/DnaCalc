@@ -1,7 +1,7 @@
 //! Next and Previous of the Review tab's comments and notes: they go through the visible worksheets, and on from the
 //! last one to the first.
 
-use calc_skin::{Interest, Refusal, ReviewedCell, address, grid::{Area, Key, Sheet}, query};
+use calc_skin::{Interest, ModelChange, Refusal, ReviewChange, ReviewedCell, address, grid::{Area, Key, Sheet}, query};
 use dna_kit::{Live, Session, ViewCommand, commands::StateBinding, note_display::NoteDisplay};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast};
 
@@ -32,6 +32,31 @@ pub(super) fn show_all(view: &(impl dna_kit::view::Scoped + ?Sized), session: Se
     .state(StateBinding::AllNotes)
 }
 
+/// Show/Hide Note: the note of the active cell stands open, or closes again. The workbook keeps it.
+pub(super) fn show_one(view: &(impl dna_kit::view::Scoped + ?Sized), session: Session) -> ViewCommand {
+    ViewCommand::new(view, "grid.show-note", "Show/Hide Note", &[], move |_| {
+        let (stamp, at) = session.stamp().zip(session.active()).ok_or("Select a worksheet cell first.")?;
+        session.ask_once(query::Cells { interest: Interest::Area(Area(at, at)) }, move |answer| {
+            if session.active() != Some(at) {
+                return;
+            }
+            let review = match answer {
+                Ok(answer) => answer.body.cells.into_iter().find(|cell| cell.at == at).and_then(|cell| cell.review),
+                Err(refusal) => return session.refuse(refusal),
+            };
+            match review.filter(|review| !review.threaded) {
+                Some(review) => {
+                    let change = ReviewChange::ShowNote { shown: !review.shown };
+                    session.submit(super::model_batch(stamp, "Show/Hide Note", ModelChange::ReviewCell { at, change }));
+                }
+                None => session.refuse(Refusal::Excel { reason: "The active cell has no note.".into() }),
+            }
+        });
+        Ok(())
+    })
+    .when("mode:ready && writable")
+}
+
 #[derive(Clone)]
 struct OpenNote {
     at: Key,
@@ -44,21 +69,27 @@ struct OpenNote {
 /// The space between a cell and its open note.
 const GAP: f64 = 14.0;
 
-/// The open notes of the cells that are drawn.
-pub(super) fn layer(session: Session, content: NodeRef<leptos::html::Div>, page: Memo<Option<Area>>) -> impl IntoView {
+/// The open notes of the cells that are drawn: all of them under Show All Notes, otherwise those left open.
+pub(super) fn layer(
+    session: Session,
+    content: NodeRef<leptos::html::Div>,
+    page: Memo<Option<Area>>,
+    worksheet: Memo<Option<super::VisibleWorksheet>>,
+) -> impl IntoView {
     let all = session.local::<NoteDisplay>().all;
-    let cells = session.following::<query::Cells>();
     let open = RwSignal::new(Vec::<OpenNote>::new());
     Effect::new(move |_| {
-        let area = page.get().filter(|_| all.get());
-        let noted: Vec<_> = match cells.at(area.map(|area| query::Cells { interest: Interest::Area(area) })) {
-            Live::Ready(answer) if area.is_some() => answer.body.cells.into_iter()
-                .filter_map(|cell| Some((cell.at, *cell.review.filter(|review| !review.threaded)?)))
-                .collect(),
-            _ => Vec::new(),
-        };
-        // The sizes of rows and columns move the notes too.
-        let _ = session.worksheet_geometry();
+        // The rows drawn and the sizes of rows and columns move the notes too.
+        page.track();
+        let all = all.get();
+        let noted: Vec<_> = worksheet.with(|shown| {
+            shown.iter().flat_map(|shown| &shown.window.cells)
+                .filter_map(|cell| Some((cell.at, cell.review.as_deref().filter(|review| !review.threaded && (all || review.shown))?.clone())))
+                .collect()
+        });
+        if noted.is_empty() && open.with_untracked(Vec::is_empty) {
+            return;
+        }
         request_animation_frame(move || {
             let Some(content) = content.try_get_untracked().flatten() else { return };
             let placed = noted.into_iter().filter_map(|(at, review)| {

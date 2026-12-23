@@ -971,6 +971,9 @@ pub struct ReviewedCell {
 pub struct CellReview {
     pub threaded: bool,
     pub messages: Vec<ReviewMessage>,
+    /// The note stands open beside its cell.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shown: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1644,6 +1647,8 @@ pub enum ModelChange {
 pub enum ReviewChange {
     NewNote { author: String, text: String },
     EditNote { text: String },
+    /// Leave the note open beside its cell, or close it.
+    ShowNote { shown: bool },
     Comment { author: String, text: String, timestamp: String, reply: bool },
 }
 

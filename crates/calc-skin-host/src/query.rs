@@ -836,6 +836,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 });
             let review = reviews.remove(&at).map(|notes| {
                 let threaded = notes[0].source.as_ref().is_some_and(calc_host::ReviewSource::threaded);
+                let shown = notes[0].shown;
                 let bytes = notes.iter().fold(64usize, |n, note| {
                     n.saturating_add(CellReview::message_bytes(&note.author, &note.text))
                 });
@@ -847,7 +848,7 @@ fn display_window(state: &State, host: &HostState, areas: Vec<GridArea>, page: &
                 } else {
                     Vec::new()
                 };
-                Box::new(CellReview { threaded, messages })
+                Box::new(CellReview { threaded, messages, shown })
             });
             let sparkline = sparklines.remove(&at);
             (visible || sparkline.is_some() || pivot_reference.is_some() || hyperlink.is_some() || review.is_some()).then(|| {
@@ -2085,7 +2086,7 @@ fn print_preview(
         return Err(unavailable("dc-971p.57", "Printing unread review fields"));
     }
     // A note prints on the sheet only where its box stays open there; the others show at the pointer and print nothing.
-    if comments == "asDisplayed" && host.loaded().shows_notes(id).map_err(|reason| unavailable("dc-971p.57", &reason))? {
+    if comments == "asDisplayed" && host.model().definitions().review_notes(id).iter().any(|note| note.shown) {
         return Err(unavailable("dc-971p.57", "Printing notes that stay open on the sheet"));
     }
     let explicit = match scope {

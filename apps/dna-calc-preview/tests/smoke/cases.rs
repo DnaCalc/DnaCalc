@@ -23589,7 +23589,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         checks: &[Check::Absent("trace-arrow"), Check::Absent("[data-dnacalc=refusal]")],
     },
     Case {
-        name: "Review > Show All Notes opens the notes beside their cells, and closes them again",
+        name: "Review > Show All Notes and Show/Hide Note open notes beside their cells, and close them again",
         actions: &[
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.NewCommentLegacy"]),
@@ -23603,6 +23603,13 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Js("the note stands beside its cell", "(() => { const note = document.querySelector('[data-note=B2]')?.getBoundingClientRect(); const cell = document.querySelector('[data-cell=B2]').getBoundingClientRect(); return note && note.left > cell.right && note.left < cell.right + 30 && Math.abs(note.top - cell.top) < 20 && document.querySelector('[data-note=B2]').textContent.includes('Look here'); })()")),
             Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowAllCommentsLegacy"]),
             Action::Wait(Check::Js("the note is closed", "document.querySelector('[data-note=B2]') === null")),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-note=B2]", true)),
+            Action::Click("[data-cell=A5]"),
+            Action::Wait(Check::Rendered("[data-note=B2]", true)),
+            Action::Click("[data-cell=B2]"),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
+            Action::Wait(Check::Js("the one note is closed", "document.querySelector('[data-note=B2]') === null")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },

@@ -4693,13 +4693,52 @@ South".into() }]);
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__a_note_left_open_stays_open_in_the_file() {
+    let (host, sheet) = workbook();
+    let reopen = |host: &SkinHost| {
+        let mut bytes = Vec::new();
+        host.save_as("Notes.xlsx", calc_host::SpreadsheetFormat::Xlsx, |saved| { bytes = saved.to_vec(); Ok(()) }).unwrap();
+        let reopened = HostSession::open(Arc::new(MemorySource::new(bytes)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        let sheet = Sheet::of(reopened.host().sheets()[0].id());
+        (SkinHost::new(reopened), sheet)
+    };
+    let change = |host: &SkinHost, id, at, change| {
+        let operator = port(host);
+        let stamp = operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+        operator.commit(revised(id, stamp, ModelChange::ReviewCell { at, change }))
+    };
+    let open = |host: &SkinHost, sheet: Sheet| [2, 3].map(|column| {
+        let at = Key(sheet.0, sheet.1, 2, column);
+        ask(&port(host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells[0].review.as_ref().unwrap().shown
+    });
+    for (id, column) in [(1, 2), (2, 3)] {
+        let note = ReviewChange::NewNote { author: "Lee".into(), text: "First".into() };
+        change(&host, id, Key(sheet.0, sheet.1, 2, column), note).unwrap();
+    }
+    // A note that has no box yet, and then ones whose box the file holds.
+    change(&host, 3, Key(sheet.0, sheet.1, 2, 2), ReviewChange::ShowNote { shown: true }).unwrap();
+    assert_eq!(open(&host, sheet), [true, false]);
+    port(&host).run(Operation::Undo).unwrap();
+    assert_eq!(open(&host, sheet), [false, false]);
+    port(&host).run(Operation::Redo).unwrap();
+    let (host, sheet) = reopen(&host);
+    assert_eq!(open(&host, sheet), [true, false]);
+    change(&host, 1, Key(sheet.0, sheet.1, 2, 2), ReviewChange::ShowNote { shown: false }).unwrap();
+    change(&host, 2, Key(sheet.0, sheet.1, 2, 3), ReviewChange::ShowNote { shown: true }).unwrap();
+    let (host, sheet) = reopen(&host);
+    assert_eq!(open(&host, sheet), [false, true]);
+    assert!(change(&host, 1, Key(sheet.0, sheet.1, 9, 9), ReviewChange::ShowNote { shown: true }).is_err());
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn classic_large_note_keeps_its_marker_without_returning_truncated_text() {
     let (host, sheet) = workbook();
     let at = Key(sheet.0, sheet.1, 2, 2);
     let text = "表".repeat(16_384);
     add_review_note(&host, at, &text, false);
     let cells = ask(&port(&host), query::Cells { interest: Interest::Area(Area(at, at)) }).cells;
-    assert_eq!(cells[0].review.as_deref(), Some(&CellReview { threaded: false, messages: Vec::new() }));
+    assert_eq!(cells[0].review.as_deref(), Some(&CellReview { threaded: false, messages: Vec::new(), shown: false }));
     host.with_session(SelectionCause::Open, |session| {
         assert_eq!(session.host().model().definitions().review_notes(sheet.id())[0].text, text);
     });

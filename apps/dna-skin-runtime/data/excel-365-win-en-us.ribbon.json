@@ -2723,6 +2723,10 @@
    "kind": "button",
    "command": "classic.text-to-columns",
    "image": "text-to-columns"
+  },
+  "ShowCommentLegacy": {
+   "kind": "button",
+   "command": "grid.show-note"
   }
  },
  "backstage": [
