@@ -231,7 +231,7 @@ pub static APPS: [App; 2] = [
             "apps/dna-calc-preview/web/userform.js",
             "crates/calc-js-host/src/browser_worker.js",
         ],
-        files: &[],
+        files: &["apps/dna-calc-preview/web/office-frame.html"],
         styles: &[
             "apps/dna-formula-ui/web/css/formula-field.css",
             "apps/dna-kit/web/formula.css",

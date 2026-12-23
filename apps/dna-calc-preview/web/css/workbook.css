@@ -478,6 +478,7 @@
   border: 1px solid #000; color: #000; font: 9pt/1.2 Tahoma, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere;
 }
 .dna-open-note-line { position: absolute; height: 1px; background: #000; transform-origin: 0 0; }
+.dna-open-note-line::before { content: ""; position: absolute; left: 0; top: -2.5px; border: solid transparent; border-width: 3px 7px 3px 0; border-right-color: #000; }
 .dna-sheet-traces { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .dna-sheet-trace-arrow {
     position: absolute;
@@ -1275,6 +1276,21 @@ input.dna-dialog-swatch:focus-visible { outline: 3px solid var(--dna-ink); outli
     border-inline-start: 1px solid var(--dna-line);
 }
 .dna-book-dock-bottom .dna-page-panel { max-height: 36vh; border-block-start: 1px solid var(--dna-line); }
+.dna-office-pane {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    max-width: 60vw;
+    border-inline-start: 1px solid var(--dna-line);
+}
+.dna-office-pane[hidden] { display: none; }
+.dna-office-pane header { display: flex; align-items: center; justify-content: space-between; padding: 0.4rem 0.6rem; }
+.dna-office-pane h2 { margin: 0; font-size: 1rem; }
+.dna-office-pane iframe { flex: 1 1 auto; min-height: 0; border: 0; background: #fff; }
+.dna-office-pane.is-sizing iframe { pointer-events: none; }
+.dna-office-pane-edge { position: absolute; inset-block: 0; inset-inline-start: -3px; width: 6px; cursor: ew-resize; touch-action: none; }
+.dna-office-pane-edge:focus-visible { background: var(--dna-accent-ink); }
 .dna-dock-controls { display: flex; justify-content: flex-end; gap: var(--dna-gap-1); padding: var(--dna-gap-1); }
 .dna-book-dock-right .dna-inspector-dock {
     box-sizing: border-box;

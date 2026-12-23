@@ -525,7 +525,7 @@ pub struct SheetSummary {
     /// How the sheet's contents are protected; `None` when they are not. New in 1.20.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub protection: Option<crate::SheetProtection>,
-    /// What may be changed while it is protected (contract 1.58).
+    /// What may be changed while it is protected (contract 1.59).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edit_ranges: Vec<crate::EditRange>,
 }
@@ -1773,7 +1773,7 @@ pub enum ModelChange {
     /// Removes every outline group of the worksheet's rows and columns. Hidden rows and columns stay hidden.
     ClearOutline { sheet: Sheet },
     /// Groups the rows and columns that the worksheet's summary formulas are about, in place of the groups there are:
-    /// those of the formulas in `area`, or of the whole worksheet. New in 1.56.
+    /// those of the formulas in `area`, or of the whole worksheet. New in 1.57.
     AutoOutline { sheet: Sheet, area: Option<Area> },
     /// Puts the summary rows of the worksheet's outline below or above their detail, and the summary columns
     /// right or left of it.
@@ -2339,17 +2339,19 @@ pub enum ChartEdit {
     /// Change Chart Type > Combo: how each series is drawn and by which axes, in the order of
     /// [`crate::ChartFacts::series`]. New in 1.52.
     Series(Vec<SeriesLook>),
-    /// Add Chart Element > Lines. New in 1.57.
+    /// Add Chart Element > Lines. New in 1.58.
     Lines(ChartLines),
-    /// Bars between the first and the last series of a line chart. New in 1.57.
+    /// Bars between the first and the last series of a line chart. New in 1.58.
     UpDownBars(bool),
-    /// Error bars for every series, or none. New in 1.57.
+    /// Error bars for every series, or none. New in 1.58.
     ErrorBars(Option<ErrorBars>),
-    /// One more trendline, or with none all of them go. New in 1.57.
+    /// One more trendline, or with none all of them go. New in 1.58.
     Trendline(Option<Trendline>),
+    /// The table of the numbers under the chart, with or without the legend's keys, or none. New in 1.58.
+    DataTable(Option<bool>),
 }
 
-/// The lines a line or area chart draws from its points. New in 1.57.
+/// The lines a line or area chart draws from its points. New in 1.58.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ChartLines {
@@ -2360,7 +2362,7 @@ pub enum ChartLines {
     HighLow,
 }
 
-/// How long the error bars are, with Excel's own amounts. New in 1.57.
+/// How long the error bars are, with Excel's own amounts. New in 1.58.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ErrorBars {
@@ -2371,7 +2373,7 @@ pub enum ErrorBars {
     StandardDeviation,
 }
 
-/// A trendline to add to one series of a chart. New in 1.57.
+/// A trendline to add to one series of a chart. New in 1.58.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Trendline {
     /// The place of the series in [`crate::ChartFacts::series`].
@@ -2387,7 +2389,7 @@ pub struct Trendline {
     pub intercept: Option<String>,
 }
 
-/// New in 1.57.
+/// New in 1.58.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum TrendlineKind {

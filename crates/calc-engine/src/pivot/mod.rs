@@ -22,6 +22,8 @@ struct Group {
     pub(super) hidden: bool,
     /// The saved item's own caption, shown instead of the key.
     pub(super) caption: Option<String>,
+    /// The label of a date as text.
+    pub(super) text: Option<String>,
     /// The number format of the label's cell.
     pub(super) format: Option<u32>,
 }
@@ -47,7 +49,7 @@ use aggregate::Total;
 use axis::render_axes;
 pub(crate) use model::data_cell as model_data_cell;
 pub use model::{cube_model, valid_model_snapshot};
-pub use records::{item_value, label_format};
+pub use records::{SHORT_DATE, SHORT_DATE_AND_TIME, item_format, item_value, label_format};
 pub use render::{item_label, item_number};
 use records::{compare, field_groups, page_allows, page_field_items, resolve};
 use render::{Form, label_text, truthy};

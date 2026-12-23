@@ -4,7 +4,7 @@ use calc_doc_model::{Chart, ChartAxis, ChartErrorBars, ChartPlot, ChartTrendline
 use calc_host::value::SheetId;
 use calc_host::{ChartDesign, HostState, SeriesPlot, label_places, on_secondary, plot_lines, primary_axis, series_lines};
 use calc_skin::grid::Area;
-use calc_skin::{ChartAxisFacts, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartSide, ChartSeriesFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
+use calc_skin::{ChartAxisFacts, ChartChoice, ChartEdit, ChartFacts, ChartLines, ChartSide, ChartSeriesFacts, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, Refusal, SeriesKind, SeriesLook, TrendlineKind};
 
 const LEGENDS: [(LegendPlace, &str); 5] = [
     (LegendPlace::Right, "r"),
@@ -119,6 +119,7 @@ pub(crate) fn change(edit: &ChartEdit) -> Result<ChartDesign, Refusal> {
             SeriesPlot { plot, grouping, secondary: look.secondary }
         }).collect()),
         ChartEdit::Lines(lines) => ChartDesign::Lines { drop: *lines == ChartLines::Drop, high_low: *lines == ChartLines::HighLow },
+        ChartEdit::DataTable(keys) => ChartDesign::DataTable(*keys),
         ChartEdit::UpDownBars(shown) => ChartDesign::UpDownBars(*shown),
         ChartEdit::ErrorBars(bars) => ChartDesign::ErrorBars(bars.and_then(|bars| {
             ERROR_BARS.iter().find(|(own, ..)| *own == bars).map(|(_, kind, amount)| (*kind, amount.map(str::to_owned)))
@@ -236,5 +237,10 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart, view: &calc
         lines,
         up_down_bars,
         error_bars,
+        data_table: calc_doc_model::ChartDataTable::offered(&chart.plots).then(|| match &chart.data_table {
+            None => DataTableFacts::None,
+            Some(table) if table.keys => DataTableFacts::LegendKeys,
+            Some(_) => DataTableFacts::NoLegendKeys,
+        }),
     }
 }

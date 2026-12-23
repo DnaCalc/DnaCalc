@@ -961,7 +961,7 @@ mod tests {
         let options: Vec<_> = resolved.nodes("TabPageLayoutExcel.GroupPageLayoutSheetOptions").into_iter().map(|node| node.label).collect();
         assert_eq!(options, ["Gridlines: View", "Gridlines: Print", "Headings: View", "Headings: Print", "Sheet Options"]);
         // They are check boxes, as in Excel, and so are those of View > Show.
-        for group in ["TabPageLayoutExcel.GroupPageLayoutSheetOptions", "TabView.GroupViewShowHide"] {
+        for group in ["TabPageLayoutExcel.GroupPageLayoutSheetOptions", "w-v"] {
             let boxes = resolved.nodes(group).into_iter().filter(|node| node.icon.as_deref() == Some("check-box")).count();
             assert!(boxes >= 4, "{group}: {boxes}");
         }
@@ -1126,7 +1126,7 @@ mod tests {
         // up/down bars.
         let (elements, own): (Vec<_>, Vec<_>) =
             own.into_iter().partition(|path| path.starts_with("TabChartToolsDesignNew/GroupChartLayouts/AddChartElementMenu/"));
-        assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 4 + 4 + 5 + 3 + 5 + 2);
+        assert_eq!(elements.len(), 2 + 3 + 3 + 11 + 3 + 4 + 4 + 5 + 3 + 5 + 2);
         // Shape Format: the menu of shapes, ten colors and none for the fill and for the outline, nine weights, eight
         // dashes, four kinds of arrows and four turns. Picture Format has the outline without arrows, and the turns.
         let (shapes, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabDrawingToolsFormat/"));

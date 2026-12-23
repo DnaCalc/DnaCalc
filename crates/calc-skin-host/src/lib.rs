@@ -34,6 +34,8 @@ mod properties;
 mod picture;
 mod pivot_rule;
 mod objects;
+mod office_connection;
+mod office_panes;
 mod placement;
 mod proposal;
 mod protection;
@@ -64,6 +66,8 @@ pub use addins::{
 pub use agent::{AgentAddress, AgentMessage, AgentReply};
 pub use file::WorkbookFile;
 pub use macros::{MacroCarrier, RunningProject};
+pub use office_connection::OfficeConnection;
+pub use office_panes::OfficePane;
 pub use calc_host_vba::FileOrigin;
 pub use surfaces::{SurfaceOutcome, SurfaceSpec};
 pub use wire_session::{SKIN_HANDSHAKE, WireSession, is_skin_control};
@@ -197,6 +201,8 @@ struct State {
     number_shortcuts: NumberShortcuts,
     /// The surfaces open on this window's views and what each connection has yet to be sent (UI_PLAN U0.02).
     surfaces: surfaces::Surfaces,
+    /// The Office Add-in panes among them.
+    panes: office_panes::Panes,
     /// Continuations of surfaces that ended while the state was borrowed, run once it is released.
     surface_settled: surfaces::Settled,
     /// The macro paused at a prompt on one of this window's views.
@@ -773,6 +779,7 @@ impl SkinHost {
                 wall_clock: None,
                 number_shortcuts: NumberShortcuts::default(),
                 surfaces: Default::default(),
+                panes: Default::default(),
                 surface_settled: Vec::new(),
                 waiting_macro: None,
                 macro_results: Vec::new(),
@@ -2268,6 +2275,9 @@ impl Connection {
             (Message::WorkbookRequest(WorkbookRequest::OfferAddin { name }), Some(bytes)) => self
                 .ask_addins(&self.host.borrow(), |desk, mode| desk.offer(name, bytes, mode))
                 .map(|()| (WorkbookReply::Accepted, None)),
+            (Message::WorkbookRequest(WorkbookRequest::PaneContent { id, incarnation }), None) => self
+                .pane_content(id, incarnation)
+                .map(|(content, bytes)| (WorkbookReply::PaneContent(content), Some(bytes))),
             (Message::WorkbookRequest(WorkbookRequest::SaveCopy { workbook }), None) => {
                 self.save_copy(workbook).map(|(name, bytes)| (WorkbookReply::SaveCopy { name }, Some(bytes)))
             }
@@ -2406,15 +2416,18 @@ impl Connection {
         let mut packets: Vec<Packet> = match (&agreed, self.host.try_borrow_mut()) {
             // Prompts and their cancellation pass while frames are held: with screen updating off, with tiles
             // unacknowledged.
-            (Some(agreed), Ok(mut state)) => state
-                .surfaces
-                .take(self.id)
-                .into_iter()
-                .filter(|message| agreed.admits(message).is_ok())
-                .map(|message| Packet { envelope: Envelope::new(0, Message::Surface(message)), bytes: None })
-                .chain(self.written_files(&mut state))
-                .chain(self.macro_replies(&mut state))
-                .collect(),
+            (Some(agreed), Ok(mut state)) => {
+                state.post_pane_events();
+                state
+                    .surfaces
+                    .take(self.id)
+                    .into_iter()
+                    .filter(|message| agreed.admits(message).is_ok())
+                    .map(|message| Packet { envelope: Envelope::new(0, Message::Surface(message)), bytes: None })
+                    .chain(self.written_files(&mut state))
+                    .chain(self.macro_replies(&mut state))
+                    .collect()
+            }
             _ => Vec::new(),
         };
         match self.frame_packets() {
@@ -2633,6 +2646,7 @@ impl Connection {
             WorkbookRequest::ReadCustomization { .. } => return Err(invalid("The settings file is missing")),
             WorkbookRequest::WriteCustomization { .. } => return Err(invalid("A settings file needs a binary carrier")),
             WorkbookRequest::SaveCopy { .. } => return Err(invalid("A workbook copy needs a binary carrier")),
+            WorkbookRequest::PaneContent { .. } => return Err(invalid("A pane's files need a binary carrier")),
             WorkbookRequest::Ask { query, budget } => {
                 WorkbookReply::Answer(self.ask(query, budget)?)
             }

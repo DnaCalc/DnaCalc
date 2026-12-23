@@ -378,6 +378,24 @@ pub struct Pane {
     pub focus: bool,
 }
 
+/// The files of a pane's page: the reply to [`crate::WorkbookRequest::PaneContent`]. Their content is in the
+/// packet's bytes, one after the other. They run in a frame that reaches neither the page around it nor a network.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaneContent {
+    /// The name of the file to show.
+    pub start: String,
+    /// A script to run before any of the page's own: what the page reaches its provider with.
+    pub client: String,
+    pub files: Vec<PaneFile>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaneFile {
+    /// Its path, with `/` between folders.
+    pub name: String,
+    pub length: u64,
+}
+
 /// One job of a service, stamped with the workbook state it was asked at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceJob {
@@ -435,6 +453,8 @@ pub enum SurfaceMessage {
     Open(SurfaceRequest),
     /// The surface changed. `revision` is its new revision.
     Update { id: SurfaceId, incarnation: u64, revision: u64, patch: SurfacePatch },
+    /// The provider of a pane posts to the page the pane shows (new in 1.56): JSON text for that page alone.
+    Posted { id: SurfaceId, incarnation: u64, text: String },
     /// The surface is over without the view's answer, or after it.
     Cancel { id: SurfaceId, incarnation: u64, revision: u64, reason: SurfaceEnd },
 }
@@ -443,7 +463,7 @@ impl SurfaceMessage {
     pub fn id(&self) -> SurfaceId {
         match self {
             Self::Open(request) => request.id,
-            Self::Update { id, .. } | Self::Cancel { id, .. } => *id,
+            Self::Update { id, .. } | Self::Posted { id, .. } | Self::Cancel { id, .. } => *id,
         }
     }
 }
@@ -539,6 +559,9 @@ pub enum SurfaceInput {
     Form { control: String, event: String, value: Option<SurfaceValue>, sequence: u64 },
     Invoke { action: ActionToken, how: Invocation },
     Pane(PaneOutcome),
+    /// The page a pane shows posts to its provider (new in 1.56): JSON text. It is taken at any revision of the
+    /// pane.
+    Posted(String),
     /// The person closed the surface.
     Closed,
 }
@@ -647,7 +670,7 @@ impl SurfaceInput {
             (body, self),
             (SurfaceBody::Form(_), Self::Form { .. } | Self::Closed)
                 | (SurfaceBody::Contribution(_), Self::Invoke { .. })
-                | (SurfaceBody::Pane(_), Self::Pane(_) | Self::Closed)
+                | (SurfaceBody::Pane(_), Self::Pane(_) | Self::Posted(_) | Self::Closed)
         )
     }
 }

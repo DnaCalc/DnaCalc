@@ -3686,6 +3686,9 @@
   "ChartLegend": {
    "kind": "menu"
   },
+  "ChartDataTable": {
+   "kind": "menu"
+  },
   "ChartErrorBars": {
    "kind": "menu"
   },
@@ -3934,6 +3937,24 @@
    "label": "Moving Average",
    "command": "grid.chart-trendline-moving-average",
    "state": "chart-trendline"
+  },
+  "dna:chart-data-table.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-data-table-none",
+   "state": "chart-data-table:none"
+  },
+  "dna:chart-data-table.legend-keys": {
+   "kind": "toggle",
+   "label": "With Legend Keys",
+   "command": "grid.chart-data-table-legend-keys",
+   "state": "chart-data-table:legend-keys"
+  },
+  "dna:chart-data-table.no-legend-keys": {
+   "kind": "toggle",
+   "label": "No Legend Keys",
+   "command": "grid.chart-data-table-no-legend-keys",
+   "state": "chart-data-table:no-legend-keys"
   },
   "dna:chart-up-down-bars.none": {
    "kind": "toggle",
@@ -6708,6 +6729,24 @@
             {
              "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.best-fit",
              "ref": "dna:chart-labels.best-fit"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable",
+           "ref": "ChartDataTable",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable.none",
+             "ref": "dna:chart-data-table.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable.legend-keys",
+             "ref": "dna:chart-data-table.legend-keys"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataTable.no-legend-keys",
+             "ref": "dna:chart-data-table.no-legend-keys"
             }
            ]
           },
