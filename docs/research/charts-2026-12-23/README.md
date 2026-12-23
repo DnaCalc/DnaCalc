@@ -47,3 +47,29 @@ Not tried: chart styles other than the default, other themes' colors, and charts
 6. **`tickLblPos` high** puts the labels at the far side: a category axis' above the plot, a value axis' to its right (columns); for bars the values above, the categories to the right.
 7. **Bars with a line on the second axes:** the line's categories run from left to right, its values on the axis at the right, as in any line chart; the bars stay horizontal.
    **A doughnut with a pie:** both have the full size and lie in the file's order. Doughnut first: the pie hides it. Pie first: the pie shows through the doughnut's hole. The slices have a color each, and the legend lists the two series, not the slices.
+
+## Which program wrote the file decides the defaults (dc-zjsg.6)
+
+Eight files with the same five charts, differing only in docProps/app.xml or `c:lang`. Excel drew them in exactly two ways; within each way the pictures are the same byte for byte.
+
+- **Excel 2007's way:** Application "Microsoft Excel" with AppVersion 12.0000 or 3.1.
+- **The schema's way:** AppVersion 14.0300, 15.0300 and 16.0300; no app.xml, with or without `c:lang`; and AppVersion 12.0000 when Application is another name ("Other").
+
+So it takes both: the name "Microsoft Excel" and a version up to 12. Versions between 12 and 14.03 were not tried.
+
+| What the chart leaves out | Excel 2007's way | the schema's way |
+| --- | --- | --- |
+| `c:smooth` (lines, scatter) | straight | smooth |
+| automatic markers | yes | yes |
+| `c:varyColors` | one color per series, legend lists series (also in a doughnut) | a color per point, legend lists the points (one series, or a doughnut) |
+| `c:invertIfNegative` | keeps its color | white with a black edge |
+| `c:delete` of an axis | axis shown | **axis gone**, its gridlines stay |
+| tick marks | major outside, no minor | crosses, both (see above) |
+| `c:overlay` of title and legend | room is made for them | they lie over the plot |
+| `c:dispBlanksAs` | gap | **zero**: the line goes down to 0, with a marker there |
+| `c:roundedCorners` | square | round |
+| axis and major gridlines | gray 898989 | black |
+| minor gridlines | gray BCBCBC | gray BCBCBC |
+| `c:holeSize` | no hole | no hole |
+
+Title: 18 pt and not bold in both. In chart-rings.xlsx the title is 18 pt bold; its paragraph has an empty `a:defRPr`, which these files do not have. That is the likely reason, not tested by itself.
