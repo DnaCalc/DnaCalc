@@ -1,0 +1,25 @@
+{
+  "case": "unsettled-spills",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "unsettled-spills",
+    "property": "modelled"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A4": "=SUM(C1:C20)",
+          "C1": "=C2:C$5>1",
+          "C5": "=MAP($C$3:$C8,LAMBDA(v,v+G1))"
+        },
+        "name": "T-2"
+      }
+    ]
+  }
+}
