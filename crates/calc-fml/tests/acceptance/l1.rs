@@ -1001,6 +1001,40 @@ mod arrays {
         }
     }
 
+    /// An array held in a group's cell is read as one value beside a name for one cell and a lookup over
+    /// whole columns or rows, as beside a cell and a lookup over ranges, and whole beside an array formula
+    /// (Excel 16.0.20625, dc-lugja: 3 and 16).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn a_reference_of_known_size_makes_no_array_formula() {
+        let mut book = data();
+        book.name("One", "Sheet1!$A$1")
+            .name("Three", "Sheet1!$A$1:$A$3")
+            .name("Ends", "Sheet1!$A$1:Sheet1!$A$3")
+            .name("Areas", "Sheet1!$A$1,Sheet1!$B$1")
+            .name("ColA", "Sheet1!$A:$A")
+            .name("ColB", "Sheet1!$B:$B");
+        let t = r#"TRANSPOSE(INDEX(GROUPBY({"m";"n"},{4;6},LAMBDA(x,{3,9,4}),0,0),1,2))"#;
+        for (beside, sum) in [
+            ("A1*1", 3.0),
+            ("One*1", 3.0),
+            ("SUM(One*1)", 3.0),
+            ("OFFSET(One,1,0)", 3.0),
+            ("VLOOKUP(2,A:B,One,0)", 3.0),
+            ("XLOOKUP(2,A:A,B:B)*1", 3.0),
+            ("XLOOKUP(2,1:1,2:2)*1", 3.0),
+            ("XLOOKUP(2,ColA,ColB)*1", 3.0),
+            ("Three*1", 16.0),
+            ("Ends*1", 16.0),
+            ("Areas*1", 16.0),
+            ("ColA*1", 16.0),
+            ("XLOOKUP(2,A:A,B:C)*1", 16.0),
+        ] {
+            let formula = format!("=LET(t,{t},z,{beside},SUM(t))");
+            assert_eq!(book.dynamic(&formula), n(sum), "{formula}");
+        }
+    }
+
     /// A formula that calls CELL shows its answer over the whole array wherever it was worked out
     /// over one value standing for one (Excel 16.0.20625, cfr2 fx-fn-ff0-2, U standing for 3;1;4,
     /// A1:A5 holding 10..50 and B1:B5 1..5: `=CELL("row",XLOOKUP(COUNT(U),B1:B5,A1:A5))` 3,

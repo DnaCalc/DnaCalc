@@ -180,9 +180,15 @@ pub enum FileShapeRule {
     /// OFFSET gives as many rows and columns as its height and width say, or, without one, as its
     /// reference has.
     OffsetSize,
+    /// MATCH gives one position, which as INDEX's row or column number selects one as a number
+    /// literal does, also as the value of a LET. XMATCH, ROWS, ROW, COUNT, SUM, ABS, VLOOKUP, IF and
+    /// arithmetic do not (Excel 16.0.20625, 15 functions asked beside MATCH, dc-phihx:
+    /// `=INDEX(B1:B6,MATCH(2,A1:A6,0))` is ordinary, `=INDEX(B1:B6,XMATCH(2,A1:A6))` dynamic).
+    GivesPosition,
 }
 
-const FILE_SHAPE_RULES: [(FunctionId, FileShapeRule); 6] = [
+const FILE_SHAPE_RULES: [(FunctionId, FileShapeRule); 7] = [
+    (lookup::MATCH, FileShapeRule::GivesPosition),
     (offset::OFFSET, FileShapeRule::OffsetSize),
     (lookup::INDEX, FileShapeRule::IndexNumbers),
     (lookup::XLOOKUP, FileShapeRule::LookupRange),
@@ -2877,6 +2883,8 @@ mod tests {
             ("PIVOTBY", TakesRanges),
             ("TRIMRANGE", TakesRanges),
             ("OFFSET", OffsetSize),
+            ("MATCH", GivesPosition),
+            ("XMATCH", Positions),
             ("SUM", Positions),
             ("index", Positions),
         ] {

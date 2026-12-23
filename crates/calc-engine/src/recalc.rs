@@ -503,6 +503,8 @@ pub struct RecalcWork {
     /// Nodes to calculate again in the next wave.
     rewave: BTreeSet<NodeId>,
     waves: u32,
+    /// How an earlier wave began ([`skip_repeats`]).
+    wave_start: Option<WaveStart>,
     sizing: BTreeMap<NodeId, Sizing>,
     /// The storage one evaluation works in, kept between evaluations ([`EvalLocal`]).
     pub(crate) local: EvalLocal,
@@ -1876,6 +1878,7 @@ fn begin_with_scope(
         dynamic,
         rewave: BTreeSet::new(),
         waves: 0,
+        wave_start: None,
         sizing: BTreeMap::new(),
         local: EvalLocal::default(),
         failure: None,
@@ -4162,7 +4165,7 @@ fn unknown_shape_reach(at: CellKey) -> GridArea {
 }
 
 /// Whether a cell of `area` may hold neither a constant nor a formula, so that a spill can fill it.
-pub(crate) fn may_hold_blank(inputs: &ModelRoot, area: GridArea) -> bool {
+fn may_hold_blank(inputs: &ModelRoot, area: GridArea) -> bool {
     /// Above this many cells an area is taken to hold a blank one without counting.
     const COUNTED: u64 = 1 << 16;
     let count = area.cell_count();
@@ -6167,12 +6170,114 @@ fn change_between(before: Option<&CalcValue>, after: Option<&CalcValue>) -> Opti
     })
 }
 
+/// How a wave began, as far as the formulas calculated since have changed it.
+#[derive(Debug)]
+struct WaveStart {
+    wave: u32,
+    roots: BTreeSet<NodeId>,
+    repairing: bool,
+    /// The formulas on a cycle and those left uncalculated, of which there are only ever more.
+    circular: (usize, usize),
+    /// What each formula staged since held when the wave began.
+    before: BTreeMap<NodeId, Held>,
+    /// Whether one of them gives a result that does not follow from what it reads.
+    unsteady: bool,
+}
+
+/// What a recalculation holds of one formula, for [`skip_repeats`] to compare.
+#[derive(Debug, PartialEq)]
+struct Held {
+    result: Option<Result<CalcValue, NotModeled>>,
+    filled: Option<Option<GridArea>>,
+    blocked: Option<GridArea>,
+    dynamic: Option<Vec<Prerequisite>>,
+}
+
+impl Held {
+    fn of(state: &EngineState, work: &RecalcWork, node: NodeId) -> Self {
+        Self {
+            result: work.progress.staged(node).and_then(|result| match result {
+                FormulaResult::Calculated { value, .. } => Some(Ok(value.clone())),
+                FormulaResult::NotModeled { refusal, .. } => Some(Err(refusal.clone())),
+                FormulaResult::FileCached(_) => None,
+            }),
+            filled: work.filled.get(node).copied(),
+            blocked: work.blocked_spills.get(&live_anchor(state, node)).copied(),
+            dynamic: work.dynamic.get(node).cloned(),
+        }
+    }
+}
+
+/// Keeps what `node` holds, before its new result replaces it, for [`skip_repeats`].
+fn keep_before_stage(state: &EngineState, work: &mut RecalcWork, node: NodeId) {
+    let Some(mut start) = work.wave_start.take() else {
+        return;
+    };
+    start.unsteady |= state.volatile.contains(&node)
+        || !matches!(state.bindings.get(&node), Some(Binding::Placed(instance, _)) if !instance.plan().has_user_calls());
+    start.before.entry(node).or_insert_with(|| Held::of(state, work, node));
+    work.wave_start = Some(start);
+}
+
+/// Counts waves that would only repeat as run. A wave that begins as an earlier one did, with the same
+/// formulas to calculate again, results and spills, is followed by the same waves as that one, round after
+/// round, until the limit refuses the formulas: whole rounds are left out, so that the last waves and the
+/// refusal are those of the full count (dc-v3ikr.34: `=C2:C$5>1` and a MAP over its cells, whose sizes
+/// change each other, had every formula beside them calculated 33 times).
+///
+/// Every later wave is compared with the second, and then with the third, fifth, ninth and seventeenth. Only
+/// a repair of certificates is compared with the first: most recalculations with a further wave have one alone.
+fn skip_repeats(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
+    if work.iteration.enabled() || work.waves >= MAX_WAVES {
+        return;
+    }
+    let circular = (work.cyclic.len(), work.kept.len());
+    if let Some(start) = work.wave_start.take() {
+        let repeats = !start.unsteady
+            && start.repairing == work.repairing_certificates
+            && start.circular == circular
+            && start.roots == work.rewave
+            && start.before.iter().all(|(node, held)| *held == Held::of(state, work, *node));
+        if repeats {
+            let round = work.waves - start.wave;
+            let skipped = (MAX_WAVES - work.waves) / round * round;
+            #[cfg(feature = "schedule-trace")]
+            schedule_trace::record(work, || ScheduleStep::Skip(skipped));
+            work.waves += skipped;
+            // [`queue_certificate_repairs`] begins no repair after the last wave.
+            if work.waves == MAX_WAVES && std::mem::take(&mut work.repairing_certificates) {
+                let unsettled = std::mem::take(&mut work.rewave).into_iter().collect();
+                refuse_unsettled(state, inputs, work, unsettled);
+            }
+            return;
+        }
+        if !work.waves.is_power_of_two() {
+            work.wave_start = Some(start);
+            return;
+        }
+    }
+    if work.waves.is_power_of_two() || work.waves == 0 && work.repairing_certificates {
+        work.wave_start = Some(WaveStart {
+            wave: work.waves,
+            roots: work.rewave.clone(),
+            repairing: work.repairing_certificates,
+            circular,
+            before: BTreeMap::new(),
+            unsteady: false,
+        });
+    }
+}
+
 /// Begins the next wave: the formulas to calculate again and their dirty closure, ordered, each
 /// no longer evaluated (its staged result and spill stand until it is evaluated again).
 fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
     // A repaired footprint/topology can change a previously converged value. Keep the
     // existing repair-wave policy, including another stopping decision, across owner yields.
     work.iteration_complete = false;
+    skip_repeats(state, inputs, work);
+    if work.rewave.is_empty() {
+        return;
+    }
     let roots = std::mem::take(&mut work.rewave);
     work.waves += 1;
     let reason = if std::mem::take(&mut work.repairing_certificates) {
@@ -6237,12 +6342,13 @@ fn next_wave(state: &EngineState, inputs: &ModelRoot, work: &mut RecalcWork) {
                 construct: "spill ranges that kept changing size within one recalculation",
                 owner: "dc-b1l",
             });
-            for node in roots
-                .into_iter()
-                .filter(|node| !work.range_refused.contains(node))
-                .collect::<Vec<_>>()
-            {
+            let refusing: Vec<_> =
+                (roots.into_iter()).filter(|node| !work.range_refused.contains(node)).collect();
+            // All are open before the first is refused: one that reads another's cells is refused in its turn.
+            for &node in &refusing {
                 work.progress.schedule(node);
+            }
+            for node in refusing {
                 let done = refused(work, refusal.clone());
                 stage(state, inputs, work, node, done);
             }
@@ -6655,6 +6761,7 @@ fn stage(
         work.failure = Some(mixed_range_spill_failure());
         return;
     }
+    keep_before_stage(state, work, node);
     let at = live_anchor(state, node);
     let before = match work.filled.get(node) {
         Some(filled) => *filled,
@@ -8696,8 +8803,8 @@ fn spill_placement(
     (extent, placement)
 }
 
-/// Whether the spill of `node`, anchored at `anchor`, may fill `extent`: a cell of it other than
-/// the anchor that holds an input, is merged or is unloaded blocks it, and so does another anchor's
+/// Whether the spill of `node`, anchored at `anchor`, may fill `extent`: a merged cell of it, or a
+/// cell other than the anchor that holds an input or is unloaded, blocks it, and so does another anchor's
 /// spill or legacy array area in place (staged, or published for an anchor this recalculation does not
 /// calculate). A pending spill owner makes placement wait until its current extent is
 /// known. The file area of a dynamic array formula whose result is unavailable leaves
@@ -8721,10 +8828,9 @@ fn collision(
     if inputs.cells(extent).into_iter().flatten().any(|(at, _)| at != anchor) {
         return Collision::Blocked;
     }
-    // A merge blocks a spill whether or not its cells hold anything (dc-0hs9q). A merge that
-    // meets the spill in its anchor alone is not counted: Excel's answer is not measured.
+    // A merge blocks a spill whether or not its cells hold anything (dc-0hs9q).
     let merges = crate::spill::merged_areas(view.state, inputs, extent.sheet());
-    if merges.iter().any(|merge| spill::covers_beside_anchor(extent, *merge)) {
+    if merges.iter().any(|merge| spill::merge_blocks(extent, *merge)) {
         return Collision::Blocked;
     }
     let definitions = inputs.definitions();

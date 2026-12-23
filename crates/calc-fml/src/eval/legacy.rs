@@ -529,14 +529,24 @@ impl<F: Fn(&str) -> Option<bool>> Readback<F> {
     }
 }
 
-/// Spell the saved worksheet calls for intersection and spill as their display operators.
+/// The range operator of a trimmed range a file stores as a call: `C1:.C20` as `_xlfn._TRO_TRAILING(C1:C20)`.
+fn trim_operator(name: &str) -> Option<&'static str> {
+    Some(match name.to_ascii_uppercase().as_str() {
+        "_XLFN._TRO_LEADING" => ".:",
+        "_XLFN._TRO_TRAILING" => ":.",
+        "_XLFN._TRO_ALL" => ".:.",
+        _ => return None,
+    })
+}
+
+/// Spell the saved worksheet calls for intersection, spill and trimmed ranges as their display operators.
 pub fn display_saved_reference_operators(text: &str) -> String {
     let has_operator = |prefix: &[u8]| {
         text.as_bytes()
             .windows(prefix.len())
             .any(|w| w.eq_ignore_ascii_case(prefix))
     };
-    if !has_operator(b"_xlfn.SINGLE") && !has_operator(b"_xlfn.ANCHORARRAY") {
+    if ![&b"_xlfn.SINGLE"[..], b"_xlfn.ANCHORARRAY", b"_xlfn._TRO_"].into_iter().any(has_operator) {
         return text.to_owned();
     }
     let tree = crate::parse_formula(text);
@@ -562,7 +572,7 @@ pub fn display_saved_reference_operators(text: &str) -> String {
             continue;
         };
         if name.text().eq_ignore_ascii_case("_xlfn.SINGLE")
-            && spelled_reference_is_range(operand).is_some()
+            && takes_intersection_mark(operand)
         {
             edits.push((name.span().start, open.span().end(), "@"));
             edits.push((close.span().start, close.span().end(), ""));
@@ -571,9 +581,33 @@ pub fn display_saved_reference_operators(text: &str) -> String {
         {
             edits.push((name.span().start, open.span().end(), ""));
             edits.push((close.span().start, close.span().end(), "#"));
+        } else if let Some(trimmed) = trim_operator(name.text())
+            && operand.kind() == SyntaxKind::RangeExpr
+            && let [SyntaxChild::Node(_), SyntaxChild::Token(colon), SyntaxChild::Node(_)] = operand.children()
+        {
+            edits.push((name.span().start, open.span().end(), ""));
+            edits.push((colon.span().start, colon.span().end(), trimmed));
+            edits.push((close.span().start, close.span().end(), ""));
         }
     }
     apply_readback_edits(text, edits).unwrap_or_else(|| text.to_owned())
+}
+
+/// Whether `@operand` reads as the one value of the whole operand: a reference, a name, a call or anything in
+/// parentheses, as in `=@(Rng*1)` and `=@LAMBDA(x,x+1)(2)` (Excel 16.0.20625; dc-vpp2p).
+fn takes_intersection_mark(operand: &SyntaxNode) -> bool {
+    match operand.kind() {
+        SyntaxKind::IdentifierExpr
+        | SyntaxKind::QualifiedReferenceExpr
+        | SyntaxKind::SheetSpan3DReferenceExpr
+        | SyntaxKind::RangeExpr
+        | SyntaxKind::TrimRangeExpr
+        | SyntaxKind::CallExpr
+        | SyntaxKind::InvokeExpr
+        | SyntaxKind::GroupingExpr => true,
+        SyntaxKind::PostfixExpr => operand.text().ends_with('#'),
+        _ => false,
+    }
 }
 
 /// Whether `operand#` reads as the operand's spill: one cell, a name, a call of a function, or `#REF!` where the

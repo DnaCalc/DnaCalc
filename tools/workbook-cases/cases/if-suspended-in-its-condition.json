@@ -1,0 +1,29 @@
+{
+  "case": "if-suspended-in-its-condition",
+  "description": "",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "case": "if-suspended-in-its-condition",
+    "property": "slices"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "set",
+      "Data!C8",
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A5": "=IF(SEQUENCE(1)>4,A5)"
+        },
+        "name": "Data"
+      }
+    ]
+  }
+}
