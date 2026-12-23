@@ -49,7 +49,7 @@ pub(crate) fn worksheet_objects(
     let layer = |is: &dyn Fn(&(u32, String)) -> bool| layers.iter().position(is).unwrap_or(layers.len()) as u32;
     let shape_layers = shape_layers(layers, host.shapes(id).iter().map(|shape| shape.id));
     let restricted = print.filter(|regions| regions.explicit);
-    let (views, unread_charts) = host.charts(id);
+    let (views, unread_charts) = if print.is_some() { host.printed_charts(id) } else { host.charts(id) };
     let charts = views
         .into_iter()
         .filter(|chart| print.is_none_or(|regions| regions.intersects(chart.place, 0)))
