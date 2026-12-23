@@ -2,7 +2,48 @@
 
 Status: design, 2026-12-01. Owner direction of the same day; plan by lane hapi1 (Gemini Neon xhigh,
 read-only review at `88492dd96`, `~/codex-runs/hapi1/plan.md` on dna-firehorse), reviewed and amended
-by the coordinator (section 10). Nothing here is built yet. Epic dc-oiypi.
+by the coordinator (section 10). Epic dc-oiypi. Built since 2026-12-24: the three C libraries of
+section 0, which decides where it differs from the plan below.
+
+## 0. The three C libraries (owner, 2026-12-24)
+
+| Library | Crate | What it is |
+|---|---|---|
+| `dnacalc_functions` | `crates/calc-ffi-functions` | worksheet functions, straight on `calc-func`: no formula parser, no text formulas |
+| `dnacalc_formulas` | `crates/calc-ffi-formulas` | one formula: value, steps, errors, editor help; contains the first |
+| `dnacalc` | `crates/calc-hosting-ffi` | workbooks, files, macros, the object model by name; contains the second |
+
+The headers are the contract: `include/*.h` in each crate. Everything begins with `dna_`, which the
+owner keeps for now. The wrappers live in `crates/calc-hosting-ffi`: `python/`, `dotnet/`,
+`powershell/`, `vba/`. `generate.py` writes the function names of the wrappers from the catalogue.
+
+- **Text** is UTF-16, inside DNA Calc and across the C boundary in both directions: cells, names, addresses,
+  formulas, paths, errors. No setting changes it (owner, 2026-12-24: a setting is dangerous, build a pit of
+  success). Its C type is `dna_char`, which a compiler does not take for `char`. UTF-8 goes only through
+  `dna_from_utf8` and `dna_to_utf8`, which convert the whole text or refuse. `calc-ffi-functions/tests/text.rs`
+  holds these rules.
+- **C# names** begin with `DnaCalc` for now (`DnaCalcEngine`, `DnaCalcWorkbook`), because `Engine`, `Formula`
+  and `Workbook` clash with other libraries; the owner is still choosing between that and `Dna`.
+- **C# values** follow Excel-DNA (`DnaCalcError`, `DnaCalcEmpty`, `object[,]` from 0), and
+  `ExcelDnaNames.props` gives them Excel-DNA's names as aliases. `DnaCalc.Excel` gives
+  the object model with the names of Microsoft.Office.Interop.Excel and COM's values, without COM.
+- **Windows** has 32-bit and 64-bit builds from one source, and answers must be the same bits: 32-bit
+  x86 uses the processor's x87 as 64-bit does. The calling convention is `extern "system"`, which is
+  stdcall on 32-bit Windows because VBA's `Declare` needs it. 32-bit has smaller limits for large
+  arrays, no VBA JIT and no native add-ins.
+- **VBA** reaches the library through `Declare` (`vba/DnaCalc.bas`), in Excel's VBA, in CalcVBA and in a
+  program that CalcVBA compiles. The module stays within what CalcVBA's `Exe` target compiles: no
+  `LSet` of records and no ByRef elements. `dna_copy` exists for it.
+- **VBA through a reference** (owner, 2026-12-24: yes): `dnacalc.dll` becomes an in-process COM server from
+  `calc-com-host`, with its type library. Not built. It is activated only as DNA Calc: ProgID
+  `DnaCalc.Application`, our own CLSID, LIBID and type library name. It never registers, answers to or
+  shadows `Excel.Application` or any other Excel key, in PowerShell or elsewhere (owner, 2026-12-24).
+- **PowerShell** (`powershell/DnaCalc`) needs PowerShell 7.6 and stands on the C# wrapper.
+- **Open:** the COM server in `dnacalc.dll`; a run on real Windows and with the Microsoft compiler, and a
+  macOS build; Excel's VBA with `DnaCalc.bas`; in the functions library, EDATE and its like refuse an array
+  beside a range; `$sheet.Cells.Item(r,c) = x` fails in PowerShell without COM; `calcvba-cli run-project`
+  on Linux has no option that names the folder of a `Declare` library (a compiled program does find it).
+- Publishing to PyPI, NuGet, PowerShell Gallery or a GitHub release waits for the owner's yes.
 
 ## 1. Two binding interfaces
 
@@ -40,7 +81,7 @@ code through the object model, then read results back in bulk.
    explicit opt-in in the host configuration, audited like any grant.
 5. **Out-of-process COM stays a face of its own (owner, 2026-12-01).** On Windows the Excel object
    model is also callable out of process, as Excel's is (API_FACES 3.3: `CreateObject`, `GetObject`,
-   Python, PowerShell; registration modes 0-2). The hosting API's in-process COM handoff does not
+   Python, PowerShell; registration modes 0 and 1). The hosting API's in-process COM handoff does not
    replace it: a Python script may embed the engine through `dnacalc` or automate a running DNA Calc
    through COM, and both must work.
 

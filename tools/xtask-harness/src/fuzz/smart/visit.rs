@@ -19,6 +19,13 @@ use std::time::Instant;
 /// The cells one sheet may hold; the service takes 10,000.
 const CELLS: usize = 9_000;
 
+/// The cases of a sheet while a deadline has been missed within the hour: a sheet has five seconds, which a PC with
+/// other work can use up on a full one.
+const FEWER: usize = 32;
+
+/// The cases of a sheet in the search for the one that kept Excel busy.
+const FEW: usize = 16;
+
 /// How much one visit may do.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -157,7 +164,8 @@ impl Visitor<'_, '_> {
     fn ask_sheets(&mut self, mut left: &[Candidate], out: &mut Vec<Answered>) {
         while !left.is_empty() {
             let mut cells = 0;
-            let room = left.iter().take(MOST).take_while(|c| {
+            let most = if self.excel.misses() > 0 { FEWER } else { MOST };
+            let room = left.iter().take(most).take_while(|c| {
                 cells += c.case.size();
                 cells <= CELLS
             });
@@ -183,7 +191,7 @@ impl Visitor<'_, '_> {
                     ours,
                 }));
             }
-            Err(Failure::Deadline(_) | Failure::ExcelEnded(_)) => self.find_costly(part),
+            Err(Failure::Deadline(_) | Failure::ExcelEnded(_)) => self.find_costly(part, out),
             Err(why) if why.of_the_service() || self.refused >= REFUSED => {
                 self.stop = Some(Stop::Service(why));
             }
@@ -201,29 +209,52 @@ impl Visitor<'_, '_> {
         }
     }
 
-    /// One of these kept Excel busy or ended it, unless the machine is under load, which an easy question shows.
-    /// Each is asked alone, those our own code was slowest on first, until one misses the deadline. It is
-    /// recorded when it does so twice with an easy question answered in between.
-    fn find_costly(&mut self, part: &[Candidate]) {
-        let mut order: Vec<&Candidate> = part.iter().collect();
-        order.sort_by(|a, b| b.seconds.total_cmp(&a.seconds));
-        self.stop = Some(Stop::Costly);
-        // Finding the question takes two more misses, which the hour may not have left.
-        if self.excel.misses() + 2 > super::MISSES {
+    /// Whether the hour has room for the misses it takes to find which of `cases` cases keeps Excel busy: the question
+    /// alone, twice, and before that a small sheet with it.
+    fn room_to_search(&self, cases: usize) -> bool {
+        self.excel.misses() + if cases > FEW { 3 } else { 2 } <= super::MISSES
+    }
+
+    /// One of these kept Excel busy or ended it, or the machine was slow and none did. An easy question shows whether
+    /// it still is. The cases are asked again on small sheets, those our own code was slowest on first, and those of
+    /// a small sheet that misses its deadline too are asked alone. A case is recorded when it misses the deadline
+    /// twice with an easy question answered in between. The answers of the others count as any do.
+    fn find_costly(&mut self, part: &[Candidate], out: &mut Vec<Answered>) {
+        if !self.room_to_search(part.len()) {
             self.visit.note = "a sheet kept Excel busy; which case did is for a later visit".to_owned();
             let cases: Vec<Case> = part.iter().map(|c| c.case.clone()).collect();
-            if let Err(why) = self.setting.store.suspect(&self.setting.spec.function, &cases) {
-                self.stop = Some(Stop::Store(why));
-            }
+            let stored = self.setting.store.suspect(&self.setting.spec.function, &cases);
+            self.stop = Some(stored.map_or_else(Stop::Store, |()| Stop::Costly));
             return;
         }
         if !self.excel.quick() {
             self.stop = Some(Stop::Service(Failure::Timeout));
             return;
         }
-        for candidate in order {
+        let mut order = part.to_vec();
+        order.sort_by(|a, b| b.seconds.total_cmp(&a.seconds));
+        if order.len() > FEW {
+            for few in order.chunks(FEW) {
+                self.ask_part(few, out);
+            }
+        } else {
+            self.ask_alone(order, out);
+        }
+        if self.stop.is_none() {
+            self.visit.note = "a sheet missed its deadline, its cases did not in smaller ones".to_owned();
+        }
+    }
+
+    fn ask_alone(&mut self, cases: Vec<Candidate>, out: &mut Vec<Answered>) {
+        for candidate in cases {
             let Ok((cells, formula)) = candidate.case.alone() else { continue };
             let property = match self.excel.alone(&cells, &formula) {
+                Ok(reading) => {
+                    let ours = ours_alone(&cells, &formula, self.excel.settings());
+                    self.visit.asked += 1;
+                    out.push(Answered { candidate, excel: Ok(reading.answer), ours });
+                    continue;
+                }
                 Err(Failure::Deadline(_)) => {
                     let again = candidate.case.alone_at(7);
                     if !self.excel.quick() || !again.is_ok_and(|(cells, formula)| matches!(self.excel.alone(&cells, &formula), Err(Failure::Deadline(_)))) {
@@ -233,33 +264,43 @@ impl Visitor<'_, '_> {
                     "Excel answers in time"
                 }
                 Err(Failure::ExcelEnded(_)) => "Excel stays alive",
-                Err(why) if why.of_the_service() => return,
-                _ => continue,
+                Err(why) if why.of_the_service() => {
+                    self.stop = Some(Stop::Service(why));
+                    return;
+                }
+                Err(_) => {
+                    self.visit.unread += 1;
+                    continue;
+                }
             };
             let ours = ours_alone(&cells, &formula, self.excel.settings());
-            self.record(candidate, &candidate.case, property, json!({"value": "none", "spill": null}), ours, Verdict::Fault);
+            self.record(&candidate, &candidate.case, property, json!({"value": "none", "spill": null}), ours, Verdict::Fault);
+            self.stop = Some(Stop::Costly);
             return;
         }
-        self.visit.note = "a sheet kept Excel busy, none of its cases did alone".to_owned();
     }
 
-    /// Finds the case of an earlier sheet that kept Excel busy, if the hour has room for two more misses.
-    fn look_into_suspects(&mut self) {
+    /// Asks again the cases of an earlier sheet that kept Excel busy, if the hour has room for the search.
+    fn look_into_suspects(&mut self) -> Vec<Answered> {
         let (store, function) = (self.setting.store, &self.setting.spec.function);
-        if self.excel.misses() + 2 > super::MISSES {
-            return;
-        }
         let suspects = store.suspects(function).into_iter().filter(|case| held_back(case).is_none());
         let part: Vec<Candidate> = suspects.map(|case| Candidate { case, arm: "suspect".to_owned(), new: 0, seconds: 0.0 }).collect();
+        let mut out = Vec::new();
+        if !self.room_to_search(part.len()) {
+            return out;
+        }
+        // A search that runs out of room writes down the few that are left.
+        store.clear_suspects(function);
         if !part.is_empty() {
-            self.find_costly(&part);
-            match &self.stop {
-                Some(Stop::Costly) if self.records.is_empty() => self.stop = None,
-                Some(Stop::Service(_)) => return,
-                _ => {}
+            self.find_costly(&part, &mut out);
+        }
+        if matches!(self.stop, Some(Stop::Service(_))) {
+            let cases: Vec<Case> = part.into_iter().map(|c| c.case).collect();
+            if let Err(why) = store.suspect(function, &cases) {
+                self.stop = Some(Stop::Store(why));
             }
         }
-        store.clear_suspects(function);
+        out
     }
 
     fn record(&mut self, from: &Candidate, case: &Case, property: &str, excel: Value, ours: Value, verdict: Verdict) {
@@ -430,7 +471,7 @@ impl Visitor<'_, '_> {
 
 /// Only the arms that make cases are rated.
 fn arms_know(arm: &str) -> bool {
-    !arm.starts_with("kept/") && !arm.starts_with("change/difference/")
+    arm != "suspect" && !arm.starts_with("kept/") && !arm.starts_with("change/difference/")
 }
 
 /// Visits one function. What it found is stored; the counts come back, with the reason when the run is to end.
@@ -465,9 +506,10 @@ pub fn visit(setting: &Setting, excel: &mut dyn Excel, arms: &mut Arms) -> (Visi
         records: Vec::new(),
         stop: None,
     };
-    visitor.look_into_suspects();
+    let suspects = visitor.look_into_suspects();
     let recalled = visitor.recall();
     let mut differences = visitor.sort(recalled, arms, 0.0);
+    differences.extend(visitor.sort(suspects, arms, 0.0));
     let mut quiet = 0;
     for _ in 0..setting.limits.rounds {
         if visitor.stop.is_some() || visitor.excel.spent() - spent > setting.limits.excel_seconds {
@@ -569,6 +611,8 @@ mod tests {
         alone: usize,
         /// Whether it misses every deadline now.
         loaded: bool,
+        /// The most cases a sheet may have to be answered in time.
+        room: usize,
         misses: usize,
     }
 
@@ -586,7 +630,7 @@ mod tests {
 
     impl Pretend {
         fn new(differs: fn(&[f64]) -> bool, hangs: fn(&[f64]) -> bool) -> Self {
-            Self { settings: usual_settings(), differs, hangs, spent: 0.0, alone: 0, loaded: false, misses: 0 }
+            Self { settings: usual_settings(), differs, hangs, spent: 0.0, alone: 0, loaded: false, room: MOST, misses: 0 }
         }
 
         /// The numbers of a case, whether they stand in cells or in the formula.
@@ -598,7 +642,7 @@ mod tests {
     impl Excel for Pretend {
         fn sheet(&mut self, cases: &[Case]) -> Result<Vec<Result<Value, String>>, Failure> {
             self.spent += 0.1;
-            if self.loaded || cases.iter().any(|case| (self.hangs)(&Self::of(case))) {
+            if self.loaded || cases.len() > self.room || cases.iter().any(|case| (self.hangs)(&Self::of(case))) {
                 self.misses += 1;
                 return Err(Failure::Deadline("excel-deadline".to_owned()));
             }
@@ -720,6 +764,25 @@ mod tests {
     }
 
     #[test]
+    fn on_a_slow_machine_the_cases_of_a_late_sheet_count_and_the_next_sheets_are_smaller() {
+        let store = a_store("slow");
+        let mut excel = Pretend::new(|_| false, |_| false);
+        excel.room = FEWER;
+        let (visit, stop) = go("ROUND", &store, &mut excel, 1);
+        assert!(stop.is_none(), "{visit:?}");
+        assert!(visit.asked > 48 && visit.agreed == visit.asked && visit.settled > 0, "{visit:?}");
+        assert_eq!((excel.misses, excel.alone), (1, 0));
+
+        // The cases of an earlier run's late sheet are asked as others are.
+        let cases: Vec<Case> = store.kept("ROUND").into_iter().map(|kept| kept.case).cycle().take(40).collect();
+        store.suspect("ROUND", &cases).unwrap();
+        let (visit, stop) = go("ROUND", &store, &mut excel, 2);
+        assert!(stop.is_none() && visit.asked >= 40 && excel.misses == 1, "{visit:?}");
+        assert!(store.suspected().is_empty() && store.findings().is_empty());
+        std::fs::remove_dir_all(&store.folder).unwrap();
+    }
+
+    #[test]
     fn a_question_that_keeps_excel_busy_is_found_recorded_and_ends_the_visit() {
         let store = a_store("busy");
         let mut excel = Pretend::new(|_| false, |n| n.first().is_some_and(|x| *x > 100.0));
@@ -728,21 +791,22 @@ mod tests {
         let findings = store.findings();
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].finding.property, "Excel answers in time");
-        // The sheet, the question alone, and once more.
-        assert_eq!(excel.misses, 3);
+        // The sheet, a small one, the question alone, and once more.
+        assert_eq!(excel.misses, 4);
 
-        // Within the same hour a second hang costs one miss: it is left for a later run.
+        // With a miss in the hour already a hang costs one more: it is left for a later run.
+        excel.misses = 1;
         excel.hangs = |n| n.first().is_some_and(|x| *x > 0.0);
         let (visit, stop) = go("EXP", &store, &mut excel, 1);
         assert!(matches!(stop, Some(Stop::Costly)) && visit.note.contains("later visit"), "{visit:?}");
-        assert_eq!((excel.misses, store.findings().len()), (super::super::MISSES, 1));
+        assert_eq!((excel.misses, store.findings().len()), (2, 1));
         assert_eq!(store.suspected(), ["EXP"]);
 
         // Once the hour is over the next visit begins with that sheet.
         excel.misses = 0;
         let (visit, stop) = go("EXP", &store, &mut excel, 2);
-        assert!(matches!(stop, Some(Stop::Costly)) && visit.asked == 0, "{visit:?}");
-        assert_eq!((excel.misses, store.findings().len()), (2, 2));
+        assert!(matches!(stop, Some(Stop::Costly)), "{visit:?}");
+        assert_eq!((excel.misses, store.findings().len()), (3, 2));
         assert!(store.suspected().is_empty());
         std::fs::remove_dir_all(&store.folder).unwrap();
     }
