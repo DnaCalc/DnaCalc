@@ -9464,3 +9464,68 @@ fn dc_sei2d__a_defined_name_leads_to_its_cells() {
     let refused = go("Five").unwrap_err();
     assert!(matches!(&refused, Refusal::Invalid { reason } if reason == "Five does not refer to a range of cells"), "{refused:?}");
 }
+
+/// The Table Design tab on a table with a formula that names it (dc-sei2d).
+#[test]
+fn dc_sei2d__table_design_changes_the_table_at_the_active_cell() {
+    use calc_skin::{TableEdit, TableOption};
+    let (host, sheet) = workbook();
+    let operator = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let sequence = std::cell::Cell::new(0);
+    let next = || { sequence.set(sequence.get() + 1); sequence.get() };
+    let stamp = || operator.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp;
+    let change = |change| {
+        let result = operator.commit(revised(next(), stamp(), change));
+        while host.advance() {}
+        result
+    };
+    let design = |edit| change(ModelChange::ChangeTable { at: at(2, 1), change: edit });
+    let facts = || ask(&operator, query::Geometry { sheet }).tables;
+    let texts = |row| ask(&operator, query::Cells { interest: Interest::Area(Area(at(row, 1), at(row, 3))) })
+        .cells.iter().map(|cell| cell.text.clone()).collect::<Vec<_>>();
+    let entries = [["Area", "Qty"], ["East", "4"], ["West", "9"]];
+    operator.commit(batch(next(), entries.iter().enumerate().flat_map(|(row, line)| {
+        line.iter().enumerate().map(move |(column, text)| (row as u32 + 1, column as u32 + 1, *text))
+    }).map(|(row, column, text)| enter(at(row, column), text)).collect())).unwrap();
+    change(ModelChange::CreateTable { selected: Area(at(1, 1), at(3, 2)), headers: true, style: None }).unwrap();
+    operator.commit(batch(next(), vec![enter(at(1, 5), "=SUM(Table1[Qty])")])).unwrap();
+    while host.advance() {}
+    let made = facts();
+    assert_eq!((made.len(), made[0].name.as_str(), made[0].area), (1, "Table1", Area(at(1, 1), at(3, 2))));
+    assert_eq!(made[0].options, [TableOption::HeaderRow, TableOption::BandedRows, TableOption::FilterButton]);
+
+    design(TableEdit::Rename("Orders".into())).unwrap();
+    assert_eq!(facts()[0].name, "Orders");
+    let formula = || ask(&operator, query::Formula { at: at(1, 5) }).input;
+    assert_eq!(formula(), "=SUM(Orders[Qty])");
+    for name in ["Two words", "A1", "3rd", ""] {
+        assert!(matches!(design(TableEdit::Rename(name.into())), Err(Refusal::Excel { .. })), "{name}");
+    }
+
+    design(TableEdit::Set { option: TableOption::TotalRow, on: true }).unwrap();
+    assert_eq!(texts(4), ["Total", "13"]);
+    design(TableEdit::Set { option: TableOption::TotalRow, on: false }).unwrap();
+    assert_eq!(texts(4), Vec::<String>::new());
+    for (option, on) in [
+        (TableOption::BandedRows, false), (TableOption::BandedColumns, true), (TableOption::FirstColumn, true),
+        (TableOption::LastColumn, true), (TableOption::FilterButton, false),
+    ] {
+        design(TableEdit::Set { option, on }).unwrap();
+        assert_eq!(facts()[0].options.contains(&option), on, "{option:?}");
+    }
+
+    // The header row stays where it is.
+    assert!(design(TableEdit::Resize(Area(at(2, 1), at(4, 2)))).is_err());
+    design(TableEdit::Resize(Area(at(1, 1), at(4, 3)))).unwrap();
+    assert_eq!(facts()[0].area, Area(at(1, 1), at(4, 3)));
+
+    // A formula that names the table would have to change with it, which is not done yet.
+    assert!(design(TableEdit::ConvertToRange).is_err());
+    operator.commit(batch(next(), vec![enter(at(1, 5), "0")])).unwrap();
+    design(TableEdit::ConvertToRange).unwrap();
+    assert!(facts().is_empty());
+    assert_eq!(texts(2), ["East", "4"]);
+    operator.run(Operation::Undo).unwrap();
+    assert_eq!(facts()[0].name, "Orders");
+}

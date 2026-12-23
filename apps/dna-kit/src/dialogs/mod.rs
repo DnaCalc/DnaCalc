@@ -28,6 +28,7 @@ pub mod insert_delete;
 pub(crate) mod insert_function;
 pub mod merge;
 pub mod create_table;
+pub mod table_design;
 pub mod outline_group;
 pub mod number_format;
 pub mod page_setup;
@@ -52,6 +53,8 @@ pub const FAMILIES: &[&Family] = &[
     &insert_delete::INSERT_FAMILY,
     &insert_delete::DELETE_FAMILY,
     &create_table::FAMILY,
+    &table_design::RESIZE,
+    &table_design::CONVERT,
     &outline_group::GROUP_FAMILY,
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,

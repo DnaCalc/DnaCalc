@@ -24112,10 +24112,59 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=D1]", "East"), Check::Text("[data-cell=D2]", "West"), Check::Text("[data-cell=E2]", "2")],
     },
+    Case {
+        name: "The Table Design tab names a table, gives it a total row, changes its style options and turns it into a range",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Qty\u{e007}East\u{e004}4\u{e007}West\u{e004}9\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B3]", "9")),
+            Action::Click("[data-cell=A2]"),
+            Action::Keys("grid", "\u{e009}t\u{e000}"),
+            Action::Wait(Check::Rendered("[data-dialog='create-table'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=table]", true)),
+            Action::Click("[data-cell=D1]"),
+            Action::Keys("grid", "=SUM(Table1[Qty])\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=D1]", "13")),
+            Action::Wait(Check::Js("outside the table the tab is gone", "!document.querySelector('[data-ribbon-tab=table]')")),
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=table]", true)),
+            Action::Click("[data-ribbon-tab=table]"),
+            Action::Wait(Check::Value("[data-node='TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableProperties.TableName']", "Table1")),
+            Action::Into("[data-node='TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableProperties.TableName']", "Orders"),
+            Action::Keys("[data-node='TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableProperties.TableName']", "\u{e007}"),
+            Action::Click("[data-cell=D1]"),
+            Action::Wait(Check::Value("formula-bar", "=SUM(Orders[Qty])")),
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=table]", true)),
+            Action::Ribbon("table", &["TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStyleOptions.TableStyleTotalsRow"]),
+            Action::Wait(Check::Text("[data-cell=B4]", "13")),
+            Action::Wait(Check::Text("[data-cell=A4]", "Total")),
+            Action::Ribbon("table", &["TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStyleOptions.TableStyleFilterButton"]),
+            Action::Wait(Check::Js("Filter Button is off", "document.querySelector(\"[data-node$='TableStyleFilterButton']\")?.getAttribute('aria-pressed') === 'false'")),
+            Action::Ribbon("table", &["TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableStyleOptions.TableStyleTotalsRow"]),
+            Action::Wait(Check::Text("[data-cell=B4]", "")),
+            Action::Ribbon("table", &["TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableProperties.TableResize"]),
+            Action::Wait(Check::Value("[data-field='resize-table.range']", "=$A$1:$B$3")),
+            Action::Into("[data-field='resize-table.range']", "$A$1:$C$4"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Text("[data-cell=C1]", "Column1")),
+            Action::Click("[data-cell=D1]"),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Text("[data-cell=D1]", "")),
+            Action::Click("[data-cell=A2]"),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=table]", true)),
+            Action::Ribbon("table", &["TabSetTableToolsExcel.TabTableToolsDesignExcel.GroupTableTools.TableConvertToRange"]),
+            Action::Wait(Check::Rendered("[data-dialog='convert-table'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the table is gone", "!document.querySelector('[data-ribbon-tab=table]')")),
+        ],
+        checks: &[Check::Text("[data-cell=B3]", "9"), Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 637;
+const DIALOG_CASES: usize = 638;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28684,4 +28733,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-new-cell-style", 634),
     dialog_single_case("classic-focus-cell", 635),
     dialog_single_case("classic-consolidate", 636),
+    dialog_single_case("classic-table-design", 637),
 ];

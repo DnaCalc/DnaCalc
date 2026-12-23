@@ -273,7 +273,7 @@ mod tests {
             page_breaks: None, page_bodies: Vec::new(),
             view_mode: None,
             auto_filter_areas: Vec::new(), filtered_headers: Vec::new(),
-            table_bounds: Vec::new(),
+            table_bounds: Vec::new(), tables: Vec::new(),
             row_groups: Vec::new(),
             column_groups: Vec::new(),
         }

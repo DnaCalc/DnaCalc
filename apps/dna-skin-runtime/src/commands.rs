@@ -10,7 +10,7 @@
 //! except a safety key, and every binding that changes what the view's profile does is counted.
 
 use calc_skin::grid::Area;
-use calc_skin::{CalculationMode, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
+use calc_skin::{CalculationMode, TableOption, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
     CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Sparkline, SparklineEnd, SparklineKind, SparklinePoint, Stamp, TextOrientation, UnderlineStyle,
     VerticalAlignment, ViewId, WorksheetGeometry,
 };
@@ -981,6 +981,10 @@ pub enum StateBinding {
     /// Enabled while the selection lies in a table: anywhere, or where the table can take this change, which is
     /// hidden elsewhere.
     Table(Option<TableShift>),
+    /// The name of the table at the active cell.
+    TableName,
+    /// Checked while this option of the table at the active cell is on.
+    TableOption(TableOption),
     /// Enabled while the active cell holds a sparkline, and checked when its group is set this way.
     Sparkline(SparklineState),
     /// Checked while this tool draws on the cells.
@@ -1176,6 +1180,16 @@ impl StateBinding {
             Self::BorderTool(BorderTool::Eraser) => "erase-border".into(),
             Self::Sparkline(state) => state.key(),
             Self::Table(None) => "table".into(),
+            Self::TableName => "table-name".into(),
+            Self::TableOption(option) => match option {
+                TableOption::HeaderRow => "table-header-row",
+                TableOption::TotalRow => "table-total-row",
+                TableOption::BandedRows => "table-banded-rows",
+                TableOption::FirstColumn => "table-first-column",
+                TableOption::LastColumn => "table-last-column",
+                TableOption::BandedColumns => "table-banded-columns",
+                TableOption::FilterButton => "table-filter-button",
+            }.into(),
             Self::Table(Some(shift)) => match shift {
                 TableShift::RowsAbove => "table-rows-above",
                 TableShift::RowBelow => "table-row-below",
@@ -1432,6 +1446,27 @@ impl CommandSpec {
                 if !offered && state.enabled {
                     state.enabled = false;
                     state.reason = Some("Select cells of a table.".into());
+                }
+            }
+            StateBinding::TableName | StateBinding::TableOption(_) => {
+                let table = match facts.geometry {
+                    Fact::Known(geometry) => facts.selected.and_then(|selected| geometry.table_at(selected.0)),
+                    _ => None,
+                };
+                let refused = match (binding, table) {
+                    (_, None) => Some("Select a cell of a table."),
+                    (StateBinding::TableOption(TableOption::FilterButton), Some(table))
+                        if !table.options.contains(&TableOption::HeaderRow) => Some("The filter buttons stand in the header row."),
+                    _ => None,
+                };
+                if let Some(reason) = refused.filter(|_| state.enabled) {
+                    state.enabled = false;
+                    state.reason = Some(reason.into());
+                }
+                match (binding, table) {
+                    (StateBinding::TableOption(option), Some(table)) => state.checked = Reading::Known(table.options.contains(option)),
+                    (StateBinding::TableName, Some(table)) => state.value = Reading::Known(StateValue::Text(table.name.clone())),
+                    _ => {}
                 }
             }
             StateBinding::Zoom => {

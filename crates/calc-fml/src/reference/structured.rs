@@ -245,6 +245,28 @@ pub fn stored_table_references(
     })
 }
 
+/// `text` with the table `old` called `new`, as its formulas say after a rename. Text in quotes stays, as does a LET or
+/// LAMBDA parameter with the table's name. `None` when nothing changes; a selector with a workbook or sheet before the
+/// table's name is refused.
+pub fn rename_table(text: &str, old: &str, new: &str) -> Result<Option<String>, &'static str> {
+    use crate::syntax::SyntaxKind;
+    let named = |token: &str| {
+        let end = token.find('[').unwrap_or(token.len());
+        same_name(&token[..end], old).then(|| format!("{new}{}", &token[end..]))
+    };
+    let tree = crate::parse_formula(text);
+    let mut pending = vec![tree.root()];
+    while let Some(node) = pending.pop() {
+        if matches!(node.kind(), SyntaxKind::QualifiedReferenceExpr | SyntaxKind::SheetSpan3DReferenceExpr)
+            && node.tokens().iter().any(|token| named(token.text()).is_some())
+        {
+            return Err("A reference names the table with a workbook or worksheet before it");
+        }
+        pending.extend(node.child_nodes());
+    }
+    Ok(respell(text, &mut |token| named(token)))
+}
+
 /// Whether `text` is a table selector for one cell of the formula's own row
 /// (`Sales[[#This Row],[Qty]]`). A formula of such cells is stored as an ordinary formula, not a
 /// dynamic array (Excel 16.0.20625, engine case tables).
@@ -793,6 +815,24 @@ fn section(text: &str) -> Option<Section> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Table Design's Table Name: the formulas of the workbook follow (dc-sei2d).
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dc_sei2d__formulas_follow_the_name_of_a_table() {
+        for (before, after) in [
+            ("=SUM(Table1[Qty])+Table10[Qty]", Some("=SUM(Orders[Qty])+Table10[Qty]")),
+            ("=ROWS(table1[])*COUNTA(Table1[[#Headers],[Unit price]])", Some("=ROWS(Orders[])*COUNTA(Orders[[#Headers],[Unit price]])")),
+            ("=ROWS(Table1)", Some("=ROWS(Orders)")),
+            ("=INDIRECT(\"Table1[Qty]\")", None),
+            ("=LET(Table1,2,Table1*3)", None),
+            ("=[Qty]*2", None),
+        ] {
+            assert_eq!(rename_table(before, "Table1", "Orders").unwrap().as_deref(), after, "{before}");
+        }
+        assert!(rename_table("=SUM(Sheet1!Table1[Qty])", "Table1", "Orders").is_err());
+    }
 
     /// dc-cpr: table and column names compare as workbook names do (Excel 16.0, 2026-09-15:
     /// `UMSÄTZE[GRÖSSE]`, `UMSÄTZE[GRÖßE]` and `umsätze[größe]` name `Umsätze[Größe]`, and

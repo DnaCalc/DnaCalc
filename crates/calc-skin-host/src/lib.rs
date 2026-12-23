@@ -43,6 +43,7 @@ mod references;
 mod sparklines;
 mod statistics;
 mod survey;
+mod tables;
 mod validation;
 mod validation_rule;
 mod waiting_macro;

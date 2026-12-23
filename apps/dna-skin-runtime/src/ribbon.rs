@@ -886,7 +886,7 @@ mod tests {
         assert_eq!(profile.command_for("dna:grid.flash-fill"), None, "a local identifier is not an Office one");
         assert_eq!(profile.command_for("PasteValues"), Some("classic.paste-values"));
         assert_eq!(profile.office_ids().get("grid.bold"), Some(&vec!["Bold".to_owned()]));
-        assert_eq!(profile.office_ids().len(), 278);
+        assert_eq!(profile.office_ids().len(), 289);
         let font: Vec<_> = resolved.nodes("home-font").into_iter().map(|node| (node.id, node.kind, node.command)).collect();
         assert_eq!(font, [
             ("TabHome.GroupFont.Font".to_owned(), NodeKind::Combo, Some("grid.font-name".to_owned())),
@@ -1057,7 +1057,10 @@ mod tests {
         let (own, theirs): (Vec<_>, Vec<_>) =
             placed(&|section| matches!(section, Section::Contextual(_))).into_iter().partition(|path| path.contains("/dna:"));
         assert_eq!(theirs, sets);
-        // Seven menus of ten colors, nine weights, and the three headings of the Axis menu.
+        // The table styles stand in the place of the first; then seven menus of ten colors, nine weights, and the three
+        // headings of the Axis menu.
+        let (tables, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|path| path.starts_with("TabTableToolsDesignExcel/"));
+        assert_eq!(tables, ["TabTableToolsDesignExcel/GroupTableStylesExcel/TableStylesGalleryExcel/dna:table-style.default"]);
         assert!(own.iter().all(|path| path.starts_with("TabSparklineDesign/")), "{own:?}");
         assert_eq!(own.len(), 7 * 10 + 9 + 3);
 
