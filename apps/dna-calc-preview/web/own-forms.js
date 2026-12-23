@@ -54,7 +54,7 @@
         case "text": return document.createElement(control.lines ? "textarea" : "input");
         case "check": case "choice": case "combo": return document.createElement("input");
         case "button": case "toggle": return document.createElement("button");
-        case "list": case "drop": return document.createElement("select");
+        case "list": case "drop": case "palette": return document.createElement("select");
         default: return document.createElement("div");
       }
     }
@@ -79,7 +79,7 @@
         if (!placing && control.name !== focused && kind !== "group" && kind !== "label") { send("enter\t" + control.name); }
       });
       // A test, or a reader's own way to choose: the native element changed by itself.
-      if (kind === "list" || kind === "drop") {
+      if (kind === "list" || kind === "drop" || kind === "palette") {
         node.addEventListener("change", function () {
           send("set\t" + control.name + "\t" + Array.from(node.selectedOptions).map(function (row) { return row.index; }).join());
         });
@@ -112,7 +112,7 @@
         node.checked = control.value === true;
       } else if (kind === "toggle") {
         mark(node, "aria-pressed", control.value === true ? "true" : "false");
-      } else if (kind === "list" || kind === "drop") {
+      } else if (kind === "list" || kind === "drop" || kind === "palette") {
         parts(node, (control.rows || []).length, "option").forEach(function (option, at) {
           var row = control.rows[at];
           mark(option, "value", row[0]);

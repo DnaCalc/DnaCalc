@@ -9,6 +9,7 @@ Private WithEvents L As MSForms.ListBox
 Private WithEvents D As MSForms.ComboBox
 Private WithEvents S As MSForms.SpinButton
 Private WithEvents P As MSForms.TabStrip
+Private WithEvents K As CalcFormsExtra.ColorPalette
 
 Public Sub OnText(ByVal X As MSForms.TextBox)
     Set T = X
@@ -36,6 +37,9 @@ Public Sub OnArrows(ByVal X As MSForms.SpinButton)
 End Sub
 Public Sub OnStrip(ByVal X As MSForms.TabStrip)
     Set P = X
+End Sub
+Public Sub OnPalette(ByVal X As CalcFormsExtra.ColorPalette)
+    Set K = X
 End Sub
 
 Private Sub T_Change()
@@ -78,4 +82,10 @@ Private Sub S_SpinDown()
 End Sub
 Private Sub P_Change()
     Note P.Name, "rows", CStr(P.Value)
+End Sub
+Private Sub K_Change()
+    If K.Value <> -4 Then Note K.Name, "color", CStr(K.Value)
+End Sub
+Private Sub K_MoreClick()
+    Note K.Name, "press", ""
 End Sub
