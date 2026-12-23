@@ -16,7 +16,7 @@ const HORIZONTAL: FieldId = "chart.horizontal-title";
 const VERTICAL: FieldId = "chart.vertical-title";
 
 /// The kinds a chart can change to, by the names that Insert > Charts gives them.
-pub const KINDS: [(ChartChoice, &str); 19] = [
+pub const KINDS: [(ChartChoice, &str); 28] = [
     (ChartChoice::Column, "Clustered Column"),
     (ChartChoice::ColumnStacked, "Stacked Column"),
     (ChartChoice::ColumnPercent, "100% Stacked Column"),
@@ -32,9 +32,18 @@ pub const KINDS: [(ChartChoice, &str); 19] = [
     (ChartChoice::AreaStacked, "Stacked Area"),
     (ChartChoice::AreaPercent, "100% Stacked Area"),
     (ChartChoice::Scatter, "Scatter"),
+    (ChartChoice::Bubble, "Bubble"),
+    (ChartChoice::Stock, "Stock"),
     (ChartChoice::Radar, "Radar"),
     (ChartChoice::RadarMarkers, "Radar with Markers"),
     (ChartChoice::RadarFilled, "Filled Radar"),
+    (ChartChoice::Treemap, "Treemap"),
+    (ChartChoice::Sunburst, "Sunburst"),
+    (ChartChoice::Histogram, "Histogram"),
+    (ChartChoice::Pareto, "Pareto"),
+    (ChartChoice::BoxWhisker, "Box & Whisker"),
+    (ChartChoice::Waterfall, "Waterfall"),
+    (ChartChoice::Funnel, "Funnel"),
     (ChartChoice::Combo, "Clustered Column - Line on Secondary Axis"),
 ];
 

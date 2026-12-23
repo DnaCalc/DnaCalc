@@ -119,7 +119,7 @@ pub(crate) fn facts(host: &HostState, sheet: SheetId, chart: &Chart) -> ChartFac
         let own = match (plot.kind.as_str(), grouping) {
             ("barChart", Some("stacked" | "percentStacked")) => "ctr",
             ("barChart", _) => "outEnd",
-            ("lineChart" | "scatterChart", _) => "r",
+            ("lineChart" | "scatterChart" | "bubbleChart" | "stockChart", _) => "r",
             ("pieChart", _) => "bestFit",
             _ => "",
         };

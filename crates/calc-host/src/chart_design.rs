@@ -62,7 +62,7 @@ pub fn label_places(kind: &str, grouping: Option<&str>) -> &'static [&'static st
     match kind {
         "barChart" if matches!(grouping, Some("stacked" | "percentStacked")) => &["ctr", "inEnd", "inBase"],
         "barChart" => &["ctr", "inEnd", "inBase", "outEnd"],
-        "lineChart" | "scatterChart" => &["ctr", "l", "r", "t", "b"],
+        "lineChart" | "scatterChart" | "bubbleChart" | "stockChart" => &["ctr", "l", "r", "t", "b"],
         "pieChart" => &["ctr", "inEnd", "outEnd", "bestFit"],
         _ => &[],
     }
@@ -86,6 +86,10 @@ pub fn primary_axis(chart: &Chart, vertical: bool) -> Option<&calc_doc_model::Ch
 fn fit_labels(chart: &mut Chart) {
     for plot in &mut chart.plots {
         let places = label_places(&plot.kind, plot.grouping.as_deref());
+        if plot.kind.starts_with("cx:") {
+            // These say their places in their own way.
+            continue;
+        }
         for labels in plot.series.iter_mut().filter_map(|series| series.labels.as_mut()) {
             let points = labels.points.iter_mut().map(|(_, labels)| &mut labels.position);
             for position in points.chain([&mut labels.position]) {
@@ -97,10 +101,10 @@ fn fit_labels(chart: &mut Chart) {
     }
 }
 
-/// `chart` in place of the one with its part, checked as the saver writes it.
-fn replaced(host: &HostState, sheet: SheetId, chart: Chart) -> Result<Vec<CellEdit>, String> {
+/// `chart` in place of the one with `part`, checked as the saver writes it.
+fn replaced(host: &HostState, sheet: SheetId, part: &str, chart: Chart) -> Result<Vec<CellEdit>, String> {
     let mut charts = host.model().definitions().charts(sheet).to_vec();
-    let held = charts.iter_mut().find(|held| held.part == chart.part).ok_or("The chart no longer exists.")?;
+    let held = charts.iter_mut().find(|held| held.part == part).ok_or("The chart no longer exists.")?;
     if *held == chart {
         return Ok(Vec::new());
     }
@@ -115,20 +119,23 @@ fn replaced(host: &HostState, sheet: SheetId, chart: Chart) -> Result<Vec<CellEd
 /// that stays in its place keeps its look.
 fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows: Option<bool>) -> Result<Chart, String> {
     let mut layout = source_layout(host, area, rows, None);
-    let kind = chart.plots.first().map_or("", |plot| plot.kind.as_str());
-    let shape = SourceShape::of(kind);
-    if own_shape(kind) {
-        return Err("The data of this kind of chart cannot be replaced yet (dc-sei2d).".into());
-    }
+    let shape = chart.plots.first().map_or(SourceShape::Series, SourceShape::of_plot);
     chart::with_x_values(shape, area, &mut layout);
     if shape == SourceShape::Points && layout.categories == 0 {
         return Err("Select X values beside the Y values for a scatter chart.".into());
     }
     let fail = |reason: &str| reason.to_owned();
     let fresh = chart::make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
-    let [_] = chart.plots.as_slice() else {
+    let [plot] = chart.plots.as_slice() else {
         return Err("The data of a combination chart cannot be replaced yet (dc-sei2d).".into());
     };
+    if plot.kind == "stockChart" && fresh.len() != plot.series.len() {
+        return Err(if matches!(fresh.len(), 3 | 4) {
+            "Insert a new stock chart: this one cannot gain or lose the opening prices yet (dc-zjsg).".into()
+        } else {
+            STOCK_SERIES.into()
+        });
+    }
     if !host.axis_edits.is_empty() && chart::file_held(host, &chart.part) {
         return Err("Save and reopen before changing the chart's data after inserting or deleting rows or columns (dc-zjsg)".into());
     }
@@ -139,16 +146,25 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
         .flat_map(|held| held.plots.iter().flat_map(|plot| plot.series.iter()))
         .map(|series| series.index + 1).max().unwrap_or(0);
     let old = std::mem::take(&mut changed.plots[0].series);
+    // The same cells stay as the file holds them.
+    let read = |held: &Option<calc_doc_model::ChartData>, fresh: Option<calc_doc_model::ChartData>| match (held, &fresh) {
+        (Some(old), Some(new)) if old.formula.is_some() && old.formula == new.formula => held.clone(),
+        _ => fresh,
+    };
     let mut unique = changed.unique_next;
     let own = changed.drawing_id.is_some();
     changed.plots[0].series = fresh.into_iter().enumerate().map(|(at, series)| match old.get(at) {
-        Some(held) => calc_doc_model::ChartSeries {
-            name: series.name,
-            categories: series.categories,
-            values: series.values,
-            outer_levels: Vec::new(),
-            ..held.clone()
-        },
+        Some(held) => {
+            let same_cells = held.categories.as_ref().map(|held| &held.formula) == series.categories.as_ref().map(|fresh| &fresh.formula);
+            calc_doc_model::ChartSeries {
+                name: read(&held.name, series.name),
+                categories: read(&held.categories, series.categories),
+                values: read(&held.values, series.values),
+                bubble_sizes: read(&held.bubble_sizes, series.bubble_sizes),
+                outer_levels: if same_cells { held.outer_levels.clone() } else { Vec::new() },
+                ..held.clone()
+            }
+        }
         None => {
             let last = old.last();
             let made = calc_doc_model::ChartSeries {
@@ -156,6 +172,7 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
                 unique_id: own.then_some(unique),
                 smooth: last.is_some_and(|last| last.smooth),
                 marker: last.and_then(|last| last.marker.clone()).filter(|marker| marker.symbol.as_deref() == Some("none")),
+                labels: last.and_then(|last| last.labels.clone()),
                 ..series
             };
             index += 1;
@@ -169,86 +186,208 @@ fn plotted(host: &HostState, sheet: SheetId, chart: &Chart, area: GridArea, rows
     Ok(changed)
 }
 
-/// Whether charts of this kind, by its name in the file or on the page, read their data in a way of their own.
-fn own_shape(kind: &str) -> bool {
-    kind.starts_with("cx:")
-        || matches!(kind, "stockChart" | "stock" | "bubbleChart" | "bubble" | "treemap" | "sunburst" | "histogram" | "pareto"
-            | "box-whisker" | "waterfall" | "funnel")
-}
-
-/// The chart as another kind. The interface makes the plots and axes anew for a chart of this session. One the file
-/// holds changes as far as the saver can rewrite it.
+/// The chart as another kind: its plots and axes are made anew. One the file holds is rewritten where the saver can do
+/// that; else a new chart takes its place, under its name.
 fn as_kind(host: &HostState, sheet: SheetId, held: &Chart, kind: &str) -> Result<Vec<CellEdit>, String> {
-    if own_shape(kind) || held.plots.iter().any(|plot| own_shape(&plot.kind)) {
-        return Err("Insert a new chart of that kind: a chart cannot change to or from it yet (dc-sei2d).".into());
+    let fail = |reason: &str| reason.to_owned();
+    let in_file = chart::file_held(host, &held.part) && !held.made;
+    if in_file && held.plots.len() == 1 {
+        let (plain, stacked) = kind.strip_suffix("-stacked").map_or((kind, false), |plain| (plain, true));
+        let rewritten = chart::prepare_type(host, sheet, host.revision().get(), &held.part, 0, plain, stacked);
+        if let Ok(edits) = rewritten {
+            let Some(CellEdit::Charts { charts, .. }) = edits.into_iter().next() else { return Ok(Vec::new()) };
+            let mut changed = charts.into_iter().find(|chart| chart.part == held.part).ok_or("The chart no longer exists.")?;
+            fit_labels(&mut changed);
+            return replaced(host, sheet, &held.part, changed);
+        }
     }
-    if chart::file_held(host, &held.part) {
-        let (kind, stacked) = match kind.rsplit_once('-') {
-            Some((kind, "stacked")) => (kind, true),
-            Some(_) => return Err("A chart the file holds cannot change to this kind yet (dc-zjsg)".into()),
-            None => (kind, false),
-        };
-        let edits = chart::prepare_type(host, sheet, host.revision().get(), &held.part, 0, kind, stacked)?;
-        let Some(CellEdit::Charts { charts, .. }) = edits.into_iter().next() else { return Ok(Vec::new()) };
-        let mut changed = charts.into_iter().find(|chart| chart.part == held.part).ok_or("The chart no longer exists.")?;
-        fit_labels(&mut changed);
-        return replaced(host, sheet, changed);
+    if in_file {
+        if !host.axis_edits.is_empty() {
+            return Err("Save and reopen before changing the chart's type after inserting or deleting rows or columns (dc-zjsg)".into());
+        }
     }
-    let scatter = |chart: &Chart| chart.plots.iter().any(|plot| plot.kind == "scatterChart");
+    let modern = |plot: &str| plot.starts_with("cx:");
+    let was_modern = held.plots.iter().any(|plot| modern(&plot.kind));
+    let (shape, before) = (SourceShape::of(kind), held.plots.first().map_or(SourceShape::Series, SourceShape::of_plot));
     let mut series: Vec<_> = held.plots.iter().flat_map(|plot| plot.series.iter().cloned()).collect();
+    if round(held) {
+        // The white lines between slices are the pie's and not the series' own.
+        for series in series.iter_mut().filter(|series| series.line.color.as_deref() == Some("FFFFFF")) {
+            series.line = Default::default();
+            (series.paint.line, series.paint.width) = (None, None);
+        }
+    }
     series.sort_by_key(|series| series.index);
-    if scatter(held) != (kind == "scatter") && !series.is_empty() {
-        // A scatter chart reads its first cells as X values and not as names.
+    let mut unique = held.unique_next;
+    if shape != before && !series.is_empty() {
+        // The new kind reads the same cells in its own way: a scatter chart takes the first as X values and not as names.
         let (rows, area) = host.chart_source_of(sheet, held).ok_or("Select the chart's data before you choose this kind.")?;
         let mut layout = source_layout(host, area, Some(rows), None);
-        chart::with_x_values(SourceShape::of(kind), area, &mut layout);
-        if layout.categories == 0 && kind == "scatter" {
+        chart::with_x_values(shape, area, &mut layout);
+        if layout.categories == 0 && shape == SourceShape::Points {
             return Err("Select X values beside the Y values for a scatter chart.".into());
         }
-        let fail = |reason: &str| reason.to_owned();
-        let fresh = chart::make_series(host, area, SourceShape::of(kind), layout.rows, layout.headers, layout.categories, &fail)?;
-        for (series, fresh) in series.iter_mut().zip(fresh) {
-            series.categories = fresh.categories;
-            series.paint.no_line = fresh.paint.no_line;
-        }
+        let fresh = chart::make_series(host, area, shape, layout.rows, layout.headers, layout.categories, &fail)?;
+        let mut index = series.iter().map(|series| series.index + 1).max().unwrap_or(0);
+        series = fresh.into_iter().enumerate().map(|(at, fresh)| match series.get(at) {
+            Some(held) => calc_doc_model::ChartSeries {
+                name: fresh.name,
+                categories: fresh.categories,
+                values: fresh.values,
+                bubble_sizes: fresh.bubble_sizes,
+                outer_levels: Vec::new(),
+                ..held.clone()
+            },
+            None => {
+                let made = calc_doc_model::ChartSeries { index, unique_id: held.drawing_id.map(|_| unique), ..fresh };
+                (index, unique) = (index + 1, unique + 1);
+                made
+            }
+        }).collect();
     }
+    let new_modern = matches!(kind, "treemap" | "sunburst" | "histogram" | "pareto" | "box-whisker" | "waterfall" | "funnel");
     for series in &mut series {
         // The new kind has its plain look: no smoothed line, no markers of its own.
         (series.smooth, series.marker) = (false, None);
+        series.paint.no_line = shape == SourceShape::Points;
         series.exploded.clear();
+        if in_file {
+            // A new part says colors as RGB, and each series' own color goes by its place.
+            series.paint = calc_doc_model::ChartPaint { no_line: series.paint.no_line, ..Default::default() };
+            series.fill = series.fill.take().filter(|fill| fill.len() == 6 && fill.bytes().all(|b| b.is_ascii_hexdigit()));
+        }
+        if was_modern {
+            series.labels = None;
+        }
+        if new_modern {
+            // The files of these charts say nothing else of a series.
+            *series = calc_doc_model::ChartSeries {
+                index: series.index,
+                unique_id: series.unique_id,
+                name: series.name.take(),
+                categories: series.categories.take(),
+                values: series.values.take(),
+                ..Default::default()
+            };
+        }
     }
     let categories = series.iter().any(|series| series.categories.is_some());
     let combo = kind.starts_with("combo");
     if combo && series.len() < 2 {
         return Err("Select at least two series for a combination chart.".into());
     }
+    if kind == "stock" && !matches!(series.len(), 3 | 4) {
+        return Err(STOCK_SERIES.into());
+    }
     let count = if combo { series.len() as u32 } else { 0 };
-    let fail = |reason: &str| reason.to_owned();
+    let shown = host.shown_chart_title(sheet, held);
+    // The charts of 2016 say their title's text, and that text alone is a title nobody wrote.
+    let (title, automatic) = if new_modern {
+        (shown, false)
+    } else if was_modern && held.title.as_deref() == Some("Chart Title") {
+        (None, true)
+    } else {
+        (held.title.clone(), shown.is_some() && held.title.is_none())
+    };
     let new = chart::NewChart {
         anchor: held.anchor,
         drawing_id: None,
-        unique_start: held.unique_next,
-        title: held.title.clone(),
-        auto_title_deleted: held.auto_title_deleted,
+        unique_start: unique,
+        title: title.clone(),
+        auto_title_deleted: !new_modern && title.is_none() && !automatic,
         legend: held.legend.is_some(),
         // A chart made on the page states its looks, its border among them.
-        styled: held.area_border.color.is_some(),
+        styled: in_file || held.area_border.color.is_some(),
     };
     let edits = chart::assemble(host, sheet, kind, series, count, categories, new, &fail)?;
     let Some(CellEdit::Charts { mut charts, .. }) = edits.into_iter().next() else { return Ok(Vec::new()) };
     let fresh = charts.pop().ok_or("The chart no longer exists.")?;
-    let mut changed = Chart { plots: fresh.plots, axes: fresh.axes, ..held.clone() };
+    let auto_title_deleted = title.is_none() && !automatic;
+    let mut changed = if in_file || new_modern || was_modern {
+        // Only what the file of such a chart keeps.
+        let mut looks = held.clone();
+        if in_file {
+            // Colors of the theme become what they are now: the new part says colors as RGB.
+            let view = host.charts(sheet).0.into_iter().find(|view| view.part == held.part).ok_or("The chart cannot be read.")?;
+            let border = |paint: &chart::PaintView| calc_doc_model::ChartBorder {
+                none: paint.no_line,
+                color: paint.line.clone(),
+                dash: paint.dash.clone(),
+                width: paint.width.map(|pixels| (pixels * 9525.).round() as u32),
+            };
+            (looks.area_fill, looks.area_border) = (view.area_paint.fill.clone(), border(&view.area_paint));
+            (looks.plot_fill, looks.plot_border) = (view.plot_paint.fill.clone(), border(&view.plot_paint));
+            (looks.text_style, looks.element_text) = (view.text_style, view.element_text);
+        }
+        if was_modern {
+            // Its texts and its outline are in the style part of its kind, and a new chart states its own.
+            looks.text_style = fresh.text_style.clone();
+            looks.element_text = fresh.element_text.clone();
+            if looks.area_border == Default::default() {
+                looks.area_border = fresh.area_border.clone();
+            }
+        }
+        let mut element_text = looks.element_text;
+        if new_modern {
+            // The size and weight of the title is all such a chart keeps of its texts.
+            element_text.retain(|target, _| target == "title");
+            for style in element_text.values_mut() {
+                *style = calc_doc_model::ChartTextStyle { size: style.size, bold: style.bold, ..Default::default() };
+            }
+            looks.area_border.dash = None;
+        }
+        Chart {
+            name: held.name.clone(),
+            hidden: held.hidden,
+            prints: held.prints,
+            anchor: held.anchor,
+            edit_as: held.edit_as.clone(),
+            part: if in_file { fresh.part.clone() } else { held.part.clone() },
+            drawing_id: if in_file { Some(host.next_drawing_id(sheet)) } else { held.drawing_id },
+            unique_next: unique,
+            title,
+            auto_title_deleted,
+            legend: held.legend.clone().map(|at| if new_modern && at == "tr" { "r".into() } else { at }),
+            looks: calc_doc_model::ChartLooks { titled: automatic, ..Default::default() },
+            element_text: if element_text.contains_key("title") { element_text } else { fresh.element_text.clone() },
+            text_style: if new_modern { Default::default() } else { looks.text_style },
+            area_fill: looks.area_fill,
+            area_border: looks.area_border,
+            plot_fill: looks.plot_fill.filter(|_| !new_modern),
+            plot_border: if new_modern { Default::default() } else { looks.plot_border },
+            ..fresh
+        }
+    } else {
+        Chart { plots: fresh.plots, axes: fresh.axes, unique_next: unique, ..held.clone() }
+    };
     // What the reader set on an axis goes along to the axis at the same side.
+    let mut held_text = changed.element_text.clone();
+    if changed.part != held.part {
+        changed.element_text.retain(|target, _| matches!(target.as_str(), "title" | "legend"));
+    }
     for vertical in [false, true] {
         let Some(old) = primary_axis(held, vertical).cloned() else { continue };
         let Some(id) = primary_axis(&changed, vertical).map(|axis| axis.id) else { continue };
         if let Some(axis) = changed.axes.iter_mut().find(|axis| axis.id == id) {
             (axis.title, axis.deleted) = (old.title, old.deleted);
         }
+        if changed.part != held.part && let Some(style) = held_text.remove(&format!("axis:{}", old.id)) {
+            changed.element_text.insert(format!("axis:{id}"), style);
+        }
+    }
+    if changed.legend.is_none() {
+        changed.element_text.remove("legend");
     }
     fit_labels(&mut changed);
-    replaced(host, sheet, changed)
+    replaced(host, sheet, &held.part, changed)
 }
+
+fn round(chart: &Chart) -> bool {
+    chart.plots.iter().all(|plot| matches!(plot.kind.as_str(), "pieChart" | "doughnutChart"))
+}
+
+const STOCK_SERIES: &str =
+    "Select the high, low and closing prices for a stock chart, in that order, with or without the opening prices before them.";
 
 fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) -> Result<Vec<CellEdit>, String> {
     let revision = host.revision().get();
@@ -256,18 +395,21 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
     // The common refusals: a protected sheet, a macro sheet, an XLSB workbook.
     chart::prepare_properties(host, sheet, revision, part, None, false, None)?;
     let axis = |vertical: bool| {
-        primary_axis(held, vertical).ok_or_else(|| "This kind of chart has no axes.".to_owned())
+        let modern = held.plots.iter().any(|plot| plot.kind.starts_with("cx:") && !matches!(plot.kind.as_str(), "cx:treemap" | "cx:sunburst"));
+        primary_axis(held, vertical).ok_or_else(|| {
+            if modern { "The axes of this kind of chart cannot be changed yet (dc-zjsg)." } else { "This kind of chart has no axes." }.to_owned()
+        })
     };
     match change {
         ChartDesign::Kind(kind) => as_kind(host, sheet, held, kind),
         ChartDesign::SwitchRowColumn => {
             let (rows, area) = host.chart_source_of(sheet, held)
                 .ok_or("The data of this chart is too complex to switch its rows and columns.")?;
-            replaced(host, sheet, plotted(host, sheet, held, area, Some(!rows))?)
+            replaced(host, sheet, part, plotted(host, sheet, held, area, Some(!rows))?)
         }
         ChartDesign::Source(area) => {
             let area = crate::chart_source::data_region(host, *area).ok_or("Select the cells the chart is drawn from.")?;
-            replaced(host, sheet, plotted(host, sheet, held, area, None)?)
+            replaced(host, sheet, part, plotted(host, sheet, held, area, None)?)
         }
         // The title it shows already stays an automatic one.
         ChartDesign::Title(title) if title.is_some() && *title == host.shown_chart_title(sheet, held) => Ok(Vec::new()),
@@ -295,7 +437,7 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                     axis.title = title.clone();
                 }
             }
-            replaced(host, sheet, changed)
+            replaced(host, sheet, part, changed)
         }
         ChartDesign::Axis { vertical, shown } => {
             chart::prepare_axis_visible(host, sheet, revision, part, axis(*vertical)?.id, *shown, None)
@@ -306,10 +448,13 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             for axis in changed.axes.iter_mut().filter(|axis| axis.id == id) {
                 let lines = if *minor { &mut axis.minor_gridlines } else { &mut axis.major_gridlines };
                 if lines.is_some() != *shown {
-                    *lines = shown.then(Default::default);
+                    *lines = shown.then(|| chart::gridline_look(*minor));
+                    if !*minor {
+                        axis.major_gridline_color = None;
+                    }
                 }
             }
-            replaced(host, sheet, changed)
+            replaced(host, sheet, part, changed)
         }
         ChartDesign::Legend(None) => chart::prepare_properties(host, sheet, revision, part, None, false, Some(false)),
         ChartDesign::Legend(Some(place)) => chart::prepare_legend(host, sheet, revision, part, place),
@@ -326,14 +471,16 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
                         None => inherited.then(|| ChartLabels { deleted: true, ..Default::default() }),
                         Some(place) => {
                             let mut labels = series.labels.take().filter(|labels| !labels.deleted)
-                                .unwrap_or_else(|| ChartLabels { value: true, ..Default::default() });
-                            labels.position = place.clone().filter(|at| places.contains(&at.as_str()));
+                                .unwrap_or_else(|| chart::plain_labels(&plot.kind));
+                            if !plot.kind.starts_with("cx:") {
+                                labels.position = place.clone().filter(|at| places.contains(&at.as_str()));
+                            }
                             Some(labels)
                         }
                     };
                 }
             }
-            replaced(host, sheet, changed)
+            replaced(host, sheet, part, changed)
         }
     }
 }
