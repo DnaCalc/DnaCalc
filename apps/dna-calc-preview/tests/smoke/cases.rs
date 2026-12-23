@@ -25375,7 +25375,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         actions: &[
             Action::Click("[data-cell=A1]"),
             Action::Ribbon("a", &["a-g", "TabData.GroupOutline.OutlineGroupMenu.OutlineAuto"]),
-            Action::Wait(Check::Contains("refusal", "Cannot create an outline")),
+            Action::Wait(Check::TextContains("strip", "Cannot create an outline")),
             Action::Click("[data-cell=A1]"),
             Action::Keys("grid", "1\u{e007}2\u{e007}=SUM(A1:A2)\u{e007}"),
             Action::Wait(Check::Contains("[data-cell=A3]", "3")),
@@ -25430,7 +25430,7 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
                 "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTrendline.options",
             ]),
             Action::Wait(Check::Rendered("[data-dialog='chart-trendline'][data-dialog-ready='true']", true)),
-            Action::Choose("[data-field='chart-trendline.kind']", "Polynomial"),
+            Action::Choose("[data-field='chart-trendline.kind']", "polynomial"),
             Action::Into("[data-field='chart-trendline.order']", "9"),
             Action::Click("dialog-ok"),
             Action::Wait(Check::TextContains("[data-dialog='chart-trendline']", "The order must be a whole number between 2 and 6.")),
