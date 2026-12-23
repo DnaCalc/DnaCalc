@@ -1,10 +1,10 @@
 //! A PivotTable as its tabs and its field list show it, and the arrangement they ask for.
 
 use calc_doc_model::pivot::{PivotCache, PivotDataField, PivotItem, PivotTable};
-use calc_host::{HostState, PivotValueField};
+use calc_host::{CellEdit, HostState, PivotDesign, PivotValueField};
 use calc_host::value::{CellKey, GridArea};
 use calc_skin::grid::Area;
-use calc_skin::{PivotArrangement, PivotFacts, PivotFieldFacts, PivotOption, PivotPlace, PivotSummary, PivotValue, Refusal};
+use calc_skin::{PivotArrangement, PivotEdit, PivotFacts, PivotFieldFacts, PivotForm, PivotOption, PivotPlace, PivotSubtotals, PivotSummary, PivotValue, Refusal};
 
 /// The place of the value fields' names in a file's list of row or column fields.
 const VALUES: i32 = -2;
@@ -136,4 +136,36 @@ pub(crate) fn reference(host: &HostState, at: CellKey) -> Result<String, Refusal
     let sheet = host.model().sheet_by_id(at.sheet()).ok_or_else(|| crate::invalid("Choose a worksheet for the PivotTable"))?;
     let name = sheet.name().text().to_string_lossy();
     Ok(format!("{}!{}", calc_skin::address::quoted_sheet(&name), calc_skin::address::address(at.row(), at.column())))
+}
+
+/// The edits for one change of the PivotTable Analyze and Design tabs.
+pub(crate) fn change(host: &HostState, at: CellKey, change: &PivotEdit) -> Result<Vec<CellEdit>, Refusal> {
+    let design = match change {
+        PivotEdit::Name(name) => return calc_host::prepare_pivot_rename(host, at, name).map_err(crate::invalid),
+        PivotEdit::Form(form) => PivotDesign::Form(match form {
+            PivotForm::Compact => calc_host::PivotForm::Compact,
+            PivotForm::Outline => calc_host::PivotForm::Outline,
+            PivotForm::Tabular => calc_host::PivotForm::Tabular,
+        }),
+        PivotEdit::RepeatLabels(on) => PivotDesign::RepeatLabels(*on),
+        PivotEdit::Subtotals(place) => PivotDesign::Subtotals(match place {
+            PivotSubtotals::Hidden => calc_host::PivotSubtotals::Off,
+            PivotSubtotals::Bottom => calc_host::PivotSubtotals::Bottom,
+            PivotSubtotals::Top => calc_host::PivotSubtotals::Top,
+        }),
+        PivotEdit::GrandTotals { rows, columns } => PivotDesign::GrandTotals { rows: *rows, columns: *columns },
+        PivotEdit::BlankRows(on) => PivotDesign::BlankRows(*on),
+        PivotEdit::Style(name) => PivotDesign::Style(name.clone()),
+        PivotEdit::Option { option, on } => {
+            let look = calc_host::pivot_look(host, at).ok_or_else(|| crate::invalid("Choose a cell inside the PivotTable"))?;
+            let with = |own, is| if *option == own { *on } else { is };
+            PivotDesign::StyleOptions {
+                row_headers: with(PivotOption::RowHeaders, look.row_headers),
+                column_headers: with(PivotOption::ColumnHeaders, look.column_headers),
+                banded_rows: with(PivotOption::BandedRows, look.banded_rows),
+                banded_columns: with(PivotOption::BandedColumns, look.banded_columns),
+            }
+        }
+    };
+    calc_host::prepare_pivot_design(host, at, &design).map_err(crate::invalid)
 }

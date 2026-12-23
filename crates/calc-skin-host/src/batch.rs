@@ -2635,7 +2635,16 @@ fn prepare_one(
                         return Err(invalid("Insert the PivotTable in a single workbook change"));
                     }
                     let source = grid_area(*source)?;
-                    let Some(to) = to else { return Err(unavailable("dc-2y7n7", "A PivotTable on a new worksheet")) };
+                    let Some(to) = to else {
+                        let session = state.session();
+                        let plan = session.prepare_pivot_on_new_sheet(source, base.sheet.key(), &calc_host::PivotFields::default())
+                            .map_err(invalid)?;
+                        inserted = Some((Sheet::of(plan.sheet), plan.name));
+                        show = Some(plan.sheet);
+                        selection = Some(GridArea::cell(plan.at));
+                        edits.extend(plan.edits);
+                        continue;
+                    };
                     let to = cell(*to)?;
                     let held = state.session();
                     allowed(held.host(), GridArea::cell(to), calc_host::ProtectedEdit::Sheet)?;
@@ -2672,7 +2681,19 @@ fn prepare_one(
                     areas.push(table.area);
                     pivot_cache = Some(table.cache_id);
                 }
-                ModelChange::ChangePivot { .. } => return Err(unavailable("dc-2y7n7", "Changing a PivotTable's layout or style")),
+                ModelChange::ChangePivot { at, change } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let area = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?.area;
+                    allowed(held.host(), area, calc_host::ProtectedEdit::PivotFilter)?;
+                    edits.extend(crate::pivot_facts::change(held.host(), at, change)?);
+                    areas.push(area);
+                    pivot_cache = calc_host::pivot_cache_at(held.host(), at);
+                }
                 ModelChange::MovePivot { at, to } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
