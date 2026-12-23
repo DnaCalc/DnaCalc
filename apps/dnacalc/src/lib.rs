@@ -54,6 +54,8 @@ use std::io::Write;
 
 pub const USAGE: &str = "usage: dnacalc <command> [arguments] [options]
   serve [--port <n>] [--assets <dir>] [--deployment <file>]   open the printed loopback URL in your browser (Ctrl+C stops it)
+         --locale <culture>   the regional settings of its workbooks (default this computer's: the Windows region,
+                              or LC_ALL, LC_NUMERIC or LANG)
          --deployment <file>  the views its windows offer and whether that is locked (dna.deployment/1);
                               a dnacalc-deployment.json beside the program holds instead
   skin validate <document.json> [--workbook <file>]   check a skin, a page, a view, an arrangement or a deployment; with a workbook, its bindings too
@@ -86,7 +88,7 @@ workbook options: --json  one JSON document on stdout;  --macro-level off|guarde
                          use Namespace.js or Namespace.mjs beside Namespace.json.
                          Office add-ins require --macro-level guarded or unguarded.
                          Native Linux add-ins (.xll or .so) require --macro-level unguarded.
-         --locale <culture>  the regional settings TEXT, VALUE and ASC read (default en-US, DNA Calc's own; Excel's are not read)
+         --locale <culture>  the regional settings of the workbook (default en-US; Excel's are not read; serve: see above)
          --mounts <file>  Windows path mounts on macOS and Linux (default $XDG_CONFIG_HOME/dnacalc/mounts.toml).
                           Each [[mount]] has windows, host and optional mode (read or read-write).
          NOW and TODAY read this machine's clock (UTC)
