@@ -301,16 +301,21 @@ pub struct ChartDefaults {
 }
 
 impl ChartDefaults {
-    fn new(theme: &[i64]) -> Self {
+    fn new(theme: &[i64], older: bool) -> Self {
         let width = theme.first().copied().filter(|width| *width > 0);
         let pixels = width.unwrap_or(12_700) as f64 / 9525.;
+        let line = match (older, width) {
+            (false, _) => "000000",
+            (true, Some(_)) => "868686",
+            (true, None) => "898989",
+        };
         ChartDefaults {
             series_width: 3. * pixels,
             grid_width: pixels,
-            grid: "000000".into(),
+            grid: line.into(),
             minor_grid: if width.is_some() { "B7B7B7" } else { "BCBCBC" }.into(),
             border: "898989".into(),
-            axis: "000000".into(),
+            axis: line.into(),
         }
     }
 }
@@ -339,6 +344,13 @@ pub struct ChartView {
     pub defaults: ChartDefaults,
     /// The corners of the chart area are round.
     pub rounded: bool,
+    /// The title and the legend lie over the plot, which leaves them no room.
+    pub title_over: bool,
+    pub legend_over: bool,
+    /// The title is bold unless its text says otherwise.
+    pub title_bold: bool,
+    /// A line goes straight on over an empty cell.
+    pub blanks_spanned: bool,
     /// Workbook format profile used to render explicit axis labels.
     pub format_profile: calc_fml::FormatProfile,
     /// Workbook date system used to interpret serial dates.
@@ -539,11 +551,13 @@ impl HostState {
             };
             let layouts = layouts.as_ref().filter(|_| chart.plot_visible_only);
             let colours = chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>();
-            let defaults = ChartDefaults::new(self.theme_line_widths());
+            let defaults = ChartDefaults::new(self.theme_line_widths(), chart.looks.older);
             let plots = chart
                 .plots
                 .iter()
                 .map(|plot| {
+                    let lines = matches!(plot.kind.as_str(), "lineChart" | "line3DChart" | "areaChart" | "area3DChart" | "scatterChart" | "radarChart");
+                    let blank = (lines && chart.looks.blanks == calc_doc_model::ChartBlanks::Zero).then_some(0.);
                     let kind = match plot.kind.as_str() {
                         "barChart" | "bar3DChart"
                             if plot.bar_direction.as_deref() == Some("bar") =>
@@ -620,7 +634,7 @@ impl HostState {
                             .filter(|series| include_unplotted || !series.filtered)
                             .filter_map(|series| {
                                 let (values, cached) = match self.series_values(
-                                    series.values.as_ref(), origin, layouts,
+                                    series.values.as_ref(), origin, layouts, blank,
                                 ) {
                                     Some(points) => points,
                                     // Automation uses series positions in the underlying chart.
@@ -682,7 +696,7 @@ impl HostState {
                                 let sizes = series
                                     .bubble_sizes
                                     .as_ref()
-                                    .and_then(|data| self.series_values(Some(data), origin, layouts))
+                                    .and_then(|data| self.series_values(Some(data), origin, layouts, None))
                                     .map(|(sizes, _)| sizes)
                                     .unwrap_or_default();
                                 let trendlines = series
@@ -742,7 +756,11 @@ impl HostState {
                                     symbol: own.symbol.clone().filter(|s| s != "auto" && s != "picture")
                                         .unwrap_or_else(|| automatic_symbol(series.index as usize).into()),
                                     size: own.size.map_or_else(
-                                        || automatic_marker(paint.width.unwrap_or(defaults.series_width) * 0.75),
+                                        || match own.symbol.as_deref() {
+                                            // A stated symbol without a size has five points in Excel.
+                                            Some(symbol) if symbol != "auto" => 5.,
+                                            _ => automatic_marker(paint.width.unwrap_or(defaults.series_width) * 0.75),
+                                        },
                                         |size| f64::from(size.clamp(2, 72)),
                                     ) * 96. / 72.,
                                     paint: painted(&own.paint),
@@ -780,6 +798,7 @@ impl HostState {
                                         .iter()
                                         .map(|bars| {
                                             let mut bars = bars.clone();
+                                            bars.paint.line = resolved(&bars.paint.line);
                                             for data in [&mut bars.plus, &mut bars.minus].into_iter().flatten() {
                                                 let (now, _) = self.chart_data_values(data, origin, layouts);
                                                 data.cache = now
@@ -834,6 +853,10 @@ impl HostState {
                 plot_paint: framed(&chart.plot_paint, &chart.plot_fill, &chart.plot_border),
                 defaults,
                 rounded: chart.looks.rounded,
+                title_over: chart.looks.title_over,
+                legend_over: chart.looks.legend_over,
+                title_bold: chart.looks.title_bold,
+                blanks_spanned: chart.looks.blanks == calc_doc_model::ChartBlanks::Span,
                 plots,
                 palette: palette.clone(),
                 element_text: chart
@@ -1297,6 +1320,7 @@ impl HostState {
         data: Option<&ChartData>,
         origin: CellKey,
         layouts: Option<&AxisLayouts>,
+        blank: Option<f64>,
     ) -> Option<(Vec<Option<f64>>, bool)> {
         let (values, cached) = self.visible_series_points(data, origin, layouts)?;
         Some((
@@ -1304,6 +1328,7 @@ impl HostState {
                 .iter()
                 .map(|value| match value.as_ref().map(CalcValue::core_ref) {
                     Some(CoreRef::Number(n)) => Some(n),
+                    None | Some(CoreRef::Empty) => blank,
                     _ => None,
                 })
                 .collect(),
@@ -1423,7 +1448,7 @@ mod value_label_tests {
             .unwrap()
             .clone();
         let origin = CellKey::new(sheet, 1, 1).unwrap();
-        let (values, cached) = host.series_values(Some(&data), origin, None).unwrap();
+        let (values, cached) = host.series_values(Some(&data), origin, None, None).unwrap();
         assert!(!cached);
         let labels = host.simple_value_labels(Some(&data), &values, cached, false, origin, None);
         assert_eq!(
@@ -1740,17 +1765,17 @@ impl AxisFit {
     /// The fit of a plot of `kind` in a chart `size` points across and high whose value axis labels are `font`
     /// points, as Excel 16.0 fits them (lane ww4's 145 readings, 2026-11-22;
     /// docs/plan/windows-evidence/ww4-chart-axis): a column, line or area chart's vertical axis aims at
-    /// one interval per one and a half label sizes of the chart's height less 38 pt, at most 10.5 (10 to 10.7 by the
-    /// charts of docs/research/charts-2026-12-23, 7c and 3b; the rest is fitted to charts
+    /// one interval per one and a half label sizes of the chart's height less 38 pt, at most 10.1 (10 to 10.2 by the
+    /// charts of docs/research/charts-2026-12-23, 7c and r3d; the rest is fitted to charts
     /// 100 to 360 pt high with labels of 10, 12 and 16 pt; every reading's window is met, the narrowest by about 1%,
-    /// so the constants are pinned only that closely); a bar chart's horizontal axis at 6 and a radar's at 7.25
-    /// (each measured at 360 x 216 pt only). Other kinds, and a chart of unknown size, keep 8.
+    /// so the constants are pinned only that closely); a bar chart's horizontal axis at 6.7 and a radar's at 7.25
+    /// (measured at 360 x 216 pt, and the bars at 378 x 236 pt too: 6.3 to 7.1). Other kinds, and a chart of unknown size, keep 8.
     pub fn for_plot(kind: &ChartKind, size: Option<(f64, f64)>, font: f64) -> AxisFit {
         let intervals = match (kind, size) {
-            (ChartKind::Bar, _) => 6.0,
+            (ChartKind::Bar, _) => 6.7,
             (ChartKind::Radar, _) => 7.25,
             (ChartKind::Column | ChartKind::Line | ChartKind::Area, Some((_, height))) => {
-                ((height - 38.0) / (1.5 * font)).clamp(1.0, 10.5)
+                ((height - 38.0) / (1.5 * font)).clamp(1.0, 10.1)
             }
             _ => 8.0,
         };
@@ -2059,41 +2084,109 @@ fn automatic_marker(line: f64) -> f64 {
     (line * 2. + 2.5).round().clamp(2., 72.)
 }
 
-/// The colour Excel gives the automatic series or point `index` of `count`. Up to six take the accents as they are.
-/// More go round them again, in rounds from darker to lighter: two rounds are shaded to 76% and tinted to 77% (Excel
-/// 16.0.20625's eight readings for seven series, dc-qmzzl), and of three the first is shaded to 65% and the second is
-/// the accents themselves (its picture of twelve series, docs/research/charts-2026-12-23, 1a: so twelve count as three
-/// rounds). The other steps, and whether six already count as two rounds, are ASSUMED.
+/// The color Excel gives the automatic series or point `index` of `count`: the accents, round after round from darker to
+/// lighter. Fewer than six are the accents themselves; six are already shaded. The rule fits its colors for 3, 6, 7 and
+/// 12 series (docs/research/charts-2026-12-23, second set, 4; dc-qmzzl), and is ASSUMED for more, and for points.
 pub fn automatic_colour(accents: &[String], index: usize, count: usize) -> String {
     let Some(accent) = accents.get(index % accents.len().max(1)) else {
         return "000000".into();
     };
-    let count = count.max(index + 1);
-    let rounds = if count <= accents.len() { 1 } else { count / accents.len() + 1 };
-    let round = index / accents.len();
-    let shades: &[i64] = match rounds {
-        0 | 1 => return accent.clone(),
-        2 => &[76_000],
-        3 => &[65_000],
-        4 => &[58_000, 86_000],
-        5 => &[53_000, 76_000],
-        _ => &[50_000, 70_000, 90_000],
-    };
-    // More rounds than Excel's steps are known for repeat them.
-    let round = round % 6;
-    let mirrored = rounds.min(6) - 1 - round.min(rounds.min(6) - 1);
-    let modifier = if let Some(shade) = shades.get(round) {
-        ("shade".to_owned(), *shade)
-    } else if let Some(shade) = shades.get(mirrored) {
-        // The tints answer the shades from the other end, one point lighter where the shade is 76 or 53.
-        ("tint".to_owned(), if matches!(shade, 76_000 | 53_000) { shade + 1_000 } else { *shade })
-    } else {
-        return accent.clone();
+    let rounds = count.max(index + 1) / accents.len() + 2;
+    let step = 1.4 * (index / accents.len() + 1) as f64 / rounds as f64 - 0.7;
+    // Whole percents, towards the darker for a shade and the lighter for a tint: 76.67 is a shade of 76 or a tint of 77.
+    let share = (1. - step.abs()) * 100.;
+    let modifier = match step {
+        _ if step.abs() < 1e-9 => return accent.clone(),
+        _ if step < 0. => ("shade".to_owned(), (share + 1e-9).floor() as i64 * 1_000),
+        _ => ("tint".to_owned(), (share - 1e-9).ceil() as i64 * 1_000),
     };
     match u32::from_str_radix(accent, 16) {
         Ok(rgb) => format!("{:06X}", crate::shape_colour::modify(rgb, &[modifier]).rgb),
         Err(_) => accent.clone(),
     }
+}
+
+/// Where a series' error bars reach at each point, in value units (`low`, `high`, and the value they are drawn
+/// about), as Excel computes them (dc-zjsg.6): a fixed amount, a percentage of the value, a number of standard
+/// deviations (n - 1) about the series' mean, or the standard error, sqrt(sum of (y - mean)^2 / (n (n - 1))) (Excel-measured), or a
+/// custom amount per point (its `plus` and `minus` values, as the host evaluated them into their caches; a side
+/// without values reaches no further than the point, and a list whose length is not the series' is not drawn, since
+/// what Excel draws for it is not measured); plus, minus or both.
+pub fn error_extents(e: &calc_doc_model::ChartErrorBars, values: &[Option<f64>]) -> Vec<Option<(f64, f64, f64)>> {
+    let amount = e.value.as_deref().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(match e.value_type.as_deref() {
+        Some("percentage") => 5.0,
+        Some("stdDev") => 1.0,
+        _ => 1.0,
+    });
+    let present: Vec<f64> = values.iter().flatten().copied().filter(|v| v.is_finite()).collect();
+    let n = present.len() as f64;
+    let mean = present.iter().sum::<f64>() / n.max(1.0);
+    let deviation = if n > 1.0 { (present.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt() } else { 0.0 };
+    // Measured in Excel (dw2 Windows item 8): the deviations from the mean, not the raw values.
+    let standard_error = if n > 1.0 { (present.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n * (n - 1.0))).sqrt() } else { 0.0 };
+    let custom = |cache: Option<&Vec<Option<String>>>| -> Option<Vec<Option<f64>>> {
+        cache.map(|c| c.iter().map(|p| p.as_deref().and_then(|t| t.trim().parse::<f64>().ok()).filter(|v| v.is_finite())).collect())
+    };
+    let (plus, minus) = (custom(e.plus.as_ref().map(|d| &d.cache)), custom(e.minus.as_ref().map(|d| &d.cache)));
+    let fits = |amounts: &Option<Vec<Option<f64>>>| amounts.as_ref().is_none_or(|a| a.len() == values.len());
+    let custom_drawn = (plus.is_some() || minus.is_some()) && fits(&plus) && fits(&minus);
+    values
+        .iter()
+        .enumerate()
+        .map(|(j, v)| {
+            let v = (*v).filter(|v| v.is_finite())?;
+            let (centre, reach) = match e.value_type.as_deref() {
+                Some("cust") => {
+                    if !custom_drawn {
+                        return None;
+                    }
+                    let up = plus.as_ref().and_then(|a| a[j]).unwrap_or(0.0);
+                    let down = minus.as_ref().and_then(|a| a[j]).unwrap_or(0.0);
+                    return Some(match e.kind.as_deref() {
+                        Some("plus") => (v, v + up, v),
+                        Some("minus") => (v - down, v, v),
+                        _ => (v - down, v + up, v),
+                    });
+                }
+                Some("percentage") => (v, v.abs() * amount / 100.0),
+                Some("stdDev") => (mean, deviation * amount),
+                Some("stdErr") => (v, standard_error),
+                _ => (v, amount),
+            };
+            Some(match e.kind.as_deref() {
+                Some("plus") => (centre, centre + reach, centre),
+                Some("minus") => (centre - reach, centre, centre),
+                _ => (centre - reach, centre + reach, centre),
+            })
+        })
+        .collect()
+}
+
+/// The low and high end of an error bar at each point of series `i` of a category plot, on the value axis. In a stack
+/// they stand at the end of the series' own part; one of standard deviations is centred on the mean of the stacked
+/// heights up to that series and as long as their deviation (docs/research/charts-2026-12-23, r3a, r3b). That of a
+/// standard error is ASSUMED to keep the series' own values. A plot of shares has none here.
+pub fn stacked_error_extents(plot: &PlotView, i: usize, bars: &calc_doc_model::ChartErrorBars) -> Vec<Option<(f64, f64)>> {
+    let series = &plot.series[i];
+    if plot.percent {
+        return Vec::new();
+    }
+    if !plot.stacked {
+        return error_extents(bars, &series.values).into_iter().map(|extent| extent.map(|(low, high, _)| (low, high))).collect();
+    }
+    let columns = matches!(plot.kind, ChartKind::Column | ChartKind::Bar);
+    // What lies under the part of the series: in columns that of its own sign.
+    let under: Vec<f64> = series.values.iter().enumerate().map(|(j, own)| {
+        let own = own.unwrap_or(0.);
+        plot.series[..i].iter().filter_map(|series| series.values.get(j).copied().flatten())
+            .filter(|value| !columns || (*value < 0.) == (own < 0.)).sum()
+    }).collect();
+    if bars.value_type.as_deref() == Some("stdDev") {
+        let heights: Vec<Option<f64>> = series.values.iter().zip(&under).map(|(own, under)| own.map(|own| own + under)).collect();
+        return error_extents(bars, &heights).into_iter().map(|extent| extent.map(|(low, high, _)| (low, high))).collect();
+    }
+    error_extents(bars, &series.values).into_iter().zip(under)
+        .map(|(extent, under)| extent.map(|(low, high, _)| (low + under, high + under))).collect()
 }
 
 /// The value extent of a category plot, including separate positive/negative stacks.
@@ -2289,6 +2382,16 @@ pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, 
             Some(plot_scale_range(p, log)?)
         } else {
             plot_data_extent(p)
+        };
+        // There is room for the error bars: 45 and a fifth of 18 make an axis to 60 (r3d).
+        let range = if log {
+            range
+        } else {
+            (0..p.series.len())
+                .flat_map(|i| p.series[i].error_bars.iter().filter(|bars| bars.direction.as_deref() != Some("x")).map(move |bars| (i, bars)))
+                .flat_map(|(i, bars)| stacked_error_extents(p, i, bars))
+                .flatten()
+                .fold(range, |range, (low, high)| Some(range.map_or((low, high), |(a, b)| (a.min(low), b.max(high)))))
         };
         let Some((low, high)) = range else { continue };
         if log && low <= 0. {
@@ -2922,6 +3025,8 @@ const INTERFACE_GRID: &str = "D9D9D9";
 const INTERFACE_AXIS: &str = "595959";
 const INTERFACE_HAIRLINE: u32 = 9_525;
 const INTERFACE_LINE: u32 = 28_575;
+/// The white line between the slices of a pie.
+const INTERFACE_SLICE: u32 = 19_050;
 
 /// The look of an axis of a chart made on the page: quiet gridlines, and a line on the category axis alone.
 fn interface_axis(axis: &mut ChartAxis) {
@@ -2930,7 +3035,7 @@ fn interface_axis(axis: &mut ChartAxis) {
         width: Some(INTERFACE_HAIRLINE),
         ..Default::default()
     };
-    axis.major_tick = Some("none".into());
+    (axis.major_tick, axis.minor_tick) = (Some("none".into()), Some("none".into()));
     if axis.kind == "valAx" {
         axis.paint.no_line = true;
         axis.line_hidden = true;
@@ -3538,12 +3643,17 @@ pub(crate) fn assemble(
     let macro_made = matches!(new.anchor, calc_doc_model::ChartAnchor::TwoCell { .. }) || plots.iter().all(|plot| plot.series.is_empty());
     for axis in &mut axes {
         if macro_made {
-            axis.major_tick = Some("out".into());
+            (axis.major_tick, axis.minor_tick) = (Some("out".into()), Some("none".into()));
         } else {
             interface_axis(axis);
         }
     }
     if !macro_made {
+        for series in plots.iter_mut().filter(|plot| matches!(plot.kind.as_str(), "pieChart" | "doughnutChart")).flat_map(|plot| &mut plot.series) {
+            let (color, width) = (Some("FFFFFF".to_owned()), Some(INTERFACE_SLICE));
+            (series.line.color, series.line.width) = (color.clone(), width);
+            (series.paint.line, series.paint.width) = (color, width);
+        }
         for plot in plots.iter_mut().filter(|plot| plot.kind == "lineChart") {
             plot.markers = true;
             for series in &mut plot.series {
@@ -3551,6 +3661,11 @@ pub(crate) fn assemble(
                 series.marker = Some(calc_doc_model::ChartMarker { symbol: Some("none".into()), ..Default::default() });
             }
         }
+    }
+    let mut element_text = std::collections::BTreeMap::new();
+    if !macro_made && new.title.is_some() {
+        let title = calc_doc_model::ChartTextStyle { size: Some(1400), bold: Some(false), ..Default::default() };
+        element_text.insert("title".to_owned(), title);
     }
     let area_border = calc_doc_model::ChartBorder {
         color: (!macro_made).then(|| INTERFACE_GRID.into()),
@@ -3575,7 +3690,7 @@ pub(crate) fn assemble(
         plots,
         axes,
         text_style: Default::default(),
-        element_text: Default::default(),
+        element_text,
         area_fill: None,
         area_paint: Default::default(),
         plot_paint: Default::default(),
@@ -4300,13 +4415,16 @@ mod histogram_tests {
         let accents = ["156082", "E97132", "196B24", "0F9ED5", "A02B93", "4EA72E"].map(String::from);
         let colours = |count| (0..count).map(|i| super::automatic_colour(&accents, i, count)).collect::<Vec<_>>();
         assert_eq!(colours(7), ["115472", "CE632B", "155E1F", "0C8BBC", "8D2582", "449328", "8599AA"]);
-        assert_eq!(colours(6), accents);
+        assert_eq!(colours(6), colours(7)[..6]);
+        assert_eq!(colours(5), accents[..5]);
         let red = ["FF0000", "E97132", "196B24", "0F9ED5", "A02B93", "4EA72E"].map(String::from);
         assert_eq!(super::automatic_colour(&red, 0, 7), "E20000");
         // Twelve, read off Excel's picture: the second round is the accents themselves.
         assert_eq!(colours(12)[..6], ["0F4E6A", "C05C27", "13571C", "0A82B0", "832279", "3F8924"]);
         assert_eq!(colours(12)[6..], accents);
         assert_eq!(colours(13)[6..12], accents);
+        // The rounds answer each other from the two ends for any count.
+        assert_eq!(colours(24)[0], super::automatic_colour(&accents, 0, 29));
         assert_eq!(colours(40).len(), 40);
     }
 }

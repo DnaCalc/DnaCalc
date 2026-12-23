@@ -2314,8 +2314,28 @@ fn prepare_one(
                     let at = cell(*at)?;
                     let table = before.definitions().pivots().tables().find(|table| table.area.contains(at))
                         .ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
+                    // Grey in Excel on a protected sheet, with Use PivotTable or without.
+                    allowed(state.session().host(), table.area, calc_host::ProtectedEdit::Sheet)?;
                     edits.extend(state.session().prepare_pivot_refresh(at.sheet(), &table.part).map_err(refusal)?);
                     pivot_cache = Some(table.cache_id);
+                }
+                ModelChange::FilterPivot { at, field, shown } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Filter the PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let host = held.host();
+                    allowed(host, GridArea::cell(at), calc_host::ProtectedEdit::PivotFilter)?;
+                    let shown: Vec<_> = shown.iter().map(|&position| position as usize).collect();
+                    if let Some(filtered) = calc_host::prepare_pivot_filter(host, at, *field as usize, &shown)
+                        .map_err(|reason| Refusal::Excel { reason })?
+                    {
+                        edits.extend(filtered);
+                        areas.push(GridArea::cell(at));
+                        pivot_cache = calc_host::pivot_cache_at(host, at);
+                    }
                 }
                 ModelChange::SortOnTop { selected, at, by } => {
                     require_current_model(request, base.model)?;

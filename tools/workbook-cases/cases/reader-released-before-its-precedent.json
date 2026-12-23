@@ -1,0 +1,51 @@
+{
+  "case": "reader-released-before-its-precedent",
+  "description": "as built: the recalculation failed: the formula at CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 12, column: 2 } read CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 9, column: 2 }, which this recalculation had not evaluated yet",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "reader-released-before-its-precedent",
+    "detail": "as built: the recalculation failed: the formula at CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 12, column: 2 } read CellKey { sheet: SheetId { slot: 0, generation: 0 }, row: 9, column: 2 }, which this recalculation had not evaluated yet",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "sound",
+    "seed": 1000006,
+    "signature": "sound | calculation: the recalculation failed: the formula at CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: # } read C"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [],
+  "workbook": {
+    "names": [
+      {
+        "name": "Rate",
+        "refers_to": "=OFFSET('T-2'!$C$3,1,0)"
+      },
+      {
+        "name": "Block",
+        "refers_to": "='T-2'!$C$6"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "A1": 1,
+          "A2": "=B3=$A1",
+          "A3": 1,
+          "B12": "=B:C&\"1\"",
+          "B3": "=Rate",
+          "B9": "=SUM($2:$2)"
+        },
+        "name": "Q1"
+      },
+      {
+        "cells": {
+          "C4": "=1"
+        },
+        "name": "T-2"
+      }
+    ]
+  }
+}

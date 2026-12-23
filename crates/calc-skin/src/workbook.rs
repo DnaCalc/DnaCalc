@@ -242,6 +242,8 @@ pub enum WorkbookQuery {
     },
     DataEdge { at: Key, direction: crate::grid::Direction },
     ColumnEntries { at: Key, use_validation: bool },
+    /// The list of the PivotTable arrow at `at`: the items of `field`, or of the arrow's first field. New in 1.38.
+    PivotItems { at: Key, #[serde(default)] field: Option<u32> },
     InputCandidates {
         scope: SourceRef,
     },
@@ -724,6 +726,9 @@ pub struct WorksheetGeometry {
     /// Headers with an applied criterion, including filters that keep every row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub filtered_headers: Vec<Key>,
+    /// The cells with a PivotTable's filter arrow. New in 1.38.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pivot_arrows: Vec<Key>,
     /// Each table's full rectangle and its data body, excluding headers and totals.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub table_bounds: Vec<(Area, Option<Area>)>,
@@ -1570,7 +1575,7 @@ pub enum ModelChange {
         selected: Area,
         shift: TableShift,
     },
-    /// Table Design: changes the table that holds `at`. New in 1.38.
+    /// Table Design: changes the table that holds `at`. New in 1.39.
     ChangeTable { at: Key, change: TableEdit },
     /// Chart Design: changes the one chart of that name on the sheet. New in 1.39.
     ChangeChart { sheet: Sheet, name: String, change: ChartEdit },
@@ -1615,7 +1620,7 @@ pub enum ModelChange {
     },
     /// Data > Subtotal: at each change in the column `by` of the list, whose first row holds labels, a row with
     /// `function` of the rows of that value in each of `columns`, and one row for all of them, with the rows grouped.
-    /// Columns count from the list's first. `replace` takes the subtotals that are there out first. New in 1.38.
+    /// Columns count from the list's first. `replace` takes the subtotals that are there out first. New in 1.39.
     Subtotal {
         selected: Area,
         by: u32,
@@ -1625,7 +1630,7 @@ pub enum ModelChange {
         page_breaks: bool,
         below: bool,
     },
-    /// Remove All in the Subtotal dialog: the subtotals of the list go, with the grouping of its rows. New in 1.38.
+    /// Remove All in the Subtotal dialog: the subtotals of the list go, with the grouping of its rows. New in 1.39.
     RemoveSubtotals {
         selected: Area,
     },
@@ -1640,7 +1645,7 @@ pub enum ModelChange {
         replace: bool,
     },
     /// Consolidate: the ranges that `sources` names, brought together from the cell `to` on, by position or by the
-    /// labels in their first row or column. New in 1.38.
+    /// labels in their first row or column. New in 1.39.
     Consolidate {
         to: Key,
         sources: Vec<String>,
@@ -1649,7 +1654,7 @@ pub enum ModelChange {
         left_labels: bool,
     },
     /// New Cell Style: a style `name` with `parts` of the format of the cell at `at`. The cell does not get the style.
-    /// New in 1.38.
+    /// New in 1.39.
     AddCellStyle {
         at: Key,
         name: String,
@@ -1679,6 +1684,9 @@ pub enum ModelChange {
         blank: bool,
         clear: bool,
     },
+    /// Show the items of `field` at the positions `shown` (`PivotFilterChoices::items`) and hide its others, from the
+    /// PivotTable arrow at `at`. New in 1.38.
+    FilterPivot { at: Key, field: u32, shown: Vec<u32> },
     SetValidation {
         selected: Area,
         settings: ValidationSettings,

@@ -67,10 +67,38 @@ pub(super) fn truthy(value: Option<&String>, default: bool) -> bool {
     value.map_or(default, |v| v != "0" && v != "false")
 }
 pub(super) fn label_text(group: &Group) -> Result<String, PivotIssue> {
-    if let Some(caption) = &group.caption {
+    match &group.caption {
+        Some(caption) => Ok(caption.clone()),
+        None => item_text(&group.key),
+    }
+}
+
+/// The text the table shows for the item at `position` of a field's item list.
+pub fn item_label(
+    table: &PivotTable,
+    cache: &PivotCache,
+    field: usize,
+    position: usize,
+) -> Result<String, PivotIssue> {
+    let bad = |why: &str| refusal(&table.part, why);
+    let item = table
+        .fields
+        .get(field)
+        .filter(|_| field < cache.fields.len())
+        .and_then(|field| field.items.get(position))
+        .ok_or_else(|| bad("Invalid pivot item"))?;
+    if let Some(caption) = &item.caption {
         return Ok(caption.clone());
     }
-    Ok(match &group.key {
+    let key = item
+        .index
+        .and_then(|index| super::records::axis_items(cache, field).get(index as usize))
+        .ok_or_else(|| bad("A pivot item has no cache item"))?;
+    item_text(key)
+}
+
+fn item_text(key: &PivotItem) -> Result<String, PivotIssue> {
+    Ok(match key {
         PivotItem::Missing => "(blank)".into(),
         PivotItem::Text(s) | PivotItem::Number(s) | PivotItem::Error(s) => s.clone(),
         PivotItem::Boolean(b) => if *b { "TRUE" } else { "FALSE" }.into(),

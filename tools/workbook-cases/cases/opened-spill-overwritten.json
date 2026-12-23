@@ -1,0 +1,40 @@
+{
+  "case": "opened-spill-overwritten",
+  "description": "after step 2 [\"set\",\"My Sheet!C5\",1]: value of My Sheet!C6: n:0000000000000000, not nothing",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/formula/table",
+    "case": "opened-spill-overwritten",
+    "detail": "after step 2 [\"set\",\"My Sheet!C5\",1]: value of My Sheet!C6: n:0000000000000000, not nothing",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 446,
+    "signature": "loaded | value n for nothing | calc-mode set | =R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "set",
+      "My Sheet!C5",
+      1
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "C5": "=D5:D$9"
+        },
+        "name": "My Sheet"
+      }
+    ]
+  }
+}
