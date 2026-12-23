@@ -583,41 +583,7 @@ fn xlookup_returns_a_row_or_column_from_a_rectangle() {
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn array_form_review__stored_as_excel_stores_them() {
-    let open: [(&str, &[&str]); 3] = [
-        (
-            "dc-lugja",
-            &[
-                "One",
-                "One*2",
-                "SUM(One*2)",
-                "ABS(One)",
-                "IF(One>1,1,2)",
-                "XLOOKUP(2,S!A:A,S!B:B)",
-                "XLOOKUP(2,S!$A:$A,S!$B:$B)",
-                "XLOOKUP(2,S!A1:A6,S!B:B)",
-                "XLOOKUP(2,S!1:1,S!2:2)",
-                "XLOOKUP(2,Tab[Key],Tab[Val])",
-                "XLOOKUP(2,Tab[Key],Tab[Val],\"none\")",
-                "XLOOKUP(2,ColA,ColB)",
-                "XLOOKUP(2,S!A:A,S!B:B)*2",
-                "VLOOKUP(One,S!A:B,2,0)",
-                "INDEX(S!A1,0,0)",
-                "Tab[[#Totals],[Val]]",
-                "Tab[[#Headers],[Val]]",
-                "Tab[[#Headers],[Val]]&\"x\"",
-                "CHOOSE(One,1,2)",
-                "LET(x,One,x*2)",
-                "@One",
-                "IFERROR(XLOOKUP(2,Tab[Key],Tab[Val]),\"\")",
-                "IFERROR(VLOOKUP(One,S!A:B,2,0),\"\")",
-                "One+S!A1",
-                "One&\"x\"",
-                "S!A1*(1+One)",
-                "SUMIF(S!A1:A3,One,S!B1:B3)",
-                "ROUND(S!A1*One,2)",
-                "PMT(One,2,3)",
-            ],
-        ),
+    let open: [(&str, &[&str]); 2] = [
         (
             "dc-otkr6",
             &[

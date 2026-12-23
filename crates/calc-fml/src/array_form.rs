@@ -33,7 +33,8 @@
 //!
 //! - INDEX gives one value where its row and column are whole numbers of at least 1 written as such,
 //!   and with a 0 more than one only where its array does. OFFSET gives one cell where its height and
-//!   width are written as 1. XLOOKUP gives one where both its arrays are written ranges.
+//!   width are written as 1. XLOOKUP gives one where both its arrays are references of one row
+//!   or column: written ranges, whole rows and columns, table columns, or names for them (dc-lugja).
 //! - A LET name, a LAMBDA parameter and a call of either may give an array or a reference, and IF,
 //!   CHOOSE, INDEX, OFFSET and INDIRECT a reference. TAKE, DROP, XLOOKUP, SWITCH and IFS count as
 //!   references for N's kind alone.
@@ -210,14 +211,38 @@ impl VectorShape {
     }
 }
 
+/// The shape of a cell, a range of cells or whole columns or rows (`S!$A:$B`), written as such.
 fn vector_address(text: &str) -> VectorShape {
-    let address = text.rsplit('!').next().unwrap_or(text).trim().trim_start_matches('=');
-    let address = address.replace('$', "");
+    let address = text.trim().trim_start_matches('=').replace('$', "");
     let (first, last) = address.split_once(':').unwrap_or((&address, &address));
-    let (Some(first), Some(last)) = (cell(first), cell(last)) else {
-        return VectorShape::default();
-    };
-    VectorShape::from_axes(first.0 != last.0, first.1 != last.1)
+    let alone = |side: &str| side.rsplit('!').next().unwrap_or(side).trim().to_ascii_uppercase();
+    let (first, last) = (alone(first), alone(last));
+    if let (Some(first), Some(last)) = (cell(&first), cell(&last)) {
+        return VectorShape::from_axes(first.0 != last.0, first.1 != last.1);
+    }
+    let row = |side: &str| side.parse().is_ok_and(|row: u32| (1..=calc_func::value::MAX_ROWS).contains(&row));
+    if !address.contains(':') {
+        VectorShape::default()
+    } else if crate::reference::a1_column(&first) && crate::reference::a1_column(&last) {
+        VectorShape::from_axes(true, first != last)
+    } else if row(&first) && row(&last) {
+        VectorShape::from_axes(first != last, true)
+    } else {
+        VectorShape::default()
+    }
+}
+
+/// The shape of what a defined name's formula names, where that is one reference written as such.
+fn named_vector(formula: &str) -> VectorShape {
+    let formula = formula.trim();
+    let tree = crate::parse_formula(&format!("={}", formula.strip_prefix('=').unwrap_or(formula)));
+    let written = tree.expression().is_some_and(|expression| {
+        matches!(
+            expression.kind(),
+            SyntaxKind::IdentifierExpr | SyntaxKind::QualifiedReferenceExpr | SyntaxKind::RangeExpr
+        )
+    });
+    if written { vector_address(formula) } else { VectorShape::default() }
 }
 
 /// The row and column of a cell's address without `$`; `None` for anything outside the grid.
@@ -441,14 +466,16 @@ impl Walk<'_, '_> {
             let value = !is_cell(text);
             return Shape { value, ..Shape::default() };
         }
-        // `Sales[[#This Row],[Qty]]` is one cell.
-        if crate::reference::is_current_row_cell(text) {
-            return Shape::default();
+        // `Sales[[#This Row],[Qty]]` and `Sales[[#Totals],[Qty]]` are one cell, `Sales[Qty]` a column.
+        if let Some((more_rows, more_columns)) = crate::reference::structured_axes(text) {
+            let vector = VectorShape::from_axes(more_rows, more_columns);
+            return Shape { multi: vector != VectorShape::Single, vector, ..Shape::default() };
         }
         let formula = (self.name_formula)(sheet, text);
+        let vector = formula.map(named_vector).unwrap_or_default();
         Shape {
-            multi: formula.is_none_or(|formula| !is_constant(formula)),
-            vector: formula.map(vector_address).unwrap_or_default(),
+            multi: vector != VectorShape::Single && formula.is_none_or(|formula| !is_constant(formula)),
+            vector,
             ..Shape::default()
         }
     }
@@ -872,8 +899,8 @@ impl Walk<'_, '_> {
         let lookup_vector = rule == FileShapeRule::LookupRange
             && shapes.get(1).is_some_and(|shape| shape.vector == VectorShape::Multiple)
             && shapes.get(2).is_some_and(|shape| shape.vector != VectorShape::UnknownOrMatrix)
-            // Whether the formula is an array formula, only ranges written as such are known to be so.
-            && (!self.reads() || shapes[1..=2].iter().all(|shape| shape.range && !shape.named));
+            // Whether the formula is an array formula, only references of known size are known to be so.
+            && (!self.reads() || shapes[1..=2].iter().all(|shape| !shape.constant_array && !shape.named));
         let takes_ranges = rule == FileShapeRule::TakesRanges;
         let declaration = calc_catalogue::named(&upper);
         // The functions that choose one of their arguments, and which arguments those are.
@@ -1036,9 +1063,9 @@ impl Walk<'_, '_> {
                 argument.kind() == SyntaxKind::NumberLiteralExpr && argument.text().trim() == "0"
             })
         {
-            multi |= !self.reads() || shapes.first().is_none_or(|shape| shape.multi);
             index_array = !self.reads()
                 && shapes.first().is_some_and(|shape| shape.constant_array || shape.array_result || shape.value);
+            multi |= index_array || shapes.first().is_none_or(|shape| shape.multi);
         }
         let group_cells = matches!(upper.as_str(), "GROUPBY" | "PIVOTBY")
             || (grouped_index && !(literal_index && arguments.len() >= 3));
