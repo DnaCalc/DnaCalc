@@ -20,8 +20,8 @@ use crate::load::sheet::collapsed;
 use crate::load::{self, LoadError, SHARED_STRINGS};
 use crate::opc::{Package, TargetMode};
 use crate::xml::XmlElement;
-use calc_doc_model::value::{CellKey, GridArea, WorksheetErrorCode};
-use calc_doc_model::{CachedValue, CellInput, DefinedName, NameScope, SheetName};
+use calc_doc_model::value::{CellKey, GridArea, SheetId, WorksheetErrorCode};
+use calc_doc_model::{CachedValue, CellInput, DefinedName, ModelRoot, NameScope, SheetName};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
@@ -936,6 +936,9 @@ pub(super) fn plan(
                         .formulas()
                         .any(|(_, _, record)| record.cache().is_some())
                     || (values.is_some() && formulas)
+                    // A data table can be all that a worksheet holds (dc-v3ikr.48).
+                    || data_tables_of(model, sheet.id()) != data_tables_of(base, sheet.id())
+                    || (values.is_some() && !data_tables_of(model, sheet.id()).is_empty())
             })
             .collect();
         for (index, sheet) in sheets.iter().enumerate() {
@@ -1961,4 +1964,9 @@ pub(super) fn plan(
         )?;
     }
     Ok(out)
+}
+
+/// The data tables of a worksheet.
+fn data_tables_of(model: &ModelRoot, sheet: SheetId) -> Vec<calc_doc_model::DataTable> {
+    model.definitions().data_tables().iter().copied().filter(|table| table.area().sheet() == sheet).collect()
 }

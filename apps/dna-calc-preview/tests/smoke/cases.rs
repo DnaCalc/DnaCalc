@@ -23788,6 +23788,12 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Click("[data-cell=B2]"),
             Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
             Action::Wait(Check::Js("the one note is closed", "document.querySelector('[data-note=B2]') === null")),
+            // Show All Notes switched off closes a note that stood open by itself too, as in Excel.
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowCommentLegacy"]),
+            Action::Wait(Check::Rendered("[data-note=B2]", true)),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowAllCommentsLegacy"]),
+            Action::Ribbon("r", &["TabReview.GroupCommentsLegacy.ReviewNoteSplit", "TabReview.GroupCommentsLegacy.ReviewNoteSplit.ShowAllCommentsLegacy"]),
+            Action::Wait(Check::Js("no note stands open", "document.querySelector('[data-note=B2]') === null")),
         ],
         checks: &[Check::Absent("[data-dnacalc=refusal]")],
     },

@@ -139,7 +139,7 @@ impl fmt::Display for EditError {
                 anchor.row(),
                 anchor.column()
             ),
-            Self::DataTablePart { .. } => f.write_str("Cannot change part of a data table."),
+            Self::DataTablePart { .. } => f.write_str("Can't change part of a data table."),
             Self::NotAxisEdit { operation } => write!(
                 f,
                 "operation {operation} of a structural batch is not a row or column edit"
@@ -300,7 +300,8 @@ fn no_sheet() -> SheetId {
 /// - a sheet edit, or an axis edit after an operation of another kind ([`EditError::NotAxisEdit`]):
 ///   the rows and columns move first, and what follows fills the worksheet they leave;
 /// - an edit that changes part of a legacy array formula, inserting inside it or deleting some but
-///   not all of its rows or columns ([`EditError::ArrayPart`]);
+///   not all of its rows or columns ([`EditError::ArrayPart`]), or part of a data table
+///   ([`EditError::DataTablePart`]);
 /// - an edit that changes a table's header or totals row, deletes the whole table, or inserts or
 ///   deletes columns inside a table whose columns this layer cannot follow ([`EditError::TablePart`]):
 ///   the table part records its columns and those rows, which this edit would contradict. Columns of a
@@ -389,6 +390,12 @@ fn check_axis_edit(root: &ModelRoot, operation: usize, edit: AxisEdit) -> Result
                 operation,
                 anchor: array.anchor(),
             });
+        }
+    }
+    // The row and the column of the values and the formulas count too (Excel 16.0.20625, dc-v3ikr.46).
+    for table in definitions.data_tables() {
+        if on_sheet(table.area()) && splits(span(table.whole(), edit.axis())) {
+            return Err(EditError::DataTablePart { operation, anchor: table.area().first() });
         }
     }
     for table in definitions.tables() {
