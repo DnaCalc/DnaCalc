@@ -3318,10 +3318,13 @@ fn worksheet(
                     .chain(columns.iter().map(|&column| (column, column_width(column)))).collect::<Vec<_>>());
                 let headings = columns.iter().copied().map(|column| {
                     let letters = address::column_letters(column);
-                    view! { <th scope="col" role="columnheader" class=places::class(column)
+                    let heading_class = places::class(column) + match column {
+                        _ if Some(column) == pane_column_edge => "dna-frozen-column dna-frozen-column-edge",
+                        _ if column <= frozen_columns => "dna-frozen-column",
+                        _ => "",
+                    };
+                    view! { <th scope="col" role="columnheader" class=heading_class
                         data-sheet-column=letters.clone()
-                        class:dna-frozen-column=column <= frozen_columns
-                        class:dna-frozen-column-edge=Some(column) == pane_column_edge
                         style:inset-inline-start=pinned_left(column)
                         on:click=move |event| {
                             if editable { heading_click(session, event, Some((false, column))); }
@@ -3912,12 +3915,15 @@ fn worksheet(
                 });
                 let table_style = CssText(format!("width:{table_width};--dna-sheet-digit:{heading_digit};"))
                     .and(normal_face.as_ref().map(|face| face.css(layout.scale, Some(digit))));
+                // One text, because setting the class of another set of widths would take single ones away.
+                let table_class = [Some(column_class.as_str()), hide_gridlines.then_some("dna-sheet-gridlines-hidden"),
+                    hide_headings.then_some("dna-sheet-headings-hidden"), paned.then_some("dna-sheet-paned")]
+                    .into_iter().flatten().collect::<Vec<_>>().join(" ");
                 view! {
                     <div class="dna-sheet-window" class:dna-painted=move || desk.is_some_and(painted::Desk::covers)
                         style:margin-inline-start=move || space.map(|space| pixels(space.get().0))
                         style:margin-block-start=move || space.map(|space| pixels(space.get().1))>
-                    <table class=column_class role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
-                        class:dna-sheet-gridlines-hidden=hide_gridlines class:dna-sheet-headings-hidden=hide_headings class:dna-sheet-paned=paned
+                    <table class=table_class role="grid" aria-label="Worksheet" aria-rowcount="1048576" aria-colcount="16384"
                         style=table_style data-view-mode=view_mode
                         data-pane-top=paned.then(|| (layout.header_h + layout.row_start(frozen_rows + 1)).to_string())
                         data-pane-left=paned.then(|| (layout.header_w + layout.col_start(frozen_columns + 1)).to_string())>
