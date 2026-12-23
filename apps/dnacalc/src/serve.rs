@@ -1418,7 +1418,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1481,7 +1481,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1564,7 +1564,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1629,7 +1629,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let (out, _replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -1689,7 +1689,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
@@ -1743,7 +1743,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let Entry::Skin(skin, _) = owner.open_skin().unwrap() else {
             panic!("expected a skin channel");
@@ -1790,7 +1790,7 @@ mod tests {
                 active: None,
                 bound: None,
                 macros: Default::default(),
-                forms: userforms::BrowserForms::new(mpsc::channel().1),
+                forms: userforms::BrowserForms::new(mpsc::channel().1, false),
             };
             let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
             skin.host().with_session(calc_skin::SelectionCause::Open, |session| {
@@ -1841,7 +1841,7 @@ mod tests {
             active: None,
             bound: None,
             macros: Default::default(),
-            forms: userforms::BrowserForms::new(mpsc::channel().1),
+            forms: userforms::BrowserForms::new(mpsc::channel().1, false),
         };
         let (out, replies) = mpsc::channel();
         owner.handle(ToOwner::Join(1, out));
@@ -2024,7 +2024,7 @@ End Sub
                 active: None,
                 bound: None,
                 macros: Default::default(),
-                forms: userforms::BrowserForms::new(mpsc::channel().1),
+                forms: userforms::BrowserForms::new(mpsc::channel().1, false),
             };
             let Entry::Skin(skin, _) = owner.open_skin().unwrap() else { panic!("expected a skin channel") };
             skin.welcome().unwrap();

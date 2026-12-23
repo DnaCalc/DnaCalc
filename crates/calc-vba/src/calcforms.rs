@@ -35,7 +35,8 @@ pub use message_link::{LETTERS_MARK, MessageLink};
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
 /// The module of CalcForms' procedures that the host calls between macros.
 pub(crate) const LIFETIME_MODULE: &str = "CalcFormsWorkbookLifetime";
-/// What one input to a form, or the work of its modeless windows between macros, may run.
+/// What one input to a form, or the work of its modeless windows between macros, may run. A macro that
+/// uses forms gets as much on top of its own budget, once: the library's work is not the person's code.
 const TURN_BLOCKS: u64 = 50_000_000;
 
 thread_local! {
@@ -47,6 +48,8 @@ thread_local! {
     static WINDOWS: RefCell<Vec<Window>> = const { RefCell::new(Vec::new()) };
     /// Modeless forms wait for the host to serve them ([`take_due`]).
     static DUE: Cell<bool> = const { Cell::new(false) };
+    /// What this run may still take for the library's work.
+    static LIBRARY_BLOCKS: Cell<u64> = const { Cell::new(TURN_BLOCKS) };
     static FOR_ALL: Cell<bool> = const { Cell::new(false) };
     static ANSWER: RefCell<Option<String>> = const { RefCell::new(None) };
     static NEXT_WINDOW: Cell<i32> = const { Cell::new(1) };
@@ -346,6 +349,10 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
     let whole = |at: usize| args.get(at).and_then(Variant::as_i32).unwrap_or(0);
     let nothing = || Ok(Variant::from_string(""));
     match member.to_ascii_lowercase().as_str() {
+        "loading" => {
+            context.remaining_blocks = context.remaining_blocks.saturating_add(LIBRARY_BLOCKS.replace(0));
+            Ok(Variant::empty())
+        }
         "opened" => {
             let presenter = crate::forms::presenter()
                 .ok_or("UserForm.Show requires a window")?;
@@ -535,6 +542,7 @@ pub(crate) fn attach(session: Weak<calcvba_host::OwnedSession>) {
 /// answers come between two calls, the forms' code must be able to pause, so the host serves the
 /// forms by [`crate::events::EventProject::serve_forms`] when this has ended.
 pub(crate) fn settle(take_input: bool) -> Result<(), TypedFault> {
+    LIBRARY_BLOCKS.set(TURN_BLOCKS);
     if WINDOWS.with(|windows| windows.borrow().iter().any(|window| !window.view.holds_thread())) {
         DUE.set(true);
         return Ok(());
@@ -549,6 +557,7 @@ pub fn take_due() -> bool {
 
 /// The outermost run failed: the modeless forms it showed go away without their events.
 pub(crate) fn end_failed_run() {
+    LIBRARY_BLOCKS.set(TURN_BLOCKS);
     // The run's own error is the one to report.
     let _ = call_projects("CalcFormsHostEndUnactivated", &[]);
 }
