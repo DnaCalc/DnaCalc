@@ -237,6 +237,8 @@ pub(super) fn restore(session: Session, area: Area) {
                 let Some(grid) = session.mounted::<super::autofit::GridElement>().0.get_untracked() else { return };
                 lay(session, &grid, None);
                 viewport.pending.try_set(None);
+                // The scroll can be past this window by now.
+                follow(session);
             });
             return;
         }
@@ -603,7 +605,8 @@ impl Position {
                 first: first.max(first_scrolling),
                 last,
                 first_scrolling,
-                offset: start(first.max(first_scrolling)) - start(first_scrolling) + scroll.max(0.0),
+                // A long scroll up is before the drawn window at once.
+                offset: (start(first.max(first_scrolling)) - start(first_scrolling) + scroll).max(0.0),
                 available: (f64::from(client) - before).max(1.0),
                 before,
             }
@@ -875,9 +878,16 @@ pub(super) fn scrolled(session: Session) {
     }
     let handle = leptos::leptos_dom::helpers::set_timeout_with_handle(
         move || {
-            model.settling.try_set(None);
+            if model.settling.try_set(None).is_some() {
+                return;
+            }
             follow(session);
-            report_settled(session);
+            if model.pending.get_untracked().is_some() {
+                // The window is still to come, late while the workbook calculates, and may not be the one in view by then.
+                scrolled(session);
+            } else {
+                report_settled(session);
+            }
         },
         std::time::Duration::from_millis(SETTLE_MS),
     )
