@@ -179,12 +179,14 @@ enum Submission {
 }
 
 type OperationCompletion = Box<dyn FnOnce(Result<Stamp, Refusal>)>;
+type PaneContentCompletion = Box<dyn FnOnce(Result<(calc_skin::PaneContent, Vec<u8>), Refusal>)>;
 type SaveCopyCompletion = Box<dyn FnOnce(Result<(String, Vec<u8>), Refusal>)>;
 
 enum Pending {
     Quiet,
     Open,
     SaveCopy(SaveCopyCompletion),
+    PaneContent(PaneContentCompletion),
     Watch(WatchKey),
     Select { client_seq: u64 },
     Preview,
@@ -254,6 +256,8 @@ pub struct Client {
     /// are apart from the edit barrier: a prompt arrives and is answered while a commit is in flight.
     surfaces: BTreeMap<SurfaceId, SurfaceRequest>,
     surface_inbox: Vec<SurfaceMessage>,
+    /// What the host posted to the pages in open panes, until each takes its own.
+    pane_posts: BTreeMap<SurfaceId, Vec<String>>,
     /// Surfaces whose one answer is on its way: a second is not sent.
     answering: BTreeSet<SurfaceId>,
     debug: DebugFacts,
@@ -875,6 +879,21 @@ impl Client {
         })));
     }
 
+    /// Ask for the files of the page the open pane `id` shows, and their content one after the other.
+    pub fn pane_content(&mut self, id: SurfaceId, complete: impl FnOnce(Result<(calc_skin::PaneContent, Vec<u8>), Refusal>) + 'static) {
+        let Some(SurfaceRequest { incarnation, .. }) = self.surfaces.get(&id) else {
+            self.completions.push(Box::new(move || complete(Err(Refusal::SurfaceRefused { id, why: SurfaceFault::Unknown }))));
+            return;
+        };
+        let request = WorkbookRequest::PaneContent { id, incarnation: *incarnation };
+        self.send(request, None, Pending::PaneContent(Box::new(complete)));
+    }
+
+    /// What the host posted to the page in the pane `id` since the last call, in order.
+    pub fn take_pane_posts(&mut self, id: SurfaceId) -> Vec<String> {
+        self.pane_posts.remove(&id).unwrap_or_default()
+    }
+
     /// Who takes the files a macro writes under a name this page granted.
     pub fn on_written_file(&mut self, take: impl Fn(String, Vec<u8>) + 'static) {
         self.written_file = Some(Rc::new(take));
@@ -925,6 +944,13 @@ impl Client {
                 }
                 self.surfaces.remove(id);
                 self.answering.remove(id);
+                self.pane_posts.remove(id);
+            }
+            SurfaceMessage::Posted { id, incarnation, text } => {
+                if self.surfaces.get(id).is_some_and(|surface| surface.incarnation == *incarnation) {
+                    self.pane_posts.entry(*id).or_default().push(text.clone());
+                }
+                return Changes { surfaces: true, ..Changes::default() };
             }
         }
         self.surface_inbox.push(message);
@@ -933,6 +959,7 @@ impl Client {
 
     /// The connection is gone, and with it every surface it showed: a presenter is told each one ended.
     fn drop_surfaces(&mut self) -> Changes {
+        self.pane_posts.clear();
         let dropped: Vec<SurfaceMessage> = std::mem::take(&mut self.surfaces)
             .into_values()
             .map(|surface| SurfaceMessage::Cancel {
@@ -1966,6 +1993,14 @@ impl Client {
                     _ => Err(Refusal::Transport("The answer did not contain a file".into())),
                 });
                 self.completions.push(Box::new(move || callback(file)));
+                Changes::default()
+            }
+            (Pending::PaneContent(callback), result) => {
+                let content = result.and_then(|reply| match (reply, bytes) {
+                    (WorkbookReply::PaneContent(content), Some(bytes)) => Ok((content, bytes)),
+                    _ => Err(Refusal::Transport("The answer did not contain the pane's files".into())),
+                });
+                self.completions.push(Box::new(move || callback(content)));
                 Changes::default()
             }
             (Pending::Complete(callback), result) => {
@@ -3306,6 +3341,15 @@ mod tests {
         let shown = client.surfaces().next().unwrap();
         assert!(matches!(&shown.body, calc_skin::SurfaceBody::Pane(pane) if pane.title == "Prices (live)" && shown.revision == 2));
         assert_eq!(client.take_surface_messages().len(), 2);
+
+        // What the host posts to its page waits for that page alone.
+        for (id, incarnation) in [(4, 9), (4, 10), (5, 9)] {
+            let text = format!("{id} {incarnation}");
+            client.deliver(surface_packet(SurfaceMessage::Posted { id: SurfaceId(id), incarnation, text }));
+        }
+        assert!(client.take_surface_messages().is_empty());
+        assert_eq!(client.take_pane_posts(SurfaceId(4)), ["4 9"]);
+        assert!(client.take_pane_posts(SurfaceId(4)).is_empty() && client.take_pane_posts(SurfaceId(5)).is_empty());
 
         // A pane has no one answer; its input carries the revision the page last saw.
         let answers = Answers::default();

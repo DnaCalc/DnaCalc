@@ -1,11 +1,13 @@
 //! Office Add-ins with JavaScript custom functions, from the `.zip` a person chose in the page. The archive
 //! holds the add-in's manifest and the files it names, or one script with its metadata, `Tools.js` and
-//! `Tools.json`, as `dnacalc --addin` takes them from a folder.
+//! `Tools.json`, as `dnacalc --addin` takes them from a folder. Its task pane and the commands of its buttons run in
+//! frames of the page (dc-o4g6m).
 
 use calc_doc::{PackageLimits, archive_files};
 use calc_host::{CallableTable, value::CalcValue};
 use calc_js_host::{FunctionsMetadata, JsAddin, JsEngine, JsStreams};
-use calc_office_js::manifest;
+use calc_office_js::manifest::{self, CommandAction};
+use calc_skin_host::OfficePane;
 use std::{collections::BTreeMap, rc::Rc};
 
 /// Starts an engine for one add-in's script.
@@ -23,6 +25,22 @@ const LIMITS: PackageLimits = PackageLimits {
 pub(crate) struct Loaded {
     id: String,
     scripts: Vec<JsAddin>,
+    pages: Option<Pages>,
+}
+
+/// What a person can open or run of an add-in, by the label the Add-ins window shows.
+struct Pages {
+    title: String,
+    files: Rc<BTreeMap<String, Vec<u8>>>,
+    /// Label, page, and the function of the page that a command runs.
+    open: Vec<(String, String, Option<String>)>,
+}
+
+/// What a load gives the workbooks and the person.
+pub(crate) struct Gives {
+    pub functions: Vec<String>,
+    pub commands: Vec<String>,
+    pub notes: Vec<String>,
 }
 
 /// The loaded Office Add-ins of one page.
@@ -40,9 +58,14 @@ impl OfficeAddins {
         }
     }
 
-    /// Run the add-in's scripts beside the functions of the add-ins already loaded. Returns its functions'
-    /// names, and what of it a page does not show.
-    pub(crate) fn load(&mut self, id: &str, bytes: &[u8], mut functions: CallableTable) -> Result<(Vec<String>, Vec<String>), String> {
+    /// Whether the add-in can reach the whole workbook, from a pane or a command. A file that cannot be read does
+    /// not: loading it says why.
+    pub(crate) fn has_pages(bytes: &[u8]) -> bool {
+        Package::read(bytes).is_ok_and(|package| package.pages.is_some())
+    }
+
+    /// Run the add-in's scripts beside the functions of the add-ins already loaded.
+    pub(crate) fn load(&mut self, id: &str, bytes: &[u8], mut functions: CallableTable) -> Result<Gives, String> {
         let engine = self.engine.ok_or("This page cannot run Office Add-ins.")?;
         let package = Package::read(bytes)?;
         let mut scripts = Vec::new();
@@ -55,8 +78,22 @@ impl OfficeAddins {
             names.extend(metadata.functions.iter().map(|spec| metadata.worksheet_name(spec)));
             scripts.push(addin);
         }
-        self.loaded.push(Loaded { id: id.into(), scripts });
-        Ok((names, package.notes))
+        let commands = package.pages.iter().flat_map(|pages| &pages.open).map(|(label, ..)| label.clone()).collect();
+        self.loaded.push(Loaded { id: id.into(), scripts, pages: package.pages });
+        Ok(Gives { functions: names, commands, notes: package.notes })
+    }
+
+    /// The pane or the command the person asked for.
+    pub(crate) fn pane(&self, id: &str, label: &str) -> Option<OfficePane> {
+        let pages = self.loaded.iter().find(|addin| addin.id == id)?.pages.as_ref()?;
+        let (_, page, command) = pages.open.iter().find(|(known, ..)| known == label)?;
+        Some(OfficePane {
+            addin: id.into(),
+            title: pages.title.clone(),
+            files: pages.files.clone(),
+            page: page.clone(),
+            command: command.clone(),
+        })
     }
 
     /// The results of the functions that returned a Promise, by the request that waits for each.
@@ -81,6 +118,7 @@ struct Script {
 
 struct Package {
     scripts: Vec<Script>,
+    pages: Option<Pages>,
     notes: Vec<String>,
 }
 
@@ -89,7 +127,33 @@ impl Package {
         if !bytes.starts_with(b"PK") {
             return Err("Choose the add-in's .zip: its manifest together with the files the manifest names.".into());
         }
-        let files: BTreeMap<String, Vec<u8>> = archive_files(bytes.to_vec(), &LIMITS)?.into_iter().collect();
+        let mut files: BTreeMap<String, Vec<u8>> = archive_files(bytes.to_vec(), &LIMITS)?.into_iter().collect();
+        let mut package = Self::scripts(&files)?;
+        if let Some(pages) = &mut package.pages {
+            for (label, page, _) in &mut pages.open {
+                if !files.contains_key(page) {
+                    return Err(format!("{page} is not in the .zip."));
+                }
+                match page.rsplit_once('.').map(|(_, kind)| kind.to_ascii_lowercase()).as_deref() {
+                    Some("html" | "htm") => {}
+                    // A command can name a script alone, and a frame shows a page.
+                    Some(kind @ ("js" | "mjs")) => {
+                        let module = if kind == "mjs" { " type=\"module\"" } else { "" };
+                        let script = page.rsplit('/').next().unwrap_or(page).replace('%', "%25").replace('"', "%22").replace('&', "&amp;");
+                        let made = format!("{page}.html");
+                        files.entry(made.clone())
+                            .or_insert_with(|| format!("<!doctype html><script{module} src=\"{script}\"></script>").into_bytes());
+                        *page = made;
+                    }
+                    _ => return Err(format!("{label} starts with {page}, which is neither a page nor a script.")),
+                }
+            }
+            pages.files = Rc::new(files);
+        }
+        Ok(package)
+    }
+
+    fn scripts(files: &BTreeMap<String, Vec<u8>>) -> Result<Self, String> {
         let text = |name: &str| {
             let content = files.get(name).ok_or_else(|| format!("{name} is not in the .zip."))?;
             let text = std::str::from_utf8(content).map_err(|_| format!("{name} is not UTF-8 text."))?;
@@ -115,8 +179,8 @@ impl Package {
         if !manifest.runs_in_excel() {
             return Err("This add-in is not made for Excel.".into());
         }
-        if manifest.custom_functions.is_empty() {
-            return Err("This add-in has no worksheet functions, and a page cannot show its task pane or buttons yet.".into());
+        if manifest.custom_functions.is_empty() && manifest.task_pane_url.is_none() && manifest.commands.is_empty() {
+            return Err("This add-in has no worksheet functions, no task pane and no buttons.".into());
         }
         let folder = name.rsplit_once('/').map_or("", |(folder, _)| folder);
         let scripts = manifest
@@ -133,10 +197,27 @@ impl Package {
             })
             .collect::<Result<_, String>>()?;
         let mut notes = Vec::new();
-        if manifest.task_pane_url.is_some() || !manifest.commands.is_empty() {
-            notes.push("Its task pane and buttons are not shown in a page yet.".into());
+        let mut open = Vec::new();
+        for command in &manifest.commands {
+            let (page, function) = match &command.action {
+                CommandAction::ShowTaskpane { url } => (url, None),
+                CommandAction::ExecuteFunction { name, url } => {
+                    (url.as_ref().ok_or_else(|| format!("{} names no file with its function.", command.label))?, Some(name.clone()))
+                }
+            };
+            open.push((command.label.clone(), resource(folder, page)?, function));
         }
-        Ok(Self { scripts, notes })
+        if let Some(page) = &manifest.task_pane_url {
+            let page = resource(folder, page)?;
+            if !open.iter().any(|(_, shown, function)| *shown == page && function.is_none()) {
+                open.push(("Show Task Pane".into(), page, None));
+            }
+        }
+        if manifest.shared_runtime && !manifest.custom_functions.is_empty() {
+            notes.push("Its functions and its task pane run apart here, so they do not share what they keep in memory.".into());
+        }
+        let pages = (!open.is_empty()).then(|| Pages { title: manifest.name.clone(), files: Rc::default(), open });
+        Ok(Self { scripts, pages, notes })
     }
 
     /// A script with its metadata beside it, `Tools.js` and `Tools.json`: its name is the namespace.
@@ -155,7 +236,7 @@ impl Package {
             source: text(name)?,
             name: name.clone(),
         };
-        Ok(Self { scripts: vec![script], notes: Vec::new() })
+        Ok(Self { scripts: vec![script], pages: None, notes: Vec::new() })
     }
 }
 

@@ -28,6 +28,7 @@ pub mod name_box;
 pub mod name_manager;
 pub mod named_line;
 pub mod note_display;
+pub mod office_panes;
 pub mod page;
 pub mod paste_special;
 pub mod range_pick;
