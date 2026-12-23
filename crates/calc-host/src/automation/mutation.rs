@@ -800,6 +800,11 @@ impl WorkbookAutomation {
                         }
                     };
                     formatted.remove(&at);
+                    // An apostrophe is remembered, and forgotten when another entry replaces the text.
+                    let format = format.or_else(|| match value {
+                        Put::Text(text) => Some((text.to_string_lossy(), calc_fml::EntryFormat::General)),
+                        _ => session.host().quote_prefix(at).then(|| (String::new(), calc_fml::EntryFormat::General)),
+                    });
                     if let (Some(input), Some((text, format))) = (&input, format) {
                         let edits = vec![CellEdit::Set { at, input: input.clone() }];
                         formatted.insert(at, crate::TypedEntry { text, format, edits, route: crate::EntryRoute::Entered });
