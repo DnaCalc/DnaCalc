@@ -856,6 +856,21 @@ fn keyboard_component(event: &leptos::ev::KeyboardEvent) -> Option<String> {
 }
 
 /// A button of the shell's: its label, its state and its key come from the command.
+/// The commands that the view with the input puts on the toolbar. One that an arrangement withholds is not there.
+fn own_tools(session: Session) -> Option<impl IntoView> {
+    let tools = session.layout().contributions;
+    (!tools.is_empty()).then(|| view! {
+        <div class="dna-book-view-tools" role="group" data-dnacalc="view-tools"
+            aria-label=session.view_title(&session.view())>
+            {tools.iter().map(|tool| view! {
+                <Show when=move || session.offers_command(tool.command)>
+                    {command_button(session, tool.command, tool.label)}
+                </Show>
+            }).collect_view()}
+        </div>
+    })
+}
+
 fn command_button(session: Session, id: &'static str, label: &'static str) -> impl IntoView {
     let command = CommandId::new(id);
     let hint = {
@@ -1165,9 +1180,7 @@ pub fn workbook(
                 {move || (!own_ribbon.get()).then(|| view! {
                     <div class="dna-book-own" role="toolbar" aria-label="Commands of this view" data-dnacalc="view-toolbar">
                         {DECK.iter().map(|(command, label)| command_button(session, command, label)).collect_view()}
-                        {session.layout().contributions.iter()
-                            .map(|button| command_button(session, button.command, button.label))
-                            .collect_view()}
+                        {own_tools(session)}
                         {move || session.summary().filter(|book| book.macros).map(|_| command_button(session, macros::COMMAND, "Run macro…"))}
                     </div>
                 })}
