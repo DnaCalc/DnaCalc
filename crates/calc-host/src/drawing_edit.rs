@@ -1,0 +1,183 @@
+//! New shapes, text boxes, lines and pictures, and what Arrange and the Shape Format tab do to selected ones.
+
+use std::sync::Arc;
+
+use calc_doc_model::{LineEnd, Shape, ShapeColour, ShapeFill, ShapeKind};
+use calc_value::SheetId;
+
+use crate::shapes::{self, Points, ShapeChange, ShapeOrder};
+use crate::{CellEdit, HostSession, HostState};
+
+/// EMU in a point.
+const EMU: f64 = 12_700.0;
+
+/// An object that Insert adds.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NewObject {
+    /// A shape.
+    Shape {
+        /// The DrawingML preset name of its outline.
+        outline: String,
+        /// What it is called, before its number.
+        caption: String,
+    },
+    /// A text box.
+    TextBox,
+    /// A straight line, with an arrowhead at its start and at its end or without.
+    Line {
+        /// Its arrowheads.
+        arrows: (bool, bool),
+        /// Whether it runs from right to left and from the bottom to the top.
+        flips: (bool, bool),
+    },
+    /// A picture.
+    Picture {
+        /// Its MIME type.
+        content_type: String,
+        /// Its file.
+        bytes: Arc<[u8]>,
+        /// Its alternative text.
+        description: Option<String>,
+    },
+}
+
+/// A change of selected shapes and pictures.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DrawingChange {
+    /// Their places in the drawing order.
+    Order(ShapeOrder),
+    /// Turned clockwise by so many degrees.
+    Turn(i32),
+    /// Mirrored left to right, or top to bottom.
+    Flip {
+        /// Whether left to right.
+        horizontal: bool,
+    },
+    /// Two or more become one group.
+    Group,
+    /// Groups come apart.
+    Ungroup,
+    /// The text of one shape, a line for each paragraph.
+    Text(String),
+    /// The color inside, or none.
+    Fill(Option<ShapeColour>),
+    /// The color of the outline, or none.
+    Outline(Option<ShapeColour>),
+    /// The width of the outline in points.
+    OutlineWidth(f64),
+}
+
+/// The one shape or picture of that name.
+pub(crate) fn shape_named<'a>(host: &'a HostState, sheet: SheetId, name: &str) -> Result<&'a Shape, String> {
+    let mut held = host.shapes(sheet).iter().filter(|shape| shape.name == name);
+    held.next().filter(|_| held.next().is_none())
+        .ok_or_else(|| "Select one object: its name is not on the sheet or is there twice.".into())
+}
+
+fn one(host: &HostState, sheet: SheetId, id: u32, chosen: &[u32], change: &DrawingChange) -> Result<Vec<CellEdit>, String> {
+    let held = host.shapes(sheet);
+    let at = held.iter().position(|shape| shape.id == id).ok_or("The object is not on the sheet any more.")?;
+    let shape = &held[at];
+    let change = match change {
+        DrawingChange::Order(order) => {
+            let passed = match order {
+                ShapeOrder::Forward => &held[at + 1..(at + 2).min(held.len())],
+                ShapeOrder::Front => &held[at + 1..],
+                ShapeOrder::Backward => &held[at.saturating_sub(1)..at],
+                ShapeOrder::Back => &held[..at],
+            };
+            // Selected objects keep their order among themselves.
+            if passed.iter().all(|other| chosen.contains(&other.id)) {
+                return Ok(Vec::new());
+            }
+            ShapeChange::Order { id, order: *order }
+        }
+        DrawingChange::Turn(degrees) => {
+            ShapeChange::Rotate { id, rotation: (shape.rotation + i64::from(*degrees) * 60_000).rem_euclid(21_600_000) }
+        }
+        DrawingChange::Flip { horizontal } => ShapeChange::Flip { id, horizontal: *horizontal },
+        DrawingChange::Ungroup => ShapeChange::Ungroup { id },
+        DrawingChange::Text(text) => ShapeChange::Text { id, text: text.replace("\r\n", "\n").replace('\n', "\r") },
+        _ if shape.kind == ShapeKind::Group => return Err("Ungroup the objects first (dc-sei2d).".into()),
+        DrawingChange::Fill(_) if !matches!(shape.kind, ShapeKind::Shape | ShapeKind::TextBox) => return Ok(Vec::new()),
+        DrawingChange::Fill(color) => ShapeChange::Fill { id, fill: color.clone().map_or(ShapeFill::None, ShapeFill::Solid) },
+        DrawingChange::Outline(color) => {
+            let mut line = shape.line.clone();
+            line.hidden = color.is_none();
+            line.colour.clone_from(color);
+            ShapeChange::Line { id, line }
+        }
+        DrawingChange::OutlineWidth(points) => {
+            let mut line = shape.line.clone();
+            line.weight = Some((points * EMU).round() as i64);
+            line.hidden = false;
+            ShapeChange::Line { id, line }
+        }
+        DrawingChange::Group => unreachable!("a group is one step"),
+    };
+    shapes::prepare(host, sheet, host.revision().get(), change)
+}
+
+impl HostSession {
+    /// Plan a new object in front of the others, in a rectangle of left, top, width and height in points.
+    pub fn prepare_new_object(&self, sheet: SheetId, object: &NewObject, place: [f64; 4]) -> Result<Vec<CellEdit>, String> {
+        let [left, top, width, height] = place.map(Points::new);
+        let add = |kind, geometry: &str, flips, name| ShapeChange::Add {
+            kind, geometry: geometry.into(), left, top, width, height, flips, name,
+        };
+        let id = self.host().next_drawing_id(sheet);
+        let change = match object {
+            NewObject::Shape { outline, caption } => {
+                if calc_doc_model::preset_geometry::preset(outline, &[]).is_none() || caption.is_empty() || caption.len() > 100 {
+                    return Err("Choose a shape of the list.".into());
+                }
+                add(ShapeKind::Shape, outline, (false, false), Some(format!("{caption} {}", id - 1)))
+            }
+            NewObject::TextBox => add(ShapeKind::TextBox, "rect", (false, false), None),
+            NewObject::Line { arrows: (false, false), flips } => add(ShapeKind::Connector, "line", *flips, None),
+            NewObject::Line { flips, .. } => add(ShapeKind::Connector, "straightConnector1", *flips, None),
+            NewObject::Picture { content_type, bytes, description } => ShapeChange::AddPicture {
+                left, top, width, height,
+                content_type: content_type.clone(), bytes: bytes.clone(), description: description.clone(),
+            },
+        };
+        let mut steps = vec![change];
+        if let NewObject::Line { arrows, .. } = object && *arrows != (false, false) {
+            let end = |on: bool| on.then(|| LineEnd { kind: "triangle".into(), width: None, length: None });
+            let line = calc_doc_model::ShapeLine { head: end(arrows.0), tail: end(arrows.1), ..Default::default() };
+            steps.push(ShapeChange::Line { id, line });
+        }
+        if *object == NewObject::TextBox {
+            // As Excel writes a text box that Insert made: white, with a thin line of half its brightness.
+            let paper = ShapeColour::Scheme("lt1".into());
+            let line = ShapeColour::Modified(Box::new(paper.clone()), vec![("shade".into(), 50_000)]);
+            steps.push(ShapeChange::Fill { id, fill: ShapeFill::Solid(paper) });
+            steps.push(ShapeChange::Line {
+                id, line: calc_doc_model::ShapeLine { weight: Some(9_525), colour: Some(line), ..Default::default() },
+            });
+        }
+        self.prepare_steps(steps, |host, change| shapes::prepare(host, sheet, host.revision().get(), change))
+    }
+
+    /// Plan a change to the shapes and pictures of these names, all of them or none.
+    pub fn prepare_drawing_change(&self, sheet: SheetId, names: &[String], change: &DrawingChange) -> Result<Vec<CellEdit>, String> {
+        let host = self.host();
+        if host.model().definitions().charts(sheet).iter().any(|chart| names.contains(&chart.name)) {
+            return Err("A chart cannot be ordered, turned, grouped or colored this way yet (dc-sei2d).".into());
+        }
+        let mut chosen = names.iter().map(|name| Ok(shape_named(host, sheet, name)?.id)).collect::<Result<Vec<u32>, String>>()?;
+        if let DrawingChange::Text(_) = change && chosen.len() != 1 {
+            return Err("Select one shape or text box.".into());
+        }
+        if *change == DrawingChange::Group {
+            return shapes::prepare(host, sheet, host.revision().get(), ShapeChange::Group { ids: chosen });
+        }
+        // What moves up begins with the topmost, what moves down with the lowest, so that they keep their order.
+        chosen.sort_by_key(|id| host.shapes(sheet).iter().position(|shape| shape.id == *id));
+        if matches!(change, DrawingChange::Order(ShapeOrder::Forward | ShapeOrder::Back)) {
+            chosen.reverse();
+        }
+        let steps = chosen.clone();
+        self.prepare_steps(steps, |host, id| one(host, sheet, id, &chosen, change))
+    }
+}

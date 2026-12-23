@@ -105,6 +105,74 @@ impl BorderSide {
     pub const ALL: [Self; 4] = [Self::Left, Self::Top, Self::Bottom, Self::Right];
 }
 
+/// What Data > Subtotal works out for each group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SubtotalFunction {
+    #[default]
+    Sum,
+    Count,
+    Average,
+    Max,
+    Min,
+    Product,
+    CountNumbers,
+    StdDev,
+    StdDevP,
+    Var,
+    VarP,
+}
+
+impl SubtotalFunction {
+    /// In the order of the dialog's list.
+    pub const ALL: [Self; 11] = [
+        Self::Sum, Self::Count, Self::Average, Self::Max, Self::Min, Self::Product, Self::CountNumbers, Self::StdDev,
+        Self::StdDevP, Self::Var, Self::VarP,
+    ];
+
+    /// The dialog's name for it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sum => "Sum",
+            Self::Count => "Count",
+            Self::Average => "Average",
+            Self::Max => "Max",
+            Self::Min => "Min",
+            Self::Product => "Product",
+            Self::CountNumbers => "Count Numbers",
+            Self::StdDev => "StdDev",
+            Self::StdDevP => "StdDevp",
+            Self::Var => "Var",
+            Self::VarP => "Varp",
+        }
+    }
+
+    /// The word after a group's value in its summary row: `East Total`, `East Average`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Sum => "Total",
+            Self::CountNumbers => "Count",
+            other => other.label(),
+        }
+    }
+
+    /// The first argument of SUBTOTAL that asks for it.
+    pub fn code(self) -> u8 {
+        match self {
+            Self::Average => 1,
+            Self::CountNumbers => 2,
+            Self::Count => 3,
+            Self::Max => 4,
+            Self::Min => 5,
+            Self::Product => 6,
+            Self::StdDev => 7,
+            Self::StdDevP => 8,
+            Self::Sum => 9,
+            Self::Var => 10,
+            Self::VarP => 11,
+        }
+    }
+}
+
 /// Pattern or content choice selected from the Fill Handle menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FillHandleChoice {

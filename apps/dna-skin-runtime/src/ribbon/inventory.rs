@@ -86,6 +86,7 @@ fn define(nodes: &mut BTreeMap<String, ControlDef>, row: &Row<'_>, owner: &str) 
         uncaptioned: false,
         number: None,
         image: None,
+        captioned: false,
         state: None,
         visible_when: None,
         command: None,
@@ -110,6 +111,8 @@ fn define(nodes: &mut BTreeMap<String, ControlDef>, row: &Row<'_>, owner: &str) 
 fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &str, mut stated: Vec<Placement>, owner: &str) -> Vec<Placement> {
     let mut out = Vec::new();
     let published = |place: &Placement| rows.iter().any(|row| row.id == place.def);
+    // The size of the controls on contextual tabs is not captured. Excel stacks a group of check boxes three high.
+    let stacked = rows.len() > 1 && rows.iter().all(|row| row.kind == "checkBox" && row.look.is_none());
     let order: Vec<String> = stated.iter().skip_while(|place| published(place)).map(|place| place.def.clone()).collect();
     for row in rows {
         // The publisher left some rows without a name: nothing can refer to them.
@@ -132,10 +135,7 @@ fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &s
         if let (None, Some(caption)) = (&place.label, row.caption.filter(|caption| *caption != nodes[row.id].label)) {
             place.label = Some(caption.to_owned());
         }
-        // The keys of a box put the caret in it, which nothing does yet.
-        if nodes[row.id].kind != ControlKind::Combo {
-            place.keytip = place.keytip.or_else(|| row.keytip.map(str::to_owned));
-        }
+        place.keytip = place.keytip.or_else(|| row.keytip.map(str::to_owned));
         place.line = match row.look {
             Some("L") => Some(NodeLine::Tall),
             Some("1") => Some(NodeLine::FirstOfThree),
@@ -143,7 +143,8 @@ fn places(nodes: &mut BTreeMap<String, ControlDef>, rows: &[Row<'_>], parent: &s
             Some("3") => Some(NodeLine::ThirdOfThree),
             Some("a") => Some(NodeLine::FirstOfTwo),
             Some("b") => Some(NodeLine::SecondOfTwo),
-            _ => None,
+            _ if stacked => Some([NodeLine::FirstOfThree, NodeLine::SecondOfThree, NodeLine::ThirdOfThree][out.len() % 3]),
+            _ => place.line,
         };
         place.launcher = row.kind.ends_with("(dialogBoxLauncher)");
         place.children = places(nodes, &row.children, &key, std::mem::take(&mut place.children), owner);
@@ -188,6 +189,12 @@ pub(super) fn complete(profile: &mut RibbonProfile) {
         // What works comes first, in the profile's order; the list has some of it again.
         pages.retain(|page| !own.iter().any(|place| place.def == page.def));
         file.children = own.into_iter().chain(pages).collect();
+    }
+
+    for (id, image) in std::mem::take(&mut profile.images) {
+        let node = nodes.get_mut(&id).unwrap_or_else(|| panic!("{id} has a picture and is not in Excel's list"));
+        node.image = Some(image);
+        node.captioned = true;
     }
 
     for menu in section(CONTROLS, "context").into_iter().filter(|menu| menu.id != "-") {

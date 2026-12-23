@@ -22,29 +22,53 @@ impl Default for BarSize {
     }
 }
 
-/// The box that shows the active cell's address and takes an address or a name to go to.
+/// The box that shows the name of the selected cells or the active cell's address, and takes an address or a name to go
+/// to. A new name becomes the selected cells' name. Its arrow lists the names.
 pub fn name_box(session: Session) -> impl IntoView {
     // What a person has typed and not yet entered: it stays shown when the workbook service publishes a
     // selection meanwhile (dc-9k7y4); Enter, Escape or leaving the box shows the active cell again.
     let typed = RwSignal::new(None::<String>);
+    let names = dna_kit::name_box::Names::watch(session);
+    let shown = move || names.of_selection().or_else(|| session.active().map(a1)).unwrap_or_default();
+    // What is typed next goes into the cell.
+    let to_cells = move || {
+        if let Some(stage) = session.local::<super::sheet_tabs::StageNode>().0.get_untracked() {
+            let _ = stage.focus();
+        }
+    };
     view! {
         <input class="dna-book-name" aria-label="Cell address" data-dnacalc="name-box"
             disabled=move || session.active().is_none()
-            prop:value=move || typed.get().unwrap_or_else(|| session.active().map(a1).unwrap_or_default())
+            prop:value=move || typed.get().unwrap_or_else(shown)
             on:input=move |event| typed.set(Some(event_target_value(&event)))
             on:blur=move |_| typed.set(None)
+            // A click selects the whole address, so that typing replaces it; a click in typed text places the caret.
+            on:click=move |event| if typed.with_untracked(Option::is_none) {
+                event_target::<leptos::web_sys::HtmlInputElement>(&event).select();
+            }
             on:keydown=move |event: leptos::ev::KeyboardEvent| match event.key().as_str() {
                 "Enter" => {
+                    let text = event_target_value(&event);
                     typed.set(None);
-                    session.go_to_typed(event_target_value(&event));
-                    // What is typed next goes into the cell.
-                    if let Some(stage) = session.local::<super::sheet_tabs::StageNode>().0.get_untracked() {
-                        let _ = stage.focus();
-                    }
+                    dna_kit::dialogs::define_name::enter_name_box(session, text);
+                    to_cells();
                 }
                 "Escape" => typed.set(None),
                 _ => {}
             }/>
+        <select class="dna-book-names" aria-label="Names" title="Names" data-dnacalc="name-list"
+            disabled=move || names.list().is_empty()
+            on:change=move |event| {
+                let name = event_target_value(&event);
+                event_target::<leptos::web_sys::HtmlSelectElement>(&event).set_selected_index(0);
+                if !name.is_empty() {
+                    session.go_to(name);
+                    to_cells();
+                }
+            }>
+            <option value=""></option>
+            {move || names.list().into_iter().map(|name| view! { <option value=name.clone()>{name.clone()}</option> }).collect_view()}
+        </select>
     }
 }
 

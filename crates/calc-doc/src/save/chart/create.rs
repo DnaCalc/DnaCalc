@@ -748,6 +748,9 @@ pub(super) fn finish(
         .all_charts()
         .map(|(sheet, _)| sheet)
         .chain(after.definitions().all_shapes().map(|(sheet, _)| sheet))
+        .chain(before.definitions().all_charts().filter(|(sheet, held)| {
+            held.iter().any(|c| super::deleted_chart(after, *sheet, &c.part))
+        }).map(|(sheet, _)| sheet))
         .chain(moves.values().map(|(from, _)| *from).filter(|from| after.sheet_by_id(*from).is_some()))
         .chain(sheets.iter().filter(|sheet| without_chart(package, sheet, after)).map(|sheet| sheet.id()))
         .collect();
@@ -755,11 +758,11 @@ pub(super) fn finish(
         let charts = after.definitions().charts(sheet);
         let original = before.definitions().charts(sheet);
         // Source frames keep their identities and order; one the session moved to another sheet leaves (its frame
-        // goes) or arrives (its frame is written anew over the same part). Newly authored frames can disappear on
+        // goes) or arrives (its frame is written anew over the same part), and a deleted one goes with its part. Newly authored frames can disappear on
         // Undo.
-        let stays: Vec<&Chart> = original.iter().filter(|c| moves.get(&c.part).is_none_or(|(from, _)| *from != sheet)).collect();
-        let removed: Vec<String> =
-            original.iter().filter(|c| moves.get(&c.part).is_some_and(|(from, _)| *from == sheet)).map(|c| c.part.clone()).collect();
+        let leaves = |c: &Chart| moves.get(&c.part).is_some_and(|(from, _)| *from == sheet) || super::deleted_chart(after, sheet, &c.part);
+        let (gone, stays): (Vec<&Chart>, Vec<&Chart>) = original.iter().partition(|c| leaves(c));
+        let removed: Vec<String> = gone.iter().map(|c| c.part.clone()).collect();
         let arrived = |c: &Chart| moves.get(&c.part).is_some_and(|(_, to)| *to == sheet);
         let kept: Vec<&Chart> = charts.iter().filter(|c| original.iter().any(|o| o.part == c.part)).collect();
         if kept.len() != stays.len() || !kept.iter().zip(&stays).all(|(a, b)| a.part == b.part) {
@@ -822,6 +825,9 @@ pub(super) fn finish(
             caches,
             Moves { moved_in: &moved_in, removed: &removed },
         )?;
+        for chart in gone.iter().filter(|c| !moves.contains_key(&c.part)) {
+            super::remove_chart_part(package, before, &chart.part, out)?;
+        }
     }
     Ok(())
 }

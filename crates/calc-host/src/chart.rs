@@ -3096,7 +3096,7 @@ fn interface_axis(axis: &mut ChartAxis) {
 
 /// How a kind of chart reads the lines of its source after the categories.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum SourceShape {
+pub(crate) enum SourceShape {
     /// Each line is a series.
     Series,
     /// Likewise, and the categories are X values.
@@ -3112,7 +3112,7 @@ enum SourceShape {
 }
 
 impl SourceShape {
-    fn of(kind: &str) -> Self {
+    pub(crate) fn of(kind: &str) -> Self {
         match kind {
             "scatter" | "scatterChart" => Self::Points,
             "bubble" | "bubbleChart" => Self::Bubbles,
@@ -3126,7 +3126,7 @@ impl SourceShape {
 
 /// The series a source range holds: along rows or columns, with the first row or column as the
 /// series names and/or the categories. Returns them with the number of series.
-fn make_series(
+pub(crate) fn make_series(
     host: &HostState,
     area: calc_value::GridArea,
     shape: SourceShape,
@@ -3582,7 +3582,7 @@ fn modern_looks(plot: &mut calc_doc_model::ChartPlot, kind: &str) {
     }
 }
 
-fn assemble(
+pub(crate) fn assemble(
     host: &HostState,
     sheet: SheetId,
     kind: &str,

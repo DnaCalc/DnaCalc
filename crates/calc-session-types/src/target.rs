@@ -93,7 +93,7 @@ pub enum Target {
     /// contract 1.20 on.
     LimitedKey(LimitedKey),
     /// A place a person typed in the Name Box: selected also where the sheet's protection limits selecting, as in
-    /// Excel. Sent from contract 1.41 on.
+    /// Excel. Sent from contract 1.42 on.
     Typed(SourceRef),
 }
 
