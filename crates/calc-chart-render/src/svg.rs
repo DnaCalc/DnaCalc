@@ -137,8 +137,18 @@ fn thickness(width: f64) -> String {
 }
 /// How far an axis' tick marks reach out of the plot, in pixels.
 fn tick_length(chart: &ChartView, id: u32) -> f64 {
-    let out = |axis: &calc_host::chart::ChartAxis| axis.id == id && matches!(axis.major_tick.as_deref(), Some("out" | "cross"));
-    if chart.axes.iter().any(out) { 4. } else { 0. }
+    let Some(axis) = chart.axes.iter().find(|axis| axis.id == id) else { return 0. };
+    let out = |tick: &Option<String>| matches!(tick.as_deref(), Some("out" | "cross"));
+    if out(&axis.major_tick) { 4. } else if out(&axis.minor_tick) { 3. } else { 0. }
+}
+/// Whether an axis' labels stand at the far end of the other axis: above the plot, or right of it. `beside` says it of
+/// labels that stand beside their axis.
+fn labels_far(chart: &ChartView, id: u32, beside: bool) -> bool {
+    match chart.axes.iter().find(|axis| axis.id == id).and_then(|axis| axis.labels_at.as_deref()) {
+        Some("high") => true,
+        Some("low") => false,
+        _ => beside,
+    }
 }
 /// Whether the names of a category axis, or the numbers of a scatter's X axis, stand inside the plot: beside the axis
 /// where it crosses at zero, with values below it.
@@ -148,9 +158,9 @@ fn labels_inside(chart: &ChartView, id: u32, across: &calc_host::chart::ChartSca
         && across.minimum < 0.
         && chart.axes.iter().any(|axis| axis.id == id && axis.labels_at.is_none())
 }
-/// The line of an axis from `from` to `to` with a tick mark at each of `ticks`, places along it. `outward` is 1 where
-/// out of the plot is down or to the right, -1 where it is up or to the left.
-fn axis_svg(svg: &mut String, chart: &ChartView, id: u32, from: (f64, f64), to: (f64, f64), ticks: &[f64], outward: f64) {
+/// The line of an axis from `from` to `to` with a tick mark at each of `ticks`, and a shorter one at each of the minor
+/// places. `outward` is 1 where out of the plot is down or to the right, -1 where it is up or to the left.
+fn axis_svg(svg: &mut String, chart: &ChartView, id: u32, from: (f64, f64), to: (f64, f64), [ticks, minor]: [&[f64]; 2], outward: f64) {
     let Some(axis) = chart.axes.iter().find(|axis| axis.id == id) else { return };
     if axis.deleted || axis.line_hidden || axis.paint.no_line {
         return;
@@ -165,22 +175,26 @@ fn axis_svg(svg: &mut String, chart: &ChartView, id: u32, from: (f64, f64), to: 
         "<line data-dnacalc=\"chart-axis-line\" data-axis=\"{id}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#{color}\"{thickness}/>",
         from.0, from.1, to.0, to.1
     );
-    let (inside, outside) = match axis.major_tick.as_deref() {
-        Some("out") => (0., 4.),
-        Some("in") => (4., 0.),
-        Some("cross") => (4., 4.),
-        _ => return,
-    };
     let along = from.1 == to.1;
     let mut d = String::new();
-    for at in ticks {
-        let _ = if along {
-            write!(d, "M{at:.1} {:.1}V{:.1}", from.1 - inside * outward, from.1 + outside * outward)
-        } else {
-            write!(d, "M{:.1} {at:.1}H{:.1}", from.0 - inside * outward, from.0 + outside * outward)
+    for (style, length, places) in [(&axis.minor_tick, 3., minor), (&axis.major_tick, 4., ticks)] {
+        let (inside, outside) = match style.as_deref() {
+            Some("out") => (0., length),
+            Some("in") => (length, 0.),
+            Some("cross") => (length, length),
+            _ => continue,
         };
+        for at in places {
+            let _ = if along {
+                write!(d, "M{at:.1} {:.1}V{:.1}", from.1 - inside * outward, from.1 + outside * outward)
+            } else {
+                write!(d, "M{:.1} {at:.1}H{:.1}", from.0 - inside * outward, from.0 + outside * outward)
+            };
+        }
     }
-    let _ = write!(svg, "<path data-dnacalc=\"chart-axis-ticks\" d=\"{d}\" stroke=\"#{color}\"{thickness}/>");
+    if !d.is_empty() {
+        let _ = write!(svg, "<path data-dnacalc=\"chart-axis-ticks\" d=\"{d}\" stroke=\"#{color}\"{thickness}/>");
+    }
 }
 /// The dash pattern of an `a:prstDash` for a line of this width.
 fn dashes(dash: Option<&str>, width: f64) -> String {
@@ -369,6 +383,13 @@ fn line_svg(
     attributes: &str,
 ) -> String {
     let mut svg = String::new();
+    let joined: Vec<_>;
+    let points = if chart.blanks_spanned && !varied {
+        joined = points.iter().filter(|point| point.is_some()).copied().collect();
+        &joined[..]
+    } else {
+        points
+    };
     let mut write = |d: &str, color: &str| {
         if let Some(stroke) = line_stroke(chart, series, color) {
             let _ = write!(svg, "<path d=\"{d}\" fill=\"none\" {stroke} stroke-linecap=\"round\" stroke-linejoin=\"round\"{attributes}/>");
@@ -643,6 +664,8 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         }
     );
     let mut top = 10.0;
+    // What lies over the plot is drawn after it.
+    let mut over = String::new();
     if let Some(title) = &chart.title {
         let pixels = chart
             .element_text
@@ -651,14 +674,16 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             .or(chart.text_style.size.map(|size| size.saturating_mul(6) / 5))
             .filter(|n| (100..=40900).contains(n))
             .map_or(24., |n| f64::from(n) / 100. * 96. / 72.);
+        let before = svg.len();
         let _ = write!(
             svg,
-            "<text data-dnacalc=\"chart-title\" data-chart-text=\"title\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"{pixels:.2}\" font-weight=\"400\" fill=\"{TEXT}\">{}</text>",
+            "<text data-dnacalc=\"chart-title\" data-chart-text=\"title\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" font-size=\"{pixels:.2}\" font-weight=\"{}\" fill=\"{TEXT}\">{}</text>",
             width / 2.0,
             10. + pixels * 0.86,
+            if chart.title_bold { "700" } else { "400" },
             escape(title)
         );
-        top = pixels + 20.;
+        if chart.title_over { over = svg.split_off(before) } else { top = pixels + 20. }
     }
     if !calc_host::chart::axes_associated(chart) {
         axis_notice(
@@ -674,7 +699,8 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         svg.push_str("</svg>");
         return text_colour(svg, chart);
     }
-    if chart.plots.len() > 1 && !combination_drawn(chart) {
+    let rings = chart.plots.len() > 1 && chart.plots.iter().all(|plot| matches!(plot.kind, ChartKind::Pie | ChartKind::Doughnut));
+    if chart.plots.len() > 1 && !rings && !combination_drawn(chart) {
         let _ = write!(
             svg,
             "<text data-dnacalc=\"chart-notice\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">Combination chart preserved; its plots are not drawn here</text></svg>",
@@ -695,7 +721,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         svg.push_str("</svg>");
         return text_colour(svg, chart);
     };
-    let pie = matches!(plot.kind, ChartKind::Pie | ChartKind::Doughnut);
+    // A pie with a doughnut lists its series, and so does one of a single color per series; a pie or doughnut alone
+    // its slices.
+    let pie = chart.plots.len() == 1 && plot.vary_colors && matches!(plot.kind, ChartKind::Pie | ChartKind::Doughnut);
     // The legend's entries: the series, or the points where each has its own color.
     let varies = varied(chart, plot, baseline);
     // Beside the plot, the series of a stack are listed as they lie: the last one on top.
@@ -789,6 +817,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     let mut left = 10.;
     let mut right = width - 10.;
     let mut bottom = height - if cached { 26. } else { 10. };
+    let (before, room) = (svg.len(), (left, top, right, bottom));
     if chart.legend.is_some() && !entries.is_empty() {
         let legend_pixels = element_pixels(chart, "legend");
         let position = match chart.legend.as_deref() {
@@ -905,6 +934,10 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             }
         }
     }
+    if chart.legend_over {
+        over.push_str(&svg.split_off(before));
+        (left, top, right, bottom) = room;
+    }
     if !pie {
         // Reserve a strip for each associated axis title, outside the tick labels.
         // The precise Excel text metrics and manual title positions are not modelled here.
@@ -948,7 +981,16 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         right,
         bottom,
     };
-    if chart.plots.len() > 1 {
+    if rings {
+        // Each has the full size, in the order of the file.
+        let mut offset = 0;
+        for (i, plot) in chart.plots.iter().enumerate() {
+            let _ = write!(svg, "<g data-plot=\"{i}\">");
+            pie_marks(&mut svg, chart, plot, &area, offset);
+            svg.push_str("</g>");
+            offset += plot.series.len();
+        }
+    } else if chart.plots.len() > 1 {
         match combination_layouts(chart, area) {
             Ok(layouts) => {
                 // Of two plots of one kind, the one on the secondary axes is on top.
@@ -976,7 +1018,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     } else {
         match &plot.kind {
             ChartKind::Pie | ChartKind::Doughnut => {
-                pie_marks(&mut svg, chart, plot, &area);
+                pie_marks(&mut svg, chart, plot, &area, 0);
             }
             ChartKind::Scatter | ChartKind::Bubble => scatter_marks(&mut svg, chart, plot, area, None),
             ChartKind::Radar => radar_marks(&mut svg, chart, plot, area),
@@ -1010,6 +1052,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             }
         }
     }
+    svg.push_str(&over);
     svg.push_str("</svg>");
     text_colour(svg, chart)
 }
@@ -1120,64 +1163,12 @@ fn trendline_points(t: &calc_host::ChartTrendline, xy: &[(f64, f64)], low: f64, 
     }
 }
 
-/// Where a series' error bars reach at each point, in value units (`low`, `high`, and the value they are drawn
-/// about), as Excel computes them (dc-zjsg.6): a fixed amount, a percentage of the value, a number of standard
-/// deviations (n - 1) about the series' mean, or the standard error, sqrt(sum of (y - mean)^2 / (n (n - 1))) (Excel-measured), or a
-/// custom amount per point (its `plus` and `minus` values, as the host evaluated them into their caches; a side
-/// without values reaches no further than the point, and a list whose length is not the series' is not drawn, since
-/// what Excel draws for it is not measured); plus, minus or both.
-fn error_extents(e: &calc_host::ChartErrorBars, values: &[Option<f64>]) -> Vec<Option<(f64, f64, f64)>> {
-    let amount = e.value.as_deref().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(match e.value_type.as_deref() {
-        Some("percentage") => 5.0,
-        Some("stdDev") => 1.0,
-        _ => 1.0,
-    });
-    let present: Vec<f64> = values.iter().flatten().copied().filter(|v| v.is_finite()).collect();
-    let n = present.len() as f64;
-    let mean = present.iter().sum::<f64>() / n.max(1.0);
-    let deviation = if n > 1.0 { (present.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt() } else { 0.0 };
-    // Measured in Excel (dw2 Windows item 8): the deviations from the mean, not the raw values.
-    let standard_error = if n > 1.0 { (present.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n * (n - 1.0))).sqrt() } else { 0.0 };
-    let custom = |cache: Option<&Vec<Option<String>>>| -> Option<Vec<Option<f64>>> {
-        cache.map(|c| c.iter().map(|p| p.as_deref().and_then(|t| t.trim().parse::<f64>().ok()).filter(|v| v.is_finite())).collect())
-    };
-    let (plus, minus) = (custom(e.plus.as_ref().map(|d| &d.cache)), custom(e.minus.as_ref().map(|d| &d.cache)));
-    let fits = |amounts: &Option<Vec<Option<f64>>>| amounts.as_ref().is_none_or(|a| a.len() == values.len());
-    let custom_drawn = (plus.is_some() || minus.is_some()) && fits(&plus) && fits(&minus);
-    values
-        .iter()
-        .enumerate()
-        .map(|(j, v)| {
-            let v = (*v).filter(|v| v.is_finite())?;
-            let (centre, reach) = match e.value_type.as_deref() {
-                Some("cust") => {
-                    if !custom_drawn {
-                        return None;
-                    }
-                    let up = plus.as_ref().and_then(|a| a[j]).unwrap_or(0.0);
-                    let down = minus.as_ref().and_then(|a| a[j]).unwrap_or(0.0);
-                    return Some(match e.kind.as_deref() {
-                        Some("plus") => (v, v + up, v),
-                        Some("minus") => (v - down, v, v),
-                        _ => (v - down, v + up, v),
-                    });
-                }
-                Some("percentage") => (v, v.abs() * amount / 100.0),
-                Some("stdDev") => (mean, deviation * amount),
-                Some("stdErr") => (v, standard_error),
-                _ => (v, amount),
-            };
-            Some(match e.kind.as_deref() {
-                Some("plus") => (centre, centre + reach, centre),
-                Some("minus") => (centre - reach, centre, centre),
-                _ => (centre - reach, centre + reach, centre),
-            })
-        })
-        .collect()
-}
-
 /// One error bar from `from` to `to` (pixels), along x when `across`, with end caps of `cap` pixels.
-fn error_bar_svg(svg: &mut String, series: usize, point: usize, from: (f64, f64), to: (f64, f64), cap: Option<f64>) {
+fn error_bar_svg(svg: &mut String, series: usize, point: usize, from: (f64, f64), to: (f64, f64), cap: Option<f64>, bars: &calc_host::ChartErrorBars) {
+    let paint = &bars.paint;
+    if paint.no_line {
+        return;
+    }
     let _ = write!(
         svg,
         "<path data-dnacalc=\"chart-error-bar\" data-series=\"{series}\" data-point=\"{point}\" d=\"M{:.1} {:.1}L{:.1} {:.1}",
@@ -1193,7 +1184,7 @@ fn error_bar_svg(svg: &mut String, series: usize, point: usize, from: (f64, f64)
             }
         }
     }
-    let _ = write!(svg, "\" fill=\"none\" stroke=\"{AXIS}\" stroke-width=\"1\"/>");
+    let _ = write!(svg, "\" fill=\"none\" stroke=\"#{}\" stroke-width=\"{:.2}\"/>", paint.line.as_deref().unwrap_or("000000"), paint.width.map_or(1., |emu| f64::from(emu) / 9525.));
 }
 
 /// A trendline's path in the plot: Excel's default look, a dotted line 1.5 points wide in the series' colour.
@@ -1276,18 +1267,16 @@ fn drawing_rank(kind: &ChartKind) -> u8 {
 fn on_secondary(chart: &ChartView, plot: &PlotView) -> bool {
     plot_axes(chart, plot).is_ok_and(|[_, value]| matches!(value.position.as_deref(), Some("r" | "t")))
 }
-/// Whether the plots of a chart can be drawn over each other: columns, lines, areas, stock and scatter plots, or bars
-/// with bars, on one or two pairs of axes.
+/// Whether the plots of a chart can be drawn over each other: columns, lines, areas, stock and scatter plots on one or
+/// two pairs of axes, and bars on a pair of their own, whose values run across.
 fn combination_drawn(chart: &ChartView) -> bool {
-    let bars = chart.plots.iter().all(|plot| plot.kind == ChartKind::Bar);
     if !matches!(chart.axes.len(), 2 | 4)
         || chart.plots.iter().any(|plot| {
             plot.series.is_empty()
-                || !bars
-                    && !matches!(
-                        plot.kind,
-                        ChartKind::Column | ChartKind::Line | ChartKind::Area | ChartKind::Stock | ChartKind::Scatter | ChartKind::Bubble
-                    )
+                || !matches!(
+                    plot.kind,
+                    ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area | ChartKind::Stock | ChartKind::Scatter | ChartKind::Bubble
+                )
         })
     {
         return false;
@@ -1298,7 +1287,7 @@ fn combination_drawn(chart: &ChartView) -> bool {
         let Ok([_, value]) = plot_axes(chart, plot) else { return false };
         let side = value.position.as_deref().unwrap_or_default();
         // One value axis on each side, and an axis of shares holds shares alone.
-        (if bars { matches!(side, "b" | "t") } else { matches!(side, "l" | "r") })
+        (if plot.kind == ChartKind::Bar { matches!(side, "b" | "t") } else { matches!(side, "l" | "r") })
             && *sides.entry(side).or_insert(value.id) == value.id
             && *shares.entry(value.id).or_insert(plot.percent) == plot.percent
     })
@@ -1360,15 +1349,17 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
             + 8.
             + tick_length(chart, id)
     };
-    let count = chart
+    // Bars count their own categories, upwards.
+    let count_of = |bars: bool| chart
         .plots
         .iter()
-        .filter(|plot| !is_scatter(plot))
+        .filter(|plot| !is_scatter(plot) && (plot.kind == ChartKind::Bar) == bars)
         .flat_map(|p| &p.series)
         .map(|s| s.values.len())
         .max()
         .unwrap_or(1)
         .max(1);
+    let count = count_of(false);
     // A scatter that runs along the categories adds to them as far as its X values reach.
     let reach = chart.plots.iter().zip(&axes)
         .filter(|(plot, axes)| is_scatter(plot) && matches!(x_scale(axes[0]), Ok(None)))
@@ -1377,26 +1368,28 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
         .filter(|x| x.is_finite())
         .fold(0., f64::max);
     let count = count.max(reach.round().min(10_000.) as usize);
-    let bars = chart.plots.iter().all(|plot| plot.kind == ChartKind::Bar);
-    // The plot whose category axis is shown names the categories.
-    let names = chart.plots.iter().zip(&axes).position(|(plot, axes)| !is_scatter(plot) && !axes[0].deleted);
+    // The plot whose category axis is shown names the categories, and that of the bars theirs.
+    let names = [false, true].map(|bars| {
+        chart.plots.iter().zip(&axes).position(|(plot, axes)| !is_scatter(plot) && (plot.kind == ChartKind::Bar) == bars && !axes[0].deleted)
+    });
     let (mut left, mut right, mut top, mut bottom) = (4f64, 0f64, 0f64, 6f64);
     let mut below: Vec<u32> = Vec::new();
-    for axes in &axes {
+    for (plot, axes) in chart.plots.iter().zip(&axes) {
         let value = axes[1];
         if !axis_named(chart, value.id) {
             continue;
         }
-        match value.position.as_deref() {
-            Some("r") => right = right.max(label_width(value.id, value_scale(value)?)),
-            Some("t") => top = top.max(16. * axis_room(chart, value.id) + tick_length(chart, value.id)),
-            Some("b") => bottom = bottom.max(16. * axis_room(chart, value.id) + tick_length(chart, value.id)),
-            _ => left = left.max(label_width(value.id, value_scale(value)?)),
+        let across = plot.kind == ChartKind::Bar;
+        match (across, labels_far(chart, value.id, matches!(value.position.as_deref(), Some("r" | "t")))) {
+            (false, true) => right = right.max(label_width(value.id, value_scale(value)?)),
+            (false, false) => left = left.max(label_width(value.id, value_scale(value)?)),
+            (true, true) => top = top.max(16. * axis_room(chart, value.id) + tick_length(chart, value.id)),
+            (true, false) => bottom = bottom.max(16. * axis_room(chart, value.id) + tick_length(chart, value.id)),
         }
         let along = axes[0];
-        if !bars && along.kind == "valAx" && axis_named(chart, along.id) {
+        if is_scatter(plot) && along.kind == "valAx" && axis_named(chart, along.id) {
             let room = 18. * axis_room(chart, along.id) + tick_length(chart, along.id);
-            if along.position.as_deref() == Some("t") {
+            if labels_far(chart, along.id, along.position.as_deref() == Some("t")) {
                 top = top.max(room)
             } else if !below.contains(&along.id) {
                 // A second one stands under the first.
@@ -1405,17 +1398,19 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
             }
         }
     }
-    if let Some(at) = names {
+    for at in names.into_iter().flatten() {
         let (plot, axis) = (&chart.plots[at], axes[at][0].id);
-        if bars {
-            if !labels_inside(chart, axis, &value_scale(axes[at][1])?) {
-                left = left.max(bar_names_width(chart, plot, axis, &area) + tick_length(chart, axis));
-            }
+        let (inside, far) = (labels_inside(chart, axis, &value_scale(axes[at][1])?), labels_far(chart, axis, false));
+        if inside {
+            continue;
+        }
+        if plot.kind == ChartKind::Bar {
+            let room = bar_names_width(chart, plot, axis, &area) + tick_length(chart, axis);
+            if far { right = right.max(room) } else { left = left.max(room) }
         } else {
             let labels = category_labels(chart, plot, axis, count, &area, (area.right - right - area.left - left).max(1.));
-            if !labels_inside(chart, axis, &value_scale(axes[at][1])?) {
-                bottom = bottom.max(labels.height + tick_length(chart, axis));
-            }
+            let room = labels.height + tick_length(chart, axis);
+            if far { top = top.max(room) } else { bottom = bottom.max(room) }
         }
     }
     let (x0, y0) = (area.left + left, area.top + top);
@@ -1447,7 +1442,10 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
                 ticks: [x.is_some() && !axes[0].deleted && seen.insert(axes[0].id), ticks],
             })
         } else {
-            PlotLayout::Category(CategoryLayout { x0, x1, y0, y1, count, offset, secondary, ticks, names: names == Some(index) })
+            {
+            let count = if plot.kind == ChartKind::Bar { count_of(true) } else { count };
+            PlotLayout::Category(CategoryLayout { x0, x1, y0, y1, count, offset, secondary, ticks, names: names.contains(&Some(index)) })
+        }
         });
         offset += plot.series.len();
     }
@@ -1553,15 +1551,30 @@ fn category_marks(
         .map(|v| axis_label(chart, value_axis, *v, step).len())
         .max()
         .unwrap_or(1) as f64;
-    let (plot_left, plot_bottom) = if horizontal {
-        let names = if labels_inside(chart, category_axis, &scale) { widest * 3.3 * value_room } else { bar_names_width(chart, plot, category_axis, &area) + tick_length(chart, category_axis) };
-        (area.left + names, area.bottom - if axis_named(chart, value_axis) { 16.0 * value_room + tick_length(chart, value_axis) } else { 4. })
-    } else {
-        let left = area.left + if axis_named(chart, value_axis) { widest * 6.5 * value_room + 8.0 + tick_length(chart, value_axis) } else { 4. };
-        let under = if labels_inside(chart, category_axis, &scale) { 6. } else { category_labels(chart, plot, category_axis, count, &area, area.right - left).height + tick_length(chart, category_axis) };
-        (left, area.bottom - under)
-    };
-    let (x0, x1, y0, y1) = layout.map_or((plot_left, area.right, area.top, plot_bottom), |l| {
+    let second = layout.is_some_and(|l| l.secondary);
+    let (value_far, names_far) = (labels_far(chart, value_axis, second), labels_far(chart, category_axis, false));
+    // Labels beside their axis leave room for its tick marks.
+    let value_out = if value_far == second { tick_length(chart, value_axis) } else { 0. };
+    let names_out = if names_far { 0. } else { tick_length(chart, category_axis) };
+    let (x0, x1, y0, y1) = layout.map_or_else(|| {
+        let names_inside = labels_inside(chart, category_axis, &scale);
+        let (values, names) = if horizontal {
+            (
+                if axis_named(chart, value_axis) { 16.0 * value_room + value_out } else { 4. },
+                if names_inside { widest * 3.3 * value_room } else { bar_names_width(chart, plot, category_axis, &area) + names_out },
+            )
+        } else {
+            let values = if axis_named(chart, value_axis) { widest * 6.5 * value_room + 8.0 + value_out } else { 4. };
+            let width = area.right - area.left - values;
+            (values, if names_inside { 6. } else { category_labels(chart, plot, category_axis, count, &area, width).height + names_out })
+        };
+        // Half a number stands past the end of the axis.
+        let edge = |far: bool| if far { widest * 3.3 * value_room } else { 0. };
+        let (mut left, mut right, mut top, mut bottom) = if horizontal { (edge(names_far), 0., 0., 0.) } else { (0., 0., 0., 0.) };
+        *(match (horizontal, value_far) { (true, true) => &mut top, (true, false) => &mut bottom, (false, true) => &mut right, (false, false) => &mut left }) = values;
+        *(match (horizontal, names_far) { (true, true) => &mut right, (true, false) => &mut left, (false, true) => &mut top, (false, false) => &mut bottom }) = names;
+        (area.left + left, area.right - right, area.top + top, area.bottom - bottom)
+    }, |l| {
         (l.x0, l.x1, l.y0, l.y1)
     });
     // Where a value is along the value axis, and where a category's band starts.
@@ -1613,41 +1626,17 @@ fn category_marks(
         if let Some(stroke) = &grid {
             grid_line(svg, v, stroke);
         }
-        if layout.is_some_and(|l| l.secondary) && horizontal {
-            let _ = write!(
-                svg,
-                "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{p:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
-                y0 - 4. - tick_length(chart, value_axis),
-                escape(&axis_label(chart, value_axis, v, step))
-            );
-            continue;
-        }
-        if layout.is_some_and(|l| l.secondary) {
-            let _ = write!(
-                svg,
-                "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"start\" fill=\"{TEXT}\">{}</text>",
-                x1 + 4. + tick_length(chart, value_axis),
-                p + 4. * value_room,
-                escape(&axis_label(chart, value_axis, v, step))
-            );
-            continue;
-        }
-        if horizontal {
-            let _ = write!(
-                svg,
-                "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{p:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
-                y1 + 13.0 * value_room + tick_length(chart, value_axis),
-                escape(&axis_label(chart, value_axis, v, step))
-            );
-        } else {
-            let _ = write!(
-                svg,
-                "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>",
-                x0 - 4.0 - tick_length(chart, value_axis),
-                p + 4.0 * value_room,
-                escape(&axis_label(chart, value_axis, v, step))
-            );
-        }
+        let (x, y, anchor) = match (horizontal, value_far) {
+            (true, true) => (p, y0 - 4. - value_out, "middle"),
+            (true, false) => (p, y1 + 13.0 * value_room + value_out, "middle"),
+            (false, true) => (x1 + 4. + value_out, p + 4. * value_room, "start"),
+            (false, false) => (x0 - 4.0 - value_out, p + 4.0 * value_room, "end"),
+        };
+        let _ = write!(
+            svg,
+            "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>",
+            escape(&axis_label(chart, value_axis, v, step))
+        );
     }
     // Where a category's point or label is: the middle of its band, or for an area the band's
     // edge, from the first category's to the last's (Excel's `crossBetween` of each).
@@ -1704,7 +1693,7 @@ fn category_marks(
     let labels = category_labels(chart, plot, category_axis, count, &area, x1 - x0);
     let zero = value_at(0.0_f64.clamp(min, max));
     // The axis the names stand beside: at zero, or at the plot's edge.
-    let (inside, out) = (labels_inside(chart, category_axis, &scale), tick_length(chart, category_axis));
+    let (inside, out) = (labels_inside(chart, category_axis, &scale), names_out);
     let (names_left, names_top) = if inside { (zero - out, zero + out) } else { (x0 - out, y1 + out) };
     let own = plot.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
     let mut names = String::new();
@@ -1726,23 +1715,25 @@ fn category_marks(
         if horizontal {
             let _ = write!(
                 names,
-                "<text data-chart-text=\"axis:{category_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>",
-                names_left - 4.0,
+                "<text data-chart-text=\"axis:{category_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" fill=\"{TEXT}\">{}</text>",
+                if names_far { x1 + 4. } else { names_left - 4.0 },
                 middle + 4.0 * category_room,
+                if names_far { "start" } else { "end" },
                 escape(&text)
             );
         } else if labels.turned {
-            let y = names_top + 9.0 * category_room;
+            let y = if names_far { y0 - 4. } else { names_top + 9.0 * category_room };
             let _ = write!(
                 names,
-                "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{y:.1}\" text-anchor=\"end\" transform=\"rotate(-45 {middle:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
+                "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{y:.1}\" text-anchor=\"{}\" transform=\"rotate(-45 {middle:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
+                if names_far { "start" } else { "end" },
                 escape(&shortened(text, labels.characters))
             );
         } else {
             let _ = write!(
                 names,
                 "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
-                names_top + 13.0 * category_room,
+                if names_far { y0 - 4. } else { names_top + 13.0 * category_room },
                 escape(&text)
             );
         }
@@ -1755,14 +1746,14 @@ fn category_marks(
     // The value axis at the plot's edge, and the category axis at zero with its tick marks between the categories.
     if ticks {
         let places: Vec<f64> = scale.ticks().into_iter().map(value_at).collect();
-        let second = layout.is_some_and(|l| l.secondary);
+        let minor: Vec<f64> = minor_ticks(chart, value_axis, &scale).into_iter().map(value_at).collect();
         let (from, to, outward) = match (horizontal, second) {
             (true, false) => ((x0, y1), (x1, y1), 1.),
             (true, true) => ((x0, y0), (x1, y0), -1.),
             (false, false) => ((x0, y0), (x0, y1), -1.),
             (false, true) => ((x1, y0), (x1, y1), 1.),
         };
-        axis_svg(&mut axes_svg, chart, value_axis, from, to, &places, outward);
+        axis_svg(&mut axes_svg, chart, value_axis, from, to, [&places, &minor], outward);
     }
     if layout.is_none_or(|l| l.names) {
         let between: Vec<f64> = if at_edges {
@@ -1770,8 +1761,10 @@ fn category_marks(
         } else {
             (0..=count).map(|j| if horizontal { y1 - j as f64 * band } else { x0 + j as f64 * band }).collect()
         };
+        // The minor marks stand at the categories themselves.
+        let minor: Vec<f64> = if at_edges { Vec::new() } else { (0..count).map(middle_of).collect() };
         let (from, to, outward) = if horizontal { ((zero, y0), (zero, y1), -1.) } else { ((x0, zero), (x1, zero), 1.) };
-        axis_svg(&mut axes_svg, chart, category_axis, from, to, &between, outward);
+        axis_svg(&mut axes_svg, chart, category_axis, from, to, [&between, &minor], outward);
     }
     // Lines and their markers lie over the axes; columns, bars and areas stand on them.
     if matches!(plot.kind, ChartKind::Line) {
@@ -1980,8 +1973,7 @@ fn category_marks(
     }
     // A line plot's high-low lines from each category's lowest to its highest value, a line or area plot's drop
     // lines from each point down to the category axis, and error bars (dc-zjsg.6). Error bars on columns stand at
-    // each column's middle, and in a stack at the end of the series' own part. Not drawn: those of a plot of shares,
-    // and the standard deviations of a stack, whose middle in Excel is not measured.
+    // each column's middle. Those of a plot of shares are not drawn.
     if matches!(plot.kind, ChartKind::Line | ChartKind::Area) && !horizontal {
         for j in 0..count {
             let values: Vec<f64> = active_series.iter().filter_map(|s| s.values.get(j).copied().flatten()).filter(|v| scale.position(*v).is_some()).collect();
@@ -1998,23 +1990,12 @@ fn category_marks(
         }
     }
     if !plot.percent && matches!(plot.kind, ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area) {
-        // What lies under the part of series `i`: in columns that of its own sign.
-        let under = |i: usize, j: usize| -> f64 {
-            let value = |series: &calc_host::chart::SeriesView| series.values.get(j).copied().flatten().unwrap_or(0.);
-            let own = value(&active_series[i]);
-            let columns = matches!(plot.kind, ChartKind::Column | ChartKind::Bar);
-            active_series[..if plot.stacked { i } else { 0 }].iter().map(|series| value(series))
-                .filter(|value| !columns || (*value < 0.) == (own < 0.)).sum()
-        };
         let (width, next) = bar_widths(plot, band, active_series.len());
         let group = width + active_series.len().saturating_sub(1) as f64 * next;
         for (i, series) in active_series.iter().enumerate() {
-            let drawn = |b: &&calc_host::ChartErrorBars| b.direction.as_deref() != Some("x")
-                && !(plot.stacked && b.value_type.as_deref() == Some("stdDev"));
-            for bars in series.error_bars.iter().filter(drawn) {
-                for (j, extent) in error_extents(bars, &series.values).into_iter().enumerate() {
-                    let Some((low, high, _)) = extent else { continue };
-                    let (low, high) = (low + under(i, j), high + under(i, j));
+            for bars in series.error_bars.iter().filter(|bars| bars.direction.as_deref() != Some("x")) {
+                for (j, extent) in calc_host::chart::stacked_error_extents(plot, i, bars).into_iter().enumerate() {
+                    let Some((low, high)) = extent else { continue };
                     let along = if matches!(plot.kind, ChartKind::Column | ChartKind::Bar) {
                         band_start(j) + (band - group) / 2.0 + place_of(i, active_series.len()) as f64 * next + width / 2.0
                     } else {
@@ -2022,9 +2003,9 @@ fn category_marks(
                     };
                     let cap = bars.end_cap.then_some(4.0);
                     if horizontal {
-                        error_bar_svg(svg, i + offset, j, (value_at(low), along), (value_at(high), along), cap);
+                        error_bar_svg(svg, i + offset, j, (value_at(low), along), (value_at(high), along), cap, bars);
                     } else {
-                        error_bar_svg(svg, i + offset, j, (along, value_at(low)), (along, value_at(high)), cap);
+                        error_bar_svg(svg, i + offset, j, (along, value_at(low)), (along, value_at(high)), cap, bars);
                     }
                 }
             }
@@ -2636,7 +2617,7 @@ fn radar_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area)
 
 /// A pie's or doughnut's slices: the first series' positive values, clockwise from twelve.
 /// A pie, or the rings of a doughnut: its first series is the inner ring. A pie shows its first series alone.
-fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area) {
+fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area, offset: usize) {
     let doughnut = plot.kind == ChartKind::Doughnut;
     let rings = &plot.series[..if doughnut { plot.series.len() } else { plot.series.len().min(1) }];
     let (cx, cy) = (
@@ -2648,15 +2629,17 @@ fn pie_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: &Area) 
         let own = series.exploded.iter().find(|(at, _)| *at == Some(j)).or_else(|| series.exploded.iter().find(|(at, _)| at.is_none()));
         own.map_or(0., |(_, share)| *share)
     };
-    // Slices that are moved out still fit in the plot.
-    let furthest = rings.iter().flat_map(|series| (0..series.values.len()).map(|j| moved(series, j))).fold(0., f64::max);
-    let outer = (((area.right - area.left).min(area.bottom - area.top) / 2.0 - 4.0) / (1. + furthest)).max(1.0);
+    // A slice that is moved out alone passes the plot's edge (docs/research/charts-2026-12-23, second set, 1). Where all
+    // of them are, the pie is ASSUMED to be smaller by what they have in common.
+    let common = rings.iter().flat_map(|series| (0..series.values.len()).map(|j| moved(series, j))).fold(f64::INFINITY, f64::min);
+    let common = if common.is_finite() { common } else { 0. };
+    let outer = (((area.right - area.left).min(area.bottom - area.top) / 2.0 - 4.0) / (1. + common)).max(1.0);
     let inner = if doughnut { outer * plot.hole } else { 0.0 };
     let ring = (outer - inner) / rings.len().max(1) as f64;
     let mut labels = String::new();
     for (k, series) in rings.iter().enumerate() {
         let hole = inner + ring * k as f64;
-        pie_ring(svg, &mut labels, chart, plot, k, ((cx, cy), hole, hole + ring), |j| moved(series, j) * outer);
+        pie_ring(svg, &mut labels, chart, plot, (k, offset), ((cx, cy), hole, hole + ring), |j| moved(series, j) * outer);
     }
     svg.push_str(&labels);
 }
@@ -2666,7 +2649,7 @@ fn pie_ring(
     labels: &mut String,
     chart: &ChartView,
     plot: &PlotView,
-    k: usize,
+    (k, offset): (usize, usize),
     ((cx, cy), hole, r): ((f64, f64), f64, f64),
     moved: impl Fn(usize) -> f64,
 ) {
@@ -2693,10 +2676,7 @@ fn pie_ring(
         } else {
             series.color.clone()
         };
-        let mut look = filled(&series.paint, point_paint(series, j), &color);
-        if !look.contains("stroke=") && !series.paint.no_line && point_paint(series, j).is_none_or(|own| !own.no_line) {
-            look.push_str(" stroke=\"#fff\" stroke-width=\"1\"");
-        }
+        let look = filled(&series.paint, point_paint(series, j), &color);
         let large = i32::from(sweep > std::f64::consts::PI);
         let d = if sweep >= std::f64::consts::TAU - 1e-9 {
             // One slice is the whole circle.
@@ -2724,7 +2704,7 @@ fn pie_ring(
             svg,
             "<path data-dnacalc=\"chart-mark\" d=\"{d}\" {look}"
         );
-        mark(svg, k, j, v);
+        mark(svg, k + offset, j, v);
         svg.push_str("/>");
         // The slice's label (dc-zjsg.6): inside at its middle, or past its edge for `outEnd` (bestFit ASSUMED inside).
         if let Some(text) = label_text(series, j, v, Some(v / total), &series.name) {
@@ -2824,15 +2804,18 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     // Each axis crosses the other at zero, and its numbers stand beside it.
     let numbers_inside = layout.is_none() && labels_inside(chart, x_axis, &yscale);
     let heights_inside = layout.is_none() && labels_inside(chart, y_axis, &xscale);
-    let (x_out, y_out) = (tick_length(chart, x_axis), tick_length(chart, y_axis));
+    let right = layout.is_some_and(|l| l.secondary);
+    let above = layout.is_some() && axes[0].position.as_deref() == Some("t");
+    let (x_far, y_far) = (labels_far(chart, x_axis, above), labels_far(chart, y_axis, right));
+    let x_out = if x_far == above { tick_length(chart, x_axis) } else { 0. };
+    let y_out = if y_far == right { tick_length(chart, y_axis) } else { 0. };
     let (x0, x1, y0, y1) = layout.map_or_else(
         || {
-            (
-                area.left + if axis_named(chart, y_axis) && !heights_inside { widest * 6.5 * axis_room(chart, y_axis) + 8.0 + y_out } else { 8. },
-                area.right,
-                area.top,
-                area.bottom - if axis_named(chart, x_axis) && !numbers_inside { 18.0 * axis_room(chart, x_axis) + x_out } else { 6. },
-            )
+            let beside = if axis_named(chart, y_axis) && !heights_inside { widest * 6.5 * axis_room(chart, y_axis) + 8.0 + y_out } else { 8. };
+            let under = if axis_named(chart, x_axis) && !numbers_inside { 18.0 * axis_room(chart, x_axis) + x_out } else { 6. };
+            let (left, right) = if y_far { (8., beside) } else { (beside, 0.) };
+            let (top, bottom) = if x_far { (under, 6.) } else { (0., under) };
+            (area.left + left, area.right - right, area.top + top, area.bottom - bottom)
         },
         |l| (l.x0, l.x1, l.y0, l.y1),
     );
@@ -2872,8 +2855,6 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
             }
         }
     }
-    let right = layout.is_some_and(|l| l.secondary);
-    let above = layout.is_some() && axes[0].position.as_deref() == Some("t");
     // Where the two axes stand.
     let zero = |scale: &calc_host::chart::ChartScale| if scale.log_base.is_some() { scale.minimum } else { 0f64.clamp(scale.minimum, scale.maximum) };
     let upright = if right { x1 } else if layout.is_some() || xscale.reversed { x0 } else { px(zero(&xscale)) };
@@ -2884,15 +2865,15 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     } else {
         py(zero(&yscale))
     };
-    let numbers = if above || numbers_inside || layout.is_some() { level } else { y1 };
-    let heights = if right || heights_inside { upright } else { x0 };
+    let numbers = if x_far { y0 } else if numbers_inside || layout.is_some() { level } else { y1 };
+    let heights = if y_far { x1 } else if heights_inside { upright } else { x0 };
     for v in if y_ticks { yscale.ticks() } else { Vec::new() } {
         let _ = write!(
             svg,
             "<text data-chart-text=\"axis:{y_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" fill=\"{TEXT}\">{}</text>",
-            if right { heights + 4. + y_out } else { heights - 4.0 - y_out },
+            if y_far { heights + 4. + y_out } else { heights - 4.0 - y_out },
             py(v) + 4.0 * axis_room(chart, y_axis),
-            if right { "start" } else { "end" },
+            if y_far { "start" } else { "end" },
             escape(&axis_label(chart, y_axis, v, ystep))
         );
     }
@@ -2901,17 +2882,19 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
             svg,
             "<text data-chart-text=\"axis:{x_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
             px(v),
-            if above { numbers - 4. - x_out } else { numbers + 13.0 * axis_room(chart, x_axis) + x_out },
+            if x_far { numbers - 4. - x_out } else { numbers + 13.0 * axis_room(chart, x_axis) + x_out },
             escape(&axis_label(chart, x_axis, v, xstep))
         );
     }
     if x_ticks {
         let places: Vec<f64> = xscale.ticks().into_iter().map(px).collect();
-        axis_svg(svg, chart, x_axis, (x0, level), (x1, level), &places, if above { -1. } else { 1. });
+        let minor: Vec<f64> = minor_ticks(chart, x_axis, &xscale).into_iter().map(px).collect();
+        axis_svg(svg, chart, x_axis, (x0, level), (x1, level), [&places, &minor], if above { -1. } else { 1. });
     }
     if y_ticks {
         let places: Vec<f64> = yscale.ticks().into_iter().map(py).collect();
-        axis_svg(svg, chart, y_axis, (upright, y0), (upright, y1), &places, if right { 1. } else { -1. });
+        let minor: Vec<f64> = minor_ticks(chart, y_axis, &yscale).into_iter().map(py).collect();
+        axis_svg(svg, chart, y_axis, (upright, y0), (upright, y1), [&places, &minor], if right { 1. } else { -1. });
     }
     let _ = write!(
         svg,
@@ -2964,13 +2947,13 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         for bars in &s.error_bars {
             let across = bars.direction.as_deref() == Some("x");
             let along: Vec<Option<f64>> = if across { xs.clone() } else { s.values.clone() };
-            for (j, extent) in error_extents(bars, &along).into_iter().enumerate() {
+            for (j, extent) in calc_host::chart::error_extents(bars, &along).into_iter().enumerate() {
                 let (Some((low, high, _)), Some(Some(x)), Some(Some(y))) = (extent, xs.get(j), s.values.get(j)) else { continue };
                 let cap = bars.end_cap.then_some(4.0);
                 if across {
-                    error_bar_svg(svg, i, j, (px(low), py(*y)), (px(high), py(*y)), cap);
+                    error_bar_svg(svg, i, j, (px(low), py(*y)), (px(high), py(*y)), cap, bars);
                 } else {
-                    error_bar_svg(svg, i, j, (px(*x), py(low)), (px(*x), py(high)), cap);
+                    error_bar_svg(svg, i, j, (px(*x), py(low)), (px(*x), py(high)), cap, bars);
                 }
             }
         }
@@ -2998,6 +2981,7 @@ mod zip_support;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use calc_host::chart::error_extents;
 
     /// dc-zjsg.6: a box and whisker's statistics as Excel's help defines them: QUARTILE.EXC's or QUARTILE.INC's
     /// quartiles, whiskers to the last values within 1.5 interquartile ranges, the rest outliers.
@@ -3144,6 +3128,120 @@ mod tests {
         assert!(((ends[0] + ends[1]) / 2. - number(&tops[0], "y")).abs() < 0.2, "{bar} {}", tops[0]);
     }
 
+    /// chart-versions-12.xlsx and chart-versions-none.xlsx (docs/research/charts-2026-12-23/make-charts-versions.py): the
+    /// same charts, in a file of Excel 2007 and in one of an unknown program.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dc_zjsg_6__the_program_that_wrote_the_file_decides_what_is_left_out() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent};
+        let drawn = |bytes: &[u8]| -> Vec<String> {
+            let source = std::sync::Arc::new(MemorySource::new(bytes.to_vec()));
+            let mut book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+            assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+            let (charts, unread) = book.host().charts(book.host().sheets()[0].id());
+            assert_eq!((charts.len(), unread), (5, 0));
+            charts.iter().map(|chart| chart_svg(chart, 504., 315.)).collect()
+        };
+        let older = drawn(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-versions-12.xlsx"));
+        let other = drawn(include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-versions-none.xlsx"));
+        let tags = |svg: &str, what: &str| svg.split('<').filter(|tag| tag.contains(what)).map(str::to_owned).collect::<Vec<_>>();
+        let number = |tag: &str, name: &str| -> f64 {
+            tag.split(&format!(" {name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse().unwrap()
+        };
+        let lines = |svg: &str| tags(svg, "stroke-linejoin").into_iter().map(|tag| tag.split(" d=\"").nth(1).unwrap().split('"').next().unwrap().to_owned()).collect::<Vec<_>>();
+        // Straight lines, or smooth ones; square corners, or round ones; the plot under the title, or behind it.
+        assert!(lines(&older[0]).iter().all(|d| !d.contains('C')) && lines(&other[0]).iter().all(|d| d.contains('C')));
+        assert!(!older[0].contains(" rx=\"10\"") && other[0].contains(" rx=\"10\""));
+        let top = |svg: &str| number(&tags(svg, "chart-plot\"")[0], "y");
+        assert!(top(&older[1]) > 40. && top(&other[1]) < 11.);
+        assert!(other[1].rfind("chart-title") > other[1].rfind("chart-mark"));
+        // The axes are there, with gray gridlines, or gone, with black ones.
+        assert!(tags(&older[1], "chart-axis-line").len() == 2 && tags(&other[1], "chart-axis-line").is_empty());
+        assert!(tags(&older[4], "chart-gridline").iter().all(|line| line.contains("#898989")));
+        assert!(tags(&other[4], "chart-gridline").iter().all(|line| line.contains("#000000")));
+        // One color, or one for each point; the legend lists the series, or the points.
+        let legend = |svg: &str| tags(svg, "\"chart-legend\"").len();
+        assert_eq!([legend(&older[1]), legend(&other[1]), legend(&older[3]), legend(&other[3])], [1, 5, 2, 5]);
+        // At the empty cell the line breaks off, or goes down to zero.
+        assert_eq!((lines(&older[4])[0].matches('M').count(), tags(&older[4], "chart-mark").len()), (2, 4));
+        assert_eq!(tags(&other[4], "chart-mark").len(), 5);
+    }
+
+    /// chart-rings-more.xlsx (docs/research/charts-2026-12-23/make-charts-rings.py) against Excel's pictures r2a to r7c.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[allow(non_snake_case)]
+    fn dc_zjsg_6__what_a_chart_leaves_out_draws_as_in_excel() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy, SkinIntent};
+        let bytes = include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-rings-more.xlsx");
+        let source = std::sync::Arc::new(MemorySource::new(bytes.to_vec()));
+        let mut book = HostSession::open(source, &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert!(book.dispatch(SkinIntent::Recalculate).accepted());
+        let (charts, unread) = book.host().charts(book.host().sheets()[0].id());
+        assert_eq!((charts.len(), unread), (17, 0));
+        let drawn = |name: &str| {
+            let chart = charts.iter().find(|chart| chart.name == name).unwrap();
+            let svg = chart_svg(chart, 504., 315.);
+            assert!(!svg.contains("chart-notice"), "{svg}");
+            svg
+        };
+        let tags = |svg: &str, what: &str| svg.split('<').filter(|tag| tag.contains(what)).map(str::to_owned).collect::<Vec<_>>();
+        let number = |tag: &str, name: &str| -> f64 {
+            tag.split(&format!(" {name}=\"")).nth(1).unwrap().split('"').next().unwrap().parse().unwrap()
+        };
+        // A doughnut that states no hole has none.
+        let arcs = |slice: &str| slice.split(" d=\"").nth(1).unwrap().split('"').next().unwrap().matches('A').count();
+        assert!(tags(&drawn("r2a"), "chart-mark").iter().all(|slice| arcs(slice) == 1));
+        // One standard deviation on a stack: the third series' bar runs from 23 to 44.3 in each category, though its axis ends at 50.
+        let svg = drawn("r3a");
+        let plot = &tags(&svg, "chart-plot\"")[0];
+        assert_eq!(number(plot, "data-axis-max"), 50.);
+        let zero = tags(&svg, "chart-mark").iter().find(|bar| bar.contains("data-series=\"0\"")).map(|bar| number(bar, "y") + number(bar, "height")).unwrap();
+        let unit = tags(&svg, "chart-mark").iter().find(|bar| bar.contains("data-series=\"0\"")).map(|bar| number(bar, "height") / 3.).unwrap();
+        let ends = |bar: &str| -> Vec<f64> {
+            bar.split(" d=\"M").nth(1).unwrap().split(['M', '"']).next().unwrap().split('L')
+                .map(|end| (zero - end.split(' ').nth(1).unwrap().parse::<f64>().unwrap()) / unit).collect()
+        };
+        let bars: Vec<_> = tags(&svg, "chart-error-bar").into_iter().filter(|bar| bar.contains("data-series=\"2\"")).collect();
+        assert_eq!(bars.len(), 5);
+        for bar in &bars {
+            assert!((ends(bar)[0] - 22.9).abs() < 0.3 && (ends(bar)[1] - 44.3).abs() < 0.3, "{:?}", ends(bar));
+        }
+        // The axis has room for the error bars.
+        assert_eq!(number(&tags(&drawn("r3d"), "chart-plot\"")[0], "data-axis-max"), 60.);
+        // Crosses where no tick marks are stated: 8 and 7 * 4 along the values, 6 and 5 along the categories.
+        let marks = tags(&drawn("r5b"), "chart-axis-ticks");
+        assert_eq!(marks.iter().map(|path| path.matches('M').count()).collect::<Vec<_>>(), [36, 11]);
+        // The labels at the far side: numbers right of the plot and names above it, and for bars the other way round.
+        let places = |svg: &str, axis: u32| -> Vec<(f64, f64)> {
+            tags(svg, &format!("data-chart-text=\"axis:{axis}\"")).iter().map(|tag| (number(tag, "x"), number(tag, "y"))).collect()
+        };
+        let window = |svg: &str| {
+            let plot = tags(svg, "chart-plot\"")[0].clone();
+            let (x, y) = (number(&plot, "x"), number(&plot, "y"));
+            (x, y, x + number(&plot, "width"), y + number(&plot, "height"))
+        };
+        for (name, above, right) in [("r6a", 1, 2), ("r6b", 2, 1)] {
+            let svg = drawn(name);
+            let (_, y0, x1, _) = window(&svg);
+            assert!(places(&svg, above).iter().all(|(_, y)| *y < y0), "{name} {:?}", places(&svg, above));
+            assert!(places(&svg, right).iter().all(|(x, _)| *x > x1), "{name} {:?}", places(&svg, right));
+        }
+        // Bars lie, and the line over them runs from left to right.
+        let svg = drawn("r7a");
+        let (_, _, x1, _) = window(&svg);
+        assert!(tags(&svg, "chart-mark").iter().filter(|tag| tag.starts_with("rect ")).all(|bar| number(bar, "width") > number(bar, "height")));
+        assert!(svg.contains(">25</text>") && places(&svg, 4).iter().all(|(x, _)| *x > x1));
+        // A pie and a doughnut lie on each other in the order of the file, and the legend has the two series.
+        for (name, first) in [("r7b", 2), ("r7c", 1)] {
+            let svg = drawn(name);
+            let slices = tags(&svg, "chart-mark");
+            assert_eq!((slices.len(), arcs(&slices[0])), (10, first), "{name}");
+            assert_eq!(tags(&svg, "\"chart-legend\"").len(), 2);
+        }
+    }
+
     /// chart-looks.xlsx (made with XlsxWriter): combinations over two pairs of axes, and the looks a file gives to
     /// lines, markers, points, gridlines and areas.
     #[cfg_attr(not(target_arch = "wasm32"), test)]
@@ -3185,7 +3283,7 @@ mod tests {
         assert_eq!(bars.iter().filter(|bar| bar.contains("fill=\"none\"")).count(), 5);
         assert_eq!(bars.iter().filter(|bar| bar.contains("fill=\"#FF0000\"")).count(), 1);
         assert!(!drawn[5].contains("chart-gridline"));
-        assert!(tags(&drawn[5], "chart-axis-tick").iter().all(|tag| tag.contains("visibility=\"hidden\"")));
+        assert!(tags(&drawn[5], "chart-axis-tick\"").iter().all(|tag| tag.contains("visibility=\"hidden\"")));
         assert!(drawn[6].contains("fill=\"#111111\"") && drawn[6].contains("fill=\"#888888\""));
         // Areas, major gridlines 2 pixels wide in blue, minor ones between them.
         assert!(drawn[7].contains("fill=\"#222244\"") && drawn[7].contains("fill=\"#FFFFCC\""));
@@ -3272,6 +3370,7 @@ mod tests {
             end_cap: true,
             plus: None,
             minus: None,
+            paint: Default::default(),
         };
         let values = [Some(10.0), Some(12.0), Some(9.0), Some(11.0), Some(14.0)];
         let (low, high, _) = error_extents(&bars("stdErr"), &values)[0].unwrap();

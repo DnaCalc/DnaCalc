@@ -294,7 +294,7 @@ impl HostState {
             );
         }
         Some(
-            self.formula_values_in(formula, origin, at, caches, context, None)?
+            self.formula_values_in(formula, origin, at, caches, context, None, false)?
                 .into_iter()
                 .flatten()
                 .collect(),
@@ -314,7 +314,8 @@ impl HostState {
         at: CellKey,
         visible_layouts: Option<&calc_doc_model::AxisLayouts>,
     ) -> Option<Vec<Option<CalcValue>>> {
-        self.formula_values_in(formula, origin, at, true, None, visible_layouts)
+        // Read cell by cell, an empty one stays empty; in an array it would be zero.
+        self.formula_values_in(formula, origin, at, true, None, visible_layouts, true)
     }
 
     fn formula_values_in(
@@ -325,6 +326,7 @@ impl HostState {
         caches: bool,
         context: Option<&DetachedEvaluationContext<'_>>,
         visible_layouts: Option<&calc_doc_model::AxisLayouts>,
+        cells: bool,
     ) -> Option<Vec<Option<CalcValue>>> {
         let owned;
         let context = match context {
@@ -355,7 +357,7 @@ impl HostState {
                 calc_fml::FormulaForm::Dynamic,
             )
             .ok()?;
-        let compiled = if visible_layouts.is_some() {
+        let compiled = if visible_layouts.is_some() || cells {
             compiled.with_reference_result()
         } else {
             compiled
@@ -373,6 +375,12 @@ impl HostState {
                         .is_none()
                 {
                     return None;
+                }
+                // More cells than are read one by one come as an array.
+                if cells && visible_layouts.is_none()
+                    && reference.areas().iter().map(|area| area.cell_count()).sum::<u64>() > LIST_LIMIT as u64
+                {
+                    return self.formula_values_in(formula, origin, at, caches, Some(context), None, false);
                 }
                 let mut cells = Vec::new();
                 'areas: for area in reference.areas() {

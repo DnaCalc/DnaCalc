@@ -545,14 +545,7 @@ impl CopySnapshot {
                 .copied()
                 .filter(|&at| date_format(host.number_format(at).unwrap_or("")))
                 .collect(),
-            // What a file holds of a dynamic array is a spill as well, before a calculation makes it one.
-            spills: (host.engine.spills().map(|spill| spill.area()))
-                .chain(
-                    (host.model.definitions().arrays())
-                        .filter(|array| matches!(array.kind(), ArrayKind::Dynamic { .. }))
-                        .map(|array| array.area()),
-                )
-                .collect(),
+            spills: spill_areas(host).collect(),
         })
     }
 
@@ -819,8 +812,17 @@ pub(crate) fn check_array_destination(
     to: GridArea,
     untouched: impl Fn(GridArea) -> bool,
 ) -> Result<(), CopyRefusal> {
-    let spills = host.engine.spills().map(|spill| spill.area());
-    whole_arrays(to, spills.chain(host.model.definitions().arrays().map(|array| array.area())), untouched)
+    let legacy = host.model.definitions().arrays().filter(|array| array.kind() == ArrayKind::Legacy);
+    whole_arrays(to, spill_areas(host).chain(legacy.map(|array| array.area())), untouched)
+}
+
+/// The areas the dynamic arrays fill: the spills, and what a file holds of one that has not been calculated since.
+/// A calculated one fills its spill, whatever the file held.
+fn spill_areas(host: &HostState) -> impl Iterator<Item = GridArea> + '_ {
+    let calculated = |at| matches!(host.engine.result(at), Some(calc_engine::FormulaResult::Calculated { .. }));
+    let held = (host.model.definitions().arrays())
+        .filter(move |array| array.kind() != ArrayKind::Legacy && !calculated(array.anchor()));
+    (host.engine.spills().map(|spill| spill.area())).chain(held.map(|array| array.area()))
 }
 
 /// Refuses `to` when it holds a part of one of `arrays` that is not left untouched.
