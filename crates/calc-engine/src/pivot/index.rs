@@ -11,7 +11,9 @@ fn equal(a: &str, b: &str) -> Option<bool> {
     .map(|order| order == Ordering::Equal)
 }
 
-fn matches_item(item: &PivotItem, value: &CalcValue) -> Option<bool> {
+/// `shown` is the text of a date's label in its number format. A text is compared with it (Excel 16.0.20625, dc-2y7n7);
+/// before the first layout of the session it is not known, and the date itself stands in.
+fn matches_item(item: &PivotItem, shown: Option<&str>, value: &CalcValue) -> Option<bool> {
     match (item, value.core_ref()) {
         (PivotItem::Missing, CoreRef::Text(s)) => {
             Some(String::from_utf16(s.utf16_code_units()).ok()? == "(blank)")
@@ -23,7 +25,7 @@ fn matches_item(item: &PivotItem, value: &CalcValue) -> Option<bool> {
             Some(*a == String::from_utf16(b.utf16_code_units()).ok()?)
         }
         (PivotItem::Date(a), CoreRef::Text(b)) => {
-            Some(a.split('T').next()? == String::from_utf16(b.utf16_code_units()).ok()?)
+            equal(shown.map_or_else(|| a.split('T').next(), Some)?, &String::from_utf16(b.utf16_code_units()).ok()?)
         }
         (PivotItem::Number(a), CoreRef::Number(b)) => Some(a.parse::<f64>().ok()? == b),
         (PivotItem::Date(_), CoreRef::Number(b)) => Some(item.date_serial()? == b),
@@ -31,6 +33,12 @@ fn matches_item(item: &PivotItem, value: &CalcValue) -> Option<bool> {
         (PivotItem::Other { .. } | PivotItem::Index(_), _) => None,
         _ => Some(false),
     }
+}
+
+/// The label of the date item at `index` of a field's items, as the host wrote it for the last layout.
+fn date_text(table: &PivotTable, field: usize, index: u32) -> Option<&str> {
+    let field = table.fields.get(field)?;
+    field.date_texts.get(&field.items.get(index as usize)?.index?).map(String::as_str)
 }
 
 fn visible_item<'a>(
@@ -122,7 +130,7 @@ fn axis_position(
                             matched = false;
                             break;
                         };
-                        if !matches_item(key, value).ok_or(())? {
+                        if !matches_item(key, date_text(table, field, *index), value).ok_or(())? {
                             matched = false;
                             break;
                         }
@@ -655,7 +663,7 @@ pub fn data_cell(
             else {
                 return Lookup::NotModelled;
             };
-            match matches_item(key, &value) {
+            match matches_item(key, date_text(table, page.field as usize, page.selected_item.unwrap_or_default()), &value) {
                 Some(true) => {}
                 Some(false) => return missing,
                 None => return Lookup::NotModelled,

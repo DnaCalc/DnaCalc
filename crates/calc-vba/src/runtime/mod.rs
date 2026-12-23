@@ -215,7 +215,8 @@ impl Module {
         debug: bool,
         calcforms: bool,
     ) -> Result<Self, Error> {
-        let library = calcforms.then(calcforms_calcvba_adapter::office::library_project);
+        // CalcForms' library comes compiled; only the debugger needs it with its source.
+        let library = (calcforms && debug).then(calcforms_calcvba_adapter::office::library_project);
         let automatic_events = document_events == crate::events::DocumentEvents::All;
         let _policy = crate::policy::compilation_scope(context, &references.compiler);
         let mut member_metadata = BTreeMap::new();
@@ -306,10 +307,11 @@ impl Module {
             } else {
                 references.compiler.clone()
             },
-            reference_projects: library
-                .iter()
-                .map(calcforms_calcvba_adapter::office::library_as_reference)
-                .collect(),
+            reference_projects: match &library {
+                Some(library) => vec![calcforms_calcvba_adapter::office::library_as_reference(library)],
+                None if calcforms => vec![calcforms_calcvba_adapter::office::library_declarations()],
+                None => vec![],
+            },
             conditional_constants: Default::default(),
             conditional_compilation_target: Default::default(),
             codepage: None,
@@ -358,9 +360,10 @@ impl Module {
                     ),
                     None => calcvba_host::Module::load_project_for_debugging(manifest, references, mode),
                 }
-            } else if let Some(library) = &library {
-                calcvba_host::Module::load_project_graph_with_portability(
-                    &[library.clone(), manifest.clone()],
+            } else if calcforms {
+                calcvba_host::Module::load_project_with_compiled_references(
+                    manifest,
+                    &[calcforms_calcvba_adapter::office::library_image()],
                     resolver,
                     mode,
                 )
