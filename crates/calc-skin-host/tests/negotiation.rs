@@ -145,7 +145,8 @@ fn a_hello_with_fields_this_host_does_not_know_is_welcomed() {
     // A newer page: a later minor, a feature and two fields this build has never heard of. It also leaves out
     // `features`, as a page may.
     let control = format!(
-        r#"{{"schema":{SCHEMA_VERSION},"request":1,"trace":"abc","message":{{"WorkbookRequest":{{"Hello":{{"major":{CONTRACT_MAJOR},"minor":41,"locale":"en-ZA"}}}}}}}}"#
+        r#"{{"schema":{SCHEMA_VERSION},"request":1,"trace":"abc","message":{{"WorkbookRequest":{{"Hello":{{"major":{CONTRACT_MAJOR},"minor":{},"locale":"en-ZA"}}}}}}}}"#,
+        CONTRACT_MINOR + 1
     );
     let out = wire.handle_text(&control, None);
     let welcome = decode(out[0].0.as_bytes(), None).unwrap().envelope.message;
