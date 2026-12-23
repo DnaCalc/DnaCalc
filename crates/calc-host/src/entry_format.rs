@@ -189,7 +189,7 @@ pub(crate) fn prepare(host: &HostState, typed: &[TypedEntry]) -> Result<Vec<Cell
         }
     }
     let groups = areas.iter().map(Vec::as_slice).zip(&patches).filter(|(areas, _)| !areas.is_empty());
-    crate::format::prepare_groups(host, groups)
+    crate::format::prepare_entry_groups(host, groups)
 }
 
 /// The patch that gives a cell the format `format`, `None` where the region's currency format is not known.

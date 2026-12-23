@@ -533,6 +533,20 @@ pub struct DeletedResults {
     cached_arrays: Vec<Spill>,
 }
 
+impl DeletedResults {
+    /// Drops what `engine` still shows at the same cells, so that only what an undo has to bring back is kept.
+    pub fn without_shown(mut self, engine: &EngineState) -> Self {
+        self.results.retain(|(at, held)| {
+            let shown = engine.node_at(*at).and_then(|node| engine.results.of(node));
+            shown.is_none_or(|shown| shown.clone().without_stamp() != *held)
+        });
+        for (spills, index) in [(&mut self.spills, &engine.spills), (&mut self.cached_arrays, &engine.cached_arrays)] {
+            spills.retain(|spill| index.get(spill.anchor()) != Some(spill));
+        }
+        self
+    }
+}
+
 impl EngineState {
     /// Retain bounded result differences with new live publications.
     pub fn observe_result_differences(&mut self) {

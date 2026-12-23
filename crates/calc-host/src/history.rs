@@ -95,6 +95,8 @@ impl Inverse {
 #[derive(Clone, Debug)]
 pub(crate) struct MacroCheckpoint {
     pub(crate) model: Arc<ModelRoot>,
+    /// What formulas the macro deleted, moved or wrote over showed ([`MacroWrites::keep_shown`]).
+    pub(crate) deleted: calc_engine::DeletedResults,
     pub(crate) axis_edits: Vec<AxisEdit>,
     pub(crate) calc_mode: Option<calc_doc::CalcMode>,
     pub(crate) enable_events: bool,
@@ -107,9 +109,31 @@ pub(crate) struct MacroWrites {
     cells: BTreeSet<CellKey>,
     ranges: Vec<GridArea>,
     structure: bool,
+    /// What every formula showed before the macro's first edit that takes one away.
+    shown: Option<calc_engine::DeletedResults>,
 }
 
 impl MacroWrites {
+    /// Before `edits` are committed under Manual calculation: keeps what the formulas show in `engine` when the
+    /// edits take one away or move cells, for the checkpoint to show it again (dc-v3ikr.40).
+    fn keep_shown(&mut self, engine: &calc_engine::EngineState, edits: &[CellEdit]) {
+        let takes_formula = |edit: &CellEdit| match edit {
+            CellEdit::Set { at, .. } => engine.node_at(*at).is_some(),
+            CellEdit::Clear { area } => engine.anchors_in(*area).next().is_some(),
+            CellEdit::SetArray { array, .. } => engine.anchors_in(array.area()).next().is_some(),
+            CellEdit::Sheet(calc_doc_model::SheetEdit::Remove { .. }) | CellEdit::Axis(_) => true,
+            _ => false,
+        };
+        if self.shown.is_none() && edits.iter().any(takes_formula) {
+            self.shown = Some(engine.deleted_results(&|_| true));
+        }
+    }
+
+    /// What the workbook shows no more of what [`Self::keep_shown`] kept.
+    pub(crate) fn take_deleted(&mut self, engine: &calc_engine::EngineState) -> calc_engine::DeletedResults {
+        self.shown.take().map(|shown| shown.without_shown(engine)).unwrap_or_default()
+    }
+
     fn record(&mut self, edits: &[CellEdit]) {
         for edit in edits {
             let area = match edit {
@@ -679,6 +703,13 @@ impl History {
         self.macro_writes
             .take()
             .expect("the macro history scope began")
+    }
+
+    /// See [`MacroWrites::keep_shown`]; nothing without a running macro.
+    pub(crate) fn keep_shown(&mut self, engine: &calc_engine::EngineState, edits: &[CellEdit]) {
+        if let Some(writes) = &mut self.macro_writes {
+            writes.keep_shown(engine, edits);
+        }
     }
 
     /// Records a committed edit: it becomes the step an undo takes back, the oldest step is

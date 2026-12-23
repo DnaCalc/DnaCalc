@@ -60,7 +60,7 @@
     margin-block-end: var(--dna-gap-2);
 }
 
-.dna-notebook-input pre {
+.dna-notebook-input > pre {
     margin: 0 0 var(--dna-gap-2);
     padding: var(--dna-gap-2);
     white-space: pre-wrap;
@@ -76,6 +76,15 @@
 }
 
 .dna-notebook-prose :is(h1, h2, h3, h4, p) { margin-block: 0 var(--dna-gap-2); }
+
+.dna-notebook-prose :is(ul, ol, blockquote, pre, table) { margin-block: 0 var(--dna-gap-2); }
+.dna-notebook-prose blockquote { margin-inline: 0; padding-inline-start: var(--dna-gap-3); border-inline-start: 3px solid var(--dna-line); }
+.dna-notebook-prose :is(td, th) { padding: var(--dna-gap-1) var(--dna-gap-2); border: 1px solid var(--dna-line); }
+.dna-notebook-prose table { border-collapse: collapse; }
+.dna-notebook-prose tr:first-child { font-weight: 600; }
+.dna-notebook-prose textarea { box-sizing: border-box; padding: var(--dna-gap-2); font: inherit; resize: vertical; }
+.dna-notebook-empty { border: 0; padding: 0; background: none; color: var(--dna-ink-2); font: inherit; cursor: text; }
+.dna-notebook-hint { color: var(--dna-ink-2); font-size: 0.8rem; }
 
 .dna-notebook-chip { color: var(--dna-accent-ink); font-variant-numeric: tabular-nums; }
 .dna-notebook-draft { color: var(--dna-ink-2); }
@@ -102,3 +111,11 @@
     list-style: none;
     color: var(--dna-ink-2);
 }
+.dna-notebook-author { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: .6rem 0; }
+.dna-notebook-author > input { flex: 1 1 18rem; font: inherit; font-family: var(--dna-mono, ui-monospace, monospace); padding: .45rem .6rem; }
+.dna-notebook-author > p, .dna-notebook-author > details { flex: 1 0 100%; margin: 0; }
+.dna-notebook-hidden { display: none; }
+.dna-notebook-label { order: -1; }
+.dna-notebook-name { justify-content: flex-end; margin: 0; font-size: .85rem; }
+.dna-notebook-name input { inline-size: 12rem; }
+.dna-notebook-cell:not(.dna-notebook-selected) .dna-notebook-name { opacity: .6; }

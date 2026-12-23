@@ -1109,6 +1109,27 @@ fn structure_reports_exact_run_members_around_an_override() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_formula_filled_across_is_one_run() {
+    use calc_skin::query::StructureOf;
+
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    port.commit(batch(1, vec![
+        enter(at(2, 2), "=$A$1"), enter(at(2, 3), "=$A$1"), enter(at(2, 4), "=$A$1"),
+        enter(at(3, 2), "=B2*2"), enter(at(3, 3), "=C2*2"), enter(at(3, 4), "=D2*3"),
+        enter(at(2, 6), "=$A$1"),
+    ])).unwrap();
+    let answer = StructureOf::decode(port.ask(StructureOf { scope: SourceRef::Sheet(sheet) }.request(), BUDGET).unwrap()).unwrap();
+    let Evidence::Derived { body, .. } = answer.body else { panic!("the structure is derived") };
+    let runs: Vec<_> = body.runs.iter().map(|run| (run.extent, run.members.clone(), run.r1c1.as_str())).collect();
+    let (first, second) = (Area(at(2, 2), at(2, 4)), Area(at(3, 2), at(3, 3)));
+    assert_eq!(runs, [(first, vec![first], "=R1C1"), (second, vec![second], "=R[-1]C*2")]);
+    assert_eq!(body.standalone, [at(2, 6), at(3, 4)]);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn source_watch_tracks_rtd_admission_without_calculating() {
     use calc_skin::query::{Query, SourceInventory};
 
@@ -1883,6 +1904,43 @@ fn the_view_part_answer_decodes_to_its_query_type() {
             area: Some(Area(at, at)),
         }]
     );
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_first_entry_on_a_new_sheet_keeps_its_apostrophe() {
+    let (host, _) = workbook();
+    let connection = port(&host);
+    let placement = query::NewSheetPlacement { name: "Analysis".into(), kind: PlacementKind::Scalar, shape: None };
+    let placed = query::NewSheetPlacement::decode(connection.ask(placement.request(), BUDGET).unwrap()).unwrap();
+    let (at, label) = (placed.body.at, placed.body.label.unwrap());
+    let mut edit = batch(1, vec![
+        Change::Model(ModelChange::InsertWorksheet { name: "Analysis".into(), sheet: Sheet(at.0, at.1) }),
+        enter(label, "'2026"),
+        enter(at, "12"),
+    ]);
+    edit.base = Some(placed.stamp.model);
+    connection.commit(edit).unwrap();
+    let cells = query::Cells { interest: Interest::Area(Area(label, at)) };
+    let cells = query::Cells::decode(connection.ask(cells.request(), BUDGET).unwrap()).unwrap().body.cells;
+    let text = |at| cells.iter().find(|cell| cell.at == at).unwrap().text.clone();
+    assert_eq!((text(label).as_str(), text(at).as_str()), ("2026", "12"));
+}
+
+/// The page sends the view revision of the last answer back with its next edit of a view document.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_change_of_the_sheet_view_renews_the_revision_of_the_view_part() {
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let watch = port.watch(query::ViewPartOf.request(), BUDGET).unwrap();
+    let first = port.next_frame().unwrap().unwrap();
+    let workbook = first.stamp.workbook;
+    let changed = port.run(Operation::ToggleGridlines { workbook, sheet }).unwrap();
+    assert!(changed.view > first.stamp.view);
+    let next = port.next_frame().unwrap().unwrap();
+    assert_eq!(next.stamp.view, changed.view);
+    assert!(next.updates.iter().any(|update| matches!(update, Update::Ready { watch: of, .. } if *of == watch)));
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

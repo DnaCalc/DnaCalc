@@ -593,6 +593,10 @@ pub(super) fn plan(
                     })
                     .is_none_or(|cache| cache.value() != value)
             })
+        })
+        // A spill that fills fewer cells than in the file, whose values are those the file has (dc-g5yk8).
+        || base.definitions().arrays().any(|array| {
+            spills.get(&array.anchor()).is_some_and(|area| *area != array.area())
         });
     let mut layout = layout_changes(package, edit)?;
     let mut out = Changes::default();

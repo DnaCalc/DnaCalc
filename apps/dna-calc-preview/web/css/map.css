@@ -58,6 +58,12 @@
     background-size: 16px 16px;
     background-position: 4px 4px;
 }
+.dna-map-add {
+    display: flex;
+    gap: 0.45rem;
+    padding: 0.6rem 0.8rem 0;
+}
+.dna-map-add input { flex: 1; min-width: 0; max-width: 34rem; padding-inline: 0.5rem; font-family: var(--dna-mono, monospace); }
 .dna-map-diagram { position: relative; width: max-content; }
 .dna-map-diagram canvas { position: absolute; inset: 0; pointer-events: none; }
 .dna-map-diagram ul {
@@ -82,6 +88,7 @@
     text-align: start;
 }
 .dna-map-node [data-map-node=run], .dna-map-node [data-map-node=boundary] { border-style: dashed; }
+.dna-map .dna-map-node [data-map-node=missing] { border: 1.5px dashed var(--dna-ink-2); background: transparent; }
 .dna-map-node [aria-pressed=true] { outline: 2px solid var(--dna-accent-ink); outline-offset: 2px; }
 .dna-map-node strong, .dna-map-node span {
     display: block;
@@ -91,6 +98,10 @@
     white-space: nowrap;
 }
 .dna-map-node span { font-size: 0.78rem; color: var(--dna-ink-2); }
+.dna-map-value { font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dna-map-node:has(.dna-map-value) strong { font-size: 0.85rem; }
+.dna-map .dna-map-node:has(.dna-map-value) button { gap: 0; padding-block: 0.35rem; }
+.dna-map-inspector .dna-map-tools { margin-block: 0.6rem; }
 .dna-map-footer { border-bottom: 1px solid var(--dna-line); }
 .dna-map-decline {
     align-self: stretch;
@@ -135,3 +146,4 @@
 @media (max-width: 660px) {
     .dna-map-body, .dna-map-body:has(.dna-map-companion) { display: block; overflow: auto; }
 }
+.dna-map:focus, .dna-notebook:focus { outline: none; }

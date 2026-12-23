@@ -267,7 +267,7 @@ pub(super) fn draft(seeds: &[Seed], structure: Option<&Structure>, reads: &Reads
     let mut items: Vec<Item> = Vec::new();
     let mut omitted = false;
     for (seed, areas) in known.iter().zip(&found) {
-        let mut wider = areas.clone();
+        let mut wider: Vec<_> = areas.iter().flat_map(|area| uncovered(*area, known, !single(seed.area))).collect();
         wider.sort_by_key(|area| std::cmp::Reverse(count(*area)));
         let mut inputs: Vec<Seed> = Vec::new();
         for area in wider {
@@ -370,6 +370,32 @@ pub(super) fn draft(seeds: &[Seed], structure: Option<&Structure>, reads: &Reads
             .collect(),
         notes,
     }
+}
+
+/// What is left of a read when the formulas that already have a place are taken out. With `split`, whole rows of
+/// formulas are cut from it: the reads of a filled row are joined, and take in the lines above and beside it.
+fn uncovered(area: Area, known: &[Seed], split: bool) -> Vec<Area> {
+    let shared: Vec<Area> = known.iter().filter(|seed| seed.formulas > 0).filter_map(|seed| {
+        meets(area, seed.area).then(|| Area(
+            Key(area.0.0, area.0.1, area.0.2.max(seed.area.0.2), area.0.3.max(seed.area.0.3)),
+            Key(area.0.0, area.0.1, area.1.2.min(seed.area.1.2), area.1.3.min(seed.area.1.3)),
+        ))
+    }).collect();
+    if shared.iter().map(|area| count(*area)).sum::<u64>() >= count(area) && !shared.contains(&area) {
+        return Vec::new();
+    }
+    let mut left = vec![area];
+    for cut in shared.iter().filter(|cut| split && **cut != area && (cut.0.3, cut.1.3) == (area.0.3, area.1.3)) {
+        left = left.into_iter().flat_map(|part| {
+            if cut.1.2 < part.0.2 || cut.0.2 > part.1.2 {
+                return vec![part];
+            }
+            let above = (cut.0.2 > part.0.2).then(|| Area(part.0, Key(part.1.0, part.1.1, cut.0.2 - 1, part.1.3)));
+            let below = (cut.1.2 < part.1.2).then(|| Area(Key(part.0.0, part.0.1, cut.1.2 + 1, part.0.3), part.1));
+            above.into_iter().chain(below).collect()
+        }).collect();
+    }
+    left
 }
 
 fn named(structure: &Structure, scope: &NameScope, name: &str) -> Option<Area> {
@@ -596,5 +622,19 @@ mod tests {
     fn dc_n5u9c__an_empty_workbook_drafts_nothing() {
         let book = structure(&[]);
         assert_eq!(draft(&seeds(&book), Some(&book), &Reads::default(), true), Draft::default());
+    }
+
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn filled_rows_are_cut_from_what_a_row_reads() {
+        let area = |top, left, bottom, right| Area(Key(0, 0, top, left), Key(0, 0, bottom, right));
+        let known: Vec<_> = [8, 9, 11].into_iter()
+            .map(|row| area(row, 2, row, 13))
+            .map(|area| Seed { kind: kind_of(area), source: cells(area), area, formulas: 12 })
+            .collect();
+        assert_eq!(uncovered(area(8, 2, 9, 13), &known, true), []);
+        assert_eq!(uncovered(area(7, 2, 11, 13), &known, true), [area(7, 2, 7, 13), area(10, 2, 10, 13)]);
+        assert_eq!(uncovered(area(7, 2, 11, 13), &known, false), [area(7, 2, 11, 13)]);
+        assert_eq!(uncovered(area(1, 2, 3, 13), &known, true), [area(1, 2, 3, 13)]);
     }
 }

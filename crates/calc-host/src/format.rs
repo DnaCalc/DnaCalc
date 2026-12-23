@@ -1432,14 +1432,23 @@ pub fn prepare_cell_style(host: &HostState, areas: &[GridArea], name: &str) -> R
         font.name = Some(host.theme_typeface(Some("+mj-lt")));
     }
     let patch = FormatPatch { style: Some(table.cell_styles[index].xf_id), ..Default::default() };
-    with_rounded_constants(host, areas, prepare_groups_on(host, [(areas, &patch)], Some(table))?)
+    with_rounded_constants(host, areas, prepare_groups_on(host, [(areas, &patch)], Some(table), false)?)
 }
 
 pub(crate) fn prepare_groups<'a>(
     host: &HostState,
     groups: impl IntoIterator<Item = (&'a [GridArea], &'a FormatPatch)>,
 ) -> Result<Vec<CellEdit>, String> {
-    prepare_groups_on(host, groups, None)
+    prepare_groups_on(host, groups, None, false)
+}
+
+/// As [`prepare_groups`], for the formats of typed entries. One change may add a worksheet and enter its first
+/// cells, so the worksheet may be one that the workbook does not have yet.
+pub(crate) fn prepare_entry_groups<'a>(
+    host: &HostState,
+    groups: impl IntoIterator<Item = (&'a [GridArea], &'a FormatPatch)>,
+) -> Result<Vec<CellEdit>, String> {
+    prepare_groups_on(host, groups, None, true)
 }
 
 /// As [`prepare_groups`], from a table that already holds more styles than the workbook's.
@@ -1447,6 +1456,7 @@ fn prepare_groups_on<'a>(
     host: &HostState,
     groups: impl IntoIterator<Item = (&'a [GridArea], &'a FormatPatch)>,
     mut table: Option<StyleTable>,
+    new_sheets: bool,
 ) -> Result<Vec<CellEdit>, String> {
     let mut edits = Vec::new();
     let empty = FormatPatch::default();
@@ -1460,7 +1470,7 @@ fn prepare_groups_on<'a>(
             .map(|area| area.sheet())
             .collect::<BTreeSet<_>>()
         {
-            if host.model().sheet_by_id(sheet).is_none()
+            if host.model().sheet_by_id(sheet).is_none() && !new_sheets
                 || host.loaded().sheet(sheet).is_some_and(|s| s.is_macro_sheet())
             {
                 return Err("Editing protected or macro worksheets is unavailable".into());
@@ -1501,7 +1511,7 @@ fn prepare_group(
     let mut mapped = BTreeMap::new();
     for area in areas {
         let mut changes = Vec::new();
-        for run in format_regions(host, *area)? {
+        for run in regions(host, *area) {
             let next = if let Some(id) = mapped.get(&run.format) {
                 *id
             } else {
@@ -1603,10 +1613,15 @@ pub fn format_regions(
     host: &HostState,
     area: GridArea,
 ) -> Result<Vec<calc_doc_model::StyleRun>, String> {
-    use calc_doc_model::{StyleRun, StyleRuns};
     if host.model().sheet_by_id(area.sheet()).is_none() {
         return Err("A selected sheet is unavailable".into());
     }
+    Ok(regions(host, area))
+}
+
+/// The regions of an area, also on a worksheet that the change in hand adds.
+fn regions(host: &HostState, area: GridArea) -> Vec<calc_doc_model::StyleRun> {
+    use calc_doc_model::{StyleRun, StyleRuns};
     let mut layers = Vec::new();
     if let Some(sheet) = host.loaded().sheet(area.sheet()) {
         layers.extend(sheet.default_styles());
@@ -1634,7 +1649,7 @@ pub fn format_regions(
                 format,
             }),
     );
-    Ok(StyleRuns::regions(area, sources))
+    StyleRuns::regions(area, sources)
 }
 const MAX_INDENT: u16 = 250;
 

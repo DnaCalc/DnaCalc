@@ -52,6 +52,8 @@ mod cast;
 mod commands;
 #[path = "app_paint.rs"]
 mod paint;
+#[path = "app_play.rs"]
+mod play;
 #[path = "app_xll.rs"]
 mod xll;
 #[path = "app_fixtures/fixtures.rs"]
@@ -66,7 +68,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]\n       cargo xtask app commands classic-preview [--out <file>] [--bundle <dir> | --url <page>] [--attach <host:port>]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
+pub const USAGE: &str = "usage: cargo xtask app bundle onecalc|classic-preview [--out <dir>] [--pack <file>]\n       cargo xtask app smoke onecalc|classic-preview [--bundle <dir> | --url <page>] [--browser chromium|firefox] [--suite core|full] [--group <name>] [--case <substring>] [--list] [--workbook <file> [--skin <manifest.json>]]\n       cargo xtask app commands classic-preview [--out <file>] [--bundle <dir> | --url <page>] [--attach <host:port>]\n       cargo xtask app cast classic-preview --out <dir>\n       cargo xtask app play classic-preview <scenario.txt>... [--bundle <dir>] [--out <dir>]\n       cargo xtask app paint-compare classic-preview --out <dir> [--bundle <dir>] [--reference <dir>] [--workbook <file>] [--zooms 75,100,150]\n       cargo xtask app xll-accept onecalc --exe <dna-onecalc-desktop.exe> --bundle <dir> --plan <plan.json> --out <dir> [--var NAME=VALUE]... [--set <name>]... [--transport in-process|surrogate]
        cargo xtask onecalc bundle|smoke ... (the same, for onecalc)";
 
 /// Independent page scenario. `core` is a prefix, so it has no omitted prerequisites.
@@ -258,6 +260,12 @@ const BINDGEN_VERSION: &str = "wasm-bindgen 0.2.117";
 /// The cargo profile of the bundle: release, optimised for size (the workspace's `[profile.web]`).
 const PROFILE: &str = "web";
 
+/// `DNACALC_WEB_PROFILE=dev` builds the page in the development profile: minutes instead of the release
+/// build's half hour, for looking at a change. Published pages never set it.
+fn profile() -> String {
+    std::env::var("DNACALC_WEB_PROFILE").ok().filter(|name| !name.is_empty()).unwrap_or_else(|| PROFILE.into())
+}
+
 /// How long a check waits for the page to show what it expects.
 const SETTLE_SECONDS: u64 = 8;
 /// A run in the desktop exe's WebView2 waits longer: its native worker is the workspace's debug
@@ -328,6 +336,7 @@ pub fn run(raw: &[String]) -> ExitCode {
             }
         },
         "commands" if app.key == "classic-preview" => commands::run(&ws, app, rest),
+        "play" if app.key == "classic-preview" => play::run(&ws, app, rest),
         "paint-compare" if app.key == "classic-preview" => paint::run(&ws, app, rest),
         "xll-accept" if app.key == "onecalc" => xll::run(&ws, rest),
         "bundle" => {
@@ -468,6 +477,7 @@ pub(crate) fn bind_web_entry(
     };
     fs::create_dir_all(out).map_err(|e| format!("cannot create {}: {e}", out.display()))?;
     let target_dir = ws.target_dir();
+    let profile = profile();
     let mut build = Command::new(cargo::cargo_program());
     // `cargo rustc` hands the link argument to the final binary alone, so no dependency is
     // rebuilt for it. The worker keeps the linker's default stack.
@@ -477,7 +487,7 @@ pub(crate) fn bind_web_entry(
             if stack.is_some() { "rustc" } else { "build" },
             "--locked",
             "--profile",
-            PROFILE,
+            &profile,
             "-p",
             package,
             target_kind,
@@ -496,7 +506,8 @@ pub(crate) fn bind_web_entry(
             cargo::tail(&built.stderr, 40)
         ));
     }
-    let wasm = target_dir.join(WASM_TARGET).join(PROFILE).join(wasm_path);
+    let wasm = target_dir.join(WASM_TARGET)
+        .join(if profile == "dev" { "debug" } else { &profile }).join(wasm_path);
     let generated = cargo::output(
         Command::new(bindgen)
             .args(["--target", "web", "--no-typescript", "--out-dir"])
@@ -517,8 +528,8 @@ pub(crate) fn bundle(ws: &Workspace, app: &App, out: &Path) -> Result<Vec<(Strin
     let bindgen = web_bindgen()?;
     for (package, entry) in std::iter::once((app.package, app.entry)).chain(app.workers.iter().copied()) {
         println!(
-            "{} building {} for {WASM_TARGET} (profile {PROFILE})",
-            app.label, entry
+            "{} building {} for {WASM_TARGET} (profile {})",
+            app.label, entry, profile()
         );
         // Only the app's page needs the larger shadow stack.
         let stack = (entry == app.entry).then_some(app.stack_bytes);

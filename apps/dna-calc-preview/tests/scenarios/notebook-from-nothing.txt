@@ -1,0 +1,44 @@
+# Keep a small holiday budget as a notebook, starting from an empty workbook
+view Notebook
+click "Blank notebook"
+say A title first, as in any notebook.
+click "Add Markdown"
+expect focus "Markdown"
+type "# Holiday budget\nTwo weeks in **June**, four people."
+press Ctrl+Enter
+expect "Holiday budget"
+expect no "**"
+say Then the numbers, each with a name. Shift+Enter keeps one and starts the next.
+click "New formula"
+expect focus "Formula"
+type "Flights = 4*850"
+press Shift+Enter
+expect "3400"
+expect focus "Formula"
+type "Car = 2*199"
+press Enter
+expect "398"
+say Work from the keyboard: a formula below, then a note below that.
+press B
+press Enter
+expect focus "Formula"
+type "Total = Flights + Car"
+press Enter
+expect "3798"
+press B
+press M
+press Enter
+expect focus "Markdown"
+type "The total is {=Total}, which is\n\n- flights\n- the car"
+press Ctrl+Enter
+expect "The total is 3798"
+say Change the first number and see the text follow.
+press K
+press K
+press K
+press Enter
+press Ctrl+A
+type "=4*900"
+press Ctrl+Enter
+expect "3600"
+expect "The total is 3998"
