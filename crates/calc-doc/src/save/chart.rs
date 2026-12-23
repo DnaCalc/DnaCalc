@@ -267,6 +267,12 @@ fn source_with_xml(
                 keep.show_values = original.show_values;
                 keep.value_labels_source_linked = original.value_labels_source_linked;
                 keep.filtered = original.filtered;
+                // A plot of another kind states its series' looks anew ([`series_looks`]).
+                if old.kind != new.kind {
+                    (keep.smooth, keep.invert) = (original.smooth, original.invert);
+                    keep.invert_color.clone_from(&original.invert_color);
+                    keep.marker.clone_from(&original.marker);
+                }
                 if keep != *original {
                     return Err(invalid(
                         "Changing series formatting is not modelled (dc-zjsg)",
@@ -1177,6 +1183,8 @@ fn plot_series(
         if s.fill.is_some() || s.line != ChartBorder::default() {
             added.extend(colour::fresh_series(s.fill.as_deref(), &s.line));
         }
+        let [look, smooth] = series_looks(&after.kind, s);
+        added.extend(look);
         if let Some(labels) = s.labels.as_ref() {
             added.extend(labels_xml(labels));
         }
@@ -1200,6 +1208,7 @@ fn plot_series(
         ] {
             added.extend_from_slice(&data_xml(slot, data));
         }
+        added.extend(smooth);
         added.extend_from_slice(b"</c:ser>");
     }
     if !added.is_empty() {
@@ -1660,7 +1669,33 @@ fn series_source(
         }
     }
     if kind != next_kind {
+        // What only the new kind has is stated, because Excel takes each of these as on where it is left out. Before the
+        // series' data, and after it.
+        let [look, smooth] = series_looks(next_kind, after);
+        let shared = |name: &str| matches!(name, "idx" | "order" | "tx" | "spPr");
+        let dropped = |name: &str| !series_child(next_kind, name);
+        let chart = |n: &crate::xml::XmlName| n.namespace.as_deref() == Some(C);
+        let mut replaced = None;
+        if !look.is_empty() {
+            match children.iter().find(|(n, _)| chart(n) && !shared(&n.local)) {
+                Some((name, span)) if dropped(&name.local) => {
+                    replaced = Some(*span);
+                    patches.push((*span, look));
+                }
+                next => {
+                    let at = next.map_or(close, |(_, span)| span.0);
+                    patches.push(((at, at), look));
+                }
+            }
+        }
+        if !smooth.is_empty() {
+            let at = children.iter().find(|(n, _)| n.is(C, "extLst")).map_or(close, |(_, span)| span.0);
+            patches.push(((at, at), smooth));
+        }
         for (name, span) in &children {
+            if replaced == Some(*span) {
+                continue;
+            }
             if name.namespace.as_deref() == Some(C) {
                 if !series_child(kind, &name.local) {
                     return Err(reader.invalid(
@@ -2077,6 +2112,22 @@ fn valid_plot_type(old: &ChartPlot, new: &ChartPlot) -> bool {
             && pie_kind(&new.kind)
             && new.bar_direction.is_none()
             && new.grouping.is_none()
+    }
+}
+/// What a series of `kind` states about its look before its labels and data, and after them. Excel takes each of these
+/// as on where it is left out (docs/research/charts-2026-12-23).
+fn series_looks(kind: &str, series: &ChartSeries) -> [Vec<u8>; 2] {
+    let flag = |name: &str, on: bool| fresh_number(name, if on { "1" } else { "0" });
+    let marker = || {
+        let symbol = series.marker.as_ref().and_then(|marker| marker.symbol.as_deref());
+        symbol.map_or_else(Vec::new, |symbol| {
+            format!("<c:marker xmlns:c=\"{C}\"><c:symbol val=\"{symbol}\"/></c:marker>").into_bytes()
+        })
+    };
+    match kind {
+        "barChart" => [flag("invertIfNegative", series.invert), Vec::new()],
+        "lineChart" | "scatterChart" => [marker(), flag("smooth", series.smooth)],
+        _ => [Vec::new(), Vec::new()],
     }
 }
 /// Rename only the XML QName; retain source attributes and namespace declarations byte for byte.

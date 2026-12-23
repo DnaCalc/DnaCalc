@@ -319,6 +319,7 @@ fn read_chart_xml_within(
         "the document element is not a chart",
     )?;
     let mut chart = Chart {
+        looks: calc_doc_model::ChartLooks { rounded: true },
         edit_as: None,
         part: part.to_owned(),
         name,
@@ -482,7 +483,13 @@ fn read_chart_xml_within(
             if let Some(plot) = chart.plots.last_mut()
                 && (visible || filtered)
             {
-                plot.series.push(ChartSeries { filtered, ..ChartSeries::default() });
+                // What a series leaves out is on (docs/research/charts-2026-12-23).
+                plot.series.push(ChartSeries {
+                    filtered,
+                    smooth: matches!(plot.kind.as_str(), "lineChart" | "scatterChart"),
+                    invert: matches!(plot.kind.as_str(), "barChart" | "bar3DChart"),
+                    ..ChartSeries::default()
+                });
                 series_orders.push(None);
                 path.push(local);
                 series_depth = Some(path.len());
@@ -805,6 +812,7 @@ fn read_chart_xml_within(
                 if element.name.namespace.as_deref() == Some(CHART_NAMESPACE) => {
                 if let Some(axis) = chart.axes.last_mut() {
                     axis.tick_labels_hidden = !axis_tick_position_seen && val.as_deref() == Some("none");
+                    axis.labels_at = val.filter(|at| matches!(at.as_str(), "low" | "high"));
                     axis_tick_position_seen = true;
                 }
             }
@@ -851,6 +859,9 @@ fn read_chart_xml_within(
             (Some("plotArea"), kind) if kind.ends_with("Chart") => {
                 chart.plots.push(ChartPlot {
                     kind: kind.to_owned(),
+                    // Without `c:varyColors` the points vary, and a line has markers whatever its plot says.
+                    vary_colors: true,
+                    markers: kind == "lineChart",
                     bar_gap: if local.starts_with("bar") { 150 } else { 0 },
                     ..ChartPlot::default()
                 });
@@ -1656,6 +1667,10 @@ fn read_paint(
         match (names.get(depth..).unwrap_or_default(), local) {
             ([], "smooth") => return series.smooth = on,
             ([], "marker") => return series.marker = Some(Default::default()),
+            ([], "invertIfNegative") => return series.invert = on,
+            (["extLst", "ext", "invertSolidFillFmt", "spPr", "solidFill"], "srgbClr" | "schemeClr") => {
+                return series.invert_color = val.map(str::to_owned);
+            }
             ([], "dPt") => return series.points.push(Default::default()),
             (["marker"], "symbol") => {
                 if let Some(marker) = &mut series.marker {
@@ -1682,17 +1697,13 @@ fn read_paint(
         }
     } else {
         match (names, local) {
-            (["chart", "plotArea", kind], "marker") if kind.ends_with("Chart") => {
-                if let Some(plot) = chart.plots.last_mut() {
-                    plot.markers = on;
-                }
-                return;
-            }
-            (["chart", "plotArea", axis], "majorGridlines" | "minorGridlines" | "minorUnit") if axis.ends_with("Ax") => {
+            ([], "roundedCorners") => return chart.looks.rounded = on,
+            (["chart", "plotArea", axis], "majorGridlines" | "minorGridlines" | "minorUnit" | "majorTickMark") if axis.ends_with("Ax") => {
                 if let Some(axis) = chart.axes.last_mut() {
                     match local {
                         "majorGridlines" => axis.major_gridlines = Some(Default::default()),
                         "minorGridlines" => axis.minor_gridlines = Some(Default::default()),
+                        "majorTickMark" => axis.major_tick = val.map(str::to_owned),
                         _ => axis.minor_unit = val.map(str::to_owned),
                     }
                 }

@@ -141,6 +141,10 @@ pub struct ChartSeries {
     pub marker: Option<ChartMarker>,
     /// `c:smooth`.
     pub smooth: bool,
+    /// `c:invertIfNegative`: a negative column or bar is filled in another color.
+    pub invert: bool,
+    /// That color (`c14:invertSolidFillFmt`); `None` is white with a black edge.
+    pub invert_color: Option<String>,
     /// The points painted by themselves (`c:dPt`), by index.
     pub points: Vec<(u32, ChartPaint)>,
     /// `c:idx`: the series' place in the chart's colours.
@@ -261,6 +265,8 @@ pub struct ChartBorder {
 /// One chart on a sheet.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Chart {
+    /// What the chart looks like where nothing is stated.
+    pub looks: ChartLooks,
     /// The anchor's `editAs` (`oneCell`, `absolute`; `None` for the default `twoCell`): how the frame follows the cells
     /// when rows or columns are resized or hidden.
     pub edit_as: Option<String>,
@@ -309,6 +315,13 @@ pub struct Chart {
     pub element_text: std::collections::BTreeMap<String, ChartTextStyle>,
 }
 
+/// How the parts of a chart look that state nothing about it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ChartLooks {
+    /// `c:roundedCorners`: the chart area's corners are round.
+    pub rounded: bool,
+}
+
 /// A sheet's charts and how many the reading left out.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SheetCharts {
@@ -332,6 +345,10 @@ pub struct ChartAxis {
     pub minor_unit: Option<String>,
     /// The axis' `c:spPr`, for drawing.
     pub paint: ChartPaint,
+    /// `c:majorTickMark` (`out`, `in`, `cross` or `none`), as written.
+    pub major_tick: Option<String>,
+    /// `c:tickLblPos` `low` or `high`: the labels stand at that end of the other axis; `None` is beside the axis itself.
+    pub labels_at: Option<String>,
     /// Whether the file explicitly hides the axis tick labels.
     pub tick_labels_hidden: bool,
     /// Whether the file explicitly suppresses the axis line.

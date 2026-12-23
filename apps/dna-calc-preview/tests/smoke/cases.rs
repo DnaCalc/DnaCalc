@@ -23534,10 +23534,38 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Js("A1 keeps its number", "Math.abs(parseFloat(document.querySelector('[data-cell=A1]').textContent) - 10) < 0.001")],
     },
+    // dc-zjsg.6.
+    Case {
+        name: "A chart sheet fits the window in its own proportions, or keeps its own size where its file does not ask to fit",
+        actions: &[
+            Action::Upload("open-file", "crates/calc-doc/tests/fixtures/drawing/chart-defaults.xlsx"),
+            Action::Wait(Check::Text("[class~='dna-book-title']", "chart-defaults.xlsx")),
+            Action::Click("[data-dnacalc=chart-tab]"),
+            Action::Wait(Check::Js("the first chart sheet is drawn", "document.querySelector('[data-dnacalc=chart-sheet] img')?.naturalWidth > 0")),
+            Action::Wait(Check::Absent("[data-dnacalc=chart-page]")),
+            Action::Wait(Check::Js("the chart keeps the proportions of its page", "(() => { \
+                const image = document.querySelector('[data-dnacalc=chart-sheet] img'); \
+                const sheet = image.closest('[data-dnacalc=chart-sheet]'); \
+                const view = atob(image.src.split(',')[1]).match(/viewBox=\"0 0 ([0-9.]+) ([0-9.]+)\"/); \
+                return getComputedStyle(image).objectFit === 'contain' \
+                    && Math.abs(image.naturalWidth / image.naturalHeight - view[1] / view[2]) < 0.02 && sheet.scrollHeight <= sheet.clientHeight + 1; })()")),
+            Action::Click("[data-dnacalc=chart-tab][aria-current=false]"),
+            Action::Wait(Check::Rendered("[data-dnacalc=chart-page]", true)),
+        ],
+        checks: &[
+            Check::Js("the page has the size its file states, and the window scrolls over it", "(() => { \
+                const page = document.querySelector('[data-dnacalc=chart-page]'), image = page.querySelector('img'); \
+                const view = atob(image.src.split(',')[1]).match(/viewBox=\"0 0 ([0-9.]+) ([0-9.]+)\"/); \
+                const box = image.getBoundingClientRect(), sheet = page.closest('[data-dnacalc=chart-sheet]'); \
+                return Math.abs(box.width - view[1]) < 2 && Math.abs(box.height - view[2]) < 2 \
+                    && (sheet.scrollHeight > sheet.clientHeight || sheet.scrollWidth > sheet.clientWidth); })()"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 614;
+const DIALOG_CASES: usize = 615;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28083,4 +28111,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-sparklines-insert", 611),
     dialog_single_case("classic-note-navigation", 612),
     dialog_single_case("classic-goal-seek", 613),
+    dialog_single_case("classic-chart-pages", 614),
 ];

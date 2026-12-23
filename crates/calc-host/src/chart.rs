@@ -166,6 +166,14 @@ pub struct MarkerView {
     pub size: f64,
     /// Its own fill and outline.
     pub paint: PaintView,
+    /// The file names no symbol: where each point has its own color it has its own symbol too.
+    pub automatic: bool,
+}
+
+/// Excel's automatic markers, in the order it gives them to the series, or to the points that vary.
+pub fn automatic_symbol(index: usize) -> &'static str {
+    const SYMBOLS: [&str; 9] = ["diamond", "square", "triangle", "x", "star", "circle", "plus", "dot", "dash"];
+    SYMBOLS[index % SYMBOLS.len()]
 }
 
 /// One series as the chart shows it now.
@@ -177,6 +185,8 @@ pub struct SeriesView {
     pub marker: Option<MarkerView>,
     /// The line is a curve through its points.
     pub smooth: bool,
+    /// The paint of a column or bar of a negative value, where it has one of its own.
+    pub negative: Option<PaintView>,
     /// The points painted by themselves, by index.
     pub points: Vec<(usize, PaintView)>,
     /// Display name resolved for the series.
@@ -258,6 +268,35 @@ pub struct PlotView {
     pub up_down_bars: bool,
 }
 
+/// What the parts of a chart look like that state nothing about it: Excel's defaults for what a file leaves out
+/// (docs/research/charts-2026-12-23). Widths are in pixels at 96 dots per inch, colors `RRGGBB`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChartDefaults {
+    /// Three times the width of `grid_width`.
+    pub series_width: f64,
+    /// The theme's first line width; without a theme that is one point.
+    pub grid_width: f64,
+    pub grid: String,
+    pub minor_grid: String,
+    pub border: String,
+    pub axis: String,
+}
+
+impl ChartDefaults {
+    fn new(theme: &[i64]) -> Self {
+        let width = theme.first().copied().filter(|width| *width > 0);
+        let pixels = width.unwrap_or(12_700) as f64 / 9525.;
+        ChartDefaults {
+            series_width: 3. * pixels,
+            grid_width: pixels,
+            grid: "000000".into(),
+            minor_grid: if width.is_some() { "B7B7B7" } else { "BCBCBC" }.into(),
+            border: "898989".into(),
+            axis: "000000".into(),
+        }
+    }
+}
+
 /// One chart as a skin draws it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChartView {
@@ -278,6 +317,10 @@ pub struct ChartView {
     /// The fill and outline of the whole chart and of its plot area.
     pub area_paint: PaintView,
     pub plot_paint: PaintView,
+    /// What is drawn where the chart states nothing.
+    pub defaults: ChartDefaults,
+    /// The corners of the chart area are round.
+    pub rounded: bool,
     /// Workbook format profile used to render explicit axis labels.
     pub format_profile: calc_fml::FormatProfile,
     /// Workbook date system used to interpret serial dates.
@@ -470,6 +513,7 @@ impl HostState {
             };
             let layouts = layouts.as_ref().filter(|_| chart.plot_visible_only);
             let colours = chart.plots.iter().map(|plot| plot.series.len()).sum::<usize>();
+            let defaults = ChartDefaults::new(self.theme_line_widths());
             let plots = chart
                 .plots
                 .iter()
@@ -660,9 +704,6 @@ impl HostState {
                                     Vec::new()
                                 };
                                 let paint = framed(&series.paint, &series.fill, &series.line);
-                                // Excel's automatic markers, in the order it gives them to the series.
-                                const SYMBOLS: [&str; 9] =
-                                    ["diamond", "square", "triangle", "x", "star", "circle", "plus", "dot", "dash"];
                                 let marked = match plot.kind.as_str() {
                                     "lineChart" => plot.markers || series.marker.is_some(),
                                     "scatterChart" => true,
@@ -671,9 +712,13 @@ impl HostState {
                                 let own = series.marker.clone().unwrap_or_default();
                                 let marker = (marked && own.symbol.as_deref() != Some("none")).then(|| MarkerView {
                                     symbol: own.symbol.clone().filter(|s| s != "auto" && s != "picture")
-                                        .unwrap_or_else(|| SYMBOLS[series.index as usize % SYMBOLS.len()].into()),
-                                    size: f64::from(own.size.unwrap_or(7).clamp(2, 72)) * 96. / 72.,
+                                        .unwrap_or_else(|| automatic_symbol(series.index as usize).into()),
+                                    size: own.size.map_or_else(
+                                        || automatic_marker(paint.width.unwrap_or(defaults.series_width) * 0.75),
+                                        |size| f64::from(size.clamp(2, 72)),
+                                    ) * 96. / 72.,
                                     paint: painted(&own.paint),
+                                    automatic: own.symbol.as_deref().is_none_or(|s| s == "auto"),
                                 });
                                 Some(SeriesView {
                                     paint: PaintView {
@@ -688,6 +733,14 @@ impl HostState {
                                     },
                                     marker,
                                     smooth: series.smooth,
+                                    negative: series.invert.then(|| match resolved(&series.invert_color) {
+                                        Some(fill) => PaintView { fill: Some(fill), ..PaintView::default() },
+                                        None => PaintView {
+                                            fill: Some("FFFFFF".into()),
+                                            line: Some("000000".into()),
+                                            ..PaintView::default()
+                                        },
+                                    }),
                                     points: series.points.iter().map(|(at, paint)| (*at as usize, painted(paint))).collect(),
                                     labels,
                                     label_values,
@@ -749,6 +802,8 @@ impl HostState {
                 legend: chart.legend.clone(),
                 area_paint: framed(&chart.area_paint, &chart.area_fill, &chart.area_border),
                 plot_paint: framed(&chart.plot_paint, &chart.plot_fill, &chart.plot_border),
+                defaults,
+                rounded: chart.looks.rounded,
                 plots,
                 palette: palette.clone(),
                 element_text: chart
@@ -1526,9 +1581,14 @@ pub(crate) fn prepare_series(
         }
         let mut changed = position.map(|i| p.series[i].clone()).unwrap_or_else(|| {
             issued = issue.is_some();
+            // It is drawn as the series before it.
+            let last = p.series.last();
             calc_doc_model::ChartSeries {
                 index: next,
                 unique_id: issue,
+                smooth: last.is_some_and(|last| last.smooth),
+                invert: last.is_some_and(|last| last.invert),
+                marker: last.and_then(|last| last.marker.clone()).filter(|marker| marker.symbol.as_deref() == Some("none")),
                 ..Default::default()
             }
         });
@@ -1650,7 +1710,8 @@ impl AxisFit {
     /// The fit of a plot of `kind` in a chart `size` points across and high whose value axis labels are `font`
     /// points, as Excel 16.0 fits them (lane ww4's 145 readings, 2026-11-22;
     /// docs/plan/windows-evidence/ww4-chart-axis): a column, line or area chart's vertical axis aims at
-    /// one interval per one and a half label sizes of the chart's height less 38 pt, at most 11 (fitted to charts
+    /// one interval per one and a half label sizes of the chart's height less 38 pt, at most 10.5 (10 to 10.7 by the
+    /// charts of docs/research/charts-2026-12-23, 7c and 3b; the rest is fitted to charts
     /// 100 to 360 pt high with labels of 10, 12 and 16 pt; every reading's window is met, the narrowest by about 1%,
     /// so the constants are pinned only that closely); a bar chart's horizontal axis at 6 and a radar's at 7.25
     /// (each measured at 360 x 216 pt only). Other kinds, and a chart of unknown size, keep 8.
@@ -1659,7 +1720,7 @@ impl AxisFit {
             (ChartKind::Bar, _) => 6.0,
             (ChartKind::Radar, _) => 7.25,
             (ChartKind::Column | ChartKind::Line | ChartKind::Area, Some((_, height))) => {
-                ((height - 38.0) / (1.5 * font)).clamp(1.0, 11.0)
+                ((height - 38.0) / (1.5 * font)).clamp(1.0, 10.5)
             }
             _ => 8.0,
         };
@@ -1962,14 +2023,23 @@ pub fn stack_totals(plot: &PlotView) -> Vec<f64> {
         .collect()
 }
 
+/// The size in points of a marker that states none, on a line this many points wide: Excel's 6, 7, 9 and 12 for lines
+/// of 1.5, 2.25, 3 and 4.72 points.
+fn automatic_marker(line: f64) -> f64 {
+    (line * 2. + 2.5).round().clamp(2., 72.)
+}
+
 /// The colour Excel gives the automatic series or point `index` of `count`. Up to six take the accents as they are.
 /// More go round them again, in rounds from darker to lighter: two rounds are shaded to 76% and tinted to 77% (Excel
-/// 16.0.20625's eight readings for seven series, dc-qmzzl). The steps of three and more rounds are ASSUMED.
+/// 16.0.20625's eight readings for seven series, dc-qmzzl), and of three the first is shaded to 65% and the second is
+/// the accents themselves (its picture of twelve series, docs/research/charts-2026-12-23, 1a: so twelve count as three
+/// rounds). The other steps, and whether six already count as two rounds, are ASSUMED.
 pub fn automatic_colour(accents: &[String], index: usize, count: usize) -> String {
     let Some(accent) = accents.get(index % accents.len().max(1)) else {
         return "000000".into();
     };
-    let rounds = count.max(index + 1).div_ceil(accents.len());
+    let count = count.max(index + 1);
+    let rounds = if count <= accents.len() { 1 } else { count / accents.len() + 1 };
     let round = index / accents.len();
     let shades: &[i64] = match rounds {
         0 | 1 => return accent.clone(),
@@ -2008,10 +2078,20 @@ pub fn plot_value_range(plot: &PlotView) -> (f64, f64) {
             .unwrap_or(0);
         let totals = stack_totals(plot);
         for j in 0..count {
-            let (mut up, mut down) = (0., 0.);
+            let (mut up, mut down) = (0f64, 0f64);
+            // Columns and bars go up and down from zero; the lines and areas of a stack each start from the one below.
+            let running = matches!(plot.kind, ChartKind::Line | ChartKind::Area);
+            let mut top = 0.;
             for s in &plot.series {
                 let v = s.values.get(j).copied().flatten().unwrap_or(0.) / totals[j];
-                if v >= 0. { up += v } else { down += v }
+                top += v;
+                if running {
+                    (up, down) = (up.max(top), down.min(top));
+                } else if v >= 0. {
+                    up += v
+                } else {
+                    down += v
+                }
             }
             low = low.min(down);
             high = high.max(up);
@@ -2187,24 +2267,58 @@ pub fn category_scale(chart: &ChartView, plot: &PlotView) -> Result<ChartScale, 
         extent = Some(extent.map_or((low, high), |(a, b)| (a.min(low), b.max(high))));
     }
     let (low, high) = extent.unwrap_or((0., 0.));
-    let font = chart
-        .element_text
-        .get(&format!("axis:{}", axis.id))
-        .and_then(|t| t.size)
-        .or(chart.text_style.size)
-        .filter(|n| (100..=40900).contains(n))
-        .map_or(10., |n| f64::from(n) / 100.);
+    let font = axis_font(chart, axis.id);
     let kind = sharing().next().map_or(&plot.kind, |p| &p.kind);
     fitted_scale(
         low,
         high,
         Some(axis),
-        // Shares end at 100%: no room is left past them.
-        Some(AxisFit {
-            pad_maximum: *kind != ChartKind::Radar && !sharing().any(|p| p.percent),
-            ..AxisFit::for_plot(kind, chart.size, font)
+        // Shares end at 100%: no room is left past them. Along a bar chart they had steps of 20% from -60% to 100%
+        // (docs/research/charts-2026-12-23, 7b), more than the six a bar chart's other axes were measured with.
+        Some({
+            let shares = sharing().any(|p| p.percent);
+            let fit = AxisFit::for_plot(kind, chart.size, font);
+            AxisFit {
+                pad_maximum: *kind != ChartKind::Radar && !shares,
+                intervals: if shares && *kind == ChartKind::Bar { 8. } else { fit.intervals },
+            }
         }),
     )
+}
+
+/// The size in points of an axis' labels.
+fn axis_font(chart: &ChartView, axis: u32) -> f64 {
+    chart
+        .element_text
+        .get(&format!("axis:{axis}"))
+        .and_then(|t| t.size)
+        .or(chart.text_style.size)
+        .filter(|n| (100..=40900).contains(n))
+        .map_or(10., |n| f64::from(n) / 100.)
+}
+
+/// The scale of the value axis `axis` over the points of the scatter and bubble plots on it. A scatter's is fitted to
+/// the chart's height as a line's is.
+pub fn scatter_scale(chart: &ChartView, plots: &[&PlotView], axis: &ChartAxis) -> Result<ChartScale, String> {
+    let log = axis.log_base.is_some();
+    if log || plots.iter().any(|plot| plot.kind != ChartKind::Scatter) {
+        let (low, high) = plots
+            .iter()
+            .map(|plot| scatter_scale_ranges(plot, false, log).1)
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+            .unwrap_or((0., 0.));
+        return chart_scale(low, high, Some(axis));
+    }
+    let (low, high) = plots
+        .iter()
+        .flat_map(|plot| &plot.series)
+        .flat_map(|series| scatter_x_values(series).into_iter().zip(&series.values).filter_map(|(x, y)| x.and(*y)))
+        .filter(|y| y.is_finite())
+        .map(|y| (y, y))
+        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+        .unwrap_or((0., 0.));
+    let fit = AxisFit::for_plot(&ChartKind::Line, chart.size, axis_font(chart, axis.id));
+    fitted_scale(low, high, Some(axis), Some(fit))
 }
 
 /// The lowest and highest values an unstacked plot draws, `None` without any (dc-zjsg.13).
@@ -2322,8 +2436,10 @@ fn axis_view_scale(
         let axes = value_axes(&view.axes, &plot.axis_ids, true)?;
         let x = if axes[0].id == axis.id { axis } else { axes[0] };
         let y = if axes[1].id == axis.id { axis } else { axes[1] };
-        let (xr, yr) = scatter_scale_ranges(plot, x.log_base.is_some(), y.log_base.is_some());
-        if x.id == axis.id { xr } else { yr }
+        if y.id == axis.id {
+            return scatter_scale(&view, &[plot], axis);
+        }
+        scatter_scale_ranges(plot, x.log_base.is_some(), y.log_base.is_some()).0
     } else if matches!(
         plot.kind,
         ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Area
@@ -2577,6 +2693,15 @@ pub(crate) fn prepare_type(
         return Err("Pie and doughnut charts do not have stacked grouping".into());
     }
     let was_bars = p.kind == "barChart";
+    if p.kind != next {
+        // The new kind has its plain look: a straight line without markers, bars that keep their color below zero.
+        for series in &mut p.series {
+            series.smooth = false;
+            (series.invert, series.invert_color) = (false, None);
+            series.marker = (next == "lineChart")
+                .then(|| calc_doc_model::ChartMarker { symbol: Some("none".into()), ..Default::default() });
+        }
+    }
     p.kind = next.into();
     p.bar_direction = direction.map(str::to_owned);
     let bars = next == "barChart";
@@ -2761,6 +2886,31 @@ fn editable(host: &HostState, sheet: SheetId, fail: &dyn Fn(&str) -> String) -> 
     Ok(())
 }
 
+/// The colors and line widths (in EMU) of a chart made on the page.
+const INTERFACE_GRID: &str = "D9D9D9";
+const INTERFACE_AXIS: &str = "595959";
+const INTERFACE_HAIRLINE: u32 = 9_525;
+const INTERFACE_LINE: u32 = 28_575;
+
+/// The look of an axis of a chart made on the page: quiet gridlines, and a line on the category axis alone.
+fn interface_axis(axis: &mut ChartAxis) {
+    let line = |color: &str| calc_doc_model::ChartPaint {
+        line: Some(color.into()),
+        width: Some(INTERFACE_HAIRLINE),
+        ..Default::default()
+    };
+    axis.major_tick = Some("none".into());
+    if axis.kind == "valAx" {
+        axis.paint.no_line = true;
+        axis.line_hidden = true;
+    } else {
+        axis.paint = line(INTERFACE_AXIS);
+    }
+    if axis.major_gridlines.is_some() {
+        axis.major_gridlines = Some(line(INTERFACE_GRID));
+    }
+}
+
 /// The series a source range holds: along rows or columns, with the first row or column as the
 /// series names and/or the categories. Returns them with the number of series.
 fn make_series(
@@ -2856,6 +3006,8 @@ fn make_series(
             paint: calc_doc_model::ChartPaint { no_line: scatter, ..Default::default() },
             marker: None,
             smooth: false,
+            invert: false,
+            invert_color: None,
             points: Vec::new(),
         });
     }
@@ -3346,8 +3498,33 @@ fn assemble(
             .find(|n| !names.contains(n.as_str()))
             .unwrap(),
     };
+    // Excel's object model leaves the looks out, and the chart has Excel's defaults for them. A chart the interface
+    // makes states its own.
+    let macro_made = matches!(new.anchor, calc_doc_model::ChartAnchor::TwoCell { .. }) || plots.iter().all(|plot| plot.series.is_empty());
+    for axis in &mut axes {
+        if macro_made {
+            axis.major_tick = Some("out".into());
+        } else {
+            interface_axis(axis);
+        }
+    }
+    if !macro_made {
+        for plot in plots.iter_mut().filter(|plot| plot.kind == "lineChart") {
+            plot.markers = true;
+            for series in &mut plot.series {
+                (series.line.width, series.paint.width) = (Some(INTERFACE_LINE), Some(INTERFACE_LINE));
+                series.marker = Some(calc_doc_model::ChartMarker { symbol: Some("none".into()), ..Default::default() });
+            }
+        }
+    }
+    let area_border = calc_doc_model::ChartBorder {
+        color: (!macro_made).then(|| INTERFACE_GRID.into()),
+        width: (!macro_made).then_some(INTERFACE_HAIRLINE),
+        ..Default::default()
+    };
     charts.push(Chart {
         edit_as: None,
+        looks: Default::default(),
         part,
         name,
         hidden: false,
@@ -3368,7 +3545,7 @@ fn assemble(
         area_paint: Default::default(),
         plot_paint: Default::default(),
         plot_fill: None,
-        area_border: Default::default(),
+        area_border,
         plot_border: Default::default(),
         element_text_complex: Default::default(),
     });
@@ -4089,8 +4266,11 @@ mod histogram_tests {
         let colours = |count| (0..count).map(|i| super::automatic_colour(&accents, i, count)).collect::<Vec<_>>();
         assert_eq!(colours(7), ["115472", "CE632B", "155E1F", "0C8BBC", "8D2582", "449328", "8599AA"]);
         assert_eq!(colours(6), accents);
-        assert_eq!(super::automatic_colour(&["FF0000".into()], 0, 2), "E20000");
-        // Three rounds: the middle one is the accents themselves.
+        let red = ["FF0000", "E97132", "196B24", "0F9ED5", "A02B93", "4EA72E"].map(String::from);
+        assert_eq!(super::automatic_colour(&red, 0, 7), "E20000");
+        // Twelve, read off Excel's picture: the second round is the accents themselves.
+        assert_eq!(colours(12)[..6], ["0F4E6A", "C05C27", "13571C", "0A82B0", "832279", "3F8924"]);
+        assert_eq!(colours(12)[6..], accents);
         assert_eq!(colours(13)[6..12], accents);
         assert_eq!(colours(40).len(), 40);
     }

@@ -63,13 +63,34 @@ fn bar_widths(plot: &PlotView, band: f64, count: usize) -> (f64, f64) {
     (width, width * step)
 }
 
-/// A validated explicit gridline RGB, or the existing default.
+/// Whether each point has its own color: a plot of one series, alone in its chart, that states no color. `shown` is the
+/// number of series that are the chart's own.
+fn varied(chart: &ChartView, plot: &PlotView, shown: Option<usize>) -> bool {
+    plot.vary_colors
+        && chart.plots.len() == 1
+        && shown.unwrap_or(plot.series.len()) == 1
+        && !plot.series[0].explicit_color
+        && matches!(
+            plot.kind,
+            ChartKind::Column | ChartKind::Bar | ChartKind::Line | ChartKind::Scatter | ChartKind::Bubble
+        )
+}
+/// The color of a point: its series', or its own where the points vary.
+fn point_color(chart: &ChartView, series: &calc_host::chart::SeriesView, point: usize, varied: bool) -> String {
+    if varied {
+        calc_host::chart::automatic_colour(&chart.palette, point, series.values.len())
+    } else {
+        series.color.clone()
+    }
+}
+
+/// A validated explicit gridline RGB, or the chart's default.
 fn gridline_color(chart: &ChartView, axis_id: u32) -> String {
     chart.axes.iter().find(|axis| axis.id == axis_id)
         .and_then(|axis| axis.major_gridline_color.as_deref())
         .filter(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()))
         .map(|color| format!("#{color}"))
-        .unwrap_or_else(|| GRID.to_owned())
+        .unwrap_or_else(|| format!("#{}", chart.defaults.grid))
 }
 
 /// An axis over `low..=high`: steps of 1, 2 or 5 times a power of ten, at most about eight over
@@ -104,6 +125,63 @@ fn axis_drawn(chart: &ChartView, id: u32) -> bool {
 fn axis_named(chart: &ChartView, id: u32) -> bool {
     !chart.axes.iter().any(|axis| axis.id == id && (axis.deleted || axis.tick_labels_hidden))
 }
+/// The width of a gridline or an axis line. A thin one is drawn sharp, one pixel wide, as Excel does.
+fn thickness(width: f64) -> String {
+    if (width - 1.).abs() < 0.01 {
+        String::new()
+    } else if width < 1.5 {
+        " shape-rendering=\"crispEdges\"".to_owned()
+    } else {
+        format!(" stroke-width=\"{width:.2}\"")
+    }
+}
+/// How far an axis' tick marks reach out of the plot, in pixels.
+fn tick_length(chart: &ChartView, id: u32) -> f64 {
+    let out = |axis: &calc_host::chart::ChartAxis| axis.id == id && matches!(axis.major_tick.as_deref(), Some("out" | "cross"));
+    if chart.axes.iter().any(out) { 4. } else { 0. }
+}
+/// Whether the names of a category axis, or the numbers of a scatter's X axis, stand inside the plot: beside the axis
+/// where it crosses at zero, with values below it.
+fn labels_inside(chart: &ChartView, id: u32, across: &calc_host::chart::ChartScale) -> bool {
+    across.log_base.is_none()
+        && !across.reversed
+        && across.minimum < 0.
+        && chart.axes.iter().any(|axis| axis.id == id && axis.labels_at.is_none())
+}
+/// The line of an axis from `from` to `to` with a tick mark at each of `ticks`, places along it. `outward` is 1 where
+/// out of the plot is down or to the right, -1 where it is up or to the left.
+fn axis_svg(svg: &mut String, chart: &ChartView, id: u32, from: (f64, f64), to: (f64, f64), ticks: &[f64], outward: f64) {
+    let Some(axis) = chart.axes.iter().find(|axis| axis.id == id) else { return };
+    if axis.deleted || axis.line_hidden || axis.paint.no_line {
+        return;
+    }
+    let color = axis.line_color.as_deref()
+        .filter(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()))
+        .unwrap_or(&chart.defaults.axis);
+    let width = axis.paint.width.map_or(chart.defaults.grid_width, |emu| f64::from(emu) / 9525.);
+    let thickness = thickness(width);
+    let _ = write!(
+        svg,
+        "<line data-dnacalc=\"chart-axis-line\" data-axis=\"{id}\" x1=\"{:.1}\" y1=\"{:.1}\" x2=\"{:.1}\" y2=\"{:.1}\" stroke=\"#{color}\"{thickness}/>",
+        from.0, from.1, to.0, to.1
+    );
+    let (inside, outside) = match axis.major_tick.as_deref() {
+        Some("out") => (0., 4.),
+        Some("in") => (4., 0.),
+        Some("cross") => (4., 4.),
+        _ => return,
+    };
+    let along = from.1 == to.1;
+    let mut d = String::new();
+    for at in ticks {
+        let _ = if along {
+            write!(d, "M{at:.1} {:.1}V{:.1}", from.1 - inside * outward, from.1 + outside * outward)
+        } else {
+            write!(d, "M{:.1} {at:.1}H{:.1}", from.0 - inside * outward, from.0 + outside * outward)
+        };
+    }
+    let _ = write!(svg, "<path data-dnacalc=\"chart-axis-ticks\" d=\"{d}\" stroke=\"#{color}\"{thickness}/>");
+}
 /// The dash pattern of an `a:prstDash` for a line of this width.
 fn dashes(dash: Option<&str>, width: f64) -> String {
     let parts: &[f64] = match dash {
@@ -135,14 +213,14 @@ fn gridline_stroke(chart: &ChartView, id: u32, minor: bool) -> Option<String> {
         return None;
     }
     let color = if minor {
-        paint.line.map_or_else(|| "#EDEDED".to_owned(), |color| format!("#{color}"))
+        format!("#{}", paint.line.as_ref().unwrap_or(&chart.defaults.minor_grid))
     } else if axis.major_gridline_color.is_some() {
         gridline_color(chart, id)
     } else {
-        paint.line.map_or_else(|| GRID.to_owned(), |color| format!("#{color}"))
+        format!("#{}", paint.line.as_ref().unwrap_or(&chart.defaults.grid))
     };
-    let width = paint.width.map_or(1., |emu| f64::from(emu) / 9525.);
-    let thickness = if (width - 1.).abs() < 0.01 { String::new() } else { format!(" stroke-width=\"{width:.2}\"") };
+    let width = paint.width.map_or(chart.defaults.grid_width, |emu| f64::from(emu) / 9525.);
+    let thickness = thickness(width);
     Some(format!("stroke=\"{color}\"{thickness}{}", dashes(paint.dash.as_deref(), width)))
 }
 /// The minor values between the major ones of a linear scale: the axis' own unit, or a fifth of the major one.
@@ -182,16 +260,28 @@ fn filled(paint: &calc_host::chart::PaintView, own: Option<&calc_host::chart::Pa
     };
     format!("fill=\"{fill}\"{stroke}")
 }
+/// The paint of a column or bar below zero, where the series gives it one.
+fn negative_paint(series: &calc_host::chart::SeriesView, point: usize) -> Option<&calc_host::chart::PaintView> {
+    series.negative.as_ref().filter(|_| series.values.get(point).copied().flatten().is_some_and(|value| value < 0.))
+}
 /// The paint a point has by itself.
 fn point_paint(series: &calc_host::chart::SeriesView, point: usize) -> Option<&calc_host::chart::PaintView> {
     series.points.iter().find(|(at, _)| *at == point).map(|(_, paint)| paint)
 }
 /// A series' line through its points, or the curve Excel draws where it is smoothed; a `None` breaks it.
 fn series_line(points: &[Option<(f64, f64)>], smooth: bool) -> String {
-    let mut d = String::new();
+    series_steps(points, smooth).into_iter().map(|(_, step)| step).collect()
+}
+/// [`series_line`] point by point: the index of each and what it adds to the path.
+fn series_steps(points: &[Option<(f64, f64)>], smooth: bool) -> Vec<(usize, String)> {
+    let mut steps = Vec::new();
+    let mut start = 0;
     for run in points.split(|point| point.is_none()) {
+        let first = start;
+        start += run.len() + 1;
         let run: Vec<(f64, f64)> = run.iter().flatten().copied().collect();
         for (k, &(x, y)) in run.iter().enumerate() {
+            let mut d = String::new();
             if k == 0 {
                 let _ = write!(d, "M{x:.1} {y:.1} ");
             } else if smooth && run.len() > 2 {
@@ -209,26 +299,56 @@ fn series_line(points: &[Option<(f64, f64)>], smooth: bool) -> String {
             } else {
                 let _ = write!(d, "L{x:.1} {y:.1} ");
             }
+            steps.push((first + k, d));
         }
     }
-    d
+    steps
+}
+/// A series' line; where its points vary, each part of it has the color of the point it leads to.
+fn line_svg(
+    chart: &ChartView,
+    series: &calc_host::chart::SeriesView,
+    points: &[Option<(f64, f64)>],
+    varied: bool,
+    attributes: &str,
+) -> String {
+    let mut svg = String::new();
+    let mut write = |d: &str, color: &str| {
+        if let Some(stroke) = line_stroke(chart, series, color) {
+            let _ = write!(svg, "<path d=\"{d}\" fill=\"none\" {stroke} stroke-linecap=\"round\" stroke-linejoin=\"round\"{attributes}/>");
+        }
+    };
+    if varied {
+        for (point, step) in series_steps(points, series.smooth) {
+            if let Some((x, y)) = point.checked_sub(1).and_then(|before| points[before])
+                && !step.starts_with('M')
+            {
+                write(&format!("M{x:.1} {y:.1} {step}"), &point_color(chart, series, point, true));
+            }
+        }
+    } else {
+        write(&series_line(points, series.smooth), &series.color);
+    }
+    svg
 }
 /// A marker at a point: its element without the closing bracket, for the caller's own attributes.
-fn marker_svg(series: &calc_host::chart::SeriesView, point: usize, x: f64, y: f64) -> String {
+fn marker_svg(chart: &ChartView, series: &calc_host::chart::SeriesView, varied: bool, point: usize, x: f64, y: f64) -> String {
+    let color = &point_color(chart, series, point, varied);
     let Some(marker) = &series.marker else {
-        return format!("<circle data-dnacalc=\"chart-mark\" cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"0\" fill=\"#{}\"", series.color);
+        return format!("<circle data-dnacalc=\"chart-mark\" cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"0\" fill=\"#{color}\"");
     };
     let own = point_paint(series, point);
-    let color = marker.paint.fill.as_ref().unwrap_or(&series.color);
+    let color = marker.paint.fill.as_deref().unwrap_or(color);
     let r = marker.size / 2.;
-    let open = matches!(marker.symbol.as_str(), "x" | "star" | "plus");
+    let symbol = if varied && marker.automatic { calc_host::chart::automatic_symbol(point) } else { marker.symbol.as_str() };
+    let open = matches!(symbol, "x" | "star" | "plus");
     let look = if open {
-        let color = marker.paint.line.as_ref().unwrap_or(color);
+        let color = marker.paint.line.as_deref().unwrap_or(color);
         format!("fill=\"none\" stroke=\"#{color}\" stroke-width=\"{:.2}\"", marker.paint.width.unwrap_or(1.))
     } else {
         filled(&marker.paint, own, color)
     };
-    let d = match marker.symbol.as_str() {
+    let d = match symbol {
         "circle" => {
             return format!("<circle data-dnacalc=\"chart-mark\" cx=\"{x:.1}\" cy=\"{y:.1}\" r=\"{r:.1}\" {look}");
         }
@@ -247,10 +367,10 @@ fn marker_svg(series: &calc_host::chart::SeriesView, point: usize, x: f64, y: f6
     format!("<path data-dnacalc=\"chart-mark\" d=\"{d}\" {look}")
 }
 /// The width and dashes of a line series, or `None` where it has markers alone.
-fn line_stroke(series: &calc_host::chart::SeriesView) -> Option<String> {
-    let width = series.paint.width.unwrap_or(3.);
+fn line_stroke(chart: &ChartView, series: &calc_host::chart::SeriesView, color: &str) -> Option<String> {
+    let width = series.paint.width.unwrap_or(chart.defaults.series_width);
     (!series.paint.no_line).then(|| {
-        format!("stroke=\"#{}\" stroke-width=\"{width}\"{}", series.color, dashes(series.paint.dash.as_deref(), width))
+        format!("stroke=\"#{color}\" stroke-width=\"{width}\"{}", dashes(series.paint.dash.as_deref(), width))
     })
 }
 fn axis_room(chart: &ChartView, axis: u32) -> f64 {
@@ -449,16 +569,17 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     );
     let _ = write!(
         svg,
-        "<rect x=\"0.5\" y=\"0.5\" width=\"{:.1}\" height=\"{:.1}\" fill=\"{}\" stroke=\"{}\"/>",
+        "<rect x=\"0.5\" y=\"0.5\" width=\"{:.1}\" height=\"{:.1}\"{} fill=\"{}\" stroke=\"{}\"/>",
         (width - 1.0).max(0.0),
         (height - 1.0).max(0.0),
+        if chart.rounded { " rx=\"10\"" } else { "" },
         match &chart.area_paint {
             paint if paint.no_fill => "none".to_owned(),
             paint => paint.fill.as_ref().map_or_else(|| "#fff".to_owned(), |fill| format!("#{fill}")),
         },
         match &chart.area_paint {
             paint if paint.no_line => "none".to_owned(),
-            paint => paint.line.as_ref().map_or_else(|| GRID.to_owned(), |line| format!("#{line}")),
+            paint => format!("#{}", paint.line.as_ref().unwrap_or(&chart.defaults.border)),
         }
     );
     let mut top = 10.0;
@@ -515,8 +636,24 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         return text_colour(svg, chart);
     };
     let pie = matches!(plot.kind, ChartKind::Pie | ChartKind::Doughnut);
-    // The legend's entries: the series, or a pie's points.
-    let entries: Vec<(String, String)> = if pie {
+    // The legend's entries: the series, or the points where each has its own color.
+    let varies = varied(chart, plot, baseline);
+    // Beside the plot, the series of a stack are listed as they lie: the last one on top.
+    let beside = !matches!(chart.legend.as_deref(), Some("t" | "b"));
+    // Areas come first, then columns, lines and scatters, and of one kind the plot on the secondary axes last.
+    let mut plots: Vec<&PlotView> = chart.plots.iter().collect();
+    plots.sort_by_key(|plot| (drawing_rank(&plot.kind), on_secondary(chart, plot)));
+    let listed: Vec<(&PlotView, &calc_host::chart::SeriesView)> = plots
+        .into_iter()
+        .flat_map(|plot| {
+            let mut series: Vec<_> = plot.series.iter().take(baseline.unwrap_or(usize::MAX)).collect();
+            if beside && plot.stacked && matches!(plot.kind, ChartKind::Column | ChartKind::Line | ChartKind::Area) {
+                series.reverse();
+            }
+            series.into_iter().map(move |series| (plot, series))
+        })
+        .collect();
+    let entries: Vec<(String, String)> = if pie || varies {
         let series = plot.series.first();
         let count = series.map_or(0, |s| s.values.len());
         (0..count)
@@ -527,7 +664,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                     .unwrap_or_else(|| (j + 1).to_string());
                 (
                     name,
-                    if let Some(fill) = series.and_then(|s| point_paint(s, j)?.fill.clone()) {
+                    if let Some(series) = series.filter(|_| varies) {
+                        point_paint(series, j).and_then(|paint| paint.fill.clone()).unwrap_or_else(|| point_color(chart, series, j, true))
+                    } else if let Some(fill) = series.and_then(|s| point_paint(s, j)?.fill.clone()) {
                         fill
                     } else if plot.vary_colors && !series.is_some_and(|s| s.explicit_color) {
                         calc_host::chart::automatic_colour(&chart.palette, j, count)
@@ -538,45 +677,48 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             })
             .collect()
     } else {
-        chart
-            .plots
-            .iter()
-            .flat_map(|p| &p.series)
-            .take(baseline.unwrap_or(usize::MAX))
-            .map(|s| (s.name.clone(), s.color.clone()))
-            .collect()
+        listed.iter().map(|(_, s)| (s.name.clone(), s.color.clone())).collect()
     };
     // The key of a line is a line, with the series' marker; of all else a square in its fill.
     let keys: Vec<Option<&calc_host::chart::SeriesView>> = if pie {
         vec![None; entries.len()]
     } else {
-        chart.plots.iter().flat_map(|plot| plot.series.iter().map(move |series| (plot, series)))
-            .take(entries.len())
-            .map(|(plot, series)| {
-                let line = matches!(plot.kind, ChartKind::Line | ChartKind::Scatter);
-                (line || series.paint.no_fill).then_some(series)
-            })
-            .collect()
+        let key = |(plot, series): &(&PlotView, &'_ _)| -> bool {
+            let series: &calc_host::chart::SeriesView = series;
+            matches!(plot.kind, ChartKind::Line | ChartKind::Scatter) || series.paint.no_fill
+        };
+        if varies {
+            vec![listed.first().filter(|entry| key(entry)).map(|(_, series)| *series); entries.len()]
+        } else {
+            listed.iter().map(|entry| key(entry).then_some(entry.1)).collect()
+        }
     };
+    // Room for the longest key: a line with its marker, or a square.
+    let key_width = if keys.iter().flatten().any(|series| !series.paint.no_line && !series.paint.no_fill) { 27. } else { 7. };
     let key = |entry: usize, color: &str, middle: f64| match keys.get(entry).copied().flatten() {
         Some(series) if series.paint.no_fill && series.marker.is_none() => {
             format!("<rect x=\"0\" y=\"{:.1}\" width=\"7\" height=\"7\" {}/>", middle - 3.5, filled(&series.paint, None, color))
         }
         Some(series) => {
             let mut key = String::new();
-            if let Some(stroke) = line_stroke(series) {
-                let _ = write!(key, "<line x1=\"0\" y1=\"{middle:.1}\" x2=\"9\" y2=\"{middle:.1}\" {stroke}/>");
+            if let Some(stroke) = line_stroke(chart, series, color) {
+                let _ = write!(key, "<line x1=\"0\" y1=\"{middle:.1}\" x2=\"{key_width}\" y2=\"{middle:.1}\" {stroke}/>");
             }
             if let Some(marker) = &series.marker {
                 let mut small = series.clone();
                 small.points.clear();
-                small.marker = Some(calc_host::chart::MarkerView { size: marker.size.min(7.), ..marker.clone() });
-                key.push_str(&marker_svg(&small, 0, 4.5, middle).replace(" data-dnacalc=\"chart-mark\"", ""));
+                small.marker = Some(calc_host::chart::MarkerView { size: marker.size.min(8.), ..marker.clone() });
+                key.push_str(&marker_svg(chart, &small, varies, if varies { entry } else { 0 }, key_width / 2., middle).replace(" data-dnacalc=\"chart-mark\"", ""));
                 key.push_str("/>");
             }
             key
         }
-        None => format!("<rect x=\"0\" y=\"{:.1}\" width=\"7\" height=\"7\" fill=\"#{color}\"/>", middle - 3.5),
+        // The key of a point that stands below zero has the paint it has there.
+        None => {
+            let below = varies.then(|| negative_paint(&plot.series[0], entry)).flatten();
+            let paint = below.map_or_else(|| format!("fill=\"#{color}\""), |paint| filled(paint, Some(paint), color));
+            format!("<rect x=\"0\" y=\"{:.1}\" width=\"{key_width}\" height=\"7\" {paint}/>", middle - 3.5)
+        }
     };
     let mut left = 10.;
     let mut right = width - 10.;
@@ -620,9 +762,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
         if max_h >= row_height && max_w >= 24. {
             let desired = entries
                 .iter()
-                .map(|(n, _)| n.chars().count() as f64 * legend_pixels * 0.6 + 20.)
+                .map(|(n, _)| n.chars().count() as f64 * legend_pixels * 0.6 + key_width + 13.)
                 .fold(if horizontal { 80. } else { 40. }, f64::max)
-                .min(160.);
+                .min(153. + key_width);
             let rows = (max_h / row_height).floor().max(1.) as usize;
             let max_columns = (max_w / 80.).floor().max(1.) as usize;
             let columns = if horizontal {
@@ -676,9 +818,10 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
                 let (x, y) = (x + col as f64 * slot, y + row as f64 * row_height);
                 let _ = write!(
                     svg,
-                    "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\">{}<text data-chart-text=\"legend\" x=\"11\" y=\"{baseline:.1}\" fill=\"{TEXT}\">{}</text></svg></g>",
+                    "<g data-dnacalc=\"chart-legend\" data-position=\"{position}\" aria-label=\"{}\"><svg x=\"{x:.1}\" y=\"{y:.1}\" width=\"{slot:.1}\" height=\"{row_height:.1}\" overflow=\"hidden\">{}<text data-chart-text=\"legend\" x=\"{:.0}\" y=\"{baseline:.1}\" fill=\"{TEXT}\">{}</text></svg></g>",
                     escape(name),
                     key(i, color, baseline - legend_pixels * 0.32),
+                    key_width + 4.,
                     escape(name)
                 );
             }
@@ -742,21 +885,9 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
     if chart.plots.len() > 1 {
         match combination_layouts(chart, area) {
             Ok(layouts) => {
-                // Excel draws area plots under column and bar plots, those under line plots and
-                // scatter plots on top, whatever order the plots were made in (UI28 combos-created.xlsx).
-                let rank = |k: &ChartKind| match k {
-                    ChartKind::Area => 0,
-                    ChartKind::Column | ChartKind::Bar => 1,
-                    ChartKind::Scatter | ChartKind::Bubble => 3,
-                    _ => 2,
-                };
                 // Of two plots of one kind, the one on the secondary axes is on top.
-                let secondary = |layout: &PlotLayout| match layout {
-                    PlotLayout::Category(layout) => layout.secondary,
-                    PlotLayout::Scatter(layout) => layout.secondary,
-                };
                 let mut order: Vec<usize> = (0..chart.plots.len()).collect();
-                order.sort_by_key(|&i| (rank(&chart.plots[i].kind), secondary(&layouts[i])));
+                order.sort_by_key(|&i| (drawing_rank(&chart.plots[i].kind), on_secondary(chart, &chart.plots[i])));
                 if let Some(first) = layouts.first() {
                     let (from, to) = match first {
                         PlotLayout::Category(l) => ((l.x0, l.y0), (l.x1, l.y1)),
@@ -1041,6 +1172,8 @@ struct ScatterLayout {
     /// `None`: X counts the categories of the columns or lines beside it, 1 for the first.
     x: Option<calc_host::chart::ChartScale>,
     y: calc_host::chart::ChartScale,
+    /// How far under the plot its X axis stands, below the X axis of another.
+    under: f64,
     count: usize,
     /// The first and last category stand at the plot's edges.
     edges: bool,
@@ -1063,6 +1196,19 @@ fn plot_axes<'a>(chart: &'a ChartView, plot: &PlotView) -> Result<[&'a calc_host
     let axes = calc_host::chart::value_axes(&chart.axes, &plot.axis_ids, false)?;
     let along = chart.axes.iter().find(|axis| axis.id != axes[0].id && plot.axis_ids.contains(&axis.id));
     Ok([along.ok_or("The plot has no category axis")?, axes[0]])
+}
+/// Excel draws area plots under column and bar plots, those under line plots and scatter plots on top, whatever order the
+/// plots were made in (UI28 combos-created.xlsx).
+fn drawing_rank(kind: &ChartKind) -> u8 {
+    match kind {
+        ChartKind::Area => 0,
+        ChartKind::Column | ChartKind::Bar => 1,
+        ChartKind::Scatter | ChartKind::Bubble => 3,
+        _ => 2,
+    }
+}
+fn on_secondary(chart: &ChartView, plot: &PlotView) -> bool {
+    plot_axes(chart, plot).is_ok_and(|[_, value]| matches!(value.position.as_deref(), Some("r" | "t")))
 }
 /// Whether the plots of a chart can be drawn over each other: columns, lines, areas, stock and scatter plots, or bars
 /// with bars, on one or two pairs of axes.
@@ -1102,12 +1248,9 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
         return Err("Three-plot category crossing with an area is preserved but needs an Excel measurement before drawing (dc-zjsg)".into());
     }
     let axes = chart.plots.iter().map(|plot| plot_axes(chart, plot)).collect::<Result<Vec<_>, _>>()?;
-    let extent = |axis: u32, across: bool| {
-        chart.plots.iter().zip(&axes).filter(|(plot, axes)| is_scatter(plot) && axes[usize::from(!across)].id == axis)
-            .map(|(plot, axes)| {
-                let (x, y) = calc_host::chart::scatter_scale_ranges(plot, axes[0].log_base.is_some(), axes[1].log_base.is_some());
-                if across { x } else { y }
-            })
+    let extent = |axis: u32| {
+        chart.plots.iter().zip(&axes).filter(|(plot, axes)| is_scatter(plot) && axes[0].id == axis)
+            .map(|(plot, axes)| calc_host::chart::scatter_scale_ranges(plot, axes[0].log_base.is_some(), axes[1].log_base.is_some()).0)
             .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
             .unwrap_or((0., 0.))
     };
@@ -1116,8 +1259,9 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
         match chart.plots.iter().zip(&axes).find(|(plot, axes)| !is_scatter(plot) && axes[1].id == axis.id) {
             Some((plot, _)) => calc_host::chart::category_scale(chart, plot),
             None => {
-                let (low, high) = extent(axis.id, false);
-                calc_host::chart::chart_scale(low, high, Some(axis))
+                let plots: Vec<&PlotView> = chart.plots.iter().zip(&axes)
+                    .filter(|(plot, axes)| is_scatter(plot) && axes[1].id == axis.id).map(|(plot, _)| plot).collect();
+                calc_host::chart::scatter_scale(chart, &plots, axis)
             }
         }
     };
@@ -1128,9 +1272,18 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
         if axis.kind != "valAx" || axis.deleted && categories.is_some() {
             return Ok(None);
         }
-        let shown = axes.iter().map(|axes| axes[0]).find(|other| axis.deleted && !other.deleted && other.kind == "valAx").unwrap_or(axis);
-        let (own, other) = (extent(axis.id, true), extent(shown.id, true));
-        calc_host::chart::chart_scale(own.0.min(other.0), own.1.max(other.1), Some(shown)).map(Some)
+        let along = || axes.iter().map(|axes| axes[0]).filter(|other| other.kind == "valAx");
+        let first = along().find(|other| !other.deleted);
+        let shown = first.filter(|_| axis.deleted).unwrap_or(axis);
+        let (mut low, mut high) = extent(shown.id);
+        // The first X axis that is shown covers the plots of the deleted ones too.
+        if first.is_none_or(|first| first.id == shown.id) {
+            for other in along().filter(|other| other.deleted) {
+                let (from, to) = extent(other.id);
+                (low, high) = (low.min(from), high.max(to));
+            }
+        }
+        calc_host::chart::chart_scale(low, high, Some(shown)).map(Some)
     };
     let label_width = |id: u32, scale: ChartScale| {
         axis_label(chart, id, scale.minimum, scale.step)
@@ -1139,6 +1292,7 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
             * 6.5
             * axis_room(chart, id)
             + 8.
+            + tick_length(chart, id)
     };
     let count = chart
         .plots
@@ -1149,10 +1303,19 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
         .max()
         .unwrap_or(1)
         .max(1);
+    // A scatter that runs along the categories adds to them as far as its X values reach.
+    let reach = chart.plots.iter().zip(&axes)
+        .filter(|(plot, axes)| is_scatter(plot) && matches!(x_scale(axes[0]), Ok(None)))
+        .flat_map(|(plot, _)| &plot.series)
+        .flat_map(|series| calc_host::chart::scatter_x_values(series).into_iter().zip(&series.values).filter_map(|(x, y)| y.and(x)))
+        .filter(|x| x.is_finite())
+        .fold(0., f64::max);
+    let count = count.max(reach.round().min(10_000.) as usize);
     let bars = chart.plots.iter().all(|plot| plot.kind == ChartKind::Bar);
     // The plot whose category axis is shown names the categories.
     let names = chart.plots.iter().zip(&axes).position(|(plot, axes)| !is_scatter(plot) && !axes[0].deleted);
     let (mut left, mut right, mut top, mut bottom) = (4f64, 0f64, 0f64, 6f64);
+    let mut below: Vec<u32> = Vec::new();
     for axes in &axes {
         let value = axes[1];
         if !axis_named(chart, value.id) {
@@ -1160,23 +1323,33 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
         }
         match value.position.as_deref() {
             Some("r") => right = right.max(label_width(value.id, value_scale(value)?)),
-            Some("t") => top = top.max(16. * axis_room(chart, value.id)),
-            Some("b") => bottom = bottom.max(16. * axis_room(chart, value.id)),
+            Some("t") => top = top.max(16. * axis_room(chart, value.id) + tick_length(chart, value.id)),
+            Some("b") => bottom = bottom.max(16. * axis_room(chart, value.id) + tick_length(chart, value.id)),
             _ => left = left.max(label_width(value.id, value_scale(value)?)),
         }
         let along = axes[0];
         if !bars && along.kind == "valAx" && axis_named(chart, along.id) {
-            let room = 18. * axis_room(chart, along.id);
-            if along.position.as_deref() == Some("t") { top = top.max(room) } else { bottom = bottom.max(room) }
+            let room = 18. * axis_room(chart, along.id) + tick_length(chart, along.id);
+            if along.position.as_deref() == Some("t") {
+                top = top.max(room)
+            } else if !below.contains(&along.id) {
+                // A second one stands under the first.
+                bottom = if below.is_empty() { bottom.max(room) } else { bottom + room };
+                below.push(along.id);
+            }
         }
     }
     if let Some(at) = names {
         let (plot, axis) = (&chart.plots[at], axes[at][0].id);
         if bars {
-            left = left.max(bar_names_width(chart, plot, axis, &area));
+            if !labels_inside(chart, axis, &value_scale(axes[at][1])?) {
+                left = left.max(bar_names_width(chart, plot, axis, &area) + tick_length(chart, axis));
+            }
         } else {
             let labels = category_labels(chart, plot, axis, count, &area, (area.right - right - area.left - left).max(1.));
-            bottom = bottom.max(labels.height);
+            if !labels_inside(chart, axis, &value_scale(axes[at][1])?) {
+                bottom = bottom.max(labels.height + tick_length(chart, axis));
+            }
         }
     }
     let (x0, y0) = (area.left + left, area.top + top);
@@ -1190,12 +1363,16 @@ fn combination_layouts(chart: &ChartView, area: Area) -> Result<Vec<PlotLayout>,
         let ticks = seen.insert(axes[1].id);
         layouts.push(if is_scatter(plot) {
             let x = x_scale(axes[0])?;
+            let under = below.iter().position(|id| *id == axes[0].id).map_or(0., |level| {
+                below[..level].iter().map(|id| 18. * axis_room(chart, *id) + tick_length(chart, *id)).sum()
+            });
             PlotLayout::Scatter(ScatterLayout {
                 x0,
                 x1,
                 y0,
                 y1,
                 x,
+                under,
                 y: value_scale(axes[1])?,
                 count,
                 edges,
@@ -1241,6 +1418,21 @@ fn plot_background(svg: &mut String, chart: &ChartView, (x0, y0): (f64, f64), (x
         color(line),
         paint.width.unwrap_or(1.)
     );
+}
+
+/// The place and view box of a plot's marks. Markers and lines at its edge are drawn whole.
+fn window((x0, y0): (f64, f64), (x1, y1): (f64, f64), plot: &PlotView) -> String {
+    let marker = |series: &calc_host::chart::SeriesView| {
+        let marker = series.marker.as_ref().map_or(0., |marker| marker.size + marker.paint.width.unwrap_or(1.));
+        marker.max(series.paint.width.unwrap_or(3.)) / 2.
+    };
+    let edge = if matches!(plot.kind, ChartKind::Line | ChartKind::Scatter) {
+        plot.series.iter().map(marker).fold(0., f64::max).ceil()
+    } else {
+        0.
+    };
+    let (x, y, width, height) = (x0 - edge, y0 - edge, x1 - x0 + 2. * edge, y1 - y0 + 2. * edge);
+    format!("x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{height}\" viewBox=\"{x} {y} {width} {height}\"")
 }
 
 /// Columns, bars, lines and areas over categories.
@@ -1296,11 +1488,12 @@ fn category_marks(
         .max()
         .unwrap_or(1) as f64;
     let (plot_left, plot_bottom) = if horizontal {
-        let names = bar_names_width(chart, plot, category_axis, &area);
-        (area.left + names, area.bottom - if axis_named(chart, value_axis) { 16.0 * value_room } else { 4. })
+        let names = if labels_inside(chart, category_axis, &scale) { widest * 3.3 * value_room } else { bar_names_width(chart, plot, category_axis, &area) + tick_length(chart, category_axis) };
+        (area.left + names, area.bottom - if axis_named(chart, value_axis) { 16.0 * value_room + tick_length(chart, value_axis) } else { 4. })
     } else {
-        let left = area.left + if axis_named(chart, value_axis) { widest * 6.5 * value_room + 8.0 } else { 4. };
-        (left, area.bottom - category_labels(chart, plot, category_axis, count, &area, area.right - left).height)
+        let left = area.left + if axis_named(chart, value_axis) { widest * 6.5 * value_room + 8.0 + tick_length(chart, value_axis) } else { 4. };
+        let under = if labels_inside(chart, category_axis, &scale) { 6. } else { category_labels(chart, plot, category_axis, count, &area, area.right - left).height + tick_length(chart, category_axis) };
+        (left, area.bottom - under)
     };
     let (x0, x1, y0, y1) = layout.map_or((plot_left, area.right, area.top, plot_bottom), |l| {
         (l.x0, l.x1, l.y0, l.y1)
@@ -1358,7 +1551,7 @@ fn category_marks(
             let _ = write!(
                 svg,
                 "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{p:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
-                y0 - 4.,
+                y0 - 4. - tick_length(chart, value_axis),
                 escape(&axis_label(chart, value_axis, v, step))
             );
             continue;
@@ -1367,7 +1560,7 @@ fn category_marks(
             let _ = write!(
                 svg,
                 "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"start\" fill=\"{TEXT}\">{}</text>",
-                x1 + 4.,
+                x1 + 4. + tick_length(chart, value_axis),
                 p + 4. * value_room,
                 escape(&axis_label(chart, value_axis, v, step))
             );
@@ -1377,14 +1570,14 @@ fn category_marks(
             let _ = write!(
                 svg,
                 "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{p:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
-                y1 + 13.0 * value_room,
+                y1 + 13.0 * value_room + tick_length(chart, value_axis),
                 escape(&axis_label(chart, value_axis, v, step))
             );
         } else {
             let _ = write!(
                 svg,
                 "<text data-dnacalc=\"chart-axis-tick\" data-chart-text=\"axis:{value_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>",
-                x0 - 4.0,
+                x0 - 4.0 - tick_length(chart, value_axis),
                 p + 4.0 * value_room,
                 escape(&axis_label(chart, value_axis, v, step))
             );
@@ -1443,6 +1636,12 @@ fn category_marks(
         .map(|s| s.categories.clone())
         .unwrap_or_default();
     let labels = category_labels(chart, plot, category_axis, count, &area, x1 - x0);
+    let zero = value_at(0.0_f64.clamp(min, max));
+    // The axis the names stand beside: at zero, or at the plot's edge.
+    let (inside, out) = (labels_inside(chart, category_axis, &scale), tick_length(chart, category_axis));
+    let (names_left, names_top) = if inside { (zero - out, zero + out) } else { (x0 - out, y1 + out) };
+    let own = plot.series.iter().map(|s| s.values.len()).max().unwrap_or(0);
+    let mut names = String::new();
     for j in 0..count {
         if layout.is_some_and(|l| !l.names) {
             break;
@@ -1455,42 +1654,70 @@ fn category_marks(
             .cloned()
             .flatten()
             .map(|v| text_of(&v))
-            .unwrap_or_else(|| (j + 1).to_string());
+            // Categories that only a scatter beside this plot reaches have no name.
+            .unwrap_or_else(|| if j < own { (j + 1).to_string() } else { String::new() });
         let middle = middle_of(j);
         if horizontal {
             let _ = write!(
-                svg,
+                names,
                 "<text data-chart-text=\"axis:{category_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>",
-                x0 - 4.0,
+                names_left - 4.0,
                 middle + 4.0 * category_room,
                 escape(&text)
             );
         } else if labels.turned {
-            let y = y1 + 9.0 * category_room;
+            let y = names_top + 9.0 * category_room;
             let _ = write!(
-                svg,
+                names,
                 "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{y:.1}\" text-anchor=\"end\" transform=\"rotate(-45 {middle:.1} {y:.1})\" fill=\"{TEXT}\">{}</text>",
                 escape(&shortened(text, labels.characters))
             );
         } else {
             let _ = write!(
-                svg,
+                names,
                 "<text data-chart-text=\"axis:{category_axis}\" x=\"{middle:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
-                y1 + 13.0 * category_room,
+                names_top + 13.0 * category_room,
                 escape(&text)
             );
         }
     }
+    // Inside the plot the names lie over its marks.
+    if !inside {
+        svg.push_str(&std::mem::take(&mut names));
+    }
+    let mut axes_svg = String::new();
+    // The value axis at the plot's edge, and the category axis at zero with its tick marks between the categories.
+    if ticks {
+        let places: Vec<f64> = scale.ticks().into_iter().map(value_at).collect();
+        let second = layout.is_some_and(|l| l.secondary);
+        let (from, to, outward) = match (horizontal, second) {
+            (true, false) => ((x0, y1), (x1, y1), 1.),
+            (true, true) => ((x0, y0), (x1, y0), -1.),
+            (false, false) => ((x0, y0), (x0, y1), -1.),
+            (false, true) => ((x1, y0), (x1, y1), 1.),
+        };
+        axis_svg(&mut axes_svg, chart, value_axis, from, to, &places, outward);
+    }
+    if layout.is_none_or(|l| l.names) {
+        let between: Vec<f64> = if at_edges {
+            (0..count).map(middle_of).collect()
+        } else {
+            (0..=count).map(|j| if horizontal { y1 - j as f64 * band } else { x0 + j as f64 * band }).collect()
+        };
+        let (from, to, outward) = if horizontal { ((zero, y0), (zero, y1), -1.) } else { ((x0, zero), (x1, zero), 1.) };
+        axis_svg(&mut axes_svg, chart, category_axis, from, to, &between, outward);
+    }
+    // Lines and their markers lie over the axes; columns, bars and areas stand on them.
+    if matches!(plot.kind, ChartKind::Line) {
+        svg.push_str(&std::mem::take(&mut axes_svg));
+    }
     let _ = write!(
         svg,
-        "<svg data-dnacalc=\"chart-plot\" data-axis-min=\"{min}\" data-axis-max=\"{max}\" data-axis-unit=\"{step}\" data-axis-reversed=\"{}\" x=\"{x0}\" y=\"{y0}\" width=\"{}\" height=\"{}\" viewBox=\"{x0} {y0} {} {}\" overflow=\"hidden\">",
+        "<svg data-dnacalc=\"chart-plot\" data-axis-min=\"{min}\" data-axis-max=\"{max}\" data-axis-unit=\"{step}\" data-axis-reversed=\"{}\" {} overflow=\"hidden\">",
         scale.reversed,
-        x1 - x0,
-        y1 - y0,
-        x1 - x0,
-        y1 - y0
+        window((x0, y0), (x1, y1), plot)
     );
-    let zero = value_at(0.0_f64.clamp(min, max));
+    let varies = varied(chart, plot, baseline);
     let totals = calc_host::chart::stack_totals(plot);
     // A bar chart runs upwards: its first series is the lowest of a category, as its first category is.
     let place_of = |i: usize, count: usize| if horizontal { count - 1 - i } else { i };
@@ -1523,12 +1750,20 @@ fn category_marks(
                     } else {
                         (bar_offset, from.min(to), width, (to - from).abs())
                     };
-                    let varied = (plot.vary_colors && plot.series.len() == 1 && !series.explicit_color)
-                        .then(|| calc_host::chart::automatic_colour(&chart.palette, j, series.values.len()));
+                    let color = point_color(chart, series, j, varies);
+                    let below = negative_paint(series, j).map(|paint| calc_host::chart::PaintView {
+                        no_fill: series.paint.no_fill,
+                        // An outline of its own stays.
+                        ..if series.paint.line.is_some() || series.paint.no_line {
+                            calc_host::chart::PaintView { fill: paint.fill.clone(), ..series.paint.clone() }
+                        } else {
+                            paint.clone()
+                        }
+                    });
                     let _ = write!(
                         svg,
                         "<rect data-dnacalc=\"chart-mark\" x=\"{x:.1}\" y=\"{y:.1}\" width=\"{w:.1}\" height=\"{h:.1}\" {}",
-                        filled(&series.paint, point_paint(series, j), varied.as_ref().unwrap_or(&series.color))
+                        filled(below.as_ref().unwrap_or(&series.paint), point_paint(series, j).or(below.as_ref()), &color)
                     );
                     mark(svg, i + offset, j, v);
                     svg.push_str("/>");
@@ -1596,21 +1831,18 @@ fn category_marks(
                     for (&(j, _), place) in points.iter().zip(&tops) {
                         places[j] = Some(*place);
                     }
-                    let d = series_line(&places, series.smooth);
-                    let stroke = if baseline.is_some_and(|start| i >= start) {
-                        Some(format!("stroke=\"#{}\" stroke-width=\"3\" data-dnacalc=\"chart-baseline\" stroke-dasharray=\"1 5\" stroke-linecap=\"round\"", series.color))
+                    if baseline.is_some_and(|start| i >= start) {
+                        let d = series_line(&places, series.smooth);
+                        let _ = write!(shapes, "<path d=\"{d}\" fill=\"none\" stroke=\"#{}\" stroke-width=\"3\" data-dnacalc=\"chart-baseline\" stroke-dasharray=\"1 5\" stroke-linecap=\"round\" stroke-linejoin=\"round\" data-series=\"{i}\"/>", series.color);
                     } else {
-                        line_stroke(series)
-                    };
-                    if let Some(stroke) = stroke {
-                        let _ = write!(shapes, "<path d=\"{d}\" fill=\"none\" {stroke} stroke-linejoin=\"round\" data-series=\"{i}\"/>");
+                        shapes.push_str(&line_svg(chart, series, &places, varies, &format!(" data-series=\"{i}\"")));
                     }
                 }
                 if baseline.is_some_and(|start| i >= start) {
                     continue;
                 }
                 for (&(j, v), (x, y)) in points.iter().zip(&tops) {
-                    shapes.push_str(&marker_svg(series, j, *x, *y));
+                    shapes.push_str(&marker_svg(chart, series, varies, j, *x, *y));
                     mark(&mut shapes, i, j, v);
                     shapes.push_str("/>");
                     let composed = if series.value_labels.is_empty() { label_text(series, j, v, None, &series.name) } else { None };
@@ -1736,29 +1968,9 @@ fn category_marks(
             }
         }
     }
-    // The category axis line, at zero.
-    let axis_color = chart.axes.iter().find(|axis| axis.id == category_axis)
-        .and_then(|axis| axis.line_color.as_deref())
-        .filter(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()))
-        .map(|color| format!("#{color}"))
-        .unwrap_or_else(|| AXIS.to_owned());
-    if layout.is_none_or(|l| l.names)
-        && axis_drawn(chart, category_axis)
-        && !chart.axes.iter().any(|axis| axis.id == category_axis && axis.line_hidden)
-    {
-        if horizontal {
-            let _ = write!(
-                svg,
-                "<line x1=\"{zero:.1}\" y1=\"{y0:.1}\" x2=\"{zero:.1}\" y2=\"{y1:.1}\" stroke=\"{axis_color}\"/>"
-            );
-        } else {
-            let _ = write!(
-                svg,
-                "<line x1=\"{x0:.1}\" y1=\"{zero:.1}\" x2=\"{x1:.1}\" y2=\"{zero:.1}\" stroke=\"{axis_color}\"/>"
-            );
-        }
-    }
     svg.push_str("</svg>");
+    svg.push_str(&axes_svg);
+    svg.push_str(&names);
     svg.push_str(&data_labels);
 }
 
@@ -2496,13 +2708,9 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         return;
     }
     let offset = layout.map_or(0, |l| l.offset);
-    let ((xl, xh), (yl, yh)) = calc_host::chart::scatter_scale_ranges(
-        plot,
-        axes[0].log_base.is_some(),
-        axes[1].log_base.is_some(),
-    );
+    let (xl, xh) = calc_host::chart::scatter_scale_ranges(plot, axes[0].log_base.is_some(), axes[1].log_base.is_some()).0;
     let xscale = calc_host::chart::chart_scale(xl, xh, Some(axes[0]));
-    let yscale = layout.map_or_else(|| calc_host::chart::chart_scale(yl, yh, Some(axes[1])), |l| Ok(l.y));
+    let yscale = layout.map_or_else(|| calc_host::chart::scatter_scale(chart, &[plot], axes[1]), |l| Ok(l.y));
     let xscale = layout.and_then(|l| l.x).map_or(xscale, Ok);
     let (xscale, yscale) = match (xscale, yscale) {
         (Ok(x), Ok(y)) => (x, y),
@@ -2514,13 +2722,17 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
     let (xmin, xmax, xstep) = (xscale.minimum, xscale.maximum, xscale.step);
     let (ymin, ymax, ystep) = (yscale.minimum, yscale.maximum, yscale.step);
     let widest = axis_label(chart, y_axis, ymax, ystep).len().max(axis_label(chart, y_axis, ymin, ystep).len()) as f64;
+    // Each axis crosses the other at zero, and its numbers stand beside it.
+    let numbers_inside = layout.is_none() && labels_inside(chart, x_axis, &yscale);
+    let heights_inside = layout.is_none() && labels_inside(chart, y_axis, &xscale);
+    let (x_out, y_out) = (tick_length(chart, x_axis), tick_length(chart, y_axis));
     let (x0, x1, y0, y1) = layout.map_or_else(
         || {
             (
-                area.left + if axis_named(chart, y_axis) { widest * 6.5 * axis_room(chart, y_axis) + 8.0 } else { 4. },
+                area.left + if axis_named(chart, y_axis) && !heights_inside { widest * 6.5 * axis_room(chart, y_axis) + 8.0 + y_out } else { 8. },
                 area.right,
                 area.top,
-                area.bottom - if axis_named(chart, x_axis) { 18.0 * axis_room(chart, x_axis) } else { 6. },
+                area.bottom - if axis_named(chart, x_axis) && !numbers_inside { 18.0 * axis_room(chart, x_axis) + x_out } else { 6. },
             )
         },
         |l| (l.x0, l.x1, l.y0, l.y1),
@@ -2562,49 +2774,68 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         }
     }
     let right = layout.is_some_and(|l| l.secondary);
+    let above = layout.is_some() && axes[0].position.as_deref() == Some("t");
+    // Where the two axes stand.
+    let zero = |scale: &calc_host::chart::ChartScale| if scale.log_base.is_some() { scale.minimum } else { 0f64.clamp(scale.minimum, scale.maximum) };
+    let upright = if right { x1 } else if layout.is_some() || xscale.reversed { x0 } else { px(zero(&xscale)) };
+    let level = if above {
+        y0
+    } else if layout.is_some() || yscale.reversed {
+        y1 + layout.map_or(0., |l| l.under)
+    } else {
+        py(zero(&yscale))
+    };
+    let numbers = if above || numbers_inside || layout.is_some() { level } else { y1 };
+    let heights = if right || heights_inside { upright } else { x0 };
     for v in if y_ticks { yscale.ticks() } else { Vec::new() } {
         let _ = write!(
             svg,
             "<text data-chart-text=\"axis:{y_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"{}\" fill=\"{TEXT}\">{}</text>",
-            if right { x1 + 4. } else { x0 - 4.0 },
+            if right { heights + 4. + y_out } else { heights - 4.0 - y_out },
             py(v) + 4.0 * axis_room(chart, y_axis),
             if right { "start" } else { "end" },
             escape(&axis_label(chart, y_axis, v, ystep))
         );
     }
-    let above = layout.is_some() && axes[0].position.as_deref() == Some("t");
     for v in if x_ticks { xscale.ticks() } else { Vec::new() } {
         let _ = write!(
             svg,
             "<text data-chart-text=\"axis:{x_axis}\" x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>",
             px(v),
-            if above { y0 - 4. } else { y1 + 13.0 * axis_room(chart, x_axis) },
+            if above { numbers - 4. - x_out } else { numbers + 13.0 * axis_room(chart, x_axis) + x_out },
             escape(&axis_label(chart, x_axis, v, xstep))
         );
     }
+    if x_ticks {
+        let places: Vec<f64> = xscale.ticks().into_iter().map(px).collect();
+        axis_svg(svg, chart, x_axis, (x0, level), (x1, level), &places, if above { -1. } else { 1. });
+    }
+    if y_ticks {
+        let places: Vec<f64> = yscale.ticks().into_iter().map(py).collect();
+        axis_svg(svg, chart, y_axis, (upright, y0), (upright, y1), &places, if right { 1. } else { -1. });
+    }
     let _ = write!(
         svg,
-        "<svg data-dnacalc=\"chart-plot\" data-x-min=\"{xmin}\" data-x-max=\"{xmax}\" data-y-min=\"{ymin}\" data-y-max=\"{ymax}\" x=\"{x0}\" y=\"{y0}\" width=\"{}\" height=\"{}\" viewBox=\"{x0} {y0} {} {}\" overflow=\"hidden\">",
-        x1 - x0,
-        y1 - y0,
-        x1 - x0,
-        y1 - y0
+        "<svg data-dnacalc=\"chart-plot\" data-x-min=\"{xmin}\" data-x-max=\"{xmax}\" data-y-min=\"{ymin}\" data-y-max=\"{ymax}\" {} overflow=\"hidden\">",
+        window((x0, y0), (x1, y1), plot)
     );
     // A bubble plot's largest bubble is 29.5 % of the plot's smaller side across at a scale of 100% (Excel-measured), its others by area (or by width), negative and zero sizes not shown.
     let bubble = plot.kind == ChartKind::Bubble;
+    let varies = varied(chart, plot, None);
     let largest = series.iter().flat_map(|(_, s)| s.sizes.iter().flatten().copied()).filter(|v| v.is_finite() && *v > 0.).fold(0.0f64, f64::max);
     // Excel (dw2 Windows item 5): the largest bubble is 29.5 % of the plot's smaller side across at 100 %.
     let biggest_radius = (x1 - x0).min(y1 - y0) * 0.1475 * plot.bubble_scale / 100.0;
     for (i, (xs, s)) in series.iter().enumerate() {
-        if !bubble && let Some(stroke) = line_stroke(s) {
+        if !bubble {
             let places = xs.iter().zip(&s.values).map(|(x, y)| Some((px((*x)?), py((*y)?)))).collect::<Vec<_>>();
-            let _ = write!(svg, "<path data-dnacalc=\"chart-line\" d=\"{}\" fill=\"none\" {stroke} stroke-linejoin=\"round\" data-series=\"{}\"/>", series_line(&places, s.smooth), i + offset);
+            svg.push_str(&line_svg(chart, s, &places, varies, &format!(" data-dnacalc=\"chart-line\" data-series=\"{}\"", i + offset)));
         }
         for (j, (x, y)) in xs.iter().zip(&s.values).enumerate() {
             if let (Some(x), Some(y)) = (x, y) {
                 if !within(*x) || yscale.position(*y).is_none() {
                     continue;
                 }
+                let color = point_color(chart, s, j, varies);
                 if bubble {
                     let Some(size) = s.sizes.get(j).copied().flatten().filter(|v| v.is_finite() && *v > 0. && largest > 0.) else { continue };
                     let share = size / largest;
@@ -2614,15 +2845,15 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
                         "<circle data-dnacalc=\"chart-mark\" cx=\"{:.1}\" cy=\"{:.1}\" r=\"{r:.1}\" fill=\"#{}\" fill-opacity=\"0.75\" stroke=\"#{}\"",
                         px(*x),
                         py(*y),
-                        s.color,
-                        s.color
+                        color,
+                        color
                     );
                     mark(svg, i + offset, j, *y);
                     let _ = write!(svg, " data-x=\"{x}\" data-size=\"{size}\"");
                     svg.push_str("/>");
                     continue;
                 }
-                svg.push_str(&marker_svg(s, j, px(*x), py(*y)));
+                svg.push_str(&marker_svg(chart, s, varies, j, px(*x), py(*y)));
                 mark(svg, i + offset, j, *y);
                 let _ = write!(svg, " data-x=\"{x}\"");
                 svg.push_str("/>");
@@ -2684,6 +2915,78 @@ mod tests {
         let inclusive = box_stats(&values, true).unwrap();
         assert_eq!((inclusive.q1, inclusive.q3), (3.25, 7.75));
         assert!((exclusive.mean - 8.5).abs() < 1e-12);
+    }
+
+    /// dc-zjsg.6: charts that leave things out are drawn with Excel's defaults for them. The two workbooks are made by
+    /// docs/research/charts-2026-12-23/make-charts.py and make-charts-more.py; that folder holds Excel's readings.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn what_a_file_leaves_out_is_drawn_as_excel_draws_it() {
+        use calc_host::{HostOptions, HostSession, MemorySource, OpenPolicy};
+        use std::sync::Arc;
+        let files: [&[u8]; 2] = [
+            include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-defaults.xlsx"),
+            include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-defaults-more.xlsx"),
+        ];
+        let mut drawn = std::collections::BTreeMap::new();
+        for bytes in files {
+            let book = HostSession::open(Arc::new(MemorySource::new(bytes.to_vec())), &OpenPolicy::default(), HostOptions::default()).unwrap();
+            for sheet in book.host().sheets() {
+                for chart in book.host().charts(sheet.id()).0 {
+                    let svg = chart_svg(&chart, 504., 315.);
+                    assert!(!svg.contains("chart-notice"), "{}: {svg}", chart.name);
+                    drawn.insert(chart.name.clone(), svg);
+                }
+            }
+        }
+        let count = |name: &str, text: &str| drawn[name].matches(text).count();
+        let has = |name: &str, texts: &[&str]| {
+            for text in texts {
+                assert!(count(name, text) > 0, "{name} has no {text}: {}", drawn[name]);
+            }
+        };
+        // 1: markers whatever the plot says, sized by the line; the workbook has no theme, so the line is 3 points wide.
+        for name in ["1a", "1b", "1d", "1c"] {
+            has(name, &["stroke-width=\"4\"", "l6.0 6.0-6.0 6.0-6.0-6.0z"]);
+        }
+        // Twelve series: the first round of colors is darker, the second is the accents.
+        has("1a", &["#0F4E6A", "#156082", "#4EA72E"]);
+        // 2: smooth without `c:smooth`, straight with 0.
+        for name in ["2a", "2b", "2c"] {
+            has(name, &["C"]);
+            assert!(drawn[name].contains(" C") && !drawn["1b"].contains(" C"));
+        }
+        // 3: the scales of axes.tsv, a second X axis under the first, and nine categories for X = 9.
+        has("3b", &["data-x-max=\"10\" data-y-min=\"0\" data-y-max=\"25\""]);
+        has("3d", &["data-x-max=\"50\" data-y-min=\"0\" data-y-max=\"14\"", "data-x-max=\"50\" data-y-min=\"0\" data-y-max=\"25\""]);
+        has("3e", &["data-x-max=\"10\"", "data-x-max=\"50\""]);
+        let names = |name: &str| count(name, "data-chart-text=\"axis:1\"");
+        assert_eq!(names("3c"), 9);
+        // 5 and 6: black gridlines, minor ones too, on a deleted axis; and a color for each point, in the legend too.
+        for name in ["5a", "6a", "6b"] {
+            has(name, &["stroke=\"#000000\"", "stroke=\"#BCBCBC\"", "#E97132", "#A02B93"]);
+            assert_eq!(count(name, "data-dnacalc=\"chart-legend\""), 5);
+        }
+        assert_eq!(count("5a", "chart-axis-line"), 1);
+        assert_eq!(count("9a", "data-dnacalc=\"chart-legend\""), 1);
+        assert_eq!(count("9a", "#E97132"), 0);
+        // 7: shares with a negative one.
+        let axis = |name: &str, low: &str, high: &str, unit: &str| {
+            has(name, &[&format!("data-axis-min=\"{low}\" data-axis-max=\"{high}\" data-axis-unit=\"{unit}\"")]);
+        };
+        axis("7a", "-0.6", "1", "0.2");
+        axis("7b", "-0.6", "1", "0.2");
+        axis("7c", "0", "1", "0.1");
+        axis("7d", "0", "1", "0.1");
+        axis("7e", "0", "1", "0.1");
+        let first = |name: &str| drawn[name].split("chart-legend\"").nth(1).unwrap().split("aria-label=\"").nth(1).unwrap().chars().next();
+        assert_eq!((first("7a"), first("7b"), first("7c")), (Some('M'), Some('P'), Some('M')));
+        // A negative column is white with a black edge, unless the file says 0.
+        has("9b", &["fill=\"#FFFFFF\" stroke=\"#000000\""]);
+        assert_eq!(count("9c", "#FFFFFF"), 0);
+        // 4: the plot on the secondary axes lies on top, and stands last in the legend, though the file has it first.
+        assert!(drawn["4c"].find("data-plot=\"1\"") < drawn["4c"].find("data-plot=\"0\""));
+        assert!(drawn.values().all(|svg| svg.contains(" rx=\"10\"")));
     }
 
     /// chart-looks.xlsx (made with XlsxWriter): combinations over two pairs of axes, and the looks a file gives to
@@ -3265,12 +3568,12 @@ mod tests {
         let mut no_axis_line = charts[0].clone();
         let category = no_axis_line.axes.iter_mut().find(|axis| axis.kind == "catAx").unwrap();
         category.line_hidden = true;
-        let axis_lines = |svg: &str| svg.split('<').filter(|tag| tag.starts_with("line ")
-            && tag.contains(&format!("stroke=\"{AXIS}\""))).count();
+        let category_line = format!("data-dnacalc=\"chart-axis-line\" data-axis=\"{}\"", category.id);
+        let axis_lines = |svg: &str| svg.matches(&category_line).count();
         assert_eq!(axis_lines(&chart_svg(&charts[0], 600., 350.)), 1);
         let svg = chart_svg(&no_axis_line, 600., 350.);
         assert_eq!(axis_lines(&svg), 0);
-        assert!(svg.contains(&format!("stroke=\"{GRID}\"")));
+        assert!(svg.contains("data-dnacalc=\"chart-gridline\""));
         let mut labelled = charts[0].clone();
         labelled.plots[0].series[0].value_labels = vec![Some("12 & units".into())];
         let svg = chart_svg(&labelled, 600., 350.);
