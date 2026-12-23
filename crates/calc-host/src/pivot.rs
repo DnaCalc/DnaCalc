@@ -2970,6 +2970,8 @@ pub(crate) fn prepare_create_layout(
             ("name".into(), name),
             ("cacheId".into(), cache_id.to_string()),
             ("dataCaption".into(), "Values".into()),
+            // Without it Excel 16.0.20625 reads version 0 and offers no label filters (dc-2y7n7, 23 December 2026).
+            ("createdVersion".into(), "6".into()),
             ("compact".into(), "1".into()),
             ("outline".into(), "0".into()),
             ("rowGrandTotals".into(), "1".into()),
