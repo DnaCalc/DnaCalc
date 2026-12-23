@@ -1,0 +1,44 @@
+{
+  "case": "save-with-unsettled-spills",
+  "description": "while checking save: the save failed: The save scope still has unmet calculation requirements (dc-hsa5.4)",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "corpus",
+    "case": "save-with-unsettled-spills",
+    "detail": "while checking save: the save failed: The save scope still has unmet calculation requirements (dc-hsa5.4)",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "save",
+    "seed": 669,
+    "signature": "save | no run: the save failed: The save scope still has unmet calculation requirements (dc-hsa#.#)"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A5": "=S!A1:A$5"
+        },
+        "name": "T-2"
+      },
+      {
+        "cells": {
+          "A2": "=LET(x,A5:B9,y,x,1)",
+          "A5": "=B2:B5",
+          "B2": "=$C$3:D5",
+          "B5": "=B2:D2"
+        },
+        "name": "S"
+      }
+    ]
+  }
+}

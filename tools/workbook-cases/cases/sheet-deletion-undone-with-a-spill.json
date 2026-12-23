@@ -1,0 +1,46 @@
+{
+  "case": "sheet-deletion-undone-with-a-spill",
+  "description": "after step 3 [\"undo\"]: value of S!H4: nothing, not n:0000000000000000",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "arm": "new/step/delete-sheet",
+    "case": "sheet-deletion-undone-with-a-spill",
+    "detail": "after step 3 [\"undo\"]: value of S!H4: nothing, not n:0000000000000000",
+    "engine": "",
+    "format": "smart-fuzz-finding/1",
+    "fuzzer": "workbooks",
+    "property": "loaded",
+    "seed": 667,
+    "signature": "loaded | value nothing for n | calc-mode delete-sheet undo | =R"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "delete-sheet",
+      "S"
+    ],
+    [
+      "undo"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "H3": "=C2:C4"
+        },
+        "name": "S"
+      },
+      {
+        "cells": {},
+        "name": "Data"
+      }
+    ]
+  }
+}
