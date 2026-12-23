@@ -32,6 +32,8 @@
 //!   file it lists (with curl, so a live https site is checked the same way), and checks each
 //!   file's sha256, the content type of the page, scripts and wasm, and every header the snippet
 //!   sets for its path; with `--release`, the served build.json must be the release's own.
+//!   `--direct` asks the web server of the machine it runs on, under the site's name, so nothing
+//!   between a visitor and that server (such as Cloudflare's proxy) has a part in the answer.
 //! - `site publish <site> --release <dir> --dry-run [--live <url|build.json>]` shows what a
 //!   publish would send (the tar, its size and sha256, the command) and how the release differs
 //!   from the live build.json. Without `--dry-run` it needs `--local`: it runs on the site host
@@ -42,8 +44,8 @@
 //!   (`deploy/host/dnacalc-site-receive`), recording the release in `deploy/site/published.json`.
 //!   `--checked <nights.tsv>` (only for `content`) takes the terminal's place: the release's commit
 //!   must be the newest night of that record and that night green, and its quick smoke must have
-//!   passed. It then verifies the live site and switches back to the release before when they
-//!   differ.
+//!   passed. It then verifies the live site, asked directly (`--direct`), and switches back to
+//!   the release before when they differ.
 //! - `site status <site>` and `site rollback <site> --local --release <release>` ask the installed
 //!   receiver on this machine; rollback passes the current release it read (`--if-current`) and
 //!   needs a terminal too. Publish and rollback refuse an installed receiver that is not this
@@ -69,7 +71,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::Arc;
 
-pub const USAGE: &str = "usage: cargo xtask site blog calc --out <dir> [--include-drafts]\n       cargo xtask site pack onecalc|calc|content [--allow-dirty] [--include-drafts]\n       cargo xtask site serve onecalc|calc|content [--release <dir>] [--port <n>]\n       cargo xtask site smoke onecalc|calc|content [--release <dir>] [--browser chromium|firefox | --quick]\n       cargo xtask site verify onecalc|calc|content --url <base> [--release <dir>]\n       cargo xtask site publish onecalc|calc|content --release <dir> (--dry-run [--live <url|build.json>] | --local [--before-smoke | --checked <nights.tsv>])\n       cargo xtask site status onecalc|calc|content\n       cargo xtask site rollback onecalc|calc|content --local --release <release>\n       (publish without --dry-run, status and rollback run on the site host, dna-koderbot)";
+pub const USAGE: &str = "usage: cargo xtask site blog calc --out <dir> [--include-drafts]\n       cargo xtask site pack onecalc|calc|content [--allow-dirty] [--include-drafts]\n       cargo xtask site serve onecalc|calc|content [--release <dir>] [--port <n>]\n       cargo xtask site smoke onecalc|calc|content [--release <dir>] [--browser chromium|firefox | --quick]\n       cargo xtask site verify onecalc|calc|content --url <base> [--release <dir>] [--direct]\n       cargo xtask site publish onecalc|calc|content --release <dir> (--dry-run [--live <url|build.json>] | --local [--before-smoke | --checked <nights.tsv>])\n       cargo xtask site status onecalc|calc|content\n       cargo xtask site rollback onecalc|calc|content --local --release <release>\n       (publish without --dry-run, status and rollback run on the site host, dna-koderbot)";
 
 /// The site snippet every host imports and the local serve reads.
 pub const HEADERS_FILE: &str = "deploy/caddy/headers.caddy";
@@ -321,7 +323,7 @@ pub fn run(raw: &[String]) -> ExitCode {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--allow-dirty" | "--dry-run" | "--local" | "--include-drafts" | "--before-smoke"
-            | "--quick" => {
+            | "--quick" | "--direct" => {
                 flags.insert(arg.clone());
             }
             "--release" | "--port" | "--browser" | "--url" | "--live" | "--out" | "--checked" => {
@@ -385,7 +387,7 @@ pub fn run(raw: &[String]) -> ExitCode {
         "verify" => match option("--url") {
             Some(url) => {
                 let release = option("--release").map(PathBuf::from);
-                verify(&ws, &key, &url, release.as_deref()).and_then(|failures| {
+                verify(&ws, &key, &url, release.as_deref(), flags.contains("--direct")).and_then(|failures| {
                     if failures.is_empty() {
                         Ok(())
                     } else {
@@ -544,6 +546,8 @@ fn pack(
             (false, false) => "",
         }
     );
+    // Before the long builds: a crate without a notice stops the pack here.
+    let mut notices = notices(ws, &site_apps(site))?;
     let base = site_dir(ws, site);
     let staging = base.join(".staging");
     let _ = fs::remove_dir_all(&staging);
@@ -563,13 +567,6 @@ fn pack(
     let id = copy_assets(&staged_assets, &dir)?;
     let prefix = format!("/assets/{id}");
     let version = workspace_version(ws)?;
-
-    let apps: &[&App] = if site.key == "content" {
-        &[site.app, &APPS[0]]
-    } else {
-        &[site.app]
-    };
-    let mut notices = notices(ws, apps)?;
     if let (calc, Some(explorer)) = entries {
         marketing::build(
             ws,
@@ -851,6 +848,21 @@ fn notice_packages(
     Ok(seen)
 }
 
+/// The apps whose WebAssembly a site carries.
+fn site_apps(site: &Site) -> Vec<&'static App> {
+    if site.key == "content" {
+        vec![site.app, &APPS[0]]
+    } else {
+        vec![site.app]
+    }
+}
+
+/// The project's own repository that has no licence file yet, as cargo writes its source.
+const OWN_CALCFORMS: &str = "git+https://github.com/DnaCalc/CalcForms.git?";
+/// What the notices say of it: whose code it is, and no licence that nobody has given.
+const OWN_CALCFORMS_NOTICE: &str = "CalcForms is the DNA Calc project's own code, from its public repository
+https://github.com/DnaCalc/CalcForms. That repository carries no licence file yet.";
+
 /// THIRD-PARTY-NOTICES.txt: the ported-code notices, then the licence texts of every
 /// crate compiled into the apps' wasm (cargo metadata for wasm32: the app's normal dependencies, not
 /// build scripts or procedural macros, which run at build time), each text once with the crates
@@ -967,7 +979,13 @@ fn notices(ws: &Workspace, apps: &[&App]) -> Result<String, String> {
                 found += 1;
             }
         }
-        if found == 0 {
+        if found == 0 && package["source"].as_str().unwrap_or_default().starts_with(OWN_CALCFORMS) {
+            texts
+                .entry(sha256_hex(OWN_CALCFORMS_NOTICE.as_bytes()))
+                .or_insert_with(|| (OWN_CALCFORMS_NOTICE.to_owned(), BTreeSet::new()))
+                .1
+                .insert(name.clone());
+        } else if found == 0 {
             // A crate that ships no licence file: under MIT (alone or as a choice), the MIT text
             // with the authors its manifest names as the copyright holders.
             let expression = package["license"].as_str().unwrap_or_default();
@@ -1078,7 +1096,7 @@ fn site_smoke(
     };
     let base = format!("http://127.0.0.1:{port}/");
     println!("SITE serving {} at {base}", dir.display());
-    let verified = match verify(ws, site, &base, Some(dir)) {
+    let verified = match verify(ws, site, &base, Some(dir), false) {
         Ok(failures) => failures,
         Err(e) => vec![e],
     };
@@ -1154,13 +1172,29 @@ impl Fetched {
     }
 }
 
-/// GETs `url` with curl (no compression asked for, so the bytes are the file's).
-fn fetch(url: &str) -> Result<Fetched, String> {
-    let out = cargo::output(
-        Command::new("curl")
-            .args(["-sS", "-i", "--http1.1", "--max-time", "60", url])
-            .stdin(Stdio::null()),
-    )?;
+/// curl's `--resolve` value that sends a request for `url` to this machine. The name, and so the
+/// certificate and the site Caddy picks, stay the ones in `url`.
+fn to_this_machine(url: &str) -> Result<String, String> {
+    let (scheme, rest) = url
+        .split_once("://")
+        .ok_or_else(|| format!("{url} is not a web address"))?;
+    let host = rest.split('/').next().unwrap_or_default();
+    let (name, port) = match host.split_once(':') {
+        Some((name, port)) => (name, port),
+        None => (host, if scheme == "https" { "443" } else { "80" }),
+    };
+    Ok(format!("{name}:{port}:127.0.0.1"))
+}
+
+/// GETs `url` with curl (no compression asked for, so the bytes are the file's). `direct` asks
+/// the web server of this machine.
+fn fetch(url: &str, direct: bool) -> Result<Fetched, String> {
+    let mut curl = Command::new("curl");
+    curl.args(["-sS", "-i", "--http1.1", "--max-time", "60"]);
+    if direct {
+        curl.args(["--noproxy", "*", "--resolve", &to_this_machine(url)?]);
+    }
+    let out = cargo::output(curl.arg(url).stdin(Stdio::null()))?;
     if !out.status.success() {
         return Err(format!("curl {url}: {}", cargo::text(&out.stderr).trim()));
     }
@@ -1195,11 +1229,12 @@ fn verify(
     site: &Site,
     base: &str,
     release: Option<&Path>,
+    direct: bool,
 ) -> Result<Vec<String>, String> {
     let headers = SiteHeaders::load(ws)?;
     let base = base.trim_end_matches('/');
     let mut failures = Vec::new();
-    let build = fetch(&format!("{base}/build.json"))?;
+    let build = fetch(&format!("{base}/build.json"), direct)?;
     if build.status != 200 {
         return Err(format!("{base}/build.json answered {}", build.status));
     }
@@ -1243,7 +1278,7 @@ fn verify(
     }
     paths.push(("/build.json".to_owned(), "build.json".to_owned()));
     for (path, name) in paths {
-        let got = match fetch(&format!("{base}{path}")) {
+        let got = match fetch(&format!("{base}{path}"), direct) {
             Ok(got) => got,
             Err(e) => {
                 failures.push(e);
@@ -1290,7 +1325,8 @@ fn verify(
     }
     if failures.is_empty() {
         println!(
-            "SITE verify passed: {base}: release {}, {checked} paths, bytes, types and headers as {HEADERS_FILE} sets them",
+            "SITE verify passed: {base}{}: release {}, {checked} paths, bytes, types and headers as {HEADERS_FILE} sets them",
+            if direct { " (this machine's web server)" } else { "" },
             record["release"].as_str().unwrap_or("?")
         );
     }
@@ -1328,7 +1364,7 @@ fn dry_run(ws: &Workspace, site: &Site, dir: &Path, live: Option<&str>) -> Resul
         return Ok(());
     };
     let live: Value = if live.starts_with("http://") || live.starts_with("https://") {
-        let got = fetch(&format!("{}/build.json", live.trim_end_matches('/')))?;
+        let got = fetch(&format!("{}/build.json", live.trim_end_matches('/')), false)?;
         if got.status != 200 {
             println!(
                 "SITE the live site serves no build.json (status {}): it is not a packed release, and every file is new",
@@ -1475,7 +1511,8 @@ fn checked_refusals(pack: &Value, night: Option<&xtask::nightly::Night>) -> Vec<
 }
 
 /// The nightly build's publish (owner, 2026-12-22: publish dnacalc.com after every full compile
-/// and check). A live site that is not the release goes back to the one before.
+/// and check). A live site that is not the release goes back to the one before. Only this
+/// machine's own web server is asked: what a proxy in front of it does cannot undo a good publish.
 fn publish_checked(ws: &Workspace, site: &Site, dir: &Path, nights: &Path) -> Result<(), String> {
     if site.key != "content" {
         return Err("--checked publishes only content".to_owned());
@@ -1490,7 +1527,7 @@ fn publish_checked(ws: &Workspace, site: &Site, dir: &Path, nights: &Path) -> Re
     let before = status["current"].as_str().map(str::to_owned);
     let record = read(&ws.root.join(PUBLISHED_FILE))?;
     publish(ws, site, dir, true)?;
-    let failures = match verify(ws, site, &format!("https://{}/", site.host), Some(dir)) {
+    let failures = match verify(ws, site, &format!("https://{}/", site.host), Some(dir), true) {
         Ok(failures) => failures,
         Err(e) => vec![e],
     };
@@ -1609,6 +1646,15 @@ mod tests {
     }
 
     #[test]
+    fn a_direct_request_goes_to_this_machine_under_the_sites_name() {
+        let to = |url: &str| to_this_machine(url).unwrap();
+        assert_eq!(to("https://dnacalc.com/build.json"), "dnacalc.com:443:127.0.0.1");
+        assert_eq!(to("http://dnacalc.com"), "dnacalc.com:80:127.0.0.1");
+        assert_eq!(to("http://dnacalc.com:8080/a"), "dnacalc.com:8080:127.0.0.1");
+        assert!(to_this_machine("dnacalc.com").is_err());
+    }
+
+    #[test]
     fn before_smoke_waives_only_the_smoke_refusal() {
         let pack = json!({ "dirty": true, "include_drafts": false, "smoke": { "passed": false } });
         assert_eq!(refusals(&pack, false).len(), 2);
@@ -1703,6 +1749,16 @@ mod tests {
         let mut ambiguous = packages;
         ambiguous.insert("other-source".into(), &normal);
         assert!(notice_packages(&ambiguous, "normal v2.0.0").is_err());
+    }
+
+    /// Native-only: runs cargo on this workspace. The publish of 2026-12-23 stopped after its
+    /// builds on a crate without a licence; the ordinary check finds that here.
+    #[test]
+    fn every_crate_in_the_site_has_a_notice() {
+        let ws = Workspace::load(&crate::corpus::repository_root()).unwrap();
+        let text = notices(&ws, &site_apps(&site("content").unwrap())).unwrap();
+        assert!(text.contains("Part 2. Crates compiled into the modules"));
+        assert!(text.contains(OWN_CALCFORMS_NOTICE) == text.contains("no licence expression"));
     }
 
     /// Native-only: reads the repository's own snippet from the file system.
