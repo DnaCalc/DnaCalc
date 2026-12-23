@@ -122,30 +122,30 @@ A browser and the system keep some chords for themselves, and those never reach 
 
 ## Commands
 
-384 of 640 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
+640 of 640 commands say what they do (`does` in the catalogue, from `apps/dnacalc/data/command-notes.json`).
 
 | Command | Label | What it does | Arguments | Runs when | State | Keys (layer) | Office | Needs |
 |---|---|---|---|---|---|---|---|---|
-| `app.apply-inputs` | Apply inputs |  |  | view:app && writable |  |  |  |  |
-| `app.close-print` | Close print options |  |  | view:app |  |  |  |  |
-| `app.commit-input` | Apply this input |  | `{}` | view:app && writable |  |  |  |  |
-| `app.discard-inputs` | Discard input drafts |  |  | view:app |  |  |  |  |
-| `app.discard-preview` | Discard the App preview |  |  | view:app |  |  |  |  |
-| `app.draft-from-file` | Draft App from file |  |  | view:app && writable |  |  |  |  |
-| `app.draft-input` | Draft an input |  | `{}` | view:app && writable |  |  |  |  |
-| `app.keep-preview` | Keep the App page for file |  |  | view:app && !editing && writable |  |  |  |  |
-| `app.pin-baseline` | Pin current as baseline |  |  | view:app |  |  |  |  |
-| `app.preview-inputs` | Calculate trial inputs |  |  | view:app && !editing |  |  |  |  |
-| `app.print-options` | Print executive summary |  |  | view:app && !editing |  | Ctrl+P (view) |  |  |
-| `app.print-report` | Print report |  |  | view:app |  |  |  |  |
-| `app.refresh-print` | Refresh print preview |  |  | view:app |  |  |  |  |
-| `app.report-annual` | Include annual summary |  |  | view:app |  |  |  |  |
-| `app.report-full` | Include full schedule |  |  | view:app |  |  |  |  |
-| `app.report-summary` | Executive summary only |  |  | view:app |  |  |  |  |
-| `app.reset-inputs` | Reset to opening inputs |  |  | view:app && writable |  |  |  |  |
-| `app.review-scenario` | Review saved scenario |  | `{}` | view:app && writable |  |  |  |  |
-| `app.save-scenario` | Save as scenario |  | `{}` | view:app && writable |  |  |  |  |
-| `app.try-page` | Try on an App page |  | `{}` | !editing |  |  |  |  |
+| `app.apply-inputs` | Apply inputs | Enters every drafted input of the page into the workbook. |  | view:app && writable |  |  |  |  |
+| `app.close-print` | Close print options | Closes the report's print preview. |  | view:app |  |  |  |  |
+| `app.commit-input` | Apply this input | Enters the draft of the page input named in the argument into its cell. | `{}` | view:app && writable |  |  |  |  |
+| `app.discard-inputs` | Discard input drafts | Drops the drafted inputs of the page. |  | view:app |  |  |  |  |
+| `app.discard-preview` | Discard the App preview | Drops the App page that is tried on. The workbook is not changed. |  | view:app |  |  |  |  |
+| `app.draft-from-file` | Draft App from file | Reads the workbook for cells that are certainly inputs and opens the Forms maker with a draft page made from them. |  | view:app && writable |  |  |  |  |
+| `app.draft-input` | Draft an input | Holds a value typed into a page input as a draft. The arguments name the input and the text. | `{}` | view:app && writable |  |  |  |  |
+| `app.keep-preview` | Keep the App page for file | Saves the App page that is tried on into the workbook. |  | view:app && !editing && writable |  |  |  |  |
+| `app.pin-baseline` | Pin current as baseline | Keeps the current values of the page's outputs and charts as the baseline they are compared with. |  | view:app |  |  |  |  |
+| `app.preview-inputs` | Calculate trial inputs | Calculates what the trial values typed into a tried-on page would give, without changing the workbook. |  | view:app && !editing |  |  |  |  |
+| `app.print-options` | Print executive summary | Opens the print preview of the page's report, as the executive summary. |  | view:app && !editing |  | Ctrl+P (view) |  |  |
+| `app.print-report` | Print report | Prints the report that the preview shows. |  | view:app |  |  |  |  |
+| `app.refresh-print` | Refresh print preview | Draws the report's print preview again from the page as it is now. |  | view:app |  |  |  |  |
+| `app.report-annual` | Include annual summary | In the print preview, includes the annual summary in the report. |  | view:app |  |  |  |  |
+| `app.report-full` | Include full schedule | In the print preview, includes the full schedule in the report. |  | view:app |  |  |  |  |
+| `app.report-summary` | Executive summary only | In the print preview, prints the executive summary only. |  | view:app |  |  |  |  |
+| `app.reset-inputs` | Reset to opening inputs | Puts the page's worksheet inputs back to the values the workbook was opened with, and drops the input drafts. |  | view:app && writable |  |  |  |  |
+| `app.review-scenario` | Review saved scenario | Proposes showing the saved scenario given as the argument. The change waits for review; input drafts must be applied or discarded first. | `{}` | view:app && writable |  |  |  |  |
+| `app.save-scenario` | Save as scenario | Proposes saving the page's inputs as a scenario under the name given as the argument. The change waits for review. | `{}` | view:app && writable |  |  |  |  |
+| `app.try-page` | Try on an App page | Tries on the App page given as the argument, a dna.page/1 declaration, without saving it, and shows the App view. Refused when the page is not valid or a change is in progress. | `{}` | !editing |  |  |  |  |
 | `arrange.apply` | Apply the arranged views | Saves the draft made in the Arrange views editor, and the window follows it. |  | !editing |  |  |  |  |
 | `arrange.cancel` | Cancel arranging the views | Forgets the draft made in the Arrange views editor. Nothing it changed was in the window or the settings. |  |  |  |  |  |  |
 | `arrange.close-window` | Close the window | Closes the window, where the program that started it can. A browser page says to close the tab. |  |  |  |  |  |  |
@@ -169,122 +169,122 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `calc.calculate-full` | Calculate all formulas | Calculates all formulas of the workbook. |  | !editing |  | Ctrl+Alt+F9 (shell) |  |  |
 | `calc.calculate-rebuild` | Rebuild dependencies and calculate | Rebuilds the dependencies between cells, then calculates. |  | !editing |  | Ctrl+Alt+Shift+F9 (shell) |  |  |
 | `calc.calculate-sheet` | Calculate active sheet | Calculates the active sheet only. |  | !editing |  | Shift+F9 (shell) | CalculateSheet |  |
-| `classic.add-print-area` | Add to Print Area |  |  | block:grid && mode:ready && writable |  |  | PrintAreaAddToPrintArea |  |
-| `classic.cell-comment` | New Comment or Reply |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F2 (view), Ctrl+Shift+F2 (editor) | InsertNewComment, NewThreadedComment |  |
-| `classic.cell-note` | New or Edit Note |  |  | block:grid && mode:ready && writable |  | Shift+F2 (view), Shift+F2 (editor) | NewCommentLegacy |  |
-| `classic.change-name` | Change a defined name |  | `{}` | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.clear-print-area` | Clear Print Area |  |  | block:grid && mode:ready && writable |  |  | PrintAreaClearPrintArea |  |
-| `classic.column-width` | Column Width |  |  | block:grid && mode:ready && writable |  |  | ColumnWidth |  |
-| `classic.conditional-edit-rule` | Edit Formatting Rule |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.conditional-new-rule` | New Formatting Rule |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingColorScalesMore, ConditionalFormattingDataBarsMoreOptions, ConditionalFormattingHighlightRulesMore, ConditionalFormattingIconSetsMore, ConditionalFormattingNewRule, ConditionalFormattingTopBottomMore |  |
-| `classic.conditional-rules-manager` | Conditional Formatting Rules Manager |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingsManage |  |
-| `classic.copy-cells` | Copy cells |  |  | block:grid && mode:ready |  | Ctrl+C (view) | Copy, CopySplitButton |  |
-| `classic.create-names` | Create Names from Selection |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F3 (view), Ctrl+Shift+F3 (editor) | NameCreateFromSelection |  |
-| `classic.create-table` | Create Table |  |  | block:grid && mode:ready && writable |  | Ctrl+T (view), Ctrl+L (view), Ctrl+T (editor), Ctrl+L (editor) | TableInsertExcel |  |
-| `classic.custom-lists` | Edit Custom Lists |  |  | block:grid && mode:ready |  |  |  |  |
-| `classic.custom-margins` | Custom Margins |  |  | block:grid && mode:ready && writable |  |  | MarginsCustomMargins |  |
-| `classic.cut-cells` | Cut cells |  |  | block:grid && mode:ready && writable |  | Ctrl+X (view) | Cut |  |
-| `classic.data-validation` | Data Validation |  |  | block:grid && mode:ready && writable |  |  | DataValidation |  |
-| `classic.default-width` | Default Width |  |  | block:grid && mode:ready && writable |  |  | ColumnWidthDefault |  |
-| `classic.define-name` | New Name |  |  | block:grid && mode:ready && writable |  |  | NameDefine |  |
-| `classic.delete` | Delete |  |  | block:grid && mode:ready && writable |  | Ctrl+- (view) |  |  |
-| `classic.delete-cells` | Delete Cells |  |  | block:grid && mode:ready && writable |  |  | CellsDelete |  |
-| `classic.delete-columns` | Delete Sheet Columns |  |  | block:grid && mode:ready && writable |  |  | SheetColumnsDelete |  |
-| `classic.delete-rows` | Delete Sheet Rows |  |  | block:grid && mode:ready && writable |  |  | SheetRowsDelete |  |
-| `classic.delete-scenario` | Delete a worksheet scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.delete-sheet` | Delete Sheet |  |  | block:grid && mode:ready && writable |  |  | SheetDelete |  |
-| `classic.fill-colors` | More Fill Colors |  |  | block:grid && mode:ready && writable |  |  | FontShadingColorMoreColorsDialog |  |
-| `classic.fill-series` | Series |  |  | block:grid && mode:ready && writable |  |  | FillSeries |  |
-| `classic.find` | Find |  |  | block:grid && mode:ready |  | Ctrl+F (view), Shift+F5 (view), Ctrl+F (editor), Shift+F5 (editor) | FindDialogExcel |  |
-| `classic.find-next` | Find Next |  |  | block:grid && mode:ready |  | Shift+F4 (view) |  |  |
+| `classic.add-print-area` | Add to Print Area | Adds the selection to the print area of the active sheet. |  | block:grid && mode:ready && writable |  |  | PrintAreaAddToPrintArea |  |
+| `classic.cell-comment` | New Comment or Reply | Opens a dialog to add a comment to the active cell, or a reply to its comment. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F2 (view), Ctrl+Shift+F2 (editor) | InsertNewComment, NewThreadedComment |  |
+| `classic.cell-note` | New or Edit Note | Opens a dialog to write or edit the note of the active cell. |  | block:grid && mode:ready && writable |  | Shift+F2 (view), Shift+F2 (editor) | NewCommentLegacy |  |
+| `classic.change-name` | Change a defined name | Makes one change to a defined name. The Name Manager sends it with the revision it read, the scope and the change; refused when the manager is not open. | `{}` | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.clear-print-area` | Clear Print Area | Takes the print area off the active sheet. |  | block:grid && mode:ready && writable |  |  | PrintAreaClearPrintArea |  |
+| `classic.column-width` | Column Width | Opens Column Width on the width the selected columns share. OK gives them all one width; 0 hides them. |  | block:grid && mode:ready && writable |  |  | ColumnWidth |  |
+| `classic.conditional-edit-rule` | Edit Formatting Rule | Opens Edit Formatting Rule on the rule chosen in the Rules Manager. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.conditional-new-rule` | New Formatting Rule | Opens New Formatting Rule, to add a conditional formatting rule to the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingColorScalesMore, ConditionalFormattingDataBarsMoreOptions, ConditionalFormattingHighlightRulesMore, ConditionalFormattingIconSetsMore, ConditionalFormattingNewRule, ConditionalFormattingTopBottomMore |  |
+| `classic.conditional-rules-manager` | Conditional Formatting Rules Manager | Opens the Conditional Formatting Rules Manager, to order, edit and delete the rules. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingsManage |  |
+| `classic.copy-cells` | Copy cells | Marks the selected cells as copied, for a paste in this workbook, and offers them to the system clipboard. |  | block:grid && mode:ready |  | Ctrl+C (view) | Copy, CopySplitButton |  |
+| `classic.create-names` | Create Names from Selection | Opens Create Names from Selection. The names and their ranges wait for review as one edit. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F3 (view), Ctrl+Shift+F3 (editor) | NameCreateFromSelection |  |
+| `classic.create-table` | Create Table | Asks whether the range has headers, then makes a table over the selected range, or over the region around a single cell. |  | block:grid && mode:ready && writable |  | Ctrl+T (view), Ctrl+L (view), Ctrl+T (editor), Ctrl+L (editor) | TableInsertExcel |  |
+| `classic.custom-lists` | Edit Custom Lists | Opens Custom Lists: the person's own lists that the fill handle continues. |  | block:grid && mode:ready |  |  |  |  |
+| `classic.custom-margins` | Custom Margins | Opens Page Setup on its Margins tab. |  | block:grid && mode:ready && writable |  |  | MarginsCustomMargins |  |
+| `classic.cut-cells` | Cut cells | Marks the one selected range as cut. The cells move when they are pasted. |  | block:grid && mode:ready && writable |  | Ctrl+X (view) | Cut |  |
+| `classic.data-validation` | Data Validation | Opens Data Validation on the rule that covers the selected range: Settings, Input Message and Error Alert. OK stores the whole rule; after Clear All it removes it. |  | block:grid && mode:ready && writable |  |  | DataValidation |  |
+| `classic.default-width` | Default Width | Opens Default Width, to set the standard column width of the sheet. |  | block:grid && mode:ready && writable |  |  | ColumnWidthDefault |  |
+| `classic.define-name` | New Name | Opens New Name over the selection, to define one name in one edit. |  | block:grid && mode:ready && writable |  |  | NameDefine |  |
+| `classic.delete` | Delete | Deletes at once when whole rows or whole columns are selected, and opens Delete Cells for any other range. |  | block:grid && mode:ready && writable |  | Ctrl+- (view) |  |  |
+| `classic.delete-cells` | Delete Cells | Opens the Delete dialog for the one selected range: shift cells left or up, or delete whole rows or columns. |  | block:grid && mode:ready && writable |  |  | CellsDelete |  |
+| `classic.delete-columns` | Delete Sheet Columns | Deletes the whole columns of the one selected range. |  | block:grid && mode:ready && writable |  |  | SheetColumnsDelete |  |
+| `classic.delete-rows` | Delete Sheet Rows | Deletes the whole rows of the one selected range. |  | block:grid && mode:ready && writable |  |  | SheetRowsDelete |  |
+| `classic.delete-scenario` | Delete a worksheet scenario | In the Scenario Manager, deletes the chosen scenario. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.delete-sheet` | Delete Sheet | Asks the workbook to delete the active sheet. A sheet that holds something is deleted only after a yes. |  | block:grid && mode:ready && writable |  |  | SheetDelete |  |
+| `classic.fill-colors` | More Fill Colors | Opens a color dialog for the fill of the selected cells. |  | block:grid && mode:ready && writable |  |  | FontShadingColorMoreColorsDialog |  |
+| `classic.fill-series` | Series | Opens Series, to fill the selected cells with a series in one edit. |  | block:grid && mode:ready && writable |  |  | FillSeries |  |
+| `classic.find` | Find | Opens Find above the grid. The grid stays live; Find Next walks the matches from the active cell and Find All lists them. |  | block:grid && mode:ready |  | Ctrl+F (view), Shift+F5 (view), Ctrl+F (editor), Shift+F5 (editor) | FindDialogExcel |  |
+| `classic.find-next` | Find Next | Finds the next match of the last search in this workbook, from the active cell. Does nothing before a first search. |  | block:grid && mode:ready |  | Shift+F4 (view) |  |  |
 | `classic.fit-height` | Fit to Pages Tall | Fits the printed sheet to the number of pages tall in the argument, or auto. The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-tall |  | PageScaleToFitHeight |  |
 | `classic.fit-width` | Fit to Pages Wide | Fits the printed sheet to the number of pages wide in the argument, or auto. The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-wide |  | PageScaleToFitWidth |  |
-| `classic.font-colors` | More Font Colors |  |  | block:grid && mode:ready && writable |  |  | FontColorMoreColorsDialogExcel |  |
-| `classic.format-cells` | Format Cells |  |  | block:grid && mode:ready && writable |  | Ctrl+1 (view), Ctrl+1 (editor) | FormatCellsDialog |  |
-| `classic.format-cells-alignment` | Format Cells: Alignment |  |  | block:grid && mode:ready && writable |  |  | CellAlignmentOptions |  |
-| `classic.format-cells-border` | Format Cells: Border |  |  | block:grid && mode:ready && writable |  |  | BordersMoreDialog |  |
-| `classic.format-cells-font` | Format Cells: Font |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F (view), Ctrl+Shift+P (view) | FormatCellsFontDialog |  |
-| `classic.format-cells-number` | Format Cells: Number |  |  | block:grid && mode:ready && writable |  |  | AccountingFormatMoreExcel, FormatCellsNumberDialog |  |
-| `classic.format-painter` | Format Painter |  | `{"additionalProperties":false,"properties":{"click_count":{"type":"integer"}},"type":["object","null"]}` | block:grid && mode:ready && writable |  |  | FormatPainter |  |
-| `classic.go-to` | Go To |  |  | block:grid && mode:ready |  | F5 (view), Ctrl+G (view), F5 (editor), Ctrl+G (editor) | GoTo |  |
-| `classic.go-to-special` | Go To Special |  |  | block:grid && mode:ready |  |  | GoToSpecial |  |
-| `classic.group-cells` | Group |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.hide-detail-cells` | Hide Detail |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.hide-sheet` | Hide Sheet |  |  | block:grid && mode:ready && writable |  |  | SheetHide |  |
-| `classic.highlight-above-average` | Above Average |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingAboveAverage |  |
-| `classic.highlight-below-average` | Below Average |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBelowAverage |  |
-| `classic.highlight-between` | Between |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightBetween |  |
-| `classic.highlight-bottom-items` | Bottom 10 Items |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNItems |  |
-| `classic.highlight-bottom-percent` | Bottom 10% |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNPercent |  |
-| `classic.highlight-date` | A Date Occurring |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDateOccuring |  |
-| `classic.highlight-duplicates` | Duplicate Values |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDuplicateValues |  |
-| `classic.highlight-equal-to` | Equal To |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightEqualTo |  |
-| `classic.highlight-greater-than` | Greater Than |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightGreaterThan |  |
-| `classic.highlight-less-than` | Less Than |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightLessThan |  |
-| `classic.highlight-text` | Text That Contains |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightTextContaining |  |
-| `classic.highlight-top-items` | Top 10 Items |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNItems |  |
-| `classic.highlight-top-percent` | Top 10% |  |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNPercent |  |
-| `classic.hyperlink` | Insert/Edit Hyperlink |  |  | block:grid && mode:ready && writable |  | Ctrl+K (view), Ctrl+K (editor) | InsertLinkGallery |  |
-| `classic.insert` | Insert |  |  | block:grid && mode:ready && writable |  | Ctrl+Shift+= (view), Ctrl+Shift++ (view), Ctrl++ (view) |  |  |
-| `classic.insert-cells` | Insert Cells |  |  | block:grid && mode:ready && writable |  |  | CellsInsertDialog |  |
-| `classic.insert-columns` | Insert Sheet Columns |  |  | block:grid && mode:ready && writable |  |  | SheetColumnsInsert |  |
-| `classic.insert-page-break` | Insert Page Break |  |  | block:grid && mode:ready && writable |  |  | PageBreakInsertExcel |  |
-| `classic.insert-rows` | Insert Sheet Rows |  |  | block:grid && mode:ready && writable |  |  | SheetRowsInsert |  |
-| `classic.key-tips` | Key tips |  |  | view:classic && !editing |  | F10 (view) |  |  |
+| `classic.font-colors` | More Font Colors | Opens a color dialog for the font of the selected cells. |  | block:grid && mode:ready && writable |  |  | FontColorMoreColorsDialogExcel |  |
+| `classic.format-cells` | Format Cells | Opens Format Cells on what the selected cells share: Number, Alignment, Font, Border, Fill and Protection. OK makes only what was changed, as one edit. |  | block:grid && mode:ready && writable |  | Ctrl+1 (view), Ctrl+1 (editor) | FormatCellsDialog |  |
+| `classic.format-cells-alignment` | Format Cells: Alignment | Opens Format Cells on its Alignment tab. |  | block:grid && mode:ready && writable |  |  | CellAlignmentOptions |  |
+| `classic.format-cells-border` | Format Cells: Border | Opens Format Cells on its Border tab. |  | block:grid && mode:ready && writable |  |  | BordersMoreDialog |  |
+| `classic.format-cells-font` | Format Cells: Font | Opens Format Cells on its Font tab. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+F (view), Ctrl+Shift+P (view) | FormatCellsFontDialog |  |
+| `classic.format-cells-number` | Format Cells: Number | Opens Format Cells on its Number tab. |  | block:grid && mode:ready && writable |  |  | AccountingFormatMoreExcel, FormatCellsNumberDialog |  |
+| `classic.format-painter` | Format Painter | Picks up the formats of the selected cells for one stroke of Format Painter, or for many when run by a double click. Run again, it puts the painter down. | `{"additionalProperties":false,"properties":{"click_count":{"type":"integer"}},"type":["object","null"]}` | block:grid && mode:ready && writable |  |  | FormatPainter |  |
+| `classic.go-to` | Go To | Opens Go To: the workbook's names and the places it was last used from, and a box for any reference or name. OK moves the selection there. |  | block:grid && mode:ready |  | F5 (view), Ctrl+G (view), F5 (editor), Ctrl+G (editor) | GoTo |  |
+| `classic.go-to-special` | Go To Special | Opens Go To Special, which selects the cells of one kind inside the selection, or on the sheet when one cell is selected. |  | block:grid && mode:ready |  |  | GoToSpecial |  |
+| `classic.group-cells` | Group | Asks Rows or Columns, then groups the rows or columns that the selected range spans. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.hide-detail-cells` | Hide Detail | Asks Rows or Columns, then hides the detail of the outline group that the selected range spans. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.hide-sheet` | Hide Sheet | Hides the active sheet. |  | block:grid && mode:ready && writable |  |  | SheetHide |  |
+| `classic.highlight-above-average` | Above Average | Asks for a ready format, then adds a rule that highlights the selected cells above their average. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingAboveAverage |  |
+| `classic.highlight-below-average` | Below Average | Asks for a ready format, then adds a rule that highlights the selected cells below their average. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBelowAverage |  |
+| `classic.highlight-between` | Between | Asks for two values and a ready format, then adds a rule that highlights the selected cells between them. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightBetween |  |
+| `classic.highlight-bottom-items` | Bottom 10 Items | Asks how many and a ready format, then adds a rule that highlights the lowest of the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNItems |  |
+| `classic.highlight-bottom-percent` | Bottom 10% | Asks a percentage and a ready format, then adds a rule that highlights the lowest share of the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingBottomNPercent |  |
+| `classic.highlight-date` | A Date Occurring | Asks for a period and a ready format, then adds a rule that highlights the selected cells with a date in it. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDateOccuring |  |
+| `classic.highlight-duplicates` | Duplicate Values | Asks duplicate or unique and a ready format, then adds a rule that highlights those selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightDuplicateValues |  |
+| `classic.highlight-equal-to` | Equal To | Asks for a value and a ready format, then adds a rule that highlights the selected cells equal to it. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightEqualTo |  |
+| `classic.highlight-greater-than` | Greater Than | Asks for a value and a ready format, then adds a rule that highlights the selected cells greater than it. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightGreaterThan |  |
+| `classic.highlight-less-than` | Less Than | Asks for a value and a ready format, then adds a rule that highlights the selected cells less than it. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightLessThan |  |
+| `classic.highlight-text` | Text That Contains | Asks for text and a ready format, then adds a rule that highlights the selected cells containing it. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingHighlightTextContaining |  |
+| `classic.highlight-top-items` | Top 10 Items | Asks how many and a ready format, then adds a rule that highlights the highest of the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNItems |  |
+| `classic.highlight-top-percent` | Top 10% | Asks a percentage and a ready format, then adds a rule that highlights the highest share of the selected cells. |  | block:grid && mode:ready && writable |  |  | ConditionalFormattingTopNPercent |  |
+| `classic.hyperlink` | Insert/Edit Hyperlink | Opens Insert or Edit Hyperlink for the active cell. |  | block:grid && mode:ready && writable |  | Ctrl+K (view), Ctrl+K (editor) | InsertLinkGallery |  |
+| `classic.insert` | Insert | Inserts rows or columns at once when whole rows or whole columns are selected, and opens Insert Cells for any other range. |  | block:grid && mode:ready && writable |  | Ctrl+Shift+= (view), Ctrl+Shift++ (view), Ctrl++ (view) |  |  |
+| `classic.insert-cells` | Insert Cells | Opens the Insert dialog for the one selected range: shift cells right or down, or insert whole rows or columns. |  | block:grid && mode:ready && writable |  |  | CellsInsertDialog |  |
+| `classic.insert-columns` | Insert Sheet Columns | Inserts whole columns at the columns of the one selected range. |  | block:grid && mode:ready && writable |  |  | SheetColumnsInsert |  |
+| `classic.insert-page-break` | Insert Page Break | Inserts a page break at the one selected cell, row or column. |  | block:grid && mode:ready && writable |  |  | PageBreakInsertExcel |  |
+| `classic.insert-rows` | Insert Sheet Rows | Inserts whole rows at the rows of the one selected range. |  | block:grid && mode:ready && writable |  |  | SheetRowsInsert |  |
+| `classic.key-tips` | Key tips | Shows the key tips of the ribbon, or takes them away. |  | view:classic && !editing |  | F10 (view) |  |  |
 | `classic.margins-narrow` | Narrow Margins | Sets the active sheet's page margins to Narrow. |  | block:grid && mode:ready && writable | page-margins-narrow |  |  |  |
 | `classic.margins-normal` | Normal Margins | Sets the active sheet's page margins to Normal. |  | block:grid && mode:ready && writable | page-margins-normal |  |  |  |
 | `classic.margins-wide` | Wide Margins | Sets the active sheet's page margins to Wide. |  | block:grid && mode:ready && writable | page-margins-wide |  |  |  |
-| `classic.merge-across` | Merge Across |  |  | block:grid && mode:ready && writable |  |  | MergeCellsAcross |  |
-| `classic.merge-cells` | Merge Cells |  |  | block:grid && mode:ready && writable |  |  | MergeCells |  |
-| `classic.merge-center` | Merge & Center |  |  | block:grid && mode:ready && writable |  |  | MergeCenter, MergeCenterMenu |  |
-| `classic.move-copy-sheet` | Move or Copy |  |  | block:grid && mode:ready && writable |  |  | SheetMoveOrCopy |  |
-| `classic.name-manager` | Name Manager |  |  | block:grid && mode:ready |  | Ctrl+F3 (view), Ctrl+F3 (editor) | NameManager |  |
+| `classic.merge-across` | Merge Across | Merges the cells of each row of the selection. Asks first when a merge would discard a value. |  | block:grid && mode:ready && writable |  |  | MergeCellsAcross |  |
+| `classic.merge-cells` | Merge Cells | Merges each selected area into one cell. Asks first when a merge would discard a value. |  | block:grid && mode:ready && writable |  |  | MergeCells |  |
+| `classic.merge-center` | Merge & Center | Merges each selected area into one cell and centers it; over cells that are merged it splits them. Asks first when a merge would discard a value. |  | block:grid && mode:ready && writable |  |  | MergeCenter, MergeCenterMenu |  |
+| `classic.move-copy-sheet` | Move or Copy | Opens Move or Copy for the active sheet: where it goes, and whether as a copy. |  | block:grid && mode:ready && writable |  |  | SheetMoveOrCopy |  |
+| `classic.name-manager` | Name Manager | Opens the Name Manager on the workbook's defined names. |  | block:grid && mode:ready |  | Ctrl+F3 (view), Ctrl+F3 (editor) | NameManager |  |
 | `classic.page-landscape` | Landscape | Sets the active sheet's page to landscape. |  | block:grid && mode:ready && writable | page-landscape |  |  |  |
 | `classic.page-portrait` | Portrait | Sets the active sheet's page to portrait. |  | block:grid && mode:ready && writable | page-portrait |  |  |  |
-| `classic.page-setup` | Page Setup |  |  | block:grid && mode:ready && writable |  |  | PageSetupPageDialog, PageSizeMorePaperSizesDialogExcel |  |
-| `classic.paint-formats` | Paint formats |  |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.page-setup` | Page Setup | Opens Page Setup on the active sheet's settings: Page, Margins, Header/Footer and Sheet. OK makes only what was changed, as one edit. |  | block:grid && mode:ready && writable |  |  | PageSetupPageDialog, PageSizeMorePaperSizesDialogExcel |  |
+| `classic.paint-formats` | Paint formats | Gives the one selected range the formats Format Painter picked up. Refused when the painter holds nothing. |  | block:grid && mode:ready && writable |  |  |  |  |
 | `classic.paper-size` | Paper Size | Sets the active sheet's paper to the size whose code is the argument (1 Letter, 9 A4 and the others of the list). The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-paper |  |  |  |
-| `classic.paste-all` | Paste |  | `{}` | block:grid && mode:ready && writable |  | Ctrl+V (view) | Paste, PasteMenu |  |
-| `classic.paste-formatting` | Paste Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormatting |  |
-| `classic.paste-formulas` | Paste Formulas |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulas |  |
-| `classic.paste-formulas-number-formats` | Paste Formulas and Number Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulasAndNumberFormatting |  |
-| `classic.paste-link` | Paste Link |  | `{}` | block:grid && mode:ready && writable |  |  | PasteLink |  |
-| `classic.paste-name` | Paste Name |  |  | block:grid && !mode:object && !mode:key-tips && !mode:enter && writable |  | F3 (view), F3 (editor) |  |  |
-| `classic.paste-no-borders` | Paste No Borders |  | `{}` | block:grid && mode:ready && writable |  |  | PasteNoBorders |  |
-| `classic.paste-special` | Paste Special |  |  | block:grid && mode:ready && writable |  | Ctrl+Alt+V (view), Ctrl+Alt+V (editor) | PasteSpecialDialog |  |
-| `classic.paste-transpose` | Paste Transpose |  | `{}` | block:grid && mode:ready && writable |  |  | PasteTranspose |  |
-| `classic.paste-values` | Paste Values |  | `{}` | block:grid && mode:ready && writable |  | Ctrl+Shift+V (view) | PasteValues |  |
-| `classic.paste-values-number-formats` | Paste Values and Number Formatting |  | `{}` | block:grid && mode:ready && writable |  |  | PasteValuesAndNumberFormatting |  |
+| `classic.paste-all` | Paste | Pastes the copied or cut cells at the selection. With nothing copied here it pastes text from another program, where the page may read the clipboard. | `{}` | block:grid && mode:ready && writable |  | Ctrl+V (view) | Paste, PasteMenu |  |
+| `classic.paste-formatting` | Paste Formatting | Pastes only the formats of the copied cells at the selection. | `{}` | block:grid && mode:ready && writable |  |  | PasteFormatting |  |
+| `classic.paste-formulas` | Paste Formulas | Pastes only the formulas of the copied cells at the selection. | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulas |  |
+| `classic.paste-formulas-number-formats` | Paste Formulas and Number Formatting | Pastes the formulas and number formats of the copied cells at the selection. | `{}` | block:grid && mode:ready && writable |  |  | PasteFormulasAndNumberFormatting |  |
+| `classic.paste-link` | Paste Link | Fills the selection with formulas that refer to the copied cells. | `{}` | block:grid && mode:ready && writable |  |  | PasteLink |  |
+| `classic.paste-name` | Paste Name | Opens Paste Name and inserts the chosen name at the caret of what is being typed. The entry stays open. |  | block:grid && !mode:object && !mode:key-tips && !mode:enter && writable |  | F3 (view), F3 (editor) |  |  |
+| `classic.paste-no-borders` | Paste No Borders | Pastes the copied cells at the selection without their borders. | `{}` | block:grid && mode:ready && writable |  |  | PasteNoBorders |  |
+| `classic.paste-special` | Paste Special | Opens Paste Special for the copied cells: which part to paste, an arithmetic operation, skip blanks, transpose, or paste as links. |  | block:grid && mode:ready && writable |  | Ctrl+Alt+V (view), Ctrl+Alt+V (editor) | PasteSpecialDialog |  |
+| `classic.paste-transpose` | Paste Transpose | Pastes the copied cells at the selection with rows and columns swapped. | `{}` | block:grid && mode:ready && writable |  |  | PasteTranspose |  |
+| `classic.paste-values` | Paste Values | Pastes only the values of the copied cells at the selection. | `{}` | block:grid && mode:ready && writable |  | Ctrl+Shift+V (view) | PasteValues |  |
+| `classic.paste-values-number-formats` | Paste Values and Number Formatting | Pastes the values and number formats of the copied cells at the selection. | `{}` | block:grid && mode:ready && writable |  |  | PasteValuesAndNumberFormatting |  |
 | `classic.print-gridlines` | Print Gridlines | Prints the sheet's gridlines, or stops printing them. |  | block:grid && mode:ready && writable | print-gridlines |  | SheetPrintGridlines |  |
 | `classic.print-headings` | Print Headings | Prints the row and column headings, or stops printing them. |  | block:grid && mode:ready && writable | print-headings |  | SheetPrintHeadings |  |
-| `classic.print-preview` | Print… |  |  | block:print-preview && mode:ready |  | Ctrl+P (view) | PrintPreviewAndPrint |  |
+| `classic.print-preview` | Print… | Opens the print preview of the active sheet, from which it can be printed. |  | block:print-preview && mode:ready |  | Ctrl+P (view) | PrintPreviewAndPrint |  |
 | `classic.print-scale` | Print Scale | Scales the printed sheet to the percentage in the argument, 10 to 400. The argument more opens Page Setup. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | page-scale |  | PageScaleToFitScale |  |
-| `classic.print-selection` | Print Selection… |  |  | block:print-preview && mode:ready |  |  |  |  |
-| `classic.print-titles` | Print Titles |  |  | block:grid && mode:ready && writable |  |  | PrintTitles |  |
-| `classic.protect-sheet` | Protect Sheet |  |  | block:grid && mode:ready && writable | sheet-protected |  | SheetProtect |  |
-| `classic.protect-workbook` | Protect Workbook |  |  | block:grid && mode:ready && writable | structure-protected |  | ReviewRestrictEditing |  |
-| `classic.remove-page-break` | Remove Page Break |  |  | block:grid && mode:ready && writable |  |  | PageBreakRemove |  |
-| `classic.rename-scenario` | Rename a worksheet scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.replace` | Replace |  |  | block:grid && mode:ready && writable |  | Ctrl+H (view), Ctrl+H (editor) | ReplaceDialog |  |
-| `classic.reset-page-breaks` | Reset All Page Breaks |  |  | block:grid && mode:ready && writable |  |  | PageBreaksResetAll |  |
-| `classic.row-height` | Row Height |  |  | block:grid && mode:ready && writable |  |  | RowHeight |  |
-| `classic.save-scenario` | Save current values as a scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.scenarios` | Scenario Manager |  |  | block:grid && mode:ready |  |  | ScenarioManager |  |
-| `classic.select-all-sheets` | Select All Sheets |  |  | block:grid && mode:ready |  |  |  |  |
-| `classic.select-paste-special-values` | Select Values in Paste Special |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.set-print-area` | Set Print Area |  |  | block:grid && mode:ready && writable |  |  | PrintAreaSetPrintArea |  |
+| `classic.print-selection` | Print Selection… | Opens the print preview of the selected cells only. |  | block:print-preview && mode:ready |  |  |  |  |
+| `classic.print-titles` | Print Titles | Opens Page Setup on its Sheet tab, where the rows and columns to repeat are set. |  | block:grid && mode:ready && writable |  |  | PrintTitles |  |
+| `classic.protect-sheet` | Protect Sheet | Opens Protect Sheet for the active sheet. On a protected sheet it unprotects, asking for the password when there is one. |  | block:grid && mode:ready && writable | sheet-protected |  | SheetProtect |  |
+| `classic.protect-workbook` | Protect Workbook | Opens Protect Workbook for the workbook's structure. On a protected workbook it unprotects, asking for the password when there is one. |  | block:grid && mode:ready && writable | structure-protected |  | ReviewRestrictEditing |  |
+| `classic.remove-page-break` | Remove Page Break | Removes the page break at the one selected cell, row or column. |  | block:grid && mode:ready && writable |  |  | PageBreakRemove |  |
+| `classic.rename-scenario` | Rename a worksheet scenario | In the Scenario Manager, gives the chosen scenario the name typed there. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.replace` | Replace | Opens Replace above the grid. Replace changes the active cell's match and moves on; Replace All waits for review before anything changes. |  | block:grid && mode:ready && writable |  | Ctrl+H (view), Ctrl+H (editor) | ReplaceDialog |  |
+| `classic.reset-page-breaks` | Reset All Page Breaks | Removes every manual page break of the active sheet. |  | block:grid && mode:ready && writable |  |  | PageBreaksResetAll |  |
+| `classic.row-height` | Row Height | Opens Row Height on the height the selected rows share. OK gives them all one height; 0 hides them. |  | block:grid && mode:ready && writable |  |  | RowHeight |  |
+| `classic.save-scenario` | Save current values as a scenario | In the Scenario Manager, saves the current values of the changing cells as a scenario under the name typed there. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.scenarios` | Scenario Manager | Opens the Scenario Manager for the active sheet. |  | block:grid && mode:ready |  |  | ScenarioManager |  |
+| `classic.select-all-sheets` | Select All Sheets | Groups every visible worksheet, so that an edit reaches them all. With one sheet it groups nothing. |  | block:grid && mode:ready |  |  |  |  |
+| `classic.select-paste-special-values` | Select Values in Paste Special | With Paste Special open, picks its Values choice. Refused when the dialog is not open. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.set-print-area` | Set Print Area | Makes the selection the print area of the active sheet. |  | block:grid && mode:ready && writable |  |  | PrintAreaSetPrintArea |  |
 | `classic.set-tab-color` | Tab Color | Gives the sheet's tab the colour in the argument: #RRGGBB, or automatic for none. | `{"type":"string"}` | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.sheet-options` | Sheet Options |  |  | block:grid && mode:ready && writable |  |  | PageSetupSheetDialog |  |
-| `classic.show-detail-cells` | Show Detail |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.show-scenario` | Show a worksheet scenario |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.sort` | Sort |  |  | block:grid && mode:ready && writable |  |  | SortCustomExcel, SortDialog |  |
-| `classic.sort-ascending` | Sort Ascending |  |  | block:grid && mode:ready && writable |  |  | SortAscendingExcel |  |
-| `classic.sort-descending` | Sort Descending |  |  | block:grid && mode:ready && writable |  |  | SortDescendingExcel |  |
-| `classic.tab-color` | Tab Color |  |  | block:grid && mode:ready && writable |  |  | SheetTabColorMoreColorsDialog |  |
-| `classic.ungroup-cells` | Ungroup |  |  | block:grid && mode:ready && writable |  |  |  |  |
-| `classic.unhide-sheet` | Unhide |  |  | block:grid && mode:ready && writable |  |  | SheetUnhide |  |
-| `classic.unmerge-cells` | Unmerge Cells |  |  | block:grid && mode:ready && writable |  |  | UnmergeCells |  |
-| `classic.zoom` | Zoom |  |  | block:grid && mode:ready && writable |  |  | ZoomDialog |  |
+| `classic.sheet-options` | Sheet Options | Opens Page Setup on its Sheet tab. |  | block:grid && mode:ready && writable |  |  | PageSetupSheetDialog |  |
+| `classic.show-detail-cells` | Show Detail | Asks Rows or Columns, then shows the detail of the outline group that the selected range spans. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.show-scenario` | Show a worksheet scenario | In the Scenario Manager, puts the chosen scenario's values into the sheet. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.sort` | Sort | Opens Sort for the selected range: levels, a header row, case. The sorted rows wait for review before they are kept. |  | block:grid && mode:ready && writable |  |  | SortCustomExcel, SortDialog |  |
+| `classic.sort-ascending` | Sort Ascending | Sorts the selected rows by the active cell's column, smallest first. From one cell it opens Sort on the region around it. The result waits for review. |  | block:grid && mode:ready && writable |  |  | SortAscendingExcel |  |
+| `classic.sort-descending` | Sort Descending | Sorts the selected rows by the active cell's column, largest first. From one cell it opens Sort on the region around it. The result waits for review. |  | block:grid && mode:ready && writable |  |  | SortDescendingExcel |  |
+| `classic.tab-color` | Tab Color | Opens a color dialog for the tab of the active sheet. |  | block:grid && mode:ready && writable |  |  | SheetTabColorMoreColorsDialog |  |
+| `classic.ungroup-cells` | Ungroup | Asks Rows or Columns, then ungroups the rows or columns that the selected range spans. |  | block:grid && mode:ready && writable |  |  |  |  |
+| `classic.unhide-sheet` | Unhide | Opens Unhide, to pick a hidden sheet to show. |  | block:grid && mode:ready && writable |  |  | SheetUnhide |  |
+| `classic.unmerge-cells` | Unmerge Cells | Splits the merged cells in the selection. |  | block:grid && mode:ready && writable |  |  | UnmergeCells |  |
+| `classic.zoom` | Zoom | Opens the Zoom dialog for the active sheet. |  | block:grid && mode:ready && writable |  |  | ZoomDialog |  |
 | `clock.control` | Operate the workbook clock | Runs one action of a page's workbook clock part: Run, Pause, Step, Reset, or Rate with a value. The clock part's own buttons send it, with [document, part, action, value]. | `{}` | writable && !editing |  |  |  |  |
 | `deck.next-tip` | Next key tip | While key tips show, moves the focus to the next control that has one. |  | mode:key-tips |  | Tab (component), ArrowRight (component), ArrowDown (component) |  |  |
 | `deck.previous-tip` | Previous key tip | While key tips show, moves the focus to the previous control that has one. |  | mode:key-tips |  | Shift+Tab (component), ArrowLeft (component), ArrowUp (component) |  |  |
@@ -311,28 +311,28 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `file.replace-workbook` | Discard changes and open the selected workbook | Answers the question asked before an edited workbook is replaced: its changes are dropped and the other workbook opens. |  | !editing |  |  |  |  |
 | `file.save` | Save | Saves to the file the workbook came from. A browser page cannot and says so; Save As downloads a copy there. |  | mode:ready |  | Ctrl+S (view) | FileSave |  |
 | `file.save-as` | Save As | Saves under a name the person gives. In a browser page it downloads a copy. |  | mode:ready |  | F12 (view) | FileSaveAs |  |
-| `forms.add-cell` | Add selected cell to page |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.add-chart` | Add chart to App page |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.add-excerpt` | Add notebook excerpt |  |  | view:forms && writable |  |  |  |  |
-| `forms.add-prose` | Add report prose |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.add-scenario-picker` | Add scenario picker |  |  | view:forms && writable |  |  |  |  |
-| `forms.add-table` | Add table to App page |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.bind-annual-summary` | Bind annual summary range |  |  | view:forms && writable |  |  |  |  |
-| `forms.create` | Create App page |  |  | view:forms && writable |  |  |  |  |
-| `forms.discard-draft` | Discard App draft |  |  | view:forms |  |  |  |  |
-| `forms.keep-draft` | Keep App draft |  |  | view:forms && writable |  |  |  |  |
-| `forms.label-part` | Set control label |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.move-part-down` | Move control later |  |  | view:forms && writable |  |  |  |  |
-| `forms.move-part-up` | Move control earlier |  |  | view:forms && writable |  |  |  |  |
-| `forms.pick-cell` | Pick worksheet cell |  | `{}` | view:forms |  |  |  |  |
-| `forms.prefer-app` | Suggest App with this workbook |  |  | view:forms && writable |  |  |  |  |
-| `forms.prefer-classic` | Stop suggesting App with this workbook |  |  | view:forms && writable |  |  |  |  |
-| `forms.rebind-part` | Bind to selected cell |  |  | view:forms && writable |  |  |  |  |
-| `forms.remove-part` | Remove control |  |  | view:forms && writable |  |  |  |  |
-| `forms.select-part` | Select a control |  | `{}` | view:forms |  |  |  |  |
-| `forms.title` | Set page title |  | `{}` | view:forms && writable |  |  |  |  |
-| `forms.toggle-input` | Change input behaviour |  |  | view:forms && writable |  |  |  |  |
-| `forms.toggle-picker` | Classic Companion |  |  | view:forms |  |  |  |  |
+| `forms.add-cell` | Add selected cell to page | Adds a control for the selected cell to the App page, with the label given as the argument; or for the cell that the rail offers, given as an object. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.add-chart` | Add chart to App page | Adds the worksheet chart given as the argument to the App page. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.add-excerpt` | Add notebook excerpt | Adds the one selected range of Notebook output cells to the App page. |  | view:forms && writable |  |  |  |  |
+| `forms.add-prose` | Add report prose | Adds report text to the App page, given as text in the arguments. With bind_selected, {=value} in the text shows the active cell's result. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.add-scenario-picker` | Add scenario picker | Adds a scenario picker to the App page. |  | view:forms && writable |  |  |  |  |
+| `forms.add-table` | Add table to App page | Adds the worksheet table given as the argument to the App page. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.bind-annual-summary` | Bind annual summary range | Binds the chosen data frame's annual summary to the one selected range. |  | view:forms && writable |  |  |  |  |
+| `forms.create` | Create App page | Gives the workbook an empty App page. Refused when it already has one. |  | view:forms && writable |  |  |  |  |
+| `forms.discard-draft` | Discard App draft | Drops the drafted App page. |  | view:forms |  |  |  |  |
+| `forms.keep-draft` | Keep App draft | Saves the drafted App page into the workbook. |  | view:forms && writable |  |  |  |  |
+| `forms.label-part` | Set control label | Gives the chosen control the label in the argument. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.move-part-down` | Move control later | Moves the chosen control one place later in its layout. |  | view:forms && writable |  |  |  |  |
+| `forms.move-part-up` | Move control earlier | Moves the chosen control one place earlier in its layout. |  | view:forms && writable |  |  |  |  |
+| `forms.pick-cell` | Pick worksheet cell | Selects the worksheet cell given as the argument, from the Forms maker's worksheet beside the page. | `{}` | view:forms |  |  |  |  |
+| `forms.prefer-app` | Suggest App with this workbook | Makes the workbook suggest the App view to whoever opens it. |  | view:forms && writable |  |  |  |  |
+| `forms.prefer-classic` | Stop suggesting App with this workbook | Stops the workbook suggesting the App view. |  | view:forms && writable |  |  |  |  |
+| `forms.rebind-part` | Bind to selected cell | Binds the chosen input or value control to the selected cell. |  | view:forms && writable |  |  |  |  |
+| `forms.remove-part` | Remove control | Takes the chosen control off the App page. |  | view:forms && writable |  |  |  |  |
+| `forms.select-part` | Select a control | Chooses the control of the App page named in the argument, for the commands that change one control. | `{}` | view:forms |  |  |  |  |
+| `forms.title` | Set page title | Sets the title of the App page to the text given as the argument. | `{}` | view:forms && writable |  |  |  |  |
+| `forms.toggle-input` | Change input behaviour | Switches the App page between entering each input at once and holding inputs until Apply. Refused while input drafts are pending in App. |  | view:forms && writable |  |  |  |  |
+| `forms.toggle-picker` | Classic Companion | Shows a Classic worksheet beside the Forms maker, to pick cells from, or hides it. |  | view:forms |  |  |  |  |
 | `grid.add-selection` | Add cell to selection | Extends the selection to the cell given as the argument. | `{}` | block:grid && mode:ready |  |  |  |  |
 | `grid.add-selection-mode` | Add to Selection | Turns Add to Selection on or off. While it is on, the keys move a second range that is added to what is selected. |  | block:grid && mode:ready |  | Shift+F8 (view) |  |  |
 | `grid.align-bottom` | Bottom Align | Aligns the selected cells to the bottom. |  | block:grid && mode:ready && writable | vertical:bottom |  | AlignBottomExcel |  |
@@ -583,117 +583,117 @@ A browser and the system keep some chords for themselves, and those never reach 
 | `grid.zoom` | Zoom | Sets the zoom of the active sheet: a whole percentage from 10 to 400, as a number or as text with or without %. | `{"type":["string","number"]}` | block:grid && mode:ready && writable | zoom |  | ZoomClassic, ZoomCurrent100 |  |
 | `grid.zoom-in` | Zoom Worksheet In | Steps the zoom of the active sheet inward. |  | block:grid && mode:ready && writable | zoom |  |  |  |
 | `grid.zoom-out` | Zoom Worksheet Out | Steps the zoom of the active sheet outward. |  | block:grid && mode:ready && writable | zoom |  |  |  |
-| `inspector.atlas` | Toggle Sheet Atlas |  |  |  |  |  |  |  |
-| `inspector.audit-print` | Print audit |  |  | !editing |  | Ctrl+P (view) |  |  |
-| `inspector.back` | Previous inspected cell |  |  | !editing |  | Alt+ArrowLeft (view) |  |  |
-| `inspector.calculate-observed` | Calculate and record order |  |  |  |  |  |  |  |
-| `inspector.calculation` | Calculation |  |  |  |  |  |  |  |
-| `inspector.clear-capture` | Clear signal recording |  |  |  |  |  |  |  |
-| `inspector.clear-filter` | Clear Trace filter |  |  |  |  |  |  |  |
-| `inspector.close-export` | Close export |  |  |  |  |  |  |  |
-| `inspector.copy-evidence` | Copy evidence |  |  | !editing |  | Ctrl+Shift+C (view) |  |  |
-| `inspector.copy-report` | Copy report |  | `{}` |  |  |  |  |  |
-| `inspector.dependency-close` | Collapse dependency |  | `{}` | !editing && !mode:key-tips |  | ArrowLeft (component) |  |  |
-| `inspector.dependency-next` | Next dependency sibling |  | `{}` | !editing && !mode:key-tips |  | ArrowDown (component) |  |  |
-| `inspector.dependency-open` | Expand dependency |  | `{}` | !editing && !mode:key-tips |  | ArrowRight (component) |  |  |
-| `inspector.dependency-previous` | Previous dependency sibling |  | `{}` | !editing && !mode:key-tips |  | ArrowUp (component) |  |  |
-| `inspector.dependency-reveal` | Reveal dependency source |  | `{}` | !editing && !mode:key-tips |  | Enter (component) |  |  |
-| `inspector.dependency-toggle` | Toggle dependency branch |  | `{}` | !editing && !mode:key-tips |  |  |  |  |
-| `inspector.dependents` | Dependents |  |  |  |  |  |  |  |
-| `inspector.details` | Cell details |  |  |  |  |  |  |  |
-| `inspector.dock` | Inspector panel |  |  |  |  |  |  |  |
-| `inspector.dock-side` | Move Inspector panel |  |  |  |  |  |  |  |
-| `inspector.enlarge` | Enlarge Inspector |  |  |  |  |  |  |  |
-| `inspector.filter` | Show rows from Trace |  | `{}` |  |  |  |  |  |
-| `inspector.filter-page` | Change Trace rows |  | `{}` |  |  |  |  |  |
-| `inspector.full-dossier` | Full Workbook Audit Dossier |  |  |  |  |  |  |  |
-| `inspector.inspect-pivot` | Inspect PivotTable cache |  | `{}` |  |  |  |  |  |
-| `inspector.live` | Live |  |  |  |  |  |  |  |
-| `inspector.note-put` | Save finding |  | `{}` | !editing && writable |  |  |  |  |
-| `inspector.notes` | Inspector notes |  |  |  |  |  |  |  |
-| `inspector.overview` | Overview |  |  |  |  |  |  |  |
-| `inspector.pause-capture` | Pause signal capture |  |  |  |  |  |  |  |
-| `inspector.pin-signal` | Watch selected cell |  |  |  |  |  |  |  |
-| `inspector.precedents` | Precedents |  |  |  |  |  |  |  |
-| `inspector.print-report` | Print report |  | `{}` |  |  |  |  |  |
-| `inspector.record` | Record signal |  |  |  |  |  |  |  |
-| `inspector.refresh-pivot` | Refresh PivotTable |  | `{}` | writable && !editing |  | Alt+F5 (view) |  |  |
-| `inspector.repair` | Preview single-cell repair |  | `{}` | !editing && writable |  |  |  |  |
-| `inspector.repair-run` | Preview matching formula repairs |  | `{}` | !editing && writable |  |  |  |  |
-| `inspector.replay` | Replay signal |  | `{}` |  |  |  |  |  |
-| `inspector.reveal` | Reveal source |  | `{}` |  |  |  |  |  |
-| `inspector.trace` | Trace contributions |  |  | !editing |  | Alt+Shift+T (view) |  |  |
-| `inspector.trace.visibility` | Set Trace panel visibility |  | `{}` | !editing |  |  |  |  |
-| `inspector.watch-topic` | Watch RTD topic |  | `{}` |  |  |  |  |  |
+| `inspector.atlas` | Toggle Sheet Atlas | Opens the Sheet Dependency Atlas in the Inspector, or closes it. |  |  |  |  |  |  |
+| `inspector.audit-print` | Print audit | Gathers the evidence for the selected source as a report to print. The Inspector must be on show. |  | !editing |  | Ctrl+P (view) |  |  |
+| `inspector.back` | Previous inspected cell | Selects the cell that was inspected before the last Reveal, in the same workbook. |  | !editing |  | Alt+ArrowLeft (view) |  |  |
+| `inspector.calculate-observed` | Calculate and record order | Asks the workbook to calculate and record the order in which cells were calculated. |  |  |  |  |  |  |
+| `inspector.calculation` | Calculation | Shows the Inspector's Calculation tab. Opens the panel when it is not on show. |  |  |  |  |  |  |
+| `inspector.clear-capture` | Clear signal recording | Clears what was recorded for the watched signal. |  |  |  |  |  |  |
+| `inspector.clear-filter` | Clear Trace filter | Closes the list of rows opened from the trace. |  |  |  |  |  |  |
+| `inspector.close-export` | Close export | Closes the open evidence report. |  |  |  |  |  |  |
+| `inspector.copy-evidence` | Copy evidence | Gathers the evidence for the selected source, to copy as text. The Inspector must be on show. |  | !editing |  | Ctrl+Shift+C (view) |  |  |
+| `inspector.copy-report` | Copy report | Copies the report text given as the argument to the clipboard. | `{}` |  |  |  |  |  |
+| `inspector.dependency-close` | Collapse dependency | In the dependency tree, closes the branch at the focus; on a closed one it moves to its parent. | `{}` | !editing && !mode:key-tips |  | ArrowLeft (component) |  |  |
+| `inspector.dependency-next` | Next dependency sibling | In the dependency tree, moves to the next entry on the same level. | `{}` | !editing && !mode:key-tips |  | ArrowDown (component) |  |  |
+| `inspector.dependency-open` | Expand dependency | In the dependency tree, opens the branch at the focus; on an open branch it moves to its first entry. | `{}` | !editing && !mode:key-tips |  | ArrowRight (component) |  |  |
+| `inspector.dependency-previous` | Previous dependency sibling | In the dependency tree, moves to the entry before on the same level. | `{}` | !editing && !mode:key-tips |  | ArrowUp (component) |  |  |
+| `inspector.dependency-reveal` | Reveal dependency source | In the dependency tree, goes to the source of the entry at the focus. | `{}` | !editing && !mode:key-tips |  | Enter (component) |  |  |
+| `inspector.dependency-toggle` | Toggle dependency branch | In the dependency tree, opens or closes the branch at the focus, or the one named in the argument. | `{}` | !editing && !mode:key-tips |  |  |  |  |
+| `inspector.dependents` | Dependents | Shows the Inspector's Dependents tab: what reads the inspected cell. Opens the panel when it is not on show. |  |  |  |  |  |  |
+| `inspector.details` | Cell details | Opens the cell details in the Inspector, or closes them. |  |  |  |  |  |  |
+| `inspector.dock` | Inspector panel | Opens the Inspector as a panel beside the view, or closes that panel. |  |  |  |  |  |  |
+| `inspector.dock-side` | Move Inspector panel | Moves the Inspector panel to the other side; opens it on the right when it is closed. |  |  |  |  |  |  |
+| `inspector.enlarge` | Enlarge Inspector | Switches to the Inspector view, which fills the stage. |  |  |  |  |  |  |
+| `inspector.filter` | Show rows from Trace | Lists the rows behind one line of the contributions trace. The arguments name the inspected cell and the line; refused when the inspected cell changed. | `{}` |  |  |  |  |  |
+| `inspector.filter-page` | Change Trace rows | Shows the trace's rows from the offset given as the argument. | `{}` |  |  |  |  |  |
+| `inspector.full-dossier` | Full Workbook Audit Dossier | Widens the open report to the Full Workbook Audit Dossier. |  |  |  |  |  |  |
+| `inspector.inspect-pivot` | Inspect PivotTable cache | Shows the cache of the PivotTable at the cell given as the argument, or hides it when it is the one on show. | `{}` |  |  |  |  |  |
+| `inspector.live` | Live | Shows the Inspector's Live tab, for live sources. Opens the panel when it is not on show. |  |  |  |  |  |  |
+| `inspector.note-put` | Save finding | Saves a finding about the inspected cell, new or changed, with the workbook's presentation. Refused when the cell or the workbook changed since the note was opened, or the text is empty. | `{}` | !editing && writable |  |  |  |  |
+| `inspector.notes` | Inspector notes | Opens the Inspector's notes, or closes them. |  |  |  |  |  |  |
+| `inspector.overview` | Overview | Shows the Inspector's Overview tab, opening the Inspector panel on the right when it is not on show. |  |  |  |  |  |  |
+| `inspector.pause-capture` | Pause signal capture | Pauses the recording of the watched signal. What was recorded stays. |  |  |  |  |  |  |
+| `inspector.pin-signal` | Watch selected cell | Chooses the active cell as the signal that the Live tab watches. |  |  |  |  |  |  |
+| `inspector.precedents` | Precedents | Shows the Inspector's Precedents tab: what the inspected cell reads. Opens the panel when it is not on show. |  |  |  |  |  |  |
+| `inspector.print-report` | Print report | Prints the report text given as the argument. | `{}` |  |  |  |  |  |
+| `inspector.record` | Record signal | Starts recording the watched signal; with none chosen it takes the active cell. |  |  |  |  |  |  |
+| `inspector.refresh-pivot` | Refresh PivotTable | Refreshes the PivotTable at the active cell, or the one named in the arguments with the revision it was read at. | `{}` | writable && !editing |  | Alt+F5 (view) |  |  |
+| `inspector.repair` | Preview single-cell repair | Proposes replacing the formula of the inspected cell: the arguments give the cell, the formula it has, the new one and the revision. The change waits for review. | `{}` | !editing && writable |  |  |  |  |
+| `inspector.repair-run` | Preview matching formula repairs | Proposes the same formula replacement for the run of matching formulas given in the arguments. The change waits for review. | `{}` | !editing && writable |  |  |  |  |
+| `inspector.replay` | Replay signal | Shows the recorded sample at the position given as the argument; with no position it returns to the present. | `{}` |  |  |  |  |  |
+| `inspector.reveal` | Reveal source | Selects the cell given as the argument and remembers where the selection was, for Back. | `{}` |  |  |  |  |  |
+| `inspector.trace` | Trace contributions | Shows how the inspected cell's value is made up, on the Precedents tab. Opens the panel when it is not on show. |  | !editing |  | Alt+Shift+T (view) |  |  |
+| `inspector.trace.visibility` | Set Trace panel visibility | With the argument true, shows the contributions trace; with false, closes the Inspector panel when the trace is what it shows. | `{}` | !editing |  |  |  |  |
+| `inspector.watch-topic` | Watch RTD topic | Chooses the RTD topic given in the arguments as the signal that the Live tab watches. | `{}` |  |  |  |  |  |
 | `macro.review` | Run macro… | Opens the macro card on a procedure, to be reviewed before it runs. The argument is Module.Procedure, or null to ask for one. | `{"type":["null","string"]}` | !editing |  |  |  |  |
-| `map.back` | Zoom out of map |  |  | view:map && mode:ready |  | - (view) |  |  |
-| `map.companion` | Classic companion |  |  | view:map |  | Ctrl+Alt+0 (view), Alt+Shift+0 (view) |  |  |
-| `map.connections` | Show connections list |  |  | view:map |  |  |  |  |
-| `map.drill` | Drill into map |  |  | view:map && mode:ready |  | Enter (view), + (view) |  |  |
-| `map.expand-all` | Expand all formulas |  |  | view:map |  |  |  |  |
-| `map.inventory` | Show sheet inventory |  |  | view:map |  |  |  |  |
-| `map.node-page` | Page through map items |  | `{}` | view:map |  |  |  |  |
-| `map.open` | Open map scope |  | `{}` | view:map |  |  |  |  |
-| `map.replace` | Preview port rewire |  | `{}` | view:map && mode:ready && writable |  |  |  |  |
-| `map.rewire` | Choose formula operand |  |  | view:map && mode:ready && writable |  | W (view) |  |  |
-| `map.select` | Select worksheet cell |  | `{}` | view:map |  |  |  |  |
-| `map.wire-page` | Page through connections |  | `{}` | view:map |  |  |  |  |
-| `notebook.add-chart` | Add linked chart |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.add-control` | Add linked input |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.anchor-reference` | Cycle reference anchors |  | `{}` | view:notebook && editing && writable |  | F4 (view) |  |  |
-| `notebook.author` | Add formula |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.author-columns` | Set array lane width |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.author-lambda` | Define function |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.blank` | Blank notebook |  | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.cancel-formula` | Cancel new formula |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.cancel-function` | Cancel new function |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.cancel-prose` | Cancel Markdown edit |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.chart-sheet` | Choose chart worksheet |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.code` | Convert cell to formula |  | `{}` | view:notebook && mode:notebook-command && writable |  | Y (view) |  |  |
-| `notebook.complete` | Show formula completions |  | `{}` | view:notebook && editing && writable |  | Ctrl+Space (view) |  |  |
-| `notebook.copy` | Copy cell |  | `{}` | view:notebook && mode:notebook-command |  | C (view) |  |  |
-| `notebook.cut` | Cut cell |  | `{}` | view:notebook && mode:notebook-command && writable |  | X (view) |  |  |
-| `notebook.delete` | Delete cell |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.delete-key` | Delete cell (press D twice) |  | `{}` | view:notebook && mode:notebook-command && writable |  | D (view) |  |  |
-| `notebook.draft` | Draft from workbook structure |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.edit` | Edit cell |  | `{}` | view:notebook && mode:notebook-command && writable |  | Enter (view), F2 (view) |  |  |
-| `notebook.evaluate-part` | Evaluate formula selection |  | `{}` | view:notebook && editing && writable |  | F9 (view) |  |  |
-| `notebook.focus` | Focus notebook cell |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.fold` | Fold or unfold output |  | `{}` | view:notebook && mode:notebook-command && writable |  | O (view) |  |  |
-| `notebook.follow-source` | Go to workbook source |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.insert-above` | Insert formula slot above |  | `{}` | view:notebook && mode:notebook-command && writable |  | A (view) |  |  |
-| `notebook.insert-below` | Insert formula slot below |  | `{}` | view:notebook && mode:notebook-command && writable |  | B (view) |  |  |
-| `notebook.inserter` | Open or close block inserter |  | `{}` | view:notebook && mode:notebook-command && writable |  | / (view) |  |  |
-| `notebook.jump` | Go to an inline value source |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.keep` | Keep notebook draft |  | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.layout` | Switch Vertical or Pipeline layout |  | `{}` | view:notebook && writable |  | Alt+P (view) |  |  |
-| `notebook.lines` | Toggle line numbers |  | `{}` | view:notebook && mode:notebook-command && writable |  | L (view) |  |  |
-| `notebook.link` | Start with selected cells |  | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.markdown` | Convert cell to Markdown |  | `{}` | view:notebook && mode:notebook-command && writable |  | M (view) |  |  |
-| `notebook.move-down` | Move cell down |  | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowDown (view) |  |  |
-| `notebook.move-lane` | Review spill lane move |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.move-obstruction` | Review spill obstruction move |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.move-up` | Move cell up |  | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowUp (view) |  |  |
-| `notebook.name-output` | Name formula output |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.new-formula` | New formula |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.new-function` | New function |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.next` | Next cell |  | `{}` | view:notebook && mode:notebook-command |  | ArrowDown (view), J (view) |  |  |
-| `notebook.paste` | Paste cell below |  | `{}` | view:notebook && mode:notebook-command && writable |  | V (view) |  |  |
-| `notebook.previous` | Previous cell |  | `{}` | view:notebook && mode:notebook-command |  | ArrowUp (view), K (view) |  |  |
-| `notebook.prose-above` | Insert Markdown above |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.prose-below` | Insert Markdown below |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.reveal` | Reveal cell in Classic |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.revert` | Revert cell |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.rows-limit` | Change rows per page |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.rows-page` | Show another page of rows |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.rows-sort` | Sort the displayed rows |  | `{}` | view:notebook |  |  |  |  |
-| `notebook.run` | Run cell |  | `{}` | view:notebook && editing && writable |  | Ctrl+Enter (view) |  |  |
-| `notebook.run-all` | Run all held drafts |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.run-insert` | Run and insert below |  | `{}` | view:notebook && editing && writable |  | Alt+Enter (view) |  |  |
-| `notebook.run-next` | Run and advance |  | `{}` | view:notebook && editing && writable |  | Shift+Enter (view) |  |  |
-| `notebook.save-prose` | Save Markdown |  | `{}` | view:notebook && writable |  |  |  |  |
-| `notebook.set-control` | Change linked input |  | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
-| `notebook.tree` | Toggle expression structure |  | `{}` | view:notebook |  |  |  |  |
+| `map.back` | Zoom out of map | Goes one level out in the map, or closes the choice of a formula's reference when that is open. |  | view:map && mode:ready |  | - (view) |  |  |
+| `map.companion` | Classic companion | Shows a Classic worksheet beside the map, or hides it. |  | view:map |  | Ctrl+Alt+0 (view), Alt+Shift+0 (view) |  |  |
+| `map.connections` | Show connections list | Shows the list of connections in the map, or hides it. |  | view:map |  |  |  |  |
+| `map.drill` | Drill into map | Goes one level deeper in the map: from the workbook to the active sheet, then to the selected block, then to an excerpt around the active cell. |  | view:map && mode:ready |  | Enter (view), + (view) |  |  |
+| `map.expand-all` | Expand all formulas | Shows every formula of the map in full. |  | view:map |  |  |  |  |
+| `map.inventory` | Show sheet inventory | Shows the sheet inventory in the map, or hides it. |  | view:map |  |  |  |  |
+| `map.node-page` | Page through map items | Shows the page of map items given as the argument. | `{}` | view:map |  |  |  |  |
+| `map.open` | Open map scope | Shows the map at the scope given as the argument: the workbook, a sheet, a block of cells or a small excerpt. For a sheet or a block the selection goes there too. | `{}` | view:map |  |  |  |  |
+| `map.replace` | Preview port rewire | Proposes replacing one reference in the selected formula with another, as the arguments say. The change waits for review. | `{}` | view:map && mode:ready && writable |  |  |  |  |
+| `map.rewire` | Choose formula operand | For the one selected formula cell, opens the choice of a reference to rewire, or closes it. |  | view:map && mode:ready && writable |  | W (view) |  |  |
+| `map.select` | Select worksheet cell | Selects the worksheet cell given as the argument. | `{}` | view:map |  |  |  |  |
+| `map.wire-page` | Page through connections | Shows the page of connections given as the argument. | `{}` | view:map |  |  |  |  |
+| `notebook.add-chart` | Add linked chart | Adds a block that shows a chart of the workbook, named in the argument. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.add-control` | Add linked input | Adds a linked input to the Notebook: a label, the address of one cell and the kind of control, given as arguments. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.anchor-reference` | Cycle reference anchors | While editing a formula, cycles the reference at the caret through its absolute and relative forms. | `{}` | view:notebook && editing && writable |  | F4 (view) |  |  |
+| `notebook.author` | Add formula | Adds the formula typed in the new formula form, at the place the workbook offers for it. The text must begin with =. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.author-columns` | Set array lane width | In the new formula form, sets how many columns are kept free for the formula's result. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.author-lambda` | Define function | Defines a function: adds a Notebook cell for it below the chosen one, with the name and formula given as arguments. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.blank` | Blank notebook | Starts the workbook's Notebook with no cells. | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.cancel-formula` | Cancel new formula | Closes the new formula form without adding anything. | `{}` | view:notebook |  |  |  |  |
+| `notebook.cancel-function` | Cancel new function | Closes the new function form without adding anything. | `{}` | view:notebook |  |  |  |  |
+| `notebook.cancel-prose` | Cancel Markdown edit | Closes the Markdown editor without saving. | `{}` | view:notebook |  |  |  |  |
+| `notebook.chart-sheet` | Choose chart worksheet | In the open block inserter, picks the worksheet whose charts are offered. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.code` | Convert cell to formula | Turns the chosen cell into a formula cell, or an empty slot when it has no worksheet source. | `{}` | view:notebook && mode:notebook-command && writable |  | Y (view) |  |  |
+| `notebook.complete` | Show formula completions | While editing a formula, shows the completions for what is being typed. | `{}` | view:notebook && editing && writable |  | Ctrl+Space (view) |  |  |
+| `notebook.copy` | Copy cell | Copies the chosen Notebook cell, for a paste in this Notebook. | `{}` | view:notebook && mode:notebook-command |  | C (view) |  |  |
+| `notebook.cut` | Cut cell | Cuts the chosen Notebook cell: takes it out and keeps it for a paste. | `{}` | view:notebook && mode:notebook-command && writable |  | X (view) |  |  |
+| `notebook.delete` | Delete cell | Deletes the chosen cell from the Notebook. A worksheet cell or name that the Notebook itself made for it is cleared too. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.delete-key` | Delete cell (press D twice) | Deletes the chosen cell on the second press in a row; the first press only arms it. | `{}` | view:notebook && mode:notebook-command && writable |  | D (view) |  |  |
+| `notebook.draft` | Draft from workbook structure | Reads the workbook's formulas and shows a draft Notebook made from them. Nothing is saved until it is kept. | `{}` | view:notebook |  |  |  |  |
+| `notebook.edit` | Edit cell | Starts editing the chosen cell: its formula, its Markdown, or the new formula form for an empty slot. A linked range is edited on its worksheet. | `{}` | view:notebook && mode:notebook-command && writable |  | Enter (view), F2 (view) |  |  |
+| `notebook.evaluate-part` | Evaluate formula selection | While editing a formula, replaces the selected part with its value. | `{}` | view:notebook && editing && writable |  | F9 (view) |  |  |
+| `notebook.focus` | Focus notebook cell | Chooses the Notebook cell named in the argument. | `{}` | view:notebook |  |  |  |  |
+| `notebook.fold` | Fold or unfold output | Folds the output of the chosen cell, or unfolds it. | `{}` | view:notebook && mode:notebook-command && writable |  | O (view) |  |  |
+| `notebook.follow-source` | Go to workbook source | Goes to the source given as the argument: the Notebook cell bound to it when there is one, otherwise the place in the workbook. | `{}` | view:notebook |  |  |  |  |
+| `notebook.insert-above` | Insert formula slot above | Adds an empty formula slot above the chosen cell. | `{}` | view:notebook && mode:notebook-command && writable |  | A (view) |  |  |
+| `notebook.insert-below` | Insert formula slot below | Adds an empty formula slot below the chosen cell. | `{}` | view:notebook && mode:notebook-command && writable |  | B (view) |  |  |
+| `notebook.inserter` | Open or close block inserter | Opens the block inserter of the Notebook, or closes it. | `{}` | view:notebook && mode:notebook-command && writable |  | / (view) |  |  |
+| `notebook.jump` | Go to an inline value source | Goes to the address given as the argument, the source of a value shown in the text. | `{}` | view:notebook |  |  |  |  |
+| `notebook.keep` | Keep notebook draft | Saves the draft as the workbook's Notebook. When the workbook changed since the draft was read, it reads again and asks for a second look first. | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.layout` | Switch Vertical or Pipeline layout | Switches the Notebook between the Vertical and the Pipeline layout. | `{}` | view:notebook && writable |  | Alt+P (view) |  |  |
+| `notebook.lines` | Toggle line numbers | Shows or hides line numbers in the chosen cell. | `{}` | view:notebook && mode:notebook-command && writable |  | L (view) |  |  |
+| `notebook.link` | Start with selected cells | Puts the selected cells, and what they read directly, into the Notebook. | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.markdown` | Convert cell to Markdown | Turns the chosen cell into a Markdown cell. | `{}` | view:notebook && mode:notebook-command && writable |  | M (view) |  |  |
+| `notebook.move-down` | Move cell down | Moves the chosen cell one place down in the Notebook. | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowDown (view) |  |  |
+| `notebook.move-lane` | Review spill lane move | Proposes moving a spilling formula to another place. The arguments name its cell and where it goes; the move waits for review. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.move-obstruction` | Review spill obstruction move | Proposes moving a cell that blocks a spilled result out of the way. The arguments name the formula's cell, the blocking cell and where it goes; the move waits for review. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.move-up` | Move cell up | Moves the chosen cell one place up in the Notebook. | `{}` | view:notebook && mode:notebook-command && writable |  | Alt+ArrowUp (view) |  |  |
+| `notebook.name-output` | Name formula output | Gives the result of the chosen formula a defined name, when the Notebook placed that formula's cell. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.new-formula` | New formula | Opens the form for a new formula in the Notebook. Refused while another change is in progress. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.new-function` | New function | Opens the form for a new function in the Notebook. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.next` | Next cell | Chooses the next Notebook cell and scrolls to it. | `{}` | view:notebook && mode:notebook-command |  | ArrowDown (view), J (view) |  |  |
+| `notebook.paste` | Paste cell below | Puts the copied or cut Notebook cell below the chosen one. | `{}` | view:notebook && mode:notebook-command && writable |  | V (view) |  |  |
+| `notebook.previous` | Previous cell | Chooses the Notebook cell before and scrolls to it. | `{}` | view:notebook && mode:notebook-command |  | ArrowUp (view), K (view) |  |  |
+| `notebook.prose-above` | Insert Markdown above | Adds an empty Markdown cell above the chosen cell. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.prose-below` | Insert Markdown below | Adds an empty Markdown cell below the chosen cell. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.reveal` | Reveal cell in Classic | Switches to the Classic view and goes to the worksheet source of the cell named in the argument. | `{}` | view:notebook |  |  |  |  |
+| `notebook.revert` | Revert cell | Throws away the formula change that was not yet entered, for the chosen cell or the cell named in the argument. | `{}` | view:notebook |  |  |  |  |
+| `notebook.rows-limit` | Change rows per page | Switches the table output of the cell named in the argument between 20 and 200 rows a page. | `{}` | view:notebook |  |  |  |  |
+| `notebook.rows-page` | Show another page of rows | Shows the rows of a table output from the offset given; the arguments name the cell and the offset. | `{}` | view:notebook |  |  |  |  |
+| `notebook.rows-sort` | Sort the displayed rows | Sorts the rows shown in a table output by the column given; again on the same column reverses the order. The worksheet is not sorted. | `{}` | view:notebook |  |  |  |  |
+| `notebook.run` | Run cell | Enters the formula being edited. | `{}` | view:notebook && editing && writable |  | Ctrl+Enter (view) |  |  |
+| `notebook.run-all` | Run all held drafts | Enters, one after another, every formula of the Notebook that was changed and not yet entered. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.run-insert` | Run and insert below | Enters the formula being edited and adds an empty slot below. In a formula of several lines it adds a line instead. | `{}` | view:notebook && editing && writable |  | Alt+Enter (view) |  |  |
+| `notebook.run-next` | Run and advance | Enters the formula being edited and chooses the next cell, or adds an empty slot after the last. | `{}` | view:notebook && editing && writable |  | Shift+Enter (view) |  |  |
+| `notebook.save-prose` | Save Markdown | Saves the Markdown given in the arguments into the cell they name, and closes its editor. | `{}` | view:notebook && writable |  |  |  |  |
+| `notebook.set-control` | Change linked input | Enters a value into the cell of a linked input. The arguments name the input and the value. | `{}` | view:notebook && mode:notebook-command && writable |  |  |  |  |
+| `notebook.tree` | Toggle expression structure | Shows the structure of the chosen formula, or of the cell named in the argument, or hides it again. | `{}` | view:notebook |  |  |  |  |
 | `page.apply-inputs` | Apply page inputs | Writes all drafted inputs of a page together. | `{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"}` | writable |  |  |  |  |
 | `page.commit-input` | Apply this page input | Writes one drafted input of a page to its cell. | `{"additionalProperties":false,"properties":{"place":{"type":"string"},"source":{"type":"object"}},"required":["place","source"],"type":"object"}` | writable |  |  |  |  |
 | `page.discard-inputs` | Discard page input drafts | Drops the drafts of a page. | `{"additionalProperties":false,"properties":{"place":{"type":"string"}},"required":["place"],"type":"object"}` |  |  |  |  |  |
