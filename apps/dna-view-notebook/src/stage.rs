@@ -24,17 +24,11 @@ pub(super) fn mount(state: State) -> impl IntoView {
                 Err(message) => view! { <p role="status">{message}</p> }.into_any(),
                 Ok(None) => first_visit(state).into_any(),
                 Ok(Some(_)) => view! {
-                    <nav class="dna-notebook-tools" aria-label="Notebook commands">
-                        {button(state.session, "notebook.link", "Link selection")}
-                        {button(state.session, "notebook.new-formula", "New formula")}
-                        {button(state.session, "notebook.new-function", "New function")}
-                        {button(state.session, "notebook.prose-below", "Add Markdown")}
-                        {button(state.session, "notebook.inserter", "Insert block")}
-                        {button(state.session, "notebook.layout", "Vertical / Pipeline")}
-                        <Show when=move || { state.session.held_edits() > 0 }>
+                    <Show when=move || { state.session.held_edits() > 0 }>
+                        <div class="dna-notebook-tools">
                             {button(state.session, "notebook.run-all", "Run all held drafts")}
-                        </Show>
-                    </nav>
+                        </div>
+                    </Show>
                     {move || state.linked.get()
                         .filter(|(book, _)| state.session.stamp().is_some_and(|stamp| stamp.workbook == *book))
                         .map(|(_, said)| notes(said))}
@@ -45,7 +39,7 @@ pub(super) fn mount(state: State) -> impl IntoView {
                             children=move |id| item_card(state, readings, id) />
                     </div>
                     <Show when=move || chain.get().is_some_and(|chain| chain.cells.is_empty())>
-                        <p>"Add a formula or link a worksheet cell."</p>
+                        <p>"Add a formula or Markdown, or link a worksheet cell, from the toolbar above."</p>
                     </Show>
                 }.into_any(),
             }}
@@ -62,11 +56,8 @@ fn first_visit(state: State) -> impl IntoView {
                 {button(state.session, "notebook.link", "Start with selected cells")}
                 {button(state.session, "notebook.draft", "Draft from workbook structure")}
                 {button(state.session, "notebook.blank", "Blank notebook")}
-                {button(state.session, "notebook.new-formula", "New formula")}
-                {button(state.session, "notebook.prose-below", "Add Markdown")}
-                {button(state.session, "notebook.new-function", "New function")}
-                {button(state.session, "notebook.inserter", "Insert block")}
             </div>
+            <p>"Or add the first formula or Markdown from the toolbar above."</p>
             {move || drafted(state)}
         </div>
     }
