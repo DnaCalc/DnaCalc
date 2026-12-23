@@ -150,6 +150,11 @@ impl WireSession {
         self.host.advance()
     }
 
+    /// Advances the calculation by at most `formulas` evaluations; returns whether more work remains.
+    pub fn advance_at_most(&self, formulas: usize) -> bool {
+        self.host.advance_at_most(formulas)
+    }
+
     /// Advances the local model clock by `elapsed`; returns whether any RTD value changed.
     pub fn advance_model_clock(&self, elapsed: Duration) -> bool {
         self.host.advance_model_clock(elapsed)

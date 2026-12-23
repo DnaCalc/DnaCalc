@@ -1006,7 +1006,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "https://dnacalc.app/index.html".to_owned()
     };
     app.web.navigate(&target)?;
-    let timer = ThreadTimer::start(TICK_ID, TICK_MS);
+    let timer = ThreadTimer::start(TICK_ID, TICK_MS)?;
     // The loop ends when the window is closed.
     run_message_loop(
         || calc_platform_desktop::client_size(frame).is_none(),

@@ -145,6 +145,23 @@ impl Page {
         }
     }
 
+    /// Carries packets both ways, and leaves the calculation where it is.
+    pub fn settle_page_only(&self) {
+        loop {
+            let request = self.sent.borrow_mut().pop_front();
+            let packets = match request {
+                Some(packet) => vec![self.port.handle(packet)],
+                None => self.port.next_packets().unwrap(),
+            };
+            if packets.is_empty() {
+                return;
+            }
+            for packet in packets {
+                self.session.deliver(packet);
+            }
+        }
+    }
+
     pub fn at(&self, row: u32, column: u32) -> Key {
         Key(self.sheet.0, self.sheet.1, row, column)
     }

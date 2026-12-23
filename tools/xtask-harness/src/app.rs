@@ -228,6 +228,7 @@ pub static APPS: [App; 2] = [
             "apps/dna-calc-preview/web/extension-worker.js",
             "apps/dna-calc-preview/web/form-carrier.js",
             "apps/dna-calc-preview/web/calcforms.js",
+            "apps/dna-calc-preview/web/own-forms.js",
             "apps/dna-calc-preview/web/userform.js",
             "crates/calc-js-host/src/browser_worker.js",
         ],

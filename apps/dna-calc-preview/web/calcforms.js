@@ -1,5 +1,5 @@
 // A form of the CalcForms library in the page. The workbook's runtime decides everything and sends
-// the form as a list of drawing steps (calc-vba, calcforms/drawing.rs); this draws them on a canvas
+// the form as a list of drawing steps (crates/calc-form-drawing); this draws them on a canvas
 // and sends back the mouse and the keys. Positions are in points.
 (function () {
   "use strict";
@@ -298,6 +298,12 @@
   }
   var nextRow = 0;
 
+  // The browser's name for each fmMousePointer.
+  var POINTERS = {
+    2: "crosshair", 3: "text", 6: "nesw-resize", 7: "ns-resize", 8: "nwse-resize", 9: "ew-resize", 10: "n-resize",
+    11: "wait", 12: "not-allowed", 13: "progress", 14: "help", 15: "move"
+  };
+
   // A canvas in the window's client area, whose input goes to `send` one turn of the runtime at a time.
   function open(client, label, send) {
     var canvas = document.createElement("canvas");
@@ -379,6 +385,7 @@
 
     return {
       describe: reader.describe,
+      point: function (pointer) { canvas.style.cursor = POINTERS[pointer] || "default"; },
       draw: function (state) { take(state.pictures); shown = state; show(state); }
     };
     function show(state) {
@@ -393,5 +400,5 @@
     }
   }
 
-  window.__dnacalcCalcForms = { letterWidths: letterWidths, open: open };
+  window.__dnacalcCalcForms = { letterWidths: letterWidths, open: open, draw: draw };
 })();

@@ -166,6 +166,81 @@ fn classic_typing_ahead_of_a_slow_carrier_loses_no_key_and_lands_each_entry_in_i
     }
 }
 
+/// Native-only: holds a real workbook carrier's packets.
+///
+/// Govert, 2026-12-23: after F9 in manual calculation the status bar stayed on "Calculate" and "Worksheet window is
+/// incomplete". The Windows program had sent the update of a finished calculation ahead of its cells.
+#[test]
+fn a_manual_calculation_shows_as_finished_when_its_cells_arrive_after_their_frame() {
+    use calc_host::value::GridArea;
+    use calc_skin::{Message, Provenance};
+
+    let mut book = HostSession::open(
+        Arc::new(MemorySource::new(blank_package())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    book.set_calculation_budget(calc_host::WorkBudget::evaluations(8));
+    let sheet = Sheet::of(book.host().sheets()[0].id());
+    let key = |row, column| Key(sheet.0, sheet.1, row, column);
+    let cell = |row, column| key(row, column).cell().unwrap();
+    for intent in [
+        SkinIntent::SetCalcMode(calc_host::CalcMode::Manual),
+        SkinIntent::EnterCell { at: cell(1, 1), text: "1".into() },
+        SkinIntent::EnterCell { at: cell(1, 2), text: "=$A$1*ROW()".into() },
+        SkinIntent::Copy {
+            from: GridArea::cell(cell(1, 2)),
+            to: GridArea::new(cell(1, 2), cell(200, 2)).unwrap(),
+            cut: false,
+        },
+    ] {
+        assert!(book.dispatch(intent).accepted());
+    }
+    let page = Page::from_workbook(book);
+    let status = page.session.following::<query::CalcState>();
+    let cells = page.session.following::<query::Cells>();
+    let window = || Some(query::Cells { interest: Interest::Area(calc_skin::grid::Area(key(65, 1), key(96, 4))) });
+    let word = || match status.at(Some(query::CalcState)) {
+        Live::Ready(answer) => answer.body.word(),
+        _ => "none",
+    };
+    word();
+    cells.at(window());
+    page.settle();
+    for round in 2..5 {
+        page.host.with_session(SelectionCause::Open, |book| {
+            assert!(book.dispatch(SkinIntent::EnterCell { at: cell(1, 1), text: round.to_string() }).accepted());
+        });
+        page.settle_page_only();
+        assert_eq!(word(), "Calculate");
+        page.session.command("calc.calculate").unwrap();
+        page.settle_page_only();
+        let mut words = std::collections::BTreeSet::new();
+        while page.host.advance() {
+            page.settle_page_only();
+            words.insert(word());
+        }
+        assert_eq!(words, ["Calculating"].into(), "round {round}");
+        // The last update's frame overtakes its cells.
+        let (tiles, frames): (Vec<_>, Vec<_>) = page.port.next_packets().unwrap().into_iter()
+            .partition(|packet| matches!(packet.envelope.message, Message::Tile(_)));
+        assert!(!tiles.is_empty() && !frames.is_empty());
+        for packet in frames.into_iter().chain(tiles) {
+            page.session.deliver(packet);
+        }
+        page.settle_page_only();
+        assert_eq!(word(), "", "round {round}");
+        assert_eq!(page.session.notice(), "", "round {round}");
+        let Live::Ready(shown) = cells.at(window()) else { panic!("no cells") };
+        assert_eq!(shown.body.cells.len(), 32);
+        for shown in &shown.body.cells {
+            assert!(matches!(shown.shown.provenance, Provenance::Calculated { .. }), "{shown:?}");
+            assert_eq!(shown.text, (round * shown.at.2).to_string());
+        }
+    }
+}
+
 /// Native-only: links the workbook service to exercise the shell's command table.
 #[test]
 fn run_macro_is_available_in_the_workbook_command_table() {

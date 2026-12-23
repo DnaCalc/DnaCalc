@@ -149,7 +149,7 @@ impl App {
             opened.name.clone(), path.to_string_lossy().into_owned(), opened.bytes.clone(), opened.origin,
         );
         drop(skin);
-        self.post_in_order(0, &format!("desktop:open:{}", opened.name), Some(&opened.bytes), true);
+        self.post(&format!("desktop:open:{}", opened.name), Some(&opened.bytes));
         Ok(())
     }
 
