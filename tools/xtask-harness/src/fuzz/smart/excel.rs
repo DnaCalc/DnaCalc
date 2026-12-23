@@ -295,7 +295,7 @@ mod tests {
     use crate::fuzz::rng::hex_f64;
 
     fn case(function: &str, args: Vec<Value>) -> Case {
-        Case { function: function.to_owned(), args, typed: 0 }
+        Case { function: function.to_owned(), args, typed: 0, edge: false }
     }
 
     #[test]
