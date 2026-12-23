@@ -38,6 +38,10 @@ pub enum LocaleId {
     EnPh,
     /// German (Germany).
     DeDe,
+    /// German (Switzerland).
+    DeCh,
+    /// Turkish (Türkiye).
+    TrTr,
     /// Russian (Russia).
     RuRu,
     /// Finnish (Finland).
@@ -98,6 +102,8 @@ impl LocaleId {
             LocaleId::EnCa => "en-CA",
             LocaleId::EnPh => "en-PH",
             LocaleId::DeDe => "de-DE",
+            LocaleId::DeCh => "de-CH",
+            LocaleId::TrTr => "tr-TR",
             LocaleId::RuRu => "ru-RU",
             LocaleId::FiFi => "fi-FI",
             LocaleId::EtEe => "et-EE",
@@ -139,6 +145,8 @@ impl LocaleId {
             ("en", "in") => Some(LocaleId::EnIn),
             ("en", "ca") => Some(LocaleId::EnCa),
             ("en", "ph") => Some(LocaleId::EnPh),
+            ("de", "ch") => Some(LocaleId::DeCh),
+            ("tr", _) => Some(LocaleId::TrTr),
             ("de", _) => Some(LocaleId::DeDe),
             ("ru", _) => Some(LocaleId::RuRu),
             ("fi", _) => Some(LocaleId::FiFi),
@@ -178,6 +186,8 @@ impl LocaleId {
             LocaleId::EnCa => 0x1009,
             LocaleId::EnPh => 0x3409,
             LocaleId::DeDe => 0x0407,
+            LocaleId::DeCh => 0x0807,
+            LocaleId::TrTr => 0x041F,
             LocaleId::RuRu => 0x0419,
             LocaleId::FiFi => 0x040B,
             LocaleId::EtEe => 0x0425,
@@ -214,7 +224,9 @@ impl LocaleId {
             0x4009 => Some(LocaleId::EnIn),
             0x1009 => Some(LocaleId::EnCa),
             0x3409 => Some(LocaleId::EnPh),
-            0x0407 | 0x0807 | 0x0C07 => Some(LocaleId::DeDe),
+            0x0407 | 0x0C07 => Some(LocaleId::DeDe),
+            0x0807 => Some(LocaleId::DeCh),
+            0x041F => Some(LocaleId::TrTr),
             0x0419 => Some(LocaleId::RuRu),
             0x040B => Some(LocaleId::FiFi),
             0x0425 => Some(LocaleId::EtEe),
@@ -241,7 +253,7 @@ impl LocaleId {
 }
 
 /// Built-in locale identities with canonical profiles.
-pub const CANONICAL_LOCALE_IDS: [LocaleId; 30] = [
+pub const CANONICAL_LOCALE_IDS: [LocaleId; 32] = [
     LocaleId::EnUs,
     LocaleId::EnGb,
     LocaleId::EnIe,
@@ -252,6 +264,8 @@ pub const CANONICAL_LOCALE_IDS: [LocaleId; 30] = [
     LocaleId::EnCa,
     LocaleId::EnPh,
     LocaleId::DeDe,
+    LocaleId::DeCh,
+    LocaleId::TrTr,
     LocaleId::RuRu,
     LocaleId::FiFi,
     LocaleId::EtEe,
@@ -275,7 +289,7 @@ pub const CANONICAL_LOCALE_IDS: [LocaleId; 30] = [
 ];
 
 /// Every locale identity, including the current Excel host.
-pub const ALL_LOCALE_IDS: [LocaleId; 31] = [
+pub const ALL_LOCALE_IDS: [LocaleId; 33] = [
     LocaleId::EnUs,
     LocaleId::EnGb,
     LocaleId::EnIe,
@@ -286,6 +300,8 @@ pub const ALL_LOCALE_IDS: [LocaleId; 31] = [
     LocaleId::EnCa,
     LocaleId::EnPh,
     LocaleId::DeDe,
+    LocaleId::DeCh,
+    LocaleId::TrTr,
     LocaleId::RuRu,
     LocaleId::FiFi,
     LocaleId::EtEe,
@@ -345,8 +361,6 @@ pub enum CurrencySpacing {
     None,
     /// Use a regular space.
     Space,
-    /// Use a narrow no-break space.
-    NarrowNoBreakSpace,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -466,6 +480,7 @@ const fn short_date_pattern(id: LocaleId) -> &'static str {
         LocaleId::EnZa => "yyyy/MM/dd",
         LocaleId::EnCa | LocaleId::LtLt => "yyyy-MM-dd",
         LocaleId::DeDe
+        | LocaleId::DeCh
         | LocaleId::RuRu
         | LocaleId::EtEe
         | LocaleId::LvLv
@@ -473,6 +488,7 @@ const fn short_date_pattern(id: LocaleId) -> &'static str {
         | LocaleId::NbNo
         | LocaleId::NnNo => "dd.MM.yyyy",
         LocaleId::FiFi => "d.M.yyyy",
+        LocaleId::TrTr => "d.MM.yyyy",
         LocaleId::PlPl => "d.MM.yyyy",
         LocaleId::SkSk => "d. M. yyyy",
         LocaleId::FrFr | LocaleId::PtPt | LocaleId::ItIt | LocaleId::PtBr => "dd/MM/yyyy",
@@ -487,11 +503,17 @@ const fn short_date_pattern(id: LocaleId) -> &'static str {
 
 /// The system long date as a format code: measured under en-ZA, the regional settings Excel runs
 /// with here (Excel 16.0.20625, 2026-12-17, sweep280 text/r5 systags.txt: TEXT(45000.75,"[$-F800]")
-/// is "15 March 2023", TEXT(5,"[$-x-sysdate]dddd") "5 January 1900"). Another locale's is not
-/// measured.
+/// is "15 March 2023", TEXT(5,"[$-x-sysdate]dddd") "5 January 1900"), and under eight more regions
+/// (docs/research/locale-regions-2026-12-23), Germany's by Switzerland's, as its own answer was #VALUE! for
+/// the code asked. Another locale's is not measured.
 const fn system_long_date(id: LocaleId) -> Option<&'static str> {
     match id {
         LocaleId::EnZa | LocaleId::CurrentExcelHost => Some("d mmmm yyyy"),
+        LocaleId::EnUs => Some("dddd, mmmm d, yyyy"),
+        LocaleId::EnGb | LocaleId::EnIn => Some("dd mmmm yyyy"),
+        LocaleId::DeDe | LocaleId::DeCh => Some("dddd\\, d. mmmm yyyy"),
+        LocaleId::TrTr => Some("d mmmm yyyy dddd"),
+        LocaleId::JaJp => Some("yyyy\"年\"m\"月\"d\"日\""),
         _ => None,
     }
 }
@@ -500,7 +522,16 @@ const fn system_long_date(id: LocaleId) -> Option<&'static str> {
 /// (TEXT(45000.75,"[$-F400]h:mm") is "18:00:00", TEXT(0.25,"[$-x-systime]") "06:00:00").
 const fn system_time(id: LocaleId) -> Option<&'static str> {
     match id {
-        LocaleId::EnZa | LocaleId::CurrentExcelHost => Some("hh:mm:ss"),
+        LocaleId::EnZa
+        | LocaleId::CurrentExcelHost
+        | LocaleId::EnGb
+        | LocaleId::EnIn
+        | LocaleId::DeDe
+        | LocaleId::DeCh
+        | LocaleId::FrFr
+        | LocaleId::TrTr => Some("hh:mm:ss"),
+        LocaleId::JaJp => Some("h:mm:ss"),
+        LocaleId::EnUs => Some("h:mm:ss AM/PM"),
         _ => None,
     }
 }
@@ -528,8 +559,10 @@ const fn currency_placement(id: LocaleId) -> CurrencyPlacement {
 
 const fn currency_spacing(id: LocaleId) -> CurrencySpacing {
     match id {
-        LocaleId::FrFr => CurrencySpacing::NarrowNoBreakSpace,
         LocaleId::DeDe
+        | LocaleId::DeCh
+        | LocaleId::EnIn
+        | LocaleId::FrFr
         | LocaleId::RuRu
         | LocaleId::FiFi
         | LocaleId::EtEe
@@ -550,14 +583,14 @@ const fn currency_spacing(id: LocaleId) -> CurrencySpacing {
     }
 }
 
-/// The locale's Windows negative currency format, which DOLLAR writes with. en-ZA is measured
-/// (Excel answers DOLLAR(-1234.567,2) "-R1 234.57"); the others follow the current Windows
-/// defaults: a leading minus ("-$1.1", Windows 10's en-US default, which replaced the "($1.1)"
-/// Microsoft's DOLLAR page still shows), and Dutch's minus on the amount after the euro sign
-/// ("€ -1,1").
+/// The locale's Windows negative currency format, which DOLLAR writes with. Measured under nine regions
+/// (docs/research/locale-regions-2026-12-23: "-R1 234.57", "($1,234.57)", "₹ -1,234.57", "CHF -1’234.57",
+/// "-₺1.234,57"); the others follow the Windows defaults: a leading minus, and Dutch's minus on the amount after
+/// the euro sign ("€ -1,1").
 const fn currency_negative_pattern(id: LocaleId) -> CurrencyNegativePattern {
     match id {
-        LocaleId::NlNl => CurrencyNegativePattern::MinusOnAmount,
+        LocaleId::EnUs => CurrencyNegativePattern::Parentheses,
+        LocaleId::NlNl | LocaleId::DeCh | LocaleId::EnIn => CurrencyNegativePattern::MinusOnAmount,
         _ => CurrencyNegativePattern::LeadingMinus,
     }
 }
@@ -760,6 +793,48 @@ pub const fn format_profile(id: LocaleId) -> FormatProfile {
             thousands_separator: ".",
             list_separator: ";",
             currency_symbol: "\u{20AC}",
+            date_separator: ".",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::DeCh => FormatProfile {
+            id,
+            decimal_separator: ".",
+            thousands_separator: "\u{2019}",
+            list_separator: ";",
+            currency_symbol: "CHF",
+            date_separator: ".",
+            time_separator: ":",
+            currency_decimals: 2,
+            short_date_order: short_date_order(id),
+            short_date_pattern: short_date_pattern(id),
+            system_long_date: system_long_date(id),
+            system_time: system_time(id),
+            two_digit_year_pivot: None,
+            currency_placement: currency_placement(id),
+            currency_spacing: currency_spacing(id),
+            currency_negative_pattern: currency_negative_pattern(id),
+            format_code_decimal_token: ".",
+            format_code_group_token: ",",
+            format_code_token_policy: FormatCodeTokenPolicy::InvariantExcel,
+        },
+        LocaleId::TrTr => FormatProfile {
+            id,
+            decimal_separator: ",",
+            thousands_separator: ".",
+            list_separator: ";",
+            currency_symbol: "\u{20BA}",
             date_separator: ".",
             time_separator: ":",
             currency_decimals: 2,
