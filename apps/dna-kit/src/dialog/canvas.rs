@@ -119,11 +119,12 @@ fn hole(session: Session, host: Host, family: &'static Family, handle: Handle, r
 }
 
 /// Compiles the forms library after `wait`, so that a dialog opens at once. It holds the page for a moment.
-pub(super) fn warm_after(wait: std::time::Duration) {
-    set_timeout(|| {
-        if !untrack(dna_forms::ready) {
-            // A form that can't start says why itself.
-            let _ = dna_forms::warm();
+pub(super) fn warm_after(wait: std::time::Duration, failed: impl FnOnce(String) + 'static) {
+    set_timeout(move || {
+        if !untrack(dna_forms::ready)
+            && let Err(reason) = dna_forms::warm()
+        {
+            failed(reason);
         }
     }, wait);
 }
@@ -131,7 +132,10 @@ pub(super) fn warm_after(wait: std::time::Duration) {
 /// The dialog's tabs, fields, messages and buttons.
 pub(super) fn body(session: Session, host: Host, family: &'static Family, waiting: AnyView, message: AnyView) -> AnyView {
     // The dialog shows its title before the library holds the page, where it is not compiled yet.
-    warm_after(std::time::Duration::from_millis(20));
+    let broken = RwSignal::new(None::<String>);
+    warm_after(std::time::Duration::from_millis(20), move |reason| {
+        let _ = broken.try_set(Some(reason));
+    });
     let handle = Handle::default();
     let room = RwSignal::new(BTreeMap::<FieldId, (f32, f32)>::new());
     // The layout is worked out again only when a field, a caption or the room of a hole changes.
@@ -245,7 +249,7 @@ pub(super) fn body(session: Session, host: Host, family: &'static Family, waitin
             </Show>
             <div class="dna-dialog-lines" style=line>
                 <p class="dna-dialog-status" role="status" data-dnacalc="dialog-status">{waiting}</p>
-                <p class="dna-dialog-message" role="alert" data-dnacalc="dialog-message">{message}</p>
+                <p class="dna-dialog-message" role="alert" data-dnacalc="dialog-message">{message}{move || broken.get()}</p>
             </div>
         </div>
     }.into_any()
