@@ -36,7 +36,9 @@
     });
   }
 
-  function open(client, canvas, layer, send) {
+  function open(client, canvas, layer, receive) {
+    // After `close` nobody listens, but a timer or the end of a click can still come.
+    function send(message) { if (receive) { receive(message); } }
     var shown = new Map(), order = "", focused = "", placing = false, composing = false, latest = [];
     var group = "dna-form-" + (nextGroup += 1);
 
@@ -309,7 +311,7 @@
       }
       window.__dnacalcCalcForms.draw(canvas, state.steps, scale, new Map());
     }
-    return { describe: describe, draw: draw, focus: focus };
+    return { describe: describe, draw: draw, focus: focus, close: function () { receive = null; } };
   }
 
   window.__dnacalcOwnForms = { open: open, look: look };
