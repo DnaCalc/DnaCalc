@@ -58,8 +58,6 @@ pub enum Lifting {
     Rejected,
     /// A lazy branch is consumed elementwise only when the selector lifts.
     ElementwiseWhenLifted,
-    /// A lazy branch can be taken whole, but a lifted selector makes this input a typed fault.
-    RefusedWhenLifted,
     /// The evaluator has no measured route for this case.
     Unmeasured,
     /// The entry is unavailable as a worksheet call.
@@ -79,7 +77,6 @@ impl Lifting {
             Self::FirstReference => "first-reference",
             Self::Rejected => "rejected",
             Self::ElementwiseWhenLifted => "elementwise-when-lifted",
-            Self::RefusedWhenLifted => "refused-when-lifted",
             Self::Unmeasured => "unmeasured",
             Self::Unavailable => "unavailable",
             Self::SpecialForm => "special-form",
@@ -197,7 +194,6 @@ pub fn parameter_lifting(
                 Some(LegacyContext::Value | LegacyContext::ArrayAggregate | LegacyContext::Unknown),
                 _,
             ) => Whole,
-            (Some(LegacyContext::Aggregate), LiftingOrigin::Range) => RefusedWhenLifted,
             _ => ElementwiseWhenLifted,
         });
     }

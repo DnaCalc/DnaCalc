@@ -1506,6 +1506,27 @@ mod arrays {
         );
     }
 
+    /// Excel stores these as ordinary formulas (Excel 16.0.20625, 2026-12-23, entered in H20 beside no cell of the
+    /// ranges; dc-i2k9s): IF and CHOOSE run over an array constant take a branch's range whole, and TYPE reads what
+    /// SWITCH or TAKE gives whole.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test)]
+    fn dc_i2k9s_ordinary_formulas_take_what_an_array_selects_whole() {
+        let mut book = data();
+        for (formula, expected) in [
+            ("=SUM(CHOOSE({1,2},A1:A3,A1:A3))", 12.0),
+            ("=SUM(IF({1;1;1},A1:A3))", 6.0),
+            ("=SUM(IF({1;1;1},A1:A3,0))", 6.0),
+            ("=SUM(IF({1;0},1,2))", 3.0),
+            ("=SUM(IF(TRUE,{1,2}))", 3.0),
+            ("=TYPE(SWITCH(1,1,A1:A2))", 64.0),
+            ("=TYPE(TAKE(A1:A3,2))", 64.0),
+            ("=VLOOKUP(2,CHOOSE({1,2},A1:A3,B1:B3),2,0)", 20.0),
+        ] {
+            assert_eq!(book.legacy_at(formula, "I20"), n(expected), "{formula}");
+        }
+    }
+
     /// Where the measurements do not say what a legacy formula does, a range at a single-value place
     /// is refused, never guessed.
     #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -144,6 +144,9 @@ calculation, scratch settings; `env_id` is its hash), `log/waits.jsonl` (request
 over 250 ms, refusals, worker down, lane reports; classes transport, queue, excel-calc, excel-start, refused-kind,
 job-route, client-timeout), `log/leakage.jsonl`. No per-request folders.
 
+Archived privately (copies; the originals stay on the PC): 8 November to 22 December 2026 in
+`r2:dnacalc-evidence/excel/excel-service-v2-20261223/`, 52 files, 874,057,022 bytes, with a README and checksums.
+
 ## v1 compatibility
 The file queue still works: a Linux relay serves `~/excel-queue` (a v1 `Client` there asks in about 0.25 s) and the broker
 serves the Windows `~/excel-queue`; both answer in the v1 reply shape (`inputs`, `excel_build`, `machine`,
