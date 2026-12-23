@@ -556,7 +556,13 @@ fn filled_value(
             Some(cache) => ProjectedValue::FileCached(cache),
             None => ProjectedValue::Empty,
         },
-        Some(FormulaResult::FileCached(_)) => stale_cache(cache, StaleCause::FileCacheUnverified),
+        // The file's own caches stay at the coordinates they were read from, where the array's move with it.
+        Some(FormulaResult::FileCached(held)) => {
+            let moved = host.engine.cached_array(anchor).filter(|array| array.area().contains(at));
+            let moved = moved.and_then(|array| crate::save::cached(array.value_at(at)));
+            let cache = moved.map(|value| FileCached::new(value, held.source().clone())).or(cache);
+            stale_cache(cache, StaleCause::FileCacheUnverified)
+        }
         Some(FormulaResult::NotModeled {
             refusal,
             calculation,

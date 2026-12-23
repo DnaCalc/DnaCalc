@@ -2,12 +2,11 @@
 //! in the witness form, requests cut and sent, and each answer judged only when Excel read the arguments
 //! back as they were sent. The canaries use it. The function fuzzer asks whole sheets (`smart/excel.rs`).
 
-use super::FuzzConfig;
 use super::cluster::{RowOutcome, dna_fault_kind, judge_pair};
 use super::rng::parse_hex_bits;
-use super::steer::{FuzzCase, touchstone_bulk_context, touchstone_separators};
+use super::steer::FuzzCase;
 use calc_verdict::value::{ArrayShape, CalcArray, CalcValue, WorksheetErrorCode};
-use calc_verdict::{Severity, WitnessInvocation, decode_result, encode_result};
+use calc_verdict::{Severity, decode_result, encode_result};
 use serde_json::Value;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
@@ -15,7 +14,6 @@ use std::time::{Duration, Instant};
 use touchstone_client::{Answer, Arg, Client, Handle, Priority, RangeCell, Request};
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(300);
-const PROBE_WAIT: Duration = Duration::from_secs(15);
 
 fn error_variant_to_excel(name: &str) -> Result<&'static str, String> {
     match name {
@@ -405,58 +403,9 @@ pub(crate) fn connect_client(endpoint: Option<&Path>) -> Result<Client, String> 
     client.map_err(|e| format!("touchstone connect failed: {e}"))
 }
 
-pub(super) fn invocation_for(cfg: &FuzzConfig) -> WitnessInvocation {
-    cfg.live_invocation
-        .clone()
-        .unwrap_or_else(touchstone_bulk_context)
-}
-
-pub(super) fn active_touchstone_invocation(
-    client: &Client,
-    priority: Priority,
-) -> Result<Option<WitnessInvocation>, String> {
-    if !client
-        .environments()
-        .values()
-        .any(|env| touchstone_separators(env).is_some())
-    {
-        return Ok(None);
-    }
-
-    // The hello also includes retired workers. A constant numeric call identifies
-    // the settings of a worker that is actually answering at this priority.
-    let mut request = Request::new("ABS", vec![vec![Arg::Number(0)]]);
-    request.priority = Some(priority);
-    let reply = client
-        .submit(request)
-        .and_then(|handle| handle.wait_timeout(PROBE_WAIT))
-        .map_err(|error| format!("Touchstone separator probe failed: {error}"))?;
-    let env = reply
-        .env_by_row
-        .first()
-        .and_then(Option::as_ref)
-        .and_then(|env_id| reply.envs.get(env_id));
-    let (decimal, thousands) = env
-        .and_then(touchstone_separators)
-        .ok_or("Touchstone separator probe returned no attested numeric separators")?;
-    Ok(Some(WitnessInvocation {
-        decimal_separator: Some(decimal.to_owned()),
-        thousands_separator: Some(thousands.to_owned()),
-        // The Windows user locale Excel reads and writes typed text in, as `canary requests`
-        // passes it: without it calc-func refuses text such as "50%" or "2020-01-01", and the
-        // sweep counted those refusals as its own faults instead of asking Excel.
-        locale: env
-            .and_then(|env| env.get("user_culture"))
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        ..touchstone_bulk_context()
-    }))
-}
-
 #[derive(Clone, Debug)]
 pub(crate) struct JudgedRow {
     pub outcome: RowOutcome,
-    pub excel_encoded: Option<String>,
     pub env_id: String,
 }
 
@@ -479,7 +428,6 @@ fn prepare_sendable(function: &str, cases: &[FuzzCase]) -> (Vec<(usize, Vec<Arg>
             outcome: RowOutcome::Unread {
                 reason: "not sent".to_owned(),
             },
-            excel_encoded: None,
             env_id: "unknown".to_owned(),
         };
         cases.len()
@@ -527,7 +475,6 @@ fn drain_one_chunk(
     cases: &[FuzzCase],
     judged: &mut [JudgedRow],
     envs: &mut BTreeMap<String, Value>,
-    config: Option<&FuzzConfig>,
 ) -> Result<(), String> {
     let (reply, error) = match chunk.handle.wait_timeout_with_partial(REQUEST_TIMEOUT) {
         Ok(reply) => (Some(Box::new(reply)), None),
@@ -547,7 +494,6 @@ fn drain_one_chunk(
                     outcome: RowOutcome::Unread {
                         reason: "missing answer row in Touchstone reply".to_owned(),
                     },
-                    excel_encoded: None,
                     env_id,
                 };
                 continue;
@@ -557,7 +503,6 @@ fn drain_one_chunk(
                 Err(outcome) => {
                     judged[case_idx] = JudgedRow {
                         outcome,
-                        excel_encoded: None,
                         env_id,
                     };
                     continue;
@@ -575,33 +520,9 @@ fn drain_one_chunk(
                             echoed
                         ),
                     },
-                    excel_encoded: None,
                     env_id,
                 };
                 continue;
-            }
-            if let Some(cfg) = config {
-                let predicted = cfg.live_invocation.as_ref().and_then(|invocation| {
-                    invocation
-                        .decimal_separator
-                        .as_deref()
-                        .zip(invocation.thousands_separator.as_deref())
-                });
-                let observed = answer_env
-                    .and_then(|id| envs.get(id))
-                    .and_then(touchstone_separators);
-                if observed != predicted {
-                    judged[case_idx] = JudgedRow {
-                        outcome: RowOutcome::Unread {
-                            reason: format!(
-                                "Touchstone numeric separators changed: prediction {predicted:?}, answer {observed:?}"
-                            ),
-                        },
-                        excel_encoded: None,
-                        env_id,
-                    };
-                    continue;
-                }
             }
             let pred = &cases[case_idx].prediction;
             let outcome = if let Some(fault) = dna_fault_kind(pred) {
@@ -609,20 +530,15 @@ fn drain_one_chunk(
                     fault: fault.to_owned(),
                 }
             } else {
-                let (severity, ulp) = judge_pair(&encoded, pred);
+                let severity = judge_pair(&encoded, pred).0;
                 if severity == Severity::Exact {
                     RowOutcome::Matched
                 } else {
-                    RowOutcome::Discrepancy {
-                        expected: encoded.clone(),
-                        severity,
-                        ulp,
-                    }
+                    RowOutcome::Discrepancy { expected: encoded.clone() }
                 }
             };
             judged[case_idx] = JudgedRow {
                 outcome,
-                excel_encoded: Some(encoded),
                 env_id,
             };
         }
@@ -641,7 +557,6 @@ pub(crate) fn ask_single_priority(
     batch_size: usize,
     in_flight: usize,
     priority: Priority,
-    config: Option<&FuzzConfig>,
 ) -> Result<BatchReplyAggregate, String> {
     if cases.is_empty() {
         return Ok(BatchReplyAggregate {
@@ -663,7 +578,6 @@ pub(crate) fn ask_single_priority(
         cases,
         &mut judged,
         in_flight.max(1),
-        config,
     )?;
     Ok(BatchReplyAggregate {
         rows: judged,
@@ -779,7 +693,6 @@ fn dispatch_chunks(
     cases: &[FuzzCase],
     judged: &mut [JudgedRow],
     max_pending: usize,
-    config: Option<&FuzzConfig>,
 ) -> Result<BTreeMap<String, Value>, String> {
     let mut pending = VecDeque::with_capacity(max_pending);
     let mut envs = BTreeMap::new();
@@ -799,7 +712,7 @@ fn dispatch_chunks(
         let Some(chunk) = pending.pop_front() else {
             return Ok(envs);
         };
-        drain_one_chunk(chunk, cases, judged, &mut envs, config)?;
+        drain_one_chunk(chunk, cases, judged, &mut envs)?;
     }
 }
 
@@ -827,6 +740,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::fuzz::steer::touchstone_bulk_context;
     use crate::fuzz::rng::hex_f64;
     use crate::fuzz::steer::evaluate_traced;
     use serde_json::json;

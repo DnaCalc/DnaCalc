@@ -1613,7 +1613,6 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
             1,
             1,
             touchstone_client::Priority::Bulk,
-            None,
         )?;
         let env = reply
             .rows
@@ -1717,19 +1716,12 @@ fn requests(options: &Options) -> Result<ExitCode, String> {
                 matched += 1;
                 case.prediction.clone()
             }
-            RowOutcome::Discrepancy {
-                expected,
-                severity,
-                ulp,
-            } => {
+            RowOutcome::Discrepancy { expected } => {
                 differed += 1;
                 discrepancies.push(super::cluster::DiscrepancyRow {
                     case: case.clone(),
                     expected: expected.clone(),
-                    severity: *severity,
-                    ulp: *ulp,
                     env_id: judged.env_id.clone(),
-                    cluster_key: format!("canary-request {function}"),
                 });
                 expected.clone()
             }
@@ -1900,7 +1892,6 @@ fn ask_in_chunks(
                 part.len(),
                 1,
                 touchstone_client::Priority::Bulk,
-                None,
             )
         };
         let replies = match ask(part) {
@@ -1925,7 +1916,6 @@ fn unread_reply(error: String) -> super::oracle::BatchReplyAggregate {
     super::oracle::BatchReplyAggregate {
         rows: vec![super::oracle::JudgedRow {
             outcome: super::cluster::RowOutcome::Unread { reason },
-            excel_encoded: None,
             env_id: "unknown".into(),
         }],
         envs: BTreeMap::new(),

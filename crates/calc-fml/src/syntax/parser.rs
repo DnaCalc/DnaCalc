@@ -697,14 +697,13 @@ impl Parser {
                 ),
                 TokenKind::ErrorLiteral => {
                     let error = self.bump();
-                    if error.error_code() == Some(WorksheetErrorCode::Ref)
-                        && matches!(
-                            self.current().kind(),
-                            TokenKind::Identifier | TokenKind::Number
-                        )
-                    {
+                    let ends_reference = matches!(self.current().kind(), TokenKind::Identifier | TokenKind::Number)
+                        || self.current().error_code() == Some(WorksheetErrorCode::Ref);
+                    if error.error_code() == Some(WorksheetErrorCode::Ref) && ends_reference {
                         // `#REF!A1`: the qualifier Excel writes in place of a deleted sheet. The
-                        // error literal holds the `!`, and the reference follows it directly.
+                        // error literal holds the `!`, and the reference follows it directly. It is `#REF!`
+                        // itself when its cell was deleted first (Excel 16.0.20625, engine case
+                        // fuzz-97476d8bb8809c2a, dc-v3ikr.22).
                         qualifiers.push(Qualifier::DeletedSheet(error));
                         continue;
                     }
@@ -1581,6 +1580,10 @@ mod tests {
                 "CallExpr(SUM ArgumentList(( RangeExpr(QualifiedReferenceExpr(#REF! NumberLiteralExpr(1)) : NumberLiteralExpr(3)) )))",
             ),
             ("=#REF!", "ErrorLiteralExpr(#REF!)"),
+            (
+                "=OFFSET(#REF!#REF!,1)",
+                "CallExpr(OFFSET ArgumentList(( QualifiedReferenceExpr(#REF! ErrorLiteralExpr(#REF!)) , NumberLiteralExpr(1) )))",
+            ),
             (
                 "=Sheet2!#REF!",
                 "QualifiedReferenceExpr(Sheet2 ! ErrorLiteralExpr(#REF!))",

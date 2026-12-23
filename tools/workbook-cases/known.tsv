@@ -1,25 +1,10 @@
 # Faults the workbook fuzzer finds that have a bead: the signature it reports, a tab, the bead. A signature that
 # ends with * stands for all that begin so. The repair of a fault takes its lines out.
-followed | a change was not sent | calc-mode*	dc-v3ikr.12
-loaded | calculation: the calculation was cancelled	dc-v3ikr.18
-loaded | value e:2045 for *	dc-v3ikr.17
-loaded | value n for nothing*	dc-v3ikr.17
-loaded | value nothing for *	dc-v3ikr.17
-reentry | refused: the entry was refused: there's a problem with this formula: a call of an operator's name	dc-v3ikr.8
-reentry | value e:2050 for e:2029 | delete-name*	dc-v3ikr.10
-reentry | value n for e:2015 |  | =@R#*	dc-v3ikr.9
-save | value e:2029 for e:2050 | delete-name*	dc-v3ikr.10
 slices | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.21
-slices | definitions | formula | =INDIRECT(N) =N	dc-v3ikr.13
 sound | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.2
-there-and-back | definitions | name | 	dc-v3ikr.11
-there-and-back | formula |  | =R	dc-v3ikr.6
-there-and-back | formula | copy*	dc-v3ikr.6
-there-and-back | formula | fill-down | =R	dc-v3ikr.6
-there-and-back | formula | fill-right | =R	dc-v3ikr.6
-there-and-back | formula | sort*	dc-v3ikr.6
-there-and-back | quotes and capitals*	dc-v3ikr.11
 fresh | value e:2045 (stale) for e:2045*	dc-ccur7
 reentry | value e:2045 (stale) for e:2045*	dc-ccur7
 settled | out of date | set | =INDIRECT(N) =SEQUENCE(N,N)	dc-ccur7
 undo | value e:2045 for e:2045 (stale)*	dc-ccur7
+loaded | calculation: the recalculation failed: the read certificate for CellKey*	dc-v3ikr.2
+reentry | value n for refused | name | =LET(R,R+N,R+R) =N	dc-v3ikr.27

@@ -2697,7 +2697,7 @@ fn workbook_names_keep_their_identity_and_resolve_through_the_workbook_binder() 
         .unwrap())
     );
     assert_eq!(text(&model, &name, "Name"), "InputBlock");
-    let formula = format!("='{sheet}'!$A$10:$B$11");
+    let formula = format!("={sheet}!$A$10:$B$11");
     assert_eq!(text(&model, &name, "RefersTo"), formula);
     assert_eq!(text(&model, &name, "RefersToLocal"), formula);
     let referred = obj(invoke(&model, &name, "RefersToRange", vec![]).unwrap());

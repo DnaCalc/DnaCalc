@@ -99,7 +99,7 @@ const VIDEO: &[(&str, &str)] = &[
 const PAGES: &str = "docs/site/pages";
 const LAYOUT: &str = "docs/site/layout.json";
 const WITNESS: &str = "crates/calc-func/witness-status.tsv";
-const FUZZ_STATUS: &str = crate::fuzz::coverage::FUZZ_STATUS_PATH;
+const FUZZ_STATUS: &str = crate::fuzz::smart::table::PATH;
 /// The test portfolio's committed data (docs/design/function-test-portfolio.md, section 6).
 const CANARIES: &str = "crates/calc-func/tests/canaries";
 const CLASS_STATUS: &str = "crates/calc-func/class-status.tsv";
@@ -1245,58 +1245,45 @@ fn hash_name(function: &str) -> String {
 }
 
 fn fuzz_section(root: &Path) -> Result<String, String> {
-    let table = source(root, FUZZ_STATUS)?;
-    let rows: Vec<_> = crate::fuzz::coverage::parse_tsv(&table)?
-        .into_iter()
-        .filter(|r| r.cases_swept > 0)
-        .collect();
-    let mut html = String::from("<h2>Per-function fuzz coverage</h2>");
-    if rows.is_empty() {
+    let rows = crate::fuzz::smart::table::read(&source(root, FUZZ_STATUS)?)?;
+    let mut html = String::from("<h2>What the function fuzzer has asked Excel</h2>");
+    let [asked, agreed, last_bits, open] = [
+        rows.iter().map(|r| r.asked).sum::<u64>(),
+        rows.iter().map(|r| r.agreed).sum(),
+        rows.iter().map(|r| r.last_bits).sum(),
+        rows.iter().map(|r| r.open).sum(),
+    ];
+    if asked > 0 {
+        let evidence = format!(
+            "{} functions · {} in the last bits · {} open differences · last visit {} · fuzz-status.tsv",
+            number(rows.len() as u64),
+            number(last_bits),
+            number(open),
+            escape(rows.iter().map(|r| r.last.as_str()).max().unwrap_or("-")),
+        );
+        let _ = write!(html, r#"<div class="site-metrics">{}</div>"#, metric("Fuzzer questions", agreed, asked, &evidence)?);
         html.push_str(
-            r#"<p class="site-note">0 functions swept · 0 cases swept · 0 frontiers mapped · 0 open clusters. Generated from live Excel sweep records into <code>crates/calc-func/fuzz-status.tsv</code> via <code>cargo xtask fuzz coverage</code> and mirrored in the <a href="/fun/function-bank.html">Function Bank</a>.</p>"#,
+            r#"<div class="site-table"><table><thead><tr><th>Function</th><th>Asked</th><th>Agreed</th><th>Last bits</th><th>Open differences</th><th>Behaviours settled</th><th>Last visit</th></tr></thead><tbody>"#,
         );
-        return Ok(html);
-    }
-    let swept: u64 = rows.iter().map(|r| r.cases_swept).sum();
-    let matched: u64 = rows.iter().map(|r| r.matched).sum();
-    let frontiers: u64 = rows.iter().map(|r| r.frontiers_mapped).sum();
-    let open_clusters: u64 = rows.iter().map(|r| r.open_clusters).sum();
-    let latest_date = rows
-        .iter()
-        .map(|r| r.last_sweep_date.as_str())
-        .max()
-        .unwrap_or("-");
-    let evidence = format!(
-        "{} functions · {} frontiers · {} open clusters · last sweep {} · fuzz-status.tsv",
-        number(rows.len() as u64),
-        number(frontiers),
-        number(open_clusters),
-        escape(latest_date),
-    );
-    let summary = metric("Fuzz sweeps", matched, swept, &evidence)?;
-    let _ = write!(html, r#"<div class="site-metrics">{summary}</div>"#);
-    html.push_str(
-        r#"<div class="site-table"><table><thead><tr><th>Function</th><th>Cases swept</th><th>Matched</th><th>Failed</th><th>Harness faults</th><th>Regions covered</th><th>Frontiers mapped</th><th>Open clusters</th><th>Last sweep</th></tr></thead><tbody>"#,
-    );
-    for row in &rows {
-        let _ = write!(
-            html,
-            r#"<tr><th scope="row"><a href="/fun/function-bank.html#{}">{}</a></th><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td></tr>"#,
-            escape(&hash_name(&row.function)),
-            escape(&row.function),
-            number(row.cases_swept),
-            number(row.matched),
-            number(row.failed),
-            number(row.harness_faults),
-            number(row.regions_covered),
-            number(row.regions_total),
-            number(row.frontiers_mapped),
-            number(row.open_clusters),
-            escape(&row.last_sweep_date),
-        );
+        for row in &rows {
+            let _ = write!(
+                html,
+                r#"<tr><th scope="row"><a href="/fun/function-bank.html#{}">{}</a></th><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {}</td><td>{}</td></tr>"#,
+                escape(&hash_name(&row.function)),
+                escape(&row.function),
+                number(row.asked),
+                number(row.agreed),
+                number(row.last_bits),
+                number(row.open),
+                number(row.settled),
+                number(row.seen),
+                escape(&row.last),
+            );
+        }
+        html.push_str("</tbody></table></div>");
     }
     html.push_str(
-        r#"</tbody></table></div><p class="site-note">Generated from live Excel sweep records into <code>crates/calc-func/fuzz-status.tsv</code>; the counts add up every run since November, so a failure that has since been fixed stays under Failed; open clusters are the differences still open. Harness faults are cases Excel gave no answer to. Browse full function cards in the <a href="/fun/function-bank.html">Function Bank</a>.</p>"#,
+        r#"<p class="site-note">From <code>crates/calc-func/fuzz-status.tsv</code>, which <code>cargo xtask fuzz smart keep</code> writes from the fuzzer's visits since 23 December 2026. A behaviour is settled when Excel has agreed on a case that shows it. Open differences are those today's code still has. The fuzzers before it made 1.8 billion comparisons with Excel. Browse full function cards in the <a href="/fun/function-bank.html">Function Bank</a>.</p>"#,
     );
     Ok(html)
 }
@@ -1615,7 +1602,7 @@ mod tests {
                     assert!(page.contains(r#"aria-current="page""#), "{pillar}");
                 }
                 let status_page = source(&dir, "status/index.html")?;
-                assert!(status_page.contains("<h2>Per-function fuzz coverage</h2>"));
+                assert!(status_page.contains("<h2>What the function fuzzer has asked Excel</h2>"));
                 assert!(status_page.contains("crates/calc-func/fuzz-status.tsv"));
                 let vba = source(&dir, "developers/vba/index.html")?;
                 assert!(vba.contains(r#"href="/articles/calcvba-variant/""#));
@@ -1778,98 +1765,37 @@ mod tests {
         assert!(html.contains("verified generator batches</th><td>5,294,290</td><td>1 functions with at least one batch; 9 distinct discrepancies"));
     }
 
-    /// Native-only: writes a temporary fuzz-status.tsv and checks /status fuzz rendering.
+    /// Native-only: writes a temporary fuzz-status.tsv and checks the fuzzer's part of /status.
     #[test]
-    fn status_fuzz_section_renders_per_function_coverage_from_fuzz_status_tsv() {
-        let base =
-            std::env::temp_dir().join(format!("dnacalc-site-fuzz-status-{}", std::process::id()));
+    fn status_shows_what_the_fuzzer_has_asked() {
+        use crate::fuzz::smart::table::{Line, text};
+        let base = std::env::temp_dir().join(format!("dnacalc-site-fuzz-status-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
-        let tsv_path = base.join(FUZZ_STATUS);
-        fs::create_dir_all(tsv_path.parent().unwrap()).unwrap();
+        let path = base.join(FUZZ_STATUS);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text(&[])).unwrap();
+        let empty = fuzz_section(&base).unwrap();
+        assert!(empty.contains("since 23 December 2026") && !empty.contains("<table>"));
 
-        // Empty table renders honest zero-state summary.
-        fs::write(
-            &tsv_path,
-            format!("{}\n", crate::fuzz::coverage::FUZZ_STATUS_HEADER),
-        )
-        .unwrap();
-        let empty_html = fuzz_section(&base).unwrap();
-        assert!(empty_html.contains("0 functions swept"));
-        assert!(empty_html.contains("0 cases swept"));
-
-        // Populated table renders metric card + per-function rows with every coverage column.
-        let rows = vec![
-            crate::fuzz::coverage::FuzzCoverageRow {
-                function: "IRR".to_owned(),
-                sweeps: 2,
-                cases_swept: 1200,
-                matched: 1150,
-                failed: 50,
-                harness_faults: 5,
-                regions_covered: 7,
-                regions_total: 8,
-                frontiers_mapped: 12,
-                open_clusters: 3,
-                last_sweep_date: "2026-11-24".to_owned(),
-                last_sweep_commit: "abcdef1234".to_owned(),
-                status_note: "-".to_owned(),
-            },
-            crate::fuzz::coverage::FuzzCoverageRow {
-                function: "NORM.S.INV".to_owned(),
-                sweeps: 1,
-                cases_swept: 500,
-                matched: 500,
-                failed: 0,
-                harness_faults: 0,
-                regions_covered: 6,
-                regions_total: 6,
-                frontiers_mapped: 4,
-                open_clusters: 0,
-                last_sweep_date: "2026-11-23".to_owned(),
-                last_sweep_commit: "1234567890".to_owned(),
-                status_note: "-".to_owned(),
-            },
-        ];
-        fs::write(&tsv_path, crate::fuzz::coverage::format_tsv(&rows)).unwrap();
+        let line = |function: &str, asked, agreed, open, last: &str| Line {
+            function: function.to_owned(),
+            visits: 1,
+            asked,
+            agreed,
+            open,
+            settled: 7,
+            seen: 9,
+            last: last.to_owned(),
+            engine: "abcdef1234".to_owned(),
+            ..Line::default()
+        };
+        let lines = [line("IRR", 1200, 1150, 3, "2026-12-24"), line("NORM.S.INV", 500, 500, 0, "2026-12-23")];
+        fs::write(&path, text(&lines)).unwrap();
         let html = fuzz_section(&base).unwrap();
-        assert!(html.contains("Fuzz sweeps"));
-        assert!(html.contains("1,650 of 1,700 matched · 50 failed"));
-        assert!(
-            html.contains("2 functions · 16 frontiers · 3 open clusters · last sweep 2026-11-24")
-        );
-        assert!(html.contains(r#"href="/fun/function-bank.html#IRR">IRR</a>"#));
+        assert!(html.contains("1,650 of 1,700 matched"), "{html}");
+        assert!(html.contains("2 functions · 0 in the last bits · 3 open differences · last visit 2026-12-24"));
         assert!(html.contains(r#"href="/fun/function-bank.html#NORM-S-INV">NORM.S.INV</a>"#));
-        assert!(html.contains("<td>1,200</td><td>1,150</td><td>50</td><td>5</td><td>7 / 8</td><td>12</td><td>3</td><td>2026-11-24</td>"));
-        assert!(html.contains("<td>500</td><td>500</td><td>0</td><td>0</td><td>6 / 6</td><td>4</td><td>0</td><td>2026-11-23</td>"));
-
-        // A 0-case row (e.g. statically skipped function) must NOT inflate the fuzzed function count.
-        let mut with_zero = rows;
-        with_zero.push(crate::fuzz::coverage::FuzzCoverageRow {
-            function: "RAND".to_owned(),
-            sweeps: 1,
-            cases_swept: 0,
-            matched: 0,
-            failed: 0,
-            harness_faults: 0,
-            regions_covered: 0,
-            regions_total: 0,
-            frontiers_mapped: 0,
-            open_clusters: 0,
-            last_sweep_date: "2026-11-24".to_owned(),
-            last_sweep_commit: "abcdef1234".to_owned(),
-            status_note: "skipped:volatile".to_owned(),
-        });
-        fs::write(&tsv_path, crate::fuzz::coverage::format_tsv(&with_zero)).unwrap();
-        let html_zero = fuzz_section(&base).unwrap();
-        assert!(
-            html_zero.contains("2 functions · 16 frontiers"),
-            "0-case skipped row must not inflate fuzzed function count: {html_zero}"
-        );
-        assert!(
-            !html_zero.contains("#RAND"),
-            "0-case skipped row must not render in /status swept table: {html_zero}"
-        );
-
+        assert!(html.contains("<td>1,200</td><td>1,150</td><td>0</td><td>3</td><td>7 / 9</td><td>2026-12-24</td>"));
         let _ = fs::remove_dir_all(&base);
     }
 

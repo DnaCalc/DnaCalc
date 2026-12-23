@@ -1,0 +1,3 @@
+{"family":"functions","format":"dnacalc-cell-context/1","layouts":{"fuzz-20261223T0428-1 0000":{"names":{},"sheets":[{"cells":{"B1":"0xc0b1440000000000","B2":"0x0000000000000000","B3":"0x3ff0000000000000","C1":"0x4087a00000000000","C2":"0x405fd5d2f1a9fbe7","C3":"0x40ffa00000000000","C4":"0x4143b332ffffffff"},"name":"D"}]}}, "cases": [
+{"at":"D!AC1","formula":"=XIRR(B1:B4,C1:C4)","function":"XIRR","id":"fuzz-20261223T0428-1 0000","layout":"fuzz-20261223T0428-1 0000","layout_sha":"fc18d5f852aa10bf010a66c607cc59838c29597c360e8eaffd7c440be752879b"}
+]}

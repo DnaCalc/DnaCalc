@@ -1605,7 +1605,7 @@ mod tests {
                         region.name,
                         args.len()
                     );
-                    validate_generated_args(&args, spec.min_arity, spec.max_arity, Some(groups))
+                    validate_generated_args(&args, spec.merged.min_arity, spec.max_arity, Some(groups))
                         .unwrap_or_else(|e| panic!("{func} region {} failed validation: {e}", region.name));
                 }
             }
@@ -1666,7 +1666,7 @@ mod tests {
             let mut saw_empty = false;
             for _ in 0..300 {
                 let args = spec.generate(RegionKind::SpecHintAnchorsAndEdges, &mut rng);
-                validate_generated_args(&args, spec.min_arity, spec.max_arity, spec.merged.groups)
+                validate_generated_args(&args, spec.merged.min_arity, spec.max_arity, spec.merged.groups)
                     .unwrap();
                 if args.get(arg_idx) == Some(&empty_range) {
                     saw_empty = true;
@@ -1709,7 +1709,7 @@ mod tests {
         let mut saw_blank = false;
         for _ in 0..100 {
             let args = sumif.generate(RegionKind::SpecHintAnchorsAndEdges, &mut rng);
-            validate_generated_args(&args, sumif.min_arity, sumif.max_arity, sumif.merged.groups)
+            validate_generated_args(&args, sumif.merged.min_arity, sumif.max_arity, sumif.merged.groups)
                 .unwrap();
             if args[0] == expected_matrix {
                 saw_matrix = true;

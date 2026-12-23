@@ -1324,6 +1324,12 @@ impl EngineState {
         self.spills.covering(at)
     }
 
+    /// The values the file held for the array formula anchored at `anchor`, until the formula is calculated. They
+    /// move with it.
+    pub fn cached_array(&self, anchor: CellKey) -> Option<&Spill> {
+        self.cached_arrays.get(&self.node_at(anchor)?)
+    }
+
     /// A held cache owned by the current formula node, excluding re-entry and orphaned
     /// results. It can be stale or imported; this grants no calculation or freshness proof.
     pub fn permitted_cache(&self, at: CellKey) -> Option<&FormulaResult> {
@@ -1999,7 +2005,8 @@ impl EngineState {
     pub(crate) fn apply_moves(&mut self, moves: Vec<(NodeId, Option<CellKey>)>) -> Vec<NodeId> {
         self.contract.coordinates = self.contract.advance();
         let mut removed = Vec::new();
-        let mut held_spills = Vec::new();
+        let mut held_spills = Vec::<Spill>::new();
+        let mut cached_arrays = BTreeMap::new();
         let mut anchors = BTreeMap::new();
         for (node, anchor) in moves {
             if self.node(node).is_none() {
@@ -2011,13 +2018,16 @@ impl EngineState {
                     removed.push(node);
                 }
                 Some(at) => {
-                    // The node keeps its own result, which moves with it; a spill whose anchor
-                    // stays put stays published until the next calculation, as in Excel under
-                    // Manual calculation (engine case manual-spills, state 14; dc-jxqs7).
-                    if self.node(node).is_some_and(|record| record.anchor() == at)
-                        && let Some(spill) = self.spills.get(at)
-                    {
-                        held_spills.push(spill.clone());
+                    // The node keeps its own result and its spill, which move with it and stay
+                    // published until the next calculation, as in Excel under Manual calculation
+                    // (engine cases manual-spills, state 14, dc-jxqs7, and fuzz-3fe00074b4015010,
+                    // state 12, dc-v3ikr.17).
+                    let was = self.node(node).map(|record| record.anchor());
+                    if let Some(spill) = was.and_then(|was| self.spills.get(was)) {
+                        held_spills.extend(spill.moved_to(at));
+                    }
+                    if let Some(spill) = self.cached_arrays.remove(&node) {
+                        cached_arrays.extend(spill.moved_to(at).map(|spill| (node, spill)));
                     }
                     self.unbind_node(node);
                     anchors.insert(node, at);
@@ -2046,9 +2056,12 @@ impl EngineState {
         self.retired.clear();
         self.spills = SpillIndex::default();
         for spill in held_spills {
-            self.spills.insert(spill);
+            // Deleted rows or columns can bring a spill onto one above or left of it.
+            if self.spills.meeting(spill.area()).is_empty() {
+                self.spills.insert(spill);
+            }
         }
-        self.cached_arrays.clear();
+        self.cached_arrays = cached_arrays;
         self.blocked_spills.clear();
         self.spill_epoch = self
             .spill_epoch

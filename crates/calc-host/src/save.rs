@@ -197,7 +197,7 @@ impl fmt::Debug for PreparedSave {
 }
 
 /// The cached value a calculated value is saved as; `None` for a value no cell holds as a cache.
-fn cached(value: &calc_value::CalcValue) -> Option<CachedValue> {
+pub(crate) fn cached(value: &calc_value::CalcValue) -> Option<CachedValue> {
     if let Some(image) = value.image_value() {
         return Some(CachedValue::Image(image.clone()));
     }

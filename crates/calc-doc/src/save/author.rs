@@ -5,7 +5,7 @@
 
 use super::array_metadata;
 use super::diff::{SheetChanges, sheet_changes};
-use super::file_form::{FileForm, file_form_with_links};
+use super::file_form::{FileForm, held_file_form};
 use super::manifest::{self, NewManifest};
 use super::parts::{self, NameChanges, NewRelationship};
 use super::reader::Reader;
@@ -211,7 +211,7 @@ fn file_forms(
         }
         let rendered = calc_doc_model::FormulaText::with_form(source, formula.form())
             .expect("an admitted formula has nonempty source");
-        let form = file_form_with_links(&rendered, names, links).map_err(|error| {
+        let form = held_file_form(&rendered, names, links).map_err(|error| {
             SaveRefusal::FormulaFileForm {
                 part: sheet_part.to_owned(),
                 row,
