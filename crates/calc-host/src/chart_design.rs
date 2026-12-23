@@ -88,6 +88,10 @@ pub fn label_places(kind: &str, grouping: Option<&str>) -> &'static [&'static st
     }
 }
 
+fn axes_of_2016(chart: &Chart) -> bool {
+    chart.plots.iter().any(|plot| plot.kind.starts_with("cx:"))
+}
+
 /// The primary axis of `chart` that stands upright, or the one that lies flat. A pie has none.
 pub fn primary_axis(chart: &Chart, vertical: bool) -> Option<&calc_doc_model::ChartAxis> {
     let ids = &chart.plots.first()?.axis_ids;
@@ -95,6 +99,10 @@ pub fn primary_axis(chart: &Chart, vertical: bool) -> Option<&calc_doc_model::Ch
     let on = |own: bool| {
         chart.axes.iter().find(|axis| {
             let upright = matches!(axis.position.as_deref(), Some("l" | "r"));
+            // The percentages of a Pareto chart are its secondary axis.
+            if axes_of_2016(chart) && axis.position.as_deref() == Some("r") {
+                return false;
+            }
             upright == vertical && !axis.deleted == own && (chart.plots.len() > 1 || ids.contains(&axis.id))
                 && (chart.plots.len() == 1 || matches!(axis.position.as_deref(), Some("l" | "b")))
         })
@@ -494,11 +502,16 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
     let part = held.part.as_str();
     // The common refusals: a protected sheet, a macro sheet, an XLSB workbook.
     chart::prepare_properties(host, sheet, revision, part, None, false, None)?;
-    let axis = |vertical: bool| {
-        let modern = held.plots.iter().any(|plot| plot.kind.starts_with("cx:") && !matches!(plot.kind.as_str(), "cx:treemap" | "cx:sunburst"));
-        primary_axis(held, vertical).ok_or_else(|| {
-            if modern { "The axes of this kind of chart cannot be changed yet (dc-zjsg)." } else { "This kind of chart has no axes." }.to_owned()
-        })
+    let axis = |vertical: bool| primary_axis(held, vertical).ok_or_else(|| match (primary_axis(held, !vertical), vertical) {
+        (None, _) => "This kind of chart has no axes.".to_owned(),
+        (_, true) => "This kind of chart has no vertical axis.".to_owned(),
+        (_, false) => "This kind of chart has no horizontal axis.".to_owned(),
+    });
+    let modern = axes_of_2016(held);
+    let with_axis = |id: u32, set: &dyn Fn(&mut calc_doc_model::ChartAxis)| {
+        let mut changed = held.clone();
+        changed.axes.iter_mut().filter(|axis| axis.id == id).for_each(set);
+        replaced(host, sheet, part, changed)
     };
     match change {
         ChartDesign::Kind(kind) => as_kind(host, sheet, held, kind),
@@ -515,6 +528,10 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
         // The title it shows already stays an automatic one.
         ChartDesign::Title(title) if title.is_some() && *title == host.shown_chart_title(sheet, held) => Ok(Vec::new()),
         ChartDesign::Title(title) => chart::prepare_properties(host, sheet, revision, part, title.clone(), true, None),
+        ChartDesign::AxisTitle { vertical, title } if modern => {
+            with_axis(axis(*vertical)?.id, &|axis| axis.title.clone_from(title))
+        }
+        ChartDesign::Axis { vertical, shown } if modern => with_axis(axis(*vertical)?.id, &|axis| axis.deleted = !shown),
         ChartDesign::AxisTitle { vertical, title } => {
             chart::prepare_axis_labels(host, sheet, revision, part, axis(*vertical)?.id, Some(title.clone()), None)
         }
@@ -549,7 +566,8 @@ fn design(host: &HostState, sheet: SheetId, held: &Chart, change: &ChartDesign) 
             for axis in changed.axes.iter_mut().filter(|axis| axis.id == id) {
                 let lines = if *minor { &mut axis.minor_gridlines } else { &mut axis.major_gridlines };
                 if lines.is_some() != *shown {
-                    *lines = shown.then(|| chart::gridline_look(*minor));
+                    // The style part of a chart of 2016 has the look of its gridlines.
+                    *lines = shown.then(|| if modern { Default::default() } else { chart::gridline_look(*minor) });
                     if !*minor {
                         axis.major_gridline_color = None;
                     }

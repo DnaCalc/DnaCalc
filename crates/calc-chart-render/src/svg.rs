@@ -16,6 +16,8 @@ const AXIS: &str = "#595959";
 /// (Excel 16.0 pictures of 2026-12-22, dc-a5pyx).
 const TEXT: &str = "#000000";
 const GRID: &str = "#d9d9d9";
+/// The minor gridlines of a chart made on the page.
+const MINOR_GRID: &str = "#f2f2f2";
 
 /// `text` with XML's special characters escaped.
 pub fn escape(text: &str) -> String {
@@ -533,11 +535,92 @@ fn modern(chart: &ChartView) -> bool {
     use ChartKind::{BoxWhisker, Funnel, Histogram, Sunburst, Treemap, Waterfall};
     chart.plots.iter().any(|plot| matches!(plot.kind, BoxWhisker | Funnel | Histogram | Sunburst | Treemap | Waterfall))
 }
-/// The value axis of such a chart: from zero, with about ten steps (Excel 16.0.20625: 9 goes to 10 by ones, 12 to 14 by
-/// twos and 23 to 25 by fives; dc-zjsg.6).
-fn modern_scale(low: f64, high: f64) -> Result<calc_host::chart::ChartScale, String> {
+/// The axis of such a chart that holds names or values, at that side.
+fn modern_axis(chart: &ChartView, kind: &str, side: &str) -> Option<u32> {
+    chart.axes.iter().find(|axis| axis.kind == kind && axis.position.as_deref() == Some(side)).map(|axis| axis.id)
+}
+/// The place of the marks of such a chart, and its scale.
+struct Frame {
+    scale: calc_host::chart::ChartScale,
+    x0: f64,
+    x1: f64,
+    y0: f64,
+    y1: f64,
+    /// How much larger than 11 pixels the text is.
+    room: f64,
+    /// The axis of the names.
+    names: Option<u32>,
+}
+impl Frame {
+    fn y(&self, value: f64) -> f64 {
+        self.y1 - self.scale.position(value).unwrap_or(0.0) * (self.y1 - self.y0)
+    }
+}
+/// A name or a number of an axis that shows them.
+fn axis_name(svg: &mut String, chart: &ChartView, axis: Option<u32>, (x, y): (f64, f64), anchor: &str, text: &str) {
+    if let Some(id) = axis.filter(|id| axis_named(chart, *id)) {
+        let _ = write!(svg, "<text data-chart-text=\"axis:{id}\" x=\"{x:.1}\" y=\"{y:.1}\" text-anchor=\"{anchor}\" fill=\"{TEXT}\">{}</text>", escape(text));
+    }
+}
+/// The stroke of gridlines of such a chart, whose style part gives them `color`.
+fn modern_stroke(lines: &calc_host::chart::ChartPaint, color: &str) -> String {
+    let width = lines.width.map_or(1., |emu| f64::from(emu) / 9525.);
+    let color = lines.line.as_deref().filter(|color| color.len() == 6 && color.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map_or_else(|| color.to_owned(), |color| format!("#{color}"));
+    let thickness = if lines.width.is_some() { thickness(width) } else { String::new() };
+    format!("stroke=\"{color}\"{thickness}{}", dashes(lines.dash.as_deref(), width))
+}
+/// The gridlines of the axis of `count` names stand between them, and the minor ones at them, as in the other charts.
+fn names_gridlines(svg: &mut String, chart: &ChartView, names: Option<u32>, [x0, x1, y0, y1]: [f64; 4], count: usize) {
+    let Some(axis) = chart.axes.iter().find(|axis| Some(axis.id) == names) else { return };
+    let upright = axis.position.as_deref() == Some("l");
+    let (from, to) = if upright { (y0, y1) } else { (x0, x1) };
+    let band = (to - from) / count.max(1) as f64;
+    for (lines, first, number, color) in
+        [(&axis.minor_gridlines, 0.5, count, MINOR_GRID), (&axis.major_gridlines, 0., count + 1, GRID)]
+    {
+        let Some(lines) = lines.as_ref().filter(|lines| !lines.no_line) else { continue };
+        for at in (0..number).map(|at| from + band * (at as f64 + first)) {
+            let [xa, xb, ya, yb] = if upright { [x0, x1, at, at] } else { [at, at, y0, y1] };
+            let _ = write!(svg, "<line data-dnacalc=\"chart-gridline\" data-axis=\"{}\" x1=\"{xa:.1}\" y1=\"{ya:.1}\" x2=\"{xb:.1}\" y2=\"{yb:.1}\" {}/>", axis.id, modern_stroke(lines, color));
+        }
+    }
+}
+/// Draws the gridlines and the numbers of such a chart of `count` names, with values from `low` to `high`. The automatic axis goes from
+/// zero with about ten steps (Excel 16.0.20625: 9 goes to 10 by ones, 12 to 14 by twos and 23 to 25 by fives;
+/// dc-zjsg.6). An axis that is not shown leaves its room to the marks.
+fn modern_frame(svg: &mut String, chart: &ChartView, area: Area, [low, high]: [f64; 2], count: usize) -> Option<Frame> {
+    let (names, values, shares) = (modern_axis(chart, "catAx", "b"), modern_axis(chart, "valAx", "l"), modern_axis(chart, "valAx", "r"));
     let fit = calc_host::chart::AxisFit { intervals: 10., pad_maximum: true, bubble_room: None };
-    calc_host::chart::fitted_scale(low.min(0.), high.max(0.), None, Some(fit))
+    let axis = chart.axes.iter().find(|axis| Some(axis.id) == values);
+    let scale = calc_host::chart::fitted_scale(low.min(0.), high.max(0.), axis, Some(fit)).ok()?;
+    let room = font_pixels(chart) / 11.;
+    let beside = |axis: Option<u32>, shown: f64, bare: f64| room * if axis.is_some_and(|id| axis_named(chart, id)) { shown } else { bare };
+    let frame = Frame {
+        scale,
+        x0: area.left + beside(values, 40., 4.),
+        x1: area.right - beside(shares, 36., 0.),
+        y0: area.top,
+        y1: area.bottom - beside(names, 18., 4.),
+        room,
+        names,
+    };
+    let Frame { x0, x1, y0, y1, .. } = frame;
+    let ticks = frame.scale.ticks();
+    if let Some(axis) = axis {
+        let minor = minor_ticks(chart, axis.id, &frame.scale);
+        for (lines, places, color) in [(&axis.minor_gridlines, &minor, MINOR_GRID), (&axis.major_gridlines, &ticks, GRID)] {
+            let Some(lines) = lines.as_ref().filter(|lines| !lines.no_line) else { continue };
+            for y in places.iter().map(|value| frame.y(*value)) {
+                let _ = write!(svg, "<line data-dnacalc=\"chart-gridline\" data-axis=\"{}\" x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" {}/>", axis.id, modern_stroke(lines, color));
+            }
+        }
+        for value in &ticks {
+            axis_name(svg, chart, values, (x0 - 4., frame.y(*value) + 4. * room), "end", &axis_label(chart, axis.id, *value, frame.scale.step));
+        }
+    }
+    names_gridlines(svg, chart, names, [x0, x1, y0, y1], count);
+    Some(frame)
 }
 fn text_colour(svg: String, chart: &ChartView) -> String {
     let mut result = String::with_capacity(svg.len());
@@ -1073,7 +1156,7 @@ fn render_chart(chart: &ChartView, width: f64, height: f64, baseline: Option<usi
             ChartKind::Scatter | ChartKind::Bubble => scatter_marks(&mut svg, chart, plot, area, None),
             ChartKind::Radar => radar_marks(&mut svg, chart, plot, area),
             ChartKind::Waterfall => waterfall_marks(&mut svg, chart, plot, area),
-            ChartKind::Funnel => funnel_marks(&mut svg, plot, area),
+            ChartKind::Funnel => funnel_marks(&mut svg, chart, plot, area),
             ChartKind::BoxWhisker => box_marks(&mut svg, chart, plot, area),
             ChartKind::Histogram => histogram_marks(&mut svg, chart, plot, area),
             ChartKind::Surface => surface_marks(&mut svg, chart, plot, area),
@@ -2141,15 +2224,9 @@ fn histogram_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
     }
     let total: f64 = bars.iter().map(|b| b.1).sum();
     let (low, high) = bars.iter().fold((0.0f64, 0.0f64), |(low, high), b| (low.min(b.1), high.max(b.1)));
-    let Ok(scale) = modern_scale(low, high) else { return };
-    let right = if plot.pareto { 36.0 * font_pixels(chart) / 11. } else { 0.0 };
-    let room = font_pixels(chart) / 11.;
-    let (x0, x1, y0, y1) = (area.left + 40.0 * room, area.right - right, area.top, area.bottom - 18.0 * room);
-    let y_of = |v: f64| y1 - scale.position(v).unwrap_or(0.0) * (y1 - y0);
-    for v in scale.ticks() {
-        let y = y_of(v);
-        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" stroke=\"{GRID}\"/><text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>", x0 - 4.0, y + 4.0 * room, escape(&label(v, scale.step)));
-    }
+    let Some(frame) = modern_frame(svg, chart, area, [low, high], bars.len()) else { return };
+    let Frame { x0, x1, y0, y1, room, names, .. } = frame;
+    let y_of = |v: f64| frame.y(v);
     let band = (x1 - x0) / bars.len() as f64;
     // Excel's own histograms/Pareto write gapWidth="0" (touching bars with a 1 px white border, dw3 Windows item 6);
     // otherwise bar width is band / (1 + gapWidth).
@@ -2175,7 +2252,7 @@ fn histogram_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
             let y = if *count < 0. { bottom + 11. * room } else { top - 4. * room };
             let _ = write!(data_labels, "<text data-dnacalc=\"chart-value-label\" data-point=\"{j}\" x=\"{:.1}\" y=\"{y:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", x + band / 2., escape(&label(*count, 0.)));
         }
-        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", x + band / 2.0, y1 + 13.0 * room, escape(text));
+        axis_name(svg, chart, names, (x + band / 2.0, y1 + 13.0 * room), "middle", text);
         running += count;
         if plot.pareto && total > 0.0 {
             let share = running / total;
@@ -2184,11 +2261,14 @@ fn histogram_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
     }
     if plot.pareto && total > 0.0 {
         let _ = write!(svg, "<path data-dnacalc=\"chart-pareto\" d=\"{}\" fill=\"none\" stroke=\"#{}\" stroke-width=\"2\"/>", line.trim_end(), chart.palette[1 % chart.palette.len()]);
+        let shares = modern_axis(chart, "valAx", "r");
         for pct in (0..=100).step_by(10) {
-            let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{TEXT}\">{pct}%</text>", x1 + 4.0, y1 - pct as f64 / 100.0 * (y1 - y0) + 4.0 * room);
+            axis_name(svg, chart, shares, (x1 + 4.0, y1 - pct as f64 / 100.0 * (y1 - y0) + 4.0 * room), "start", &format!("{pct}%"));
         }
     }
-    let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y1:.1}\" x2=\"{x1:.1}\" y2=\"{y1:.1}\" stroke=\"{AXIS}\"/>");
+    if names.is_some_and(|id| axis_drawn(chart, id)) {
+        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y1:.1}\" x2=\"{x1:.1}\" y2=\"{y1:.1}\" stroke=\"{AXIS}\"/>");
+    }
     svg.push_str(&data_labels);
 }
 
@@ -2388,14 +2468,9 @@ fn waterfall_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
         }
     }
     let (low, high) = spans.iter().flatten().fold((0.0f64, 0.0f64), |(a, b), (f, t, _)| (a.min(f.min(*t)), b.max(f.max(*t))));
-    let Ok(scale) = modern_scale(low, high) else { return };
-    let room = font_pixels(chart) / 11.;
-    let (x0, x1, y0, y1) = (area.left + 40.0 * room, area.right, area.top, area.bottom - 18.0 * room);
-    let y_of = |v: f64| y1 - scale.position(v).unwrap_or(0.0) * (y1 - y0);
-    for v in scale.ticks() {
-        let y = y_of(v);
-        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" stroke=\"{GRID}\"/><text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>", x0 - 4.0, y + 4.0 * room, escape(&label(v, scale.step)));
-    }
+    let Some(frame) = modern_frame(svg, chart, area, [low, high], count) else { return };
+    let Frame { x0, x1, y1, room, names, .. } = frame;
+    let y_of = |v: f64| frame.y(v);
     let band = (x1 - x0) / count as f64;
     // Excel (dw2 Windows item 8): a bar is the band over one plus the gap width (the file's, 0.5 without), and thin light-grey
     // connector lines run from each bar's end to the next bar.
@@ -2428,10 +2503,12 @@ fn waterfall_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: A
             }
         }
         let text = series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string());
-        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", x + band / 2.0, y1 + 13.0 * room, escape(&text));
+        axis_name(svg, chart, names, (x + band / 2.0, y1 + 13.0 * room), "middle", &text);
     }
-    let zero = y_of(0.0);
-    let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{zero:.1}\" x2=\"{x1:.1}\" y2=\"{zero:.1}\" stroke=\"{AXIS}\"/>");
+    if names.is_some_and(|id| axis_drawn(chart, id)) {
+        let zero = y_of(0.0);
+        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{zero:.1}\" x2=\"{x1:.1}\" y2=\"{zero:.1}\" stroke=\"{AXIS}\"/>");
+    }
 }
 
 /// The `p`th quantile (0 to 1) of sorted `values` as Excel's box and whisker takes its quartiles: exclusive of the
@@ -2523,14 +2600,9 @@ fn box_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area) {
     if low > high {
         return;
     }
-    let Ok(scale) = modern_scale(low, high) else { return };
-    let room = font_pixels(chart) / 11.;
-    let (x0, x1, y0, y1) = (area.left + 40.0 * room, area.right, area.top, area.bottom - 18.0 * room);
-    let y_of = |v: f64| y1 - scale.position(v).unwrap_or(0.0) * (y1 - y0);
-    for v in scale.ticks() {
-        let y = y_of(v);
-        let _ = write!(svg, "<line x1=\"{x0:.1}\" y1=\"{y:.1}\" x2=\"{x1:.1}\" y2=\"{y:.1}\" stroke=\"{GRID}\"/><text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>", x0 - 4.0, y + 4.0 * room, escape(&label(v, scale.step)));
-    }
+    let Some(frame) = modern_frame(svg, chart, area, [low, high], groups.len()) else { return };
+    let Frame { x0, x1, y1, room, names, .. } = frame;
+    let y_of = |v: f64| frame.y(v);
     let band = (x1 - x0) / groups.len() as f64;
     // The boxes of a group take the band over one plus the gap width, with a tenth of a box between two (Excel
     // 16.0.20625, new-charts-2-in-excel.png of dc-zjsg.6).
@@ -2539,7 +2611,7 @@ fn box_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area) {
     let width = group / (count + 0.1 * (count - 1.0));
     let [mean_marker, _, outliers, _] = plot.box_visibility;
     for (g, name) in groups.iter().enumerate() {
-        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{TEXT}\">{}</text>", x0 + band * (g as f64 + 0.5), y1 + 13.0 * room, escape(name));
+        axis_name(svg, chart, names, (x0 + band * (g as f64 + 0.5), y1 + 13.0 * room), "middle", name);
         for (i, series) in plot.series.iter().enumerate() {
             let Some(b) = &stats[i][g] else { continue };
             let left = x0 + band * g as f64 + (band - group) / 2.0 + i as f64 * width * 1.1;
@@ -2585,21 +2657,24 @@ fn box_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area) {
 /// as its value, the category at its left, and data labels drawn only when `<cx:dataLabels>` enables them (Excel draws
 /// none on an unstyled funnel, dw3-page2, and centred white values when `<cx:visibility value="1"/>` is set, dw2
 /// `chartex-excel.xlsx` / `Funnel.png`).
-fn funnel_marks(svg: &mut String, plot: &PlotView, area: Area) {
+fn funnel_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Area) {
     let Some(series) = plot.series.first() else { return };
     let count = series.values.len();
     let widest = series.values.iter().flatten().copied().filter(|v| v.is_finite()).fold(0.0f64, f64::max);
     if count == 0 || widest <= 0.0 {
         return;
     }
-    let (x0, x1, y0, y1) = (area.left + 60.0, area.right, area.top, area.bottom);
+    let names = modern_axis(chart, "catAx", "l");
+    let room = if names.is_some_and(|id| axis_named(chart, id)) { 60.0 } else { 0.0 };
+    let (x0, x1, y0, y1) = (area.left + room, area.right, area.top, area.bottom);
+    names_gridlines(svg, chart, names, [x0, x1, y0, y1], count);
     let (middle, band) = ((x0 + x1) / 2.0, (y1 - y0) / count as f64);
     // A bar is the band over one plus the gap width (the file's; Excel's own funnel writes 0.06).
     let bar = band / (1.0 + plot.gap_width.unwrap_or(0.06));
     for (j, v) in series.values.iter().enumerate() {
         let y = y0 + j as f64 * band;
         let text = series.categories.get(j).cloned().flatten().map(|v| text_of(&v)).unwrap_or_else(|| (j + 1).to_string());
-        let _ = write!(svg, "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{TEXT}\">{}</text>", x0 - 4.0, y + band / 2.0 + 4.0, escape(&text));
+        axis_name(svg, chart, names, (x0 - 4.0, y + band / 2.0 + 4.0), "end", &text);
         // Excel draws no bar for a negative value (dw2 Windows item 8).
         let Some(v) = v.filter(|v| v.is_finite() && *v >= 0.0) else { continue };
         let w = (x1 - x0) * v / widest;
@@ -5098,6 +5173,10 @@ mod ui29_chart_tests {
                     ("axis title", ChartDesign::AxisTitle { vertical: true, title: Some("Up".into()) }),
                     ("no axis", ChartDesign::Axis { vertical: true, shown: false }),
                     ("no gridlines", ChartDesign::Gridlines { vertical: true, minor: false, shown: false }),
+                    ("minor gridlines", ChartDesign::Gridlines { vertical: true, minor: true, shown: true }),
+                    ("names title", ChartDesign::AxisTitle { vertical: false, title: Some("Along & down".into()) }),
+                    ("no names", ChartDesign::Axis { vertical: false, shown: false }),
+                    ("names gridlines", ChartDesign::Gridlines { vertical: false, minor: false, shown: true }),
                     ("fewer rows", ChartDesign::Source(first_cells(&newer_chart(kind, width, false), 5, width))),
                     ("switch", ChartDesign::SwitchRowColumn),
                 ];
@@ -5111,7 +5190,12 @@ mod ui29_chart_tests {
                         "labels" if labelled => "same picture",
                         "no labels" if !labelled && !modern && from_file => "same picture",
                         "no labels" if !labelled => "nothing to do",
-                        "axis title" | "no axis" | "no gridlines" if modern => "refused",
+                        "names title" | "no names" | "names gridlines" | "minor gridlines" if !modern => continue,
+                        "axis title" | "no axis" | "no gridlines" | "minor gridlines" | "names title" | "no names" | "names gridlines"
+                            if matches!(kind, "treemap" | "sunburst") => "refused",
+                        // It has the axis of its names alone, which stands upright.
+                        "names title" | "no names" | "names gridlines" if kind == "funnel" => "refused",
+                        "no gridlines" if kind == "funnel" => "nothing to do",
                         // Its rows are not three or four prices.
                         "switch" if kind == "stock" => "refused",
                         _ => "changed",
@@ -5151,6 +5235,10 @@ mod ui29_chart_tests {
                 ChartDesign::Title(None),
                 ChartDesign::Legend(Some("l".into())),
                 ChartDesign::Labels(Some(None)),
+                ChartDesign::AxisTitle { vertical: true, title: Some("Up & <away>".into()) },
+                ChartDesign::Axis { vertical: true, shown: false },
+                ChartDesign::Gridlines { vertical: true, minor: false, shown: false },
+                ChartDesign::Gridlines { vertical: true, minor: true, shown: true },
                 ChartDesign::Source(first_cells(&opened(bytes.to_vec()), rows, 3)),
                 ChartDesign::SwitchRowColumn,
                 ChartDesign::Kind("column".into()),
@@ -5166,6 +5254,31 @@ mod ui29_chart_tests {
                     assert_eq!(String::from_utf8(part).unwrap().matches("xmlns:cx=").count(), 1, "{what}: {change:?}");
                 }
             }
+        }
+    }
+
+    /// An axis that was hidden, titled or given gridlines goes back to what Excel saved.
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn dc_zjsg_6__the_axes_of_a_chart_of_2016_go_back() {
+        use calc_host::ChartDesign::{Axis, AxisTitle, Gridlines};
+        let bytes = &include_bytes!("../../calc-doc/tests/fixtures/drawing/chart-by-excel-box-whisker.xlsx")[..];
+        let title = |vertical: bool, title: Option<&str>| AxisTitle { vertical, title: title.map(str::to_owned) };
+        let first = one_picture(&opened(bytes.to_vec()));
+        for [there, back] in [
+            [Axis { vertical: true, shown: false }, Axis { vertical: true, shown: true }],
+            [Axis { vertical: false, shown: false }, Axis { vertical: false, shown: true }],
+            [title(true, Some("Up")), title(true, None)],
+            [title(false, Some("Along")), title(false, None)],
+            [Gridlines { vertical: true, minor: false, shown: false }, Gridlines { vertical: true, minor: false, shown: true }],
+            [Gridlines { vertical: false, minor: false, shown: true }, Gridlines { vertical: false, minor: false, shown: false }],
+            [Gridlines { vertical: false, minor: true, shown: true }, Gridlines { vertical: false, minor: true, shown: false }],
+        ] {
+            let mut book = opened(bytes.to_vec());
+            assert_eq!(changed_chart(&mut book, &there), "changed", "{there:?}");
+            let mut again = opened(written(&mut book).unwrap());
+            assert_eq!(changed_chart(&mut again, &back), "changed", "{back:?}");
+            assert_eq!(one_picture(&again), first, "{back:?}");
         }
     }
 

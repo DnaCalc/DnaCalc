@@ -7,7 +7,7 @@
 use super::drawing::{Node, alternate_content_branch, part_tree, point};
 use super::chart::PointBudget;
 use crate::opc::Package;
-use calc_doc_model::{Chart, ChartAnchor, ChartBorder, ChartData, ChartLabels, ChartPlot, ChartSeries, ChartTextStyle};
+use calc_doc_model::{Chart, ChartAnchor, ChartAxis, ChartPaint, ChartBorder, ChartData, ChartLabels, ChartPlot, ChartSeries, ChartTextStyle};
 
 pub(super) const CHARTEX: &str = "http://schemas.microsoft.com/office/2014/relationships/chartEx";
 const CHARTEX_URI: &str = "http://schemas.microsoft.com/office/drawing/2014/chartex";
@@ -170,6 +170,63 @@ fn data_labels(node: &Node) -> ChartLabels {
     labels
 }
 
+/// Gridlines, with the line they state in RGB.
+fn gridlines(node: &Node) -> ChartPaint {
+    let line = node.child("spPr").and_then(|p| p.child("ln"));
+    ChartPaint {
+        no_line: line.is_some_and(|l| l.child("noFill").is_some()),
+        line: line.and_then(|l| l.child("solidFill")?.child("srgbClr")?.attribute("val")).map(str::to_owned),
+        width: line.and_then(|l| l.number("w")).and_then(|w| u32::try_from(w).ok()),
+        dash: line.and_then(|l| l.child("prstDash")?.attribute("val")).map(str::to_owned),
+        ..ChartPaint::default()
+    }
+}
+
+/// The axes of a plot area ([MS-ODRAWXML] 2.24.3.3). Where they stand follows from the kind: names lie below but for a
+/// funnel's, values stand at the left, and a second axis of values at the right.
+fn axes(area: &Node, kind: &str) -> Vec<ChartAxis> {
+    let mut found: Vec<ChartAxis> = Vec::new();
+    for node in area.children.iter().filter(|c| c.local == "axis") {
+        let Some(id) = node.number("id").and_then(|id| u32::try_from(id).ok()) else { continue };
+        let values = node.child("valScaling");
+        let position = match values {
+            Some(_) if found.iter().any(|axis| axis.kind == "valAx") => "r",
+            Some(_) => "l",
+            None if kind == "cx:funnel" => "l",
+            None => "b",
+        };
+        // `auto` stands for no number.
+        let number = |name: &str| values.and_then(|v| v.attribute(name)).filter(|v| v.parse::<f64>().is_ok()).map(str::to_owned);
+        let title = node.child("title").map(|title| {
+            let text = |child: &str| title.child(child).map(text_of).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty());
+            text("tx").or_else(|| text("txPr")).unwrap_or_else(|| "Axis Title".into())
+        });
+        let format = node.child("numFmt").filter(|f| !matches!(f.attribute("sourceLinked"), Some("1" | "true")));
+        found.push(ChartAxis {
+            id,
+            kind: if values.is_some() { "valAx" } else { "catAx" }.into(),
+            position: Some(position.into()),
+            deleted: matches!(node.attribute("hidden"), Some("1" | "true")),
+            major_gridlines: node.child("majorGridlines").map(gridlines),
+            minor_gridlines: node.child("minorGridlines").map(gridlines),
+            tick_labels_hidden: node.child("tickLabels").is_none(),
+            number_format: format.and_then(|f| f.attribute("formatCode")).map(str::to_owned),
+            title,
+            minimum: number("min"),
+            maximum: number("max"),
+            major_unit: number("majorUnit"),
+            minor_unit: number("minorUnit"),
+            ..ChartAxis::default()
+        });
+    }
+    let names = found.iter().find(|axis| axis.kind == "catAx").map(|axis| axis.id);
+    let values = found.iter().find(|axis| axis.kind == "valAx").map(|axis| axis.id);
+    for axis in &mut found {
+        axis.cross_axis = if axis.kind == "catAx" { values } else { names };
+    }
+    found
+}
+
 /// The `cx:chartSpace` part `part` as a chart, its caches taken from the workbook's `budget`.
 pub(super) fn read(
     package: &Package,
@@ -288,6 +345,8 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
     if plot.series.is_empty() {
         return None;
     }
+    let axes = axes(chart_node.child("plotArea")?, &plot.kind);
+    plot.axis_ids = axes.iter().map(|axis| axis.id).collect();
     Some(Chart {
         edit_as: None,
         looks: Default::default(),
@@ -308,7 +367,7 @@ fn read_tree(root: &Node, part: &str, name: String, anchor: ChartAnchor, budget:
         plot_visible_only: false,
         legend,
         plots: vec![plot],
-        axes: Vec::new(),
+        axes,
         text_style: Default::default(),
         element_text,
         area_fill,

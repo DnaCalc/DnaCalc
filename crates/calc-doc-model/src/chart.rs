@@ -456,6 +456,47 @@ pub struct ChartAxis {
     pub cross_between: Option<String>,
 }
 
+impl ChartAxis {
+    /// The axes that Excel gives a new chart of 2016 of this `kind` (Excel 16.0.20625, dc-zjsg.6): names below and values
+    /// with gridlines at the left. A funnel has the axis of its names alone, a Pareto the percentages at the right too,
+    /// and tiles and rings have none.
+    pub fn of_2016(kind: &str, pareto: bool) -> Vec<Self> {
+        let funnel = kind == "cx:funnel";
+        if !kind.starts_with("cx:") || matches!(kind, "cx:treemap" | "cx:sunburst" | "cx:regionMap") {
+            return Vec::new();
+        }
+        let mut axes = vec![Self {
+            id: u32::from(funnel),
+            cross_axis: (!funnel).then_some(1),
+            kind: "catAx".into(),
+            position: Some(if funnel { "l" } else { "b" }.into()),
+            ..Self::default()
+        }];
+        if !funnel {
+            axes.push(Self {
+                id: 1,
+                cross_axis: Some(0),
+                kind: "valAx".into(),
+                position: Some("l".into()),
+                major_gridlines: Some(ChartPaint::default()),
+                ..Self::default()
+            });
+        }
+        if pareto {
+            axes.push(Self {
+                id: 2,
+                cross_axis: Some(0),
+                kind: "valAx".into(),
+                position: Some("r".into()),
+                minimum: Some("0".into()),
+                maximum: Some("1".into()),
+                ..Self::default()
+            });
+        }
+        axes
+    }
+}
+
 /// Known chart text properties; unrelated DrawingML remains in source.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct ChartTextStyle {

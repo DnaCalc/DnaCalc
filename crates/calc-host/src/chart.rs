@@ -138,7 +138,7 @@ pub enum ChartKind {
     Other(String),
 }
 
-pub use calc_doc_model::ChartAxis;
+pub use calc_doc_model::{ChartAxis, ChartPaint};
 
 /// A fill and an outline as they are drawn, colors resolved to `RRGGBB`.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -3725,7 +3725,9 @@ pub(crate) fn assemble(
             "Use the first column or row as X values for a scatter chart",
         ));
     }
-    let mut axes = if pie || modern {
+    let mut axes = if modern {
+        ChartAxis::of_2016(plot_kind, kind == "pareto")
+    } else if pie {
         Vec::new()
     } else {
         vec![
@@ -3750,7 +3752,7 @@ pub(crate) fn assemble(
         axes[0].cross_between = Some(if bubble { "midCat" } else { "between" }.into());
     }
     // Excel gives the primary value axes major gridlines, and no others.
-    for axis in axes.iter_mut().filter(|axis| axis.kind == "valAx") {
+    for axis in axes.iter_mut().filter(|axis| axis.kind == "valAx" && !modern) {
         axis.major_gridlines = Some(Default::default());
     }
     if radar {
@@ -3779,7 +3781,7 @@ pub(crate) fn assemble(
         show_values: None,
         value_labels_source_linked: false,
         series,
-        axis_ids: if pie || modern { Vec::new() } else { vec![1, 2] },
+        axis_ids: if pie { Vec::new() } else if modern { axes.iter().map(|axis| axis.id).collect() } else { vec![1, 2] },
         bar_gap: if plot_kind == "barChart" { 150 } else { 0 },
         bar_overlap: if (percent || stacked) && plot_kind == "barChart" { 100 } else { 0 },
         style: radar.then(|| if kind == "radar-filled" { "filled" } else { "marker" }.into()),
@@ -3887,7 +3889,8 @@ pub(crate) fn assemble(
     // Excel's object model leaves the looks out, and the chart has Excel's defaults for them. A chart the interface
     // makes states its own.
     let macro_made = !new.styled;
-    for axis in &mut axes {
+    // The style part of a chart of 2016 holds the looks of its axes.
+    for axis in axes.iter_mut().filter(|_| !modern) {
         if macro_made {
             (axis.major_tick, axis.minor_tick) = (Some("out".into()), Some("none".into()));
         } else {
