@@ -1996,6 +1996,74 @@ fn dc_vvu5q_a_workbook_holds_one_readable_suggestion() {
     assert!(create("custom.ledger", 1, view).is_err());
 }
 
+/// The parts of the formula at `at` with their values, and the note under them.
+fn parts(port: &impl WorkbookPort, at: Key) -> (Vec<(String, String)>, String) {
+    let Evidence::Derived { body, .. } = ask(port, query::ExpressionTree { at }) else { panic!("no parts") };
+    (body.steps.into_iter().map(|step| (step.text, step.value)).collect(), body.note)
+}
+
+fn shown_text(port: &impl WorkbookPort, at: Key) -> String {
+    ask(port, query::Cells { interest: Interest::Area(Area(at, at)) }).cells[0].text.clone()
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_random_formulas_parts_show_the_numbers_its_cell_shows() {
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    port.commit(batch(1, vec![
+        enter(at(1), "=RANDARRAY(3)"),
+        enter(at(10), "=ROUND(RAND()*1000000,0)+RANDBETWEEN(1,9)"),
+        enter(at(11), "=IF(A10>0,RAND(),RAND())"),
+    ]))
+    .unwrap();
+    while host.advance() {}
+    for _ in 0..2 {
+        let (steps, note) = parts(&port, at(1));
+        let [(text, value)] = steps.as_slice() else { panic!("{steps:?}") };
+        assert_eq!(text, "RANDARRAY(3)");
+        let drawn: Vec<f64> = value.trim_matches(['{', '}']).split(';').map(|n| n.parse().unwrap()).collect();
+        for (row, number) in (1..).zip(&drawn) {
+            let shown: f64 = shown_text(&port, at(row)).parse().unwrap();
+            assert!((shown - number).abs() < 1e-8, "{shown} {number}");
+        }
+        assert_eq!(drawn.len(), 3);
+        assert!(note.contains("Together they give the result shown"), "{note}");
+
+        let (steps, note) = parts(&port, at(10));
+        assert_eq!(steps.last().unwrap().1, shown_text(&port, at(10)), "{steps:?}");
+        assert!(note.contains("Together they give the result shown"), "{note}");
+        let (steps, _) = parts(&port, at(11));
+        assert!(steps.contains(&("RAND()".into(), "not evaluated".into())), "{steps:?}");
+        // A new calculation draws new numbers, and the parts follow the cell.
+        port.commit(batch(2, vec![enter(at(20), "1")])).unwrap();
+        while host.advance() {}
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_formulas_parts_show_under_manual_calculation() {
+    let (host, sheet) = workbook();
+    let port = port(&host);
+    let at = |row| Key(sheet.0, sheet.1, row, 1);
+    port.commit(batch(1, vec![enter(at(1), "2"), enter(at(2), "=A1*10+1"), enter(at(3), "=IF(A2>5,A1*2,1)")])).unwrap();
+    while host.advance() {}
+    let (steps, _) = parts(&port, at(3));
+    assert!(steps.contains(&("A1*2".into(), "4".into())), "{steps:?}");
+    host.with_session(SelectionCause::Open, |session| {
+        let receipt = session.dispatch(calc_host::SkinIntent::SetCalcMode(calc_host::CalcMode::Manual));
+        assert!(receipt.accepted(), "{:?}", receipt.error);
+    });
+    port.commit(batch(2, vec![enter(at(1), "3")])).unwrap();
+    while host.advance() {}
+    assert_eq!(shown_text(&port, at(2)), "21");
+    let (steps, note) = parts(&port, at(2));
+    assert_eq!(steps.last().unwrap(), &("A1*10+1".to_string(), "31".to_string()));
+    assert!(note.contains("not calculated yet"), "{note}");
+}
+
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn expression_structure_reads_live_let_bindings_through_the_workbook() {

@@ -431,6 +431,32 @@ pub fn compile_traced(
     .map(|analysis| analysis.plan)
 }
 
+/// [`compile_traced`] against bindings alone, for a workbook whose owner knows its callables but gives
+/// this evaluation no runtime to call them.
+pub fn compile_traced_with_bindings(
+    tree: &SyntaxTree,
+    notation: ReferenceNotation,
+    anchor: FormulaAnchor,
+    catalog: &dyn ReferenceCatalog,
+    form: FormulaForm,
+    functions: &crate::CallableBindings,
+) -> Result<Arc<CompiledPlan>, CompileError> {
+    compile_analyzed_as(
+        tree,
+        false,
+        form,
+        notation,
+        anchor,
+        catalog,
+        &mut PlanCache::new(),
+        Some((functions, false)),
+        false,
+        true,
+        None,
+    )
+    .map(|analysis| analysis.plan)
+}
+
 /// The cell a name stands for when it spells a label of the list: the column of that label in the
 /// record the criterion is worked out for.
 pub(super) type Labels<'l> =

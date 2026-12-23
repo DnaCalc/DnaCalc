@@ -318,7 +318,7 @@ fn traced_steps_come_from_the_pass_that_gave_the_answer() {
     let rand = trace.steps.iter().find(|step| step.text == "RAND()").expect("a RAND step");
     assert!(rand.skipped, "{rand:?}");
     assert_eq!(rand.value, "not evaluated");
-    assert!(trace.note.contains("It is the evaluation that gave the result shown"), "{}", trace.note);
+    assert!(trace.note.contains("Together they give the result shown"), "{}", trace.note);
     assert!(trace.note.contains("DNA Calc's evaluator"), "{}", trace.note);
     // The traced result is pinned like Evaluate's, so paging and rules read it.
     let Provenance::Calculated { .. } = result.provenance else {

@@ -128,7 +128,7 @@ pub use work_count::{SpillWork, take_spill_work};
 
 pub use detached::{
     DependencySpelling, DetachedEvaluationContext, DetachedFormula, DetachedNameEvaluation,
-    DetachedReadPolicy,
+    DetachedReadPolicy, FormulaInspection, InspectionRefusal,
 };
 pub use detached::{NameCalculationProgress, NameCalculationResult, NameCalculationWork};
 pub use edit::{
