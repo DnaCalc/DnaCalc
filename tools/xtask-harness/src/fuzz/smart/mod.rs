@@ -285,6 +285,10 @@ fn keep(root: &Path, options: &Options) -> Result<(), String> {
     for record in store.findings() {
         let asked = record.finding.property == "same answer as Excel" && !done.contains(&record.finding.signature);
         if asked && (options.functions.is_empty() || options.functions.contains(&record.function)) {
+            if [&record.excel, &record.ours].iter().any(|answer| crate::cell_work::names_a_folder(&answer.to_string())) {
+                println!("{} stays here only: an answer may name a folder of the Excel machine", record.finding.signature);
+                continue;
+            }
             groups.entry(record.settings.to_string()).or_default().push(record);
         }
     }

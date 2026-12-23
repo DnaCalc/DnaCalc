@@ -1,4 +1,4 @@
-//! `cargo xtask fuzz readers`: seeded, structure-aware fuzzing of the four untrusted file-reader
+//! `cargo xtask workbook-fuzz files`: seeded, structure-aware fuzzing of the four untrusted file-reader
 //! surfaces (`xlsx`/`xlsm`, `xlsb`, `xls` BIFF2–8, and `vbaProject.bin`, `dc-pun36`).
 //!
 //! Exercises the real product open/load routes (`calc_doc::open`, `calc_doc::open_with_password`,
@@ -9,8 +9,6 @@
 //! Any panic (`catch_unwind`), single-input hang (watchdog thread), or empty refusal string fails
 //! the run and writes the offending payload under `<out>/crashes/`.
 
-use super::rng::Rng;
-use super::utc_timestamp_now;
 use calc_doc::model::value::{IdAllocator, SheetId};
 use calc_doc::{
     MemorySource, OpenPolicy, PackageRead, SourceModule, SourceModuleKind, read_session,
@@ -21,6 +19,7 @@ use calc_verdict::sha256_hex;
 use calcvba_ovba::cfb::{Compound, EntryKind};
 use calcvba_ovba::cfb_write::{Node, write as write_cfb};
 use serde_json::{Value, json};
+use smart_fuzz::Rng;
 use std::collections::BTreeMap;
 use std::fs;
 use std::panic::{self, AssertUnwindSafe};
@@ -30,7 +29,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str = "cargo xtask fuzz readers [--target all|xlsx|xlsb|xls|vba] \
+pub const USAGE: &str = "cargo xtask workbook-fuzz files [--target all|xlsx|xlsb|xls|vba] \
 [--seconds <S>] [--cases-per-target <N>] [--seed <N>] [--hang-ms <MS>] \
 [--corpus <dir>]... [--max-corpus-files <N>] [--out <dir>] [--dump-case <target>:<index>]";
 
@@ -125,7 +124,11 @@ pub fn parse_args(raw: &[String]) -> Result<ReaderFuzzConfig, String> {
     let mut cfg = ReaderFuzzConfig::default();
     let mut it = raw.iter();
     while let Some(arg) = it.next() {
-        let mut next_val = || it.next().cloned().ok_or_else(|| format!("{arg} needs a value"));
+        let mut next_val = || {
+            it.next()
+                .cloned()
+                .ok_or_else(|| format!("{arg} needs a value"))
+        };
         match arg.as_str() {
             "--target" => cfg.targets = ReaderTarget::parse_list(&next_val()?)?,
             "--seconds" => {
@@ -270,7 +273,10 @@ impl ReaderFuzzReport {
     }
 
     pub fn total_executed(&self) -> usize {
-        self.by_target.values().map(TargetStats::total_executed).sum()
+        self.by_target
+            .values()
+            .map(TargetStats::total_executed)
+            .sum()
     }
 }
 
@@ -399,13 +405,24 @@ fn extract_zip_parts(archive: &[u8]) -> Option<Vec<(String, Vec<u8>)>> {
         if name_end > eocd || uncomp_size > 1_048_576 {
             return None;
         }
-        let name = std::str::from_utf8(&archive[at + 46..name_end]).ok()?.to_owned();
+        let name = std::str::from_utf8(&archive[at + 46..name_end])
+            .ok()?
+            .to_owned();
         if local + 30 > archive.len() || archive[local..local + 4] != [0x50, 0x4B, 0x03, 0x04] {
             return None;
         }
-        let l_name = usize::from(u16::from_le_bytes([archive[local + 26], archive[local + 27]]));
-        let l_extra = usize::from(u16::from_le_bytes([archive[local + 28], archive[local + 29]]));
-        let start = local.checked_add(30)?.checked_add(l_name)?.checked_add(l_extra)?;
+        let l_name = usize::from(u16::from_le_bytes([
+            archive[local + 26],
+            archive[local + 27],
+        ]));
+        let l_extra = usize::from(u16::from_le_bytes([
+            archive[local + 28],
+            archive[local + 29],
+        ]));
+        let start = local
+            .checked_add(30)?
+            .checked_add(l_name)?
+            .checked_add(l_extra)?;
         let end = start.checked_add(comp_size)?;
         let raw = archive.get(start..end)?;
         let decoded = match method {
@@ -527,10 +544,18 @@ fn builtin_seeds() -> Vec<(ReaderTarget, Seed)> {
     if let Some(cfb_xls) = pack_cfb_streams(&[(
         "Workbook".into(),
         [
-            &[0x09, 0x08, 0x10, 0x00, 0x00, 0x06, 0x05, 0x00, 0xBB, 0x0D, 0xCC, 0x07, 0, 0, 0, 0, 0, 0, 0, 0][..],
-            &[0x85, 0x00, 0x08, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, b'S'][..],
+            &[
+                0x09, 0x08, 0x10, 0x00, 0x00, 0x06, 0x05, 0x00, 0xBB, 0x0D, 0xCC, 0x07, 0, 0, 0, 0,
+                0, 0, 0, 0,
+            ][..],
+            &[
+                0x85, 0x00, 0x08, 0x00, 0x2A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, b'S',
+            ][..],
             &[0x0A, 0x00, 0x00, 0x00][..],
-            &[0x09, 0x08, 0x10, 0x00, 0x00, 0x06, 0x10, 0x00, 0xBB, 0x0D, 0xCC, 0x07, 0, 0, 0, 0, 0, 0, 0, 0][..],
+            &[
+                0x09, 0x08, 0x10, 0x00, 0x00, 0x06, 0x10, 0x00, 0xBB, 0x0D, 0xCC, 0x07, 0, 0, 0, 0,
+                0, 0, 0, 0,
+            ][..],
             &[0x03, 0x02, 0x0E, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0F, 0x00][..],
             &42.0f64.to_le_bytes()[..],
             &[0x0A, 0x00, 0x00, 0x00][..],
@@ -561,8 +586,12 @@ fn builtin_seeds() -> Vec<(ReaderTarget, Seed)> {
     let sh_bin = [
         &[0x81, 0x01, 0x00][..], // BrtBeginSheet
         &[0x91, 0x01, 0x00][..], // BrtBeginSheetData
-        &[0x00, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0x2C, 0x01, 0, 0, 0, 0, 0, 0, 0][..], // BrtRowHdr
-        &[0x05, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0x3F][..], // BrtCellReal 1.0
+        &[
+            0x00, 0x11, 0, 0, 0, 0, 0, 0, 0, 0, 0x2C, 0x01, 0, 0, 0, 0, 0, 0, 0,
+        ][..], // BrtRowHdr
+        &[
+            0x05, 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xF0, 0x3F,
+        ][..], // BrtCellReal 1.0
         &[0x92, 0x01, 0x00][..], // BrtEndSheetData
         &[0x82, 0x01, 0x00][..], // BrtEndSheet
     ]
@@ -686,7 +715,12 @@ fn harvest_seeds(cfg: &ReaderFuzzConfig) -> SeedPools {
                     .unwrap_or(&p)
                     .display()
                     .to_string();
-                maybe_extract_vba_seed(&label, &bytes, false, raw.get_mut(&ReaderTarget::Vba).unwrap());
+                maybe_extract_vba_seed(
+                    &label,
+                    &bytes,
+                    false,
+                    raw.get_mut(&ReaderTarget::Vba).unwrap(),
+                );
                 raw.get_mut(&t).unwrap().push(Seed {
                     label,
                     bytes,
@@ -698,7 +732,7 @@ fn harvest_seeds(cfg: &ReaderFuzzConfig) -> SeedPools {
 
     // 2. Deterministic sample of any user-supplied read-only `--corpus` directories: every
     // sampled file is read verbatim, and the first few of each reader also seed mutation.
-    let mut rng = Rng::from_seed_and_tag(cfg.seed, "readers/corpus-sample");
+    let mut rng = Rng::tagged(cfg.seed, "readers/corpus-sample");
     let mut corpus: BTreeMap<ReaderTarget, Vec<PathBuf>> = BTreeMap::new();
     for corpus_dir in &cfg.corpus_dirs {
         let mut found = Vec::new();
@@ -709,7 +743,7 @@ fn harvest_seeds(cfg: &ReaderFuzzConfig) -> SeedPools {
         // Partial Fisher-Yates deterministic sample up to `max_corpus_files`.
         let take = cfg.max_corpus_files.min(found.len());
         for i in 0..take {
-            let j = i + rng.gen_range(found.len() - i);
+            let j = i + rng.below(found.len() - i);
             found.swap(i, j);
         }
         for (t, p) in found.into_iter().take(take) {
@@ -725,7 +759,12 @@ fn harvest_seeds(cfg: &ReaderFuzzConfig) -> SeedPools {
                 && let Ok(bytes) = fs::read(&p)
             {
                 let label = format!("corpus:{}", p.display());
-                maybe_extract_vba_seed(&label, &bytes, true, raw.get_mut(&ReaderTarget::Vba).unwrap());
+                maybe_extract_vba_seed(
+                    &label,
+                    &bytes,
+                    true,
+                    raw.get_mut(&ReaderTarget::Vba).unwrap(),
+                );
                 raw.get_mut(&t).unwrap().push(Seed {
                     label,
                     bytes,
@@ -751,7 +790,9 @@ fn harvest_seeds(cfg: &ReaderFuzzConfig) -> SeedPools {
         let unpacked = raw[&t]
             .iter()
             .take(64)
-            .filter_map(|s| extract_cfb_streams(&s.bytes).map(|streams| UnpackedCfbSeed { streams }))
+            .filter_map(|s| {
+                extract_cfb_streams(&s.bytes).map(|streams| UnpackedCfbSeed { streams })
+            })
             .collect();
         cfb_streams.insert(t, unpacked);
     }
@@ -794,9 +835,7 @@ fn maybe_extract_vba_seed(label: &str, bytes: &[u8], from_corpus: bool, vba_out:
 // Byte-level & Structure-aware Mutators
 // ---------------------------------------------------------------------------
 
-const INTERESTING_U16: [u16; 12] = [
-    0, 1, 2, 7, 8, 9, 12, 0x00FF, 0x3FFF, 0x4000, 0x7FFF, 0xFFFF,
-];
+const INTERESTING_U16: [u16; 12] = [0, 1, 2, 7, 8, 9, 12, 0x00FF, 0x3FFF, 0x4000, 0x7FFF, 0xFFFF];
 const INTERESTING_U32: [u32; 16] = [
     0,
     1,
@@ -831,58 +870,58 @@ fn mutate_raw_bytes(buf: &mut Vec<u8>, rng: &mut Rng) {
         buf.extend_from_slice(&rng.next_u64().to_le_bytes());
         return;
     }
-    let ops = 1 + rng.gen_range(6);
+    let ops = 1 + rng.below(6);
     for _ in 0..ops {
         if buf.is_empty() {
             break;
         }
-        match rng.gen_range(8) {
+        match rng.below(8) {
             // Bit flip
             0 => {
-                let at = rng.gen_range(buf.len());
-                buf[at] ^= 1u8 << rng.gen_range(8);
+                let at = rng.below(buf.len());
+                buf[at] ^= 1u8 << rng.below(8);
             }
             // Byte overwrite
             1 => {
-                let at = rng.gen_range(buf.len());
+                let at = rng.below(buf.len());
                 buf[at] = (rng.next_u64() & 0xFF) as u8;
             }
             // Interesting u16 overwrite
             2 if buf.len() >= 2 => {
-                let at = rng.gen_range(buf.len() - 1);
+                let at = rng.below(buf.len() - 1);
                 let v = *rng.pick(&INTERESTING_U16);
                 buf[at..at + 2].copy_from_slice(&v.to_le_bytes());
             }
             // Interesting u32 / RK overwrite
             3 if buf.len() >= 4 => {
-                let at = rng.gen_range(buf.len() - 3);
+                let at = rng.below(buf.len() - 3);
                 let v = *rng.pick(&INTERESTING_U32);
                 buf[at..at + 4].copy_from_slice(&v.to_le_bytes());
             }
             // Interesting IEEE-754 u64 (NaN/Inf/-0.0) overwrite
             4 if buf.len() >= 8 => {
-                let at = rng.gen_range(buf.len() - 7);
+                let at = rng.below(buf.len() - 7);
                 let v = *rng.pick(&INTERESTING_U64);
                 buf[at..at + 8].copy_from_slice(&v.to_le_bytes());
             }
             // Truncate
             5 => {
-                let new_len = rng.gen_range(buf.len());
+                let new_len = rng.below(buf.len());
                 buf.truncate(new_len);
             }
             // Delete slice
             6 if buf.len() > 4 => {
-                let start = rng.gen_range(buf.len() - 1);
+                let start = rng.below(buf.len() - 1);
                 let max_del = (buf.len() - start).min(64);
-                let del = 1 + rng.gen_range(max_del);
+                let del = 1 + rng.below(max_del);
                 buf.drain(start..start + del);
             }
             // Duplicate / insert small chunk
             _ if buf.len() + 64 <= MAX_MUTATED_BYTES => {
-                let src = rng.gen_range(buf.len());
-                let len = 1 + rng.gen_range((buf.len() - src).min(48));
+                let src = rng.below(buf.len());
+                let len = 1 + rng.below((buf.len() - src).min(48));
                 let chunk = buf[src..src + len].to_vec();
-                let dst = rng.gen_range(buf.len() + 1);
+                let dst = rng.below(buf.len() + 1);
                 buf.splice(dst..dst, chunk);
             }
             _ => {}
@@ -918,9 +957,9 @@ fn mutate_xml_part(xml: &mut Vec<u8>, rng: &mut Rng) {
         xml.extend_from_slice(*rng.pick(XML_SNIPPETS));
         return;
     }
-    let ops = 1 + rng.gen_range(4);
+    let ops = 1 + rng.below(4);
     for _ in 0..ops {
-        match rng.gen_range(4) {
+        match rng.below(4) {
             // Replace a quoted attribute value `"..."` with a hostile XML snippet
             0 => {
                 let quotes: Vec<usize> = xml
@@ -929,7 +968,7 @@ fn mutate_xml_part(xml: &mut Vec<u8>, rng: &mut Rng) {
                     .filter_map(|(i, &b)| (b == b'"').then_some(i))
                     .collect();
                 if quotes.len() >= 2 {
-                    let pair = rng.gen_range(quotes.len() / 2) * 2;
+                    let pair = rng.below(quotes.len() / 2) * 2;
                     let (a, b) = (quotes[pair], quotes[pair + 1]);
                     if a < b && xml.len() + 64 <= MAX_MUTATED_BYTES {
                         let snippet = *rng.pick(XML_SNIPPETS);
@@ -953,8 +992,8 @@ fn mutate_xml_part(xml: &mut Vec<u8>, rng: &mut Rng) {
                 }
             }
             // Truncate mid-stream to exercise unexpected XML EOF
-            2 if rng.chance(0.35) => {
-                let cut = rng.gen_range(xml.len());
+            2 if rng.percent(35) => {
+                let cut = rng.below(xml.len());
                 xml.truncate(cut);
             }
             _ => mutate_raw_bytes(xml, rng),
@@ -1017,7 +1056,7 @@ fn decode_xlsb_records(data: &[u8]) -> Option<Vec<(u16, Vec<u8>)>> {
 }
 
 fn synthesize_hostile_xlsb_record(rng: &mut Rng) -> (u16, Vec<u8>) {
-    match rng.gen_range(6) {
+    match rng.below(6) {
         // BrtFmlaNum (9) with random Rgce/RgbExtra tokens
         0 => {
             let mut b = Vec::new();
@@ -1025,8 +1064,8 @@ fn synthesize_hostile_xlsb_record(rng: &mut Rng) -> (u16, Vec<u8>) {
             b.extend_from_slice(&0u32.to_le_bytes()); // style
             b.extend_from_slice(&(*rng.pick(&INTERESTING_U64)).to_le_bytes()); // cached f64
             b.extend_from_slice(&(rng.next_u64() as u16).to_le_bytes()); // flags
-            let cce = 1 + rng.gen_range(32);
-            let cb = rng.gen_range(24);
+            let cce = 1 + rng.below(32);
+            let cb = rng.below(24);
             b.extend_from_slice(&(cce as u32).to_le_bytes());
             for _ in 0..cce {
                 b.push((rng.next_u64() & 0xFF) as u8);
@@ -1054,7 +1093,7 @@ fn synthesize_hostile_xlsb_record(rng: &mut Rng) -> (u16, Vec<u8>) {
         2 => {
             let mut b = (*rng.pick(&INTERESTING_U32)).to_le_bytes().to_vec();
             b.extend_from_slice(&0u32.to_le_bytes());
-            if rng.chance(0.5) {
+            if rng.percent(50) {
                 b.extend_from_slice(&(*rng.pick(&INTERESTING_U32)).to_le_bytes());
                 (2, b)
             } else {
@@ -1082,7 +1121,7 @@ fn synthesize_hostile_xlsb_record(rng: &mut Rng) -> (u16, Vec<u8>) {
         }
         _ => {
             let kind = (rng.next_u64() & 0x07FF) as u16;
-            let len = rng.gen_range(40);
+            let len = rng.below(40);
             let body: Vec<u8> = (0..len).map(|_| (rng.next_u64() & 0xFF) as u8).collect();
             (kind, body)
         }
@@ -1090,7 +1129,7 @@ fn synthesize_hostile_xlsb_record(rng: &mut Rng) -> (u16, Vec<u8>) {
 }
 
 fn mutate_xlsb_part(part: &mut Vec<u8>, rng: &mut Rng) {
-    if rng.chance(0.30) {
+    if rng.percent(30) {
         mutate_raw_bytes(part, rng);
         return;
     }
@@ -1098,27 +1137,27 @@ fn mutate_xlsb_part(part: &mut Vec<u8>, rng: &mut Rng) {
         mutate_raw_bytes(part, rng);
         return;
     };
-    let ops = 1 + rng.gen_range(4);
+    let ops = 1 + rng.below(4);
     for _ in 0..ops {
         if recs.is_empty() {
             break;
         }
-        match rng.gen_range(4) {
+        match rng.below(4) {
             0 => {
-                let idx = rng.gen_range(recs.len());
+                let idx = rng.below(recs.len());
                 mutate_raw_bytes(&mut recs[idx].1, rng);
             }
             1 if recs.len() < 4096 => {
-                let idx = rng.gen_range(recs.len() + 1);
+                let idx = rng.below(recs.len() + 1);
                 recs.insert(idx, synthesize_hostile_xlsb_record(rng));
             }
             2 if recs.len() > 1 => {
-                let idx = rng.gen_range(recs.len());
+                let idx = rng.below(recs.len());
                 recs.remove(idx);
             }
             _ => {
-                let idx = rng.gen_range(recs.len());
-                recs[idx].0 ^= 1u16 << rng.gen_range(11);
+                let idx = rng.below(recs.len());
+                recs[idx].0 ^= 1u16 << rng.below(11);
             }
         }
     }
@@ -1132,7 +1171,7 @@ fn mutate_xlsb_part(part: &mut Vec<u8>, rng: &mut Rng) {
 }
 
 fn mutate_biff_stream(stream: &mut Vec<u8>, rng: &mut Rng) {
-    if rng.chance(0.30) {
+    if rng.percent(30) {
         mutate_raw_bytes(stream, rng);
         return;
     }
@@ -1149,11 +1188,11 @@ fn mutate_biff_stream(stream: &mut Vec<u8>, rng: &mut Rng) {
         mutate_raw_bytes(stream, rng);
         return;
     }
-    let ops = 1 + rng.gen_range(4);
+    let ops = 1 + rng.below(4);
     for _ in 0..ops {
-        match rng.gen_range(5) {
+        match rng.below(5) {
             0 => {
-                let idx = rng.gen_range(recs.len());
+                let idx = rng.below(recs.len());
                 mutate_raw_bytes(&mut recs[idx].1, rng);
             }
             // Inject hostile BIFF records (FORMULA, SST, CONTINUE, FILEPASS, MSODRAWING, HLINK, DV, AUTOFILTER)
@@ -1162,15 +1201,15 @@ fn mutate_biff_stream(stream: &mut Vec<u8>, rng: &mut Rng) {
                     0x0006u16, 0x0018, 0x002F, 0x003C, 0x009E, 0x00BD, 0x00EB, 0x00EC, 0x00FC,
                     0x01B0, 0x01B1, 0x01B8, 0x01BE, 0x0203, 0x0221, 0x027E, 0x04BC,
                 ]);
-                let len = rng.gen_range(64);
+                let len = rng.below(64);
                 let mut body: Vec<u8> = (0..len).map(|_| (rng.next_u64() & 0xFF) as u8).collect();
                 mutate_raw_bytes(&mut body, rng);
-                let idx = rng.gen_range(recs.len() + 1);
+                let idx = rng.below(recs.len() + 1);
                 recs.insert(idx, (id, body));
             }
             // Deeply nested OfficeArt container record (MSODRAWING / MSODRAWINGGROUP)
             2 if recs.len() < 4096 => {
-                let depth = 1 + rng.gen_range(120);
+                let depth = 1 + rng.below(120);
                 let mut atom = Vec::new();
                 for _ in 0..depth {
                     let mut next = 0x000Fu16.to_le_bytes().to_vec();
@@ -1179,16 +1218,16 @@ fn mutate_biff_stream(stream: &mut Vec<u8>, rng: &mut Rng) {
                     next.extend_from_slice(&atom);
                     atom = next;
                 }
-                let id = if rng.chance(0.5) { 0x00EBu16 } else { 0x00EC };
-                let idx = rng.gen_range(recs.len() + 1);
+                let id = if rng.percent(50) { 0x00EBu16 } else { 0x00EC };
+                let idx = rng.below(recs.len() + 1);
                 recs.insert(idx, (id, atom));
             }
             3 if recs.len() > 1 => {
-                recs.remove(rng.gen_range(recs.len()));
+                recs.remove(rng.below(recs.len()));
             }
             _ => {
-                let idx = rng.gen_range(recs.len());
-                recs[idx].0 ^= 1u16 << rng.gen_range(12);
+                let idx = rng.below(recs.len());
+                recs[idx].0 ^= 1u16 << rng.below(12);
             }
         }
     }
@@ -1208,10 +1247,10 @@ fn mutate_vba_streams(streams: &mut Vec<(String, Vec<u8>)>, rng: &mut Rng) {
     if streams.is_empty() {
         return;
     }
-    let idx = rng.gen_range(streams.len());
+    let idx = rng.below(streams.len());
     let (path, data) = &mut streams[idx];
     let lower = path.to_ascii_lowercase();
-    if lower.ends_with("vba/dir") && rng.chance(0.5) {
+    if lower.ends_with("vba/dir") && rng.percent(50) {
         if let Ok(mut decompressed) = calcvba_ovba::compress::decompress(data, 512 * 1024) {
             mutate_raw_bytes(&mut decompressed, rng);
             *data = calcvba_ovba::compress::compress(&decompressed);
@@ -1226,11 +1265,11 @@ fn generate_candidate(target: ReaderTarget, pools: &SeedPools, rng: &mut Rng) ->
     match target {
         ReaderTarget::Xlsx => {
             let unpacked = &pools.zip_parts[&target];
-            if !unpacked.is_empty() && rng.chance(0.68) {
+            if !unpacked.is_empty() && rng.percent(68) {
                 let mut parts = rng.pick(unpacked).parts.clone();
-                let count = 1 + rng.gen_range(2);
+                let count = 1 + rng.below(2);
                 for _ in 0..count {
-                    let idx = rng.gen_range(parts.len());
+                    let idx = rng.below(parts.len());
                     mutate_xml_part(&mut parts[idx].1, rng);
                 }
                 return ("repacked:xlsx-xml".into(), pack_stored_zip(&parts));
@@ -1238,17 +1277,17 @@ fn generate_candidate(target: ReaderTarget, pools: &SeedPools, rng: &mut Rng) ->
         }
         ReaderTarget::Xlsb => {
             let unpacked = &pools.zip_parts[&target];
-            if !unpacked.is_empty() && rng.chance(0.75) {
+            if !unpacked.is_empty() && rng.percent(75) {
                 let mut parts = rng.pick(unpacked).parts.clone();
                 let bin_indices: Vec<usize> = parts
                     .iter()
                     .enumerate()
                     .filter_map(|(i, (n, _))| n.ends_with(".bin").then_some(i))
                     .collect();
-                let idx = if !bin_indices.is_empty() && rng.chance(0.85) {
+                let idx = if !bin_indices.is_empty() && rng.percent(85) {
                     *rng.pick(&bin_indices)
                 } else {
-                    rng.gen_range(parts.len())
+                    rng.below(parts.len())
                 };
                 mutate_xlsb_part(&mut parts[idx].1, rng);
                 return ("repacked:xlsb-records".into(), pack_stored_zip(&parts));
@@ -1256,9 +1295,9 @@ fn generate_candidate(target: ReaderTarget, pools: &SeedPools, rng: &mut Rng) ->
         }
         ReaderTarget::Xls => {
             let unpacked = &pools.cfb_streams[&target];
-            if !unpacked.is_empty() && rng.chance(0.70) {
+            if !unpacked.is_empty() && rng.percent(70) {
                 let mut streams = rng.pick(unpacked).streams.clone();
-                let idx = rng.gen_range(streams.len());
+                let idx = rng.below(streams.len());
                 mutate_biff_stream(&mut streams[idx].1, rng);
                 if let Some(packed) = pack_cfb_streams(&streams) {
                     return ("repacked:xls-biff".into(), packed);
@@ -1267,7 +1306,7 @@ fn generate_candidate(target: ReaderTarget, pools: &SeedPools, rng: &mut Rng) ->
         }
         ReaderTarget::Vba => {
             let unpacked = &pools.cfb_streams[&target];
-            if !unpacked.is_empty() && rng.chance(0.70) {
+            if !unpacked.is_empty() && rng.percent(70) {
                 let mut streams = rng.pick(unpacked).streams.clone();
                 mutate_vba_streams(&mut streams, rng);
                 if let Some(packed) = pack_cfb_streams(&streams) {
@@ -1387,7 +1426,8 @@ fn lazy_routes(out: &mut CaseOutcome, loaded: &calc_doc::LoadedWorkbook, bytes: 
     // Saving the workbook as opened (no edit): the route a host takes for Save after it opens a file.
     let saved = timed(out, "save", || {
         let snapshot = loaded.snapshot(loaded.model());
-        let plan = calc_doc::prepare_save(&snapshot, &calc_doc::SavePolicy::default()).map_err(|e| e.to_string())?;
+        let plan = calc_doc::prepare_save(&snapshot, &calc_doc::SavePolicy::default())
+            .map_err(|e| e.to_string())?;
         let mut written = Vec::new();
         calc_doc::write(plan, &mut written).map_err(|e| e.to_string())?;
         Ok::<_, String>(written.len())
@@ -1402,7 +1442,9 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
     match target {
         ReaderTarget::Xlsx => {
             let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
-            match timed(&mut out, "open", || calc_doc::open(source, &OpenPolicy::default())) {
+            match timed(&mut out, "open", || {
+                calc_doc::open(source, &OpenPolicy::default())
+            }) {
                 Ok(doc) => {
                     out.opened_ok = true;
                     let mut ids = IdAllocator::<SheetId>::new();
@@ -1410,14 +1452,20 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                         Ok(loaded) => {
                             out.loaded_ok = true;
                             lazy_routes(&mut out, &loaded, bytes);
-                            if let Err(e) = timed(&mut out, "vba_project", || loaded.vba_project(&Default::default())) {
+                            if let Err(e) = timed(&mut out, "vba_project", || {
+                                loaded.vba_project(&Default::default())
+                            }) {
                                 check_err_display(&e, &mut out);
                             }
-                            if let Err(e) = timed(&mut out, "vba_document_names", || loaded.vba_document_names()) {
+                            if let Err(e) = timed(&mut out, "vba_document_names", || {
+                                loaded.vba_document_names()
+                            }) {
                                 check_err_display(&e, &mut out);
                             }
                             for &cache_id in loaded.pivot_caches().caches.keys().take(4) {
-                                if let Err(e) = timed(&mut out, "pivot_records", || loaded.pivot_records(cache_id, 64)) {
+                                if let Err(e) = timed(&mut out, "pivot_records", || {
+                                    loaded.pivot_records(cache_id, 64)
+                                }) {
                                     let text = format!("{e:?}");
                                     if text.trim().is_empty() {
                                         out.empty_refusal = true;
@@ -1433,14 +1481,18 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                 Err(e) => check_err_display(&e, &mut out),
             }
             if case_index % 4 == 0
-                && let Err(e) = timed(&mut out, "read_session", || read_session(bytes.to_vec(), ONECALC_SESSION_NS))
+                && let Err(e) = timed(&mut out, "read_session", || {
+                    read_session(bytes.to_vec(), ONECALC_SESSION_NS)
+                })
             {
                 check_err_display(&e, &mut out);
             }
         }
         ReaderTarget::Xlsb => {
             let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
-            match timed(&mut out, "open", || calc_doc::open(source, &OpenPolicy::default())) {
+            match timed(&mut out, "open", || {
+                calc_doc::open(source, &OpenPolicy::default())
+            }) {
                 Ok(doc) => {
                     out.opened_ok = true;
                     let mut ids = IdAllocator::<SheetId>::new();
@@ -1448,11 +1500,15 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                         Ok(loaded) => {
                             out.loaded_ok = true;
                             lazy_routes(&mut out, &loaded, bytes);
-                            if let Err(e) = timed(&mut out, "vba_project", || loaded.vba_project(&Default::default())) {
+                            if let Err(e) = timed(&mut out, "vba_project", || {
+                                loaded.vba_project(&Default::default())
+                            }) {
                                 check_err_display(&e, &mut out);
                             }
                             for &cache_id in loaded.pivot_caches().caches.keys().take(4) {
-                                if let Err(e) = timed(&mut out, "pivot_records", || loaded.pivot_records(cache_id, 64)) {
+                                if let Err(e) = timed(&mut out, "pivot_records", || {
+                                    loaded.pivot_records(cache_id, 64)
+                                }) {
                                     let text = format!("{e:?}");
                                     if text.trim().is_empty() {
                                         out.empty_refusal = true;
@@ -1479,7 +1535,9 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
             ];
             let pw = PASSWORDS[case_index % PASSWORDS.len()];
             let source: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
-            match timed(&mut out, "open", || calc_doc::open_with_password(source, &OpenPolicy::default(), pw)) {
+            match timed(&mut out, "open", || {
+                calc_doc::open_with_password(source, &OpenPolicy::default(), pw)
+            }) {
                 Ok(doc) => {
                     out.opened_ok = true;
                     let mut ids = IdAllocator::<SheetId>::new();
@@ -1488,7 +1546,9 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                             out.loaded_ok = true;
                             lazy_routes(&mut out, &loaded, bytes);
                             for &cache_id in loaded.pivot_caches().caches.keys().take(4) {
-                                if let Err(e) = timed(&mut out, "pivot_records", || loaded.pivot_records(cache_id, 64)) {
+                                if let Err(e) = timed(&mut out, "pivot_records", || {
+                                    loaded.pivot_records(cache_id, 64)
+                                }) {
                                     let text = format!("{e:?}");
                                     if text.trim().is_empty() {
                                         out.empty_refusal = true;
@@ -1505,8 +1565,9 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
             }
             if case_index % 4 == 0 {
                 let report_src: Arc<dyn PackageRead> = Arc::new(MemorySource::new(bytes.to_vec()));
-                if let Err(e) = timed(&mut out, "legacy_report", || calc_doc::legacy_workbook_report(report_src, &OpenPolicy::default()))
-                {
+                if let Err(e) = timed(&mut out, "legacy_report", || {
+                    calc_doc::legacy_workbook_report(report_src, &OpenPolicy::default())
+                }) {
                     check_err_display(&e, &mut out);
                 }
             }
@@ -1544,11 +1605,15 @@ fn execute_target(target: ReaderTarget, bytes: &[u8], case_index: usize) -> Case
                 }
                 Err(e) => check_err_display(&e, &mut out),
             }
-            match timed(&mut out, "office_project", || calc_vba::read_office_project(bytes)) {
+            match timed(&mut out, "office_project", || {
+                calc_vba::read_office_project(bytes)
+            }) {
                 Ok(project) => {
                     out.opened_ok = true;
                     if case_index % 4 == 0 {
-                        match timed(&mut out, "portability_report", || project.portability_report(PortabilityHost::Windows)) {
+                        match timed(&mut out, "portability_report", || {
+                            project.portability_report(PortabilityHost::Windows)
+                        }) {
                             Ok(_) => out.loaded_ok = true,
                             Err(e) => {
                                 if e.trim().is_empty() {
@@ -1665,7 +1730,7 @@ fn case_input(
             .ok()
             .map(|bytes| (format!("corpus:{}", path.display()), bytes));
     }
-    let mut rng = Rng::from_seed_and_tag(cfg.seed, &format!("readers/{}", target.name()));
+    let mut rng = Rng::tagged(cfg.seed, &format!("readers/{}", target.name()));
     let mut case = None;
     for _ in verbatim..=index {
         case = Some(generate_candidate(target, pools, &mut rng));
@@ -1684,7 +1749,11 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
             .out_dir
             .join(format!("case-{}-{index}.bin", target.name()));
         fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        println!("READER FUZZ CASE {} #{index} ({label}) -> {}", target.name(), path.display());
+        println!(
+            "READER FUZZ CASE {} #{index} ({label}) -> {}",
+            target.name(),
+            path.display()
+        );
         return Ok(ReaderFuzzReport {
             seed: cfg.seed,
             hang_ms: cfg.hang_ms,
@@ -1760,9 +1829,9 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
         }
     }));
 
-    let per_target_budget = cfg.seconds.map(|total| {
-        Duration::from_secs_f64((total as f64) / (cfg.targets.len().max(1) as f64))
-    });
+    let per_target_budget = cfg
+        .seconds
+        .map(|total| Duration::from_secs_f64((total as f64) / (cfg.targets.len().max(1) as f64)));
 
     let mut by_target = BTreeMap::new();
     let mut crashes = Vec::new();
@@ -1779,7 +1848,7 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
                 .max(pools.cfb_streams.get(&target).map_or(0, Vec::len)),
             ..TargetStats::default()
         };
-        let mut rng = Rng::from_seed_and_tag(cfg.seed, &format!("readers/{}", target.name()));
+        let mut rng = Rng::tagged(cfg.seed, &format!("readers/{}", target.name()));
         let mut stream_sha = calc_verdict::Sha256::new();
 
         let mut run_one = |stats: &mut TargetStats,
@@ -1791,7 +1860,10 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
             stream_sha.update(digest.as_bytes());
             stream_sha.update(b"\n");
             // What `--dump-case` needs if this case ends the process (an abort, out of memory).
-            let _ = fs::write(&progress, format!("{} {case_index} {seed_label}\n", target.name()));
+            let _ = fs::write(
+                &progress,
+                format!("{} {case_index} {seed_label}\n", target.name()),
+            );
 
             if let Ok(mut guard) = active_case.lock() {
                 *guard = Some(ActiveCase {
@@ -1836,7 +1908,11 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
                             "ms": elapsed_ms,
                             "phases": outcome.phases.iter().map(|(p, ms)| json!([p, ms])).collect::<Vec<_>>(),
                         });
-                        if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(cfg.out_dir.join("slow.jsonl")) {
+                        if let Ok(mut file) = fs::OpenOptions::new()
+                            .create(true)
+                            .append(true)
+                            .open(cfg.out_dir.join("slow.jsonl"))
+                        {
                             use std::io::Write as _;
                             let _ = writeln!(file, "{line}");
                         }
@@ -1924,13 +2000,23 @@ pub fn execute_reader_fuzz(cfg: &ReaderFuzzConfig) -> Result<ReaderFuzzReport, S
         // 1. Run the built-ins and the first fixtures verbatim, then every sampled corpus file
         // (read one at a time).
         let mut idx = 0usize;
-        for seed in pools.raw[&target].iter().filter(|s| !s.from_corpus).take(24) {
+        for seed in pools.raw[&target]
+            .iter()
+            .filter(|s| !s.from_corpus)
+            .take(24)
+        {
             run_one(&mut stats, &seed.label, seed.bytes.clone(), idx, true);
             idx += 1;
         }
         for path in pools.corpus.get(&target).into_iter().flatten() {
             if let Ok(bytes) = fs::read(path) {
-                run_one(&mut stats, &format!("corpus:{}", path.display()), bytes, idx, true);
+                run_one(
+                    &mut stats,
+                    &format!("corpus:{}", path.display()),
+                    bytes,
+                    idx,
+                    true,
+                );
             }
             idx += 1;
         }
@@ -2001,7 +2087,6 @@ fn write_report(
         .collect();
     let doc = json!({
         "format": "dnacalc-reader-fuzz/1",
-        "finished_utc": utc_timestamp_now(),
         "seed": report.seed,
         "seconds_requested": cfg.seconds,
         "cases_per_target_requested": cfg.cases_per_target,
@@ -2063,7 +2148,7 @@ fn write_report(
 }
 
 /// The sweep's `reader-fuzz` step: the seeds of the workspace's `tests/` fixtures, 400 mutated
-/// inputs per reader. It runs as a child process (`fuzz readers`), since a hang ends the process
+/// inputs per reader. It runs as a child process (`workbook-fuzz files`), since a hang ends the process
 /// it is found in, and the sweep goes on to its other steps.
 pub fn run_sweep_step(workspace_root: &Path, out_dir: &Path) -> (bool, String) {
     let exe = match std::env::current_exe() {
@@ -2073,12 +2158,20 @@ pub fn run_sweep_step(workspace_root: &Path, out_dir: &Path) -> (bool, String) {
     let _ = fs::remove_dir_all(out_dir);
     let status = std::process::Command::new(exe)
         .current_dir(workspace_root)
-        .args(["fuzz", "readers", "--cases-per-target", "400", "--seed", "20261206", "--out"])
+        .args([
+            "workbook-fuzz",
+            "files",
+            "--cases-per-target",
+            "400",
+            "--seed",
+            "20261206",
+            "--out",
+        ])
         .arg(out_dir)
         .status();
     let status = match status {
         Ok(status) => status,
-        Err(e) => return (false, format!("cannot run fuzz readers: {e}")),
+        Err(e) => return (false, format!("cannot run workbook-fuzz files: {e}")),
     };
     let summary = fs::read_to_string(out_dir.join("summary.json"))
         .ok()
@@ -2103,7 +2196,7 @@ pub fn run_sweep_step(workspace_root: &Path, out_dir: &Path) -> (bool, String) {
         _ => (
             false,
             format!(
-                "fuzz readers ended {status}; {crashes} crash inputs under {}/crashes",
+                "workbook-fuzz files ended {status}; {crashes} crash inputs under {}/crashes",
                 out_dir.display()
             ),
         ),
@@ -2114,7 +2207,7 @@ pub fn run(raw: &[String]) -> ExitCode {
     let mut cfg = match parse_args(raw) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("xtask fuzz readers: {e}\n{USAGE}");
+            eprintln!("workbook-fuzz files: {e}\n{USAGE}");
             return ExitCode::from(2);
         }
     };
@@ -2171,7 +2264,7 @@ pub fn run(raw: &[String]) -> ExitCode {
             }
         }
         Err(e) => {
-            eprintln!("xtask fuzz readers: {e}");
+            eprintln!("workbook-fuzz files: {e}");
             ExitCode::from(1)
         }
     }
@@ -2192,11 +2285,16 @@ mod tests {
             let base = reset_peak_memory().expect("Linux resets the peak resident memory");
             let buffer = vec![1u8; 64 << 20];
             let peak = peak_memory().expect("VmHWM");
-            assert!(peak.saturating_sub(base) >= 60 << 20, "base {base}, peak {peak}");
+            assert!(
+                peak.saturating_sub(base) >= 60 << 20,
+                "base {base}, peak {peak}"
+            );
             assert_eq!(buffer.iter().map(|&b| u64::from(b)).sum::<u64>(), 64 << 20);
             return;
         }
-        let module = module_path!().split_once("::").map_or(module_path!(), |(_, rest)| rest);
+        let module = module_path!()
+            .split_once("::")
+            .map_or(module_path!(), |(_, rest)| rest);
         let name = format!("{module}::peak_memory_measures_growth_since_the_reset");
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([name.as_str(), "--exact", "--test-threads=1", "--nocapture"])
@@ -2218,15 +2316,28 @@ mod tests {
     fn loaded_workbooks_run_the_lazily_read_routes() {
         let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
         for (target, path) in [
-            (ReaderTarget::Xlsx, "crates/calc-doc/tests/fixtures/cdoc_m1_1/package.xlsx"),
-            (ReaderTarget::Xlsb, "crates/calc-doc/tests/fixtures/vba_udf_names/collision.xlsb"),
-            (ReaderTarget::Xls, "crates/calc-doc/tests/fixtures/dc_4j0e/FormsWorkbook.xls"),
+            (
+                ReaderTarget::Xlsx,
+                "crates/calc-doc/tests/fixtures/cdoc_m1_1/package.xlsx",
+            ),
+            (
+                ReaderTarget::Xlsb,
+                "crates/calc-doc/tests/fixtures/vba_udf_names/collision.xlsb",
+            ),
+            (
+                ReaderTarget::Xls,
+                "crates/calc-doc/tests/fixtures/dc_4j0e/FormsWorkbook.xls",
+            ),
         ] {
             let bytes = fs::read(root.join(path)).unwrap();
             let out = execute_target(target, &bytes, 1);
             assert!(out.loaded_ok, "{path} loads");
             for route in ["lazy_routes", "save"] {
-                assert!(out.phases.iter().any(|(phase, _)| *phase == route), "{path} {route}: {:?}", out.phases);
+                assert!(
+                    out.phases.iter().any(|(phase, _)| *phase == route),
+                    "{path} {route}: {:?}",
+                    out.phases
+                );
             }
         }
     }
@@ -2268,8 +2379,17 @@ mod tests {
             let s1 = &r1.by_target[t.name()];
             let s2 = &r2.by_target[t.name()];
             assert_eq!(s1.mutated_executed, 40, "{} mutated count", t.name());
-            assert_eq!(s1.stream_sha256, s2.stream_sha256, "{} deterministic stream", t.name());
-            assert!(s1.typed_refusals > 0, "{} produced typed refusals", t.name());
+            assert_eq!(
+                s1.stream_sha256,
+                s2.stream_sha256,
+                "{} deterministic stream",
+                t.name()
+            );
+            assert!(
+                s1.typed_refusals > 0,
+                "{} produced typed refusals",
+                t.name()
+            );
         }
         assert!(d1.join("summary.json").is_file());
         assert!(d1.join("report.md").is_file());
@@ -2283,7 +2403,12 @@ mod tests {
                 replay.update(sha256_hex(&bytes).as_bytes());
                 replay.update(b"\n");
             }
-            assert_eq!(replay.finish_hex(), stats.stream_sha256, "{} replay", t.name());
+            assert_eq!(
+                replay.finish_hex(),
+                stats.stream_sha256,
+                "{} replay",
+                t.name()
+            );
         }
         let _ = fs::remove_dir_all(&d1);
         let _ = fs::remove_dir_all(&d2);

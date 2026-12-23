@@ -510,7 +510,7 @@ fn ask_once(
 }
 
 /// Whether an answer may name a folder of the Excel machine, which no public repository keeps.
-fn names_a_folder(answer: &str) -> bool {
+pub(crate) fn names_a_folder(answer: &str) -> bool {
     let text = answer.to_lowercase();
     // In JSON a backslash is written twice, so four begin a network folder.
     text.contains(r":\") || text.contains(r"\\\\") || text.contains("users")

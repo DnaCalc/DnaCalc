@@ -262,6 +262,10 @@ fn open(session: Session, x: i32, y: i32) -> Result<(), String> {
         return Err("Finish the current worksheet action first.".into());
     }
     let target = Target::selection(session)?;
+    // A view that declares a menu for a cell shows its own in place of this one.
+    if dna_kit::command_bar::open_view_menu(session, "cell", (x, y)) {
+        return Ok(());
+    }
     session.mounted::<CellMenu>().1.set(None);
     // Use the accepted tile at the selection's revision for both the
     // annotation caption and the hyperlink, including Shift+F10.
@@ -343,6 +347,7 @@ pub(super) fn on_context(session: Session, event: &MouseEvent) {
         return;
     }
     let Some(at) = clicked_cell(session, event) else {
+        heading_context(session, event);
         return;
     };
     if !super::contains_cell(&super::selected_areas(session), at) {
@@ -355,6 +360,43 @@ pub(super) fn on_context(session: Session, event: &MouseEvent) {
         event.prevent_default();
         event.stop_propagation();
     }
+}
+
+/// A right click on a row or column heading: the menu the view declares for it, where it declares one. The
+/// heading is selected first unless its row or column is selected whole already.
+fn heading_context(session: Session, event: &MouseEvent) {
+    let Some(heading) = event.target().and_then(|target| target.dyn_into::<Element>().ok())
+        .and_then(|element| element.closest("th[scope]").ok().flatten())
+    else {
+        return;
+    };
+    let rows = heading.get_attribute("scope").as_deref() == Some("row");
+    let index = if rows {
+        heading.text_content().and_then(|text| text.trim_start().chars().take_while(char::is_ascii_digit).collect::<String>().parse::<u32>().ok())
+    } else {
+        heading.get_attribute("data-sheet-column").and_then(|letters| address::parse_address(&format!("{letters}1"))).map(|(_, column)| column)
+    };
+    let Some(index) = index else { return };
+    let target = if rows { "row" } else { "column" };
+    let whole = super::selected_areas(session).iter().any(|area| {
+        let calc_skin::grid::Area(first, last) = *area;
+        if rows {
+            first.3 == 1 && last.3 == super::LAST_COLUMN && (first.2..=last.2).contains(&index)
+        } else {
+            first.2 == 1 && last.2 == super::LAST_ROW && (first.3..=last.3).contains(&index)
+        }
+    });
+    if !dna_kit::command_bar::open_view_menu(session, target, (event.client_x(), event.client_y())) {
+        return;
+    }
+    if !whole {
+        let _ = session.run(&dna_kit::Invocation {
+            command: dna_kit::commands::CommandId::new("grid.select-heading"),
+            args: serde_json::json!([[rows, index], "replace", null]),
+        });
+    }
+    event.prevent_default();
+    event.stop_propagation();
 }
 
 fn take_menu(session: Session) -> Option<Menu> {

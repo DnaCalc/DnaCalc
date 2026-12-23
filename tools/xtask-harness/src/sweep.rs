@@ -15,7 +15,7 @@
 //!   (what the apps share lives in dna-formula-ui); on the host, dna-onecalc-desktop, the shipped
 //!   OneCalc executable, holds neither calc-host nor calc-engine, and dna-calc-desktop holds no
 //!   dna-onecalc;
-//! - `reader-fuzz`: seeded structure-aware fuzzing (`fuzz::readers::run_sweep_step`) across the
+//! - `reader-fuzz`: seeded structure-aware fuzzing (`workbook_cases::readers::run_sweep_step`) across the
 //!   xlsx/xlsm, xlsb, xls (BIFF2-8) and `vbaProject.bin` readers, asserting zero panics, hangs,
 //!   or empty refusals;
 //! - `wasm`: `cargo xtask ci wasm`, the portable packages' tests in headless Chrome and Firefox,
@@ -461,7 +461,7 @@ pub fn run(raw: &[String]) -> ExitCode {
                 (result.passed, result.summary)
             }
             "ceiling" => ceiling(&ws),
-            "reader-fuzz" => crate::fuzz::readers::run_sweep_step(&ws.root, &log_dir.join("reader-fuzz")),
+            "reader-fuzz" => workbook_cases::readers::run_sweep_step(&ws.root, &log_dir.join("reader-fuzz")),
             "wasm" => {
                 let passed = ci::run(&["wasm".to_owned()]) == ExitCode::SUCCESS;
                 print_browser_coverage(&ws);

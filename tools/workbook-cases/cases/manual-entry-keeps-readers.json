@@ -1,0 +1,55 @@
+{
+  "case": "manual-entry-keeps-readers",
+  "description": "dc-hpng4, from the random session test this fuzzer replaced (seed 87122): a manual entry after a producer was left out of date must keep its readers as certificate candidates",
+  "format": "dnacalc-engine-scenario/1",
+  "fuzz": {
+    "property": "sound"
+  },
+  "shape": [
+    "fuzz"
+  ],
+  "steps": [
+    [
+      "type",
+      "Calc!AD7",
+      "=SUM(AF8:AF9)"
+    ],
+    [
+      "set",
+      "Calc!AF8",
+      1
+    ],
+    [
+      "calc-mode",
+      "manual"
+    ],
+    [
+      "type",
+      "Calc!AF9",
+      "=AE5+1"
+    ],
+    [
+      "calculate"
+    ],
+    [
+      "formula",
+      "Calc!AB2",
+      "=2"
+    ],
+    [
+      "formula",
+      "Calc!AA9",
+      "=1"
+    ]
+  ],
+  "workbook": {
+    "sheets": [
+      {
+        "cells": {
+          "A1": "=SEQUENCE(3,2)"
+        },
+        "name": "Calc"
+      }
+    ]
+  }
+}

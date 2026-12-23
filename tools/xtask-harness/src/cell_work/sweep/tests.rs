@@ -275,6 +275,14 @@ fn leftovers_name_the_kind_of_difference_and_replace_only_ticked_functions() {
 }
 
 #[test]
+fn only_ticked_functions_have_their_leftovers_judged_again() {
+    let rows = || vec![row("PRICE", State::Ticked), row("YIELD", State::Check), row("DISC", State::Ticked)];
+    assert_eq!(ticked(rows(), &[]).unwrap().functions(), ["PRICE", "DISC"]);
+    assert_eq!(ticked(rows(), &["DISC".to_owned()]).unwrap().functions(), ["DISC"]);
+    assert!(ticked(rows(), &["YIELD".to_owned()]).err().unwrap().contains("YIELD"));
+}
+
+#[test]
 fn leftovers_show_no_folder_of_the_excel_machine() {
     let mut unit = Unit::new("U", vec![row("INFO", State::Ticked)]);
     unit.differences = vec![json!({"id": "a", "function": "INFO", "formula": "=INFO(\"directory\")",
@@ -357,6 +365,21 @@ fn two_runs_that_tick_neighbouring_rows_both_keep_theirs() {
     pull_lists(&two).unwrap();
     // Master's list stands; the caller writes its own rows into it.
     assert_eq!(std::fs::read_to_string(two.join(LIST)).unwrap(), list([State::Ticked, State::Check]));
+    // An edit that lost the race is made again on what master holds then.
+    let clone = Clone_ { root: two.clone(), folder: base.clone(), function: String::new(), repairer: None, trailers: Vec::new() };
+    let tries = std::cell::Cell::new(0);
+    super::put(&clone, &[LEFT], "dc-test: left", || {
+        tries.set(tries.get() + 1);
+        if tries.get() == 1 {
+            put(&one, LEFT, "theirs\n");
+            git(&one, &["push", "-q", "origin", "HEAD:master"]).unwrap();
+        }
+        let held = std::fs::read_to_string(two.join(LEFT)).unwrap_or_default();
+        super::put_text(&two, LEFT, &format!("{}ours\n", held.replace("ours\n", "")))
+    })
+    .unwrap();
+    git(&one, &["pull", "-q"]).unwrap();
+    assert_eq!((tries.get(), std::fs::read_to_string(one.join(LEFT)).unwrap()), (2, "theirs\nours\n".to_owned()));
     // A conflict anywhere else is left to a person, with nothing half merged.
     put(&one, "code.rs", "one");
     git(&one, &["push", "-q", "origin", "HEAD:master"]).unwrap();
