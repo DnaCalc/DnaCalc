@@ -3,7 +3,7 @@
 //! `Tools.json`, as `dnacalc --addin` takes them from a folder.
 
 use calc_doc::{PackageLimits, archive_files};
-use calc_host::CallableTable;
+use calc_host::{CallableTable, value::CalcValue};
 use calc_js_host::{FunctionsMetadata, JsAddin, JsEngine};
 use calc_office_js::manifest;
 use std::collections::BTreeMap;
@@ -55,6 +55,11 @@ impl OfficeAddins {
         }
         self.loaded.push(Loaded { id: id.into(), scripts });
         Ok((names, package.notes))
+    }
+
+    /// The results of the functions that returned a Promise, by the request that waits for each.
+    pub(crate) fn take_settled(&self) -> Vec<(u64, CalcValue)> {
+        self.loaded.iter().flat_map(|addin| &addin.scripts).flat_map(JsAddin::take_settled).collect()
     }
 
     /// Take the add-in out. The page publishes [`Self::add_to`] again and then drops what this returns.

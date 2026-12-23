@@ -17,14 +17,15 @@
 //! globals are removed, but a dynamic `import()` of a URL is not blocked).
 
 use crate::office_api::OFFICE_API;
-use crate::{ExecLimits, FunctionSpec, FunctionsMetadata, JsArgument, JsEngine, JsHostError, JsInvocation, Dimensionality};
+use crate::{ExecLimits, FunctionSpec, FunctionsMetadata, JsArgument, JsEngine, JsHostError, JsInvocation, JsSettled, JsStart, Dimensionality};
 use calc_value::{
     ArrayShape, CalcArray, CalcValue, CoreRef, EXCEL_TEXT_MAX_UTF16_CODE_UNITS, ExcelText, MAX_COLUMNS,
     MAX_ROWS, WorksheetErrorCode as W,
 };
 use js_sys::{Array, Atomics, Date, Int32Array, Object, Reflect, SharedArrayBuffer, Uint8Array};
-use wasm_bindgen::JsValue;
-use web_sys::{Blob, BlobPropertyBag, Url, Worker};
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+use wasm_bindgen::{JsCast, JsValue, closure::Closure};
+use web_sys::{Blob, BlobPropertyBag, MessageEvent, Url, Worker};
 
 /// The worker script, embedded as bytes: `include_bytes!` reads data and the architecture scan allows it.
 const WORKER_SOURCE: &str = match core::str::from_utf8(include_bytes!("browser_worker.js")) {
@@ -41,6 +42,10 @@ pub struct BrowserWorker {
     loaded: Option<(String, String)>,
     live: Option<Live>,
     standby: Option<Live>,
+    /// The calls whose Promise the live Worker has not settled.
+    waiting: BTreeSet<u64>,
+    /// The calls that ended with their Worker.
+    lost: Vec<u64>,
 }
 
 thread_local! {
@@ -48,7 +53,12 @@ thread_local! {
     static POOL: std::cell::RefCell<Vec<Live>> = const { std::cell::RefCell::new(Vec::new()) };
     /// Where the page serves `browser_worker.js`. Without it, Workers start from a blob of the embedded script.
     static SERVED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    /// What the program does when a Worker has sent a result that nobody was blocked for.
+    static ON_SETTLED: RefCell<Option<Rc<dyn Fn()>>> = const { RefCell::new(None) };
 }
+
+/// What a Worker sent on its own: a request and its reply.
+type Inbox = Rc<RefCell<Vec<(u64, Vec<u8>)>>>;
 
 pub(crate) struct Live {
     pub(crate) worker: Worker,
@@ -56,10 +66,12 @@ pub(crate) struct Live {
     blob: Option<String>,
     pub(crate) flags: Int32Array,
     pub(crate) bytes: Uint8Array,
+    listener: Option<(Inbox, Closure<dyn FnMut(MessageEvent)>)>,
 }
 
 impl Drop for Live {
     fn drop(&mut self) {
+        self.worker.set_onmessage(None);
         self.worker.terminate();
         if let Some(blob) = &self.blob {
             let _ = Url::revoke_object_url(blob);
@@ -99,12 +111,25 @@ impl BrowserWorker {
 
     /// An unloaded backend that takes its Workers from the warmed pool. Without one, loading fails.
     pub fn new(limits: ExecLimits) -> Self {
-        Self { limits, loaded: None, live: Live::take(), standby: Live::take() }
+        Self { limits, loaded: None, live: Live::take(), standby: Live::take(), waiting: BTreeSet::new(), lost: Vec::new() }
+    }
+
+    /// Call `then` each time a Promise has settled or was lost with its Worker, also in the middle of another
+    /// call: `then` only makes sure that [`JsEngine::take_settled`] is asked soon.
+    pub fn on_settled(then: impl Fn() + 'static) {
+        ON_SETTLED.set(Some(Rc::new(then)));
     }
 }
 
 pub(crate) fn registration(message: impl Into<String>) -> JsHostError {
     JsHostError::Registration(message.into())
+}
+
+/// Tell the program that a call which nobody was blocked for has ended.
+pub(crate) fn settled() {
+    if let Some(then) = ON_SETTLED.with_borrow(Clone::clone) {
+        then();
+    }
 }
 
 pub(crate) fn js_text(value: JsValue) -> String {
@@ -132,7 +157,7 @@ impl Live {
         let url = served.as_ref().or(blob.as_ref()).expect("one of them is set");
         let worker = Worker::new(url).map_err(|e| registration(js_text(e)))?;
         let sab = SharedArrayBuffer::new(BUFFER_BYTES);
-        let live = Live { worker, blob, flags: Int32Array::new(&sab), bytes: Uint8Array::new(&sab) };
+        let live = Live { worker, blob, flags: Int32Array::new(&sab), bytes: Uint8Array::new(&sab), listener: None };
         let init = Object::new();
         set(&init, "op", "init");
         set(&init, "api", OFFICE_API);
@@ -146,6 +171,25 @@ impl Live {
         let options = BlobPropertyBag::new();
         options.set_type("text/javascript");
         Url::create_object_url_with_blob(&Blob::new_with_str_sequence_and_options(&parts, &options)?)
+    }
+
+    /// Keep what the Worker sends on its own from now on.
+    pub(crate) fn listen(&mut self) {
+        let inbox = Inbox::default();
+        let held = inbox.clone();
+        let listener = Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+            // Its first message only says that it has started.
+            let Ok(message) = event.data().dyn_into::<Array>() else { return };
+            let (Some(request), Ok(bytes)) = (message.get(0).as_f64(), message.get(1).dyn_into::<Uint8Array>()) else { return };
+            held.borrow_mut().push((request as u64, bytes.to_vec()));
+            settled();
+        });
+        self.worker.set_onmessage(Some(listener.as_ref().unchecked_ref()));
+        self.listener = Some((inbox, listener));
+    }
+
+    pub(crate) fn inbox(&self) -> Vec<(u64, Vec<u8>)> {
+        self.listener.as_ref().map(|(inbox, _)| inbox.take()).unwrap_or_default()
     }
 
     /// Whether the Worker has answered `init`, without blocking.
@@ -350,7 +394,7 @@ impl BrowserWorker {
 
     /// Replace a terminated Worker with the standby and queue a new standby.
     fn promote(&mut self) -> Result<(), JsHostError> {
-        let Some(next) = self.standby.take().filter(Live::ready) else {
+        let Some(mut next) = self.standby.take().filter(Live::ready) else {
             self.standby = Live::spawn().ok();
             return Err(JsHostError::Execution(
                 "the browser Worker was terminated at its deadline and its replacement has not started: yield to the event loop".into(),
@@ -358,6 +402,7 @@ impl BrowserWorker {
         };
         self.standby = Live::spawn().ok();
         self.load_into(&next)?;
+        next.listen();
         self.live = Some(next);
         Ok(())
     }
@@ -371,13 +416,16 @@ impl JsEngine for BrowserWorker {
         if self.limits.heap_bytes == 0 || source.len() > self.limits.heap_bytes {
             return Err(registration("script exceeds the JavaScript heap limit"));
         }
-        let live = self.live.take().ok_or_else(|| {
+        let mut live = self.live.take().ok_or_else(|| {
             JsHostError::Execution("no started browser Worker: await BrowserWorker::warm before creating the engine".into())
         })?;
         self.loaded = Some((id.to_owned(), source.to_owned()));
         let result = self.load_into(&live);
         match result {
-            Ok(()) => self.live = Some(live),
+            Ok(()) => {
+                live.listen();
+                self.live = Some(live);
+            }
             Err(_) => self.loaded = None,
         }
         result
@@ -404,6 +452,66 @@ impl JsEngine for BrowserWorker {
         spec: &FunctionSpec,
         arguments: &[JsArgument],
         invocation: &JsInvocation,
+    ) -> Result<CalcValue, JsHostError> {
+        self.call(spec, arguments, invocation, None)
+    }
+
+    fn waits_for_promises(&self) -> bool {
+        true
+    }
+
+    fn invoke_async(
+        &mut self,
+        spec: &FunctionSpec,
+        arguments: &[JsArgument],
+        invocation: &JsInvocation,
+        request: u64,
+    ) -> Result<JsStart, JsHostError> {
+        match self.call(spec, arguments, invocation, Some(request)) {
+            Err(JsHostError::Deferred { .. }) => {
+                self.waiting.insert(request);
+                Ok(JsStart::Pending)
+            }
+            done => done.map(JsStart::Value),
+        }
+    }
+
+    fn take_settled(&mut self) -> Vec<JsSettled> {
+        let lost = std::mem::take(&mut self.lost).into_iter().map(|request| JsSettled {
+            request,
+            result: Err(JsHostError::Execution("the add-in was stopped before the function answered".into())),
+        });
+        let inbox = self.live.as_ref().map(Live::inbox).unwrap_or_default();
+        let settled = inbox.into_iter().filter(|(request, _)| self.waiting.remove(request)).map(|(request, bytes)| {
+            JsSettled { request, result: self.limits.result(&bytes) }
+        });
+        lost.chain(settled).collect()
+    }
+
+    fn cancel(&mut self, request: u64) {
+        if let (true, Some(live)) = (self.waiting.remove(&request), &self.live) {
+            let message = Object::new();
+            set(&message, "op", "cancel");
+            set(&message, "request", request as f64);
+            let _ = live.worker.post_message(&message);
+        }
+    }
+}
+
+impl ExecLimits {
+    /// The value in a reply.
+    fn result(&self, bytes: &[u8]) -> Result<CalcValue, JsHostError> {
+        Reader { bytes: open(bytes, self.heap_bytes)?, at: 0, budget: self.heap_bytes }.value(false)
+    }
+}
+
+impl BrowserWorker {
+    fn call(
+        &mut self,
+        spec: &FunctionSpec,
+        arguments: &[JsArgument],
+        invocation: &JsInvocation,
+        request: Option<u64>,
     ) -> Result<CalcValue, JsHostError> {
         if self.live.is_none() {
             // The previous Worker was terminated at its deadline: run the source again on the standby.
@@ -440,17 +548,22 @@ impl JsEngine for BrowserWorker {
         set(&message, "matrix", spec.result.dimensionality == Dimensionality::Matrix);
         set(&message, "args", Uint8Array::from(args.as_slice()));
         set(&message, "invocation", serde_json::Value::Object(info).to_string());
+        if let Some(request) = request {
+            set(&message, "request", request as f64);
+        }
         let timeout = self.timeout_ms();
         let live = self.live.as_ref().ok_or_else(|| registration("load the script first"))?;
         let bytes = match live.exchange(&message, timeout) {
             Err(JsHostError::Timeout) => {
                 self.live = None;
+                self.lost.extend(std::mem::take(&mut self.waiting));
+                if !self.lost.is_empty() {
+                    settled();
+                }
                 return Err(JsHostError::Timeout);
             }
             other => other?,
         };
-        let payload = open(&bytes, self.limits.heap_bytes)?;
-        let mut reader = Reader { bytes: payload, at: 0, budget: self.limits.heap_bytes };
-        reader.value(false)
+        self.limits.result(&bytes)
     }
 }

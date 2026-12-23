@@ -71,6 +71,14 @@ EXPORT double __stdcall Diagonal(double side) {
     return result.val.num;
 }
 
+/* Asynchronous: its value goes to the handle, in memory that xlAutoFree12 releases, before it returns. */
+EXPORT void __stdcall Twice(double value, LPXLOPER12 handle) {
+    LPXLOPER12 result = (LPXLOPER12)malloc(sizeof(XLOPER12));
+    *result = number(2 * value);
+    result->xltype |= xlbitDLLFree;
+    Excel12(xlAsyncReturn, 0, 2, handle, result);
+}
+
 EXPORT void __stdcall xlAutoFree12(LPXLOPER12 oper) {
     if ((oper->xltype & 0x0fff) == xltypeStr) free(oper->val.str);
     free(oper);
@@ -95,7 +103,8 @@ EXPORT int __stdcall xlAutoOpen(void) {
     ok = register_function(&file, L"Hypotenuse", L"BBB", L"PAGE.HYPOTENUSE", L"a,b") &&
          register_function(&file, L"SumOfSquares", L"QU", L"PAGE.SUMOFSQUARES", L"cells") &&
          register_function(&file, L"CallerSheet", L"Q", L"PAGE.CALLERSHEET", L"") &&
-         register_function(&file, L"Diagonal", L"BB", L"PAGE.DIAGONAL", L"side");
+         register_function(&file, L"Diagonal", L"BB", L"PAGE.DIAGONAL", L"side") &&
+         register_function(&file, L"Twice", L">BX", L"PAGE.TWICE", L"value");
     Excel12(xlFree, 0, 1, &file);
     return ok;
 }

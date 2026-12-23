@@ -55,7 +55,7 @@ mod udf;
 pub use udf::{
     MAX_TOPIC_STRINGS, RTD_CONNECT_FAILED, RTD_PROVIDER, ReferenceHandleError, ReferenceHandles,
     ReferenceRead, RtdCallRead, RtdConnection, RtdConnector, RtdCut, RtdEntry, RtdLease, RtdRead,
-    RtdTopicRead, StoredReference, TopicKey, UserCallableIdentity, UserFunction,
+    RtdTopicRead, new_async_request, StoredReference, TopicKey, UserCallableIdentity, UserFunction,
     UserFunctionContext, UserFunctionInvocation, UserFunctionStep, UserInvocationFrame,
     UserReevaluationReason, UserView, AppSettings, read_rtd_call,
 };

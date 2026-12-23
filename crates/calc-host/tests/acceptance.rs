@@ -321,6 +321,7 @@ fn describe(value: &ProjectedValue) -> String {
                 .unwrap_or_default(),
             match stale.cause() {
                 StaleCause::AwaitingRecalc => "awaiting-recalc",
+                StaleCause::AwaitingPromise => "awaiting-promise",
                 StaleCause::RecalcFailed => "recalc-failed",
                 StaleCause::InterruptedAsync => "interrupted-async",
                 StaleCause::FileCacheUnverified => "file-cache-unverified",

@@ -311,6 +311,12 @@ pub enum UserFunctionStep {
     /// The activation returned its worksheet value.
     Complete(CalcValue),
 }
+/// A request identity for [`UserFunctionStep::Awaiting`] that no other call of this program has, whichever
+/// adapter it belongs to: an owner finds the waiting call by it alone.
+pub fn new_async_request() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
 /// Owning activation. Resume never re-enters the procedure or repeats a completed effect.
 pub trait UserFunctionInvocation: fmt::Debug {
     /// Advance the activation with the supplied evaluation context and work quantum.

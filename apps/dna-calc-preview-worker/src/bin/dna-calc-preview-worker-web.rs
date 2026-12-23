@@ -44,6 +44,21 @@ mod worker {
         }
     }
 
+    /// Calculate on with what asynchronous add-in functions answer, as soon as this Worker is idle.
+    fn deliver_addin_results(scope: DedicatedWorkerGlobalScope, hosted: Rc<Hosted>, port: Rc<Connection>) {
+        let deliver = Closure::<dyn FnMut()>::new({
+            let scope = scope.clone();
+            move || {
+                if hosted.deliver_addin_results() {
+                    advance(scope.clone(), hosted.host.clone(), port.clone());
+                }
+            }
+        });
+        BrowserWorker::on_settled(move || {
+            let _ = scope.set_timeout_with_callback_and_timeout_and_arguments_0(deliver.as_ref().unchecked_ref(), 0);
+        });
+    }
+
     /// The browser's local date and time as a 1900-system serial.
     fn local_serial() -> f64 {
         let now = js_sys::Date::new_0();
@@ -73,6 +88,12 @@ mod worker {
     impl AddinLink for WorkerLink {
         fn request(&self, request: &[u8], serve: Serve<'_>) -> Result<Vec<u8>, String> {
             self.0.request(request, serve).map_err(told)
+        }
+        fn take_settled(&self) -> Vec<(u64, Result<Vec<u8>, String>)> {
+            self.0.take_settled().into_iter().map(|(request, reply)| (request, reply.map_err(told))).collect()
+        }
+        fn ended(&self) -> bool {
+            self.0.stopped().is_some()
         }
     }
 
@@ -122,7 +143,7 @@ mod worker {
 
     fn clock(
         scope: &DedicatedWorkerGlobalScope,
-        hosted: Hosted,
+        hosted: Rc<Hosted>,
         port: Rc<Connection>,
     ) -> Result<(), JsValue> {
         let Some(time) = scope.performance() else {
@@ -156,7 +177,7 @@ mod worker {
     #[wasm_bindgen(start)]
     pub fn start() -> Result<(), JsValue> {
         let scope: DedicatedWorkerGlobalScope = js_sys::global().dyn_into()?;
-        let hosted = dna_calc_preview_worker::build(scope.navigator().language().as_deref())?;
+        let hosted = Rc::new(dna_calc_preview_worker::build(scope.navigator().language().as_deref())?);
         offer_worker_addins(&hosted);
         let host = hosted.host.clone();
         let port = Rc::new(host.connect(
@@ -165,6 +186,7 @@ mod worker {
             },
             WritePolicy::Commit,
         ));
+        deliver_addin_results(scope.clone(), hosted.clone(), port.clone());
         clock(&scope, hosted, port.clone())?;
         let receive = Closure::<dyn FnMut(MessageEvent)>::new({
             let scope = scope.clone();

@@ -1,12 +1,13 @@
 //! An add-in that is not Office.js, in the same kind of Worker: the host sends a script that makes the guest,
-//! `(bytes, ask) => ({ request })` or a promise of it, and from then on bytes go both ways.
+//! `(bytes, ask, settle) => ({ request })` or a promise of it, and from then on bytes go both ways.
 //!
 //! A guest can ask the host something while it works on a request, and the host can send it another request
 //! before it answers: an Excel add-in reads cells and calls its own functions that way. Neither thread runs
-//! while the other does.
+//! while the other does. What a guest finishes later, on its own, it hands to `settle` with a number the host
+//! gave it, and the host finds it in [`BrowserGuest::take_settled`].
 
 use crate::JsHostError;
-use crate::browser_engine::{HEADER, Live, js_text, open, registration, set};
+use crate::browser_engine::{HEADER, Live, js_text, open, registration, set, settled};
 use js_sys::{Atomics, Date, Object, Uint8Array};
 use std::cell::{Cell, RefCell};
 use std::time::Duration;
@@ -32,9 +33,10 @@ impl BrowserGuest {
     /// Make the guest in a started Worker (await [`crate::BrowserWorker::warm`] with 1 first). `start` bounds
     /// this and `time` each request; the time the host takes for its own answers does not count.
     pub fn load(script: &str, content: &[u8], start: Duration, time: Duration) -> Result<Self, JsHostError> {
-        let live = Live::take().ok_or_else(|| {
+        let mut live = Live::take().ok_or_else(|| {
             JsHostError::Execution("no started browser Worker: await BrowserWorker::warm before loading a guest".into())
         })?;
+        live.listen();
         let message = Object::new();
         set(&message, "op", "guest");
         set(&message, "source", script);
@@ -44,6 +46,20 @@ impl BrowserGuest {
         let guest = Self { live, time, depth: Cell::new(0), stopped: RefCell::new(None) };
         guest.converse(before, start, &mut |_| Vec::new())?;
         Ok(guest)
+    }
+
+    /// What the guest has settled since the last time, by the host's numbers; [`BrowserWorker::on_settled`]
+    /// says when to ask.
+    ///
+    /// [`BrowserWorker::on_settled`]: crate::BrowserWorker::on_settled
+    pub fn take_settled(&self) -> Vec<(u64, Result<Vec<u8>, JsHostError>)> {
+        let inbox = self.live.inbox().into_iter();
+        inbox.map(|(request, bytes)| (request, open(&bytes, 0).map(<[u8]>::to_vec))).collect()
+    }
+
+    /// Why the guest has ended, if it has: it settles nothing any more.
+    pub fn stopped(&self) -> Option<String> {
+        self.stopped.borrow().clone()
     }
 
     /// Send a request and wait for its reply, answering what the guest asks meanwhile with `serve`. A guest
@@ -84,6 +100,7 @@ impl BrowserGuest {
                         time.as_secs()
                     );
                     *self.stopped.borrow_mut() = Some(why.clone());
+                    settled();
                     return Err(JsHostError::Execution(why));
                 }
                 reply => reply?,
