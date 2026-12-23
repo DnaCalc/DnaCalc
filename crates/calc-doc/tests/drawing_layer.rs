@@ -952,7 +952,7 @@ fn dc_zjsg_3__pictures_paint_workbook() {
         assert_eq!(read.line.weight, made.line.weight, "{}", made.name);
         let (r, m) = (read.media.as_ref().unwrap(), made.media.as_ref().unwrap());
         assert_eq!(r.crop, m.crop, "{}", made.name);
-        assert_eq!(r.description, m.description, "{}", made.name);
+        assert_eq!(read.description, made.description, "{}", made.name);
         assert_eq!(&r.image.as_ref().unwrap().bytes, &m.image.as_ref().unwrap().bytes, "{}", made.name);
         assert_eq!(r.image.as_ref().unwrap().content_type, m.image.as_ref().unwrap().content_type, "{}", made.name);
         assert_eq!(r.svg.as_ref().map(|s| (&s.bytes, s.content_type.as_str())), m.svg.as_ref().map(|s| (&s.bytes, s.content_type.as_str())), "{}", made.name);
@@ -1325,7 +1325,7 @@ fn dc_zjsg_9__equations_ink_smartart_and_ole_objects_are_kept_and_drawn_from_the
     // The OLE object: its picture from the sheet's relationship, its program as the description.
     let ole = &read.shapes[4];
     let media = ole.media.as_ref().unwrap();
-    assert_eq!((media.image.as_ref().unwrap().part.as_str(), media.description.as_deref()), ("xl/media/image3.png", Some("Package")));
+    assert_eq!((media.image.as_ref().unwrap().part.as_str(), ole.description.as_deref()), ("xl/media/image3.png", Some("Package")));
     assert_eq!(ole.anchor, cells(at(11, 8), at(13, 13)));
     // An untouched save keeps every part as stored, and reads back the same objects.
     let saved = save_untouched(KEPT_OBJECTS);

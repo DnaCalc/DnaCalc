@@ -936,8 +936,8 @@ mod tests {
         assert_eq!(renamed, "<xdr:cNvPr\tid=\"12\"\nname=\"New &amp; name\" descr='a id=\"9\" name=\"x\"' title='t id=\"7\"'/>");
         // An id inside a description is not the identity, and a missing name is added.
         let tag = "<xdr:cNvPr descr='x id=\"3\"' id=\"4\"/>";
-        assert_eq!(rewrite_c_nv_pr_tag(tag, Some("\"N\""), None, None).unwrap(), "<xdr:cNvPr descr='x id=\"3\"' id=\"4\" name=\"N\"/>");
-        assert_eq!(rewrite_c_nv_pr_tag(tag, Some("\"N\""), Some(8), None).unwrap(), "<xdr:cNvPr descr='x id=\"3\"' id=\"8\" name=\"N\"/>");
+        assert_eq!(rewrite_c_nv_pr_tag(tag, Some("\"N\""), None, None, None).unwrap(), "<xdr:cNvPr descr='x id=\"3\"' id=\"4\" name=\"N\"/>");
+        assert_eq!(rewrite_c_nv_pr_tag(tag, Some("\"N\""), Some(8), None, None).unwrap(), "<xdr:cNvPr descr='x id=\"3\"' id=\"8\" name=\"N\"/>");
         let hidden = rewrite_c_nv_pr_tag(tag, None, None, Some(true), None).unwrap();
         assert_eq!(hidden, "<xdr:cNvPr descr='x id=\"3\"' id=\"4\" hidden=\"1\"/>");
         assert_eq!(rewrite_c_nv_pr_tag(tag, None, None, None, Some("\"New\"")).unwrap(), "<xdr:cNvPr descr=\"New\" id=\"4\"/>");

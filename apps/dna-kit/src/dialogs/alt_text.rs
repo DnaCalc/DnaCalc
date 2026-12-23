@@ -2,7 +2,7 @@
 
 use crate::dialog::{Commit, Family, Field, FieldId, Kind, Spec, State, Tab, Target};
 use crate::{Live, Session, Watch};
-use calc_skin::{DrawingEdit, ModelChange, SourceRef, query};
+use calc_skin::{DrawingEdit, ModelChange, Refusal, SourceRef, query};
 use leptos::prelude::*;
 
 const TEXT: FieldId = "alt-text.text";
@@ -60,7 +60,7 @@ fn poll(session: Session, state: &mut State) -> Live<()> {
     let selection = session.selection();
     let names = selection.as_ref().and_then(|selection| selection.target.object_names()).map(|(_, names)| names).unwrap_or_default();
     let [name] = &names[..] else {
-        return Live::Refused("Select one shape, picture or chart.".into());
+        return Live::Refused(Refusal::Excel { reason: "Select one shape, picture or chart.".into() });
     };
     let chart = objects.charts.iter()
         .find(|chart| matches!(&chart.source, SourceRef::Object { name: own, .. } if own == name))
@@ -68,7 +68,7 @@ fn poll(session: Session, state: &mut State) -> Live<()> {
     let Some(description) = chart.or_else(|| {
         objects.drawings.iter().find(|drawing| drawing.name == *name).map(|drawing| &drawing.description)
     }) else {
-        return Live::Refused("Alt text is for shapes, pictures and charts.".into());
+        return Live::Refused(Refusal::Excel { reason: "Alt text is for shapes, pictures and charts.".into() });
     };
     state.set_text(NAME, name.clone());
     state.set_text(TEXT, description.clone().unwrap_or_default());
