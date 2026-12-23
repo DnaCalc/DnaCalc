@@ -7,14 +7,12 @@
 //! which measures text and keeps the drawing, and `CalcForms.Pump`, which opens the windows of
 //! the application's [`FormPresenter`](crate::forms::FormPresenter) and brings their input.
 
-mod drawing;
 mod message_link;
 
 use crate::dialog::{self, DialogQuestion, DialogReply, Served};
 use crate::events::{ModuleKind, ProjectModule};
 use crate::forms::{ControlDesign, ControlKind, DECLARED_LINE, FormDesign, FormView, FormWindow, PictureFit};
 use calcforms_calcvba_adapter::office::{self, PersistedControl, PersistedPage, SavedForm, WorkbookForm};
-use calcforms_pal::accessibility::AccessibilitySnapshot;
 use calcforms_calcvba_adapter::surface::{SURFACE_PROG_ID, SurfaceFactory};
 use calcvba_com::platform::portable::{PortableDispatch, PortableObjectFactory};
 use calcvba_host_api::object::{DynamicMemberCall, DynamicMemberKind, HostObjectServices};
@@ -29,7 +27,8 @@ use std::{
 
 pub use calcforms_calcvba_adapter::session::FormInput;
 pub use calcforms_calcvba_adapter::surface::SharedShaper;
-pub use drawing::{LetterWidths, PageLetters};
+pub use calc_form_drawing::{LetterWidths, PageLetters};
+use calc_form_drawing as drawing;
 pub use message_link::{LETTERS_MARK, MessageLink};
 
 const PUMP_PROG_ID: &str = "CalcForms.Pump";
@@ -399,7 +398,7 @@ fn pump(member: &str, args: &[Variant], context: &mut TypedContext) -> Result<Va
         }
         "described" => {
             if let Some(view) = view(whole(0)) {
-                view.describe(&described(&text(1))?)?;
+                view.describe(&drawing::controls(&text(1))?.to_string())?;
             }
             Ok(Variant::empty())
         }
@@ -484,28 +483,6 @@ fn view(id: i32) -> Option<Rc<dyn FormView>> {
     WINDOWS.with(|windows| {
         windows.borrow().iter().find(|window| window.id == id).map(|window| window.view.clone())
     })
-}
-
-/// The visible controls of CalcForms' accessibility rows, as the page reads them. The form itself is
-/// the first, without a name, and has the focus when no control does.
-fn described(rows: &str) -> Result<String, String> {
-    let list = AccessibilitySnapshot::parse(rows).map_err(|error| format!("{error:?}"))?;
-    let controls: Vec<_> = list
-        .nodes
-        .iter()
-        .filter(|node| node.visible)
-        .map(|node| {
-            serde_json::json!({
-                "role": node.role, "name": if node.role == "form" { "" } else { &node.name },
-                "value": node.value, "caption": node.caption, "tip": node.tip,
-                "enabled": node.enabled, "focused": node.focused, "focusable": node.focusable,
-                "place": node.place, "tab": node.tab_index,
-                "start": node.selection_start, "length": node.selection_length, "chosen": node.selection_text,
-                "rows": node.row_count, "multiLine": node.patterns.iter().any(|pattern| pattern == "multiline"),
-            })
-        })
-        .collect();
-    Ok(serde_json::Value::from(controls).to_string())
 }
 
 /// Tell a window its caption, its size and its drawing, each where it changed. Gives whether the
