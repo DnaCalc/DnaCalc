@@ -18,6 +18,7 @@ save | no run: the save failed: The save calculation did not calculate all its r
 save | no run: the save failed: the save was refused: xl/workbook.xml: rows or columns were inserted or deleted, and a sheet renamed to	dc-v3ikr.4
 save | no run: the save failed: the save was refused: xl/worksheets/sheet#.xml: the parser reads the formula set at row # column # with	dc-v3ikr.5
 save | value e:2029 for e:2050 | delete-name*	dc-v3ikr.10
+slices | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.21
 slices | definitions | formula | =INDIRECT(N) =N	dc-v3ikr.13
 sound | calculation: the recalculation failed: the read certificate for CellKey { sheet: SheetId { slot: #, generation: # }, row: #, column: 	dc-v3ikr.2
 there-and-back | definitions | name | 	dc-v3ikr.11

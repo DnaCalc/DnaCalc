@@ -1255,7 +1255,8 @@ impl Client {
         } else {
             self.select_cell(at)
         };
-        let over = text.is_some() && surface == EditSurface::Cell;
+        // Backspace opens an empty draft, and a number typed there gets no percent sign.
+        let over = text.as_ref().is_some_and(|text| !text.is_empty()) && surface == EditSurface::Cell;
         self.edit = Some(EditSession {
             at,
             mode: if text.is_some() {

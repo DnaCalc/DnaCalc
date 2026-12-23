@@ -403,9 +403,8 @@ fn dc_5m6h8__a_person_filters_links_and_annotates_where_the_list_allows_it() {
         filter.filtered_rows.contains(&row)
     });
     assert!(hidden(2) && !hidden(3));
-    page.commit(ModelChange::ReapplyFilter { at: key(sheet, 1, 1) }).unwrap();
-    page.commit(clear()).unwrap();
-    assert!(!hidden(2));
+    protected(ModelChange::ReapplyFilter { at: key(sheet, 1, 1) });
+    protected(clear());
     page.commit(ModelChange::FilterByCell { at: key(sheet, 2, 1), by: CellFilter::Value }).unwrap();
     assert!(!hidden(2) && hidden(3));
     protected(toggle());
@@ -421,10 +420,11 @@ fn dc_5m6h8__a_person_filters_links_and_annotates_where_the_list_allows_it() {
     page.commit(rename()).unwrap();
 }
 
-/// Pasting into unlocked cells brings the format along, without "Format cells" (mvf1: Copy and PasteSpecial).
+/// A person's paste and Clear All touch only the content of unlocked cells (commands.tsv in
+/// docs/research/protection-2026-12-22). A macro's paste brings the format (mvf1).
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
-fn dc_5m6h8__a_paste_into_unlocked_cells_brings_its_format() {
+fn dc_5m6h8__a_paste_or_clear_all_on_a_protected_sheet_leaves_the_format() {
     let page = Page::with_cells();
     let sheet = page.sheet();
     page.commit(ModelChange::FormatCells {
@@ -442,13 +442,21 @@ fn dc_5m6h8__a_paste_into_unlocked_cells_brings_its_format() {
     assert!(paste(2, 1, PastePart::All).is_err());
     paste(2, 2, PastePart::All).unwrap();
     paste(4, 4, PastePart::Formats).unwrap();
+    assert!(paste(2, 1, PastePart::Formats).is_err());
     assert_eq!(page.input(2, 2), "3");
+    page.commit(ModelChange::Clear { areas: vec![one(sheet, 2, 2)], what: ClearWhat::All }).unwrap();
+    assert_eq!(page.input(2, 2), "");
+    for (row, column, what) in [(2, 1, ClearWhat::All), (2, 2, ClearWhat::Formats)] {
+        let refused = page.commit(ModelChange::Clear { areas: vec![one(sheet, row, column)], what });
+        assert!(matches!(refused, Err(Refusal::Protected(_))), "{refused:?}");
+    }
     page.host.with_session(SelectionCause::History, |book| {
         let host = book.host();
         for (row, column) in [(2, 2), (4, 4)] {
             let at = key(sheet, row, column);
             let at = calc_host::value::CellKey::new(sheet.id(), at.2, at.3).unwrap();
-            assert_eq!(host.cell_style(at), host.cell_style(calc_host::value::CellKey::new(sheet.id(), 1, 1).unwrap()));
+            assert_ne!(host.cell_style(at), host.cell_style(calc_host::value::CellKey::new(sheet.id(), 1, 1).unwrap()));
+            assert!(!host.style_is_locked(host.cell_style(at)));
         }
     });
 }
