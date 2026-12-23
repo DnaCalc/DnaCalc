@@ -3157,3 +3157,26 @@ fn dc_5m6h8_a_report_filter_shows_one_item_or_several() {
     choose(&mut again, &filter, &["Alpha", "Beta", "Delta", "Gamma"]);
     assert!(shown(&again).contains("(All)"));
 }
+
+#[test]
+/// Native-only: opens the Excel-saved workbook file of the fixture set.
+fn dc_b4k8c_a_report_filters_cell_holds_a_numeric_item_as_a_number() {
+    let mut book = open_clean();
+    let out = sheet(&book, "Out");
+    let part = book.host().model().definitions().pivots().tables().next().unwrap().part.clone();
+    let revision = book.host().revision().get();
+    let receipt = book.dispatch(SkinIntent::Command(calc_host::WorkbookCommand::PivotSetLayout {
+        sheet: out,
+        revision,
+        part,
+        rows: vec![0],
+        columns: vec![],
+        pages: vec![3],
+        values: None,
+    }));
+    assert!(receipt.accepted(), "{receipt:?}");
+    let filter = arrows(&book).into_iter().find(|arrow| arrow.1 == [3]).unwrap().0;
+    choose(&mut book, &filter, &["5"]);
+    let held = book.host().model().cell(at(out, &filter)).cloned();
+    assert!(matches!(held, Some(calc_doc_model::CellInput::Number(number)) if number.get() == 5.0), "{held:?}");
+}

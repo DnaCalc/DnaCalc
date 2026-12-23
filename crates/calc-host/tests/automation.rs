@@ -11937,6 +11937,46 @@ fn dc_oxh8w_3_embedded_chart_selection_and_visibility() {
     is_bool(invoke(&mv2, &cov2, "Visible", vec![]).unwrap(), true);
 }
 
+/// Excel's macro answers in fixtures/pivot/show-details/macro.json, cases 1, 5, 11, 13 and 14.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_b4k8c__a_macros_show_detail_puts_the_rows_on_a_sheet_without_a_heading() {
+    let fixture = include_bytes!("fixtures/pivot/show-details/double-click.xlsx");
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(fixture.to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    ).unwrap();
+    let (_host, model) = setup_session(session);
+    let sheets = worksheets(&model);
+    let output = obj(invoke(&model, &sheets, "Item", vec![AutoValue::text("Out")]).unwrap());
+    let show = |at: &str, value: bool| {
+        let cell = obj(invoke(&model, &output, "Range", vec![AutoValue::text(at)]).unwrap());
+        invoke_kind(&model, &cell, "ShowDetail", InvokeKind::Put, vec![AutoValue::Bool(value)])
+    };
+    for refused in [show("B6", true), show("B4", true), show("A1", true), show("D6", false)] {
+        assert!(matches!(refused, Err(AutoError::NotModelled { .. })), "{refused:?}");
+    }
+    let count = i4(&model, &sheets, "Count");
+    show("D6", true).unwrap();
+    assert_eq!(i4(&model, &sheets, "Count"), count + 1);
+    let active = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+    assert_eq!(text(&model, &active, "Name"), "Sheet1");
+    assert_eq!(i4(&model, &active, "Index") + 1, i4(&model, &output, "Index"));
+    let selected = obj(invoke(&model, &model.application(), "Selection", vec![]).unwrap());
+    assert_eq!(text(&model, &selected, "Address"), "$A$1:$E$3");
+    for (at, want) in [("A1", "Region"), ("E1", "Day"), ("A2", "East"), ("B3", "Q1")] {
+        assert!(matches!(cell_text(&model, at), AutoValue::Text(found) if found.to_string_lossy() == want), "{at}");
+    }
+
+    invoke_kind(&model, &output, "Protect", InvokeKind::Method, vec![]).unwrap();
+    let message = "Unable to set the ShowDetail property of the Range class";
+    assert_eq!(excel_error(show("D6", true)), (1004, message.to_owned()));
+    invoke_kind(&model, &output, "Unprotect", InvokeKind::Method, vec![]).unwrap();
+    show("D6", true).unwrap();
+    assert_eq!(i4(&model, &sheets, "Count"), count + 2);
+}
+
 /// Excel permits hidden tabs that supply or contain PivotTables. Changing tab visibility
 /// preserves the table and cache, including in the saved workbook.
 #[cfg_attr(not(target_arch = "wasm32"), test)]

@@ -1,0 +1,461 @@
+{
+  "build": "16.0.20625",
+  "region": "ZA",
+  "cases": [
+    {
+      "case": "1",
+      "log": "mouse on EXCEL7 ; m1: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E5 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E5",
+        "rows": [
+          "Details for Sum of Units - Region: East, Quarter: Q1 |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A3:E5 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false,
+        "cells": [
+          "A1\tDetails for Sum of Units - Region: East, Quarter: Q1\tString Details for Sum of Units - Region: East, Quarter: Q1\tGeneral\tprefix []\tAptos Narrow 11 bold True color 0",
+          "A3\tRegion\tString Region\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B3\tQuarter\tString Quarter\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C3\tUnits\tString Units\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D3\tAmount\tString Amount\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E3\tDay\tString Day\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A4\tEast\tString East\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B4\tQ1\tString Q1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C4\t2\tDouble 2\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D4\t12\tDouble 12\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E4\t46027\tDouble 46027\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A5\tEast\tString East\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B5\tQ1\tString Q1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C5\t5\tDouble 5\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D5\t#N/A\tInt32 -2146826246\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E5\t46054\tDouble 46054\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0"
+        ],
+        "widths": [
+          "8.86",
+          "9.43",
+          "8.57",
+          "9.57",
+          "9.71",
+          "8.43"
+        ],
+        "gridlines": true,
+        "freeze": false,
+        "heights": [
+          "15",
+          "15",
+          "15",
+          "15"
+        ]
+      }
+    },
+    {
+      "case": "2",
+      "log": "mouse on EXCEL7 ; m2: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E7 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E7",
+        "rows": [
+          "Details for Sum of Units - Region: East |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01",
+          "East | Q2 | 6 | 4 | 2026/05/02",
+          "East | Q2 | 1 | 8.5 | 2026/04/02"
+        ],
+        "lists": [
+          "Table1 A3:E7 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "3",
+      "log": "mouse on EXCEL7 ; m3: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E10 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E10",
+        "rows": [
+          "Details for Sum of Units |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01",
+          "East | Q2 | 1 | 8.5 | 2026/04/02",
+          "East | Q2 | 6 | 4 | 2026/05/02",
+          "West | =x | 7 | 1 | 2026/02/02",
+          "West | Q1 | 3 | 20 | 2026/01/06",
+          "West | Q2 |  | 22 | 2026/04/03"
+        ],
+        "lists": [
+          "Table1 A3:E10 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "3b West column total Q2",
+      "log": "mouse on EXCEL7 ; m3b: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E6 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E6",
+        "rows": [
+          "Details for Sum of Units - Quarter: Q2 |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q2 | 6 | 4 | 2026/05/02",
+          "East | Q2 | 1 | 8.5 | 2026/04/02",
+          "West | Q2 |  | 22 | 2026/04/03"
+        ],
+        "lists": [
+          "Table1 A3:E6 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "4",
+      "log": "mouse on EXCEL7 ; m4: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E4 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E4",
+        "rows": [
+          "Details for Sum of Units - Region: West, Quarter: =x |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "West | =x | 7 | 1 | 2026/02/02"
+        ],
+        "lists": [
+          "Table1 A3:E4 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false,
+        "cells": [
+          "A1\tDetails for Sum of Units - Region: West, Quarter: =x\tString Details for Sum of Units - Region: West, Quarter: =x\tGeneral\tprefix []\tAptos Narrow 11 bold True color 0",
+          "A3\tRegion\tString Region\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B3\tQuarter\tString Quarter\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C3\tUnits\tString Units\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D3\tAmount\tString Amount\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E3\tDay\tString Day\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "A4\tWest\tString West\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "B4\t=x\tString =x\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "C4\t7\tDouble 7\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "D4\t1\tDouble 1\tGeneral\tprefix []\tAptos Narrow 11 bold False color 0",
+          "E4\t46055\tDouble 46055\tyyyy/mm/dd\tprefix []\tAptos Narrow 11 bold False color 0"
+        ],
+        "widths": [
+          "8.86",
+          "9.43",
+          "8.57",
+          "9.57",
+          "9.71",
+          "8.43"
+        ],
+        "gridlines": true,
+        "freeze": false,
+        "heights": [
+          "15",
+          "15",
+          "15",
+          "15"
+        ]
+      }
+    },
+    {
+      "case": "5",
+      "log": "mouse on EXCEL7 ; m5: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E4 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E3",
+        "rows": [
+          "Details for Sum of Units - Region: North, Quarter: =x |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day"
+        ],
+        "lists": [
+          "Table1 A3:E4 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "6",
+      "log": "mouse on EXCEL7 ; m6: NUIDialog [] 22x22 focus EXCEL7",
+      "log2": "mouse on EXCEL7 ; m6b: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Detail2, Out",
+        "active": "Detail2",
+        "selection": "A3:E5 active cell A3",
+        "undo": "enabled True count 2 first Show/Hide Detail",
+        "used": "A1:E5",
+        "rows": [
+          "Details for Sum of Units - Region: East, Quarter: Q1 |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table2 A3:E5 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      },
+      "log3": "mouse on EXCEL7 ; m6c: NUIDialog [] 22x22 focus EXCEL7 left open, closed: []",
+      "afterDelete": "Src, Detail2, Detail1, Out"
+    },
+    {
+      "case": "7",
+      "log": "mouse on EXCEL7 ; m7: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E5 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E5",
+        "rows": [
+          "Details for Average of Amount - Region: East, Quarter: Q1 |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A3:E5 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "8",
+      "log": "mouse on EXCEL7 ; m8: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E5 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E5",
+        "rows": [
+          "Details for Sum of Units - Region: East, Quarter: Q1 |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A3:E5 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "8b two ticked",
+      "table": "Quarter | (Multiple Items) //  |  // Row Labels | Sum of Units // East | 14 // West | 3 // Grand Total | 17 at B2:C7",
+      "log": "mouse on EXCEL7 ; m8b: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E7 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E7",
+        "rows": [
+          "Details for Sum of Units - Region: East, Quarter: Q1 (+) |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q2 | 6 | 4 | 2026/05/02",
+          "East | Q2 | 1 | 8.5 | 2026/04/02",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A3:E7 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      },
+      "logAll": "mouse on EXCEL7 ; m8c: NUIDialog [] 22x22 focus EXCEL7",
+      "afterAll": {
+        "tabs": "Src, Detail1, Detail2, Out",
+        "active": "Detail2",
+        "selection": "A3:E9 active cell A3",
+        "undo": "enabled True count 2 first Show/Hide Detail",
+        "used": "A1:E9",
+        "rows": [
+          "Details for Sum of Units - Quarter: Q1 (+) |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q2 | 1 | 8.5 | 2026/04/02",
+          "East | Q1 | 5 | #N/A | 2026/02/01",
+          "East | Q2 | 6 | 4 | 2026/05/02",
+          "West | Q1 | 3 | 20 | 2026/01/06",
+          "West | Q2 |  | 22 | 2026/04/03"
+        ],
+        "lists": [
+          "Table2 A3:E9 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "9",
+      "log": "mouse on EXCEL7 ; m9: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E7 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E7",
+        "rows": [
+          "Details for Sum of Units |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01",
+          "East | Q2 | 6 | 4 | 2026/05/02",
+          "East | Q2 | 1 | 8.5 | 2026/04/02"
+        ],
+        "lists": [
+          "Table1 A3:E7 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "10",
+      "log": "mouse on EXCEL7 ; m10: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E5 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E5",
+        "rows": [
+          "Details for Sum of Units - Region: East, Quarter: Q1 |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A3:E5 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    },
+    {
+      "case": "11 corner",
+      "log": "mouse on EXCEL7 ; steps stopped at 'PIC m11a': no dialog",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "B4 active cell B4",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      }
+    },
+    {
+      "case": "11 Grand Total label",
+      "log": "mouse on EXCEL7 ; steps stopped at 'PIC m11b': no dialog",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "B8:F8 active cell B8",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      }
+    },
+    {
+      "case": "12",
+      "log": "mouse on EXCEL7 ; m12: NUIDialog [Microsoft Excel] 375x186 focus NetUIHWND",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "D6 active cell D6",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      },
+      "logLabel": "mouse on EXCEL7 ; steps stopped at 'PIC m12b': no dialog"
+    },
+    {
+      "case": "13",
+      "log": "mouse on EXCEL7 ; m13: NUIDialog [Microsoft Excel] 375x202 focus NetUIHWND",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "D6 active cell D6",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      }
+    },
+    {
+      "case": "14",
+      "log": "mouse on EXCEL7 ; m14: NUIDialog [Microsoft Excel] 375x186 focus NetUIHWND",
+      "after": {
+        "tabs": "Src, Out",
+        "active": "Out",
+        "selection": "D6 active cell D6",
+        "undo": "enabled False count  first ",
+        "note": "no new sheet active"
+      }
+    },
+    {
+      "case": "15",
+      "log": "mouse on EXCEL7 ; m15: NUIDialog [] 22x22 focus EXCEL7",
+      "after": {
+        "tabs": "Src, Detail1, Out",
+        "active": "Detail1",
+        "selection": "A3:E5 active cell A3",
+        "undo": "enabled True count 1 first Show/Hide Detail",
+        "used": "A1:E5",
+        "rows": [
+          "Details for Sum of Units - Region: East, Quarter: Q1 |  |  |  | ",
+          " |  |  |  | ",
+          "Region | Quarter | Units | Amount | Day",
+          "East | Q1 | 2 | 12 | 2026/01/05",
+          "East | Q1 | 5 | #N/A | 2026/02/01"
+        ],
+        "lists": [
+          "Table1 A3:E5 style TableStyleMedium2 filter True totals False source 1 query False headers True banded True"
+        ],
+        "queryTables": 0,
+        "protected": false
+      }
+    }
+  ]
+}

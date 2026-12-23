@@ -265,6 +265,124 @@ pub fn data_reference(state: &PivotState, at: CellKey) -> Option<DataReference> 
     (items.len() <= 126).then(|| DataReference { anchor, measure: name.into(), items })
 }
 
+/// The source rows behind one value of a PivotTable.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ValueDetail {
+    /// The caption of the value field.
+    pub measure: String,
+    /// The fields that pick the rows, each with the text of its item: the row fields, the column fields, then the
+    /// report filters. A filter with several items ticked has ` (+)` after the first of them.
+    pub items: Vec<(String, String)>,
+    /// The positions of the rows in the cache's records, in the order of the items on the rows and then the columns.
+    pub records: Vec<usize>,
+}
+
+/// The field and item pairs that lead to one position of an axis, and the value field it names.
+#[allow(clippy::type_complexity)]
+fn axis_path(fields: &[i32], items: &[PivotAxisItem], position: usize) -> Option<(Vec<(usize, u32)>, Option<usize>)> {
+    if fields.is_empty() {
+        return (position == 0).then_some((Vec::new(), None));
+    }
+    let item = items.get(position)?;
+    let has_measures = fields.contains(&-2);
+    if item.kind == "grand" {
+        return Some((Vec::new(), has_measures.then_some(item.data_index as usize)));
+    }
+    if !matches!(item.kind.as_str(), "data" | "default") {
+        return None;
+    }
+    let path = path_at(items, position)?;
+    let measure = match fields.iter().position(|&field| field == -2) {
+        Some(level) => Some(*path.get(level)? as usize),
+        None => None,
+    };
+    let steps: Vec<_> = fields.iter().zip(path)
+        .filter_map(|(&field, index)| Some((usize::try_from(field).ok()?, index)))
+        .collect();
+    // The heading of an axis with ordinary fields holds no value.
+    (!steps.is_empty() || fields.iter().all(|&field| field < 0)).then_some((steps, measure))
+}
+
+/// The rows of `cache` behind the value at `at` (Excel 16.0.20625, dc-b4k8c); `None` for a cell of the table that is
+/// no value. The cache must hold its records. Rows of an item that is hidden on an axis or left out by a report
+/// filter are no part of any value.
+pub fn value_detail(table: &PivotTable, cache: &PivotCache, at: CellKey) -> Result<Option<ValueDetail>, PivotIssue> {
+    let bad = |why: &str| refusal(&table.part, why);
+    let first = table.area.first();
+    let offset = |from: u32, to: u32, name| data_offset(table, name).and_then(|skip| to.checked_sub(from.checked_add(skip)?));
+    let (Some(row), Some(column)) =
+        (offset(first.row(), at.row(), "firstDataRow"), offset(first.column(), at.column(), "firstDataCol"))
+    else {
+        return Ok(None);
+    };
+    if table.collapsed || !table.area.contains(at) {
+        return Ok(None);
+    }
+    let (Some((rows, by_row)), Some((columns, by_column))) = (
+        axis_path(&table.row_fields, &table.row_items, row as usize),
+        axis_path(&table.column_fields, &table.col_items, column as usize),
+    ) else {
+        return Ok(None);
+    };
+    let measure = match (by_row, by_column) {
+        (Some(index), None) | (None, Some(index)) => index,
+        (None, None) if table.data_fields.len() == 1 => 0,
+        _ => return Ok(None),
+    };
+    let named = |field: usize| {
+        table.fields.get(field).and_then(|field| field.attributes.get("name"))
+            .or_else(|| cache.fields.get(field).map(|field| &field.name))
+            .cloned()
+            .ok_or_else(|| bad("Invalid pivot field"))
+    };
+    let data = table.data_fields.get(measure).ok_or_else(|| bad("Invalid value field"))?;
+    let measure = data.name.clone().map_or_else(|| named(data.field as usize), Ok)?;
+    let mut items = Vec::new();
+    for &(field, index) in rows.iter().chain(&columns) {
+        items.push((named(field)?, super::item_label(table, cache, field, index as usize)?));
+    }
+    for page in &table.page_fields {
+        let field = page.field as usize;
+        let listed = &table.fields.get(field).ok_or_else(|| bad("Invalid page field"))?.items;
+        let mut shown = listed.iter().enumerate().filter(|(_, item)| item.kind == "data" && !item.hidden);
+        if let Some(only) = page.selected_item {
+            items.push((named(field)?, super::item_label(table, cache, field, only as usize)?));
+        } else if listed.iter().any(|item| item.hidden)
+            && let Some((position, _)) = shown.next()
+        {
+            let more = if shown.next().is_some() { " (+)" } else { "" };
+            items.push((named(field)?, super::item_label(table, cache, field, position)? + more));
+        }
+    }
+    let axes: Vec<usize> = table.row_fields.iter().chain(&table.column_fields)
+        .filter_map(|&field| usize::try_from(field).ok())
+        .collect();
+    let snapshot = cache.snapshot.as_ref().ok_or_else(|| bad("The source rows are not available"))?;
+    let mut found = Vec::new();
+    'records: for (index, record) in snapshot.records.iter().enumerate() {
+        if !super::records::page_allows(table, cache, record)? {
+            continue;
+        }
+        let mut place = Vec::with_capacity(axes.len());
+        for &field in &axes {
+            let (_, shared) = super::records::axis_value(cache, record, field)?;
+            let position = table.fields.get(field).ok_or_else(|| bad("Invalid axis field"))?.items.iter()
+                .position(|item| item.kind == "data" && item.index == Some(shared))
+                .ok_or_else(|| bad("A source row has an item that the PivotTable does not list"))?;
+            if table.fields[field].items[position].hidden
+                || rows.iter().chain(&columns).any(|&(on, wanted)| on == field && wanted as usize != position)
+            {
+                continue 'records;
+            }
+            place.push(position);
+        }
+        found.push((place, index));
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let records = found.into_iter().map(|(_, index)| index).collect();
+    Ok(Some(ValueDetail { measure, items, records }))
+}
+
 /// Resolve measured errors for model pivots. Successful requests
 /// still need the model-pivot walk and must not read the saved output cells as results.
 pub(crate) fn invalid_model_request(

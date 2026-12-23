@@ -176,9 +176,16 @@ pub fn prepare_pivot_filter(
             None if all => "(All)",
             None => "(Multiple Items)",
         };
-        let input = calc_doc_model::CellText::new(calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
-            .map(calc_doc_model::CellInput::Text)
-            .ok_or("The report filter's item is too long")?;
+        // Excel puts a numeric item in the cell as a number (Excel 16.0.20625, dc-b4k8c).
+        let number = single
+            .and_then(|only| calc_engine::pivot::item_number(table, cache_of(host, table).ok()?, field, only))
+            .and_then(calc_doc_model::FiniteNumber::new);
+        let input = match number {
+            Some(number) => calc_doc_model::CellInput::Number(number),
+            None => calc_doc_model::CellText::new(calc_value::ExcelText::from_utf16_code_units(text.encode_utf16().collect()))
+                .map(calc_doc_model::CellInput::Text)
+                .ok_or("The report filter's item is too long")?,
+        };
         edits.push(CellEdit::Set { at, input });
     }
     Ok(Some(edits))

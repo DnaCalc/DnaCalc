@@ -24004,10 +24004,35 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Check::Absent("[data-dnacalc=refusal]"),
         ],
     },
+    // dc-b4k8c: Show Details, with the sheet Excel makes for a double-click.
+    Case {
+        name: "A double-click on a PivotTable's value puts its rows on a sheet Detail1",
+        actions: &[
+            Action::WriteCast("ClassicPivot"),
+            Action::UploadDownloadTo("ClassicPivot.xlsx", "open-file"),
+            Action::DiscardReplacement,
+            Action::Wait(Check::Text("[class~='dna-book-title']", "ClassicPivot.xlsx")),
+            Action::Into("name-box", "Out!A1"),
+            Action::Keys("name-box", "\u{e007}"),
+            Action::Wait(Check::Attr("[data-cell=B3]", "data-filter-header", "pivot")),
+            // The corner does nothing: no editor and no sheet.
+            Action::DoubleClick("[data-cell=B2]"),
+            Action::DoubleClick("[data-cell=C4]"),
+            Action::WaitWorkbook(Check::Text("[data-cell=A3]", "Region")),
+            Action::Wait(Check::Value("name-box", "A3")),
+        ],
+        checks: &[
+            Check::TextContains("[data-cell=A1]", "Details for Sum of Units - Region: East, Quarter: "),
+            Check::Text("[data-cell=A4]", "East"),
+            Check::Js("the sheet is in front of the PivotTable's", "[...document.querySelectorAll('[role=tab]')].map(tab => tab.textContent.trim()).join().includes('Detail1,Out')"),
+            Check::Js("the columns fit their headers", "Math.round(document.querySelector('[data-cell=A3]').getBoundingClientRect().width) === 67"),
+            Check::Absent("[data-dnacalc=refusal]"),
+        ],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 631;
+const DIALOG_CASES: usize = 632;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28570,4 +28595,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-sparkline-dialogs", 628),
     dialog_single_case("excel-own-export", 629),
     dialog_single_case("pivot-filter", 630),
+    dialog_single_case("pivot-detail", 631),
 ];

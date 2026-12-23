@@ -83,6 +83,16 @@ pub(crate) fn allowed(host: &calc_host::HostState, area: GridArea, edit: calc_ho
     Ok(())
 }
 
+/// Why Show Details makes no sheet.
+pub(crate) fn detail_refusal(refused: calc_host::DetailRefusal) -> Refusal {
+    use calc_host::DetailRefusal::{Label, NoValue, Refused};
+    match refused {
+        NoValue => invalid("Choose a value of the PivotTable"),
+        Label => Refusal::NotModelled { owner: "dc-b4k8c".into(), what: "Choosing a field to show under a label of a PivotTable".into() },
+        Refused(reason) => Refusal::Excel { reason },
+    }
+}
+
 /// What a person's paste of `mode` writes: on a sheet that is protected without "Format cells" the content alone,
 /// and nothing for `Formats` (docs/research/protection-2026-12-22/commands.tsv). A program's paste brings the format.
 fn person_paste_mode(host: &calc_host::HostState, to: GridArea, mode: PasteMode) -> Option<PasteMode> {
@@ -149,6 +159,8 @@ pub(crate) struct Prepared {
     pub after: Arc<ModelRoot>,
     /// The sheet the commit shows: one it inserts beside another, or unhides.
     pub show: Option<SheetId>,
+    /// What is selected on that sheet, where it is not A1.
+    pub selection: Option<calc_host::Selection>,
     /// The sheet copy among the edits, whose display settings and protection follow its commit.
     pub copied: Option<calc_host::SheetCopy>,
     /// The change deletes a sheet that holds something, and the person has not accepted that yet.
@@ -802,7 +814,7 @@ fn prepare_grouped(
     }
     preview.writes = crate::proposal::write_diffs(&before, &after, written.into_iter().filter_map(Key::cell));
     let change = if moves.is_empty() { PreparedChange::Edits(edits) } else { PreparedChange::Moves(moves) };
-    Ok(Prepared { change, preview, after, show: None, copied: None, unconfirmed: false })
+    Ok(Prepared { change, preview, after, show: None, selection: None, copied: None, unconfirmed: false })
 }
 
 /// `member`: one sheet's part of a group's change, whose shape [`prepare_grouped`] has checked.
@@ -829,6 +841,7 @@ fn prepare_one(
     let mut pivot_cache = None;
     let mut inserted = None;
     let mut show = None;
+    let mut selection = None;
     let mut sheet_copy = None;
     let mut unconfirmed = false;
     let mut presentation = Vec::new();
@@ -1000,8 +1013,24 @@ fn prepare_one(
                     })?;
                     inserted = Some((Sheet::of(copy.sheet()), copy.name().to_owned()));
                     show = (!copy.hidden()).then(|| copy.sheet());
+                    selection = Some(copy.selection().clone());
                     edits.extend_from_slice(copy.edits());
                     sheet_copy = Some(copy);
+                }
+                ModelChange::ShowPivotDetail { at, widths } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Show the details of a PivotTable value in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    allowed(held.host(), GridArea::cell(at), calc_host::ProtectedEdit::PivotDetail)?;
+                    let detail = held.prepare_pivot_detail(at, calc_host::DetailSheet::Person, widths)
+                        .map_err(detail_refusal)?;
+                    inserted = Some((Sheet::of(detail.sheet), detail.name));
+                    show = Some(detail.sheet);
+                    selection = Some(detail.selection);
+                    edits.extend(detail.edits);
                 }
                 ModelChange::SetTabColor { sheet, color } => {
                     require_current_model(request, base.model)?;
@@ -2731,7 +2760,7 @@ fn prepare_one(
         }
         None => PreparedChange::Edits(edits),
     };
-    Ok(Prepared { change, preview, after, show, copied: sheet_copy, unconfirmed })
+    Ok(Prepared { change, preview, after, show, selection, copied: sheet_copy, unconfirmed })
 }
 
 fn prepare_entry(session: &HostSession, at: CellKey, text: &str) -> Result<Vec<CellEdit>, Refusal> {
@@ -2976,6 +3005,7 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
             | ModelChange::InsertWorksheetBefore { .. }
             | ModelChange::InsertWorksheetAfter { .. }
             | ModelChange::CopySheet { .. }
+            | ModelChange::ShowPivotDetail { .. }
             | ModelChange::RenameSheet { .. }
             | ModelChange::MoveSheet { .. }
             | ModelChange::DeleteSheet { .. }

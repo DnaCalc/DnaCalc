@@ -326,7 +326,7 @@ fn distinct_group_labels(items: &[PivotItem]) -> bool {
         .all(|pair| compare(pair[0], pair[1]) != std::cmp::Ordering::Equal);
     unique && !undecided
 }
-fn worksheet_field_count(cache: &PivotCache) -> Option<usize> {
+pub(crate) fn worksheet_field_count(cache: &PivotCache) -> Option<usize> {
     let source_field = |field: &PivotCacheField| {
         !matches!(
             field.attributes.get("databaseField").map(String::as_str),
@@ -980,6 +980,16 @@ fn layout_cache(
         return Err(fail("This source cache cannot be used for a layout change"));
     }
     let area = source_area(host, cache, at)?;
+    Ok((area, cache_with_records(host, cache, revision, axis_fields)?))
+}
+
+/// The cache with its records, read from the file where nothing refreshed it, and with shared items for `axis_fields`.
+pub(crate) fn cache_with_records(
+    host: &HostState,
+    cache: &PivotCache,
+    revision: u64,
+    axis_fields: impl IntoIterator<Item = usize>,
+) -> Result<Arc<PivotCache>, String> {
     let mut cache = cache.clone();
     if cache.snapshot.is_none() {
         let saved = host
@@ -1056,7 +1066,7 @@ fn layout_cache(
     {
         return Err(fail("Saved pivot items exceed the cache reader budget"));
     }
-    Ok((area, Arc::new(cache)))
+    Ok(Arc::new(cache))
 }
 
 #[allow(clippy::too_many_arguments)]
