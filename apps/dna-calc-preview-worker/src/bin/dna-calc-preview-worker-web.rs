@@ -2,7 +2,7 @@
 mod worker {
     use calc_js_host::{BrowserGuest, BrowserWorker, ExecLimits, JsHostError};
     use calc_skin::{Envelope, Message, Origin, Packet, Refusal, ViewId, WritePolicy, decode};
-    use calc_skin_host::{Connection, SkinHost};
+    use calc_skin_host::{Connection, Pace, SkinHost};
     use calc_xll_page::{AddinLink, Serve};
     use dna_calc_preview_worker::Hosted;
     use std::{cell::Cell, rc::Rc, time::Duration};
@@ -24,22 +24,54 @@ mod worker {
         Ok(())
     }
 
+    /// The least and the longest (ms) that the Worker calculates before it answers the page again.
+    const SLICE: (f64, f64) = (12., 150.);
+
+    thread_local! {
+        /// Whether a calculation is going on in slices, so that a message during it starts no second row of them.
+        static ADVANCING: Cell<bool> = const { Cell::new(false) };
+    }
+
     fn advance(scope: DedicatedWorkerGlobalScope, host: Rc<SkinHost>, port: Rc<Connection>) {
+        if !ADVANCING.replace(true) {
+            slice(scope, host, port, Pace::default(), SLICE.0);
+        }
+    }
+
+    /// Calculates for `length` ms, sends the page what changed, and goes on after the messages that came meanwhile.
+    fn slice(scope: DedicatedWorkerGlobalScope, host: Rc<SkinHost>, port: Rc<Connection>, mut pace: Pace, length: f64) {
         let task = Closure::once_into_js({
             let scope = scope.clone();
             move || {
-                let more = host.advance();
-                if let Err(error) = frames(&scope, &port) {
-                    wasm_bindgen::throw_val(error);
+                let clock = || scope.performance().map_or(0., |clock| clock.now());
+                let start = clock();
+                let mut at = start;
+                let more = loop {
+                    let more = host.advance_at_most(pace.formulas());
+                    let now = clock();
+                    pace = pace.after(Duration::from_secs_f64((now - at).max(0.) / 1000.));
+                    at = now;
+                    if !more || now - start >= length {
+                        break more;
+                    }
+                };
+                let sent = frames(&scope, &port);
+                if more && sent.is_ok() {
+                    // In a large workbook an update takes far longer to prepare than this slice; the next is as long.
+                    let length = (clock() - at).clamp(SLICE.0, SLICE.1);
+                    slice(scope, host, port, pace, length);
+                } else {
+                    ADVANCING.set(false);
                 }
-                if more {
-                    advance(scope, host, port);
+                if let Err(error) = sent {
+                    wasm_bindgen::throw_val(error);
                 }
             }
         });
         if let Err(error) =
             scope.set_timeout_with_callback_and_timeout_and_arguments_0(task.unchecked_ref(), 0)
         {
+            ADVANCING.set(false);
             wasm_bindgen::throw_val(error);
         }
     }
