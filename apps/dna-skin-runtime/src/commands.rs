@@ -10,7 +10,7 @@
 //! except a safety key, and every binding that changes what the view's profile does is counted.
 
 use calc_skin::grid::Area;
-use calc_skin::{CalculationMode, ChartFacts, ChartLines, ChartSide, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, PivotFacts, TableOption, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
+use calc_skin::{CalculationMode, ChartFacts, ChartLines, ChartSide, DataTableFacts, ErrorBarFacts, ErrorBars, LabelPlace, LegendPlace, PivotFacts, PivotOption, TableOption, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
     CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Sparkline, SparklineEnd, SparklineKind, SparklinePoint, Stamp, TextOrientation, UnderlineStyle,
     VerticalAlignment, ViewId, WorksheetGeometry,
 };

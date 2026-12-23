@@ -2672,6 +2672,7 @@ fn prepare_one(
                     areas.push(table.area);
                     pivot_cache = Some(table.cache_id);
                 }
+                ModelChange::ChangePivot { .. } => return Err(unavailable("dc-2y7n7", "Changing a PivotTable's layout or style")),
                 ModelChange::MovePivot { at, to } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
