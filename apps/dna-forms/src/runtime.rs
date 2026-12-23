@@ -3,9 +3,9 @@
 //! [`Board`] is one form in it. It holds the [`Form`] as CalcForms has it, so that the next one
 //! costs only its differences.
 
-use crate::form::{Control, Event, FONT, FONT_SIZE, Form, Kind, Look, Value};
+use crate::form::{Control, Event, FONT, FONT_SIZE, Form, Kind, Look, Pick, Value};
 use calc_form_drawing::PageLetters;
-use calcforms_calcvba_adapter::office;
+use calcforms_calcvba_adapter::{extra, office};
 use calcforms_calcvba_adapter::surface::{self, SharedShaper, SurfaceFactory};
 use calcforms_pal::scene::{FontFace, TextKey, TextShaper};
 use calcvba_hal::adapters::builder::HostBuilder;
@@ -158,8 +158,8 @@ impl Runtime {
                 unit("Watch", m::ModuleKind::Class, include_str!("../vba/Watch.cls")),
                 unit("Host", m::ModuleKind::Procedural, include_str!("../vba/Host.bas")),
             ],
-            references: vec![office::library_reference()],
-            reference_projects: vec![office::library_declarations()],
+            references: vec![office::library_reference(), extra::reference()],
+            reference_projects: vec![office::library_declarations(), extra::declarations()],
             conditional_constants: Default::default(),
             conditional_compilation_target: Default::default(),
             codepage: None,
@@ -177,7 +177,7 @@ impl Runtime {
         // The library comes compiled from the build.
         let session = Module::load_project_with_compiled_references(
             &project,
-            &[office::library_image()],
+            &[office::library_image(), extra::image()],
             &calcvba_symbol::CatalogTypeLibResolver,
             Mode::WindowsFaithful,
         )
@@ -303,6 +303,12 @@ impl Board {
                     }
                     ("ListBox", extra)
                 }
+                Kind::Palette { columns, automatic, automatic_color, none, more, drop } => (
+                    "ColorPalette",
+                    [&columns.to_string(), automatic, &automatic_color.to_string(), none, more, &drop.to_string()]
+                        .map(String::as_str)
+                        .join("\t"),
+                ),
                 Kind::Drop => ("Drop", String::new()),
                 Kind::Combo => ("ComboBox", String::new()),
                 Kind::Spin => ("SpinButton", String::new()),
@@ -354,7 +360,26 @@ impl Board {
         if control.items.is_empty() && self.form.controls.iter().all(|old| old.id != control.id || old.items.is_empty()) {
             return Ok(());
         }
-        let rows: Vec<String> = control.items.iter().map(|row| row.join("\t").replace('\n', " ")).collect();
+        let clean = |row: &[String], between: &str| row.join(between).replace('\n', " ");
+        let rows: Vec<String> = if matches!(control.kind, Kind::Palette { .. }) {
+            // One line for each heading, with the colors under it.
+            let mut sections: Vec<String> = Vec::new();
+            for row in &control.items {
+                if row.len() < 2 {
+                    sections.push(clean(row, ""));
+                    continue;
+                }
+                if sections.is_empty() {
+                    sections.push(String::new());
+                }
+                let section = sections.last_mut().expect("there is one");
+                section.push('\t');
+                section.push_str(&clean(row, " "));
+            }
+            sections
+        } else {
+            control.items.iter().map(|row| clean(row, "\t")).collect()
+        };
         self.runtime.call("SetItems", &[text(&control.id), text(&rows.join("\n"))]).map(drop)
     }
 
@@ -366,6 +391,13 @@ impl Board {
             (Kind::Drop | Kind::Tabs | Kind::List { many: false, .. }, Value::Rows(rows)) => {
                 rows.first().map_or("-1".into(), usize::to_string)
             }
+            (_, Value::Color(pick)) => match pick {
+                Pick::Nothing => -1,
+                Pick::Automatic => -2,
+                Pick::NoColor => -3,
+                Pick::Color(at) => *at as i64,
+            }
+            .to_string(),
             (_, Value::Rows(rows)) => rows.iter().map(usize::to_string).collect::<Vec<_>>().join(","),
         };
         self.runtime.call("SetValue", &[text(&control.id), text(&value)]).map(drop)
@@ -569,6 +601,10 @@ impl Board {
         let control = &self.form.controls[at];
         let value = match control.kind {
             Kind::Text { .. } | Kind::Combo => Value::Text(value.into()),
+            Kind::Palette { .. } => {
+                let row = value.parse::<usize>().ok().and_then(|row| palette_rows(control).get(row).map(|row| row.0));
+                Value::Color(row.unwrap_or_default())
+            }
             _ => Value::Rows(value.split(',').filter_map(|row| row.parse().ok()).collect()),
         };
         if !control.enabled || control.value == value {
@@ -615,6 +651,11 @@ impl Board {
                 "text" => Value::Text(value.replace('\u{1}', "\n")),
                 "flag" => Value::Flag((!value.is_empty()).then_some(value == "1")),
                 "rows" => Value::Rows(rows()),
+                "color" => Value::Color(match value {
+                    "-2" => Pick::Automatic,
+                    "-3" => Pick::NoColor,
+                    _ => value.parse().map_or(Pick::Nothing, Pick::Color),
+                }),
                 _ => continue,
             };
             let Some(at) = self.form.controls.iter().position(|control| control.id == id) else { continue };
@@ -681,8 +722,14 @@ impl Board {
                 Value::Text(value) => entry["value"] = value.as_str().into(),
                 Value::Flag(value) => entry["value"] = (*value).into(),
                 Value::Rows(rows) => entry["value"] = rows.clone().into(),
+                Value::Color(pick) => {
+                    entry["value"] = palette_rows(control).iter().position(|row| row.0 == *pick).into_iter().collect::<Vec<_>>().into();
+                }
             }
-            if !control.items.is_empty() {
+            if matches!(control.kind, Kind::Palette { .. }) {
+                let rows = palette_rows(control);
+                entry["rows"] = rows.iter().map(|(_, name, text)| serde_json::json!([name, text])).collect::<Vec<_>>().into();
+            } else if !control.items.is_empty() {
                 let row = |(at, texts): (usize, &Vec<String>)| {
                     let name = control.names.get(at).or(texts.first()).cloned().unwrap_or_default();
                     serde_json::json!([name, texts.join(" ")])
@@ -706,6 +753,21 @@ impl Board {
 /// What CalcForms' tab strip adds to the width of each tab's text.
 const TAB_PADDING: f64 = 9.0;
 
+/// The choices of a palette for its page element: each with its value there and its caption.
+fn palette_rows(control: &Control) -> Vec<(Pick, String, String)> {
+    let Kind::Palette { automatic, none, .. } = &control.kind else { return Vec::new() };
+    let first = [(Pick::Automatic, "automatic", automatic), (Pick::NoColor, "none", none)];
+    let first = first.into_iter().filter(|row| !row.2.is_empty()).map(|(pick, name, caption)| (pick, name.into(), caption.clone()));
+    let colors = control.items.iter().filter_map(|row| match row.as_slice() {
+        [color, name, ..] => Some((color, name)),
+        _ => None,
+    });
+    let colors = colors.enumerate().map(|(at, (color, name))| {
+        (Pick::Color(at), control.names.get(at).unwrap_or(color).clone(), name.clone())
+    });
+    first.chain(colors).collect()
+}
+
 fn kind_word(kind: &Kind) -> &'static str {
     match kind {
         Kind::Label { .. } => "label",
@@ -716,6 +778,7 @@ fn kind_word(kind: &Kind) -> &'static str {
         Kind::Button { .. } => "button",
         Kind::Toggle => "toggle",
         Kind::List { .. } => "list",
+        Kind::Palette { .. } => "palette",
         Kind::Drop => "drop",
         Kind::Combo => "combo",
         Kind::Spin => "spin",
@@ -781,6 +844,25 @@ mod tests {
                     ..control("drop", Kind::Drop, 9.0, 190.0, 90.0, 18.0)
                 },
                 Control { shown: false, ..control("unseen", Kind::Check, 200.0, 190.0, 90.0, 15.0) },
+                Control {
+                    items: rows(&["Theme colors", "FF0000|Red", "00FF00|Green", "0000FF|Blue"]),
+                    value: Value::Color(Pick::Color(0)),
+                    ..control(
+                        "color",
+                        Kind::Palette {
+                            columns: 8,
+                            automatic: "Automatic".into(),
+                            automatic_color: 0,
+                            none: "No Color".into(),
+                            more: String::new(),
+                            drop: false,
+                        },
+                        190.0,
+                        90.0,
+                        100.0,
+                        90.0,
+                    )
+                },
                 control("ok", Kind::Button { default: true }, 160.0, 220.0, 60.0, 20.0),
             ],
         }
@@ -834,6 +916,10 @@ mod tests {
         board.focus_beside(Some("hole"), true).unwrap();
         assert_eq!(board.focused().unwrap().as_deref(), Some("drop"));
         assert_eq!(board.key("keydown", 38, 0).unwrap(), [Event::Changed { id: "drop".into(), value: Value::Rows(vec![0]) }]);
+
+        assert_eq!(board.enter("color", "1").unwrap(), [Event::Changed { id: "color".into(), value: Value::Color(Pick::NoColor) }]);
+        let changed = click(&mut board, "color");
+        assert!(matches!(changed.as_slice(), [Event::Changed { value: Value::Color(Pick::Color(_)), .. }]), "{changed:?}");
 
         // The owner's answer: a value of its own, a grey field and one more row.
         form = board.form.clone();

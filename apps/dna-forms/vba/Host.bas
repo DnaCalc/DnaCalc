@@ -66,10 +66,16 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
     Dim Label As MSForms.Label, Box As MSForms.TextBox, Check As MSForms.CheckBox, Choice As MSForms.OptionButton
     Dim Button As MSForms.CommandButton, Toggle As MSForms.ToggleButton, List As MSForms.ListBox
     Dim Drop As MSForms.ComboBox, Arrows As MSForms.SpinButton, Strip As MSForms.TabStrip, Group As MSForms.Frame
-    Dim Own As Object
+    Dim Own As Object, Palette As CalcFormsExtra.ColorPalette, Words() As String
     Glyph = Kind
     If Kind = "Drop" Then Glyph = "ComboBox"
-    Set Made = mForm.Controls.Add("Forms." & Glyph & ".1", Name)
+    If Kind = "ColorPalette" Then
+        Set Palette = New CalcFormsExtra.ColorPalette
+        mForm.Controls.AddControl Palette, Name
+        Set Made = Palette
+    Else
+        Set Made = mForm.Controls.Add("Forms." & Glyph & ".1", Name)
+    End If
     If Kind = "ListBox" Then
         ' Before all else: a list of whole rows gives up its height at every change of its look.
         Set List = Made
@@ -146,6 +152,15 @@ Public Sub Add(ByVal Kind As String, ByVal Name As String, ByVal Caption As Stri
         Case "TabStrip"
             Set Strip = Made
             Watcher.OnStrip Strip
+        Case "ColorPalette"
+            Words = Split(Extra, vbTab)
+            Palette.Columns = CLng(Words(0))
+            Palette.AutomaticCaption = Words(1)
+            Palette.AutomaticColor = CLng(Words(2))
+            Palette.NoColorCaption = Words(3)
+            Palette.MoreCaption = Words(4)
+            Palette.DropDown = (Words(5) = "true")
+            Watcher.OnPalette Palette
         Case "Frame"
             Set Group = Made
             Group.Caption = Caption
@@ -185,10 +200,16 @@ End Sub
 ' The rows of a list, a drop-down or a tab strip: one to a line, columns between tabs.
 Public Sub SetItems(ByVal Name As String, ByVal Items As String)
     Dim X As MSForms.IOxControl, List As MSForms.ListBox, Drop As MSForms.ComboBox, Strip As MSForms.TabStrip
-    Dim Rows() As String, Cells() As String, R As Long, C As Long
-    Rows = Split(Items, vbLf)
+    Dim Rows() As String, Cells() As String, R As Long, C As Long, Palette As CalcFormsExtra.ColorPalette
     Set X = mForm.ControlByName(Name)
     mSetting = True
+    If TypeOf X Is CalcFormsExtra.ColorPalette Then
+        Set Palette = X
+        Palette.Colors = Items
+        mSetting = False
+        Exit Sub
+    End If
+    Rows = Split(Items, vbLf)
     Select Case X.Core.Kind
         Case oxControlListBox
             Set List = X
@@ -219,9 +240,15 @@ End Sub
 Public Sub SetValue(ByVal Name As String, ByVal Value As String)
     Dim X As MSForms.IOxControl, Box As MSForms.TextBox, Check As MSForms.CheckBox, Choice As MSForms.OptionButton
     Dim Toggle As MSForms.ToggleButton, List As MSForms.ListBox, Drop As MSForms.ComboBox, Strip As MSForms.TabStrip
-    Dim R As Long, Wanted As Boolean
+    Dim R As Long, Wanted As Boolean, Palette As CalcFormsExtra.ColorPalette
     Set X = mForm.ControlByName(Name)
     mSetting = True
+    If TypeOf X Is CalcFormsExtra.ColorPalette Then
+        Set Palette = X
+        Palette.Value = CLng(Value)
+        mSetting = False
+        Exit Sub
+    End If
     Select Case X.Core.Kind
         Case oxControlTextBox
             Set Box = X
