@@ -38,7 +38,7 @@ impl Request {
 #[derive(Clone)]
 enum Choices {
     Cell(query::ColumnEntryChoices),
-    /// The items of a PivotTable's field, from its filter arrow. The ticks are in [`Picker::pivot`].
+    /// The items of a PivotTable's field, from its filter arrow. The ticks are in the list of filter_list.rs.
     Pivot(query::PivotFilterChoices),
 }
 
@@ -56,7 +56,6 @@ struct Picker {
     pending: RwSignal<Option<Request>>,
     list: RwSignal<Option<List>>,
     selected: RwSignal<usize>,
-    pivot: RwSignal<Option<query::PivotFilterChoices>>,
     /// The cell whose arrow was clicked, until it is the active cell.
     arrow: RwSignal<Option<Key>>,
 }
@@ -65,7 +64,6 @@ impl Picker {
     fn discard(self) {
         self.pending.set(None);
         self.list.set(None);
-        self.pivot.set(None);
         self.arrow.set(None);
     }
 }
@@ -74,7 +72,6 @@ pub(super) fn cancel(session: Session) -> bool {
     let picker = session.mounted::<Picker>();
     let pending = picker.pending.try_update(Option::take).flatten().is_some();
     let open = picker.list.try_update(Option::take).flatten().is_some();
-    picker.pivot.set(None);
     if open {
         super::worksheet_menu::focus_grid(session);
     }
@@ -214,7 +211,8 @@ fn ask_pivot(session: Session, request: Request, field: Option<u32>, x: i32, y: 
         }
         match result {
             Ok(answer) => {
-                picker.pivot.set(Some(answer.body.clone()));
+                let values = answer.body.items.iter().map(|(_, text, shown)| (text.clone(), *shown)).collect();
+                super::filter_menu::begin(session, query::ColumnFilterChoices { values, ..Default::default() });
                 picker.list.set(Some(List { request, choices: Choices::Pivot(answer.body), x, y }));
             }
             // The arrow of a protected sheet without "Use PivotTable" does nothing in Excel either, without a message
@@ -227,7 +225,8 @@ fn ask_pivot(session: Session, request: Request, field: Option<u32>, x: i32, y: 
 
 fn apply_pivot(session: Session, choices: query::PivotFilterChoices) -> Result<(), String> {
     let picker = session.mounted::<Picker>();
-    let shown: Vec<u32> = choices.items.iter().filter(|item| item.2).map(|item| item.0).collect();
+    let (chosen, _) = session.mounted::<super::filter_menu::Menu>().draft.with_untracked(super::filter_list::Draft::result);
+    let shown: Vec<u32> = choices.items.iter().zip(chosen).filter_map(|(item, chosen)| chosen.then_some(item.0)).collect();
     // OK is grey while nothing is ticked.
     if shown.is_empty() {
         return Ok(());
@@ -235,7 +234,6 @@ fn apply_pivot(session: Session, choices: query::PivotFilterChoices) -> Result<(
     let Some(list) = picker.list.try_update(Option::take).flatten() else {
         return Ok(());
     };
-    picker.pivot.set(None);
     super::worksheet_menu::focus_grid(session);
     if !list.request.current(session) {
         return Err("The worksheet changed. Open the filter list again.".into());
@@ -278,11 +276,10 @@ fn apply(session: Session, invocation: &Invocation) -> Result<(), String> {
 
 fn apply_filter(session: Session) -> Result<(), String> {
     let picker = session.mounted::<Picker>();
-    if let Some(choices) = picker.pivot.get_untracked() {
-        return apply_pivot(session, choices);
-    }
-    if let Some(request) = picker.list.with_untracked(|list| list.as_ref().map(|list| list.request)) {
-        super::filter_menu::apply(session, request);
+    let Some(List { request, choices, .. }) = picker.list.get_untracked() else { return Ok(()) };
+    match choices {
+        Choices::Pivot(choices) => return apply_pivot(session, choices),
+        Choices::Cell(_) => super::filter_menu::apply(session, request),
     }
     Ok(())
 }
@@ -496,11 +493,6 @@ fn pivot_list(
 ) -> impl IntoView {
     let field = initial.field;
     let name = initial.fields.iter().find(|(position, _)| *position == field).map(|(_, name)| name.clone()).unwrap_or_default();
-    let ticked = move |all: bool| {
-        picker.pivot.with(|pivot| pivot.as_ref().is_some_and(|pivot| {
-            if all { pivot.items.iter().all(|item| item.2) } else { pivot.items.iter().any(|item| item.2) }
-        }))
-    };
     let fields = (initial.fields.len() > 1).then(|| {
         let options = initial.fields.into_iter()
             .map(|(position, name)| view! { <option value=position.to_string() selected=position == field>{name}</option> })
@@ -516,44 +508,18 @@ fn pivot_list(
             </label>
         }
     });
-    let options = initial.items.into_iter().enumerate().map(|(index, (_, text, _))| view! {
-        <label>
-            <input type="checkbox" value=text.clone()
-                prop:checked=move || picker.pivot.with(|pivot| {
-                    pivot.as_ref().and_then(|pivot| pivot.items.get(index)).is_some_and(|item| item.2)
-                })
-                on:change=move |event| picker.pivot.update(|pivot| {
-                    if let Some(item) = pivot.as_mut().and_then(|pivot| pivot.items.get_mut(index)) {
-                        item.2 = event_target_checked(&event);
-                    }
-                })/>
-            <span>{text}</span>
-        </label>
-    }).collect_view();
+    let draft = session.mounted::<super::filter_menu::Menu>().draft;
     view! {
         <div id=PICKER_ID class="dna-worksheet-menu dna-column-entry-list"
             role="dialog" aria-label=format!("Filter {name}") tabindex="0"
             data-dnacalc=COMPONENT data-dna-key-component=FILTER_COMPONENT
+            on:keydown=move |event| super::filter_menu::on_key(session, &event)
             style:left=format!("clamp(0px, {x}px, max(0px, calc(100vw - 12rem)))")
             style:top=format!("clamp(0px, {y}px, max(0px, calc(100vh - 16rem)))")>
-            <div class="dna-filter-value-list" role="group" aria-label="Filter values">
+            <div class="dna-filter-choices">
                 {fields}
-                <label>
-                    <input type="checkbox" value="(Select All)"
-                        prop:checked=move || ticked(true)
-                        on:change=move |event| picker.pivot.update(|pivot| {
-                            for item in pivot.iter_mut().flat_map(|pivot| &mut pivot.items) {
-                                item.2 = event_target_checked(&event);
-                            }
-                        })/>
-                    <span>"(Select All)"</span>
-                </label>
-                {options}
-            </div>
-            <div class="dna-filter-list-buttons">
-                <button type="button" data-command=APPLY_FILTER disabled=move || !ticked(false)
-                    on:click=move |_| { let _ = session.command(APPLY_FILTER); }>"OK"</button>
-                <button type="button" on:click=move |_| { let _ = session.command("edit.cancel"); }>"Cancel"</button>
+                {super::filter_list::view(draft)}
+                {super::filter_list::buttons(session, draft)}
             </div>
         </div>
     }

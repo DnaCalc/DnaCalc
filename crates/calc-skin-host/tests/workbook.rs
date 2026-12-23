@@ -9867,6 +9867,89 @@ fn dc_q4i5y__the_menu_of_a_filter_arrow_reads_and_filters_its_column() {
     }
 }
 
+/// The dates of a filter arrow stand by year, month and day. The chosen ones are kept in the file as whole years,
+/// months, days or times, and the icons of the cells are offered with the cells without one last.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_filter_arrow_keeps_dates_by_year_month_and_day_and_offers_icons() {
+    let (host, sheet) = localized_workbook();
+    let operator = port(&host);
+    let stamp = || operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let at = |row, column| Key(sheet.0, sheet.1, row, column);
+    let columns = [
+        ["Day", "2026-01-05", "2026-01-06", "2026-02-05", "2025-02-11", "2025-03-12 09:30", "none"],
+        ["Count", "3", "1", "2", "3", "", "1"],
+    ];
+    let entries = (1..).zip(&columns).flat_map(|(column, texts)| {
+        (1..).zip(texts).map(move |(row, text)| enter(at(row, column), *text))
+    }).collect();
+    let mut data = batch(1, entries);
+    data.workbook = Some(stamp().workbook);
+    data.base = Some(stamp().model);
+    operator.commit(data).unwrap();
+    operator.commit(revised(2, stamp(), ModelChange::AddConditionalRule {
+        sheet,
+        rule: Box::new(NewConditionalRule {
+            areas: vec![Area(at(2, 2), at(7, 2))],
+            test: ConditionalTest::IconSet { set: "3Arrows".into(), reverse: false, icon_only: false },
+            fill_rgb: None, look: Default::default(), stop_if_true: false,
+        }),
+    })).unwrap();
+    operator.commit(revised(3, stamp(), ModelChange::ToggleAutoFilter { selected: Area(at(1, 1), at(7, 2)) })).unwrap();
+    let hidden = |host: &SkinHost, sheet| -> Vec<u32> {
+        ask(&port(host), query::Geometry { sheet }).rows.iter().filter(|row| row.2).map(|row| row.0).collect()
+    };
+    let menu = |host: &SkinHost, sheet: Sheet, column| {
+        ask(&port(host), query::ColumnEntries { at: Key(sheet.0, sheet.1, 1, column), use_validation: true }).filter.expect("a filter arrow")
+    };
+    let days = menu(&host, sheet, 1);
+    assert_eq!(days.content, FilterContent::Date);
+    assert_eq!(days.dates, [
+        vec![2025, 2, 11], vec![2025, 3, 12, 9, 30, 0], vec![2026, 1, 5], vec![2026, 1, 6], vec![2026, 2, 5], vec![],
+    ]);
+    assert!(days.icons.is_empty() || days.icons.len() == 1);
+
+    let mut id = 4;
+    let mut choose = |chosen: [bool; 6], rows: &[u32], kept: &[&str], gone: &[&str]| {
+        let values = days.values.iter().zip(chosen).filter(|(_, chosen)| *chosen).map(|(value, _)| value.0.clone()).collect();
+        operator.commit(revised(id, stamp(), ModelChange::SetColumnFilter { at: at(1, 1), values, blank: false, clear: false })).unwrap();
+        id += 1;
+        assert_eq!(hidden(&host, sheet), rows);
+        let ticks = |menu: query::ColumnFilterChoices| menu.values.iter().map(|value| value.1).collect::<Vec<_>>();
+        assert_eq!(ticks(menu(&host, sheet, 1)), chosen);
+        let saved = host.with_session(SelectionCause::Open, |session| {
+            let mut bytes = Vec::new();
+            session.save(&calc_host::SavePolicy::default(), &mut bytes).unwrap();
+            bytes
+        });
+        let source = std::sync::Arc::new(calc_doc::MemorySource::new(saved.clone()));
+        let package = calc_doc::open(source, &calc_doc::OpenPolicy::default()).unwrap();
+        let xml = String::from_utf8(package.package().read_part("xl/worksheets/sheet1.xml").unwrap()).unwrap();
+        for part in kept {
+            assert!(xml.contains(part), "{part} in {xml}");
+        }
+        for part in gone {
+            assert!(!xml.contains(part), "{part} in {xml}");
+        }
+        let (reopened, sheet) = object_fixture(&saved);
+        assert_eq!((hidden(&reopened, sheet), ticks(menu(&reopened, sheet, 1))), (rows.to_vec(), chosen.to_vec()));
+    };
+    choose([true, true, false, false, true, true], &[2, 3],
+        &["dateTimeGrouping=\"year\" year=\"2025\"", "dateTimeGrouping=\"month\" year=\"2026\" month=\"2\"", "val=\"none\""],
+        &["dateTimeGrouping=\"day\""]);
+    choose([false, false, true, false, false, false], &[3, 4, 5, 6, 7],
+        &["dateTimeGrouping=\"day\" year=\"2026\" month=\"1\" day=\"5\""], &["dateTimeGrouping=\"month\"", "val=\"none\""]);
+    operator.commit(revised(20, stamp(), ModelChange::SetColumnFilter { at: at(1, 1), values: vec![], blank: false, clear: true })).unwrap();
+
+    let counts = menu(&host, sheet, 2);
+    let icons: Vec<_> = counts.icons.iter().map(|(icon, at)| (icon.as_ref().map(|icon| (icon.set.as_str(), icon.index)), at.2)).collect();
+    assert_eq!(icons, [(Some(("3Arrows", 2)), 2), (Some(("3Arrows", 0)), 3), (Some(("3Arrows", 1)), 4), (None, 6)]);
+    for (id, icon, rows) in [(21, 1, vec![2, 4, 5, 6]), (22, 3, vec![2, 3, 4, 5, 7])] {
+        operator.commit(revised(id, stamp(), ModelChange::FilterByCell { at: counts.icons[icon].1, by: CellFilter::Icon })).unwrap();
+        assert_eq!((hidden(&host, sheet), menu(&host, sheet, 2).icon), (rows, Some(icon as u32)));
+    }
+}
+
 /// The colors a filter arrow offers are those of the cells: a white fill counts, a table's style does not.
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]

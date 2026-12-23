@@ -99,13 +99,13 @@ fn layout(plot: &ChartPlot, series: &ChartSeries) -> String {
     }
 }
 
-/// The title's size and weight.
-fn title_text(chart: &Chart) -> String {
+/// The title's size and weight. Excel leaves a title empty whose paragraph states its look and not the text again.
+fn title_text(chart: &Chart, title: &str) -> String {
     let Some(style) = chart.element_text.get("title") else { return String::new() };
     let size = style.size.map_or_else(String::new, |size| format!(" sz=\"{size}\""));
     let bold = style.bold.map_or_else(String::new, |bold| format!(" b=\"{}\"", u8::from(bold)));
     let language = chart.lang.as_deref().unwrap_or("en-US");
-    format!("<cx:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{size}{bold}/></a:pPr><a:endParaRPr lang=\"{language}\"{size}{bold}/></a:p></cx:txPr>")
+    format!("<cx:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr{size}{bold}/></a:pPr><a:r><a:rPr lang=\"{language}\"{size}{bold}/><a:t>{}</a:t></a:r></a:p></cx:txPr>", plain(title))
 }
 
 /// The `cx:chartSpace` part of `chart`.
@@ -145,7 +145,7 @@ pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     }
     out += "</cx:chartData><cx:chart>";
     if let Some(title) = &chart.title {
-        out += &format!("<cx:title pos=\"t\" align=\"ctr\" overlay=\"0\"><cx:tx><cx:txData><cx:v>{}</cx:v></cx:txData></cx:tx>{}</cx:title>", plain(title), title_text(chart));
+        out += &format!("<cx:title pos=\"t\" align=\"ctr\" overlay=\"0\"><cx:tx><cx:txData><cx:v>{}</cx:v></cx:txData></cx:tx>{}</cx:title>", plain(title), title_text(chart, title));
     }
     out += "<cx:plotArea><cx:plotAreaRegion>";
     for (id, series) in plot.series.iter().enumerate() {
@@ -194,6 +194,86 @@ pub(super) fn render(chart: &Chart) -> Result<Vec<u8>, SaveRefusal> {
     }
     out += "</cx:chartSpace>";
     Ok(out.into_bytes())
+}
+
+/// A part a chart of 2016 cannot do without: its name, relationship, content type and text.
+pub(super) struct Companion {
+    pub(super) part: String,
+    pub(super) relationship: &'static str,
+    pub(super) content_type: &'static str,
+    pub(super) bytes: Vec<u8>,
+}
+
+/// The style and the colors part of a chart of 2016. Excel refuses the whole workbook without them, and fills nothing
+/// that the style leaves out (dc-zjsg.6, Excel 16.0.20625). The style is our own: gray text, pale gridlines, points
+/// filled in the colors' order, white lines between tiles.
+pub(super) fn companions(chart: &Chart) -> Result<[Companion; 2], SaveRefusal> {
+    const NAMESPACES: &str = "xmlns:cs=\"http://schemas.microsoft.com/office/drawing/2012/chartStyle\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"";
+    const HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>";
+    // Every element of the schema, in its order.
+    const ELEMENTS: [&str; 31] = [
+        "axisTitle", "categoryAxis", "chartArea", "dataLabel", "dataLabelCallout", "dataPoint", "dataPoint3D", "dataPointLine",
+        "dataPointMarker", "dataPointMarkerLayout", "dataPointWireframe", "dataTable", "downBar", "dropLine", "errorBar", "floor",
+        "gridlineMajor", "gridlineMinor", "hiLoLine", "leaderLine", "legend", "plotArea", "plotArea3D", "seriesAxis", "seriesLine",
+        "title", "trendline", "trendlineLabel", "upBar", "valueAxis", "wall",
+    ];
+    const POINT: &str = "<a:solidFill><a:schemeClr val=\"phClr\"/></a:solidFill>";
+    const PALE: &str = "<a:ln w=\"9525\"><a:solidFill><a:schemeClr val=\"tx1\"><a:lumMod val=\"15000\"/><a:lumOff val=\"85000\"/></a:schemeClr></a:solidFill></a:ln>";
+    const GRAY: &str = "<a:schemeClr val=\"tx1\"><a:lumMod val=\"65000\"/><a:lumOff val=\"35000\"/></a:schemeClr>";
+    const PLAIN: &str = "idx=\"0\"/>";
+    let kind = chart.plots.first().map_or("", |plot| plot.kind.as_str());
+    let tiles = matches!(kind, "cx:treemap" | "cx:sunburst");
+    let mut style = format!("{HEAD}<cs:chartStyle {NAMESPACES} id=\"410\">");
+    for name in ELEMENTS {
+        if name == "dataPointMarkerLayout" {
+            style += "<cs:dataPointMarkerLayout symbol=\"circle\" size=\"5\"/>";
+            continue;
+        }
+        let colored = |element: &str| format!("idx=\"0\"><cs:styleClr val=\"auto\"/></cs:{element}>");
+        let boxes = kind == "cx:boxWhisker" && name == "dataPoint";
+        let line = if boxes || name == "dataPointLine" { colored("lnRef") } else { PLAIN.into() };
+        let fill = if name == "dataPoint" { colored("fillRef") } else { PLAIN.into() };
+        let shape = match name {
+            "chartArea" => format!("<a:solidFill><a:schemeClr val=\"bg1\"/></a:solidFill>{PALE}"),
+            "dataPoint" if boxes => format!("{POINT}<a:ln>{POINT}</a:ln>"),
+            "dataPoint" if tiles => format!("{POINT}<a:ln w=\"19050\"><a:solidFill><a:schemeClr val=\"lt1\"/></a:solidFill></a:ln>"),
+            "dataPoint" => POINT.into(),
+            "dataPointLine" => format!("<a:ln w=\"28575\" cap=\"rnd\">{POINT}</a:ln>"),
+            "gridlineMajor" | "categoryAxis" | "seriesLine" => PALE.into(),
+            _ => String::new(),
+        };
+        let shape = if shape.is_empty() { shape } else { format!("<cs:spPr>{shape}</cs:spPr>") };
+        let (font, size) = match name {
+            "title" => (GRAY, "<cs:defRPr sz=\"1400\"/>"),
+            "dataLabel" if tiles => ("<a:schemeClr val=\"lt1\"/>", "<cs:defRPr sz=\"900\"/>"),
+            "categoryAxis" | "valueAxis" | "legend" | "dataLabel" | "axisTitle" => (GRAY, "<cs:defRPr sz=\"900\"/>"),
+            _ => ("<a:schemeClr val=\"tx1\"/>", ""),
+        };
+        style += &format!(
+            "<cs:{name}><cs:lnRef {line}<cs:fillRef {fill}<cs:effectRef idx=\"0\"/><cs:fontRef idx=\"minor\">{font}</cs:fontRef>{shape}{size}</cs:{name}>"
+        );
+    }
+    style += "</cs:chartStyle>";
+    let accents: String = (1..=6).map(|accent| format!("<a:schemeClr val=\"accent{accent}\"/>")).collect();
+    let colors = format!("{HEAD}<cs:colorStyle {NAMESPACES} meth=\"cycle\" id=\"10\">{accents}<cs:variation/></cs:colorStyle>");
+    let named = |name: &str| match chart.part.rsplit_once("/dnaChart") {
+        Some((folder, number)) => Ok(format!("{folder}/{name}{number}")),
+        None => Err(SaveRefusal::ChartNotModelled { part: chart.part.clone(), detail: "A new chart needs a part name of its own".into(), owner: "dc-zjsg" }),
+    };
+    Ok([
+        Companion {
+            part: named("dnaStyle")?,
+            relationship: "http://schemas.microsoft.com/office/2011/relationships/chartStyle",
+            content_type: "application/vnd.ms-office.chartstyle+xml",
+            bytes: style.into_bytes(),
+        },
+        Companion {
+            part: named("dnaColors")?,
+            relationship: "http://schemas.microsoft.com/office/2011/relationships/chartColorStyle",
+            content_type: "application/vnd.ms-office.chartcolorstyle+xml",
+            bytes: colors.into_bytes(),
+        },
+    ])
 }
 
 /// `graphic`, the chart's `xdr:graphicFrame`, as the choice of a reader that knows the chart, beside a text box of

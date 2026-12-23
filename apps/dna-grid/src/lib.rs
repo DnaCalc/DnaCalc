@@ -38,6 +38,7 @@ mod charts;
 mod reviews;
 mod column_completion;
 mod column_entries;
+mod filter_list;
 mod filter_menu;
 mod edit_cell;
 mod excerpt;

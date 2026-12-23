@@ -85,6 +85,7 @@
     {"id":"classic.chart-data","args":null,"label":"Select Data","enabled_when":"block:grid && mode:object && writable","state_binding":"chart","idMso":["ChartEditDataSource"]},
     {"id":"classic.chart-kind","args":null,"label":"Change Chart Type","enabled_when":"block:grid && mode:object && writable","state_binding":"chart","idMso":["ChartChangeType"]},
     {"id":"classic.chart-titles","args":null,"label":"Edit Titles","enabled_when":"block:grid && mode:object && writable","state_binding":"chart"},
+    {"id":"classic.circular-reference","args":{"type":"string"},"label":"Circular References","enabled_when":"block:grid && block:grid && mode:ready"},
     {"id":"classic.clear-print-area","args":null,"label":"Clear Print Area","enabled_when":"block:grid && mode:ready && writable","idMso":["PrintAreaClearPrintArea"]},
     {"id":"classic.column-sparklines","args":null,"label":"Column Sparklines","enabled_when":"block:grid && mode:ready && writable","idMso":["SparklineColumnInsert"]},
     {"id":"classic.column-width","args":null,"label":"Column Width","enabled_when":"block:grid && mode:ready && writable","idMso":["ColumnWidth"]},

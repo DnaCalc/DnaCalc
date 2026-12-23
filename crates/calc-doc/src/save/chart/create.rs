@@ -1083,6 +1083,13 @@ pub(crate) fn add_with(
                 "application/vnd.openxmlformats-officedocument.drawingml.chart+xml"
             },
         )?;
+        if modern::is_modern(chart) {
+            for companion in modern::companions(chart)? {
+                parts::put_part(package, out, &companion.part, companion.bytes);
+                parts::ensure_content_type(package, out, &companion.part, companion.content_type)?;
+                parts::ensure_relationship(package, out, &chart.part, companion.relationship, &companion.part)?;
+            }
+        }
         let rel = parts::ensure_relationship(package, out, &drawing, relationship(chart), &chart.part)?;
         let id = match chart_ids.get(chart.part.as_str()) {
             Some(id) => *id,

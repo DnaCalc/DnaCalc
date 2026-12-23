@@ -6,7 +6,7 @@
     ],
     "ribbon": {
       "profile": "excel-365-win-en-us",
-      "revision": "20308017ff41c14a",
+      "revision": "f2fbd82f0e5fec12",
       "tabs": [
         {
           "command": "file.page",
@@ -5017,13 +5017,18 @@
                   "label": "Trace Error"
                 },
                 {
+                  "children": [
+                    {
+                      "args": "",
+                      "command": "classic.circular-reference",
+                      "id": "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu.CircularReferences.Cell",
+                      "kind": "button",
+                      "label": "No Circular References"
+                    }
+                  ],
                   "id": "TabFormulas.GroupFormulaAuditing.ErrorCheckingMenu.CircularReferences",
-                  "kind": "button",
-                  "label": "Circular References",
-                  "unavailable": {
-                    "owner": "dc-sei2d",
-                    "reason": "No command is bound to it yet"
-                  }
+                  "kind": "menu",
+                  "label": "Circular References"
                 }
               ],
               "icon": "error-checking",

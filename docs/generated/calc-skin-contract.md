@@ -2855,7 +2855,7 @@ Defined in `crates/calc-skin/src/workbook.rs`.
 | `CloseSummary` | `has_changes: bool`, `changed_inputs: u64`, `added_scenarios: u64`, `layout_edited: bool` | `crates/calc-skin/src/workbook.rs` |
 | `ColorPalette` | `rows: Vec<Vec<ThemeSwatch>>` | `crates/calc-skin/src/workbook.rs` |
 | `ColumnEntryChoices` | `validation: bool`, `typed?: bool`, `entries: Vec<RawValue>`, `filter?: Option<ColumnFilterChoices>` | `crates/calc-skin/src/query.rs` |
-| `ColumnFilterChoices` | `values: Vec<(String, bool)>`, `blank?: Option<bool>`, `labels?: Vec<String>`, `name?: String`, `content?: FilterContent`, `fills?: Vec<FilterColor>`, `fonts?: Vec<FilterColor>`, `colors_unread?: Option<String>`, `filtered?: bool`, `color?: Option<ChosenColor>`, `current?: Option<ColumnFilter>` | `crates/calc-skin/src/query.rs` |
+| `ColumnFilterChoices` | `values: Vec<(String, bool)>`, `blank?: Option<bool>`, `labels?: Vec<String>`, `name?: String`, `content?: FilterContent`, `fills?: Vec<FilterColor>`, `fonts?: Vec<FilterColor>`, `icons?: Vec<(Option<CellIcon>, Key)>`, `icon?: Option<u32>`, `dates?: Vec<Vec<u16>>`, `colors_unread?: Option<String>`, `filtered?: bool`, `color?: Option<ChosenColor>`, `current?: Option<ColumnFilter>` | `crates/calc-skin/src/query.rs` |
 | `CommandSequence` | `id: String`, `label: String`, `steps: Vec<(String, Value)>` | `crates/calc-skin/src/declarations.rs` |
 | `ComparisonRead` | `target: DependencyTarget`, `kind: DependencyKind` | `crates/calc-skin/src/instruments.rs` |
 | `ConditionalLook` | `font_rgb?: Option<[u8; _]>`, `bold?: Option<bool>`, `italic?: Option<bool>`, `underline?: Option<UnderlineStyle>`, `strikethrough?: bool`, `number_format?: Option<String>`, `outline?: Option<EdgeStroke>` | `crates/calc-skin/src/conditional.rs` |
