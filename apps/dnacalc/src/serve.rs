@@ -50,7 +50,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), String> {
     let mut deployment = None;
     let mut addins = Vec::new();
     let mut locale = None;
-    let mut calcforms = false;
+    let mut calcforms = true;
     // Without the option the level is Off and the person may choose Guarded in the page.
     let mut policy = MacroPolicy::default();
     let mut args = args.iter();
@@ -151,7 +151,7 @@ struct Policy {
 
 impl Runner {
     pub fn bind(page: Assets, port: u16) -> Result<Self, String> {
-        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?, false)
+        Self::bind_with_addins(page, port, Vec::new(), MacroPolicy::default(), regional_options(None)?, true)
     }
 
     /// Every window this server starts follows the deployment.

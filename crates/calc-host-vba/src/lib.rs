@@ -1011,7 +1011,7 @@ fn prepare_project(
                 // The pages and tabs are part of their control's design, and so is the tab strip
                 // without a name that the designer saves inside a MultiPage.
                 let pages = design.controls.iter().flat_map(|control| &control.pages);
-                others.iter().all(|other| other.is_empty() || pages.clone().any(|page| page.name.eq_ignore_ascii_case(other)))
+                !matches!(design.saved, Some(Err(_))) && others.iter().all(|other| other.is_empty() || pages.clone().any(|page| page.name.eq_ignore_ascii_case(other)))
             }));
     let mut sheets = BTreeSet::new();
     let mut documents = Vec::new();
