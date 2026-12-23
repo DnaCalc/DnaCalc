@@ -536,7 +536,7 @@ fn modern(chart: &ChartView) -> bool {
 /// The value axis of such a chart: from zero, with about ten steps (Excel 16.0.20625: 9 goes to 10 by ones, 12 to 14 by
 /// twos and 23 to 25 by fives; dc-zjsg.6).
 fn modern_scale(low: f64, high: f64) -> Result<calc_host::chart::ChartScale, String> {
-    let fit = calc_host::chart::AxisFit { intervals: 10., pad_maximum: true };
+    let fit = calc_host::chart::AxisFit { intervals: 10., pad_maximum: true, bubble_room: None };
     calc_host::chart::fitted_scale(low.min(0.), high.max(0.), None, Some(fit))
 }
 fn text_colour(svg: String, chart: &ChartView) -> String {
@@ -2852,12 +2852,13 @@ fn scatter_marks(svg: &mut String, chart: &ChartView, plot: &PlotView, area: Are
         return;
     }
     let offset = layout.map_or(0, |l| l.offset);
-    let (xl, xh) = if plot.kind == ChartKind::Bubble && axes[0].log_base.is_none() {
-        calc_host::chart::bubble_ranges(chart, plot).0
+    let xscale = if plot.kind == ChartKind::Bubble && axes[0].log_base.is_none() {
+        calc_host::chart::bubble_scale(chart, plot, axes[0], true)
     } else {
-        calc_host::chart::scatter_scale_ranges(plot, axes[0].log_base.is_some(), axes[1].log_base.is_some()).0
+        let (low, high) =
+            calc_host::chart::scatter_scale_ranges(plot, axes[0].log_base.is_some(), axes[1].log_base.is_some()).0;
+        calc_host::chart::chart_scale(low, high, Some(axes[0]))
     };
-    let xscale = calc_host::chart::chart_scale(xl, xh, Some(axes[0]));
     let yscale = layout.map_or_else(|| calc_host::chart::scatter_scale(chart, &[plot], axes[1]), |l| Ok(l.y));
     let xscale = layout.and_then(|l| l.x).map_or(xscale, Ok);
     let (xscale, yscale) = match (xscale, yscale) {
