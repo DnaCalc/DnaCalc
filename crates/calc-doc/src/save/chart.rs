@@ -80,6 +80,35 @@ pub(crate) fn moved_charts(
     moved
 }
 
+/// Whether a chart the file holds on a sheet that stays is on no sheet any more: it was deleted.
+pub(crate) fn deleted_chart(after: &ModelRoot, sheet: calc_doc_model::value::SheetId, part: &str) -> bool {
+    after.sheet_by_id(sheet).is_some()
+        && !after.definitions().all_charts().any(|(_, held)| held.iter().any(|chart| chart.part == part))
+}
+
+/// Takes the part of a deleted chart out of the package, with the parts that only it used: its style, its colors and
+/// the workbook it embeds.
+fn remove_chart_part(package: &Package, base: &ModelRoot, part: &str, out: &mut Changes) -> Result<(), SaveRefusal> {
+    check_unique_chart_part(base, part)?;
+    if let Some(own) = package.relationships_of(Some(part)) {
+        for used in own.items().iter().filter_map(|r| r.resolved.as_deref()) {
+            let shared = package.parts().iter().any(|other| {
+                other.name() != part
+                    && package.relationships_of(Some(other.name()))
+                        .is_some_and(|rels| rels.items().iter().any(|r| r.resolved.as_deref() == Some(used)))
+            });
+            if !shared && package.part(used).is_some() {
+                if let Some(rels) = package.relationships_of(Some(used)) {
+                    out.removed.push(rels.part().to_owned());
+                }
+                super::controls_edit::remove_part(package, out, used)?;
+            }
+        }
+        out.removed.push(own.part().to_owned());
+    }
+    super::controls_edit::remove_part(package, out, part)
+}
+
 pub(crate) fn check_unique_chart_part(base: &ModelRoot, part: &str) -> Result<(), SaveRefusal> {
     if base
         .definitions()
@@ -818,12 +847,13 @@ pub(super) fn finish(
             continue;
         }
         // The charts that stay on this sheet keep their order; one the session moved is compared with where it went.
-        let kept: Vec<&Chart> = charts.iter().filter(|c| !moves.contains_key(&c.part)).collect();
+        let kept: Vec<&Chart> = charts.iter()
+            .filter(|c| !moves.contains_key(&c.part) && !deleted_chart(after, sheet, &c.part)).collect();
         let staying: Vec<&Chart> = next.iter().filter(|c| charts.iter().any(|o| o.part == c.part)).collect();
         if !gone && (kept.len() != staying.len() || kept.iter().zip(&staying).any(|(a, b)| a.part != b.part)) {
             return Err(SaveRefusal::ChartNotModelled {
                 part: "charts".into(),
-                detail: "Adding and removing charts is not modelled".into(),
+                detail: "Reordering charts is not modelled".into(),
                 owner: "dc-zjsg",
             });
         }

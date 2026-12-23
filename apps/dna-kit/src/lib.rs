@@ -3,6 +3,7 @@
 pub mod arrange;
 mod assistant;
 pub mod border_pen;
+pub mod charts;
 pub mod sparklines;
 pub mod command_bar;
 pub mod dialog;

@@ -2944,7 +2944,7 @@ fn interface_axis(axis: &mut ChartAxis) {
 
 /// The series a source range holds: along rows or columns, with the first row or column as the
 /// series names and/or the categories. Returns them with the number of series.
-fn make_series(
+pub(crate) fn make_series(
     host: &HostState,
     area: calc_value::GridArea,
     scatter: bool,
@@ -3327,7 +3327,7 @@ pub(crate) fn prepare_set_source(
     Ok(vec![crate::CellEdit::Charts { sheet, charts }])
 }
 
-fn assemble(
+pub(crate) fn assemble(
     host: &HostState,
     sheet: SheetId,
     kind: &str,

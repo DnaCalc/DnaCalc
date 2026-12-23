@@ -10,7 +10,7 @@
 //! except a safety key, and every binding that changes what the view's profile does is counted.
 
 use calc_skin::grid::Area;
-use calc_skin::{CalculationMode, TableOption, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
+use calc_skin::{CalculationMode, ChartFacts, ChartSide, LabelPlace, LegendPlace, TableOption, TableShift, PageMargins, PageOrientation, PageScaling, PageSettings, 
     CellFormatFacts, EditPermissions, HorizontalAlignment, KeyBinding, Sparkline, SparklineEnd, SparklineKind, SparklinePoint, Stamp, TextOrientation, UnderlineStyle,
     VerticalAlignment, ViewId, WorksheetGeometry,
 };
@@ -987,10 +987,73 @@ pub enum StateBinding {
     TableOption(TableOption),
     /// Enabled while the active cell holds a sparkline, and checked when its group is set this way.
     Sparkline(SparklineState),
+    /// Enabled while one chart is selected, and checked when it is set this way.
+    Chart(ChartState),
     /// Checked while this tool draws on the cells.
     BorderTool(BorderTool),
     /// Checked while the workbook calculates this way.
     Calculation(CalculationMode),
+}
+
+/// What a command shows of the selected chart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChartState {
+    /// Nothing but that there is one.
+    Any,
+    /// It has a title, or none.
+    Title(bool),
+    Axis(ChartSide),
+    AxisTitle(ChartSide),
+    /// The gridlines that start at this axis.
+    Gridlines { axis: ChartSide, minor: bool },
+    Legend(Option<LegendPlace>),
+    /// The place of its labels. A place that its kind does not offer is left out.
+    Labels(Option<LabelPlace>),
+}
+
+impl ChartState {
+    fn key(self) -> String {
+        fn name(value: &impl serde::Serialize) -> String {
+            serde_json::to_value(value).ok().and_then(|name| name.as_str().map(str::to_owned)).unwrap_or_default()
+        }
+        match self {
+            Self::Any => "chart".into(),
+            Self::Title(shown) => format!("chart-title:{}", if shown { "above" } else { "none" }),
+            Self::Axis(axis) => format!("chart-axis:{}", name(&axis)),
+            Self::AxisTitle(axis) => format!("chart-axis-title:{}", name(&axis)),
+            Self::Gridlines { axis, minor } => format!("chart-gridlines:{}-{}", if minor { "minor" } else { "major" }, name(&axis)),
+            Self::Legend(place) => format!("chart-legend:{}", place.map_or("none".into(), |place| name(&place))),
+            Self::Labels(place) => format!("chart-labels:{}", place.map_or("none".into(), |place| name(&place))),
+        }
+    }
+
+    /// Whether the chart is set this way, or why its kind cannot be.
+    fn checked(self, chart: &ChartFacts) -> Result<Option<bool>, &'static str> {
+        let axis = |side: ChartSide| match side {
+            ChartSide::Horizontal => chart.horizontal.as_ref(),
+            ChartSide::Vertical => chart.vertical.as_ref(),
+        }.ok_or("This kind of chart has no axes.");
+        Ok(match self {
+            Self::Any => None,
+            Self::Title(shown) => Some(chart.title.is_some() == shown),
+            Self::Axis(side) => Some(axis(side)?.shown),
+            Self::AxisTitle(side) => Some(axis(side)?.title.is_some()),
+            Self::Gridlines { axis: side, minor } => {
+                let axis = axis(side)?;
+                Some(if minor { axis.minor_gridlines } else { axis.major_gridlines })
+            }
+            Self::Legend(place) => Some(chart.legend == place),
+            Self::Labels(place) => Some(chart.labels == place),
+        })
+    }
+
+    fn offered(self, chart: &ChartFacts) -> bool {
+        match self {
+            Self::Labels(Some(LabelPlace::Automatic)) => chart.label_places.is_empty(),
+            Self::Labels(Some(place)) => chart.label_places.contains(&place),
+            _ => true,
+        }
+    }
 }
 
 /// What a command shows of the group of sparklines at the active cell.
@@ -1179,6 +1242,7 @@ impl StateBinding {
             Self::BorderTool(BorderTool::Grid) => "draw-border-grid".into(),
             Self::BorderTool(BorderTool::Eraser) => "erase-border".into(),
             Self::Sparkline(state) => state.key(),
+            Self::Chart(state) => state.key(),
             Self::Table(None) => "table".into(),
             Self::TableName => "table-name".into(),
             Self::TableOption(option) => match option {
@@ -1300,6 +1364,8 @@ pub struct StateFacts<'a> {
     pub calculation: Option<CalculationMode>,
     /// The sparkline in the active cell.
     pub sparkline: Option<&'a Sparkline>,
+    /// The chart that is selected alone.
+    pub chart: Option<&'a ChartFacts>,
 }
 
 pub const PROTECTED: &str = "The cells are protected.";
@@ -1431,6 +1497,24 @@ impl CommandSpec {
                 None if state.enabled => {
                     state.enabled = false;
                     state.reason = Some("Select a cell that holds a sparkline.".into());
+                }
+                None => {}
+            },
+            StateBinding::Chart(set) => match facts.chart {
+                Some(chart) => {
+                    state.hidden = !set.offered(chart);
+                    match set.checked(chart) {
+                        Ok(checked) => state.checked = checked.map_or(Reading::Unsupported, Reading::Known),
+                        Err(reason) if state.enabled => {
+                            state.enabled = false;
+                            state.reason = Some(reason.into());
+                        }
+                        Err(_) => {}
+                    }
+                }
+                None if state.enabled => {
+                    state.enabled = false;
+                    state.reason = Some("Select one chart.".into());
                 }
                 None => {}
             },
@@ -2122,7 +2206,7 @@ mod tests {
     const OPEN: EditPermissions = EditPermissions { read_only: false, protected: false, entry: true, format: true };
 
     fn facts<'a>(format: Fact<&'a CellFormatFacts>, geometry: Fact<&'a WorksheetGeometry>, permissions: Fact<EditPermissions>) -> StateFacts<'a> {
-        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, all_notes: false, focus_cell: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
+        StateFacts { stamp: None, selection_seq: 7, format, geometry, permissions, selected: None, border_tool: None, calculation: None, sparkline: None, chart: None, all_notes: false, focus_cell: false, format_stale_values: true, sheet_protected: false, structure_protected: false, formula_bar: true }
     }
 
     #[cfg_attr(not(target_arch = "wasm32"), test)]

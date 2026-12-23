@@ -1572,6 +1572,12 @@ pub enum ModelChange {
     },
     /// Table Design: changes the table that holds `at`. New in 1.38.
     ChangeTable { at: Key, change: TableEdit },
+    /// Chart Design: changes the one chart of that name on the sheet. New in 1.39.
+    ChangeChart { sheet: Sheet, name: String, change: ChartEdit },
+    /// The charts, pictures and shapes of these names go. New in 1.39.
+    DeleteObjects { sheet: Sheet, names: Vec<String> },
+    /// Moves and resizes charts, pictures and shapes: each gets a new frame. New in 1.39.
+    PlaceObjects { sheet: Sheet, places: Vec<(String, crate::ObjectFrame)> },
     /// Insert > Charts: a new chart over the selected cells (the current region of a single cell), in the middle of
     /// `shown`, the cells the window shows. New in 1.32.
     InsertChart {
@@ -1965,6 +1971,59 @@ pub enum ChartChoice {
     Scatter,
     /// Columns, with the last series as a line on a secondary axis.
     Combo,
+}
+
+/// What the Chart Design tab does to a chart.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChartEdit {
+    Kind(ChartChoice),
+    SwitchRowColumn,
+    /// The cells the chart is drawn from.
+    Source(Area),
+    Title(Option<String>),
+    AxisTitle { axis: ChartSide, title: Option<String> },
+    /// The chart's title and those of its primary axes, all at once.
+    Titles { title: Option<String>, horizontal: Option<String>, vertical: Option<String> },
+    Axis { axis: ChartSide, shown: bool },
+    /// The gridlines that start at this axis.
+    Gridlines { axis: ChartSide, minor: bool, shown: bool },
+    Legend(Option<LegendPlace>),
+    Labels(Option<LabelPlace>),
+}
+
+/// A primary axis, by the way it lies in the chart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChartSide {
+    Horizontal,
+    Vertical,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LegendPlace {
+    Right,
+    Top,
+    Left,
+    Bottom,
+    TopRight,
+}
+
+/// Where the values stand beside the points of a chart. Which of these a chart offers depends on its kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum LabelPlace {
+    /// Where the kind of chart puts them by itself.
+    Automatic,
+    Center,
+    InsideEnd,
+    InsideBase,
+    OutsideEnd,
+    BestFit,
+    Left,
+    Right,
+    Above,
+    Below,
 }
 
 /// What the Table Design tab does to a table.

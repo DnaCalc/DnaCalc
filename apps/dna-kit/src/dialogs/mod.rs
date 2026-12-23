@@ -29,6 +29,7 @@ pub(crate) mod insert_function;
 pub mod merge;
 pub mod create_table;
 pub mod table_design;
+pub mod chart_design;
 pub mod outline_group;
 pub mod number_format;
 pub mod page_setup;
@@ -55,6 +56,9 @@ pub const FAMILIES: &[&Family] = &[
     &create_table::FAMILY,
     &table_design::RESIZE,
     &table_design::CONVERT,
+    &chart_design::FAMILIES[0],
+    &chart_design::FAMILIES[1],
+    &chart_design::FAMILIES[2],
     &outline_group::GROUP_FAMILY,
     &outline_group::UNGROUP_FAMILY,
     &outline_group::SHOW_DETAIL_FAMILY,
@@ -133,7 +137,7 @@ pub const FAMILIES: &[&Family] = &[
 /// The commands of every family: each dialog's open command, OK and Cancel, and the commands
 /// that reach a dialog another way (a named tab, or at once when no question is needed).
 pub fn commands(view: &crate::view::Scope, session: Session) -> Vec<ViewCommand> {
-    let mut commands: Vec<_> = crate::dialog::commands(view, session, FAMILIES).into_iter().map(sparklines::stated).collect();
+    let mut commands: Vec<_> = crate::dialog::commands(view, session, FAMILIES).into_iter().map(sparklines::stated).map(chart_design::stated).collect();
     commands.extend(format_cells::commands(view, session));
     commands.extend(insert_delete::commands(view, session));
     commands.extend(merge::commands(view, session));

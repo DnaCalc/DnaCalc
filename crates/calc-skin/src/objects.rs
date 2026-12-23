@@ -1,6 +1,6 @@
 //! Neutral drawing and control records for worksheet views.
 
-use crate::grid::Key;
+use crate::grid::{Area, Key};
 use crate::{ChartImage, RawValue, SourceRef};
 use serde::{Deserialize, Serialize};
 
@@ -59,6 +59,35 @@ pub struct ChartObject {
     /// Its place among the sheet's charts and drawings, from the bottom to the top.
     #[serde(default)]
     pub layer: u32,
+    /// What the Chart Design tab shows of it. New in 1.39.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub design: Option<Box<ChartFacts>>,
+}
+
+/// The parts of a chart as the Chart Design tab names them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartFacts {
+    /// Its kind, where Insert > Charts offers that.
+    pub kind: Option<crate::ChartChoice>,
+    pub title: Option<String>,
+    /// The cells its series, names and categories come from, and whether the series run along rows.
+    pub source: Option<Area>,
+    pub by_rows: bool,
+    pub horizontal: Option<ChartAxisFacts>,
+    pub vertical: Option<ChartAxisFacts>,
+    pub legend: Option<crate::LegendPlace>,
+    /// Where the values of its first series stand.
+    pub labels: Option<crate::LabelPlace>,
+    /// The places its labels can have beside [`crate::LabelPlace::Automatic`].
+    pub label_places: Vec<crate::LabelPlace>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChartAxisFacts {
+    pub shown: bool,
+    pub title: Option<String>,
+    pub major_gridlines: bool,
+    pub minor_gridlines: bool,
 }
 
 /// The same resolved chart series used by the host renderer, in plot order.
@@ -194,7 +223,7 @@ pub struct FormControlObject {
 }
 
 /// One object in worksheet pixels, before clipping to a pane or print region.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ObjectRect {
     pub x: f64,
     pub y: f64,

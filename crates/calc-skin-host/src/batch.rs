@@ -1762,6 +1762,32 @@ fn prepare_one(
                     ranges_with_metadata.push(tail);
                     filter_sheets.insert(cells.sheet());
                 }
+                ModelChange::ChangeChart { sheet, name, change } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change a chart as one workbook change"));
+                    }
+                    let id = crate::query::checked_sheet(state.session().host(), *sheet)?;
+                    let change = crate::chart_design::change(change)?;
+                    edits.extend(state.session().prepare_chart_design(id, name, &change)
+                        .map_err(|reason| Refusal::Excel { reason })?);
+                }
+                ModelChange::DeleteObjects { sheet, .. } | ModelChange::PlaceObjects { sheet, .. } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change worksheet objects as one workbook change"));
+                    }
+                    let id = crate::query::checked_sheet(state.session().host(), *sheet)?;
+                    let change = match change {
+                        ModelChange::PlaceObjects { places, .. } => calc_host::ObjectsChange::Place(
+                            places.iter().map(|(name, frame)| Ok((name.clone(), crate::objects::points(state.session().host(), id, frame)?)))
+                                .collect::<Result<_, Refusal>>()?),
+                        ModelChange::DeleteObjects { names, .. } => calc_host::ObjectsChange::Delete(names.clone()),
+                        _ => unreachable!("one of the two"),
+                    };
+                    edits.extend(state.session().prepare_objects(id, &change)
+                        .map_err(|reason| Refusal::Excel { reason })?);
+                }
                 ModelChange::InsertChart { selected, chart, shown } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -1771,9 +1797,7 @@ fn prepare_one(
                     if selected.sheet() != shown.sheet() {
                         return Err(invalid("The chart's data and its place are on one worksheet"));
                     }
-                    let kind = serde_json::to_value(chart).ok()
-                        .and_then(|name| name.as_str().map(str::to_owned))
-                        .expect("a chart choice is a name");
+                    let kind = crate::chart_design::kind_name(*chart);
                     let prepared = state.session().prepare_new_chart(selected, &kind, shown)
                         .map_err(|reason| Refusal::Excel { reason })?;
                     edits.extend(prepared);
@@ -2687,12 +2711,14 @@ fn prepare_one(
         let drawn = match edit {
             CellEdit::Charts { sheet, .. } => Some((*sheet, ModelProperty::Charts)),
             CellEdit::Sparklines { sheet, .. } => Some((*sheet, ModelProperty::Sparklines)),
+            CellEdit::Shapes { sheet, .. } => Some((*sheet, ModelProperty::Shapes)),
             _ => None,
         };
         if let Some((sheet, property)) = drawn {
             let (old, new) = (before.definitions(), after.definitions());
             let scope = ModelPropertyDiff::Scope { source: SourceRef::Sheet(Sheet::of(sheet)), property };
-            if (old.charts(sheet) != new.charts(sheet) || old.sparklines(sheet) != new.sparklines(sheet))
+            if (old.charts(sheet) != new.charts(sheet) || old.sparklines(sheet) != new.sparklines(sheet)
+                || old.shapes(sheet) != new.shapes(sheet))
                 && !properties.contains(&scope)
             {
                 properties.push(scope);

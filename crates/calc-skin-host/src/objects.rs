@@ -56,6 +56,8 @@ pub(crate) fn worksheet_objects(
             let image = render_chart_image(&chart, None, print.is_some(), meter)?;
             // A chart keeps its name but not its id. Its frame is no drawing the reader holds.
             let layer = layer(&|(id, name)| *name == chart.name && !shape_ids.contains(id));
+            let design = print.is_none().then(|| definitions.charts(id).iter().find(|held| held.part == chart.part)).flatten()
+                .map(|held| Box::new(crate::chart_design::facts(host, id, held)));
             let plots = chart
                 .plots
                 .into_iter()
@@ -88,6 +90,7 @@ pub(crate) fn worksheet_objects(
                 image,
                 layer,
                 data: ChartData { plots },
+                design,
             })
         })
         .collect::<Result<_, Refusal>>()?;
@@ -396,4 +399,31 @@ pub(crate) fn input_editor(
         }
         _ => InputEditor::Field,
     })
+}
+
+/// A frame of the page as the left, top, width and height the host takes, in points. The frame counts 96 pixels to
+/// the inch.
+pub(crate) fn points(host: &HostState, sheet: calc_host::value::SheetId, frame: &ObjectFrame) -> Result<[f64; 4], Refusal> {
+    let corner = |at: &ObjectCorner| {
+        let cell = crate::cell(at.cell)?;
+        let emu = |pixels: f64| (pixels.max(0.0) * 9_525.0).round() as i64;
+        if cell.sheet() != sheet || !(at.dx.is_finite() && at.dy.is_finite()) {
+            return Err(Refusal::Excel { reason: "The object's frame is on its worksheet.".into() });
+        }
+        Ok(calc_doc_model::DrawingPoint {
+            column: cell.column() - 1, column_offset: emu(at.dx), row: cell.row() - 1, row_offset: emu(at.dy),
+        })
+    };
+    let (left, top, width, height) = match frame {
+        ObjectFrame::Cells { from, to } => host.anchor_rectangle(
+            sheet, &calc_doc_model::ChartAnchor::TwoCell { from: corner(from)?, to: corner(to)? },
+        ),
+        ObjectFrame::Sized { from, width, height } => {
+            let from = corner(from)?;
+            let (left, top, ..) = host.anchor_rectangle(sheet, &calc_doc_model::ChartAnchor::TwoCell { from, to: from });
+            (left, top, width * 0.75, height * 0.75)
+        }
+        ObjectFrame::Absolute { x, y, width, height } => (x * 0.75, y * 0.75, width * 0.75, height * 0.75),
+    };
+    Ok([left, top, width, height])
 }

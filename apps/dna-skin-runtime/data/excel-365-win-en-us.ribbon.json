@@ -3605,6 +3605,212 @@
    "kind": "toggle",
    "command": "grid.table-filter-button",
    "state": "table-filter-button"
+  },
+  "AddChartElementMenu": {
+   "kind": "menu",
+   "image": "chart-column"
+  },
+  "ChartAxesGallery": {
+   "kind": "menu"
+  },
+  "ChartAxisTitlesGallery": {
+   "kind": "menu"
+  },
+  "ChartTitle": {
+   "kind": "menu"
+  },
+  "ChartDataLabel": {
+   "kind": "menu"
+  },
+  "ChartGridlinesGallery": {
+   "kind": "menu"
+  },
+  "ChartLegend": {
+   "kind": "menu"
+  },
+  "ChartSwitchRowColumn": {
+   "kind": "button",
+   "command": "grid.chart-switch-rows",
+   "state": "chart"
+  },
+  "ChartEditDataSource": {
+   "kind": "button",
+   "command": "classic.chart-data",
+   "state": "chart"
+  },
+  "ChartChangeType": {
+   "kind": "button",
+   "command": "classic.chart-kind",
+   "state": "chart",
+   "image": "chart-column"
+  },
+  "dna:chart-axes.horizontal": {
+   "kind": "toggle",
+   "label": "Primary Horizontal",
+   "command": "grid.chart-axis-horizontal",
+   "state": "chart-axis:horizontal"
+  },
+  "dna:chart-axes.vertical": {
+   "kind": "toggle",
+   "label": "Primary Vertical",
+   "command": "grid.chart-axis-vertical",
+   "state": "chart-axis:vertical"
+  },
+  "dna:chart-axis-titles.horizontal": {
+   "kind": "toggle",
+   "label": "Primary Horizontal",
+   "command": "grid.chart-axis-title-horizontal",
+   "state": "chart-axis-title:horizontal"
+  },
+  "dna:chart-axis-titles.vertical": {
+   "kind": "toggle",
+   "label": "Primary Vertical",
+   "command": "grid.chart-axis-title-vertical",
+   "state": "chart-axis-title:vertical"
+  },
+  "dna:chart-axis-titles.edit": {
+   "kind": "button",
+   "label": "Edit Titles...",
+   "command": "classic.chart-titles",
+   "state": "chart"
+  },
+  "dna:chart-title.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-title-none",
+   "state": "chart-title:none"
+  },
+  "dna:chart-title.above": {
+   "kind": "toggle",
+   "label": "Above Chart",
+   "command": "grid.chart-title-above",
+   "state": "chart-title:above"
+  },
+  "dna:chart-title.edit": {
+   "kind": "button",
+   "label": "Edit Titles...",
+   "command": "classic.chart-titles",
+   "state": "chart"
+  },
+  "dna:chart-labels.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-labels-none",
+   "state": "chart-labels:none"
+  },
+  "dna:chart-labels.show": {
+   "kind": "toggle",
+   "label": "Show",
+   "command": "grid.chart-labels-show",
+   "state": "chart-labels:automatic"
+  },
+  "dna:chart-labels.center": {
+   "kind": "toggle",
+   "label": "Center",
+   "command": "grid.chart-labels-center",
+   "state": "chart-labels:center"
+  },
+  "dna:chart-labels.left": {
+   "kind": "toggle",
+   "label": "Left",
+   "command": "grid.chart-labels-left",
+   "state": "chart-labels:left"
+  },
+  "dna:chart-labels.right": {
+   "kind": "toggle",
+   "label": "Right",
+   "command": "grid.chart-labels-right",
+   "state": "chart-labels:right"
+  },
+  "dna:chart-labels.above": {
+   "kind": "toggle",
+   "label": "Above",
+   "command": "grid.chart-labels-above",
+   "state": "chart-labels:above"
+  },
+  "dna:chart-labels.below": {
+   "kind": "toggle",
+   "label": "Below",
+   "command": "grid.chart-labels-below",
+   "state": "chart-labels:below"
+  },
+  "dna:chart-labels.inside-end": {
+   "kind": "toggle",
+   "label": "Inside End",
+   "command": "grid.chart-labels-inside-end",
+   "state": "chart-labels:inside-end"
+  },
+  "dna:chart-labels.inside-base": {
+   "kind": "toggle",
+   "label": "Inside Base",
+   "command": "grid.chart-labels-inside-base",
+   "state": "chart-labels:inside-base"
+  },
+  "dna:chart-labels.outside-end": {
+   "kind": "toggle",
+   "label": "Outside End",
+   "command": "grid.chart-labels-outside-end",
+   "state": "chart-labels:outside-end"
+  },
+  "dna:chart-labels.best-fit": {
+   "kind": "toggle",
+   "label": "Best Fit",
+   "command": "grid.chart-labels-best-fit",
+   "state": "chart-labels:best-fit"
+  },
+  "dna:chart-gridlines.major-horizontal": {
+   "kind": "toggle",
+   "label": "Primary Major Horizontal",
+   "command": "grid.chart-gridlines-major-horizontal",
+   "state": "chart-gridlines:major-vertical"
+  },
+  "dna:chart-gridlines.major-vertical": {
+   "kind": "toggle",
+   "label": "Primary Major Vertical",
+   "command": "grid.chart-gridlines-major-vertical",
+   "state": "chart-gridlines:major-horizontal"
+  },
+  "dna:chart-gridlines.minor-horizontal": {
+   "kind": "toggle",
+   "label": "Primary Minor Horizontal",
+   "command": "grid.chart-gridlines-minor-horizontal",
+   "state": "chart-gridlines:minor-vertical"
+  },
+  "dna:chart-gridlines.minor-vertical": {
+   "kind": "toggle",
+   "label": "Primary Minor Vertical",
+   "command": "grid.chart-gridlines-minor-vertical",
+   "state": "chart-gridlines:minor-horizontal"
+  },
+  "dna:chart-legend.none": {
+   "kind": "toggle",
+   "label": "None",
+   "command": "grid.chart-legend-none",
+   "state": "chart-legend:none"
+  },
+  "dna:chart-legend.right": {
+   "kind": "toggle",
+   "label": "Right",
+   "command": "grid.chart-legend-right",
+   "state": "chart-legend:right"
+  },
+  "dna:chart-legend.top": {
+   "kind": "toggle",
+   "label": "Top",
+   "command": "grid.chart-legend-top",
+   "state": "chart-legend:top"
+  },
+  "dna:chart-legend.left": {
+   "kind": "toggle",
+   "label": "Left",
+   "command": "grid.chart-legend-left",
+   "state": "chart-legend:left"
+  },
+  "dna:chart-legend.bottom": {
+   "kind": "toggle",
+   "label": "Bottom",
+   "command": "grid.chart-legend-bottom",
+   "state": "chart-legend:bottom"
   }
  },
  "backstage": [
@@ -5369,6 +5575,179 @@
   }
  ],
  "contextual_sets": [
+  {
+   "key": "TabSetChartTools",
+   "label": "Chart Tools",
+   "when": "target:chart",
+   "tabs": [
+    {
+     "key": "chart",
+     "ref": "TabChartToolsDesignNew",
+     "children": [
+      {
+       "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts",
+       "ref": "GroupChartLayouts",
+       "children": [
+        {
+         "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+         "ref": "AddChartElementMenu",
+         "children": [
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxesGallery",
+           "ref": "ChartAxesGallery",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxesGallery.horizontal",
+             "ref": "dna:chart-axes.horizontal"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxesGallery.vertical",
+             "ref": "dna:chart-axes.vertical"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxisTitlesGallery",
+           "ref": "ChartAxisTitlesGallery",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxisTitlesGallery.horizontal",
+             "ref": "dna:chart-axis-titles.horizontal"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxisTitlesGallery.vertical",
+             "ref": "dna:chart-axis-titles.vertical"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartAxisTitlesGallery.edit",
+             "ref": "dna:chart-axis-titles.edit"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTitle",
+           "ref": "ChartTitle",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTitle.none",
+             "ref": "dna:chart-title.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTitle.above",
+             "ref": "dna:chart-title.above"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTitle.edit",
+             "ref": "dna:chart-title.edit"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel",
+           "ref": "ChartDataLabel",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.none",
+             "ref": "dna:chart-labels.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.show",
+             "ref": "dna:chart-labels.show"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.center",
+             "ref": "dna:chart-labels.center"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.left",
+             "ref": "dna:chart-labels.left"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.right",
+             "ref": "dna:chart-labels.right"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.above",
+             "ref": "dna:chart-labels.above"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.below",
+             "ref": "dna:chart-labels.below"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.inside-end",
+             "ref": "dna:chart-labels.inside-end"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.inside-base",
+             "ref": "dna:chart-labels.inside-base"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.outside-end",
+             "ref": "dna:chart-labels.outside-end"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartDataLabel.best-fit",
+             "ref": "dna:chart-labels.best-fit"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery",
+           "ref": "ChartGridlinesGallery",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery.major-horizontal",
+             "ref": "dna:chart-gridlines.major-horizontal"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery.major-vertical",
+             "ref": "dna:chart-gridlines.major-vertical"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery.minor-horizontal",
+             "ref": "dna:chart-gridlines.minor-horizontal"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartGridlinesGallery.minor-vertical",
+             "ref": "dna:chart-gridlines.minor-vertical"
+            }
+           ]
+          },
+          {
+           "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend",
+           "ref": "ChartLegend",
+           "children": [
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend.none",
+             "ref": "dna:chart-legend.none"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend.right",
+             "ref": "dna:chart-legend.right"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend.top",
+             "ref": "dna:chart-legend.top"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend.left",
+             "ref": "dna:chart-legend.left"
+            },
+            {
+             "key": "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartLegend.bottom",
+             "ref": "dna:chart-legend.bottom"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
   {
    "key": "TabSetTableToolsExcel",
    "label": "Table Tools",

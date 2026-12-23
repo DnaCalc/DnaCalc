@@ -23461,6 +23461,8 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column-stacked"]),
             Action::Wait(Check::Js("one chart is drawn in the middle of the cells in view",
                 "(() => { const charts = document.querySelectorAll('[data-worksheet-chart][tabindex], [data-worksheet-chart]'); if (charts.length !== 1 || !charts[0].querySelector('svg, img')) return false; const chart = charts[0].getBoundingClientRect(); const grid = document.querySelector('[data-dnacalc=grid]').getBoundingClientRect(); const middle = (a, b) => (a + b) / 2; return Math.abs(middle(chart.left, chart.right) - middle(grid.left, grid.right)) < 80 && Math.abs(middle(chart.top, chart.bottom) - middle(grid.top, grid.bottom)) < 60; })()")),
+            Action::Wait(Check::Js("the new chart is selected", "document.querySelector('[data-worksheet-chart]')?.dataset.objectSelected === 'true'")),
+            Action::Click("[data-cell=A2]"),
             Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypePieInsertGallery.pie"]),
             Action::Wait(Check::Js("a pie chart is added", "document.querySelectorAll('[data-worksheet-chart]').length === 2")),
             Action::Click("[data-cell=A1]"),
@@ -24161,10 +24163,52 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
         ],
         checks: &[Check::Text("[data-cell=B3]", "9"), Check::Absent("[data-dnacalc=refusal]")],
     },
+    Case {
+        name: "The Chart Design tab changes a selected chart, and a drag moves it, a handle resizes it and Delete removes it",
+        actions: &[
+            Action::Click("[data-cell=A1]"),
+            Action::Keys("grid", "Area\u{e004}Q1\u{e004}Q2\u{e007}East\u{e004}4\u{e004}6\u{e007}West\u{e004}9\u{e004}2\u{e007}North\u{e004}5\u{e004}7\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=C4]", "7")),
+            Action::Click("[data-cell=A2]"),
+            Action::Ribbon("n", &["TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery", "TabInsert.GroupInsertChartsExcel.ChartTypeColumnInsertGallery.column"]),
+            Action::Wait(Check::Rendered("[data-worksheet-chart][data-object-selected=true]", true)),
+            Action::Wait(Check::Rendered("[data-ribbon-tab=chart]", true)),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartData.ChartSwitchRowColumn"]),
+            Action::Wait(Check::Js("the rows are the series", "[...document.querySelectorAll('[data-worksheet-chart] img')].some((img) => decodeURIComponent(img.src).includes('North') || atob(img.src.split(',')[1] ?? '').includes('North'))")),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartData.ChartEditDataSource"]),
+            Action::Wait(Check::Value("[data-field='chart.range']", "=$A$1:$C$4")),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='chart-data']")),
+            Action::Ribbon("chart", &["TabSetChartTools.TabChartToolsDesignNew.GroupChartType.ChartChangeType"]),
+            Action::Wait(Check::Rendered("[data-dialog='chart-kind'][data-dialog-ready='true']", true)),
+            Action::Click("dialog-cancel"),
+            Action::Wait(Check::Absent("[data-dialog='chart-kind']")),
+            Action::Ribbon("chart", &[
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTitle",
+                "TabSetChartTools.TabChartToolsDesignNew.GroupChartLayouts.AddChartElementMenu.ChartTitle.edit",
+            ]),
+            Action::Wait(Check::Value("[data-field='chart.title']", "Chart Title")),
+            Action::Into("[data-field='chart.title']", "Harvest"),
+            Action::Click("dialog-ok"),
+            Action::Wait(Check::Js("the title is drawn", "[...document.querySelectorAll('[data-worksheet-chart]')].some((chart) => (chart.title + (atob(chart.querySelector('img')?.src.split(',')[1] ?? ''))).includes('Harvest'))")),
+            Action::Wait(Check::Js("its place is noted", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); window.dnaChartAt = [at.left, at.top, at.width, at.height]; return true; })()")),
+            Action::Drag("[data-worksheet-chart]", "[data-cell=F14]"),
+            Action::Wait(Check::Js("the drag moved it and kept its size", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); const [left, top, width, height] = window.dnaChartAt; return Math.abs(at.left - left) + Math.abs(at.top - top) > 10 && Math.abs(at.width - width) < 1.5 && Math.abs(at.height - height) < 1.5; })()")),
+            Action::Wait(Check::Js("its size is noted", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); window.dnaChartAt = [at.left, at.top, at.width, at.height]; return true; })()")),
+            Action::Drag("[data-object-handle='1,1']", "[data-cell=F14]"),
+            Action::Wait(Check::Js("the handle made it smaller", "(() => { const at = document.querySelector('[data-worksheet-chart]').getBoundingClientRect(); const [left, top, width, height] = window.dnaChartAt; return Math.abs(at.left - left) < 1.5 && Math.abs(at.top - top) < 1.5 && at.width < width - 10 && at.height < height - 10; })()")),
+            Action::Keys("grid", "\u{e017}"),
+            Action::Wait(Check::Js("the chart is gone", "!document.querySelector('[data-worksheet-chart]')")),
+            Action::KeyChord("\u{e009}", "z"),
+            Action::Wait(Check::Rendered("[data-worksheet-chart]", true)),
+        ],
+        checks: &[Check::Absent("[data-dnacalc=refusal]")],
+    },
 ];
 
 /// The dialog and recovery cases at the end of the suite.
-const DIALOG_CASES: usize = 638;
+const DIALOG_CASES: usize = 639;
 const DIALOGS: usize = PREVIEW_CASES.len() - DIALOG_CASES;
 // Compute the contiguous group starts in one pass so the compiler does not have to
 // resolve a chain of constants as the Classic suite grows.
@@ -28734,4 +28778,5 @@ pub(crate) const PREVIEW_GROUPS: &[CaseGroup] = &[
     dialog_single_case("classic-focus-cell", 635),
     dialog_single_case("classic-consolidate", 636),
     dialog_single_case("classic-table-design", 637),
+    dialog_single_case("classic-chart-design", 638),
 ];

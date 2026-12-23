@@ -18,7 +18,7 @@ use calc_skin::{
 use dna_formula_ui::formula_field::{
     FormulaAssist, PointBand, PointClick, PointedCellReference, TextBinding,
 };
-use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}, dialogs::protection, sparklines::ActiveSparkline};
+use dna_kit::{EditSurface, InputMode, Invocation, Live, Session, ViewCommand, commands::{CommandId, StateBinding}, dialogs::protection, charts::ActiveChart, sparklines::ActiveSparkline};
 use leptos::{leptos_dom::helpers::request_animation_frame, prelude::*, wasm_bindgen::JsCast, web_sys::HtmlElement};
 use std::collections::BTreeMap;
 
@@ -46,6 +46,7 @@ mod grid_text;
 mod headings;
 mod focus_cell;
 mod invalid_circles;
+mod object_drag;
 mod object_menu;
 mod objects;
 mod outline;
@@ -1911,6 +1912,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
     commands.extend(tables::commands(view, session));
     commands.extend(sparkline_commands::commands(view, session));
     commands.extend(charts::commands(view, session));
+    commands.extend(object_drag::commands(view, session));
     commands.extend(reviews::commands(view, session));
     commands.push(reviews::show_all(view, session));
     commands.push(reviews::show_one(view, session));
@@ -1931,7 +1933,7 @@ pub fn commands(view: &dna_kit::view::Scope, session: Session) -> Vec<ViewComman
 /// Close a worksheet gesture through the shell's Escape command.
 pub fn cancel_interaction(session: Session) -> bool {
     if axis_resize::cancel_active(session) || fill_handle::cancel_active(session)
-        || range_drop::cancel(session) || range_drag::cancel_active(session)
+        || range_drop::cancel(session) || range_drag::cancel_active(session) || object_drag::cancel(session)
         || column_entries::cancel(session) || object_menu::cancel(session)
         || cell_menu::escape(session) || border_pen::cancel(session)
     {
@@ -2822,6 +2824,7 @@ fn worksheet(
     // The kinds of the selected objects, for a ribbon's contextual tabs. Cells give none.
     // One sparkline in the active cell does.
     if let (Some(watch), true, true) = (worksheet_objects, editable, excerpt.is_none()) {
+        let chart = session.local::<ActiveChart>().0;
         let sparkline = session.local::<ActiveSparkline>().0;
         // It stays known while its cell is scrolled out of the window.
         let held = Memo::new(move |previous: Option<&Option<(Key, Option<std::sync::Arc<calc_skin::Sparkline>>)>>| {
@@ -2847,10 +2850,24 @@ fn worksheet(
             let kinds = session.selection().and_then(|selection| {
                 let (sheet, names) = selection.target.object_names()?;
                 match watch.at(Some(query::Objects { sheet })) {
-                    Live::Ready(answer) => Some(objects::target_kinds(&answer.body, names)),
+                    Live::Ready(answer) => {
+                        let selected = charts::selected(&answer.body, sheet, names).map(std::sync::Arc::new);
+                        if chart.with_untracked(|held| *held != selected) {
+                            chart.set(selected);
+                        }
+                        Some(objects::target_kinds(&answer.body, names))
+                    }
                     _ => None,
                 }
             });
+            if let Some(sheet) = charts::awaited(session)
+                && let Live::Ready(answer) = watch.at(Some(query::Objects { sheet }))
+            {
+                charts::drawn(session, sheet, &answer.body);
+            }
+            if kinds.is_none() && chart.with_untracked(Option::is_some) {
+                chart.set(None);
+            }
             let cell = || at_active.with(Option::is_some).then(|| "sparkline".to_owned());
             // Excel shows the tabs of a sparkline in a table beside the table's.
             let table = || {
@@ -2864,6 +2881,7 @@ fn worksheet(
         on_cleanup(move || {
             session.set_selection_targets(Vec::new());
             sparkline.set(None);
+            chart.set(None);
         });
     }
     let chart_scroll = RwSignal::new((0, 0));

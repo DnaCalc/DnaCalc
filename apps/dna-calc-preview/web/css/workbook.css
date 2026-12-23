@@ -234,6 +234,19 @@
     color: var(--dna-ink);
 }
 .dna-sheet-picture { overflow: hidden; background: transparent; }
+/* The eight handles of a selected object, and its outline while one of them is pulled. */
+.dna-object-handle {
+    position: absolute;
+    inline-size: 9px;
+    block-size: 9px;
+    margin: -4.5px 0 0 -4.5px;
+    border: 1px solid var(--dna-accent-ink);
+    border-radius: 50%;
+    background: var(--dna-paper);
+    pointer-events: auto;
+    touch-action: none;
+}
+.dna-object-outline { position: absolute; outline: 1px dashed var(--dna-accent-ink); pointer-events: none; }
 /* A click takes hold of a shape only where it is painted: elsewhere in its box the cells below answer. */
 .dna-workbook .dna-sheet-object.dna-sheet-shape { background: transparent; pointer-events: none; line-height: normal; }
 .dna-sheet-shape svg :is(path, rect), .dna-sheet-object.dna-sheet-shape :is(img, p, math) { pointer-events: visiblePainted; }

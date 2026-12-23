@@ -6585,6 +6585,152 @@ fn dc_sei2d__insert_chart_plots_the_selection_in_the_middle_of_the_window() {
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__chart_design_changes_a_new_chart_and_one_the_file_holds() {
+    let (mut host, mut sheet) = workbook();
+    let at = |sheet: Sheet, row, column| Key(sheet.0, sheet.1, row, column);
+    let operator = port(&host);
+    let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let mut data = batch(1, vec![
+        enter(at(sheet, 1, 1), "Region"), enter(at(sheet, 1, 2), "Q1"), enter(at(sheet, 1, 3), "Q2"),
+        enter(at(sheet, 2, 1), "North"), enter(at(sheet, 2, 2), "10"), enter(at(sheet, 2, 3), "20"),
+        enter(at(sheet, 3, 1), "South"), enter(at(sheet, 3, 2), "30"), enter(at(sheet, 3, 3), "40"),
+        enter(at(sheet, 4, 1), "West"), enter(at(sheet, 4, 2), "5"), enter(at(sheet, 4, 3), "6"),
+    ]);
+    (data.workbook, data.base) = (Some(stamp.workbook), Some(stamp.model));
+    operator.commit(data).unwrap();
+    while host.advance() {}
+    let mut number = 1;
+    let mut run = |host: &SkinHost, sheet: Sheet, change: ModelChange| {
+        number += 1;
+        let operator = port(host);
+        let stamp = operator.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+        let done = operator.commit(revised(number, stamp, change));
+        while host.advance() {}
+        done
+    };
+    let selected = Area(at(sheet, 1, 1), at(sheet, 4, 3));
+    run(&host, sheet, ModelChange::InsertChart { selected, chart: ChartChoice::Column, shown: Area(at(sheet, 6, 1), at(sheet, 30, 12)) }).unwrap();
+    let chart = |host: &SkinHost, sheet: Sheet| read_objects(&port(host), sheet).charts.remove(0);
+    let facts = |host: &SkinHost, sheet: Sheet| *chart(host, sheet).design.unwrap();
+    let SourceRef::Object { name, .. } = chart(&host, sheet).source else { panic!("a chart is an object") };
+
+    // The same changes on the chart as it was made and on the one the saved file holds.
+    for held in [false, true] {
+        if held {
+            let mut saved = Vec::new();
+            host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+            let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+            sheet = Sheet::of(again.host().sheets()[0].id());
+            host = SkinHost::new(again);
+            while host.advance() {}
+        }
+        let mut edit = |change| run(&host, sheet, ModelChange::ChangeChart { sheet, name: name.clone(), change });
+        let now = || facts(&host, sheet);
+        assert_eq!((now().kind, now().by_rows, now().title.as_deref()), (Some(ChartChoice::Column), false, Some("Chart Title")));
+        assert_eq!(now().source, Some(Area(at(sheet, 1, 1), at(sheet, 4, 3))));
+
+        edit(ChartEdit::Title(Some("Sales".into()))).unwrap();
+        assert_eq!(now().title.as_deref(), Some("Sales"));
+        edit(ChartEdit::AxisTitle { axis: ChartSide::Vertical, title: Some("Tons".into()) }).unwrap();
+        assert_eq!(now().vertical.unwrap().title.as_deref(), Some("Tons"));
+        edit(ChartEdit::AxisTitle { axis: ChartSide::Vertical, title: None }).unwrap();
+        edit(ChartEdit::Axis { axis: ChartSide::Horizontal, shown: false }).unwrap();
+        assert!(!now().horizontal.unwrap().shown && now().vertical.unwrap().shown);
+        edit(ChartEdit::Axis { axis: ChartSide::Horizontal, shown: true }).unwrap();
+        edit(ChartEdit::Legend(Some(LegendPlace::Bottom))).unwrap();
+        assert_eq!(now().legend, Some(LegendPlace::Bottom));
+        edit(ChartEdit::Legend(None)).unwrap();
+        assert_eq!(now().legend, None);
+        assert_eq!(now().labels, None);
+        edit(ChartEdit::Labels(Some(LabelPlace::InsideEnd))).unwrap();
+        assert_eq!(now().labels, Some(LabelPlace::InsideEnd));
+
+        // Rows for columns: three series of two points. The labels stay on the series that stay.
+        edit(ChartEdit::SwitchRowColumn).unwrap();
+        let drawn = chart(&host, sheet).data.plots.remove(0);
+        assert_eq!(drawn.series.iter().map(|series| series.name.as_str()).collect::<Vec<_>>(), ["North", "South", "West"]);
+        assert_eq!(drawn.series[2].values, [Some(5f64.to_bits()), Some(6f64.to_bits())]);
+        assert!(now().by_rows);
+        edit(ChartEdit::SwitchRowColumn).unwrap();
+        edit(ChartEdit::Source(Area(at(sheet, 1, 1), at(sheet, 3, 2)))).unwrap();
+        assert_eq!(chart(&host, sheet).data.plots[0].series.len(), 1);
+        edit(ChartEdit::Source(Area(at(sheet, 1, 1), at(sheet, 4, 3)))).unwrap();
+
+        // A line has no place inside the end of a column.
+        edit(ChartEdit::Kind(ChartChoice::Line)).unwrap();
+        assert_eq!((now().kind, now().labels), (Some(ChartChoice::Line), Some(LabelPlace::Right)));
+        edit(ChartEdit::Labels(None)).unwrap();
+        assert_eq!(now().labels, None);
+        edit(ChartEdit::Kind(ChartChoice::BarStacked)).unwrap();
+        assert_eq!((now().kind, now().title.as_deref()), (Some(ChartChoice::BarStacked), Some("Sales")));
+        let kinds = [ChartChoice::Pie, ChartChoice::Scatter, ChartChoice::Combo, ChartChoice::ColumnPercent];
+        for kind in kinds {
+            let done = edit(ChartEdit::Kind(kind));
+            assert_eq!(done.is_ok(), !held, "{kind:?}: {done:?}");
+            assert_eq!(now().kind, Some(if held { ChartChoice::BarStacked } else { kind }));
+        }
+        edit(ChartEdit::Kind(ChartChoice::Column)).unwrap();
+
+        let lines = |minor, shown| ChartEdit::Gridlines { axis: ChartSide::Vertical, minor, shown };
+        assert_eq!(edit(lines(true, true)).is_ok(), !held, "the saver does not rewrite the gridlines of a chart it read");
+        if !held {
+            assert!(now().vertical.unwrap().minor_gridlines);
+            edit(lines(true, false)).unwrap();
+        }
+        edit(ChartEdit::Title(Some("Chart Title".into()))).unwrap();
+
+        // Moved and resized, then deleted and brought back.
+        let frame = ObjectFrame::Absolute { x: 100.0, y: 200.0, width: 300.0, height: 150.0 };
+        run(&host, sheet, ModelChange::PlaceObjects { sheet, places: vec![(name.clone(), frame)] }).unwrap();
+        let rectangle = host.with_session(SelectionCause::Open, |session| {
+            let charts = session.host().model().definitions().charts(sheet.id());
+            session.host().anchor_rectangle(sheet.id(), &charts[0].anchor)
+        });
+        for (is, asked) in [rectangle.0, rectangle.1, rectangle.2, rectangle.3].into_iter().zip([75.0, 150.0, 225.0, 112.5]) {
+            assert!((is - asked).abs() < 0.01, "{rectangle:?}");
+        }
+        run(&host, sheet, ModelChange::DeleteObjects { sheet, names: vec![name.clone()] }).unwrap();
+        assert!(read_objects(&port(&host), sheet).charts.is_empty());
+        assert!(run(&host, sheet, ModelChange::DeleteObjects { sheet, names: vec![name.clone()] }).is_err());
+        let mut saved = Vec::new();
+        host.with_session(SelectionCause::Open, |session| session.save(&calc_host::SavePolicy::default(), &mut saved)).unwrap();
+        let again = HostSession::open(Arc::new(MemorySource::new(saved)), &OpenPolicy::default(), HostOptions::default()).unwrap();
+        assert!(again.host().model().definitions().charts(again.host().sheets()[0].id()).is_empty());
+        port(&host).run(Operation::Undo).unwrap();
+        assert_eq!(chart(&host, sheet).data.plots[0].series.len(), 2);
+    }
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_sei2d__shapes_and_charts_are_deleted_and_moved_together() {
+    let (host, sheet) = object_fixture(include_bytes!("../../calc-doc/tests/fixtures/drawing/layers.xlsx"));
+    let connection = port(&host);
+    let stamp = || connection.ask(query::Geometry { sheet }.request(), BUDGET).unwrap().stamp;
+    let names = |objects: &WorksheetObjects| {
+        let charts = objects.charts.iter().map(|chart| match &chart.source {
+            SourceRef::Object { name, .. } => name.clone(),
+            _ => String::new(),
+        });
+        charts.chain(objects.drawings.iter().map(|drawing| drawing.name.clone())).collect::<Vec<_>>()
+    };
+    let before = names(&read_objects(&connection, sheet));
+    let first = before[0].clone();
+    let done = connection.commit(revised(1, stamp(), ModelChange::DeleteObjects { sheet, names: vec!["Badge".into(), first.clone(), "Panel".into()] }));
+    done.unwrap();
+    while host.advance() {}
+    let left = names(&read_objects(&connection, sheet));
+    assert_eq!(left, before[1..2]);
+    connection.run(Operation::Undo).unwrap();
+    assert_eq!(names(&read_objects(&connection, sheet)), before);
+    // One name that is not there leaves all of them.
+    let done = connection.commit(revised(2, stamp(), ModelChange::DeleteObjects { sheet, names: vec!["Badge".into(), "Nothing".into()] }));
+    assert!(matches!(done, Err(Refusal::Excel { .. })), "{done:?}");
+    assert_eq!(names(&read_objects(&connection, sheet)), before);
+}
+
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 fn dc_sei2d__a_typed_formula_gets_the_closing_parentheses_it_lacks() {
     let (host, sheet) = workbook();
     let operator = port(&host);

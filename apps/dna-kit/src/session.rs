@@ -2136,8 +2136,15 @@ impl Session {
             Some(crate::commands::StateBinding::Sparkline(_)) => sparkline.get_untracked(),
             _ => None,
         };
+        let chart = self.local::<crate::charts::ActiveChart>().0;
+        let chart = match spec.state {
+            Some(crate::commands::StateBinding::Chart(_)) if aim => chart.get(),
+            Some(crate::commands::StateBinding::Chart(_)) => chart.get_untracked(),
+            _ => None,
+        };
         let mut state = spec.state(&context, &StateFacts {
             sparkline: sparkline.as_deref(),
+            chart: chart.as_deref().map(|chart| &chart.facts),
             stamp,
             selection_seq: selection.as_ref().map_or(0, |selection| selection.seq),
             format: fact(&format, |facts| Some(facts.active) == active),
