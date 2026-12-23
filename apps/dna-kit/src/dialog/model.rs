@@ -74,7 +74,7 @@ pub enum Kind {
 
 impl Kind {
     /// Whether the control takes typed characters, so a bare letter is not an access key there.
-    fn takes_text(&self) -> bool {
+    pub(super) fn takes_text(&self) -> bool {
         matches!(
             self,
             Kind::DropDown(_) | Kind::List(..) | Kind::Edit { .. } | Kind::Password { .. } | Kind::Multiline { .. } | Kind::Spin { .. } | Kind::Combo(_) | Kind::Color { .. }

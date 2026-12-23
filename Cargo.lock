@@ -2034,6 +2034,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dna-forms"
+version = "0.1.0"
+dependencies = [
+ "dna-skin-runtime",
+ "leptos",
+]
+
+[[package]]
 name = "dna-formula-ui"
 version = "0.1.0"
 dependencies = [
@@ -2070,6 +2078,7 @@ dependencies = [
  "calc-catalogue",
  "calc-skin",
  "dna-ext-sdk",
+ "dna-forms",
  "dna-skin-runtime",
  "leptos",
  "serde_json",
