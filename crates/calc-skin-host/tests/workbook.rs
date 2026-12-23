@@ -6849,18 +6849,15 @@ fn dc_sei2d__chart_design_changes_a_new_chart_and_one_the_file_holds() {
         assert_eq!((now().kind, now().title.as_deref()), (Some(ChartChoice::BarStacked), Some("Sales")));
         let kinds = [ChartChoice::Pie, ChartChoice::Scatter, ChartChoice::Combo, ChartChoice::ColumnPercent];
         for kind in kinds {
-            let done = edit(ChartEdit::Kind(kind));
-            assert_eq!(done.is_ok(), !held, "{kind:?}: {done:?}");
-            assert_eq!(now().kind, Some(if held { ChartChoice::BarStacked } else { kind }));
+            edit(ChartEdit::Kind(kind)).unwrap_or_else(|refused| panic!("{kind:?}: {refused:?}"));
+            assert_eq!(now().kind, Some(kind));
         }
         edit(ChartEdit::Kind(ChartChoice::Column)).unwrap();
 
         let lines = |minor, shown| ChartEdit::Gridlines { axis: ChartSide::Vertical, minor, shown };
-        assert_eq!(edit(lines(true, true)).is_ok(), !held, "the saver does not rewrite the gridlines of a chart it read");
-        if !held {
-            assert!(now().vertical.unwrap().minor_gridlines);
-            edit(lines(true, false)).unwrap();
-        }
+        edit(lines(true, true)).unwrap();
+        assert!(now().vertical.unwrap().minor_gridlines);
+        edit(lines(true, false)).unwrap();
         edit(ChartEdit::Title(Some("Chart Title".into()))).unwrap();
 
         // Moved and resized, then deleted and brought back.
