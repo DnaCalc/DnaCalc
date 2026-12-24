@@ -651,6 +651,132 @@ def iteration_reader():
          [{"name": "I", "cells": cells}], steps, iteration=[True, 10, 0.001])
 
 
+def iteration_two_circles():
+    """Two circles, one reading the other, with ordinary formulas around them in every order of cells."""
+    a = "$A$1"
+    def pair(first, second, source):
+        return {first: f"={source}-{second}*0.5", second: f"={first}*0.25"}
+    one, cells = {}, {"A1": 100}
+    # The second circle reads an ordinary formula that reads the first: every order of the three that matters.
+    one.update({**pair("B5", "B6", a), "B8": "=B5+B6", **pair("B10", "B11", "B8")})      # first, between, second
+    one.update({**pair("C10", "C11", a), "C8": "=C10+C11", **pair("C5", "C6", "C8")})    # second, between, first
+    one.update({**pair("D8", "D9", a), "D3": "=D8+D9", **pair("D11", "D12", "D3")})      # between, first, second
+    one.update({**pair("E3", "E4", a), "E12": "=E3+E4", **pair("E6", "E7", "E12")})      # first, second, between
+    one.update({**pair("F11", "F12", a), "F3": "=F11+F12", **pair("F6", "F7", "F3")})    # between, second, first
+    one.update({**pair("G6", "G7", a), "G12": "=G6+G7", **pair("G3", "G4", "G12")})      # second, first, between
+    # The second circle reads the first directly, after it, before it and laced with it.
+    one.update({**pair("H3", "H4", a), **pair("H6", "H7", "H3+H4")})
+    one.update({**pair("I6", "I7", a), **pair("I3", "I4", "I6+I7")})
+    one.update({**pair("J3", "J6", a), **pair("J4", "J7", "J3+J6")})
+    # Readers of readers, against the order of the cells.
+    one.update({**pair("K6", "K7", a), "K4": "=K6+K7", "K3": "=K4*10", "K2": "=K3+1", "K10": "=K6+K7", "K9": "=K10*10", "K8": "=K9+1"})
+    # Readers that also read an ordinary formula, before or after them.
+    one.update({**pair("L6", "L7", a), "L2": f"={a}*2", "L12": f"={a}*3", "L3": "=L6+L2", "L4": "=L6+L12", "L9": "=L7+L2", "L10": "=L7+L12"})
+    # Readers of two circles that do not read one another, before, between and after them; and of all by range.
+    one.update({**pair("M5", "M6", a), **pair("M9", "M10", a), "M3": "=M5+M9", "M7": "=M6+M10", "M12": "=M5+M9", "M2": "=SUM(M5:M10)", "M13": "=SUM(M5:M10)"})
+    # A circle that reads an ordinary formula after it.
+    one.update({**pair("N5", "N6", "N12"), "N12": f"=N13*2", "N13": f"={a}+1", "N3": "=N12+1"})
+    # A cell that refers only to itself, and its readers.
+    one.update({"O6": f"=O6*0.5+{a}", "O4": "=O6+1", "O8": "=O6+1", "O3": "=O4*10", "O10": "=O9+1", "O9": "=O10*0.5+O8"})
+    cells.update(one)
+    edits = [["set", "T!A1", 200], ["set", "T!A1", 400], ["set", "T!A1", 1000], ["calculate"]]
+    steps = edits + [["max-iterations", 2], ["set", "T!A1", 3000], ["set", "T!A1", 7000], ["max-iterations", 3], ["set", "T!A1", 100],
+                     ["max-iterations", 100], ["max-change", 0.001], ["set", "T!A1", 500], ["calculate"], ["calculate-full"], ["set", "T!Z9", 1]]
+    case("iteration-two-circles", ["circular", "iteration"], "Pairs of circles where one reads the other, directly or through an ordinary formula, in "
+         "every order of the cells, and readers of readers: with one iteration each value shows what its formula read.",
+         [{"name": "T", "cells": cells}], steps, iteration=[True, 1, 1e-9])
+
+
+def iteration_two_circles_sheets():
+    """The same across sheets, whose names, tab order and row order all differ."""
+    sheets = [{"name": "beta", "cells": {"A1": 100, "C5": "=A1-C6*0.5", "C6": "=C5*0.25", "F1": "=Alpha!F2+1", "H3": "=Gamma!H1+1"}},
+              {"name": "Gamma", "cells": {"C1": "=beta!C5+beta!C6", "F2": "=beta!A1-F3*0.5", "F3": "=F2*0.25", "H1": "=beta!A1-Alpha!H1*0.5"}},
+              {"name": "Alpha", "cells": {"C2": "=Gamma!C1-C3*0.5", "C3": "=C2*0.25", "F2": "=Gamma!F2+Gamma!F3", "H1": "=Gamma!H1*0.25",
+                                          "H5": "=H6*0.5+beta!H3", "H6": "=H5*0.25"}}]
+    steps = [["set", "beta!A1", 200], ["set", "beta!A1", 400], ["set", "beta!A1", 1000], ["calculate"], ["max-iterations", 2], ["set", "beta!A1", 3000],
+             ["max-iterations", 100], ["max-change", 0.001], ["set", "beta!A1", 500], ["calculate-full"]]
+    case("iteration-two-circles-sheets", ["circular", "iteration", "cross-sheet"], "Two circles, one reading the other through an ordinary formula, on "
+         "three sheets whose tab order is not the order of their names.", sheets, steps, iteration=[True, 1, 1e-9])
+
+
+def iteration_accumulate():
+    """Engine review G5 (dc-9a6gq): what a reader of an accumulating cell changes."""
+    bare = {"A1": "=A1+C1", "C1": "=C1+1"}
+    read = {"A1": "=A1+C1", "C1": "=C1+1", "B1": "=A1", "D1": "=A1+C1"}
+    for name, cells, text in (("iteration-accumulate", bare, "alone"), ("iteration-accumulate-read", read, "with readers between and after")):
+        steps = [["set", "S!Z9", 1], ["calculate"], ["max-iterations", 2], ["calculate"], ["formula", "S!A3", "=A3+C3"], ["formula", "S!C3", "=C3+1"],
+                 ["formula", "S!B3", "=A3"], ["calculate"], ["max-iterations", 1], ["formula", "S!C5", "=C5+1"], ["formula", "S!A5", "=A5+C5"], ["calculate"], ["calculate-full"]]
+        case(name, ["circular", "iteration"], f"A cell that adds a counting cell after it to itself, {text}.", [{"name": "S", "cells": dict(cells)}], steps,
+             iteration=[True, 1, 0.001])
+
+
+def iteration_generated():
+    """A workbook of the engine's random ordering test that two linked circles kept from calculating (dc-h25d7.3)."""
+    sheets = [
+        {"name": "Zeta", "cells": {
+            "B1": 2.0, "C1": "=B1+A1*0.5", "E1": "=B1+B1*0.5", "A2": "=SUM(A1:A1)+SUM(A1:A1)*0.5", "B2": 4.0, "C2": "=SUM(1:1)+SUM(A1:C1)*0.5",
+            "D2": "=IF(B1>3,A1,2)+NoSuchFunction(A1)*0.5", "E2": "=SUM(B1:E1)+SUM(INDIRECT(\"B1:C1\"))*0.5", "B3": "=SEQUENCE(2,2)+SUM(B:E)",
+            "C3": "=SEQUENCE(1,1)+A2", "D3": 4.0, "E3": "=SEQUENCE(2,1)+IF(E2>3,D2,2)", "A4": "=C3+SUM(2:3)*0.5", "B4": 0.0, "C4": 2.0,
+            "D4": "=SUM(2:3)+SUM(D1:D2)*0.5", "E4": "=D1", "A5": "=NoSuchFunction(A4)+NoSuchFunction(D1)*0.5", "B5": "=C1+SUM(C1:E2)*0.5",
+            "C5": "=NoSuchFunction(E1)+C3*0.5", "D5": "=SUM(C2:C2)", "E5": "=NoSuchFunction(C1)+D1*0.5", "A6": 6.0,
+            "B6": "=NoSuchFunction(A1)+SUM(A4:C4)*0.5", "C6": 8.0, "D6": "=SUM(C3:D4)+E5*0.5", "E6": 8.0, "A7": 1.0, "B7": "=C4+E3*0.5", "C7": 1.0,
+            "D7": "=SEQUENCE(2,1)+C5", "E7": "=SUM(alpha!D4:E5)+SUM(INDIRECT(\"B1:C2\"))*0.5", "A8": "=SUM(A1:B2)", "B8": "=B3",
+            "C8": "=SUM(D5:E6)+SUM(A1:B5)*0.5", "D8": "=B6", "E8": "=SUM(INDIRECT(\"B6:C7\"))+SUM(Mid!D2:E6)*0.5", "A9": 1.0, "B9": "=SUM(A1:E4)",
+            "C9": "=E3+SUM(3:5)*0.5", "D9": 5.0, "E9": 3.0, "A10": "=SUM(C2:D9)", "B10": 6.0, "C10": "=SUM(B5:E12)", "E10": "=A6",
+            "A11": "=IF(B9>3,D5,2)+SUM(5:7)*0.5", "D11": "=B3", "A12": 3.0, "B12": "=SUM(INDIRECT(\"B8:C10\"))+NoSuchFunction(D5)*0.5", "C12": "=C3",
+            "D12": "=IF(B3>3,B6,2)+SUM(B8:D9)*0.5",
+        }},
+        {"name": "alpha", "cells": {
+            "A1": "=Zeta!D4+1*0.5", "B1": "=A1+NoSuchFunction(Zeta!C3)*0.5", "C1": "=A1", "D1": "=SUM(Zeta!B3:E6)+SUM(Zeta!E5:E9)*0.5",
+            "E1": "=SUM(Zeta!C8:C11)", "A2": "=SUM(Zeta!D2:D4)+Zeta!A6*0.5", "B2": "=Zeta!D3", "C2": "=SEQUENCE(2,1)+SUM(Zeta!C1:E10)", "D2": 4.0,
+            "E2": 8.0, "A3": 0.0, "B3": "=C2", "C3": 7.0, "D3": 7.0, "E3": "=SUM(1:2)", "A4": "=SUM(B:C)", "B4": "=SUM(A2:E3)+B2*0.5",
+            "C4": "=Mid!C4+IF(D2>3,D1,2)*0.5", "D4": 7.0, "A5": "=Zeta!C6+NoSuchFunction(C3)*0.5", "B5": "=IF(Zeta!A2>3,Zeta!E9,2)+Zeta!E8*0.5",
+            "D5": "=C1+NoSuchFunction(Zeta!A5)*0.5", "A6": 6.0, "B6": "=SUM(Zeta!A:D)+SUM(Mid!B2:D12)*0.5",
+            "C6": "=SUM(INDIRECT(\"B2:C5\"))+SUM(B5:E5)*0.5", "D6": 3.0, "E6": "=SUM(A2:C4)", "A7": 4.0, "B7": 2.0,
+            "C7": "=SUM(C3:D4)+SUM(A4:D4)*0.5", "D7": "=SUM(C4:D4)", "E7": "=Zeta!A4+A4*0.5", "A8": "=Zeta!A12", "B8": "=SUM(Zeta!C3:D6)",
+            "C8": "=SUM(Zeta!C:D)", "D8": 6.0, "E8": "=SUM(B2:E3)", "A9": "=B4+SUM(Zeta!A:A)*0.5", "B9": "=Zeta!E4+C7*0.5", "D9": "=C5+SUM(1:6)*0.5",
+            "A10": "=IF(Zeta!E4>3,Zeta!A3,2)", "B10": "=SUM(Zeta!C7:D10)+IF(Zeta!D6>3,Zeta!C10,2)*0.5",
+            "C10": "=SUM(Zeta!B3:C9)+IF(Zeta!A4>3,Zeta!B6,2)*0.5", "D10": "=SUM(INDIRECT(\"B7:C8\"))",
+            "E10": "=NoSuchFunction(Zeta!D2)+SUM(B3:E7)*0.5", "A11": "=Zeta!E4", "C11": "=Zeta!D12", "D11": 5.0, "E11": "=SUM(INDIRECT(\"B4:C8\"))",
+            "A12": "=SUM(Zeta:Mid!A8:B12)", "B12": "=SUM(Zeta!C1:E3)+NoSuchFunction(Mid!E5)*0.5", "C12": 8.0, "D12": "=SUM(Zeta!D8:E10)", "E12": 7.0,
+        }},
+        {"name": "Mid", "cells": {
+            "A1": "=alpha!A1+SUM(INDIRECT(\"alpha!B2:C6\"))*0.5", "B1": "=A1+A1*0.5", "C1": "=SEQUENCE(3,1)+alpha!D6", "D1": "=A1",
+            "E1": "=D1+alpha!B2*0.5", "B2": "=NoSuchFunction(B1)+NoSuchFunction(alpha!C7)*0.5", "C2": "=Zeta!C7+D1*0.5", "D2": 0.0, "E2": "=A1",
+            "A3": "=SUM(Zeta!A:B)", "B3": "=SUM(alpha!A1:C5)", "C3": 5.0, "D3": "=C1", "E3": 7.0, "A4": "=Zeta!D12", "B4": 2.0,
+            "C4": "=SUM(INDIRECT(\"alpha!B7:C8\"))", "D4": 8.0, "E4": "=SUM(INDIRECT(\"Zeta!B1:C10\"))",
+            "A5": "=SEQUENCE(1,1)+NoSuchFunction(Zeta!C2)", "B5": "=SUM(Zeta:Mid!A1:B3)", "C5": "=Zeta!D12", "D5": "=SEQUENCE(2,1)+D2", "A6": 5.0,
+            "B6": "=E5", "D6": "=Zeta!A11", "E6": "=A3", "A7": 5.0, "B7": "=NoSuchFunction(Zeta!C12)+SUM(Zeta:Mid!A3:B5)*0.5", "C7": 7.0,
+            "D7": "=Zeta!E8+SUM(alpha!B4:E6)*0.5", "E7": "=Zeta!C4+SUM(Zeta!D:E)*0.5", "A8": "=Zeta!B3",
+            "B8": "=SUM(INDIRECT(\"alpha!B10:C11\"))+SUM(Zeta:Mid!A3:B4)*0.5", "C8": "=SUM(alpha!A3:D10)+SUM(Zeta:Mid!A1:B3)*0.5",
+            "D8": "=SUM(alpha!B1:E7)+SUM(alpha!E:E)*0.5", "E8": "=SUM(B4:B7)+alpha!C12*0.5", "A9": "=SUM(alpha!E11:E12)+SUM(Zeta!D7:D12)*0.5",
+            "B9": "=SUM(Zeta!C:E)+Zeta!B11*0.5", "C9": "=SUM(C1:D2)", "D9": "=B2", "E9": "=E1", "A10": "=SUM(INDIRECT(\"Zeta!B1:C3\"))", "B10": 4.0,
+            "C10": "=alpha!C9", "D10": "=SUM(3:9)+NoSuchFunction(C5)*0.5", "E10": "=SUM(Zeta:Mid!A3:B5)+NoSuchFunction(alpha!B2)*0.5",
+            "A11": "=Zeta!A9+SUM(Zeta!A2:C8)*0.5", "B11": 7.0, "C11": 0.0, "D11": "=SUM(alpha!A5:E10)", "E11": "=SUM(Zeta!A:B)", "A12": "=alpha!B2",
+            "B12": 6.0, "C12": 5.0, "D12": "=SUM(C4:E4)+SUM(alpha!B:C)*0.5", "E12": "=A10",
+        }},
+    ]
+    case("iteration-generated", ["circular", "iteration"], "A generated workbook in which two circles read one another with ordinary formulas between them (dc-h25d7.3).",
+         sheets, [["calculate-full"], ["set", "Zeta!B1", 5], ["calculate"]], iteration=[True, 4, 0.001])
+
+
+def iteration_dynamic_readers():
+    """Readers that find a circle only when they are evaluated, and readers that may take a way around it."""
+    def pair(first, second, source="$A$1"):
+        return {first: f"={source}-{second}*0.5", second: f"={first}*0.25"}
+    cells = {"A1": 100, "A2": 1}
+    cells.update({**pair("B5", "B6"), "B3": '=INDIRECT("B5")+1', "B2": "=B3*10", "B4": "=B8*2", "B8": '=INDIRECT("B5")+1', "B9": "=B8*10", "B7": "=B9+1"})
+    cells.update({**pair("C5", "C6"), "C3": '=INDIRECT(IF($A$2=1,"C5","A1"))', "C2": "=C3+1", "C8": '=INDIRECT(IF($A$2=1,"C5","A1"))', "C7": "=C8+1"})
+    cells.update({**pair("D5", "D6"), "D3": "=OFFSET($A$1,4,3)", "D2": "=D3+1", "D8": "=OFFSET($A$1,4,3)", "D7": "=D8+1"})
+    cells.update({**pair("F5", "F6"), "F3": "=IF($A$2=1,F5,$A$1)", "F2": "=F3+1", "F8": "=IF($A$2=1,F5,$A$1)", "F7": "=F8+1"})
+    cells.update({**pair("G8", "G9"), **pair("G5", "G6", 'INDIRECT("G8")'), "G3": "=G5+1", "G11": '=INDIRECT("G12")', "G12": '=INDIRECT("G5")', "G10": "=G11+1"})
+    steps = [["set", "D!A1", 200], ["set", "D!A1", 400], ["set", "D!A2", 2], ["set", "D!A1", 1000], ["set", "D!A2", 1], ["set", "D!A1", 2000],
+             ["formula", "D!H3", '=INDIRECT("C5")'], ["formula", "D!H2", "=H3+1"], ["formula", "D!H8", '=INDIRECT("C6")'], ["formula", "D!H7", "=H8+1"],
+             ["set", "D!A1", 3000], ["calculate"], ["calculate-full"], ["calculate-rebuild"], ["max-iterations", 3], ["set", "D!A1", 100], ["set", "D!A2", 2], ["set", "D!A2", 1]]
+    case("iteration-dynamic-readers", ["circular", "iteration", "dynamic"], "Formulas that read a circle through INDIRECT or OFFSET, or only in one "
+         "branch of an IF, before and after it, with their own readers.", [{"name": "D", "cells": cells}], steps, iteration=[True, 1, 1e-9])
+
+
 def async_xll():
     cells = {"A1": 3, "A2": 7, "B1": "=AsyncUI(A1,300)", "C1": "=B1*2", "D1": "=XBefore(A1)+AsyncUI(A1+1,300)", "E1": "=XAfter(D1+1)", "F1": "=A1*10",
              "B2": "=AsyncUI(A2,300)+B1", "C2": "=SUM(B1:B2)", "A4": "=AsyncUI(AsyncUI(A1,200)+1,200)", "B4": "=IF(A1>4,AsyncUI(A2,300),-1)"}
@@ -923,7 +1049,7 @@ def functions_compat():
                    "byte and regular-expression text functions over inputs that change one at a time.", inputs, items, domains, 3, extra)
 
 
-ALL = [missing_sheet, manual_sheets, manual_names, manual_spills, manual_iteration, manual_range_ops, countblank_blocks, legacy_arrays, async_xll, rtd, manual_entry, ref3d_cases, sheet_quotes, iteration_reader, functions_compat, chain_long, diamond_fan, cross_sheet, names, tables, spills, dynamic_refs, conditional, whole_column, manual_calc, iteration,
+ALL = [missing_sheet, manual_sheets, manual_names, manual_spills, manual_iteration, manual_range_ops, countblank_blocks, legacy_arrays, async_xll, rtd, manual_entry, ref3d_cases, sheet_quotes, iteration_reader, iteration_two_circles, iteration_two_circles_sheets, iteration_accumulate, iteration_generated, iteration_dynamic_readers, functions_compat, chain_long, diamond_fan, cross_sheet, names, tables, spills, dynamic_refs, conditional, whole_column, manual_calc, iteration,
        volatile, data_table_authored, data_table, structure_refs, fill_sort_copy, edit_types, edit_number_limits, sheet_refs, sheet_names, functions_financial, functions_statistical, functions_engineering, functions_math, functions_text,
        functions_date, functions_lookup]
 

@@ -265,12 +265,12 @@ impl RandomWorkbook {
     }
 
     /// Calculates what is out of date, in steps of `budget`, showing `each` the work after each
-    /// step. Whether it completed.
+    /// step.
     pub(crate) fn calculate(
         &mut self,
         budget: WorkBudget,
         each: &mut dyn FnMut(&EngineState, &ModelRoot, &crate::RecalcWork),
-    ) -> bool {
+    ) {
         let mut work = begin_recalc(&mut self.state, &self.root, NumericMode::Fast).unwrap();
         for _ in 0..1_000_000 {
             let progress = step(&self.state, &self.root, &mut work, budget, &mut Unobserved);
@@ -278,18 +278,11 @@ impl RandomWorkbook {
             match progress {
                 RecalcProgress::Complete => {
                     finish(&mut self.state, &self.root, work).unwrap();
-                    return true;
+                    return;
                 }
                 RecalcProgress::Failed => {
                     let failure = finish(&mut self.state, &self.root, work).unwrap_err();
-                    // With iteration on, two circles that read one another are placed together,
-                    // ahead of an ordinary cell between them that the later one reads: the
-                    // engine reports the read and publishes nothing. No other failure is known.
-                    assert!(
-                        self.iterating && matches!(failure, RecalcFailure::UnscheduledRead { .. }),
-                        "the calculation failed: {failure}"
-                    );
-                    return false;
+                    panic!("the calculation failed: {failure}");
                 }
                 _ => {}
             }

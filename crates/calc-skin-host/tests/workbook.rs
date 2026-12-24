@@ -3368,6 +3368,17 @@ fn dc_sei2d__a_pivot_tables_fields_are_told_and_moved() {
     let first = Key(summary.sheets[0].sheet.0, summary.sheets[0].sheet.1, 3, 1);
     let held = ask(&connection, query::PivotAt { at: first }).unwrap();
     assert_eq!((held.fields.len(), held.arrangement), (3, PivotArrangement::default()));
+    // What the grid needs for the empty frame: the area, the name, and that no field stands in the table yet.
+    let shown = |sheet: &SheetSummary| {
+        let geometry = ask(&connection, query::Geometry { sheet: sheet.sheet });
+        (geometry.pivot_tables, geometry.pivot_names)
+    };
+    let name = |name: &str, empty| calc_skin::PivotName { name: name.into(), empty };
+    assert_eq!(shown(&summary.sheets[0]), (vec![held.area], vec![name(&held.name, true)]));
+    assert_eq!(shown(&summary.sheets[1]).1, [name("Totals", false)]);
+    let arrangement = PivotArrangement { rows: vec![Field(0)], ..Default::default() };
+    change(12, ModelChange::ArrangePivot { at: first, arrangement }).unwrap();
+    assert_eq!(shown(&summary.sheets[0]).1, [name(&held.name, false)]);
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]
