@@ -1,8 +1,8 @@
 //! `--register-com`, `--unregister-com` and `--com-status` (dc-aei0r, API_FACES.md section 3.3
 //! mode 1): the per-user keys that let `CreateObject("DnaCalc.Application")` start this
 //! executable. Only DNA Calc's own keys under `HKCU\Software\Classes` are written
-//! (`calc_platform_desktop::com_registration`); Excel's keys are never read or changed.
-use calc_platform_desktop::com_registration::{
+//! (`calc_com_host::registration`); Excel's keys are never read or changed.
+use calc_com_host::registration::{
     self as registration, HkcuClasses, MANIFEST_FILE, TYPELIB_FILE,
 };
 use std::path::PathBuf;
@@ -20,7 +20,7 @@ fn folder() -> PathBuf {
 pub fn run(command: &str) -> Result<(), String> {
     let folder = folder();
     let (manifest, tlb) = (folder.join(MANIFEST_FILE), folder.join(TYPELIB_FILE));
-    let mut registry = HkcuClasses;
+    let mut registry = HkcuClasses::OWN;
     match command {
         "--register-com" => {
             // The constants the keys use are the ones the running class factory and the type
@@ -36,7 +36,7 @@ pub fn run(command: &str) -> Result<(), String> {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
             calc_com_host::write_type_library(&tlb)?;
-            match registration::register(&mut registry, &exe, &tlb, &manifest) {
+            match registration::register(&mut registry, &HkcuClasses::OTHER, &exe, &tlb, &manifest) {
                 Ok(written) => {
                     println!(
                         "registered {} (mode 1, per user): {} starts {}",
@@ -58,7 +58,7 @@ pub fn run(command: &str) -> Result<(), String> {
             }
         }
         "--unregister-com" => {
-            let removed = registration::unregister(&mut registry, &manifest)?;
+            let removed = registration::unregister(&mut registry, &HkcuClasses::OTHER, &manifest)?;
             if removed.is_empty() {
                 println!("{} was not registered; nothing removed", registration::PROG_ID);
             }

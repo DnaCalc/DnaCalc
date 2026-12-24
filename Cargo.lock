@@ -485,6 +485,7 @@ dependencies = [
  "calc-host",
  "calc-object-model",
  "calc-value",
+ "calc-xll-abi",
  "calc-xll-host",
  "calc-xml",
  "serde",
@@ -698,6 +699,7 @@ dependencies = [
 name = "calc-hosting-ffi"
 version = "0.1.0"
 dependencies = [
+ "calc-com-host",
  "calc-doc-model",
  "calc-ffi-formulas",
  "calc-ffi-functions",
@@ -708,6 +710,7 @@ dependencies = [
  "calc-macro-security",
  "calc-object-model",
  "calc-value",
+ "windows",
 ]
 
 [[package]]

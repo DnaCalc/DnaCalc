@@ -2623,6 +2623,91 @@ fn prepare_one(
                         pivot_cache = calc_host::pivot_cache_at(host, at);
                     }
                 }
+                ModelChange::InsertPivot { source, to } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Insert the PivotTable in a single workbook change"));
+                    }
+                    let source = grid_area(*source)?;
+                    let Some(to) = to else {
+                        let session = state.session();
+                        let plan = session.prepare_pivot_on_new_sheet(source, source.sheet(), &calc_host::PivotFields::default())
+                            .map_err(invalid)?;
+                        inserted = Some((Sheet::of(plan.sheet), plan.name));
+                        show = Some(plan.sheet);
+                        selection = Some(calc_host::Selection { active: Some(plan.at), areas: vec![GridArea::cell(plan.at)] });
+                        edits.extend(plan.edits);
+                        continue;
+                    };
+                    let to = cell(*to)?;
+                    let held = state.session();
+                    allowed(held.host(), GridArea::cell(to), calc_host::ProtectedEdit::Sheet)?;
+                    edits.extend(held.prepare_workbook_command(calc_host::WorkbookCommand::PivotCreateLayout {
+                        revision: held.host().revision().get(),
+                        source,
+                        destination: crate::pivot_facts::reference(held.host(), to)?,
+                        rows: Vec::new(),
+                        columns: Vec::new(),
+                        values: Vec::new(),
+                        pages: Vec::new(),
+                    }).map_err(refusal)?);
+                    areas.push(GridArea::cell(to));
+                }
+                ModelChange::ArrangePivot { at, arrangement } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Move the fields of a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let table = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
+                    allowed(held.host(), table.area, calc_host::ProtectedEdit::PivotFilter)?;
+                    let (rows, columns, pages, values) = crate::pivot_facts::axes(arrangement);
+                    edits.extend(held.prepare_workbook_command(calc_host::WorkbookCommand::PivotSetLayout {
+                        sheet: at.sheet(),
+                        revision: held.host().revision().get(),
+                        part: table.part.clone(),
+                        rows,
+                        columns,
+                        pages,
+                        values: Some(values),
+                    }).map_err(refusal)?);
+                    areas.push(table.area);
+                    pivot_cache = Some(table.cache_id);
+                }
+                ModelChange::ChangePivot { at, change } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Change a PivotTable in a single workbook change"));
+                    }
+                    let at = cell(*at)?;
+                    let held = state.session();
+                    let area = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?.area;
+                    allowed(held.host(), area, calc_host::ProtectedEdit::PivotFilter)?;
+                    edits.extend(crate::pivot_facts::change(held.host(), at, change)?);
+                    areas.push(area);
+                    pivot_cache = calc_host::pivot_cache_at(held.host(), at);
+                }
+                ModelChange::MovePivot { at, to } => {
+                    require_current_model(request, base.model)?;
+                    if request.changes.len() != 1 {
+                        return Err(invalid("Move the PivotTable in a single workbook change"));
+                    }
+                    let (at, to) = (cell(*at)?, cell(*to)?);
+                    let held = state.session();
+                    let table = crate::pivot_facts::table_at(held.host(), at).ok_or_else(|| invalid("Choose a cell inside the PivotTable"))?;
+                    allowed(held.host(), table.area, calc_host::ProtectedEdit::Sheet)?;
+                    allowed(held.host(), GridArea::cell(to), calc_host::ProtectedEdit::Sheet)?;
+                    edits.extend(held.prepare_workbook_command(calc_host::WorkbookCommand::PivotMove {
+                        sheet: at.sheet(),
+                        revision: held.host().revision().get(),
+                        part: table.part.clone(),
+                        destination: crate::pivot_facts::reference(held.host(), to)?,
+                    }).map_err(refusal)?);
+                    areas.push(table.area);
+                    areas.push(GridArea::cell(to));
+                    pivot_cache = Some(table.cache_id);
+                }
                 ModelChange::FilterPivot { at, field, shown } => {
                     require_current_model(request, base.model)?;
                     if request.changes.len() != 1 {
@@ -3385,6 +3470,7 @@ pub(crate) fn changes_sheets(batch: &Batch) -> bool {
             | ModelChange::InsertWorksheetAfter { .. }
             | ModelChange::CopySheet { .. }
             | ModelChange::ShowPivotDetail { .. }
+            | ModelChange::InsertPivot { to: None, .. }
             | ModelChange::MoveChart { .. }
             | ModelChange::InsertChartSheet { .. }
             | ModelChange::RenameSheet { .. }

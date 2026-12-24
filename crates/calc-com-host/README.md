@@ -1,7 +1,7 @@
 # Rust COM projection for the native host
 
 `calc-com-host` exposes the shared [object model](../../docs/architecture/OBJECT_MODEL.md)
-to Windows x64 COM clients. `WM_GETOBJECT` / `OBJID_NATIVEOM` returns the Window object;
+to COM clients on 64-bit and 32-bit Windows. The feature `xll` (the default) adds XLL and RTD add-ins and is 64-bit only. `WM_GETOBJECT` / `OBJID_NATIVEOM` returns the Window object;
 `Window.Application` reaches the application's supplied model. The projection implements
 COM identity, Automation conversion and the COM-owned Office services in Rust.
 
@@ -38,6 +38,12 @@ run 2026-11-14: these 29 tests pass, calcvba-udf 20/20 and X19 4/4 match Excel t
 Calc's page (codex-runs/om-acceptance-20261114/REPORT.md); the Excel-DNA and xlOil AppEvents
 page comparison has not run yet. Unsupported members return the descriptor-named 1004 refusal and record
 it through the supplied model; they do not read cached workbook answers.
+
+## In the client's own process
+
+`in_process` is what the exported functions of `dnacalc.dll` do (dc-nqe35): a class factory whose every
+`CreateInstance` makes an application, which ends when `Projection::when_unused` says that no client holds an
+object of it any more. `registration` writes and removes the per-user keys, for the library and for the program.
 
 ## Desktop Automation
 

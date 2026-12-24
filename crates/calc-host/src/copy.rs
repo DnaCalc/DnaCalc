@@ -1141,7 +1141,7 @@ pub(crate) fn shown_values_of_moved_rows(
 }
 
 /// A cut moves every reference to the moved cells, in formulas outside the source as well.
-fn move_outside_references(
+pub(crate) fn move_outside_references(
     host: &HostState,
     from: GridArea,
     to: GridArea,
@@ -1322,10 +1322,7 @@ fn copy_edits_from(
             cells: to.cell_count(),
         });
     }
-    if cut && let Some(mut edits) = crate::pivot::prepare_cut(host, from, to.first())? {
-        move_outside_references(host, from, to, source_model.definitions(), &mut edits);
-        return Ok(edits);
-    }
+    let pivot = if cut { crate::pivot::prepare_cut(host, from, to)? } else { None };
     // The legacy arrays that lie in the source whole, and those with only a part in it.
     let definitions = source_model.definitions();
     let mut legacy: Vec<ArrayFormula> = Vec::new();
@@ -1762,6 +1759,20 @@ fn copy_edits_from(
             transpose,
             &mut edits,
         )?;
+    }
+    // The pivot draws its own cells; the ordinary cut moves the others.
+    if let Some(moved) = pivot {
+        edits.retain(|edit| match edit {
+            CellEdit::Set { at, .. } => !moved.to.contains(*at),
+            CellEdit::SetFormat { at, .. } => !moved.to.contains(*at) && !moved.from.contains(*at),
+            CellEdit::Clear { area } => !moved.to.contains(area.first()),
+            _ => true,
+        });
+        let styled = |edits: &[CellEdit]| edits.iter().any(|edit| matches!(edit, CellEdit::Styles(_)));
+        if styled(&edits) && styled(&moved.edits) {
+            return Err(CopyRefusal::StyleDefinitionsChanged);
+        }
+        edits.splice(0..0, moved.edits);
     }
     Ok(edits)
 }
