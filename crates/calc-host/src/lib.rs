@@ -338,7 +338,7 @@ pub use calc_engine::{
     EvalSelection, ResultStamp,
 };
 pub use presentation_commands::{
-    AUTOFIT_CELLS, autofit_band_cells, autofit_cells, can_edit, prepare_notebook_link, prepare_notebook_order,
+    AUTOFIT_CELLS, autofit_band_cells, autofit_cells, can_edit, merge_counts, prepare_notebook_link, prepare_notebook_order,
 };
 
 pub use calc_engine::contract::{

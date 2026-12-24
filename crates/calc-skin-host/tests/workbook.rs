@@ -4367,6 +4367,23 @@ fn disjoint_autofit_checks_only_selected_bands_and_keeps_one_sample_budget() {
         let result = operator.ask(fit.request(), BUDGET).unwrap();
         assert_eq!(query::AutoFitContentsFor::decode(result).unwrap().body.samples.len(), samples);
     }
+    // It is one line, also when it wraps and holds several (Excel 16.0.20625, dc-l3q7i).
+    operator.commit(batch(5, vec![enter(at(8, 1), "two\nlines")])).unwrap();
+    operator.commit(format_cells(6, stamp(), vec![Area(at(8, 1), at(8, 1))],
+        CellFormatting { wrap: Some(true), ..Default::default() })).unwrap();
+    let fit = |area, rows| {
+        let result = operator.ask(query::AutoFitContentsFor { area, rows, bands: vec![] }.request(), BUDGET).unwrap();
+        query::AutoFitContentsFor::decode(result).unwrap().body.samples
+    };
+    let samples = fit(Area(at(8, 1), at(8, 3)), true);
+    assert_eq!(samples.iter().map(|s| (s.text.as_str(), s.wrap_width)).collect::<Vec<_>>(), [("two lines", None)]);
+    // Merged down one column, a text gives the column its width, and no row a height.
+    operator.commit(batch(7, vec![enter(at(10, 1), "down")])).unwrap();
+    operator.commit(format_cells(8, stamp(), vec![Area(at(10, 1), at(12, 1))],
+        CellFormatting { merge: Some(true), ..Default::default() })).unwrap();
+    for (rows, count) in [(true, 0), (false, 1)] {
+        assert_eq!(fit(Area(at(10, 1), at(12, 1)), rows).len(), count);
+    }
 }
 
 #[cfg_attr(not(target_arch = "wasm32"), test)]

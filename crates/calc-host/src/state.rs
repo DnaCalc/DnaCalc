@@ -292,6 +292,8 @@ pub struct HostState {
     /// [`HostState::vba_project`] reads and the save writes. It is kept apart from the authored
     /// revisions, so Undo and Redo of workbook edits leave it. `None`: the package's own.
     pub(crate) vba_project: Option<Arc<[u8]>>,
+    /// The state of the ActiveX controls that changed since the file was opened, by the part that holds it.
+    pub(crate) active_x: Arc<std::collections::BTreeMap<String, Vec<u8>>>,
 }
 
 pub(crate) fn next_command_scope() -> u64 {
@@ -816,6 +818,7 @@ impl HostState {
             editor: crate::Editor::Person,
             display_objects: None,
             vba_project: None,
+            active_x: Default::default(),
         };
         // The package's date system, the options' locale profile, and no clock until one is set:
         // NOW, TODAY and a date read without a year are refused.
@@ -846,6 +849,7 @@ impl HostState {
         host.book_protection = self.book_protection.clone();
         host.display_objects = self.display_objects;
         host.vba_project = self.vba_project.clone();
+        host.active_x = self.active_x.clone();
         host
     }
 
@@ -913,6 +917,12 @@ impl HostState {
     /// Borrows the workbook package and model as loaded at open.
     pub fn loaded(&self) -> &LoadedWorkbook {
         &self.loaded
+    }
+
+    /// The state of an ActiveX control that changed since the file was opened, as the save writes it to `part`
+    /// ([`calc_doc::SheetActiveXControl::data_part`]).
+    pub fn active_x_state(&self, part: &str) -> Option<&[u8]> {
+        self.active_x.get(part).map(Vec::as_slice)
     }
 
     /// The workbook's VBA project part as it now stands, an opaque blob for CalcVBA to read: the

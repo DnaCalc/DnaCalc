@@ -131,6 +131,8 @@ pub(crate) struct Edited {
     /// The workbook's VBA project as the host changed it since the load
     /// ([`DocumentSnapshot::with_vba_project`]); `None` keeps the package's part.
     vba_project: Option<Arc<[u8]>>,
+    /// The state of ActiveX controls that changed since the load, by the part that holds it.
+    active_x: Arc<BTreeMap<String, Vec<u8>>>,
     /// What the load repaired as Excel does ([`crate::LoadRepair`]); an edited save writes it.
     repairs: Vec<crate::LoadRepair>,
 }
@@ -183,6 +185,7 @@ impl DocumentSnapshot {
                 pivot_outputs: Default::default(),
                 custom_xml: Vec::new(),
                 vba_project: None,
+                active_x: Arc::default(),
                 repairs,
             }),
         }
@@ -227,6 +230,15 @@ impl DocumentSnapshot {
     pub fn with_vba_project(mut self, project: Option<Arc<[u8]>>) -> Self {
         if let Some(edit) = self.edit.as_mut() {
             edit.vba_project = project;
+        }
+        self
+    }
+
+    /// The state of the ActiveX controls that changed since the load, by the part that holds it
+    /// ([`crate::SheetActiveXControl::data_part`]). A part that the save drops with its sheet is left out.
+    pub fn with_active_x_states(mut self, states: Arc<BTreeMap<String, Vec<u8>>>) -> Self {
+        if let Some(edit) = self.edit.as_mut() {
+            edit.active_x = states;
         }
         self
     }
@@ -1526,6 +1538,11 @@ pub fn prepare_save(
                 detail: format!("the changed VBA project cannot be written: {detail}"),
             })?;
         changes.rewritten.insert(part.to_owned(), project.to_vec());
+    }
+    for (part, state) in snapshot.edit.iter().flat_map(|edit| edit.active_x.iter()) {
+        if package.part(part).is_some() && !changes.removed.contains(part) {
+            changes.rewritten.insert(part.clone(), state.clone());
+        }
     }
     let archive = package.archive();
     let mut new_content: BTreeMap<usize, Vec<u8>> = BTreeMap::new();

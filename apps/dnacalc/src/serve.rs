@@ -1657,7 +1657,7 @@ mod tests {
         owner.text(1, calc_skin_host::SKIN_HANDSHAKE).unwrap();
         owner.text(1, &format!("@1\u{2}{}", calc_skin_host::SKIN_HANDSHAKE)).unwrap();
         let addin = owner.desk.list().addins.remove(0);
-        assert_eq!(addin.features.commands, ["FillSquares", "OrdersEvent", "ShowOrders"]);
+        assert_eq!(addin.features.commands, ["FillSquares", "OrdersEvent", "ShowOrders", "ShowWeb", "WebEvent"]);
         let workbook = {
             let Some(Entry::Skin(skin, _)) = owner.conns[&1].channels.get(&1) else { panic!("a skin channel") };
             skin.host().workbook()

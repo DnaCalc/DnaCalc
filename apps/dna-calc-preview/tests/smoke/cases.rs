@@ -19813,11 +19813,17 @@ pub(crate) const PREVIEW_CASES: &[Case] = &[
             Action::Wait(Check::Value("[data-cell=B3] [data-dna-editor] textarea", "漢字")),
             Action::Keys("[data-cell=B3] [data-dna-editor] textarea", "\u{e007}"),
             Action::Wait(Check::Text("[data-cell=B3]", "漢字")),
+            // Right after an entry the text is for the next cell, while the editor of the last one is still there.
+            Action::Keys("grid", "7\u{e007}"),
+            Action::InsertText("", "=SUM(1,2,3)*2"),
+            Action::KeyChord("", "\u{e007}"),
+            Action::Wait(Check::Text("[data-cell=B5]", "12")),
         ],
         checks: &[
             Check::Text("[data-cell=B2]", "ét"),
             Check::Text("[data-cell=B3]", "漢字"),
-            Check::Value("name-box", "B4"),
+            Check::Text("[data-cell=B4]", "7"),
+            Check::Value("name-box", "B6"),
             Check::Js("nothing was written into the grid itself", "document.querySelector('.dna-sheet-ime').textContent === ''"),
         ],
     },

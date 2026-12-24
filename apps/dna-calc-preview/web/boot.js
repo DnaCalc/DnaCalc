@@ -20,10 +20,18 @@ try {
   const theme = localStorage.getItem("dna-theme");
   if (theme) document.documentElement.setAttribute("data-dna-theme", theme);
 } catch {}
+// A slow first start says what it waits for. A program has its files with it.
+if (!window.__dnacalcNative) {
+  setTimeout(() => {
+    const loading = document.getElementById("dna-classic-loading");
+    if (loading) loading.textContent = "Loading DNA Calc into your browser. The next start will be faster.";
+  }, 2500);
+}
 import("./dna-calc-preview-web.js")
   .then(glue => glue.default({ module_or_path: new URL("./dna-calc-preview-web_bg.wasm", import.meta.url) }))
   .catch(error => {
     window.__dnacalcPreviewFaults.push(String(error));
     const loading = document.getElementById("dna-classic-loading");
-    if (loading) loading.textContent = "Classic did not load.";
+    if (loading) loading.textContent = "DNA Calc did not load. Reload the page to try again.";
+    document.querySelector(".dna-loading-bar")?.remove();
   });
