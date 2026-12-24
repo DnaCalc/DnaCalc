@@ -1248,7 +1248,7 @@ pub fn accrint_kernel(
     // Excel 16.0.20625 (fc5, dc-j9k.665): a first interest date of serial 0, or a coupon date before
     // 1900 that the act/act basis or calc_method FALSE must read as a serial, is #NUM!; the other
     // bases count the calendar and answer.
-    if first == 0 || (pcd < 0 && matches!(basis_, DayCountBasis::ActualActual)) || (pcd <= 0 && !from_issue) {
+    if first == 0 || (pcd < 1 && matches!(basis_, DayCountBasis::ActualActual)) || (pcd <= 0 && !from_issue) {
         return Err(derr(WorksheetErrorCode::Num));
     }
     let anchor = accrint_grid_anchor(first, settlement, num_months, end_flag);

@@ -33,6 +33,10 @@
 //! read --func F` takes new readings of a pinned set's rows on this host's Excel (`witness.rs`,
 //! dc-ymjf.2 and dc-ymjf.3).
 //!
+//! `cargo xtask excel-hangs status | questions --not-on <Excel version> --out <set.json> | record --how <how>
+//! <answered set.json>` keeps the list of formulas that hang or end Excel, `crates/calc-func/excel-hangs.json`, with
+//! a reading for each Excel version they were asked on (`excel_hangs.rs`, dc-gev3i.2).
+//!
 //! `cargo xtask verdict --capture <file> --results <file> --evaluations <file> --out <file>
 //! [--evidence <record>] [--exact-target <excel build>,<channel>,<compatibility>,<numeric
 //! environment>]` judges a canonical CaptureRecord, result set and evaluation record through
@@ -220,6 +224,8 @@ mod workbook_fuzz;
 // `cells ask`: a list of formulas put to Excel and to this build (dc-gev3i).
 #[cfg(not(target_arch = "wasm32"))]
 mod cell_ask;
+#[cfg(not(target_arch = "wasm32"))]
+mod excel_hangs;
 // The question and answer of one formula in one workbook, with every way the service fails (dc-zqans).
 #[cfg(not(target_arch = "wasm32"))]
 mod cell_service;
@@ -270,6 +276,8 @@ fn main() -> ExitCode {
         Some((command, rest)) if command == "fuzz" => fuzz::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "cells" => cell_context::run(rest),
+        #[cfg(not(target_arch = "wasm32"))]
+        Some((command, rest)) if command == "excel-hangs" => excel_hangs::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
         Some((command, rest)) if command == "capture" => capture::run(rest),
         #[cfg(not(target_arch = "wasm32"))]
@@ -344,6 +352,8 @@ fn main() -> ExitCode {
             usages.push(vba_case::USAGE);
             #[cfg(not(target_arch = "wasm32"))]
             usages.push(fuzz::USAGE);
+            #[cfg(not(target_arch = "wasm32"))]
+            usages.push(excel_hangs::USAGE);
             eprintln!(
                 "xtask: unknown or missing command {args:?}\n{}",
                 usages.join("\n")

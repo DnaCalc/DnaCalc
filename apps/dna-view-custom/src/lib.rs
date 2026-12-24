@@ -101,6 +101,7 @@ impl View for Custom {
                 {print}
             </div>
         };
+        let shown: Vec<String> = areas.iter().map(|block| block.block.clone()).collect();
         MountedView {
             body: body.into_any(),
             locate: Box::new(move |selection| {
@@ -109,7 +110,7 @@ impl View for Custom {
                     .find(|located| *located != Located::Absent)
                     .unwrap_or(Located::Absent)
             }),
-            reveal: Box::new(|_| ()),
+            reveal: Box::new(move |target| shown.iter().for_each(|block| session.reveal_in(block, target))),
         }
     }
 }

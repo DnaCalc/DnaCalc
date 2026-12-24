@@ -362,9 +362,11 @@ impl AddinDesk {
         let mut books = self.books.borrow_mut();
         let entry = books.entry(&id)?;
         let AddinSummary { label, state, features, .. } = &entry.summary;
-        if *state != AddinState::Loaded || !features.commands.contains(&command) {
+        // An add-in that names one of its own commands need not write it as the list does.
+        let known = features.commands.iter().find(|known| known.eq_ignore_ascii_case(&command));
+        let Some(command) = known.filter(|_| *state == AddinState::Loaded).cloned() else {
             return Err(format!("{label} has no command {command} now."));
-        }
+        };
         entry.summary.error = None;
         books.asks.push_back(Ask::Run { id, command, workbook });
         drop(books);

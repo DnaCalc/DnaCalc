@@ -23,6 +23,7 @@ pub mod fill_lists;
 pub mod workbook_open;
 pub mod worksheet_menu;
 pub mod focus_cell;
+pub mod form_panes;
 pub mod formula_bar;
 pub mod live_tree;
 mod functions;
@@ -100,6 +101,7 @@ pub struct Registry {
     custom: Option<session::CustomView>,
     compositions: Vec<view::Composition>,
     block_panels: view::BlockPanels,
+    block_fits: view::BlockFits,
     block_docks: Vec<view::DockSpec>,
 }
 

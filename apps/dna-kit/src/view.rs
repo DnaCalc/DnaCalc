@@ -337,9 +337,13 @@ impl Composition {
 /// The panels that installed blocks offer, by block. A view that places the block may take one.
 pub(crate) type BlockPanels = Rc<std::cell::RefCell<Vec<(String, DockSpec)>>>;
 
+/// What installed stage blocks show of a large workbook, by block.
+pub(crate) type BlockFits = Rc<std::cell::RefCell<BTreeMap<String, BlockFit>>>;
+
 struct Composed {
     of: Composition,
     panels: BlockPanels,
+    fits: BlockFits,
 }
 
 impl View for Composed {
@@ -365,6 +369,11 @@ impl View for Composed {
 
     fn layout(&self) -> ViewLayout {
         self.of.layout
+    }
+
+    fn fit(&self, census: &Census) -> Fit {
+        let area = self.of.layout.stage.first().and_then(|block| self.fits.borrow().get(*block).copied());
+        area.map_or(Fit::Whole, |fit| fit(census))
     }
 
     fn dock(&self) -> Option<DockSpec> {
@@ -401,7 +410,11 @@ impl View for Composed {
                 };
                 session.located_in(&part, block, selection)
             }),
-            reveal: Box::new(|_| ()),
+            reveal: Box::new(move |target| {
+                if let Some(block) = area {
+                    session.reveal_in(block, target);
+                }
+            }),
         }
     }
 }
@@ -420,6 +433,10 @@ pub struct PartContext {
 pub type BlockMount = Rc<dyn Fn(PartContext) -> AnyView>;
 /// Where a selection is in a stage block.
 pub type BlockLocate = fn(&PartContext, &Selection) -> Located;
+/// Brings a target into view in a stage block.
+pub type BlockReveal = fn(Session, &calc_skin::Target);
+/// Whether a stage block shows the whole of a workbook with these counts.
+pub type BlockFit = fn(&Census) -> Fit;
 
 /// The blocks an application root has installed beside the kit's own page parts.
 #[derive(Clone)]
@@ -427,6 +444,7 @@ pub(crate) struct InstalledBlocks {
     pub(crate) specs: Blocks,
     pub(crate) mounts: BTreeMap<String, BlockMount>,
     pub(crate) locates: BTreeMap<String, BlockLocate>,
+    pub(crate) reveals: BTreeMap<String, BlockReveal>,
 }
 
 impl Default for InstalledBlocks {
@@ -435,6 +453,7 @@ impl Default for InstalledBlocks {
             specs: Blocks::standard(),
             mounts: BTreeMap::new(),
             locates: BTreeMap::new(),
+            reveals: BTreeMap::new(),
         };
         crate::dock::install_blocks(&mut blocks);
         crate::command_bar::install_blocks(&mut blocks);
@@ -510,7 +529,7 @@ impl crate::Registry {
     /// Registers a view that is a composition of installed blocks and holds no code of its own.
     pub fn compose(&mut self, composition: Composition) {
         self.compositions.push(composition);
-        self.view(Composed { of: composition, panels: self.block_panels.clone() });
+        self.view(Composed { of: composition, panels: self.block_panels.clone(), fits: self.block_fits.clone() });
     }
 
     /// Offers a panel with a stage block: a composition that places the block may name it as its own.
@@ -620,6 +639,18 @@ impl crate::Registry {
     pub fn block_locate(&mut self, block: &str, locate: BlockLocate) {
         assert!(self.blocks.specs.get(block).is_some(), "a place was registered for the unknown block {block}");
         self.blocks.locates.insert(block.to_owned(), locate);
+    }
+
+    /// Registers how a stage block brings a target into view. A block without it stays as it is.
+    pub fn block_reveal(&mut self, block: &str, reveal: BlockReveal) {
+        assert!(self.blocks.specs.get(block).is_some(), "a reveal was registered for the unknown block {block}");
+        self.blocks.reveals.insert(block.to_owned(), reveal);
+    }
+
+    /// Registers what a stage block shows of a large workbook. A block without it shows any workbook whole.
+    pub fn block_fit(&mut self, block: &str, fit: BlockFit) {
+        assert!(self.blocks.specs.get(block).is_some(), "a fit was registered for the unknown block {block}");
+        self.block_fits.borrow_mut().insert(block.to_owned(), fit);
     }
 
     pub fn blocks(&self) -> Blocks {

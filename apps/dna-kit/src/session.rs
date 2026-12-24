@@ -1832,6 +1832,14 @@ impl Session {
         locate.map_or(crate::Located::Absent, |locate| locate(part, selection))
     }
 
+    /// Brings a target into view in a stage block that registered how.
+    pub fn reveal_in(self, block: &str, target: &calc_skin::Target) {
+        let reveal = self.inner().blocks.borrow().reveals.get(block).copied();
+        if let Some(reveal) = reveal {
+            reveal(self, target);
+        }
+    }
+
     /// Every problem that keeps the page from mounting here, with the path to each. It is the check the
     /// command line runs, with this window's blocks and its running command table.
     pub fn page_faults(self, page: &calc_skin::Page) -> Vec<dna_skin_runtime::blocks::Fault> {

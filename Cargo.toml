@@ -15,6 +15,7 @@ members = [
     "crates/calc-glyphs",
     "crates/calc-grid-draw",
     "crates/calc-form-drawing",
+    "crates/calc-form-pane",
     "crates/calc-formula-kernel",
     "crates/calc-formula-host",
     "crates/calc-vba",

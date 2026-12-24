@@ -11329,6 +11329,52 @@ fn dc_sei2d__notes_become_comments_and_stay_so_in_the_file() {
     assert_eq!(shown(&host)[0].as_ref().unwrap().1.len(), 2);
 }
 
+/// RATE and HOUR are also functions: a formula that comes in the same batch as a name of that spelling reads
+/// the name, in any order.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_62ywo_a_formula_reads_a_name_that_its_own_batch_defines() {
+    let mut wrong = Vec::new();
+    for turned in [false, true] {
+        let (host, sheet) = workbook();
+        let connection = port(&host);
+        let at = |row, column| Key(sheet.0, sheet.1, row, column);
+        let define = |name: &str, formula: &str| Change::Model(ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::Define { name: name.into(), formula: formula.into(), comment: None },
+        });
+        let commit = |id, changes| {
+            let mut change = batch(id, changes);
+            change.base = Some(connection.ask(WorkbookQuery::Summary, BUDGET).unwrap().stamp.model);
+            connection.commit(change).unwrap();
+            while host.advance() {}
+        };
+        let mut check = |when: &str, wanted: &[(u32, u32, &str)]| {
+            for (row, column, want) in wanted {
+                let value = shown_text(&connection, at(*row, *column));
+                if value != *want {
+                    wrong.push(format!("turned {turned}, {when}, row {row} column {column}: {value}, not {want}"));
+                }
+            }
+        };
+        let mut changes = vec![
+            enter(at(1, 1), "40"), define("Rate", "=0.25"), define("Hour", "={1;2}"),
+            enter(at(1, 3), "=Rate*A1"), enter(at(2, 3), "=SUM(Rate,1)"), enter(at(1, 4), "=Hour*A1"), enter(at(3, 3), "=Rate"),
+        ];
+        if turned {
+            changes.reverse();
+        }
+        commit(1, changes);
+        check("entered", &[(1, 3, "10"), (2, 3, "1.25"), (1, 4, "40"), (2, 4, "80"), (3, 3, "0.25")]);
+        commit(2, vec![Change::Model(ModelChange::Name {
+            scope: NameScope::Workbook,
+            change: NameChange::SetFormula { name: "Rate".into(), formula: "=0.5".into(), comment: None },
+        })]);
+        check("changed", &[(1, 3, "20"), (2, 3, "1.5"), (3, 3, "0.5")]);
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The jobs list, a table in A4:H12 with a calculated column F, a list rule on C5:C12 and conditional formats on C5:C40,
 /// and what each change makes of it as in Excel 16.0.20625 (24 December 2026).
 #[test]
@@ -11689,14 +11735,11 @@ fn dc_1eqyi_a_page_binds_to_a_name_without_a_cell_and_changes_its_constant() {
         define("Rate", "=0.15"),
         define("Owner", "=\"Finance \"\"A\"\"\""),
         define("Hours", "=Sheet1!$A$1"),
+        define("Tax", "=Rate*100"),
+        enter(Key(sheet.0, sheet.1, 2, 1), "=Rate*A1"),
     ]);
     first.base = Some(revision());
     connection.commit(first).unwrap();
-    // In a change of its own: a formula entered in the same change as the name it reads gives #VALUE!, in a
-    // cell and in another name, and stays so (dc-62ywo).
-    let mut second = batch(2, vec![define("Tax", "=Rate*100"), enter(Key(sheet.0, sheet.1, 2, 1), "=Rate*A1")]);
-    second.base = Some(revision());
-    connection.commit(second).unwrap();
     connection.commit(batch(3, vec![bind(1, "Rate"), bind(2, "Owner"), bind(3, "Tax"), bind(4, "Hours")])).unwrap();
     while host.advance() {}
     let number = |value: f64| RawValue::Number { bits: value.to_bits() };
