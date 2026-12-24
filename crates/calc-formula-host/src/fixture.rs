@@ -20,6 +20,8 @@ pub(crate) struct Fixture {
     pub(crate) local_names: BTreeMap<String, String>,
     pub(crate) detached: bool,
     pub(crate) workbookless: bool,
+    /// Whether a cell without an input is empty, not unknown.
+    pub(crate) others_empty: bool,
 }
 
 impl Fixture {
@@ -323,8 +325,13 @@ impl ReferenceReader for TracingReader<'_> {
                 first.column() + u32::try_from(offset % width).expect("a column of the area");
             CellKey::new(first.sheet(), row, column).expect("a cell of the area")
         };
+        let others_empty = self.fixture.others_empty;
         let mut runs = Vec::new();
         let mut emit = |run: CellRun<'_>, start: u64| {
+            let run = match run {
+                CellRun::Missing(count) if others_empty => CellRun::Blank(count),
+                other => other,
+            };
             runs.push(ReadRun {
                 start: at(start),
                 cells: match run {

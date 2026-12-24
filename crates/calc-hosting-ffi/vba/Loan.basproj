@@ -1,0 +1,10 @@
+<Project Sdk="CalcVBA.Sdk/0.1.0">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <ProjectName>Loan</ProjectName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Module Include="Loan.bas" />
+    <Module Include="DnaCalc.bas" />
+  </ItemGroup>
+</Project>

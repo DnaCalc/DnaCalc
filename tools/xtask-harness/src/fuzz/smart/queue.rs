@@ -3,7 +3,7 @@
 
 use super::store::Visit;
 use smart_fuzz::hash64;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// What the queue knows of a function (`docs/fuzz/order.tsv`).
@@ -79,6 +79,16 @@ pub fn order(
     out.into_iter().map(|(_, function)| function.clone()).collect()
 }
 
+/// How long a function whose visit got no answer from Excel is left alone: the others come first.
+const ASIDE: f64 = 6.0;
+
+/// The functions whose last visit took Excel's time and got no answer, for the next [`ASIDE`] hours.
+pub fn set_aside(visits: &[Visit], now: &str) -> BTreeSet<String> {
+    let last: BTreeMap<&str, &Visit> = visits.iter().map(|visit| (visit.function.as_str(), visit)).collect();
+    let futile = |v: &&Visit| v.asked == 0 && v.excel_seconds > 0.0 && hours_between(&v.at, now) < ASIDE;
+    last.into_values().filter(futile).map(|v| v.function.clone()).collect()
+}
+
 /// The hours from one time to another, both as `2026-12-22T23:09:00Z`.
 fn hours_between(from: &str, to: &str) -> f64 {
     let hours = |text: &str| {
@@ -95,6 +105,18 @@ fn hours_between(from: &str, to: &str) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_function_whose_visit_got_no_answer_is_left_alone_for_some_hours() {
+        let visit = |at: &str, asked: usize| Visit {
+            function: "MODE".to_owned(), at: at.to_owned(), asked, excel_seconds: 9.0, ..Visit::default()
+        };
+        let mut visits = vec![visit("2026-12-23T10:00:00Z", 40), visit("2026-12-23T11:00:00Z", 0)];
+        assert_eq!(set_aside(&visits, "2026-12-23T16:00:00Z").len(), 1);
+        assert!(set_aside(&visits, "2026-12-23T17:00:00Z").is_empty());
+        visits.push(visit("2026-12-23T12:00:00Z", 128));
+        assert!(set_aside(&visits, "2026-12-23T13:00:00Z").is_empty());
+    }
 
     #[test]
     fn changed_code_and_news_from_relatives_go_first() {
