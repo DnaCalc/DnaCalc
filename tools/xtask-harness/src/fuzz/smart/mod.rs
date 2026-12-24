@@ -47,7 +47,7 @@ F is ~/function-fuzzer unless given; nothing is asked while a file PAUSE is in i
 (~/codex-runs/EXCEL-RESERVED unless given)";
 
 /// After this many missed deadlines within an hour nothing is asked until one of them is older than that: six close
-/// the service to everyone. A hang that is found takes three, so a run goes on after one and waits at the next sheet
+/// the service to everyone. A hang that is found takes four, so a run goes on after one and waits at the next sheet
 /// that misses its deadline.
 const MISSES: usize = 4;
 
@@ -241,10 +241,12 @@ fn run_visits(root: &Path, options: &Options) -> Result<(), String> {
             continue;
         }
         full = false;
-        let suspected = store.suspected().into_iter().filter(|f| misses + 2 <= MISSES && all.contains(f));
-        let order = queue::order(&all, &known, &store.visits(), &crate::accept::utc_now(), |file| source(root, file));
+        let (visits, now) = (store.visits(), crate::accept::utc_now());
+        let aside = queue::set_aside(&visits, &now);
+        let suspected = store.suspected().into_iter().filter(|f| misses + 3 <= MISSES && all.contains(f));
+        let order = queue::order(&all, &known, &visits, &now, |file| source(root, file));
         // Named functions are visited once; a run over all of them goes on with what is worth most.
-        let Some(function) = suspected.chain(order).find(|f| options.functions.is_empty() || !done.contains(f)) else { break };
+        let Some(function) = suspected.chain(order).find(|f| if options.functions.is_empty() { !aside.contains(f) } else { !done.contains(f) }) else { break };
         done.insert(function.clone());
         let spec = DomainSpec::for_function_with_hints(&function, &hints)?;
         let setting = Setting {

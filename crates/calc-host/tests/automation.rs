@@ -6683,6 +6683,53 @@ fn dc_piw0_10__q14_ids_and_names_are_not_reused_in_a_session_but_the_lowest_free
     assert_eq!(text(&model, &reopened, "Name"), "Table1");
 }
 
+/// `Shapes(n)` counts the drawing from its bottom to its top (Excel 16.0.20625, dc-jfzn3): objects made in the
+/// order oval, chart, rectangle, line are 1 to 4, over the form controls a file already holds, and so they are in the
+/// file opened again.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_jfzn3_shapes_are_counted_in_drawing_order() {
+    let names = |model: &WorkbookAutomation| {
+        let sheet = obj(invoke(model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        let shapes = obj(invoke(model, &sheet, "Shapes", vec![]).unwrap());
+        (1..=count(model, &shapes))
+            .map(|n| {
+                let shape = invoke_kind(model, &shapes, "Item", InvokeKind::Method, vec![AutoValue::I4(n)]);
+                let shape = obj(shape.unwrap());
+                assert_eq!(i4(model, &shape, "ZOrderPosition"), n);
+                text(model, &shape, "Name")
+            })
+            .collect::<Vec<_>>()
+    };
+    let controls = include_bytes!("../../calc-doc/tests/fixtures/drawing/form-controls.xlsx").to_vec();
+    for package in [blank_package(), controls] {
+        let session = HostSession::open(
+            Arc::new(MemorySource::new(package)),
+            &OpenPolicy::default(),
+            HostOptions::default(),
+        );
+        let (host, model) = setup_session(session.unwrap());
+        let held = names(&model);
+        let sheet = obj(invoke(&model, &model.application(), "ActiveSheet", vec![]).unwrap());
+        let shapes = obj(invoke(&model, &sheet, "Shapes", vec![]).unwrap());
+        let place = |left: f64| [left, 200.0, 40.0, 30.0].map(AutoValue::R8);
+        let add = |member: &str, first: Vec<AutoValue>, left: f64| {
+            let args = first.into_iter().chain(place(left)).collect();
+            let made = obj(invoke_kind(&model, &shapes, member, InvokeKind::Method, args).unwrap());
+            text(&model, &made, "Name")
+        };
+        let made = [
+            add("AddShape", vec![AutoValue::I4(9)], 10.0),
+            add("AddChart2", vec![AutoValue::I4(201), AutoValue::I4(51)], 60.0),
+            add("AddShape", vec![AutoValue::I4(1)], 110.0),
+            add("AddLine", vec![], 160.0),
+        ];
+        let all: Vec<_> = held.iter().cloned().chain(made).collect();
+        assert_eq!(names(&model), all);
+        assert_eq!(names(&reopen_formatting(&host)), all, "after save and reopen");
+    }
+}
+
 /// Q15 (excel-answers.md, run1 q15): every run Excel writes carries the machine's install/regional language
 /// (`a:rPr lang="en-ZA"` there), while `c:lang` stays en-US; defRPr carries no lang. The host's locale stands in
 /// for the machine's, `en-US` without one.
@@ -26232,6 +26279,35 @@ fn dc_xki2a__pivot_collection_refreshes_the_table_and_its_cache() {
         AutoValue::Empty
     ));
     assert!(matches!(cell_text(&model, "H9"), AutoValue::R8(738.)));
+}
+
+/// Excel 16.0.20625, dc-2y7n7 (fixtures/pivot/move): a macro moves a PivotTable with its report filters.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn dc_2y7n7__a_macro_moves_a_pivot_table_with_location_and_cut() {
+    let session = HostSession::open(
+        Arc::new(MemorySource::new(include_bytes!("fixtures/pivot/move/dc-2y7n7-pivot-location.xlsx").to_vec())),
+        &OpenPolicy::default(),
+        HostOptions::default(),
+    )
+    .unwrap();
+    let (_host, model) = setup_session(session);
+    let sheet = obj(invoke(&model, &worksheets(&model), "Item", vec![AutoValue::text("read")]).unwrap());
+    let pivot = obj(invoke_kind(&model, &sheet, "PivotTables", InvokeKind::Method, vec![AutoValue::text("P_read")]).unwrap());
+    let part = |name| obj(invoke(&model, &pivot, name, vec![]).unwrap());
+    let ranges = || ["TableRange1", "TableRange2"].map(|name| text(&model, &part(name), "Address"));
+    let put = |to: &str| invoke_kind(&model, &pivot, "Location", InvokeKind::Put, vec![AutoValue::text(to)]);
+    assert_eq!(ranges(), ["$A$5:$B$9", "$A$2:$B$9"]);
+    assert_eq!(text(&model, &pivot, "Location"), "");
+    assert_eq!(excel_error(put("'read'!R10C4")).0, 1004);
+    assert_eq!(ranges(), ["$A$5:$B$9", "$A$2:$B$9"]);
+    put("$D$10").unwrap();
+    assert_eq!(ranges(), ["$D$10:$E$14", "$D$7:$E$14"]);
+    put("$D$1").unwrap();
+    assert_eq!(ranges(), ["$D$4:$E$8", "$D$1:$E$8"]);
+    let to = AutoValue::Object(range(&model, "read!A2"));
+    invoke_kind(&model, &part("TableRange2"), "Cut", InvokeKind::Method, vec![to]).unwrap();
+    assert_eq!(ranges(), ["$A$5:$B$9", "$A$2:$B$9"]);
 }
 
 /// mvr1 finding 4 (dc-0qe7i): Excel's last cell and UsedRange take in a cell that holds only formatting, as Ctrl+End

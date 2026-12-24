@@ -15,8 +15,6 @@ const NOT_YET: &[&str] = &[
     // The Application's SheetChange is refused by name (dc-p89s2). The order of `Application` variables is tested
     // with SheetSelectionChange in calc-skin-host's `macro_pause.rs`.
     "OrderApplication",
-    // `ObjPtr` gives the address of the wrapper, and each read makes a new one.
-    "Pointers",
     // `Range.AddComment` is refused by name (dc-oxh8w).
     "CommentObject",
 ];
