@@ -214,6 +214,10 @@ namespace DnaCalc.Forms
         {
             // Beside Excel's program, where WebView2 would keep its files, nothing may be written.
             string folder = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DnaCalc", "HtmlPane");
+            // The native loader lies where the build puts it: runtimes\win-x64\native beside the .xll.
+            string system = Environment.Is64BitProcess ? "win-x64" : "win-x86";
+            string loader = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(ExcelDnaUtil.XllPath), "runtimes", system, "native");
+            if (System.IO.Directory.Exists(loader)) Microsoft.Web.WebView2.Core.CoreWebView2Environment.SetLoaderDllFolderPath(loader);
             var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null, folder);
             await _view.EnsureCoreWebView2Async(environment);
         }

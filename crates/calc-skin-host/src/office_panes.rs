@@ -166,7 +166,7 @@ fn answered(shared: &Rc<RefCell<State>>, id: SurfaceId, pane: &Rc<OpenPane>, req
                     None => return false,
                     // No page can measure the text.
                     Some(fit) => {
-                        answer = state.answer_pane(pane, |office, session| office.go_on(fit, Err(not_measured()), session));
+                        answer = state.answer_pane(pane, |office, session| office.go_on(fit, Err(not_measured("no page is there to measure it")), session));
                         continue;
                     }
                 }
@@ -179,8 +179,8 @@ fn answered(shared: &Rc<RefCell<State>>, id: SurfaceId, pane: &Rc<OpenPane>, req
     }
 }
 
-fn not_measured() -> AutoError {
-    AutoError::not_modelled("Range.AutoFit: the page could not measure this text", "dc-igr0p")
+fn not_measured(why: &str) -> AutoError {
+    AutoError::not_modelled(format!("Range.AutoFit of this text: {why}"), "dc-igr0p")
 }
 
 /// Have the page measure the text `fit` waits for. It comes back when no page can.
@@ -197,7 +197,8 @@ fn ask_sizes(state: &mut State, shared: &Rc<RefCell<State>>, id: SurfaceId, pane
             }
             let sizes: Result<Sizes, AutoError> = match outcome {
                 SurfaceOutcome::Answered(SurfaceAnswer::Service(ServiceOutcome::Fitted { sizes })) => Ok(sizes),
-                _ => Err(not_measured()),
+                SurfaceOutcome::Answered(SurfaceAnswer::Refused(Refusal::NotModelled { what, .. })) => Err(not_measured(&what)),
+                other => Err(not_measured(&format!("{other:?}"))),
             };
             let answer = shared.borrow_mut().answer_pane(&pane, |office, session| office.go_on(fit, sizes, session));
             if answered(&shared, id, &pane, request, answer) {

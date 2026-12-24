@@ -417,36 +417,56 @@ mod office {
         let addin = page.load("Probe.zip", PROBE);
         let pane = open(&page, &addin, "Show Task Pane");
         let text = |text: &str| json!({ "t": "text", "v": text });
-        let fit = |id: u64| json!({ "id": id, "request": json!({ "id": id, "request": { "AutomationBatch": {
+        let fit = |id: u64, table: &str| json!({ "id": id, "request": json!({ "id": id, "request": { "AutomationBatch": {
             "batch_id": id, "context": id, "final_release": true, "ops": [
                 { "op": "root", "name": "workbook", "out": 1 },
                 { "op": "get", "target": 1, "name": "worksheets", "out": 2 },
                 { "op": "call", "target": 2, "name": "getItem", "out": 3, "args": [text("Sheet1")] },
                 { "op": "call", "target": 3, "name": "getRange", "out": 4, "args": [text("A1")] },
-                { "op": "get", "target": 4, "name": "format", "out": 5 },
+                // What the sheet of a sample add-in has: a fill everywhere, a merged title in a large font, and a table.
+                { "op": "call", "target": 3, "name": "getRange", "out": 6 },
+                { "op": "get", "target": 6, "name": "format", "out": 7 },
+                { "op": "get", "target": 7, "name": "fill", "out": 8 },
+                { "op": "set", "target": 8, "name": "color", "value": text("white") },
+                { "op": "call", "target": 3, "name": "getRange", "out": 9, "args": [text("B4:D4")] },
+                { "op": "set", "target": 9, "name": "values", "value": text("Title") },
+                { "op": "call", "target": 9, "name": "merge", "args": [{ "t": "bool", "v": false }] },
+                { "op": "get", "target": 9, "name": "format", "out": 10 },
+                { "op": "get", "target": 10, "name": "font", "out": 11 },
+                { "op": "set", "target": 11, "name": "size", "value": { "t": "i4", "v": 30 } },
+                { "op": "set", "target": 11, "name": "name", "value": text("Corbel") },
+                { "op": "get", "target": 1, "name": "tables", "out": 12 },
+                { "op": "call", "target": 12, "name": "add", "out": 13, "args": [text(table), { "t": "bool", "v": true }] },
+                { "op": "call", "target": 3, "name": "getUsedRange", "out": 14 },
+                { "op": "call", "target": 14, "name": "getEntireColumn", "out": 15 },
+                { "op": "get", "target": 15, "name": "format", "out": 5 },
                 { "op": "call", "target": 5, "name": "autofitColumns" },
                 { "op": "set", "target": 4, "name": "values", "value": { "t": "i4", "v": 21 } },
             ],
         } } }).to_string() });
         let sizes = SurfaceAnswer::Service(ServiceOutcome::Fitted { sizes: vec![(1, 20.0)] });
         let unmeasured = SurfaceAnswer::Refused(Refusal::StaleSelection);
-        for (first, answer, code) in [(5, sizes, None), (7, unmeasured, Some("ApiNotFound"))] {
+        for (first, table, answer, code) in [(5, "Sheet1!B6:C6", sizes, None), (7, "Sheet1!F6:G6", unmeasured, Some("ApiNotFound"))] {
             page.enter(1, "1");
             page.enter(2, "2");
             told(&page);
-            say(&page, &pane, fit(first)).unwrap();
+            say(&page, &pane, fit(first, table)).unwrap();
             // What the frame asks for meanwhile waits too.
             say(&page, &pane, batch(first + 1, "A2", 8)).unwrap();
             let asked = told(&page);
-            let [SurfaceMessage::Open(asked)] = asked.as_slice() else { panic!("{asked:?}") };
-            assert!(matches!(asked.body, SurfaceBody::Service(Service::FitContents { rows: false, .. })), "{asked:?}");
+            let [SurfaceMessage::Open(asked), ..] = asked.as_slice() else { panic!("{asked:?}") };
+            let SurfaceBody::Service(Service::FitContents { area, rows: false, .. }) = asked.body else { panic!("{asked:?}") };
+            let contents = calc_skin::query::AutoFitContentsFor { area, rows: false, bands: Vec::new() };
+            let budget = Budget { cells: 65_536, ..BUDGET };
+            let contents = calc_skin::query::AutoFitContentsFor::decode(page.port.ask(contents.request(), budget).unwrap()).unwrap();
+            assert!(contents.body.samples.iter().any(|sample| sample.text == "Column1"), "{contents:?}");
             assert_eq!((page.shown(1), page.shown(2)), ("1".into(), "2".into()));
             let SurfaceRequest { id, incarnation, revision, .. } = *asked;
             page.port.handle(Packet {
                 envelope: Envelope::new(1, Message::WorkbookRequest(R::AnswerSurface { id, incarnation, revision, answer })),
                 bytes: None,
             });
-            let heard = posts(&page);
+            let heard: Vec<_> = posts(&page).into_iter().filter(|post| post["id"].is_u64()).collect();
             assert_eq!((heard[0]["id"].clone(), heard[1]["id"].clone()), (json!(first), json!(first + 1)));
             let reply: serde_json::Value = serde_json::from_str(heard[0]["reply"].as_str().unwrap()).unwrap();
             assert_eq!(reply["Reply"]["reply"]["AutomationBatch"]["error"]["code"].as_str(), code, "{reply}");

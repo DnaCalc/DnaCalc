@@ -876,7 +876,10 @@ fn an_add_in_page_builds_formats_and_reads_a_table() {
             same("format", [fill.color, font.bold, font.color, line.style], ["#FFC000", true, "#FFFFFF", "Continuous"]);
         });
         await Excel.run(async ctx => {
-            ctx.workbook.worksheets.add("My list");
+            ctx.workbook.worksheets.add("My list").getRange().format.fill.color = "white";
+            const single = ctx.workbook.tables.add("'My list'!F6:F6", true);
+            single.getHeaderRowRange().values = [["Agent"]];
+            single.rows.add(null, [["Dee"]]);
             const table = ctx.workbook.tables.add("'My list'!B6:C6", true);
             table.name = "People";
             table.getHeaderRowRange().values = [["Name", "Age"]];

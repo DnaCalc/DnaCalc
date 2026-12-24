@@ -183,6 +183,7 @@ impl<M: ObjectModel> Executor<M> {
             ("Workbook", Call, "getSelectedRange", []) => self.window(target, "Selection"),
             ("Workbook", Call, "getActiveCell", []) => self.window(target, "ActiveCell"),
 
+            ("Worksheet", Call, "getRange", []) => self.get(target, "Cells", vec![]),
             ("Worksheet", Call, "getRangeByIndexes", [row, column, rows, columns]) => (|| {
                 self.get(
                     target,

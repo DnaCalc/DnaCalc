@@ -407,7 +407,15 @@
   const Office = {
     HostType: names(["Word", "Excel", "PowerPoint", "Outlook", "OneNote", "Project", "Access"]),
     PlatformType: names(["PC", "OfficeOnline", "Mac", "iOS", "Android", "Universal"]),
-    async onReady(cb) { await root.__dnaOfficeReady; const info = { ...HOST }; return cb ? cb(info) : info; },
+    async onReady(cb) {
+      await root.__dnaOfficeReady;
+      // The callback finds the page's elements, also when its script stands before them.
+      if (root.document?.readyState === "loading") {
+        await new Promise(resolve => root.document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+      }
+      const info = { ...HOST };
+      return cb ? cb(info) : info;
+    },
     actions: { associate(name, fn) { actions.set(name, fn); }, _run(name, ev) { return actions.get(name)(ev); } },
     EventType,
     context: { ...HOST, ui: {
