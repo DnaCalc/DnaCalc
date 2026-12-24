@@ -59,22 +59,38 @@ impl NumericTargetId {
     }
 }
 
-/// How numbers are calculated (plan section 5.1). `Fast`, the default everywhere, is the portable
-/// deterministic policy; `Exact` reproduces one selected Excel target and is chosen deliberately.
+/// A software model of how one maker's processors answer the four x87 instructions whose last bit
+/// the manuals leave open (`F2XM1`, `FYL2X`, `FPATAN`, `FPTAN`). The other operations have the same
+/// bits on every processor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ProcessorModel {
+    /// Intel's processors.
+    Intel,
+    /// AMD's processors.
+    Amd,
+}
+
+/// How numbers are calculated (plan section 5.1). `Fast`, the default everywhere, is the build's
+/// own arithmetic: on x86 the machine's processor, as Excel uses it. `Model` is Excel on another
+/// maker's processor, with the same bits on every machine. `Exact` reproduces one selected Excel
+/// target. `Model` and `Exact` are chosen deliberately.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum NumericMode {
-    /// The default portable, deterministic numeric policy.
+    /// The default numeric policy.
     #[default]
     Fast,
+    /// `Fast` with the four open x87 instructions answered by a software model, also on a machine
+    /// of that maker.
+    Model(ProcessorModel),
     /// The numeric policy for the specified Excel target.
     Exact(NumericTargetId),
 }
 
 impl NumericMode {
-    /// The Exact target, or `None` under Fast.
+    /// The Exact target, or `None` under the other modes.
     pub fn target(&self) -> Option<&NumericTargetId> {
         match self {
-            Self::Fast => None,
+            Self::Fast | Self::Model(_) => None,
             Self::Exact(target) => Some(target),
         }
     }
