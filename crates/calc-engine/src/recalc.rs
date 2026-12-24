@@ -3418,7 +3418,6 @@ pub fn publish_ready(
         }
         state.contract.satisfy(node, stamp, work.pass);
         work.early_published.insert(node, result.shared_stamp().cloned());
-        state.cached_arrays.remove(at);
         if let Some(volatile) = result
             .stamp()
             .and_then(|stamp| stamp.reads.udf_volatility)
@@ -3631,7 +3630,6 @@ pub fn finish(
                 .set_name_bindings(node, stamp.reads.names.clone());
         }
         state.contract.satisfy(node, result.stamp(), work.pass);
-        state.cached_arrays.remove(at);
         if let Some(volatile) = result
             .stamp()
             .and_then(|stamp| stamp.reads.udf_volatility)

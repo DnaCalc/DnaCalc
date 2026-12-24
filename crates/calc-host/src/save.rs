@@ -219,8 +219,9 @@ pub(crate) fn cached(value: &calc_value::CalcValue) -> Option<CachedValue> {
 /// is saved with that value as its cached value, a newer error (#SPILL!, #CALC!) with its value
 /// metadata. Manual XML Save(false) retains unchanged scalar caches even when dirty, with
 /// ca=1, calcCompleted=0 and calcOnSave=0. Re-entry and dirty array topology never inherit
-/// such caches. Other profiles keep current calculated values only; omitted values are left
-/// for Excel to calculate when it opens the package. An array formula's anchor
+/// such caches. Other profiles keep current calculated values, and the file's own value, with ca=1,
+/// of an unchanged scalar formula whose calculation was refused; omitted values are left for Excel
+/// to calculate when it opens the package. An array formula's anchor
 /// whose result stands is saved with the area its result fills as its `ref` (its spill range, a
 /// legacy array's area, or the anchor alone for a single value or #SPILL!), and each cell of that
 /// area beside the anchor with the value the result shows there. Rows and columns inserted or
@@ -439,18 +440,39 @@ pub(crate) fn prepare_image(
                 continue;
             }
             let dirty = stale.binary_search(&at).is_ok();
-            if cache_policy == SaveCachePolicy::PreservePermittedCaches
-                && definitions.array(at).is_none()
-                && engine.spill(at).is_none()
-            {
-                if engine.permitted_cache(at).is_none()
-                    && let Some(cache) = engine.refused_file_cache(at)
-                {
-                    values.insert(at, cache.value().clone());
+            // A formula that DNA Calc can't calculate (a cube without its connection, an add-in's function) keeps the
+            // value its file held, marked to be calculated again: leaving it out would lose the value for good. So
+            // does one that no calculation has reached since the open.
+            if let Some(array) = engine.uncalculated_file_array(at) {
+                if definitions.array(at).is_some_and(|held| held.area() == array.area()) {
+                    for row in array.area().first().row()..=array.area().last().row() {
+                        for column in array.area().first().column()..=array.area().last().column() {
+                            if let Ok(member) = CellKey::new(at.sheet(), row, column)
+                                && let Some(value) = cached(&array.value_at(member))
+                            {
+                                values.insert(member, value);
+                            }
+                        }
+                    }
+                    spills.insert(at, array.area());
                     dirty_caches.insert(at);
-                    continue;
                 }
-                if let Some(result) = engine.permitted_cache(at) {
+                continue;
+            }
+            if definitions.array(at).is_none()
+                && engine.spill(at).is_none()
+                && engine.permitted_cache(at).is_none()
+                && let Some(cache) = engine.refused_file_cache(at)
+            {
+                values.insert(at, cache.value().clone());
+                dirty_caches.insert(at);
+                continue;
+            }
+            if definitions.array(at).is_none() && engine.spill(at).is_none() {
+                if let Some(result) = engine.permitted_cache(at).filter(|result| {
+                    cache_policy == SaveCachePolicy::PreservePermittedCaches
+                        || matches!(result, FormulaResult::FileCached(_))
+                }) {
                     let cache = match result {
                         FormulaResult::Calculated { value, .. } => cached(value),
                         FormulaResult::FileCached(cache) => Some(cache.value().clone()),

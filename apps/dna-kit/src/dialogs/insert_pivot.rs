@@ -75,9 +75,11 @@ pub static FAMILY: Family = Family {
         let Some(book) = session.summary() else { return Live::Loading };
         let sheets = sheets(&book);
         let name = sheets.iter().find(|(sheet, _)| *sheet == target.sheet).map(|(_, name)| quoted_sheet(name)).unwrap_or_default();
-        // A range that was selected stays as it is.
+        // A range that was selected stays as it is, and a cell of a table gives the table's name.
         let area = if one { area } else { Some(target.areas[0]) };
-        state.set_text(RANGE, area.map(|area| format!("{name}!{}", super::absolute_area(area))).unwrap_or_default());
+        let table = super::table_design::selected_table(session).filter(|_| one);
+        let range = || area.map(|area| format!("{name}!{}", super::absolute_area(area))).unwrap_or_default();
+        state.set_text(RANGE, table.map_or_else(range, |table| table.name));
         state.set_choice(PLACE, NEW);
         state.set_text(SHEETS, listed(sheets));
         Live::Ready(())
