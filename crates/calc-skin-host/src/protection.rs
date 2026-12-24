@@ -44,6 +44,13 @@ impl Connection {
 }
 
 impl Connection {
+    /// The held password, whoever it was for: a file that opens has no operation to name it.
+    pub(crate) fn take_open_password(&self) -> Option<String> {
+        self.local.borrow_mut().secret.take().map(|(_, Secret(password))| password)
+    }
+}
+
+impl Connection {
     /// Refuses a person cells that the protection of their sheet does not let them select.
     pub(crate) fn may_select(&self, state: &State, target: &SourceRef) -> Result<(), Refusal> {
         if !matches!(self.origin, Origin::User { .. }) || target.object_names().is_some() {

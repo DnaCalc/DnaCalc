@@ -187,7 +187,8 @@ pub enum Refusal {
         id: crate::SurfaceId,
         why: crate::SurfaceFault,
     },
-    /// The sheet or the workbook's structure is protected with a password, and none came. Nothing changed.
+    /// The sheet or the workbook's structure is protected with a password, or a file needs one to open, and none
+    /// came. Nothing changed.
     PasswordNeeded,
     /// The password is not the one it is protected with. Nothing changed.
     WrongPassword,

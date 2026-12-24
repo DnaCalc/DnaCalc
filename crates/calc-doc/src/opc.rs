@@ -164,6 +164,8 @@ impl Relationships {
 pub struct Package {
     /// The validated original package when this is a converted XLSB view.
     original_binary: Option<Arc<Package>>,
+    /// The password and key of a package that came out of an encrypted workbook.
+    encryption: Option<crate::encryption::Encryption>,
     source: Arc<dyn PackageRead>,
     archive: Archive,
     parts: Vec<Part>,
@@ -232,6 +234,15 @@ impl Package {
         self
     }
 
+    pub(crate) fn with_encryption(mut self, encryption: Option<crate::encryption::Encryption>) -> Self {
+        self.encryption = encryption;
+        self
+    }
+
+    pub(crate) fn encryption(&self) -> Option<&crate::encryption::Encryption> {
+        self.encryption.as_ref()
+    }
+
     pub(crate) fn original_binary(&self) -> Option<&Arc<Package>> {
         self.original_binary.as_ref()
     }
@@ -247,6 +258,7 @@ impl Package {
         let archive = zip::read_archive(source.as_ref(), &policy.package)?;
         let mut package = Package {
             original_binary: None,
+            encryption: None,
             source,
             archive,
             parts: Vec::new(),

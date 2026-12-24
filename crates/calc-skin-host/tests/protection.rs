@@ -788,3 +788,30 @@ fn dc_x8cb5__ranges_of_a_protected_sheet_open_to_everyone_or_with_their_password
     change(Some("Totals"), None, None).unwrap();
     assert_eq!(ranges(&page), [EditRange { name: "Costs".into(), areas: vec![area(5, 2, 5)], password: false, open: true }]);
 }
+
+/// A file saved with a password to open: the host asks for the password, refuses another one, and opens with it.
+#[cfg_attr(not(target_arch = "wasm32"), test)]
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+fn a_file_with_a_password_opens_with_the_held_one() {
+    const FILE: &[u8] = include_bytes!("../../calc-doc/tests/fixtures/encrypted/agile.xlsx");
+    let page = Page::open(blank_package());
+    let open = |password: Option<&str>| {
+        if let Some(password) = password {
+            page.request(WorkbookRequest::HoldSecret, Some(password.as_bytes().to_vec()));
+        }
+        page.request(WorkbookRequest::Open { name: "Secret.xlsx".into() }, Some(FILE.to_vec())).0
+    };
+    assert_eq!(open(None), Message::Failure(Refusal::PasswordNeeded));
+    assert_eq!(open(Some("password")), Message::Failure(WRONG));
+    // The refused password isn't kept for the next try.
+    assert_eq!(open(None), Message::Failure(Refusal::PasswordNeeded));
+    assert!(matches!(open(Some("p\u{e4}ssw\u{f6}rd")), Message::WorkbookReply(WorkbookReply::Stamp(_))));
+    // The copy the page downloads needs the password too.
+    let (_, copy) = page.request(WorkbookRequest::SaveCopy { workbook: page.book().stamp.workbook }, None);
+    let copy = copy.expect("a copy");
+    let source = std::sync::Arc::new(calc_host::MemorySource::new(copy));
+    assert_eq!(
+        calc_host::HostState::open(source, &calc_host::OpenPolicy::default(), calc_host::HostOptions::default()).err(),
+        Some(calc_host::OpenFailure::Package(calc_host::OpenError::PasswordRequired))
+    );
+}
