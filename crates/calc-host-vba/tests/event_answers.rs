@@ -15,8 +15,6 @@ const NOT_YET: &[&str] = &[
     // The Application's SheetChange is refused by name (dc-p89s2). The order of `Application` variables is tested
     // with SheetSelectionChange in calc-skin-host's `macro_pause.rs`.
     "OrderApplication",
-    // `Range.AddComment` is refused by name (dc-oxh8w).
-    "CommentObject",
     // CalcForms' controls are VBA objects: a variable set again to the same button hears it last, and Excel's
     // MSForms gives it its old place.
     "VisForms2.AskTwoButtons",

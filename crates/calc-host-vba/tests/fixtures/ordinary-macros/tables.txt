@@ -1,0 +1,52 @@
+# sort_method | Large nut/Long bolt
+Call Seed: Range("A1:E6").Sort Key1:=Range("B1"), Order1:=xlDescending, Header:=xlYes
+r = Range("A2").Value & "/" & Range("A6").Value
+# sort_object | Large nut/Long bolt
+Seed
+With ActiveWorkbook.Worksheets("Data").Sort
+.SortFields.Clear
+.SortFields.Add2 Key:=Range("B2:B6"), SortOn:=xlSortOnValues, Order:=xlDescending, DataOption:=xlSortNormal
+.SetRange Range("A1:E6")
+.Header = xlYes
+.MatchCase = False
+.Orientation = xlTopToBottom
+.SortMethod = xlPinYin
+.Apply
+End With
+r = Range("A2").Value & "/" & Range("A6").Value
+# autofilter | True/2
+Call Seed: Range("A1:E6").AutoFilter Field:=5, Criteria1:="North"
+r = ActiveSheet.AutoFilterMode & "/" & Range("A2:A6").SpecialCells(xlCellTypeVisible).Count
+# autofilter_filters | True/=North
+Call Seed: Range("A1:E6").AutoFilter Field:=5, Criteria1:="North"
+r = ActiveSheet.AutoFilter.Filters(5).On & "/" & ActiveSheet.AutoFilter.Filters(5).Criteria1
+# autofilter_values | 3
+Call Seed: Range("A1:E6").AutoFilter Field:=1, Criteria1:=Array("Small bolt", "Long bolt", "Large nut"), Operator:=xlFilterValues
+r = Range("A2:A6").SpecialCells(xlCellTypeVisible).Count
+# table_add | Table1/5/$A$2:$E$6
+Call Seed: Dim lo As ListObject: Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1").CurrentRegion, , xlYes): r = lo.Name & "/" & lo.ListRows.Count & "/" & lo.DataBodyRange.Address
+# table_rename_total | 19
+Call Seed: With ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes)
+.Name = "Parts": .ShowTotals = True: .ListColumns("Qty").TotalsCalculation = xlTotalsCalculationSum: r = .TotalsRowRange.Cells(1, 2).Value
+End With
+# table_columnrange | $B$1:$B$6/$B$2:$B$6
+Call Seed: With ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes)
+r = .ListColumns(2).Range.Address & "/" & .ListColumns("Qty").DataBodyRange.Address
+End With
+# table_addrow | 6/New
+Call Seed: Dim lo As ListObject, lr As ListRow: Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes): Set lr = lo.ListRows.Add: lr.Range(1, 1).Value = "New": r = lo.ListRows.Count & "/" & Range("A7").Value
+# table_resize | $A$1:$E$8
+Call Seed: Dim lo: Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes): lo.Resize Range("A1:E8"): r = lo.Range.Address
+# table_structref | 19
+Call Seed: ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes).Name = "Parts": r = WorksheetFunction.Sum(Range("Parts[Qty]"))
+# table_filter | True
+Call Seed: Dim lo: Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes): lo.Range.AutoFilter Field:=5, Criteria1:="West": r = Rows(4).Hidden: lo.AutoFilter.ShowAllData
+# table_sort | Large nut
+Call Seed: Dim lo: Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes)
+lo.Sort.SortFields.Clear: lo.Sort.SortFields.Add Key:=lo.ListColumns(2).Range, Order:=xlDescending
+With lo.Sort
+.Header = xlYes: .Apply
+End With
+r = Range("A2").Value
+# table_insertRowRange | True
+Call Seed: Dim lo: Set lo = ActiveSheet.ListObjects.Add(xlSrcRange, Range("A1:E6"), , xlYes): r = lo.InsertRowRange Is Nothing

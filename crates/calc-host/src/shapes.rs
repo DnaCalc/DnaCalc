@@ -130,6 +130,27 @@ pub enum ShapeChange {
         /// The replacement text.
         text: String,
     },
+    /// Assign the macro a click runs, as the file states it (`[0]!Name`), or take it away.
+    Macro {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The macro, or none.
+        name: Option<String>,
+    },
+    /// Replace how the text stands in the shape: its insets, alignment and font.
+    Body {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The replacement text formatting.
+        body: Box<calc_doc_model::ShapeBody>,
+    },
+    /// Whether the shape moves and sizes with cells: `None` or `twoCell`, `oneCell` (moves only), `absolute` (neither).
+    EditAs {
+        /// The drawing object ID on this sheet.
+        id: u32,
+        /// The anchor's `editAs`.
+        edit_as: Option<String>,
+    },
     /// Replace the shape’s interior fill.
     Fill {
         /// The drawing object ID on this sheet.
@@ -413,9 +434,7 @@ fn base_name(kind: ShapeKind, geometry: &str) -> &'static str {
         (ShapeKind::TextBox, _) => "TextBox",
         (ShapeKind::Connector, "line") => "Straight Connector",
         (ShapeKind::Connector, _) => "Straight Arrow Connector",
-        (_, "ellipse") => "Oval",
-        (_, "roundRect") => "Rectangle: Rounded Corners",
-        _ => "Rectangle",
+        (_, preset) => crate::automation::auto_shape_name(preset),
     }
 }
 
@@ -1575,6 +1594,24 @@ pub(crate) fn prepare(
             if text.is_empty() {
                 shapes[index].text = None;
             }
+        }
+        ShapeChange::Macro { id, name } => {
+            let index = find_editable(&shapes, id, true)?;
+            shapes[index].macro_name = name;
+        }
+        ShapeChange::Body { id, body } => {
+            let index = find_editable(&shapes, id, false)?;
+            if originals.holds(&shapes[index]) {
+                return Err(refusal("The font and margins of a shape the file holds are kept as the file states them"));
+            }
+            shapes[index].body = *body;
+        }
+        ShapeChange::EditAs { id, edit_as } => {
+            let index = find_editable(&shapes, id, false)?;
+            if originals.holds(&shapes[index]) {
+                return Err(refusal("The placement of a shape the file holds is kept as the file states it"));
+            }
+            shapes[index].edit_as = edit_as;
         }
         ShapeChange::Fill { id, fill } => {
             let index = find_editable(&shapes, id, false)?;

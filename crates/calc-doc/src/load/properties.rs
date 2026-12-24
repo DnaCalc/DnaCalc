@@ -134,6 +134,20 @@ impl LoadedWorkbook {
     }
 }
 
+impl LoadedWorkbook {
+    /// Whether the opened file has custom views.
+    pub fn has_custom_views(&self) -> bool {
+        children(&self.package, &self.workbook_part)
+            .is_ok_and(|parts| parts.iter().any(|child| child.element.name.local.as_str() == "customWorkbookViews"))
+    }
+
+    /// Whether the opened file has query tables on the sheet, outside its tables.
+    pub fn has_query_tables(&self, sheet: calc_doc_model::value::SheetId) -> bool {
+        self.sheet(sheet).and_then(|sheet| self.package.relationships_of(Some(sheet.part().name())))
+            .is_some_and(|relationships| relationships.items().iter().any(|item| item.kind.ends_with("/queryTable")))
+    }
+}
+
 fn children(package: &Package, part: &str) -> Result<Vec<Child>, PropertiesError> {
     let xml = package.read_xml(part).map_err(PropertiesError::Part)?;
     let mut reader = xml.reader();

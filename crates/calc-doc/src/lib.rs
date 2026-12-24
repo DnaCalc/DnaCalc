@@ -154,7 +154,7 @@ pub use save::file_form::{
 pub use save::{
     ActiveXChanges, ActiveXPlace, DocumentSnapshot, SaveFormat, SavePlan, SavePolicy, SaveReceipt, SaveRefusal, SaveRelocation, SaveViews,
     SheetProtectionSave, SpreadsheetFormat, StructuralEdits, WriteError, conditional_rule,
-    merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, new_visual_rule, BarFill, VisualRule, VisualThreshold, prepare_save,
+    merge_template_sheets, new_archive, new_condition_rule, new_conditional_rule, new_visual_rule, BarFill, VisualRule, VisualThreshold, icon_count, prepare_save,
     rename_template_sheet, write,
 };
 pub use session::{

@@ -531,6 +531,8 @@ pub struct MacroHistory {
 pub struct HostSession {
     pub(crate) workbook_events: crate::events::WorkbookEventState,
     file_location: Option<String>,
+    /// The content that is in the workbook's file (`Workbook.Saved`). `None` after `Saved = False`.
+    saved: Option<calc_doc_model::AuthoredRevision>,
     recalc_budget: WorkBudget,
     pub(crate) host: HostState,
     sheet_keys: BTreeSet<crate::SheetKey>,
@@ -825,6 +827,14 @@ impl HostSession {
     pub fn file_location(&self) -> Option<&str> {
         self.file_location.as_deref()
     }
+    /// Whether the workbook has no changes that its file does not have (`Workbook.Saved`).
+    pub fn is_saved(&self) -> bool {
+        self.saved == Some(self.host.revision())
+    }
+    /// Take the workbook as it is now as saved, or as having changes.
+    pub fn set_saved(&mut self, saved: bool) {
+        self.saved = saved.then(|| self.host.revision());
+    }
     /// Returns the supplied native location, or the workbook name when no location was supplied.
     pub fn file_full_name(&self) -> &str {
         self.file_location.as_deref().unwrap_or_else(|| {
@@ -842,6 +852,7 @@ impl HostSession {
         HostSession {
             workbook_events: crate::events::WorkbookEventState::default(),
             file_location: None,
+            saved: Some(host.loaded().model().revision()),
             recalc_budget: WorkBudget::UNLIMITED,
             sheet_keys: host.sheets().iter().map(|s| s.key()).collect(),
             host,
@@ -2928,6 +2939,18 @@ impl HostSession {
     /// The formats Excel gives the cells of `typed` ([`crate::entry_format`]).
     pub fn prepare_entry_formats(&self, typed: &[TypedEntry]) -> Result<Vec<CellEdit>, IntentError> {
         crate::entry_format::prepare(&self.host, typed).map_err(IntentError::Workbook)
+    }
+
+    /// The edits that put a program's `text` in the areas, with the formats it gives them.
+    pub(crate) fn prepare_program_entries(&self, areas: &[GridArea], text: &str) -> Result<Vec<CellEdit>, IntentError> {
+        let mut edits = Vec::new();
+        for area in areas {
+            let entry = CellEntry::Program { text, form: FormulaForm::Dynamic, regional: false };
+            let typed = self.prepare_entries_from(area.first(), &[*area], entry)?;
+            let formats = self.prepare_entry_formats(std::slice::from_ref(&typed))?;
+            edits.extend(typed.edits.into_iter().chain(formats));
+        }
+        Ok(edits)
     }
 
     /// Prepare an exact literal for the same validated worksheet entry route.

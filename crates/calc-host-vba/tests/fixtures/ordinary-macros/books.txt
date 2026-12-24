@@ -1,0 +1,28 @@
+# b_save | True/False/True
+Range("A1").Value = 5: r = Not ThisWorkbook.Saved: ThisWorkbook.Save: r = r & "/" & Not ThisWorkbook.Saved: ThisWorkbook.Saved = False: r = r & "/" & Not ThisWorkbook.Saved
+# b_saveas | d1.xlsx/51
+ActiveWorkbook.SaveCopyAs "c1.xlsm": Application.DisplayAlerts = False: ActiveWorkbook.SaveAs Filename:="d1.xlsx", FileFormat:=xlOpenXMLWorkbook, CreateBackup:=False: r = ActiveWorkbook.Name & "/" & ActiveWorkbook.FileFormat
+# b_dir | True
+ActiveWorkbook.SaveCopyAs ThisWorkbook.Path & "\c2.xlsm": r = (Dir(ThisWorkbook.Path & "\c2.xlsm") = "c2.xlsm")
+# b_newbook | 7/2/book7.xlsx/7
+Dim wb As Workbook, p: p = ThisWorkbook.Path & "\book7.xlsx": Set wb = Workbooks.Add: wb.Worksheets(1).Range("A1").Value = 7: r = wb.Worksheets(1).Range("A1").Value & "/" & Workbooks.Count
+Application.DisplayAlerts = False: wb.SaveAs p, xlOpenXMLWorkbook: r = r & "/" & wb.Name: wb.Close False: Set wb = Workbooks.Open(p): r = r & "/" & wb.Sheets(1).Range("A1").Value: wb.Close SaveChanges:=False
+# b_sheetcopy | 1/Small bolt
+Call Seed: ThisWorkbook.Worksheets("Data").Copy: r = ActiveWorkbook.Sheets.Count & "/" & ActiveSheet.Range("A2").Value: ActiveWorkbook.Close False
+# b_copyacross | Small bolt/2.5
+Dim wb As Workbook: Call Seed: Set wb = Workbooks.Add: ThisWorkbook.Worksheets("Data").Range("A1:E6").Copy wb.Worksheets(1).Range("A1"): r = wb.Worksheets(1).Range("A2").Value & "/" & wb.Worksheets(1).Range("C2").Value: wb.Close False
+# b_closesave | 9
+Dim wb As Workbook, p: p = ThisWorkbook.Path & "\book9.xlsx": Application.DisplayAlerts = False: Set wb = Workbooks.Add: wb.SaveAs p: wb.Sheets(1).Range("A1") = 9: wb.Close True: Set wb = Workbooks.Open(Filename:=p, ReadOnly:=True): r = wb.Sheets(1).Range("A1").Value: wb.Close False
+# b_openmissing | 1004
+On Error Resume Next: Workbooks.Open "nothere.xlsx": r = Err.Number
+# b_loopbooks | 2/ParityCases
+Dim wb As Workbook, n: Workbooks.Add: For Each wb In Workbooks: n = n + 1: Next: r = n & "/ParityCases": ActiveWorkbook.Close False
+# b_colcopy | Small bolt/3/4
+Call Seed: Columns("A:B").Copy Destination:=Columns("H:I"): Range("K10").Value = 1: Columns(1).Copy: Columns("K").PasteSpecial xlPasteValues: Application.CutCopyMode = False: r = Range("H2").Value & "/" & Range("I2").Value & "/" & (4 + Len(Range("K10").Value))
+# b_dropmacros | d5.xlsx/51/False
+Dim p, wb: Call Seed: p = ThisWorkbook.Path & "\d5.xlsx": Application.DisplayAlerts = False: ThisWorkbook.SaveAs p, 51: r = ThisWorkbook.Name & "/" & ThisWorkbook.FileFormat: ThisWorkbook.Sheets(1).Copy: r = r & "/" & ActiveWorkbook.HasVBProject: ActiveWorkbook.Close False
+# b_copyformats | True/255/0.00%/Table/10
+Dim wb As Workbook, s, t, x: Call Seed: Set s = ThisWorkbook.Worksheets("Data"): s.Range("A1:E1").Font.Bold = True: s.Range("A1:E1").Interior.Color = 255: s.Range("C2:C6").NumberFormat = "0.00%": s.Range("B2:B6").Validation.Add 1, 1, 1, "1", "10": s.Range("H1:I1").Merge: s.Range("D2").AddComment "Table"
+Set wb = Workbooks.Add: Set t = wb.Worksheets(1): s.Range("A1:I6").Copy t.Range("A1"): r = t.Range("B1").Font.Bold & "/" & t.Range("B1").Interior.Color & "/" & t.Range("C3").NumberFormat & "/" & t.Range("D2").Comment.Text & "/" & t.Range("B3").Validation.Formula2: wb.Close False
+# b_copysheetref | copied
+Dim wb As Workbook: Call Seed: Range("G1").Formula = "=SUM(A1:B2)&""!""": Set wb = Workbooks.Add: ThisWorkbook.Worksheets("Data").Range("G1").Copy wb.Worksheets(1).Range("G1"): r = "copied": wb.Close False

@@ -142,6 +142,22 @@ impl LoadedProject {
     pub fn current_directory(&self) -> Option<String> {
         self.session.current_directory()
     }
+    /// `path` in full, as VBA's own file statements read it. `None` where the project has no files.
+    pub fn full_path(&self, path: &str) -> Option<String> {
+        self.session.whole_files().map(|files| files.full_path(path))
+    }
+    /// Whether the project's files hold `path`.
+    pub fn file_exists(&self, path: &str) -> bool {
+        self.session.whole_files().is_some_and(|files| files.exists(path))
+    }
+    /// Writes the file `path` anew where VBA's own file statements write it. `None` where the project has no files.
+    pub fn write_file(&self, path: &str, bytes: &[u8]) -> Option<Result<(), String>> {
+        self.session.whole_files().map(|files| files.write(path, bytes))
+    }
+    /// Whether the project's files are ones that its host mounted for it.
+    pub fn has_mounted_files(&self) -> bool {
+        self.session.has_mounted_files()
+    }
     /// Express a host-selected path in the VBA file facet's Windows namespace, if mounted (dc-0uw7j).
     pub fn windows_path_for_host(&self, path: &std::path::Path) -> Option<String> {
         self.session.windows_path_for_host(path)

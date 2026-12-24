@@ -99,6 +99,7 @@ impl WorkbookAutomation {
 
     /// Select on `session` and tell the runtime's feed, as every selection this object model makes does.
     pub(super) fn select_announced(&self, session: &mut HostSession, selection: Selection) -> crate::IntentReceipt {
+        self.runtime().app.selected_drawing.borrow_mut().take();
         let receipt = HostRuntime::select_on(session, selection);
         if receipt.error.is_none()
             && let Ok(workbook) = self.workbook_identity()

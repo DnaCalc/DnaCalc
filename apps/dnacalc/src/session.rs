@@ -224,7 +224,27 @@ fn finish_open(
     let (macros, project, vba_addins) = {
         let placement = calc_host_vba::Placement::new_book_in(&runtime);
         #[cfg(not(windows))]
+        let disk = files.clone();
+        #[cfg(not(windows))]
         let placement = placement.with_files(files);
+        // Macros make, open and save further workbooks in the same files.
+        #[cfg(not(windows))]
+        let (load, store) = (disk.clone(), disk);
+        calc_host_vba::install_application_in(&runtime, calc_host_vba::ApplicationOptions {
+            max_steps: cli.steps,
+            backend: cli.vba_backend,
+            #[cfg(not(windows))]
+            loader: Some(Rc::new(move |path: &str| load.read(path))),
+            #[cfg(windows)]
+            loader: Some(Rc::new(|path: &str| std::fs::read(path).map_err(|error| error.to_string()))),
+            #[cfg(not(windows))]
+            saver: Some(Rc::new(move |path: &str, bytes: &[u8]| store.write(path, bytes))),
+            #[cfg(windows)]
+            saver: Some(Rc::new(|path: &str, bytes: &[u8]| std::fs::write(path, bytes).map_err(|error| error.to_string()))),
+            grant: cli.level.vba_policy()
+                .map(|policy| calc_host_vba::ProjectGrant::trust_all(&format!("dnacalc --macro-level {}", cli.level.key()), policy)),
+            context: placement.context().clone(),
+        });
         let mut macros = json!({"level": cli.level.key(), "project": has_project});
         let mut project = None;
         if has_project {

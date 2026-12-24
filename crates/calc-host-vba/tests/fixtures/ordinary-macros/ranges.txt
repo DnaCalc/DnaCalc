@@ -1,0 +1,142 @@
+# currentregion | $A$1:$E$6
+Call Seed: r = Range("B3").CurrentRegion.Address
+# rows_hidden | True
+Rows("2:3").Hidden = True: r = Rows(3).Hidden
+# rowheight | 30
+Rows(1).RowHeight = 30: r = Range("A1").RowHeight
+# hasformula | True/False/Null
+Seed
+r = Range("D2").HasFormula & "/" & Range("A2").HasFormula & "/" & IIf(IsNull(Range("C2:D2").HasFormula), "Null", "x")
+# clearformats | False/General/Small bolt
+Call Seed: Range("A2").Font.Bold = True: Range("A2").NumberFormat = "0.0": Range("A2").ClearFormats
+r = Range("A2").Font.Bold & "/" & Range("A2").NumberFormat & "/" & Range("A2").Value
+# replace | True/Small screw
+Call Seed: r = Range("A2:A6").Replace("bolt", "screw", xlPart) & "/" & Range("A2").Value
+# replace_cells | 5
+Call Seed: Cells.Replace What:="West", Replacement:="East", LookAt:=xlWhole, SearchOrder:=xlByRows, MatchCase:=False
+r = 2 + Application.WorksheetFunction.CountIf(Range("E:E"), "East")
+# clearcomments | 0
+Range("A1").AddComment "x": Range("A1:B2").ClearComments: r = ActiveSheet.Comments.Count
+# clearoutline | 1
+Rows("2:4").Group: Cells.ClearOutline: r = Rows(3).OutlineLevel
+# specialcells_blanks | $B$3
+Call Seed: Range("B3").ClearContents: r = Range("B2:B6").SpecialCells(xlCellTypeBlanks).Address
+# specialcells_constants | $B$2:$C$6
+Call Seed: r = Range("B2:D6").SpecialCells(xlCellTypeConstants, xlNumbers).Address
+# specialcells_formulas | $D$2:$D$6
+Call Seed: r = Cells.SpecialCells(xlCellTypeFormulas).Address
+# specialcells_last | $E$6
+Call Seed: r = Cells.SpecialCells(xlCellTypeLastCell).Address
+# specialcells_none | 1004 No cells were found.
+Call Seed: On Error Resume Next
+Dim c As Range: Set c = Range("A2:A6").SpecialCells(xlCellTypeFormulas): r = Err.Number & " " & Err.Description
+# find_nothing | True
+Call Seed: r = Range("A:A").Find("zzz") Is Nothing
+# find_last | $E$6
+Call Seed: r = Cells.Find("*", SearchOrder:=xlByRows, SearchDirection:=xlPrevious).Address(True, True)
+# findnext | $E$2$E$3$E$5
+Seed
+Dim c As Range, f As String: Set c = Range("E1:E6").Find("West", LookIn:=xlValues, LookAt:=xlWhole)
+f = c.Address
+Do
+r = r & c.Address: Set c = Range("E1:E6").FindNext(c)
+Loop While c.Address <> f
+# range_misc | 5/1/5
+Range("A1:E1").Value = 1: r = Range("A1:E1").Count & "/" & Range("A1:E1").Rows.Count & "/" & Range("A1:E1").Cells.CountLarge
+# range_addresslocal | $A$1
+r = Range("A1").AddressLocal
+# range_formula2 | =SUM(B2:B6)
+Range("G1").Formula2 = "=SUM(B2:B6)": r = Range("G1").Formula2
+# range_formulaarray | 19
+Call Seed: Range("G1").FormulaArray = "=SUM(B2:B6*1)": r = Range("G1").Value
+# range_hasarray | True/$G$1
+Range("G1").FormulaArray = "=SUM(B2:B6*1)": r = Range("G1").HasArray & "/" & Range("G1").CurrentArray.Address
+# range_spill | True/$G$1#
+Range("G1").Formula2 = "=SEQUENCE(3)": r = Range("G1").HasSpill & "/": r = r & Range("G1").SpillingToRange.Address
+r = Replace(r, "$G$1:$G$3", "$G$1#")
+# range_text | 1,234.50
+Range("A1").Value = 1234.5: Range("A1").NumberFormat = "#,##0.00": r = Range("A1").Text
+# range_autofill | 5
+Range("A1").Value = 1: Range("A2").Value = 2: Range("A1:A2").AutoFill Range("A1:A5"), xlFillDefault: r = Range("A5").Value
+# range_filldown | =B6*C6
+Call Seed: Range("D3:D6").ClearContents: Range("D2:D6").FillDown: r = Range("D6").Formula
+# range_fillright | 4
+Range("A1").Value = 4: Range("A1:C1").FillRight: r = Range("C1").Value
+# range_dataseries | 9
+Range("A1").Value = 1: Range("A1:A5").DataSeries Rowcol:=xlColumns, Type:=xlLinear, Step:=2: r = Range("A5").Value
+# range_texttocolumns | b/2
+Range("A1").Value = "a,b,2"
+Range("A1").TextToColumns Destination:=Range("A1"), DataType:=xlDelimited, TextQualifier:=xlDoubleQuote, ConsecutiveDelimiter:=False, Tab:=False, Semicolon:=False, Comma:=True, Space:=False, Other:=False
+r = Range("B1").Value & "/" & Range("C1").Value
+# range_ttc_fixed | cd
+Range("A1").Value = "abcd": Range("A1").TextToColumns DataType:=xlFixedWidth, FieldInfo:=Array(Array(0, 1), Array(2, 1)): r = Range("B1").Value
+# range_paste_values | 7.5/False
+Call Seed: Range("D2").Copy: Range("G2").PasteSpecial Paste:=xlPasteValues, Operation:=xlNone, SkipBlanks:=False, Transpose:=False: Application.CutCopyMode = False
+r = Range("G2").Value & "/" & Range("G2").HasFormula
+# range_paste_formats | True
+Range("A1").Font.Bold = True: Range("A1").Copy: Range("B1").PasteSpecial xlPasteFormats: r = Range("B1").Font.Bold
+# range_paste_widths | 20
+Columns(1).ColumnWidth = 20: Range("A1").Copy: Range("C1").PasteSpecial xlPasteColumnWidths: r = Columns(3).ColumnWidth
+# range_paste_transpose | Qty
+Call Seed: Range("A1:B1").Copy: Range("G1").PasteSpecial Transpose:=True: r = Range("G2").Value
+# range_paste_op | 6
+Range("A1").Value = 2: Range("B1").Value = 3: Range("A1").Copy: Range("B1").PasteSpecial Paste:=xlPasteValues, Operation:=xlMultiply: r = Range("B1").Value
+# range_cut | True/3
+Range("A1").Value = 3: Range("A1").Cut Range("C1"): r = IsEmpty(Range("A1")) & "/" & Range("C1").Value
+# range_insertcut | b
+Range("A1").Value = "a": Range("A2").Value = "b": Rows(1).Cut: Rows(3).Insert: r = Range("A1").Value
+# range_insertcopied | a
+Range("A1").Value = "a": Rows(1).Copy: Rows(3).Insert Shift:=xlDown: r = Range("A3").Value
+# range_clearnotes | ok
+Range("A1:B2").ClearNotes: Range("A1").ClearHyperlinks: r = "ok"
+# range_noteText | hi
+Range("A1").NoteText "hi": r = Range("A1").NoteText
+# range_name_name | Items
+Range("A1").Name = "Items": r = Range("A1").Name.Name
+# range_createnames | $B$1
+Range("A1").Value = "Rate": Range("B1").Value = 5: Range("A1:B1").CreateNames Left:=True: r = Range("Rate").Address
+# range_precedents | $B$2:$C$2
+Call Seed: r = Range("D2").Precedents.Address
+# range_directdependents | $D$2
+Call Seed: r = Range("B2").DirectDependents.Address
+# range_columndiff | $B$1
+Range("A1").Value = 1: Range("B1").Value = 2: r = Range("A1:B1").RowDifferences(Range("A1")).Address
+# range_displayformat | 65535
+Range("A1").Interior.Color = 65535: r = Range("A1").DisplayFormat.Interior.Color
+# range_pos | 0/0
+r = Range("A1").Left & "/" & Range("A1").Top
+# range_rowheight_top | 30
+Rows(1).RowHeight = 30: r = Range("A2").Top
+# range_errors | ok
+Range("A1").Errors(xlNumberAsText).Ignore = True: r = "ok"
+# range_phonetic | False
+r = Range("A1").AllowEdit = False
+# range_id | x
+Range("A1").ID = "x": r = Range("A1").ID
+# range_next | $B$1
+r = Range("A1").Next.Address
+# range_style | Good
+Range("A1").Style = "Good": r = Range("A1").Style.Name
+# range_locked | False/True
+Range("A1").Locked = False: Range("A1").FormulaHidden = True: r = Range("A1").Locked & "/" & Range("A1").FormulaHidden
+# range_copyfromarray | 4
+Dim a(1 To 2, 1 To 2): a(2, 2) = 4: Range("A1").Resize(UBound(a, 1), UBound(a, 2)).Value = a: r = Range("B2").Value
+# range_union_multi | 2/$A$1,$C$3
+Dim u As Range: Set u = Union(Range("A1"), Range("C3")): r = u.Areas.Count & "/" & u.Address
+# range_foreach | 6
+Dim c As Range, n: For Each c In Range("A1:B3"): n = n + 1: Next: r = n
+# range_foreach_rows | 3
+Dim c, n: For Each c In Range("A1:B3").Rows: n = n + c.Columns.Count / 2: Next: r = n
+# range_bang | 5
+Range("A1").Value = 5: r = Sheet1.Range("A1") & ""
+# range_brackets | 5
+[A1] = 5: r = [A1].Value
+# range_cells_str | 5
+Cells(1, "C").Value = 5: r = Range("C1").Value
+# range_calculate | 3
+Application.Calculation = xlCalculationManual: Range("A1").Value = 1: Range("B1").Formula = "=A1+2": Range("A1").Value = 1: Range("B1").Calculate: r = Range("B1").Value
+# range_show | ok
+Range("A100").Show: r = "ok"
+# range_subtotal | 24
+Call Seed: Range("A1:E6").Sort Range("E1"), xlAscending, Header:=xlYes: Range("A1:E6").Subtotal GroupBy:=5, Function:=xlSum, TotalList:=Array(2), Replace:=True, PageBreaks:=False, SummaryBelowData:=True
+r = 5 + Range("B" & Rows.Count).End(xlUp).Value

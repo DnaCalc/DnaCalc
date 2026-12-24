@@ -1,0 +1,195 @@
+//! Properties of the application and of worksheets that only a window would show (dc-jiaqa): whether the formula bar is
+//! visible, whether an entry moves the selection. A program that sets one reads its value back, and nothing about the
+//! workbook changes. A property that changes results or files is never listed here.
+use super::range_facts::RANGES;
+use super::*;
+
+#[derive(Clone, Copy)]
+enum Initial {
+    Flag(bool),
+    Number(i32),
+    Points(f64),
+    Text(&'static str),
+}
+use Initial::{Flag, Number, Points, Text};
+
+/// The Application properties, with the value Excel starts with. The window is one of 1280 by 960 pixels at 96 dpi.
+const APPLICATION: &[(&str, Initial)] = &[
+    ("AlertBeforeOverwriting", Flag(true)),
+    ("AlwaysUseClearType", Flag(false)),
+    ("AskToUpdateLinks", Flag(true)),
+    ("AutoFormatAsYouTypeReplaceHyperlinks", Flag(true)),
+    ("AutoPercentEntry", Flag(true)),
+    ("CellDragAndDrop", Flag(true)),
+    ("ColorButtons", Flag(true)),
+    ("CopyObjectsWithCells", Flag(true)),
+    ("DeferAsyncQueries", Flag(false)),
+    ("DisplayClipboardWindow", Flag(false)),
+    ("DisplayCommentIndicator", Number(-1)),
+    ("DisplayDocumentActionTaskPane", Flag(false)),
+    ("DisplayDocumentInformationPanel", Flag(false)),
+    ("DisplayFormulaAutoComplete", Flag(true)),
+    ("DisplayFormulaBar", Flag(true)),
+    ("DisplayFullScreen", Flag(false)),
+    ("DisplayFunctionToolTips", Flag(true)),
+    ("DisplayInfoWindow", Flag(false)),
+    ("DisplayInsertOptions", Flag(true)),
+    ("DisplayNoteIndicator", Flag(true)),
+    ("DisplayPasteOptions", Flag(true)),
+    ("DisplayRecentFiles", Flag(true)),
+    ("DisplayScrollBars", Flag(true)),
+    ("DisplayStatusBar", Flag(true)),
+    ("EditDirectlyInCell", Flag(true)),
+    ("EnableAnimations", Flag(true)),
+    ("EnableAutoComplete", Flag(true)),
+    ("EnableLargeOperationAlert", Flag(true)),
+    ("EnableLivePreview", Flag(true)),
+    ("EnableSound", Flag(false)),
+    ("ExtendList", Flag(true)),
+    ("FormulaBarHeight", Number(1)),
+    ("GenerateGetPivotData", Flag(true)),
+    ("HighQualityModeForGraphics", Flag(false)),
+    ("IgnoreRemoteRequests", Flag(false)),
+    ("Interactive", Flag(true)),
+    ("LargeButtons", Flag(false)),
+    ("LargeOperationCellThousandCount", Number(33554)),
+    ("MapPaperSize", Flag(true)),
+    ("MoveAfterReturn", Flag(true)),
+    ("MoveAfterReturnDirection", Number(-4121)),
+    ("ODBCTimeout", Number(45)),
+    ("PivotTableSelection", Flag(false)),
+    ("PrintCommunication", Flag(true)),
+    ("PromptForSummaryInfo", Flag(false)),
+    ("RollZoom", Flag(false)),
+    ("SheetsInNewWorkbook", Number(1)),
+    ("ShowChartTipNames", Flag(true)),
+    ("ShowChartTipValues", Flag(true)),
+    ("ShowDevTools", Flag(true)),
+    ("ShowMenuFloaties", Flag(false)),
+    ("ShowSelectionFloaties", Flag(false)),
+    ("ShowStartupDialog", Flag(false)),
+    ("ShowToolTips", Flag(true)),
+    ("ShowWindowsInTaskbar", Flag(true)),
+    ("UserControl", Flag(true)),
+    ("WarnOnFunctionNameConflict", Flag(true)),
+    ("Left", Points(0.0)),
+    ("Top", Points(0.0)),
+    ("Width", Points(960.0)),
+    ("Height", Points(720.0)),
+    ("UsableWidth", Points(942.0)),
+    ("UsableHeight", Points(573.0)),
+];
+
+/// The Worksheet properties; Excel saves none of them with the file.
+const WORKSHEET: &[(&str, Initial)] = &[
+    ("DisplayPageBreaks", Flag(false)),
+    ("EnableAutoFilter", Flag(false)),
+    ("EnableOutlining", Flag(false)),
+    ("EnablePivotTable", Flag(false)),
+    ("EnableSelection", Number(0)),
+    ("EnableFormatConditionsCalculation", Flag(true)),
+    ("ScrollArea", Text("")),
+];
+
+/// The Window properties a file does not need either: where the window stands and how wide its tab bar is.
+const WINDOW: &[(&str, Initial)] = &[
+    ("AutoFilterDateGrouping", Flag(true)),
+    ("DisplayDataTypeIcons", Flag(true)),
+    ("DisplayRuler", Flag(true)),
+    ("DisplayWhitespace", Flag(true)),
+    ("EnableResize", Flag(true)),
+    ("Height", Points(600.0)),
+    ("Left", Points(0.0)),
+    ("TabRatio", Points(0.6)),
+    ("Top", Points(0.0)),
+    ("Width", Points(960.0)),
+];
+
+/// What Excel corrects while a person types. Entries of a macro are never corrected.
+const AUTO_CORRECT: &[(&str, Initial)] = &[
+    ("AutoExpandListRange", Flag(true)),
+    ("AutoFillFormulasInLists", Flag(true)),
+    ("CapitalizeNamesOfDays", Flag(true)),
+    ("ConvertNumbersWithECharacter", Flag(true)),
+    ("CorrectCapsLock", Flag(true)),
+    ("CorrectSentenceCap", Flag(true)),
+    ("DisplayAutoCorrectOptions", Flag(true)),
+    ("ReplaceText", Flag(true)),
+    ("TruncateLargeNumbers", Flag(true)),
+    ("TruncateLeadingZeros", Flag(true)),
+    ("TwoInitialCapitals", Flag(true)),
+];
+
+const KEPT: [(&str, &[(&str, Initial)]); 4] =
+    [("Application", APPLICATION), ("Worksheet", WORKSHEET), ("Window", WINDOW), ("AutoCorrect", AUTO_CORRECT)];
+
+/// Where a property of an object is kept: the workbook and sheet, or neither for the application.
+pub(crate) type KeptKey = (u64, Option<SheetId>, String);
+
+fn initial(target: &ObjectRef, call: &Call<'_>) -> Option<(KeptKey, Initial)> {
+    let member = call.member.name.as_str();
+    let (interface, key) = match target.key {
+        ObjectKey::Worksheet { workbook, sheet } => ("Worksheet", (workbook, Some(sheet), member.to_owned())),
+        ObjectKey::BookWindow { workbook, number } => ("Window", (workbook, None, format!("Window {number} {member}"))),
+        _ => match Descriptor::get().ty(call.interface).name.as_str() {
+            "AutoCorrect" => ("AutoCorrect", (0, None, format!("AutoCorrect {member}"))),
+            _ => ("Application", (0, None, member.to_owned())),
+        },
+    };
+    let (_, list) = KEPT.iter().find(|(name, _)| *name == interface)?;
+    list.iter().find(|(name, _)| *name == member).map(|(_, initial)| (key, *initial))
+}
+
+impl WorkbookAutomation {
+    pub(super) fn register_kept(handlers: &mut Handlers<Self>) {
+        for (interface, list) in KEPT {
+            for (member, _) in list {
+                handlers.on(interface, member, InvokeKind::Get, Self::kept);
+                let descriptor = Descriptor::get();
+                if descriptor.id(interface).is_some_and(|id| descriptor.member(descriptor.default_interface(id), member, InvokeKind::Put).is_some()) {
+                    handlers.on(interface, member, InvokeKind::Put, Self::put_kept);
+                }
+            }
+        }
+    }
+
+    fn kept(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        no_args(call)?;
+        self.with_app_target(target, |_| {
+            let (key, initial) = initial(target, call).ok_or_else(geometry::type_mismatch)?;
+            Ok(self.runtime().app.kept.borrow().get(&key).cloned().unwrap_or(match initial {
+                Flag(on) => AutoValue::Bool(on),
+                Number(number) => AutoValue::I4(number),
+                Points(points) => AutoValue::R8(points),
+                Text(text) => AutoValue::text(text),
+            }))
+        })
+    }
+
+    fn put_kept(&self, target: &ObjectRef, call: &Call<'_>) -> Reply {
+        let [value] = call.args.as_slice() else { return Err(geometry::bad_count()) };
+        let (key, initial) = initial(target, call).ok_or_else(geometry::type_mismatch)?;
+        let value = match initial {
+            Flag(_) => AutoValue::Bool(geometry::boolean(value)?),
+            Number(_) => AutoValue::I4(i32::try_from(geometry::integer(value)?).map_err(|_| geometry::type_mismatch())?),
+            Points(_) => AutoValue::R8(super::report_draw::number(value)?),
+            Text(_) => AutoValue::text(&value.as_text().unwrap_or_default()),
+        };
+        // Excel answers a scroll area with an absolute address, whatever it was given.
+        let value = match (call.member.name.as_str(), value.as_text()) {
+            ("ScrollArea", Some(text)) if !text.is_empty() => {
+                let range = self.invoke_named(target, "Range", InvokeKind::Get, &[AutoValue::text(&text)])?;
+                let AutoValue::Object(range) = range else { return Err(geometry::type_mismatch()) };
+                self.invoke_named(&range, "Address", InvokeKind::Get, &[])?
+            }
+            _ => value,
+        };
+        if call.member.name == "SheetsInNewWorkbook" && !matches!(value, AutoValue::I4(1)) {
+            return Err(AutoError::not_modelled("Application.SheetsInNewWorkbook other than 1", RANGES));
+        }
+        self.with_app_target(target, |_| {
+            self.runtime().app.kept.borrow_mut().insert(key, value);
+            Ok(AutoValue::Empty)
+        })
+    }
+}

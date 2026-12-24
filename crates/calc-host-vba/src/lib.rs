@@ -125,8 +125,32 @@ impl ApplicationHost for VbaAutomationHost {
         self.events_enabled.set(enabled);
     }
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError> {
+        if let Some(owner) = self.owner.borrow().upgrade().filter(|owner| owner.project.has_mounted_files()) {
+            return owner.project.write_file(path, bytes).expect("the files are mounted").map_err(|why| not_written(path, &why));
+        }
         self.files.borrow_mut().push((path.to_owned(), bytes.to_vec()));
         Ok(())
+    }
+}
+
+fn not_written(path: &str, why: &str) -> AutoError {
+    AutoError::excel(1004, format!("'{path}' could not be written: {why}"))
+}
+
+/// Workbooks are saved where the project's own file statements write. A project without files leaves them with its
+/// other output.
+impl calc_host::automation::WorkbookFiles for VbaAutomationHost {
+    fn full_path(&self, path: &str) -> String {
+        self.owner.borrow().upgrade().and_then(|owner| owner.project.full_path(path)).unwrap_or_else(|| path.to_owned())
+    }
+    fn exists(&self, path: &str) -> bool {
+        self.owner.borrow().upgrade().is_some_and(|owner| owner.project.file_exists(path))
+    }
+    fn write(&self, path: &str, bytes: &[u8]) -> Result<(), AutoError> {
+        match self.owner.borrow().upgrade().and_then(|owner| owner.project.write_file(path, bytes)) {
+            Some(written) => written.map_err(|why| not_written(path, &why)),
+            None => self.write_file(path, bytes),
+        }
     }
 }
 
@@ -157,6 +181,10 @@ fn later() -> AutoError {
 }
 
 impl AutomationHost for VbaAutomationHost {
+    fn workbook_files(&self) -> Option<&dyn calc_host::automation::WorkbookFiles> {
+        Some(self)
+    }
+
     /// A person is asked by whoever runs the macro, on every platform; `input_box` refuses a run that has nobody.
     /// `Application.Wait` parks the run or holds its thread, and refuses where neither can be.
     fn host_profile(&self) -> calc_host::portability::HostProfile {
