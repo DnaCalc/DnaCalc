@@ -11,8 +11,8 @@ use super::pictures::Pictures;
 use calc_glyphs::Blend;
 use leptos::wasm_bindgen::{JsCast, JsValue};
 use leptos::web_sys::{
-    HtmlCanvasElement, ImageBitmap, ImageBitmapRenderingContext, OffscreenCanvas, WebGl2RenderingContext as Gl, WebGlFramebuffer,
-    WebGlProgram, WebGlTexture, WebGlUniformLocation, WebGlVertexArrayObject,
+    self, CanvasRenderingContext2d, HtmlCanvasElement, ImageBitmap, ImageBitmapRenderingContext, OffscreenCanvas,
+    WebGl2RenderingContext as Gl, WebGlFramebuffer, WebGlProgram, WebGlTexture, WebGlUniformLocation, WebGlVertexArrayObject,
 };
 use std::collections::BTreeMap;
 
@@ -68,7 +68,16 @@ struct Place {
     advance: i32,
 }
 
+/// WebKit mixes up the pictures that one canvas hands over in a row: WebKitGTK 2.54 went on showing the first one, or another
+/// block's (dc-oknmw.1). There each picture is copied.
+fn mixes_up() -> bool {
+    web_sys::window()
+        .and_then(|window| js_sys::Reflect::get(&window.navigator(), &"vendor".into()).ok()?.as_string())
+        .is_some_and(|vendor| vendor.starts_with("Apple"))
+}
+
 pub(super) struct Painter {
+    copies: bool,
     canvas: OffscreenCanvas,
     gl: Gl,
     mix: WebGlProgram,
@@ -127,6 +136,7 @@ impl Painter {
         let size = |program: &WebGlProgram| gl.get_uniform_location(program, "size");
         let atlas = Self::texture(&gl, 3, ATLAS, ATLAS)?;
         Some(Self {
+            copies: mixes_up(),
             boxes: (boxes.clone(), box_array, size(&boxes)),
             text: (text.clone(), text_array, size(&text), gl.get_uniform_location(&text, "colour")),
             from: gl.get_uniform_location(&text, "atlas"),
@@ -399,7 +409,6 @@ impl Painter {
         gl.use_program(Some(&self.mix));
         gl.draw_arrays(Gl::TRIANGLES, 0, 3);
         self.instances = text;
-        let picture: ImageBitmap = self.canvas.transfer_to_image_bitmap().ok()?;
         for (now, wanted, set) in [
             (canvas.width(), list.width as u32, HtmlCanvasElement::set_width as fn(&HtmlCanvasElement, u32)),
             (canvas.height(), list.height as u32, HtmlCanvasElement::set_height),
@@ -408,6 +417,12 @@ impl Painter {
                 set(canvas, wanted);
             }
         }
+        if self.copies {
+            let screen: CanvasRenderingContext2d = canvas.get_context("2d").ok()??.dyn_into().ok()?;
+            screen.set_global_composite_operation("copy").ok()?;
+            return screen.draw_image_with_offscreen_canvas(&self.canvas, 0., 0.).ok();
+        }
+        let picture: ImageBitmap = self.canvas.transfer_to_image_bitmap().ok()?;
         let screen: ImageBitmapRenderingContext = canvas.get_context("bitmaprenderer").ok()??.dyn_into().ok()?;
         screen.transfer_from_image_bitmap(&picture);
         Some(())
